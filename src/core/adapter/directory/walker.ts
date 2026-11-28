@@ -210,11 +210,15 @@ function walkStashGit(stashRoot: string, options: WalkStashFlatOptions): WalkSta
   // Quick check: is this a git repo? Look for .git in this dir or parents.
   if (!isInsideGitRepo(stashRoot)) return null;
 
-  // Get tracked + untracked (non-ignored) files
-  const result = spawnSync(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], {
-    cwd: stashRoot,
-  });
-  // result.success is false if the process exited non-zero OR git was not found
+  // Get tracked + untracked (non-ignored) files. spawnSync throws when git is not installed: walk manually then.
+  let result: ReturnType<typeof spawnSync>;
+  try {
+    result = spawnSync(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], {
+      cwd: stashRoot,
+    });
+  } catch {
+    return null;
+  }
   if (!result.success) return null;
 
   // `--cached` includes tracked files deleted from the worktree. They are not
