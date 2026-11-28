@@ -26,20 +26,31 @@ function vectorsKey(ids: number[], vectors: Float32Array[]): string {
   return hash.digest("hex");
 }
 
-/**
- * Recompute and store the layout when the vectors changed since it was last stored; returns whether it ran. With too
- * few embedded entries the tables are emptied.
- */
-export async function storeLayout(db: Database): Promise<boolean> {
+/** The current entries' vectors in id order, and their hash. */
+function currentVectors(db: Database) {
   const stored = listCurrentEmbeddings(db);
   const ids = [...stored.keys()].sort((a, b) => a - b);
   const vectors = ids.map((id) => stored.get(id)!);
-  const key = vectorsKey(ids, vectors);
+  return { ids, vectors, key: vectorsKey(ids, vectors) };
+}
+
+/**
+ * Recompute and store the layout when the vectors changed since it was last stored; returns whether it stored one. A
+ * layout whose vectors changed while it was computed is not stored. With too few embedded entries the tables are
+ * emptied.
+ */
+export async function storeLayout(db: Database): Promise<boolean> {
+  const { ids, vectors, key } = currentVectors(db);
   if (getMeta(db, "layoutKey") === key) return false;
   const found = await findSimilarity(vectors);
   const own = !db.inTransaction;
   if (own) db.exec("BEGIN IMMEDIATE");
   try {
+    // Another build may have changed the entries while the layout was computed: its own build stores theirs.
+    if (currentVectors(db).key !== key) {
+      if (own) db.exec("ROLLBACK");
+      return false;
+    }
     db.exec("DELETE FROM entry_layout; DELETE FROM duplicate_pairs;");
     if (found) {
       const place = db.prepare("INSERT INTO entry_layout (entry_id, grp, x, y, z) VALUES (?, ?, ?, ?, ?)");
