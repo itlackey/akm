@@ -6,7 +6,8 @@
  * `akm rules`: the rules that apply here, in full. Read from the files of the
  * bundles the selection names (never the index), recognized by the same adapter
  * and filtered by the same project and scope functions search uses, so it works
- * with no index and a new rule applies at once. Records one `rules` usage event.
+ * with no index and a new rule applies at once. A project that lists its `rules` gets exactly those, in order,
+ * from any enabled bundle. Records one `rules` usage event.
  */
 
 import path from "node:path";
@@ -17,12 +18,12 @@ import { stashDirFor } from "../../core/asset/asset-placement";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { displayRefForConceptId } from "../../core/asset/resolve-ref";
 import { adapterWrites } from "../../core/assets/gate";
-import { type Asset, listAssets } from "../../core/assets/read";
+import { type Asset, listAssets, lookupAsset } from "../../core/assets/read";
 import { indexAsset } from "../../core/assets/type";
 import { compareCodePoints } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
 import { NotFoundError } from "../../core/errors";
-import { type ProjectView, resolveProject } from "../../core/projects";
+import { type ProjectView, type ResolvedProject, resolveProject } from "../../core/projects";
 import { withStateDbTelemetry } from "../../core/state-db";
 import { warnOnce } from "../../core/warn";
 import { isProposedQuality } from "../../indexer/passes/entry-normalize";
@@ -87,6 +88,112 @@ function describeNow(asset: Asset): IndexDocument | undefined {
   }
 }
 
+type FoundRule = RuleItem & { shared: boolean; durableRef: string };
+
+/** The adapter's description of a rule asset now; undefined when the asset is not a rule. */
+function ruleEntry(asset: Asset): IndexDocument | undefined {
+  // Read as the adapter describes it now, so a rule edited since the last index applies as written.
+  const document = describeNow(asset);
+  if (document?.type !== "rule") return undefined;
+  return indexRowEntry(document, path.basename(asset.conceptId));
+}
+
+function defaultBundleOf(
+  config: ReturnType<typeof loadConfig>,
+  sources: Array<{ isDefault?: boolean; bundleId: string }>,
+) {
+  return config.defaultBundle ?? sources.find((source) => source.isDefault)?.bundleId;
+}
+
+function foundRule(asset: Asset, entry: IndexDocument, defaultBundle: string | undefined): FoundRule {
+  const named = entry.frontmatter?.project;
+  return {
+    ref: displayRefForConceptId(asset.conceptId, asset.bundle, defaultBundle),
+    durableRef: `${asset.bundle}//${asset.conceptId}`,
+    ...(entry.description ? { description: entry.description } : {}),
+    ...(named?.length ? { project: named.length === 1 ? named[0] : named } : {}),
+    content: parseFrontmatter(asset.entry.content()).content.trim(),
+    shared: !named?.length,
+  };
+}
+
+/** What a listed ref loads: its asset and description, or why it loads nothing. */
+function checkListed(ref: string): { asset: Asset; entry: IndexDocument } | { why: string } {
+  const asset = lookupAsset(ref);
+  if (!asset) return { why: "no enabled bundle holds it" };
+  const entry = asset.conceptId.startsWith(RULES_PREFIX) ? ruleEntry(asset) : undefined;
+  if (!entry) return { why: "it is not a rule (a file in a bundle's top-level rules/ folder)" };
+  if (isProposedQuality(entry.quality)) return { why: "it is proposed; it loads once accepted" };
+  return { asset, entry };
+}
+
+/** The project's listed rules, in list order, each ref resolved as `akm show` resolves it; one naming no loadable rule warns and is skipped. */
+function listedRules(project: ResolvedProject & { rules: string[] }, defaultBundle: string | undefined): FoundRule[] {
+  const found = new Map<string, FoundRule>();
+  for (const ref of project.rules) {
+    const checked = checkListed(ref);
+    if ("why" in checked) {
+      warnOnce(
+        `rules:listed:${project.name}:${ref}`,
+        `Skipping rule "${ref}" listed by project "${project.name}": ${checked.why}.`,
+      );
+      continue;
+    }
+    if (!found.has(checked.asset.ref))
+      found.set(checked.asset.ref, foundRule(checked.asset, checked.entry, defaultBundle));
+  }
+  return [...found.values()];
+}
+
+/** The rules a call loads, before anything is recorded. */
+function selectRules(input: { from?: string | string[]; filters?: string[]; project?: string; cwd?: string }) {
+  const config = loadConfig();
+  const project = resolveProject(config, { project: input.project, cwd: input.cwd });
+  const { filters, view } = withProjectDefaults(project, {
+    source: input.from,
+    filters: parseScopeFilterFlags(input.filters ?? [], "--filter"),
+  });
+  const sources = resolveReadSources(undefined, config).sources;
+  const defaultBundle = defaultBundleOf(config, sources);
+  let bundles: string[];
+  let found: FoundRule[];
+  if (project?.rules && input.from === undefined && !input.filters?.length) {
+    found = listedRules({ ...project, rules: project.rules }, defaultBundle);
+    bundles = [...new Set(found.map((r) => r.durableRef.split("//")[0] as string))];
+  } else {
+    const names = bundleNames(input.from) ?? bundleNames(project?.from);
+    for (const name of names ?? []) assertNamedSourceExists(config, name);
+    const wanted = names
+      ? names.flatMap((name) => narrowSourcesToName(sources, [name]))
+      : [
+          ...sources.filter((source) => source.isDefault),
+          ...(project?.write.bundle ? narrowSourcesToName(sources, [project.write.bundle]) : []),
+        ];
+    const scope = normalizeScopeFilters(filters);
+    const context = projectContext(project, filters);
+
+    bundles = [];
+    found = [];
+    for (const source of new Set(wanted)) {
+      const bundleId = source.bundleId;
+      if (source.unresolved || !adapterWrites(bundleId, "rule")) continue;
+      bundles.push(bundleId);
+      // Only the rules folder decides a rule (as the walk always read it), so only its assets are described.
+      for (const asset of listAssets({ bundle: bundleId }).filter(({ conceptId }) =>
+        conceptId.startsWith(RULES_PREFIX),
+      )) {
+        const entry = ruleEntry(asset);
+        if (!entry || isProposedQuality(entry.quality) || !appliesUnder(entry, context)) continue;
+        if (scope && !scopeMatchesFilters(entry, scope)) continue;
+        found.push(foundRule(asset, entry, defaultBundle));
+      }
+    }
+    found.sort((a, b) => Number(a.shared) - Number(b.shared) || compareCodePoints(a.ref, b.ref));
+  }
+
+  return { project, view, bundles, found };
+}
+
 export function akmRules(input: {
   from?: string | string[];
   filters?: string[];
@@ -95,59 +202,7 @@ export function akmRules(input: {
   cwd?: string;
   eventSource?: UsageEventSource;
 }): RulesResult {
-  const config = loadConfig();
-  const project = resolveProject(config, { project: input.project, cwd: input.cwd });
-  const { filters, view } = withProjectDefaults(project, {
-    source: input.from,
-    filters: parseScopeFilterFlags(input.filters ?? [], "--filter"),
-  });
-  const names = bundleNames(input.from) ?? bundleNames(project?.from);
-  for (const name of names ?? []) assertNamedSourceExists(config, name);
-
-  const sources = resolveReadSources(undefined, config).sources;
-  const wanted = names
-    ? names.flatMap((name) => narrowSourcesToName(sources, [name]))
-    : [
-        ...sources.filter((source) => source.isDefault),
-        ...(project?.write.bundle ? narrowSourcesToName(sources, [project.write.bundle]) : []),
-      ];
-  const scope = normalizeScopeFilters(filters);
-  const context = projectContext(project, filters);
-
-  const bundles: string[] = [];
-  const found: Array<RuleItem & { shared: boolean; durableRef: string }> = [];
-  for (const source of new Set(wanted)) {
-    const bundleId = source.bundleId;
-    if (source.unresolved || !adapterWrites(bundleId, "rule")) continue;
-    bundles.push(bundleId);
-    // Only the rules folder decides a rule (as the walk always read it), so only its assets are described.
-    for (const asset of listAssets({ bundle: bundleId }).filter(({ conceptId }) =>
-      conceptId.startsWith(RULES_PREFIX),
-    )) {
-      // Read as the adapter describes it now, so a rule edited since the last index applies as written.
-      const document = describeNow(asset);
-      if (document?.type !== "rule") continue;
-      const entry = indexRowEntry(document, path.basename(asset.conceptId));
-      const { conceptId } = asset;
-      if (isProposedQuality(entry.quality) || !appliesUnder(entry, context)) continue;
-      if (scope && !scopeMatchesFilters(entry, scope)) continue;
-      const named = entry.frontmatter?.project;
-      found.push({
-        ref: displayRefForConceptId(
-          conceptId,
-          bundleId,
-          config.defaultBundle ?? (source.isDefault ? bundleId : undefined),
-        ),
-        durableRef: `${bundleId}//${conceptId}`,
-        ...(entry.description ? { description: entry.description } : {}),
-        ...(named?.length ? { project: named.length === 1 ? named[0] : named } : {}),
-        content: parseFrontmatter(asset.entry.content()).content.trim(),
-        shared: !named?.length,
-      });
-    }
-  }
-  found.sort((a, b) => Number(a.shared) - Number(b.shared) || compareCodePoints(a.ref, b.ref));
-
+  const { project, view, bundles, found } = selectRules(input);
   const rules = found.map(({ shared: _shared, durableRef: _durableRef, ...rule }) => rule);
   recordRulesUsage({
     project: stampedProject(project),
@@ -157,6 +212,40 @@ export function akmRules(input: {
     eventSource: input.eventSource ?? resolveUsageEventSource(),
   });
   return { schemaVersion: 1, ...(view ? { project: view } : {}), bundles, rules };
+}
+
+/**
+ * What a project's rules setting can choose from and where it stands, for a host's picker; records no usage event.
+ * `available`: every loadable rule of the enabled bundles, as `akm rules` prints its ref. With a `project`:
+ * `listed`, each ref of its `rules` as written, with the rule it resolves to or why it loads nothing, and `applies`,
+ * the rules `akm rules` loads for it now.
+ */
+export function ruleChoices(input: { project?: string }) {
+  const config = loadConfig();
+  const defaultBundle = defaultBundleOf(config, resolveReadSources(undefined, config).sources);
+  const described = (asset: Asset, entry: IndexDocument) => ({
+    ref: displayRefForConceptId(asset.conceptId, asset.bundle, defaultBundle),
+    ...(entry.description ? { description: entry.description } : {}),
+  });
+  const available = listAssets().flatMap((asset) => {
+    const entry =
+      asset.conceptId.startsWith(RULES_PREFIX) && adapterWrites(asset.bundle, "rule") ? ruleEntry(asset) : undefined;
+    return entry && !isProposedQuality(entry.quality) ? [described(asset, entry)] : [];
+  });
+  const name = input.project?.trim();
+  if (!name) return { available, listed: [], applies: [] };
+  const project = resolveProject(config, { project: name });
+  const listed = (project?.rules ?? []).map((ref) => {
+    const checked = checkListed(ref);
+    if ("why" in checked) return { ref, problem: checked.why };
+    const { ref: resolved, ...rest } = described(checked.asset, checked.entry);
+    return { ref, resolved, ...rest };
+  });
+  const applies = selectRules({ project: name }).found.map(({ ref, description }) => ({
+    ref,
+    ...(description ? { description } : {}),
+  }));
+  return { available, listed, applies };
 }
 
 /** One `rules` usage event per call: what was loaded, not a search or a show. */

@@ -672,6 +672,91 @@ test("different internal and public hosts: the public origin is what the framewo
   assert.equal((await app.request("/api/session", { host: "akm-internal", headers: app.bearer })).status, 200);
 });
 
+test("an embedding app sets the UI's tokens on #akm-web: in its document, or by message from the frame's parent", {
+  timeout: 120000,
+}, async (t) => {
+  const css = "#akm-web { --accent: #0a7f5a; --font: Georgia, serif; --radius: 0px; --radius-small: 0px; }";
+  // The embedding app on another origin: a page that frames the UI at `?src=` and answers the UI's `akmReady` with its overrides.
+  const listener = http.createServer((req, res) => {
+    const src = new URL(req.url, "http://parent").searchParams.get("src");
+    const send = new URL(req.url, "http://parent").searchParams.has("send");
+    res
+      .writeHead(200, { "Content-Type": "text/html" })
+      .end(
+        `<!doctype html><iframe id="f" src="${src}" width="1200" height="800"></iframe>` +
+          (send
+            ? `<script>addEventListener("message", (e) => { if (e.data?.akmReady) e.source.postMessage({ akmCss: ${JSON.stringify(css)} }, "*"); });</script>`
+            : ""),
+      );
+  });
+  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
+  t.after(() => listener.close());
+  const parent = `http://127.0.0.1:${listener.address().port}`;
+  const app = await start(t, { web: { frameParents: [parent] } });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const screenshots = process.env.AKM_DESKTOP_SCREENSHOTS || path.join(app.fixture.root, "screenshots");
+  await mkdir(screenshots, { recursive: true });
+  const accentOf = (frame) =>
+    frame
+      .locator("html")
+      .evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim());
+  /** A new tab on the parent page, framing the UI at `route`; `send` has the parent answer with its overrides. */
+  const framed = async (route, send) => {
+    const page = await browser.newPage({ viewport: { width: 1240, height: 840 } });
+    await page.setExtraHTTPHeaders(app.bearer);
+    await page.goto(`${parent}/?${send ? "send&" : ""}src=${encodeURIComponent(`${app.origin}${route}`)}`);
+    const frame = page.frameLocator("#f");
+    await expect(frame.getByRole("navigation", { name: "Primary navigation" })).toBeVisible({ timeout: 30000 });
+    return { page, frame };
+  };
+
+  const plain = await framed("/settings/config", false);
+  const own = await accentOf(plain.frame);
+  assert.notEqual(own, "#0a7f5a");
+  await plain.page.screenshot({ path: path.join(screenshots, "theme-framed-without-css.png") });
+  // A message from anything but the parent page (here the frame itself) is ignored.
+  await plain.frame.locator("html").evaluate((_, akmCss) => window.postMessage({ akmCss }, "*"), css);
+  await plain.page.waitForTimeout(200);
+  assert.equal(await accentOf(plain.frame), own);
+
+  const themed = await framed("/settings/config", true);
+  await expect.poll(() => accentOf(themed.frame)).toBe("#0a7f5a");
+  await themed.page.screenshot({ path: path.join(screenshots, "theme-framed-with-css.png") });
+  // Client navigation keeps it.
+  await themed.frame
+    .getByRole("navigation", { name: "Primary navigation" })
+    .getByRole("link", { name: /^Library(?:\s|$)/ })
+    .click();
+  await expect.poll(() => themed.page.frames()[1].url()).toMatch(new RegExp(`^${app.origin}/library`));
+  assert.equal(await accentOf(themed.frame), "#0a7f5a", "after client navigation");
+
+  // In the UI's own document (a same-origin app or an extension) a plain style does it, and the Theme control still works.
+  const page = await browser.newPage();
+  await page.setExtraHTTPHeaders(app.bearer);
+  await page.goto(`${app.origin}/settings/config`);
+  await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible({ timeout: 30000 });
+  await page.addStyleTag({ content: "#akm-web { --accent: light-dark(#0a7f5a, #5fd3a6); }" });
+  // The colour the accent resolves to, through a probe that uses it.
+  const accent = () =>
+    page.evaluate(() => {
+      const probe = document.body.appendChild(
+        Object.assign(document.createElement("span"), { style: "color: var(--accent)" }),
+      );
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+  for (const [scheme, color] of [
+    ["light", "rgb(10, 127, 90)"],
+    ["dark", "rgb(95, 211, 166)"],
+  ]) {
+    await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), scheme);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), scheme);
+    assert.equal(await accent(), color, scheme);
+  }
+});
+
 test("framing: denied by default; allowed for exactly the configured parents", async (t) => {
   const plain = await start(t);
   const denied = await plain.request("/", { headers: { ...plain.bearer, Accept: "text/html" } });
@@ -689,6 +774,14 @@ test("framing: denied by default; allowed for exactly the configured parents", a
   );
   assert.doesNotMatch(csp, /frame-ancestors 'none'/);
   assert.match(csp, /script-src[^;]*'nonce-/, "the rest of the policy is Kit's");
+  // Framing changes only `frame-ancestors`; style sheets stay the UI's own.
+  const policy = (value) => value.replace(/'nonce-[^']+'/g, "'nonce'");
+  const unframed = policy(denied.headers["content-security-policy"]);
+  assert.equal(csp.match(/style-src[^;]*/)[0], "style-src 'self' 'unsafe-inline'");
+  assert.equal(
+    policy(csp),
+    unframed.replace(/frame-ancestors[^;]*/, "frame-ancestors http://parent.example:8080 https://other.example"),
+  );
   assert.equal(allowed.headers["x-frame-options"], undefined);
   const unlisted = (await framed.request("/", { headers: { Accept: "text/html" } })).headers;
   assert.equal(

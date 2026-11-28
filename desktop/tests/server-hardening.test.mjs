@@ -34,7 +34,8 @@ async function launch(t, port, { web, env = {} }) {
   const bin = path.join(fixture.root, "fake-bin");
   await mkdir(bin);
   const dump = path.join(fixture.root, "child-env");
-  await writeFile(path.join(bin, "akm"), `#!/bin/sh\nenv > "${dump}"\necho 0.10.0\n`);
+  // Written aside and renamed, so the test never reads the file `>` has created but not yet filled.
+  await writeFile(path.join(bin, "akm"), `#!/bin/sh\nenv > "${dump}.tmp" && mv "${dump}.tmp" "${dump}"\necho 0.10.0\n`);
   await chmod(path.join(bin, "akm"), 0o755);
   const child = spawn(process.execPath, [server], {
     env: { ...fixture.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...env },

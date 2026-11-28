@@ -364,6 +364,12 @@ Partitioned`, which is what a browser needs before it sends a cookie inside a fr
 on the browser accepting it, and some browsers block cookies in frames from another site, so this will not work for
 everyone. Without `frameParents` the cookie is `SameSite=Strict`.
 
+##### Match the app's look
+
+The UI's colours, fonts, type sizes, radii, shadows, focus ring, spacing and page dimensions are CSS custom properties.
+An app sets them with its own CSS on `#akm-web`, added to the UI's document (or sent to a frame on another origin
+as a message). [Theming](docs/theming.md) lists every token with its light and dark defaults, and shows how.
+
 #### Example: Azure Container Apps
 
 An assistant and a broker app (the one the user's browser talks to) in one Container Apps environment. The platform

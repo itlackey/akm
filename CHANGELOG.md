@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261136] - 2026-11-28
+
+### Added
+
+- A project can list the rules its sessions load: `projects.<name>.rules`, a list of refs (`["rules/acme/development", "team//rules/review"]`). `akm rules` then returns exactly those, in that order, from any enabled bundle, instead of matching `project:`; a listed ref that is missing, not a rule or proposed is skipped with a warning. `--from` or `--filter` still selects as before. See [`akm rules`](docs/reference/cli.md#rules).
+- Desktop's project form chooses and orders a project's rules (`projects.<name>.rules`): it lists the rules of the enabled bundles, reorders the chosen ones with buttons, shows a listed ref that no longer resolves, and says that a list replaces automatic selection. `assets.ruleChoices` in `akm-cli/workspace` supplies the choices and what `akm rules` loads now, without recording a usage event.
+- An app that embeds the AKM Desktop UI can match its own look: every colour, font, type size, radius, shadow, focus ring, spacing step and page dimension is a CSS custom property on `#akm-web` (the UI's root element), and the app sets them with its own `#akm-web { … }` CSS added to the UI's document, or sent as `{ akmCss }` by `postMessage` from the page that frames it, in answer to the UI's `{ akmReady }`. See [Theming](https://github.com/itlackey/akm/blob/main/desktop/docs/theming.md).
+
+### Changed
+
+- A stable release also moves npm's `next` tag of `akm-cli` and `akm-web` to it, unless `next` holds a newer line's prerelease, so `akm-cli@next` and `akm-web@next` never trail `latest`.
+
+### Fixed
+
+- A git or website bundle named only in config (no lock entry) lists the directory akm reads it from: `akm bundle list` gave it no path, so AKM Desktop showed its Path as "Not available" and "Not a Git repository", and opening one of its files said "Choose a file in an enabled bundle". One not fetched yet still has no path.
+- `akm index` no longer fails with "FOREIGN KEY constraint failed" at "Grouping assets by meaning." when another index build removes an asset while the layout is computed: that layout is not stored, and the build that changed the entries stores its own.
+- `akm bundle update` of a writable git bundle no longer refuses with "points at a different origin" when the checkout's `origin` URL differs from the configured URL only by a credential (`https://user:token@host/…`).
+
 ## [0.10.261135] - 2026-11-27
 
 ### Added

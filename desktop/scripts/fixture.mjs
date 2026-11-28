@@ -82,6 +82,17 @@ export async function createFixture({
     "AKM_STATE_DIR",
   ])
     await mkdir(String(env[key]), { recursive: true });
+  // `crontab` reads the user's table whatever HOME says, so a stub first on PATH keeps the table in the fixture: no
+  // test reads or writes the host's scheduled tasks. With no table it answers as a new account does (exit 1).
+  if (process.platform !== "win32") {
+    const table = path.join(root, "crontab.txt");
+    const crontab = await put(
+      "host-stubs/crontab",
+      `#!/bin/sh\ncase "$1" in -l) [ -f "${table}" ] && exec /bin/cat "${table}"; echo "no crontab for fixture" >&2; exit 1;; -) exec /bin/cat > "${table}";; esac\n`,
+    );
+    await chmod(crontab, 0o755);
+    env.PATH = [path.dirname(crontab), env.PATH].filter(Boolean).join(path.delimiter);
+  }
   const require = createRequire(packageRoot ? path.join(packageRoot, "package.json") : import.meta.url);
   const launcher = path.join(path.dirname(require.resolve("akm-cli/package.json")), "dist", "cli-node.mjs");
   const cleanup = async () => {

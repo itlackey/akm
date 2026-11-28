@@ -27,7 +27,7 @@ host CLI/harnesses strictly for explicit installation and upgrade management.
 | `src/lib/drafts.ts` | Stored editor drafts (session storage), the unsaved flag, and re-keying drafts when a bundle is renamed |
 | `src/lib/*.svelte` | Presentation and review confirmation |
 | `src/lib/navigation.ts` | `goto` for in-app navigation, so Back/forward goes through `beforeNavigate` |
-| `src/lib/ui/` | Desktop-owned presentation: design tokens, escaped Markdown, diff and chart rendering |
+| `src/lib/ui/` | Desktop-owned presentation: design tokens (`tokens.css`, the one place a style value is written), escaped Markdown, diff and chart rendering |
 | `akm-cli/workspace` | Typed operations: reads, writes, validation, policy (revisions, leases, writability), proposals, persistence |
 
 The namespace is a set of typed operations grouped by capability (assets, documents, proposals, bundles, config,

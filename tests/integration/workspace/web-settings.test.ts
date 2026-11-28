@@ -43,6 +43,8 @@ describe("experimental.web schema", () => {
     expect(parse({ allowedHosts: ["akm.internal", "akm.internal:8080", "10.0.0.5", "[::1]", "[::1]:3000"] })).toBe(
       true,
     );
+    // A key akm does not read, such as `tokens`, still loads: `web` passes unknown keys through.
+    expect(parse({ tokens: { "--accent": "#0a7f5a" } })).toBe(true);
   });
 
   test.each([
