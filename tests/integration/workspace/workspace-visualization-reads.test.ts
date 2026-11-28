@@ -16,6 +16,7 @@ import { getDbPath } from "../../../src/core/paths";
 import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { openExistingDatabase } from "../../../src/storage/repositories/index-connection";
+import { deleteEntriesByIds } from "../../../src/storage/repositories/index-entries-repository";
 import { storeLayout } from "../../../src/storage/repositories/index-layout-repository";
 import { upsertEmbedding } from "../../../src/storage/repositories/index-vec-repository";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
@@ -312,6 +313,38 @@ describe("visualization reads", () => {
     expect(second.nodes.ref.filter((ref: string) => !ref.startsWith("stash//"))).toHaveLength(20);
     expect(pairRefs(second).some((ref) => ref.includes("zulu"))).toBe(true);
     expect(pairRefs(second).some((ref) => ref.includes("yankee"))).toBe(false);
+  });
+
+  test("graph: a layout computed while another build changed the entries is not stored", async () => {
+    await seed();
+    const stash = ctx.storage.stashDir;
+    const root = path.join(stash, "..", "bundle-race");
+    fs.mkdirSync(path.join(root, "knowledge"), { recursive: true });
+    for (let i = 0; i < 10; i++) fs.writeFileSync(path.join(root, "knowledge", `race-${i}.md`), `# race page ${i}\n`);
+    writeSandboxConfig({
+      ...makeConfig(stash),
+      bundles: { stash: { path: stash, writable: true }, race: { path: root } },
+      semanticSearchMode: "off",
+    } as never);
+    resetConfigCache();
+    await akmIndex({ stashDir: stash, full: true });
+    const db = openExistingDatabase();
+    const other = openExistingDatabase();
+    try {
+      const ids = (db.prepare("SELECT id FROM entries WHERE bundle_id = 'race'").all() as Array<{ id: number }>).map(
+        (row) => row.id,
+      );
+      for (const [i, id] of ids.entries()) upsertEmbedding(db, id, [1, 0.05 * (i % 4), 0, 0]);
+      // The vectors are read, then another connection deletes an entry before the layout is written.
+      const running = storeLayout(db);
+      deleteEntriesByIds(other, [ids[0]!]);
+      expect(await running).toBe(false);
+      expect(await storeLayout(db)).toBe(true);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM entry_layout").get()).toEqual({ n: ids.length - 1 });
+    } finally {
+      other.close();
+      db.close();
+    }
   });
 
   test("taskRuns: every task's runs of the window, newest first, with what started each", async () => {
