@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A bundle inside a folder that has a `.git` above it no longer fails to list its assets when `git` is not installed ("Executable not found in $PATH: \"git\"" or "spawnSync git ENOENT"), as when a sandbox leaves an empty `/tmp/.git`: akm walks the folder itself, as it does outside a repository.
+
 ## [0.10.261136] - 2026-11-28
 
 ### Added
