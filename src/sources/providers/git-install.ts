@@ -9,6 +9,7 @@ import { isWithin } from "../../core/common";
 import { ConfigError, UsageError } from "../../core/errors";
 import { runGit } from "../../core/git-run";
 import { getRegistryCacheDir } from "../../core/paths";
+import { redactUrlCredentials } from "../../core/redaction";
 import {
   gitCredentialEnvironment,
   parseRegistryRef,
@@ -195,11 +196,9 @@ function isCommitSha(ref: string): boolean {
   return /^[0-9a-f]{40}$/i.test(ref) || /^[0-9a-f]{64}$/i.test(ref);
 }
 
+/** A remote URL as the origin check compares it: without its credentials, trailing `/` or `.git`. */
 function normalizeRemoteUrl(value: string): string {
-  return value
-    .trim()
-    .replace(/\/+$/, "")
-    .replace(/\.git$/i, "");
+  return redactUrlCredentials(value.trim()).replace(/(\.git)?\/*$/i, "");
 }
 
 /**
