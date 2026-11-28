@@ -195,9 +195,11 @@ function isCommitSha(ref: string): boolean {
   return /^[0-9a-f]{40}$/i.test(ref) || /^[0-9a-f]{64}$/i.test(ref);
 }
 
+/** A remote URL as the origin check compares it: without a credential (`user:token@`), trailing `/` or `.git`. */
 function normalizeRemoteUrl(value: string): string {
   return value
     .trim()
+    .replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1")
     .replace(/\/+$/, "")
     .replace(/\.git$/i, "");
 }

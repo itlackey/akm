@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - A git or website bundle named only in config (no lock entry) lists the directory akm reads it from: `akm bundle list` gave it no path, so AKM Desktop showed its Path as "Not available" and "Not a Git repository", and opening one of its files said "Choose a file in an enabled bundle". One not fetched yet still has no path.
+- `akm bundle update` of a writable git bundle no longer refuses with "points at a different origin" when the checkout's `origin` URL differs from the configured URL only by a credential (`https://user:token@host/…`).
 
 ## [0.10.261135] - 2026-11-27
 

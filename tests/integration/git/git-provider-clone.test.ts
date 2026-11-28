@@ -359,6 +359,26 @@ describe("writable Git checkout safety", () => {
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
   });
 
+  test("an origin that differs only by the credential in its URL is the same origin", () => {
+    const fixture = makeWritableFixture();
+    const url = "https://127.0.0.1:9/owner/repo.git";
+    git(["-C", fixture.checkout, "remote", "set-url", "origin", "https://akm:secret@127.0.0.1:9/owner/repo"]);
+    const update = () =>
+      syncExistingWritableCheckout(
+        parsedRef(url),
+        resolvedRef(url, "0".repeat(40)),
+        fixture.contentRoot,
+        "2026-01-01T00:00:00.000Z",
+        [],
+        undefined,
+        true,
+      );
+
+    // Past the origin check: the fetch from the unreachable address is what fails, and its message has no credential.
+    expect(update).toThrow(/could not fetch its expected origin/);
+    expect(update).not.toThrow(/secret/);
+  });
+
   test("a failed fetch keeps local work and reports the failure", () => {
     const fixture = makeWritableFixture();
     const edited = path.join(fixture.contentRoot, "lessons", "seed.md");
