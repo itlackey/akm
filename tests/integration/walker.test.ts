@@ -225,6 +225,21 @@ describe("walkStashFlat", () => {
     expect(results[0]?.absPath.startsWith(stashRoot)).toBe(true);
   });
 
+  test("a .git above the stash with no git installed falls back to the plain walk", () => {
+    // An empty `.git` in a parent (a sandbox leaves one in /tmp) and no `git` on PATH.
+    const parent = tmpDir();
+    const stashRoot = path.join(parent, "stash");
+    fs.mkdirSync(path.join(parent, ".git"));
+    writeFile(path.join(stashRoot, "knowledge", "note.md"), "# Note\n");
+    const noGit = path.join(parent, "bin");
+    fs.mkdirSync(noGit);
+    const walker = path.resolve(import.meta.dir, "../../src/core/adapter/directory/walker.ts");
+    const script = `const { walkStashFlat } = await import(${JSON.stringify(walker)}); console.log(JSON.stringify(walkStashFlat(${JSON.stringify(stashRoot)}).map((file) => file.relPath)));`;
+    const run = spawnSync(process.execPath, ["-e", script], { env: { PATH: noGit }, encoding: "utf8" });
+    expect(run.stderr).toBe("");
+    expect(JSON.parse(run.stdout)).toEqual(["knowledge/note.md"]);
+  });
+
   test("marks a Git snapshot incomplete when a listed file cannot be inspected", () => {
     const root = tmpDir();
     const blocked = path.join(root, "knowledge", "blocked.md");

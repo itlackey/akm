@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261137] - 2026-11-30
+
+### Added
+
+- The daily usage report counts AKM Desktop's use: how many times each of its pages was opened (`desktop page library/search`) and each of its API routes was called (`desktop GET search`), with failures, for the same days as the CLI's counts. Desktop keeps the counts per UTC day in `metrics.db`; `usage.capture: false` keeps them out and `usage.report: false` sends nothing. Names come from Desktop's own page list and route table; a proposal id or project name is never in one. See [Daily usage report](docs/reference/data-and-telemetry.md#daily-usage-report).
+- Every counted event in the usage report carries `period_end`, the last UTC day it counts (`20261129`), since the reporting service files an event under the day it was sent.
+
+### Fixed
+
+- AKM Desktop sends its daily usage report when it has been open since an earlier UTC day: it tried only when its server started, so a Desktop left open across midnight sent none for the new day. It now tries every hour; akm still sends at most one a day.
+- `akm bundle update` of a writable git bundle no longer refuses with "points at a different origin" when a git `url.<base>.insteadOf` rule rewrites its URL (for example https to ssh): akm compares both URLs as git expands them.
+- A bundle inside a folder that has a `.git` above it no longer fails to list its assets when `git` is not installed ("Executable not found in $PATH: \"git\"" or "spawnSync git ENOENT"), as when a sandbox leaves an empty `/tmp/.git`: akm walks the folder itself, as it does outside a repository.
+
 ## [0.10.261136] - 2026-11-28
 
 ### Added

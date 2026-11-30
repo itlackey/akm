@@ -12,6 +12,7 @@
   import { hasStoredDrafts, hasUnsaved } from "../lib/drafts";
   import { navigate } from "../lib/navigation";
   import { pageTitle } from "../lib/page-title";
+  import { usagePage } from "../lib/page-names";
   import Toasts from "../lib/Toasts.svelte";
   import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
   import { showToast } from "../lib/state/toasts.svelte";
@@ -75,6 +76,8 @@
     void tick().then(() => leaveDialog?.showModal());
   });
   afterNavigate((navigation) => {
+    // The page opened, by its name in the usage counts (lib/usage-pages.ts); a failed count is not the person's concern.
+    void api("/desktop/usage/page", {}, { page: usagePage(page.route.id, page.params) }).catch(() => {});
     // A completed save may open its reader while a leave prompt is pending.
     // Once there is no unsaved work, that prompt no longer describes reality.
     if (pending && !hasUnsaved() && !workspace.guard.dirty) {

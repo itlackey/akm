@@ -18,6 +18,7 @@ import {
   UsageError,
 } from "akm-cli/workspace";
 import { compareVersions } from "../engine-skew.js";
+import { USAGE_PAGES } from "../page-names.js";
 import { copyEntry, deleteEntry, makeFolder, moveEntry, revealEntry } from "./features/file-operations.js";
 import { readFile, saveFile } from "./features/files.js";
 import {
@@ -44,9 +45,16 @@ type Params = Record<string, string>;
  * /api/desktop/*; every other path is akm's.
  */
 export type Route =
-  | { method: "GET"; path: RegExp; literal?: boolean; run: (query: URLSearchParams, params: Params) => unknown }
+  | {
+      method: "GET";
+      name: string;
+      path: RegExp;
+      literal?: boolean;
+      run: (query: URLSearchParams, params: Params) => unknown;
+    }
   | {
       method: "POST";
+      name: string;
       path: RegExp;
       limit?: "document";
       literal?: boolean;
@@ -55,8 +63,11 @@ export type Route =
 
 const exact = (path: string) => new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
 const pattern = (path: string) => new RegExp(`^${path.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`);
+/** A route's name in the usage counts: its path as this table writes it, without `/api/` (`proposals/:id/accept`). */
+const nameOf = (path: string) => path.replace(/^\/api\//, "");
 const get = (path: string, run: (query: URLSearchParams, params: Params) => unknown, literal = false): Route => ({
   method: "GET",
+  name: nameOf(path),
   path: path.includes(":") ? pattern(path) : exact(path),
   run,
   literal,
@@ -65,7 +76,16 @@ const post = (
   path: string,
   run: (body: unknown, params: Params) => unknown,
   options: { limit?: "document"; literal?: boolean } = {},
-): Route => ({ method: "POST", path: path.includes(":") ? pattern(path) : exact(path), run, ...options });
+): Route => ({
+  method: "POST",
+  name: nameOf(path),
+  path: path.includes(":") ? pattern(path) : exact(path),
+  run,
+  ...options,
+});
+
+/** Where the app reports a page it opened; its own calls are not counted as API calls. */
+export const USAGE_PAGE_ROUTE = "/api/desktop/usage/page";
 
 const refOf = (query: URLSearchParams) => ({ ref: text(query, "ref").trim() });
 type Input<T> = T extends (input: infer I) => unknown ? I : never;
@@ -99,6 +119,12 @@ export const routes: Route[] = [
     commit: process.env.AKM_DESKTOP_COMMIT,
   })),
   get("/api/desktop/preferences", () => preferencesView()),
+  // A page opened, counted by its name in the usage counts; a name that is not one of Desktop's pages is not counted.
+  post(USAGE_PAGE_ROUTE, (value) => {
+    const { page } = fields<{ page?: unknown }>(value, ["page"], "usage page");
+    if (typeof page === "string" && USAGE_PAGES.has(page)) activity.recordUse(`page ${page}`);
+    return {};
+  }),
   post("/api/desktop/preferences", async (value) => {
     const { theme, updateChannel, pluginChannel } = fields<{
       theme?: unknown;

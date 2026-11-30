@@ -6,6 +6,7 @@ import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { countDesktopUse, flushDesktopUse, readDesktopUse } from "../../../src/cli/desktop-usage";
 import { openUsage, readUsage, type UsageCommand } from "../../../src/cli/usage";
 import { reportUsageIfDue } from "../../../src/cli/usage-report";
 import { resetConfigCache } from "../../../src/core/config/config";
@@ -161,8 +162,7 @@ test("the cli and desktop surfaces claim their own day", async () => {
   expect(await reportUsageIfDue({ surface: "desktop" }, { ...NOW, fetch: fn })).toBe(true);
   expect(events(sent).map((each) => each.eventName)).toEqual(["cli_daily", "desktop_daily"]);
   const { desktop } = readUsage().report;
-  expect(desktop).toMatchObject({ last_day: "2026-11-20", last_outcome: "sent" });
-  expect(desktop?.through).toBeUndefined(); // Desktop sends a snapshot, not counts of past days
+  expect(desktop).toMatchObject({ last_day: "2026-11-20", last_outcome: "sent", through: "2026-11-19" });
 });
 
 test("the install id is the usage store's random instance id: the same on every event, day and surface", async () => {
@@ -298,6 +298,7 @@ test("the cli report counts the complete UTC days after the last accepted one: t
   });
   expect(event(sent, "akm search")?.props).toEqual({
     period_days: 4,
+    period_end: 20261119,
     count: 8,
     failures: 1,
     duration_ms: 600,
@@ -313,6 +314,7 @@ test("the cli report counts the complete UTC days after the last accepted one: t
   });
   expect(event(sent, "akm show")?.props).toEqual({
     period_days: 4,
+    period_end: 20261119,
     count: 2,
     failures: 1,
     duration_ms: 0,
@@ -365,6 +367,8 @@ test("reported every day, each report counts the day before it", async () => {
   expect(event(sent, "akm search")?.props).toMatchObject({ period_days: 1, count: 4 });
   expect(event(sent, "akm improve")?.props).toMatchObject({ period_days: 1, count: 2 });
   expect(event(sent, "akm show")).toBeUndefined();
+  // The service files every event under the time it was sent: each says the last day it counts.
+  for (const each of events(sent)) expect(each.props.period_end).toBe(20261119);
 });
 
 test("nothing a person or their library named is sent: only akm's own names, and numbers", async () => {
@@ -412,6 +416,7 @@ test("nothing a person or their library named is sent: only akm's own names, and
   );
   expect(event(sent, "akm search")?.props).toEqual({
     period_days: 1,
+    period_end: 20261119,
     count: 2,
     failures: 1, // an exit code akm does not name is a failure
     duration_ms: 0,
@@ -433,6 +438,12 @@ test("nothing a person or their library named is sent: only akm's own names, and
   }
   // What is set up, as counts: the disabled bundle is not counted, and no index means no asset counts (none is built).
   expect(event(sent, "desktop_daily")?.props).toEqual({
+    // Desktop's totals for the days counted: none used, from the day collection started.
+    period_days: 19,
+    period_end: 20261119,
+    page_views: 0,
+    api_calls: 0,
+    failures: 0,
     bundles: 2,
     bundles_git: 1,
     bundles_website: 0,
@@ -471,15 +482,50 @@ test("a report over 25 events goes in several requests under the one limit, and 
   expect(readUsage().report.cli).toMatchObject({ through: "2026-11-20", last_outcome: "sent" });
 });
 
-test("the desktop report is one event: what is set up and the library, with no command counts", async () => {
+test("the desktop report counts Desktop's pages and API calls for the same days, by the names Desktop gave them", async () => {
   sandbox();
   seed("2026-11-01", [{ day: "2026-11-19", command: ["search"], source: "user", attempts: 1 }]);
+  setRow("report.desktop.through", "2026-11-17");
+  const on = (utcDay: string) => new Date(`${utcDay}T12:00:00Z`);
+  countDesktopUse("page library/search", false, on("2026-11-17")); // accepted by an earlier report
+  for (let n = 0; n < 3; n++) countDesktopUse("page library/search", false, on("2026-11-18"));
+  countDesktopUse("page activity/overview", false, on("2026-11-19"));
+  countDesktopUse("GET search", false, on("2026-11-19"));
+  countDesktopUse("GET search", true, on("2026-11-19"));
+  countDesktopUse("POST config/connections/remove-something-long", false, on("2026-11-19")); // too long for a name
+  countDesktopUse("page /home/someone/notes", false, on("2026-11-19")); // not a name Desktop gives: not counted
+  countDesktopUse("GET search", false, on("2026-11-20")); // today: not complete
+  flushDesktopUse();
   const { fn, sent } = fakeFetch();
-  await reportUsageIfDue({ surface: "desktop" }, { ...NOW, fetch: fn });
-  expect(events(sent).map((each) => each.eventName)).toEqual(["desktop_daily"]);
-  const props = event(sent, "desktop_daily")?.props as Record<string, number>;
-  expect(props.commands).toBeUndefined();
-  expect(props.bundles).toBeGreaterThanOrEqual(0);
+  expect(await reportUsageIfDue({ surface: "desktop" }, { ...NOW, fetch: fn })).toBe(true);
+  expect(events(sent).map((each) => each.eventName)).toEqual([
+    "desktop_daily",
+    "desktop GET search",
+    "desktop page activity/overview",
+    "desktop page library/search",
+  ]);
+  const daily = event(sent, "desktop_daily")?.props as Record<string, number>;
+  expect(daily).toMatchObject({ period_days: 2, period_end: 20261119, page_views: 4, api_calls: 3, failures: 1 });
+  expect(daily.commands).toBeUndefined();
+  expect(daily.bundles).toBeGreaterThanOrEqual(0);
+  expect(event(sent, "desktop GET search")?.props).toEqual({
+    period_days: 2,
+    period_end: 20261119,
+    count: 2,
+    failures: 1,
+  });
+  expect(event(sent, "desktop page library/search")?.props).toMatchObject({ count: 3 });
+  expect(JSON.stringify(sent)).not.toContain("someone");
+  expect(readUsage().report.desktop).toMatchObject({ through: "2026-11-19" });
+});
+
+test("usage.capture: false keeps Desktop's counts out of the store", async () => {
+  sandbox();
+  writeSandboxConfig({ usage: { capture: false } });
+  resetConfigCache();
+  countDesktopUse("GET search", false, new Date("2026-11-19T12:00:00Z"));
+  flushDesktopUse();
+  expect(readDesktopUse("2026-11-19", "2026-11-19")).toEqual([]);
 });
 
 test("asset counts are named only for akm's own types; every other type is counted as assets_other", async () => {

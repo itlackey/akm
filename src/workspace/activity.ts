@@ -6,6 +6,7 @@
 
 import fs from "node:fs";
 import os from "node:os";
+import { countDesktopUse } from "../cli/desktop-usage";
 import { reportUsageIfDue } from "../cli/usage-report";
 import { akmHealth, parseHealthSince } from "../commands/health";
 import { buildTasks } from "../commands/metrics/collect";
@@ -51,9 +52,14 @@ export function meta() {
   };
 }
 
-/** The Desktop daily usage report, once at server start: sent at most once a UTC day, never throws, `true` when sent. */
+/** The Desktop daily usage report: sent at most once a UTC day however often it is tried, never throws, `true` when sent. */
 export function reportUsage(): Promise<boolean> {
   return reportUsageIfDue({ surface: "desktop" });
+}
+
+/** Count one use of a Desktop page (`page library/search`) or API route (`GET search`), by the name Desktop gave it. */
+export function recordUse(name: string, failed = false): void {
+  countDesktopUse(name, failed);
 }
 
 const IMPROVE_ERRORS_SHOWN = 20;

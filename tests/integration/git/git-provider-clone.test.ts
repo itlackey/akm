@@ -379,6 +379,26 @@ describe("writable Git checkout safety", () => {
     expect(update).not.toThrow(/secret/);
   });
 
+  test("an origin that a git insteadOf rule rewrites is the same origin", () => {
+    const fixture = makeWritableFixture();
+    const url = "https://127.0.0.1:9/owner/repo.git";
+    git(["-C", fixture.checkout, "remote", "set-url", "origin", url]);
+    git(["-C", fixture.checkout, "config", "url.ssh://git@127.0.0.1:9/.insteadOf", "https://127.0.0.1:9/"]);
+    const update = () =>
+      syncExistingWritableCheckout(
+        parsedRef(url),
+        resolvedRef(url, "0".repeat(40)),
+        fixture.contentRoot,
+        "2026-01-01T00:00:00.000Z",
+        [],
+        undefined,
+        true,
+      );
+
+    // Past the origin check: the fetch from the unreachable address is what fails.
+    expect(update).toThrow(/could not fetch its expected origin/);
+  });
+
   test("a failed fetch keeps local work and reports the failure", () => {
     const fixture = makeWritableFixture();
     const edited = path.join(fixture.contentRoot, "lessons", "seed.md");

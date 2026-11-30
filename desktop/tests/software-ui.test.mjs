@@ -278,4 +278,7 @@ else {process.exitCode=1}
     false,
     "No horizontal overflow at 320",
   );
+  // The server stops before the browser closes, so a software read still in flight would reach the route above after
+  // the server has gone and its route.fetch() would reject with nothing to catch it.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

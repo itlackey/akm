@@ -11,9 +11,8 @@
  * The helper below builds one bundle's plan exactly as `akm task sync` does.
  */
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { _setWarnSinkForTests } from "../../src/core/warn";
 import {
@@ -27,6 +26,7 @@ import {
   compileSchedulerSources,
   planSchedulerSync as planInstalledRows,
 } from "../../src/tasks/scheduler-sync";
+import { makeSandboxDir } from "../_helpers/sandbox";
 import { overrideSeam } from "../_helpers/seams";
 
 interface PlanInput extends CompileSchedulerSourcesInput {
@@ -59,8 +59,15 @@ async function planSchedulerSync(input: PlanInput) {
   return { ...plan, failures: [...compiled.failures, ...plan.failures] };
 }
 
+const cleanups: Array<() => void> = [];
+afterAll(() => {
+  for (const cleanup of cleanups) cleanup();
+});
+
 function root(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "akm-scheduler-sync-v4-"));
+  const { dir, cleanup } = makeSandboxDir("akm-scheduler-sync-v4");
+  cleanups.push(cleanup);
+  return dir;
 }
 
 function write(file: string, content: string): void {

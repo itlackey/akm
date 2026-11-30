@@ -16,9 +16,14 @@ if (!shared.__akmWeb && process.env.AKM_WEB_SECRET && process.env.AKM_DESKTOP_OR
   shared.__akmWeb = { secret: process.env.AKM_WEB_SECRET, origin: process.env.AKM_DESKTOP_ORIGIN, frameParents: [] };
 delete process.env.AKM_WEB_SECRET;
 
-// The daily usage report (docs/reference/data-and-telemetry.md): once at server start, in the background, never
-// throws. akm decides whether it is due; `usage.report: false` in the config turns it off.
+// The daily usage report (docs/reference/data-and-telemetry.md): tried at server start and then every hour, in the
+// background, so a Desktop left open past midnight UTC still sends the new day's. It never throws. akm decides whether it
+// is due, at most once a UTC day; `usage.report: false` in the config turns it off. A dev server re-evaluates this
+// module, so the timer is kept on globalThis and started once.
+const reporting = globalThis as { __akmUsageReport?: ReturnType<typeof setInterval> };
 void activity.reportUsage();
+reporting.__akmUsageReport ??= setInterval(() => void activity.reportUsage(), 60 * 60 * 1000);
+reporting.__akmUsageReport.unref?.();
 
 const page = (title: string, body: string) =>
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>:root{color-scheme:light dark}body{font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}form{display:grid;gap:12px;width:min(22rem,90vw)}input,button{font:inherit;padding:.5rem}p{margin:0}.error{color:#c00}</style>${body}</html>`;
