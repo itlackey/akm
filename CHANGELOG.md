@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261137] - 2026-11-30
+
 ### Added
 
 - The daily usage report counts AKM Desktop's use: how many times each of its pages was opened (`desktop page library/search`) and each of its API routes was called (`desktop GET search`), with failures, for the same days as the CLI's counts. Desktop keeps the counts per UTC day in `metrics.db`; `usage.capture: false` keeps them out and `usage.report: false` sends nothing. Names come from Desktop's own page list and route table; a proposal id or project name is never in one. See [Daily usage report](docs/reference/data-and-telemetry.md#daily-usage-report).
