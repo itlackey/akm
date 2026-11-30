@@ -14,6 +14,7 @@ import { getParsedInvocation } from "../../cli/invocation";
 import { getStringArg, PROJECT_ARG, parsePositiveIntFlag } from "../../cli/parse-args";
 import { defineJsonCommand, output, parseAllFlagValues } from "../../cli/shared";
 import { setResolvedUsageAssetType } from "../../cli/usage";
+import { noteUsage } from "../../cli/usage-kinds";
 import type { ScopeFilters } from "../../core/adapter/types";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { parseMetaRef } from "../../core/asset/stash-meta";
@@ -135,6 +136,7 @@ export const searchCommand = defineJsonCommand({
       project: projectContext(project, filters),
       byUsage: args["by-usage"] === true,
     });
+    if (result.hits.length === 0) noteUsage("results_none");
     output("search", view ? { ...result, project: view } : result);
   },
 });
@@ -275,6 +277,7 @@ export const curateCommand = defineJsonCommand({
       },
       outputMode,
     );
+    if (curated.items.length === 0) noteUsage("results_none");
     if (packBudget !== undefined) {
       const packed = await packCuratedHits(curated, packBudget);
       if (outputMode.format === "text" || outputMode.format === "md") {

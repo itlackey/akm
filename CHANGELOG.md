@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The daily usage report says more about why commands fail, still only in akm's own names and numbers. `akm upgrade` reports whether akm was upgraded, how it is installed (`install_bun`), the migration's status and each harness plugin's outcome (`plugin_claude-code_failed`), never a message. `akm search` and `akm curate` report the runs that found nothing (`results_none`). A flag typed on a command that does not declare it is counted by name when akm declares it on another command (`uflag_api-key-env`); any other unknown spelling, and an asset's own input flag, stays unnamed. The daily event counts the configured harnesses by platform (`harness_claude`). See [Daily usage report](docs/reference/data-and-telemetry.md#daily-usage-report).
+
 ### Fixed
 
 - A `config.json` that starts with a UTF-8 byte-order mark, as Windows PowerShell 5.1 writes one (`Set-Content -Encoding UTF8`, `Out-File`), loads again: akm refused it with `INVALID_CONFIG_FILE` ("Unrecognized token"). The same holds for the other JSON-with-comments files akm reads.

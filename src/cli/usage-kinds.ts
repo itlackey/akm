@@ -9,6 +9,7 @@
  */
 
 import { AKM_ERROR_CODES } from "../core/errors";
+import type { PluginHarness, PluginUpgradeEntry, UpgradeResponse } from "../sources/types";
 import { resolveAgentIdentity } from "../workflows/runtime/agent-identity";
 import type { ArgDefinition, ArgumentUsage, InvocationUsage, UsageCommand } from "./usage";
 
@@ -17,11 +18,102 @@ let errorCode: string | undefined;
 export function setUsageErrorCode(code: string | undefined): void {
   if (code !== undefined && AKM_ERROR_CODES.has(code)) errorCode = code;
 }
-/** The code set since the last take, cleared: usage capture reads it once, when the command finishes. */
-export function takeUsageErrorCode(): string | undefined {
-  const code = errorCode;
+
+const PLUGIN_HARNESSES = ["claude-code", "codex", "opencode", "opencode-v2"] satisfies PluginHarness[];
+const PLUGIN_OUTCOMES = [
+  "updated",
+  "current",
+  "skipped",
+  "deferred",
+  "failed",
+  "pending",
+  "unknown",
+] satisfies PluginUpgradeEntry["outcome"][];
+const MIGRATION_STATUSES = ["current", "ready", "blocked", "failed"] satisfies NonNullable<
+  UpgradeResponse["migration"]
+>["status"][];
+const INSTALL_METHODS = [
+  "binary",
+  "bun",
+  "npm",
+  "pnpm",
+  "package-local",
+  "unknown",
+] satisfies UpgradeResponse["installMethod"][];
+
+/**
+ * What a command may add to its outcome, each counted in the daily usage report under its own name: every one is
+ * built from akm's own closed lists. `results_none`: a search or curate that found nothing. From `akm upgrade`:
+ * `upgraded`, `install_<method>`, `migration_<status>` and `plugin_<harness>_<outcome>`.
+ */
+export const USAGE_NOTES: ReadonlySet<string> = new Set([
+  "results_none",
+  "upgraded",
+  ...INSTALL_METHODS.map((method) => `install_${method}`),
+  ...MIGRATION_STATUSES.map((status) => `migration_${status}`),
+  ...PLUGIN_HARNESSES.flatMap((harness) => PLUGIN_OUTCOMES.map((outcome) => `plugin_${harness}_${outcome}`)),
+]);
+
+let notes = new Set<string>();
+/** Add notes to the running command's outcome; a name outside {@link USAGE_NOTES} is not kept. */
+export function noteUsage(...names: string[]): void {
+  for (const name of names) if (USAGE_NOTES.has(name)) notes.add(name);
+}
+
+/** What `akm upgrade` came to, as notes: whether akm was upgraded, how it is installed, the migration, each plugin. */
+export function noteUpgrade(result: UpgradeResponse & { plugins: PluginUpgradeEntry[] }): void {
+  if (result.upgraded) noteUsage("upgraded");
+  noteUsage(`install_${result.installMethod}`);
+  if (result.migration) noteUsage(`migration_${result.migration.status}`);
+  for (const plugin of result.plugins) noteUsage(`plugin_${plugin.harness}_${plugin.outcome}`);
+}
+
+/**
+ * The error code and notes set since the last take, cleared: usage capture reads them once, when the command finishes
+ * as `category`. A success never keeps the code of an error the command recovered from.
+ */
+export function takeUsageOutcome(category?: string): { code: string | undefined; notes: string[] } {
+  const taken = { code: category === "success" ? undefined : errorCode, notes: [...notes].sort() };
   errorCode = undefined;
-  return code;
+  notes = new Set();
+  return taken;
+}
+
+/**
+ * The outcome an aggregate counts: `<category>:<exit code>:<asset type, or "unresolved">`, then `:<error code>` when
+ * there was one, then `:<notes>` joined by `+` when the command added any (with an empty error code when it had none).
+ */
+export function outcomeKey(category: string, exitCode: number, type: string, code?: string, added: string[] = []) {
+  const key = `${category}:${exitCode}:${type}${code || added.length ? `:${code ?? ""}` : ""}`;
+  return added.length ? `${key}:${added.join("+")}` : key;
+}
+
+/** Every flag name akm declares anywhere in its command tree, aliases included. */
+const declaredFlagCache = new WeakMap<UsageCommand, ReadonlySet<string>>();
+export function declaredFlags(root: UsageCommand): ReadonlySet<string> {
+  const cached = declaredFlagCache.get(root);
+  if (cached) return cached;
+  const names = new Set<string>();
+  const walk = (node: UsageCommand) => {
+    for (const [name, definition] of Object.entries(node.args ?? {})) {
+      if (definition.type === "positional") continue;
+      names.add(name);
+      for (const alias of [definition.alias ?? []].flat()) names.add(alias);
+    }
+    for (const sub of Object.values(node.subCommands ?? {})) walk(sub);
+  };
+  walk(root);
+  declaredFlagCache.set(root, names);
+  return names;
+}
+
+/**
+ * How an unknown long flag is spelled in the usage record: `--<name>` when akm declares a flag of that name on some
+ * other command (typed on the wrong one), else `[redacted]`, since an unknown spelling can carry anything. An
+ * `assetInput` (a flag after `akm run <ref>` and the like) is the asset's own input, never named.
+ */
+export function unknownFlagSpelling(root: UsageCommand, spelling: string, assetInput: boolean): string {
+  return !assetInput && declaredFlags(root).has(spelling) ? `--${spelling}` : "[redacted]";
 }
 
 /** The categories that are not failures: a success, a health warning (exit 4) and a cancellation (a signal). */
