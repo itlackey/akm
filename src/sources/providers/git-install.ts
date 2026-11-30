@@ -7,9 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../../core/common";
 import { ConfigError, UsageError } from "../../core/errors";
-import { runGit } from "../../core/git-run";
+import { comparableRemoteUrl, runGit } from "../../core/git-run";
 import { getRegistryCacheDir } from "../../core/paths";
-import { redactUrlCredentials } from "../../core/redaction";
 import {
   gitCredentialEnvironment,
   parseRegistryRef,
@@ -194,11 +193,6 @@ export function assertNoIgnoredPathOverwrite(repoDir: string, targetRevision: st
  */
 function isCommitSha(ref: string): boolean {
   return /^[0-9a-f]{40}$/i.test(ref) || /^[0-9a-f]{64}$/i.test(ref);
-}
-
-/** A remote URL as the origin check compares it: without its credentials, trailing `/` or `.git`. */
-function normalizeRemoteUrl(value: string): string {
-  return redactUrlCredentials(value.trim()).replace(/(\.git)?\/*$/i, "");
 }
 
 /**
@@ -423,8 +417,8 @@ export function syncExistingWritableCheckout(
   }
   const shownRepo = path.resolve(shownRoot, path.relative(root, repoDir));
 
-  const remote = runGit(["-C", repoDir, "remote", "get-url", "origin"]);
-  if (remote.status !== 0 || normalizeRemoteUrl(remote.stdout) !== normalizeRemoteUrl(parsed.url)) {
+  const origin = comparableRemoteUrl(repoDir, "origin");
+  if (origin === undefined || origin !== comparableRemoteUrl(repoDir, parsed.url)) {
     throw new UsageError(
       `Writable Git install at ${shownRoot} points at a different origin; refusing to update or replace the checkout.`,
     );
