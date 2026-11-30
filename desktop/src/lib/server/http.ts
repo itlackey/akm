@@ -4,6 +4,7 @@
 
 import {
   AkmError,
+  activity,
   CONFLICT_CODES,
   clearAdapterCaches,
   embedPendingWrites,
@@ -11,7 +12,7 @@ import {
 } from "akm-cli/workspace";
 import { NEWER_INDEX_MESSAGE } from "../engine-skew.js";
 import { HttpFailure } from "./input.js";
-import { type Route, routes } from "./routes.js";
+import { type Route, routes, USAGE_PAGE_ROUTE } from "./routes.js";
 import { failure } from "./security.js";
 
 /** The one place an error becomes an HTTP status and code. */
@@ -92,6 +93,8 @@ export async function dispatch(request: Request, url: URL): Promise<Response> {
   const { route, params } = found;
   // What akm read of a keyring or vault lives for one request.
   clearAdapterCaches();
+  // Each call is counted by the route's name in the usage counts; the app's report of a page it opened is not a call.
+  let ok = false;
   try {
     let input: unknown = url.searchParams;
     if (route.method === "POST") {
@@ -99,10 +102,12 @@ export async function dispatch(request: Request, url: URL): Promise<Response> {
       if (input instanceof Response) return input;
     }
     const data = await route.run(input as never, params);
+    ok = true;
     return route.literal ? literal(data) : success(data);
   } catch (error) {
     return failed(error);
   } finally {
+    if (url.pathname !== USAGE_PAGE_ROUTE) activity.recordUse(`${route.method} ${route.name}`, !ok);
     // The vectors of the rows this request's writes recorded, before the request ends (fail-open).
     await embedPendingWrites();
   }
