@@ -7,8 +7,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { convertBundleComponents } from "./config/convert-bundle-components";
 import { ConfigError } from "./errors";
+import { stripJsonComments } from "./jsonc";
 import { getConfigPath, getDefaultStashDir, getRegistryCacheDir, getRegistryIndexCacheDir } from "./paths";
 import { isTerminal } from "./stdio";
+
+export { stripJsonComments } from "./jsonc";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -97,52 +100,6 @@ export function readTextFile(filePath: string, label = "File"): string {
  *      don't fail on those mounts. Windows does not support opening a
  *      directory for fsync, so the directory-sync step is skipped there.
  */
-/**
- * Strip JavaScript-style comments from a JSON string (JSONC support).
- * Handles `//` line comments, which end at a line feed or a carriage return,
- * and `/* *​/` block comments while preserving comment-like sequences inside
- * quoted strings.
- */
-export function stripJsonComments(text: string): string {
-  let result = "";
-  let i = 0;
-  let inString = false;
-  while (i < text.length) {
-    if (inString) {
-      if (text[i] === "\\") {
-        result += text[i] + (text[i + 1] ?? "");
-        i += 2;
-        continue;
-      }
-      if (text[i] === '"') {
-        inString = false;
-      }
-      result += text[i];
-      i++;
-      continue;
-    }
-    if (text[i] === '"') {
-      inString = true;
-      result += text[i];
-      i++;
-      continue;
-    }
-    if (text[i] === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
-      continue;
-    }
-    if (text[i] === "/" && text[i + 1] === "*") {
-      i += 2;
-      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
-      i += 2;
-      continue;
-    }
-    result += text[i];
-    i++;
-  }
-  return result;
-}
-
 /**
  * The mode to rewrite an existing USER-owned file with.
  *

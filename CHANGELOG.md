@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A `config.json` that starts with a UTF-8 byte-order mark, as Windows PowerShell 5.1 writes one (`Set-Content -Encoding UTF8`, `Out-File`), loads again: akm refused it with `INVALID_CONFIG_FILE` ("Unrecognized token"). The same holds for the other JSON-with-comments files akm reads.
+
 ## [0.10.261137] - 2026-11-30
 
 ### Added
