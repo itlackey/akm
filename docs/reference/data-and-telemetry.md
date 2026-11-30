@@ -256,14 +256,18 @@ knows, its asset types, its error codes. Anything you
 or a bundle named is counted as `other` or `[unknown]`, or left out: a custom
 asset type, a task's own input flag, a harness akm does not know, a command that
 does not exist. Nothing is read from an argument's value, a ref, a path, a
-bundle's name or a file.
+bundle's name or a file. Desktop's pages and API routes are named by Desktop's own
+page list and route table, with any value a person chose (a proposal's id, a
+project's name) left out.
 
 - **When:** after a command finishes (one command a day pays for it, within a
-  1.5 second limit) or, for Desktop, in the background when its server starts.
+  1.5 second limit) or, for Desktop, in the background when its server starts
+  and then every hour, so a Desktop left open across midnight UTC still sends
+  the new day's.
   Nothing is ever printed or changed in a command's result. A fresh data
   directory sends nothing until its next UTC day. A failed send is not retried
-  that day; the next day's CLI report counts the days a failed one missed.
-  The first CLI report counts from the day collection started, so the install
+  that day; the next day's report counts the days a failed one missed.
+  The first report counts from the day collection started, so the install
   day is counted.
 - **Install id:** the random instance UUID of `metrics.db` (see
   [CLI usage counts](#cli-usage-counts)), sent as the session id of every event,
@@ -280,15 +284,21 @@ bundle's name or a file.
     own asset types (skill, command, and so on) and `assets_other` for every
     other type. They are left out when there is no readable index; the report
     never builds or changes the index.
-  - From the CLI only, totals for the period: `period_days` (the complete UTC
-    days after the last one the server accepted, up to yesterday; for the first
-    report, from the day collection started), `commands`, `failures` (the runs
-    that ended in an error category: a health warning or a cancellation is not
-    a failure), `src_<source>` for each event source and `h_<harness>` for each
-    agent harness that ran akm.
-- **Command events (CLI only):** one for each command that ran in the period,
+  - Totals for the period: `period_days` (the complete UTC days after the last
+    one the server accepted, up to yesterday; for the first report, from the
+    day collection started) and `period_end`, the last of those days as a
+    number (`20261129`): the service files every event under the time it was
+    sent, the day after the days it counts.
+  - From the CLI: `commands`, `failures` (the runs that ended in an error
+    category: a health warning or a cancellation is not a failure),
+    `src_<source>` for each event source and `h_<harness>` for each agent
+    harness that ran akm.
+  - From Desktop: `page_views` (pages opened), `api_calls` (calls to its API
+    routes) and `failures` (calls that ended in an error).
+- **Command events (CLI):** one for each command that ran in the period,
   named as it was typed: `akm search`, `akm task run`, `akm health`. A command
-  that does not exist is `akm [unknown]`. Each carries `period_days`, `count`,
+  that does not exist is `akm [unknown]`. Each carries `period_days`,
+  `period_end`, `count`,
   `failures`, `duration_ms` (the total), `src_<source>` and `h_<harness>` as
   above (`h_other` for a harness akm does not know), and:
   - `flag_<name>`: the runs in which a flag akm declares was typed. For
@@ -305,6 +315,14 @@ bundle's name or a file.
     flag akm marks Deprecated.
   - `type_<asset type>`: the runs of `akm show` and `akm run` by the type of
     asset they resolved (`type_other` for a type that is not akm's own).
+- **Page and route events (Desktop):** one for each page opened in the period,
+  named by its page (`desktop page library/search`, `desktop page review`),
+  and one for each API route called, named by its method and route
+  (`desktop GET search`, `desktop POST proposals/:id/accept`). Each carries
+  `period_days`, `period_end`, `count` and `failures`. Desktop keeps these
+  counts per UTC day in `metrics.db` (table `desktop_usage_daily`), writing
+  them at most once a minute and when it exits; `usage.capture: false` keeps
+  them out.
 - **System fields, on every event:** `osName` (Linux, macOS or Windows),
   `osVersion` (the numbers of the release only), `locale` (language, script and
   region only), `engineName` and `engineVersion` (`bun` or `node`), `appVersion`

@@ -4,8 +4,9 @@
 
 /**
  * The daily usage report: at most once per surface (`cli`, `desktop`) per UTC day, to akm's privately hosted
- * reporting service. Each surface sends one `<surface>_daily` event (what is set up, how big the library is), and
- * the CLI one event per command that ran (`akm task run`) with its counts.
+ * reporting service. Each surface sends one `<surface>_daily` event (what is set up, how big the library is, and its
+ * totals for the days counted), then the CLI one event per command that ran (`akm task run`) and Desktop one per page
+ * opened and API route called (`desktop page library/search`), each with its counts.
  *
  * What may be sent is decided here and nowhere else. Every prop value is a number. Every event name and prop key is
  * built from akm's own definitions: its command tree, its declared flags and their closed value lists, which of
@@ -26,6 +27,7 @@ import { DETAIL_VALUES, OUTPUT_FORMATS } from "../output/context";
 import { openDatabase } from "../storage/database";
 import { getEntryCountByType } from "../storage/repositories/index-entries-repository";
 import { pkgVersion } from "../version";
+import { flushDesktopUse, readDesktopUse } from "./desktop-usage";
 import { EXIT_CATEGORIES, openUsage, readUsage, type UsageCommand } from "./usage";
 import { CLI_USAGE_SOURCES, deprecatedUse, isFailureCategory } from "./usage-kinds";
 
@@ -89,6 +91,18 @@ function addDays(utcDay: string, days: number): string {
   return day(new Date(Date.parse(`${utcDay}T00:00:00Z`) + days * DAY_MS));
 }
 
+/**
+ * The complete UTC days a report counts: after `through` (the last day the server accepted), else from `started`, up to
+ * yesterday. `end` is the last of them as a number (20261129): the service files an event under the time it was sent.
+ */
+function period(through: string | undefined, started: string, today: string) {
+  const since = through === undefined ? started : addDays(through, 1);
+  const until = addDays(today, -1);
+  if (since > until) return undefined;
+  const days = (Date.parse(`${until}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) / DAY_MS + 1;
+  return { since, until, days, end: Number(until.replaceAll("-", "")) };
+}
+
 /** Set a meta row only forward: a day that is not later than the stored one changes nothing. */
 const SET_LATER =
   "INSERT INTO cli_usage_meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE cli_usage_meta.value < excluded.value";
@@ -128,8 +142,8 @@ function claimDay(
 type SendOutcome = { outcome: "sent" | "rejected" | "failed"; detail: string };
 
 /**
- * Keep what this attempt came to, for `akm doctor metrics usage`, and on an accepted CLI report the last day its
- * counts reach, so the next report starts after it. A failed send leaves that day where it was: the next day's
+ * Keep what this attempt came to, for `akm doctor metrics usage`, and on an accepted report the last day its counts
+ * reach, so the next report starts after it. A failed send leaves that day where it was: the next day's
  * report counts the days this one missed.
  */
 function record(surface: ReportSurface, outcome: SendOutcome, through: string | undefined) {
@@ -176,14 +190,14 @@ function definedCommand(root: UsageCommand, path: readonly string[]) {
  * Without the command tree (`root`) no command can be checked against it, so only the totals are counted.
  */
 function cliCounts(root: UsageCommand | undefined, through: string | undefined, started: string, today: string) {
-  const since = through === undefined ? started : addDays(through, 1);
-  const until = addDays(today, -1);
   const totals: Counts = { period_days: 0, commands: 0, failures: 0 };
   for (const source of CLI_USAGE_SOURCES) totals[`src_${source}`] = 0;
-  const commands = new Map<string, Counts>();
-  if (since > until) return { totals, commands };
-  totals.period_days = (Date.parse(`${until}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) / DAY_MS + 1;
-  for (const row of readUsage({ since, until, aggregatesOnly: true }).aggregates) {
+  const events = new Map<string, Counts>();
+  const span = period(through, started, today);
+  if (!span) return { totals, events };
+  totals.period_days = span.days;
+  totals.period_end = span.end;
+  for (const row of readUsage({ since: span.since, until: span.until, aggregatesOnly: true }).aggregates) {
     const dimensions = row.dimensions as {
       command?: string[];
       invokedCommand?: string[];
@@ -230,14 +244,43 @@ function cliCounts(root: UsageCommand | undefined, through: string | undefined, 
       if (type !== "unresolved") add(counted, `type_${isKnownType(type) ? type : "other"}`, n);
       if (code !== undefined && AKM_ERROR_CODES.has(code)) add(counted, `err_${code}`, n);
     }
-    const props = commands.get(name) ?? { period_days: totals.period_days, count: 0, failures: 0, duration_ms: 0 };
-    commands.set(name, props);
+    const props = events.get(name) ?? {
+      period_days: span.days,
+      period_end: span.end,
+      count: 0,
+      failures: 0,
+      duration_ms: 0,
+    };
+    events.set(name, props);
     add(props, "count", attempts);
     add(props, "failures", failures);
     add(props, "duration_ms", Number(row.duration_ms));
     for (const [key, n] of Object.entries(counted)) add(props, key, n);
   }
-  return { totals, commands };
+  return { totals, events };
+}
+
+/**
+ * Desktop's counts for the same days as the CLI's: totals for the daily event, and one event for each of its pages
+ * opened (`desktop page library/search`) and API routes called (`desktop GET search`), as Desktop named them. A name
+ * longer than the service accepts is in the totals only.
+ */
+function desktopCounts(through: string | undefined, started: string, today: string) {
+  flushDesktopUse();
+  const totals: Counts = { period_days: 0, page_views: 0, api_calls: 0, failures: 0 };
+  const events = new Map<string, Counts>();
+  const span = period(through, started, today);
+  if (!span) return { totals, events };
+  totals.period_days = span.days;
+  totals.period_end = span.end;
+  for (const { name, count, failures } of readDesktopUse(span.since, span.until)) {
+    add(totals, name.startsWith("page ") ? "page_views" : "api_calls", count);
+    add(totals, "failures", failures);
+    const eventName = `desktop ${name}`;
+    if (eventName.length <= KEY_MAX)
+      events.set(eventName, { period_days: span.days, period_end: span.end, count, failures });
+  }
+  return { totals, events };
 }
 
 /** What is set up, as counts and 0/1 switches from the effective config: never a name, a path or a URL. */
@@ -362,7 +405,10 @@ export async function reportUsageIfDue(
     const today = day(now);
     const claim = claimDay(surface, today);
     if (!claim) return false;
-    const cli = surface === "cli" ? cliCounts(commands, claim.through, claim.started, today) : undefined;
+    const counts =
+      surface === "cli"
+        ? cliCounts(commands, claim.through, claim.started, today)
+        : desktopCounts(claim.through, claim.started, today);
     const system = systemProps(version);
     const event = (eventName: string, props: Counts) => ({
       timestamp: now.toISOString(),
@@ -373,12 +419,12 @@ export async function reportUsageIfDue(
     });
     const outcome = await send(
       [
-        event(`${surface}_daily`, { ...cli?.totals, ...setupSnapshot(), ...librarySnapshot() }),
-        ...[...(cli?.commands ?? [])].map(([name, props]) => event(name, props)),
+        event(`${surface}_daily`, { ...counts.totals, ...setupSnapshot(), ...librarySnapshot() }),
+        ...[...counts.events].map(([name, props]) => event(name, props)),
       ],
       deps,
     );
-    record(surface, outcome, outcome.outcome === "sent" && cli ? addDays(today, -1) : undefined);
+    record(surface, outcome, outcome.outcome === "sent" ? addDays(today, -1) : undefined);
     return outcome.outcome === "sent";
   } catch {
     return false;

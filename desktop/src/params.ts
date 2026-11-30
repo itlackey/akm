@@ -3,12 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { defineParams } from "@sveltejs/kit/params";
+import { PARAM_VALUES } from "./lib/page-names.ts";
 
-const oneOf = (values: string[]) => (value: string) => (values.includes(value) ? value : undefined);
+const oneOf = (values: readonly string[]) => (value: string) => (values.includes(value) ? value : undefined);
 
 export const params = defineParams({
-  libraryView: oneOf(["search", "asset", "files", "edit", "new-sensitive", "compare", "map"]),
-  activityView: oneOf(["overview", "improve", "history", "replay"]),
-  projectSub: oneOf(["edit", "assets", "asset"]),
-  settingsSection: oneOf(["bundles", "connections", "config", "software"]),
+  libraryView: oneOf(PARAM_VALUES.libraryView),
+  activityView: oneOf(PARAM_VALUES.activityView),
+  projectSub: oneOf(PARAM_VALUES.projectSub),
+  settingsSection: oneOf(PARAM_VALUES.settingsSection),
 });

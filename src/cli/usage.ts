@@ -257,7 +257,7 @@ export function setResolvedUsageAssetType(type: string, executor?: UsageCommand)
 }
 
 /** `usage.capture: false` in the config file turns capture off; anything else, or an unreadable file, leaves it on. */
-function captureDisabledByConfig(): boolean {
+export function captureDisabledByConfig(): boolean {
   return peekConfigValue(["usage", "capture"]) === false;
 }
 
