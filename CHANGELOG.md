@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `akm bundle update` of a writable git bundle no longer refuses with "points at a different origin" when a git `url.<base>.insteadOf` rule rewrites its URL (for example https to ssh): akm compares both URLs as git expands them.
 - A bundle inside a folder that has a `.git` above it no longer fails to list its assets when `git` is not installed ("Executable not found in $PATH: \"git\"" or "spawnSync git ENOENT"), as when a sandbox leaves an empty `/tmp/.git`: akm walks the folder itself, as it does outside a repository.
 
 ## [0.10.261136] - 2026-11-28
