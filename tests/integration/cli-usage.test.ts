@@ -8,7 +8,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { main } from "../../src/cli";
 import { describeUsage, readUsage, startUsage, type UsageCommand } from "../../src/cli/usage";
-import { resolveCliUsageSource, setUsageErrorCode } from "../../src/cli/usage-kinds";
+import {
+  noteUpgrade,
+  noteUsage,
+  resolveCliUsageSource,
+  setUsageErrorCode,
+  takeUsageOutcome,
+} from "../../src/cli/usage-kinds";
 import { getConfigDir, getDataDir } from "../../src/core/paths";
 import { openDatabase } from "../../src/storage/database";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
@@ -812,6 +818,74 @@ test("a CLI error records its code: an unknown flag is UNKNOWN_FLAG", () => {
   expect(cli(["show", "x", "--no-such-flag"]).status).toBe(2);
   const [row] = report().details.filter((detail: { command: string[] }) => detail.command[0] === "show");
   expect(row).toMatchObject({ category: "usage", exitCode: 2, errorCode: "UNKNOWN_FLAG" });
+});
+
+test("notes from akm's closed list are kept on the outcome, with or without an error code; any other is not", () => {
+  sandbox();
+  invoke(["search", "q"], 0, () => noteUsage("results_none", "ACME_PRIVATE_NOTE"));
+  invoke(["upgrade"], 1, () => noteUsage("plugin_codex_failed", "install_bun"));
+  invoke(["upgrade"], 2, () => {
+    setUsageErrorCode("INVALID_FLAG_VALUE");
+    noteUsage("migration_blocked");
+  });
+  invoke(["upgrade"], 0); // notes are taken by the run that added them: none carry over
+  const outcomes = Object.assign({}, ...readUsage().aggregates.map((row) => row.outcomes));
+  expect(outcomes).toEqual({
+    "success:0:unresolved::results_none": 1,
+    "general:1:unresolved::install_bun+plugin_codex_failed": 1,
+    "usage:2:unresolved:INVALID_FLAG_VALUE:migration_blocked": 1,
+    "success:0:unresolved": 1,
+  });
+  expect(JSON.stringify(readUsage())).not.toContain("ACME");
+});
+
+test("akm upgrade's result is noted: upgraded, how akm is installed, the migration, and each plugin's outcome", () => {
+  takeUsageOutcome();
+  noteUpgrade({
+    currentVersion: "1",
+    newVersion: "2",
+    upgraded: true,
+    installMethod: "bun",
+    migration: { status: "current" },
+    plugins: [
+      { harness: "claude-code", outcome: "failed", message: "PRIVATE_MESSAGE" },
+      { harness: "opencode-v2", outcome: "deferred" },
+    ],
+  });
+  expect(takeUsageOutcome().notes).toEqual([
+    "install_bun",
+    "migration_current",
+    "plugin_claude-code_failed",
+    "plugin_opencode-v2_deferred",
+    "upgraded",
+  ]);
+});
+
+test("a search that finds nothing is noted results_none", () => {
+  const storage = sandbox();
+  writeSandboxConfig({ bundles: { fixture: { path: storage.stashDir, adapter: "akm" } } });
+  fs.mkdirSync(storage.stashDir, { recursive: true });
+  const searched = cli(["search", "PRIVATE_QUERY_NOTHING_MATCHES", "--format", "json"]);
+  expect(searched.status, searched.stderr).toBe(0);
+  const [row] = report().aggregates.filter((each: { dimensions: { command: string[] } }) =>
+    each.dimensions.command.includes("search"),
+  );
+  expect(row.outcomes).toEqual({ "success:0:unresolved::results_none": 1 });
+  expect(JSON.stringify(report())).not.toContain("PRIVATE_QUERY");
+});
+
+test("an unknown flag akm declares on another command is named; any other unknown spelling is not", () => {
+  sandbox();
+  expect(cli(["show", "x", "--api-key-env", "PRIVATE_VALUE"]).status).toBe(2);
+  expect(cli(["show", "x", "--private-made-up-flag"]).status).toBe(2);
+  const spellings = report()
+    .details.filter((row: { command: string[] }) => row.command[0] === "show")
+    .flatMap((row: { arguments: Array<{ name: string; spelling: string }> }) =>
+      row.arguments.filter((a) => a.name === "[unknown]").map((a) => a.spelling),
+    )
+    .sort();
+  expect(spellings).toEqual(["--api-key-env", "[redacted]"]);
+  expect(JSON.stringify(report())).not.toContain("PRIVATE_");
 });
 
 test("Deprecated use and the running task's ref are kept on the invocation only, and grouped by task", () => {

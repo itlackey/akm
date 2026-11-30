@@ -219,7 +219,10 @@ outside learning, feedback and ranking; the only thing sent from them is the
   harness when one is detected, the type of the asset `akm show` or `akm run`
   resolved (when it is one of akm's own types), the outcome, exit code and
   duration, the `code` of the error a failed command reported (when it is one
-  of akm's own codes, such as `INVALID_FLAG_VALUE`), a UTC day, and a random
+  of akm's own codes, such as `INVALID_FLAG_VALUE`), what a command noted about
+  its outcome from akm's own list (`results_none` for a search or curate that
+  found nothing; for `akm upgrade`, `upgraded`, `install_<method>`,
+  `migration_<status>` and `plugin_<harness>_<outcome>`), a UTC day, and a random
   instance UUID created on first use, which no command prints.
 - **Only on each invocation's detail, never in the daily counts:** which of
   the command and its flags are marked Deprecated, and, for a command a task
@@ -228,7 +231,10 @@ outside learning, feedback and ranking; the only thing sent from them is the
 - **What is not recorded:** queries, notes, URLs, refs other than that task's,
   paths, filter values, secret values, and the arguments passed to a child
   program. Boolean flags are stored as true or false; every other flag value is
-  stored as `[redacted]`.
+  stored as `[redacted]`. A flag the command does not declare is stored as
+  `[redacted]`, unless akm declares a flag of that name on another command
+  (`--api-key-env` typed on `akm show`); an asset's own input flag, after
+  `akm run <ref>` and the like, is never named.
 - **How long:** per-invocation detail for 30 days; daily aggregate counters
   are kept indefinitely.
 - **Reading it:** `akm doctor metrics usage` reports it, with the Deprecated
@@ -279,6 +285,8 @@ project's name) left out.
   - What is set up, from the config, as counts and 0-or-1 switches: `bundles`
     (enabled bundles), `bundles_git`, `bundles_website`, `bundles_npm`,
     `registries` (akm's own defaults included), `connections`, `harnesses`,
+    `harness_<platform>` (the configured harnesses by platform, such as
+    `harness_claude`; a platform akm does not know is `harness_other`),
     `projects`, `tasks_enabled`, `semantic_search`, `improve` and `exec`.
   - Library sizes: `assets` (indexed assets), `assets_<type>` for each of akm's
     own asset types (skill, command, and so on) and `assets_other` for every
@@ -310,6 +318,15 @@ project's name) left out.
   - `err_<CODE>`: the runs that failed with one of akm's own error codes, such
     as `err_INVALID_FLAG_VALUE` or `err_RESOURCE_ALREADY_EXISTS`. Only the code
     is sent, never the message, and a code akm does not define is not named.
+  - `uflag_<name>`: the runs that typed a flag this command does not declare
+    and akm declares on another command (`uflag_api-key-env` on `akm show`).
+  - What the command noted about its outcome, each the runs it was noted in:
+    `results_none` (a search or curate that found nothing) and, for
+    `akm upgrade`, `upgraded`, `install_<method>` (`bun`, `npm`, `pnpm`,
+    `binary`, `package-local`, `unknown`), `migration_<status>` (`current`,
+    `ready`, `blocked`, `failed`) and `plugin_<harness>_<outcome>` (the harness
+    plugin step, such as `plugin_claude-code_failed`). A plugin's message is
+    never sent.
   - `deprecated`: the runs of a command typed in a form akm marks Deprecated
     (`akm health`, `akm task run`), and `dflag_<name>`: the runs that typed a
     flag akm marks Deprecated.

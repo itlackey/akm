@@ -16,7 +16,14 @@ import { type Database, openDatabase } from "../storage/database";
 import { applyStandardPragmas } from "../storage/sqlite-pragmas";
 import { resolveAgentIdentity } from "../workflows/runtime/agent-identity";
 import { cittyComparableName, findCittyTopLevelCommandIndex, toAliasArray } from "./invocation";
-import { detailOnly, isFailureCategory, resolveCliUsageSource, takeUsageErrorCode } from "./usage-kinds";
+import {
+  detailOnly,
+  isFailureCategory,
+  outcomeKey,
+  resolveCliUsageSource,
+  takeUsageOutcome,
+  unknownFlagSpelling,
+} from "./usage-kinds";
 
 export interface ArgDefinition {
   type?: string;
@@ -174,7 +181,9 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
       if (name) explicit.add(name);
       result.arguments.push({
         name: name ?? "[unknown]",
-        spelling: name ? `-${token.startsWith("--") ? "-" : ""}${spelling}` : "[redacted]",
+        spelling: name
+          ? `-${token.startsWith("--") ? "-" : ""}${spelling}`
+          : unknownFlagSpelling(root, spelling, dynamicInputs),
         kind: def?.type ?? (dynamicInputs ? "asset-input" : "unknown"),
         explicit: true,
         negated,
@@ -371,7 +380,7 @@ export function startUsage(
     }
   };
   activeResolution = resolve;
-  takeUsageErrorCode(); // one an earlier command in this process left
+  takeUsageOutcome(); // what an earlier command in this process left
   const finish = () => {
     if (done) return;
     done = true;
@@ -383,9 +392,7 @@ export function startUsage(
     const duration = Math.max(0, Date.now() - started);
     const exitCode = signal ? (signal === "SIGINT" ? 130 : 143) : Number(process.exitCode ?? 0);
     const category = signal ? "cancelled" : (EXIT_CATEGORIES[exitCode] ?? "failure");
-    const failedWith = takeUsageErrorCode();
-    // A success never keeps the code of an error the command recovered from.
-    const code = category === "success" ? undefined : failedWith;
+    const { code, notes } = takeUsageOutcome(category);
     const failed = isFailureCategory(category) ? 1 : 0;
     const errorPatch = JSON.stringify({ errorCode: code });
     try {
@@ -403,7 +410,7 @@ export function startUsage(
             outcomes: string;
           };
           const outcomes = JSON.parse(row.outcomes) as Record<string, number>;
-          const outcome = `${category}:${exitCode}:${resolvedAssetType ?? "unresolved"}${code ? `:${code}` : ""}`;
+          const outcome = outcomeKey(category, exitCode, resolvedAssetType ?? "unresolved", code, notes);
           outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
           db.prepare(
             "UPDATE cli_usage_aggregates SET completed=completed+1, failures=failures+?,cancelled=cancelled+?,duration_ms=duration_ms+?,max_duration_ms=MAX(max_duration_ms,?),outcomes=? WHERE key=?",

@@ -67,7 +67,7 @@ type SeedRow = {
   invokedCommand?: string[];
   source: string;
   harness?: string;
-  arguments?: Array<{ name: string; explicit: boolean; value: string | boolean }>;
+  arguments?: Array<{ name: string; spelling?: string; explicit: boolean; value: string | boolean }>;
   attempts: number;
   failures?: number;
   durationMs?: number;
@@ -774,6 +774,48 @@ test("error codes are counted as err_<CODE>, only from akm's own closed list", a
     err_ASSET_NOT_FOUND: 1,
   });
   expect(JSON.stringify(events(sent))).not.toContain("ACME");
+});
+
+test("notes and flags typed on the wrong command are counted, only by akm's own names", async () => {
+  sandbox();
+  writeSandboxConfig({
+    harnesses: { claude: {}, work: { platform: "codex" } },
+  });
+  const tree: UsageCommand = {
+    ...TREE,
+    subCommands: { ...TREE.subCommands, setup: { args: { "api-key-env": { type: "string" } } } },
+  };
+  seed("2026-11-01", [
+    {
+      day: "2026-11-19",
+      command: ["search"],
+      source: "agent",
+      attempts: 4,
+      arguments: [
+        { name: "[unknown]", spelling: "--api-key-env", explicit: true, value: "[redacted]" },
+        { name: "[unknown]", spelling: "--acme-private-flag", explicit: true, value: "[redacted]" },
+      ],
+      outcomes: {
+        "success:0:unresolved::results_none": 2,
+        "general:1:unresolved::install_bun+plugin_claude-code_failed": 1,
+        "usage:2:unresolved:UNKNOWN_FLAG:acme_private_note": 1, // not one of akm's notes: never named
+      },
+    },
+  ]);
+  setRow("report.cli.through", "2026-11-18");
+  const { fn, sent } = fakeFetch();
+  expect(await reportUsageIfDue({ surface: "cli", commands: tree }, { ...NOW, fetch: fn })).toBe(true);
+  expect(event(sent, "akm search")?.props).toMatchObject({
+    results_none: 2,
+    install_bun: 1,
+    "plugin_claude-code_failed": 1,
+    err_UNKNOWN_FLAG: 1,
+    "uflag_api-key-env": 4,
+  });
+  expect(event(sent, "cli_daily")?.props).toMatchObject({ harnesses: 2, harness_claude: 1, harness_codex: 1 });
+  const json = JSON.stringify(events(sent));
+  expect(json).not.toContain("acme");
+  expect(json).not.toContain("work");
 });
 
 test("Deprecated commands and flags are counted from the definitions, as typed", async () => {
