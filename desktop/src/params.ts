@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { defineParams } from "@sveltejs/kit/params";
-import { PARAM_VALUES } from "./lib/page-names";
+import { PARAM_VALUES } from "./lib/page-names.ts";
 
 const oneOf = (values: readonly string[]) => (value: string) => (values.includes(value) ? value : undefined);
 
