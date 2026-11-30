@@ -101,11 +101,11 @@ export function readTextFile(filePath: string, label = "File"): string {
  * Strip JavaScript-style comments from a JSON string (JSONC support).
  * Handles `//` line comments, which end at a line feed or a carriage return,
  * and `/* *​/` block comments while preserving comment-like sequences inside
- * quoted strings.
+ * quoted strings. A leading UTF-8 byte-order mark, which Windows PowerShell 5.1 writes, is dropped too.
  */
 export function stripJsonComments(text: string): string {
   let result = "";
-  let i = 0;
+  let i = text.startsWith("﻿") ? 1 : 0;
   let inString = false;
   while (i < text.length) {
     if (inString) {
