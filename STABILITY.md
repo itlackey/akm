@@ -828,9 +828,10 @@ may include breaking changes.
 
 ### 0.10 compatibility floor (#1091)
 
-0.10 reads what 0.9.15 (`MIGRATION_FLOOR` in `src/migrate/floor.ts`) and later
+0.10 reads what 0.9.32 (`MIGRATION_FLOOR` in `src/migrate/floor.ts`) and later
 wrote: config, `state.db`, task sources, frozen workflow plans and scheduler
-rows. It does not convert anything older. An install on an earlier release
+rows. It does not convert anything older. The floor was 0.9.15 until
+0.10.261201 raised it to 0.9.32. An install on an earlier release
 installs akm 0.9.32, runs `akm migrate apply` under it, then upgrades; a 0.10
 reader that meets an older shape refuses with one message saying so, and
 `akm migrate` blocks before it changes any file. See

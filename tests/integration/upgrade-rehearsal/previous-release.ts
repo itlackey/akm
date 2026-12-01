@@ -24,10 +24,6 @@ const PACKAGE_NAME = "akm-cli";
  */
 const MILESTONES = [
   {
-    version: "0.9.32",
-    why: "the last 0.9: the full engines form, and rows that run `task run <id> --bundle <bundle>`",
-  },
-  {
     version: "0.10.261134",
     why: "the last release whose per-task rows run `task run <ref> --scheduled`, the argv 0.11 removes",
   },

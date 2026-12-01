@@ -461,7 +461,6 @@
   "tests/integration/migrate/dead-residue.test.ts": 0.01,
   "tests/integration/migrate/duplicate-bundle-registration.test.ts": 0.01,
   "tests/integration/migrate/run-migrate-poisoned-step.test.ts": 0.06,
-  "tests/integration/migrate/task-files.test.ts": 0.18,
   "tests/integration/migration-guide-smoke.test.ts": 4.35,
   "tests/integration/migration-help.test.ts": 0.07,
   "tests/integration/model-aliases.test.ts": 0.02,

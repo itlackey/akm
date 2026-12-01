@@ -4,8 +4,8 @@
 
 /**
  * Plain-text rendering of the combined migration plan: the config file's moved
- * keys and notes, the task-file section and the
- * assets' `engine:` keys and old-spelling refs in content.
+ * keys and notes, and the assets' `engine:` keys and old-spelling refs in
+ * content.
  */
 
 import type { TextFormatterEntry } from "./registry";
@@ -14,7 +14,6 @@ interface MigrationPlanResult {
   status: string;
   blockers?: string[];
   configFile?: { credentials?: string[]; notes?: string[] };
-  taskFiles?: { changed: number; skipped: number; blocked: number; files?: { filePath: string; status: string }[] };
   assetEngineKeys?: { changed: number; skipped: number; notes?: string[] };
   assetContentRefs?: {
     changed: number;
@@ -28,8 +27,6 @@ interface MigrationPlanResult {
   indexRows?: { changed: number; message: string };
   taskFilesV5?: { filePath: string; notes?: readonly string[]; guidance?: string }[];
   workflowFiles?: { message: string };
-  backupPath?: string;
-  applied?: number;
 }
 
 function planGlyph(status: string): string {
@@ -53,11 +50,6 @@ export function formatMigratePlain(result: unknown): string | null {
     lines.push(
       `    credentials.json: ${plan.configFile.credentials.length} key(s) (${plan.configFile.credentials.join(", ")})`,
     );
-  }
-  if (plan.taskFiles) {
-    const tasks = plan.taskFiles;
-    lines.push(`    task files: ${tasks.changed} change, ${tasks.skipped} current, ${tasks.blocked} blocked`);
-    for (const file of tasks.files ?? []) if (file.status === "changed") lines.push(`      ${file.filePath}`);
   }
   if (plan.assetEngineKeys) {
     lines.push(
@@ -111,11 +103,6 @@ export function formatMigratePlain(result: unknown): string | null {
   if (plan.assetContentRefs?.reconcile?.length) {
     lines.push("", "git reconcile:", ...plan.assetContentRefs.reconcile.map((note) => `  - ${note}`));
   }
-
-  if (plan.backupPath) {
-    lines.push("", `backup: ${plan.backupPath}`);
-  }
-  if (plan.applied !== undefined) lines.push(`applied: ${plan.applied}`);
 
   return lines.join("\n");
 }

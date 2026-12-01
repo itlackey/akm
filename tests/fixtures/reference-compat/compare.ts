@@ -95,6 +95,9 @@ export const APPROVED_ROWS: ReadonlySet<string> = new Set([
   // R2: the asset writer sets `updated` to the write date on every create and update of a Markdown asset (owner ruling,
   // 2026-11-26), so a written asset gains an `updated` line, or has its value replaced.
   "R2",
+  // R3: the migration floor is 0.9.32 (owner decision, 2026-12-01), which deletes the taskFiles step, so the plan of
+  // `akm migrate` has no `taskFiles` section.
+  "R3",
 ]);
 
 /** True when `row` names only approved §0.2 rows (`A3`, or `A3+A5`). */

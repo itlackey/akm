@@ -2777,8 +2777,8 @@ akm registry remove my-team --yes    # Skip the confirmation prompt
 ### migrate
 
 Inspect or apply every pending migration in one plan. The migrator owns every
-historical shape akm 0.9.15 and later wrote. An install
-older than 0.9.15 (a `state.db` with fewer than the 27 migrations 0.9.15
+historical shape akm 0.9.32 and later wrote. An install
+older than 0.9.32 (a `state.db` with fewer than the 29 migrations 0.9.32
 applied, or a config in the legacy `stashDir`/`sources[]`/`installed` layout)
 is blocked before any step, changing no file and exiting 1, with one blocker:
 install akm 0.9.32 (`npm i -g akm-cli@0.9.32`), run `akm migrate apply` under
@@ -2808,17 +2808,10 @@ it, then upgrade again. Otherwise the steps, in order:
    first pending migration that drops schema, it copies the database beside
    itself to `state.db.pre-<id>.bak` (`VACUUM INTO`). This step applies them
    now and reports what it applied and the copy (`safetyCopyPath`);
-3. task files at version 2 or 3, and version 4 files still carrying the
-   retired `schedule[].enabled` key, rewritten as task source v4
-   (`taskFiles`) under one backup directory per run, each emitted document
-   re-parsed by the runtime v4 parser first (after `apply`, `taskFiles` lists the files it
-   rewrote, each `status: "changed"` with its `afterHash`, with `changed` counting them, and the text
-   output lists them and the backup path); a file the planner cannot
-   convert unambiguously is reported `blocked` and left alone. A task file
-   named on the command line (`akm migrate apply <task-file>...`) is converted
-   to [task source v5](tasks.md#converting-v4-to-v5) (`version: 5-beta.1`)
-   instead, after the same check a start makes of the result, under the same
-   backup directory. A named file must be a `.yml` file under the `tasks` folder
+3. a task file named on the command line (`akm migrate apply <task-file>...`)
+   converted to [task source v5](tasks.md#converting-v4-to-v5) (`version: 5-beta.1`),
+   after the same check a start makes of the result, under one backup
+   directory per run. A named file must be a `.yml` file under the `tasks` folder
    of an enabled bundle; no file that is not named is converted. What a v4 task
    did that v5 does not is listed per file, in `notes`, to change by hand, and a
    file with no v5 form is reported `blocked` and left as it is. A named workflow
