@@ -273,6 +273,31 @@ describe("akm migrate: per-task rows to the dispatch row (cron)", () => {
   });
 });
 
+describe("akm migrate: the step needs no search index", () => {
+  test("rows of a task that `uses:` a command move with no index built (`akm upgrade` indexes after it migrates)", async () => {
+    fs.mkdirSync(path.join(storage.stashDir, "commands"), { recursive: true });
+    fs.writeFileSync(
+      path.join(storage.stashDir, "commands", "release.md"),
+      "---\ndescription: Cut a release\n---\n\nCut it.\n",
+    );
+    fs.writeFileSync(
+      path.join(storage.stashDir, "tasks", "a.yml"),
+      'version: 4\nname: a\nuses: commands/release\nschedule: "0 4 * * *"\n',
+    );
+    fs.writeFileSync(crontabFile, `${refRow("a", "0 4 * * *")}\n${refRow("b", "0 5 * * *")}\n`);
+    expect(fs.existsSync(path.join(storage.cacheDir, "akm", "index.db"))).toBe(false);
+
+    const status = await runMigration({ apply: false });
+    expect(status.blockers ?? []).toEqual([]);
+    expect(status.scheduler?.rows.sort()).toEqual(["a", "b"]);
+
+    const applied = await runMigration({ apply: true });
+    expect(applied.failedSteps).toBeUndefined();
+    expect(blockIds()).toEqual(["dispatch"]);
+    expect(readConfig().scheduler?.enabled).toEqual(["stash//tasks/a", "stash//tasks/b"]);
+  });
+});
+
 describe("akm migrate: why the step never leaves both kinds of row", () => {
   test("a task started twice in the same minute, as its row and the dispatch row would, runs twice: no run lock stops it", async () => {
     // Only a steps task takes the task run lock (`acquireTaskRunLock`, `run-task.ts`), and only against a run still

@@ -51,6 +51,7 @@ import {
   assertBoundedTaskYamlDocument,
   sourceError,
   TASK_V3_MAX_STRING_BYTES,
+  taskSourceErrorDetail,
 } from "../../src/core/asset/bounded-task-document";
 import { UsageError } from "../../src/core/errors";
 import { parseTaskSource } from "../../src/tasks/source/parse-task-source";
@@ -185,6 +186,20 @@ describe("sourceError — the per-field funnel renders both source labels via it
  * so which top-level field a hostile value sits under does not change what
  * throws first.
  */
+describe("taskSourceErrorDetail", () => {
+  test("adds the hint, unless the message already says it", () => {
+    expect(taskSourceErrorDetail(new UsageError("Bad target.", "INVALID_FLAG_VALUE", "Fix it."))).toBe(
+      "Bad target. Fix it.",
+    );
+    const noIndex = new UsageError(
+      "There is no search index; run `akm index` to build one.",
+      "MISSING_REQUIRED_ARGUMENT",
+      "akm index",
+    );
+    expect(taskSourceErrorDetail(noIndex)).toBe("There is no search index; run `akm index` to build one.");
+  });
+});
+
 describe("task source v4 hostile input and resource bounds", () => {
   test("rejects custom prototypes, accessors, non-enumerable fields, and symbols without invoking code", () => {
     expect(() => parseTaskSourceV4Document(new Date(), { filePath: "bad.yml" })).toThrow(/plain|null prototype/i);

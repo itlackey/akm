@@ -11,7 +11,9 @@
  * removal is held, because a task whose row and dispatch both start it in the same minute runs twice (only a steps
  * task takes a run lock, and only against a run still going). Afterwards the step reads the scheduler back: a missing
  * dispatch row is reported with what to run. The descriptors the removed `--scheduler-context` rows named move to the
- * backups directory. `akm doctor scheduler sync --no-dispatch` puts the per-task rows back.
+ * backups directory. `akm doctor scheduler sync --no-dispatch` puts the per-task rows back. Like `akm task dispatch`,
+ * the step does not check each task's target: that can need the search index, which `akm upgrade` builds after it
+ * migrates, and a target that cannot start fails its run.
  */
 
 import { randomUUID } from "node:crypto";
@@ -69,7 +71,7 @@ type Move = Awaited<ReturnType<typeof buildSchedulerSyncPlan>> & {
 async function planMove(deps: SchedulerDeps, dryRun: boolean): Promise<Move | undefined> {
   const rows = await taskRows(deps.backend ?? selectBackend());
   if (rows.length === 0) return undefined;
-  const move = await buildSchedulerSyncPlan(deps, undefined, { dispatch: true, dryRun });
+  const move = await buildSchedulerSyncPlan(deps, undefined, { dispatch: true, dryRun, checkTargets: false });
   if (move.plan.removed.length === 0) return undefined;
   // What dispatch starts: the list, or, on a config without one, what the sync writes from the rows.
   const config = loadConfig();
