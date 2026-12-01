@@ -31,7 +31,7 @@ export async function runMigrateSubcommand(
     plan = undefined;
   }
   if (plan) {
-    outputWithExitCode(command, plan, result.status);
+    outputWithExitCode(command, plan, result.status, plan.status === "blocked" ? "MIGRATION_BLOCKED" : undefined);
     return;
   }
   if (line) console.log(line);

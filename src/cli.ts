@@ -63,6 +63,7 @@ import {
   defineGroupCommand,
   EXIT_CODES,
   emitJsonError,
+  failResult,
   GLOBAL_OUTPUT_ARGS,
   output,
   runWithJsonErrors,
@@ -504,10 +505,11 @@ async function runHealth(args: ParsedArgs<typeof healthArgs>, scheduler: boolean
     // never clobbered by a mismatched health status.
     if (process.exitCode !== exitCodeBeforeRun) return;
     if (resultStatus === "fail") {
-      process.exitCode = EXIT_GENERAL;
+      failResult("HEALTH_CHECK_FAILED");
     }
+    // HEALTH_WARN (4): advisories fired but no hard check failed. CI monitors can map 0=pass, 4=warn, 1=fail.
     if (resultStatus === "warn") {
-      process.exitCode = EXIT_HEALTH_WARN;
+      process.exitCode = EXIT_CODES.HEALTH_WARN;
     }
   }
 }
@@ -863,14 +865,6 @@ export function isInfoCommand(invocation: ParsedInvocation): boolean {
   const subcommandIndex = findCittyTopLevelCommandIndex(doctorArgs, doctorCommand.args as ArgsDef);
   return subcommandIndex >= 0 && doctorArgs[subcommandIndex] === "info";
 }
-
-// ── Exit codes ──────────────────────────────────────────────────────────────
-// Canonical table lives in `src/cli/shared.ts` (EXIT_CODES). These aliases keep
-// the local call sites terse. EXIT_HEALTH_WARN (4) is the `akm health` "warn"
-// status — advisories fired but no hard failure; chosen to avoid colliding with
-// GENERAL (1) and USAGE (2). CI monitors can map: 0=pass, 4=warn, 1=fail.
-const EXIT_GENERAL = EXIT_CODES.GENERAL;
-const EXIT_HEALTH_WARN = EXIT_CODES.HEALTH_WARN;
 
 // ── Top-level driver (replaces citty's `runMain`) ───────────────────────────
 //

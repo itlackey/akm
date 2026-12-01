@@ -194,6 +194,12 @@ remediation is available (e.g. a suggested flag or alternate command). Agents
 should check `ok === false` on the parsed stderr envelope or a non-zero exit
 code to detect failure. Scripts can rely on the exit code alone.
 
+A command that reports a failed result (exit 1, such as `akm lint
+--fail-on-flagged` with findings or an `akm agent` run that failed) prints its
+result, not an envelope. It still names why with one of akm's error codes, but
+only in its usage record: see `err_<CODE>` in
+[Daily usage report](data-and-telemetry.md#daily-usage-report).
+
 Every success envelope produced by the passthrough stamp — `config`, `clone`,
 `models`, `task-*`, `workflow-*`, `registry-*`, and the rest of that shared
 handler — also carries `ok: true` (0.9.12+), so a caller branching on `.ok`
@@ -4952,7 +4958,9 @@ No raw argv is stored. The resolved `run` asset type is recorded through a narro
 hook when resolution reaches dispatch, and `show` records the type of the asset it
 showed the same way. A command that fails with a classified error keeps its `code`
 on the invocation (`errorCode`) and as a fourth part of its aggregate outcome
-(`usage:2:unresolved:INVALID_FLAG_VALUE`); only akm's own codes are kept. An
+(`usage:2:unresolved:INVALID_FLAG_VALUE`); only akm's own codes are kept. A
+command that fails by reporting a failed result keeps the code that names why
+(`general:1:unresolved:LINT_FLAGGED`). An
 invocation's detail, never its aggregate, also carries `deprecated` (`command`,
 and the Deprecated `flags` typed) when it used a form marked Deprecated, and `task`,
 the ref of the task it ran in (`AKM_TASK_REF`). The report groups those Deprecated

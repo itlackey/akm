@@ -5,10 +5,10 @@
 import { getParsedInvocation } from "../cli/invocation";
 import { getExactStringArg, parseNonNegativeIntFlag, parseTimeoutValue } from "../cli/parse-args";
 import { SELECTION_ARGS, selectionFromArgs } from "../cli/selection";
-import { defineJsonCommand, reportChildExit } from "../cli/shared";
+import { defineJsonCommand, failResult, reportChildExit } from "../cli/shared";
 import { loadConfig } from "../core/config/config";
 import { EXEC_CONFIG_KEY, isExecEnabled } from "../core/config/experimental";
-import { ConfigError, UsageError } from "../core/errors";
+import { agentFailureCode, ConfigError, UsageError } from "../core/errors";
 import { stdout } from "../core/stdio";
 import { withRetries } from "../execution/retry";
 import { shellCommand } from "../tasks/run/run-native-task";
@@ -117,7 +117,7 @@ export const execCommand = defineJsonCommand({
             ? `akm exec: timed out after ${args.timeout}`
             : `akm exec: ${result.error ?? "the agent failed"}`,
         );
-        process.exitCode = 1;
+        failResult(agentFailureCode(result.reason));
         return;
       }
       stdout().write(result.stdout);

@@ -224,8 +224,56 @@ export const NOT_FOUND_ERROR_CODES = [
   // A website answered, but akm found no page it could take: a 404, a page over the size cap, or a crawl that kept
   // nothing (`src/sources/snapshot-fetchers/website-ingest.ts`).
   "WEBSITE_NO_CONTENT",
+  // The codes below name why a command that reports a failed result (exit 1) instead of throwing failed. They are
+  // recorded for the usage report only (`failResult`, `outputWithExitCode` in src/cli/shared.ts); nothing prints them.
+  // An agent run that failed, one per `AgentFailureReason` (src/integrations/agent/spawn.ts): `agentFailureCode`.
+  "AGENT_TIMEOUT",
+  "AGENT_SPAWN_FAILED",
+  "AGENT_NON_ZERO_EXIT",
+  "AGENT_PARSE_ERROR",
+  "AGENT_COOLDOWN",
+  "AGENT_LLM_RATE_LIMIT",
+  "AGENT_LLM_CONTENT_FILTER",
+  "AGENT_LLM_INVALID_JSON",
+  "AGENT_CONTENT_POLICY_REJECT",
+  "AGENT_UNSUPPORTED_TYPE",
+  "AGENT_NO_CHANGE",
+  "AGENT_QUALITY_REJECTED",
+  "AGENT_ABORTED",
+  // `akm judge`: the call failed, or its reply was not a verdict.
+  "JUDGE_FAILED",
+  "JUDGE_UNPARSEABLE",
+  // `akm lint --fail-on-flagged` flagged something.
+  "LINT_FLAGGED",
+  // `akm migrate`: a migration step is blocked.
+  "MIGRATION_BLOCKED",
+  // `akm improve extract`: the harness is not installed, has no session data, or lacks the named session.
+  "HARNESS_SESSIONS_UNAVAILABLE",
+  // `akm doctor` (and the Deprecated `akm health`): a hard check failed.
+  "HEALTH_CHECK_FAILED",
+  // `akm upgrade` installed, but is not done: its migration is blocked or failed, a plugin step failed, or a
+  // channel switch did not happen. Its notes say which.
+  "UPGRADE_INCOMPLETE",
+  // `akm doctor scheduler sync` (and `akm task sync`): a task source could not be reconciled.
+  "SCHEDULER_SYNC_FAILED",
+  // A scheduler preview (`--dry-run`, or prune without --yes) lists removals it did not make.
+  "SCHEDULER_REMOVALS_PENDING",
+  // `akm task dispatch`: a task due this minute could not be started.
+  "TASK_DISPATCH_FAILED",
+  // `akm doctor explain`: the start check refuses one of the task's schedule entries.
+  "TASK_SCHEDULE_REFUSED",
+  // `akm workflow run`: the run failed, stopped blocked (a verification gate included), or was aborted.
+  "WORKFLOW_RUN_FAILED",
+  "WORKFLOW_RUN_BLOCKED",
+  "WORKFLOW_RUN_ABORTED",
 ] as const;
 export type NotFoundErrorCode = (typeof NOT_FOUND_ERROR_CODES)[number];
+
+/** The code of a failed agent run, from its `reason`: `AGENT_<REASON>`, or none for a reason akm does not define. */
+export function agentFailureCode(reason: string | undefined): NotFoundErrorCode | undefined {
+  const code = `AGENT_${reason?.toUpperCase()}`;
+  return NOT_FOUND_ERROR_CODES.find((known) => known === code);
+}
 
 /** Every code an akm error class can carry: akm's own closed list, for a consumer that must not pass on any other string. */
 export const AKM_ERROR_CODES: ReadonlySet<string> = new Set([

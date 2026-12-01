@@ -60,6 +60,11 @@ export const judgeCommand = defineJsonCommand({
       throw new UsageError("The input on stdin is not valid JSON.", "INVALID_JSON_ARGUMENT");
     }
     const envelope = await runJudge(name, input, loadConfig(), selectionFromArgs(args));
-    outputWithExitCode("judge", envelope, envelope.outcome === "verdict" ? undefined : EXIT_CODES.GENERAL);
+    outputWithExitCode(
+      "judge",
+      envelope,
+      envelope.outcome === "verdict" ? undefined : EXIT_CODES.GENERAL,
+      envelope.outcome === "unparseable" ? "JUDGE_UNPARSEABLE" : "JUDGE_FAILED",
+    );
   },
 });
