@@ -15,7 +15,6 @@ import { parse as parseYaml } from "yaml";
 import { main } from "../../../scripts/akm-migrate";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { runMigration } from "../../../src/migrate/run";
-import { applyTaskFilesMigration } from "../../../src/migrate/steps/task-files/task-migrate";
 import { planTaskToV5File } from "../../../src/migrate/steps/task-v5/task-to-v5";
 import {
   applyTaskFilesV5Migration,
@@ -503,7 +502,6 @@ describe("only named files change", () => {
     const plan = await runMigration({ apply: true });
     expect(read(file)).toBe(text);
     expect(plan.taskFilesV5).toBeUndefined();
-    expect(plan.taskFiles?.changed).toBe(0);
   });
 
   test("a named file converts and an unnamed one beside it does not", async () => {
@@ -526,16 +524,15 @@ describe("only named files change", () => {
     expect(read(path.join(status.backupPath as string, "files", backups[0] as string))).toBe(text);
   });
 
-  test("a named version 3 file is converted to version 5 in the one run, as the preview says", async () => {
-    const file = task("old", "version: 3\nuses: commands/report\nakm:\n  schedule: '@daily'\n");
+  test("a named version 3 file, older than the migration floor, is reported and left as it is", async () => {
+    const text = "version: 3\nuses: commands/report\nakm:\n  schedule: '@daily'\n";
+    const file = task("old", text);
     put("commands/report.md", "Report.\n");
-    const preview = await runMigration({ apply: false, taskFiles: [file] });
-    expect(preview.taskFilesV5).toEqual([expect.objectContaining({ status: "converted" })]);
-    expect(read(file)).toContain("version: 3");
-
     const applied = await runMigration({ apply: true, taskFiles: [file] });
-    expect(applied.taskFilesV5).toEqual(preview.taskFilesV5);
-    expect(versionOf(file)).toBe(TASK_SOURCE_V5_VERSION);
+    expect(applied.taskFilesV5).toEqual([
+      expect.objectContaining({ filePath: file, status: "blocked", reason: "unsupported-task-version" }),
+    ]);
+    expect(read(file)).toBe(text);
   });
 });
 
@@ -567,17 +564,11 @@ describe("the preview is the apply", () => {
     expect(applied.files).toEqual(preview.files);
     expect(applied.files[0]?.notes?.length).toBeGreaterThan(0);
   });
-
-  test("an unnamed run of the version 4 step still plans version 4 only", async () => {
-    const file = task("plain", "version: 3\nuses: commands/report\nakm:\n  schedule: '@daily'\n");
-    const status = await applyTaskFilesMigration();
-    expect(status.applied).toBe(1);
-    expect(read(file)).toContain("version: 4");
-  });
 });
 
 describe("the command line", () => {
-  test("`apply` takes task files and --dry-run, and no other flag", async () => {
+  test("`apply` takes task files and no flag", async () => {
     await expect(main(["apply", "--force", "x.yml"])).rejects.toThrow(/`apply` does not accept --force/);
+    await expect(main(["apply", "--dry-run", "x.yml"])).rejects.toThrow(/`apply` does not accept --dry-run/);
   });
 });

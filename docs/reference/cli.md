@@ -77,8 +77,7 @@ and a task that runs a workflow (workflows go in 0.11), `agent <ref>`,
 `remember --show-similar` (no replacement flag),
 `proposal reject --yes` (no longer needed), `upgrade --next` and `--timeout-ms`.
 Since 0.10.261122 these also print the line: `show --max-chars` (use `--max-tokens`),
-`lint --auto-fix` (use `--fix`), `migrate apply --dry-run` (use `akm migrate
-status`), `task add --rebind` (use `akm doctor scheduler sync --rebind`), global
+`lint --auto-fix` (use `--fix`), `task add --rebind` (use `akm doctor scheduler sync --rebind`), global
 `--output` (redirect stdout), `--format yaml` (use `--format json` or `text`),
 `hints --detail full` (use `akm hints`, `akm help <command>` and this reference),
 `--detail agent` on `search`, `curate` and `show` (use `--detail normal`), and,
@@ -2778,10 +2777,9 @@ akm registry remove my-team --yes    # Skip the confirmation prompt
 
 ### migrate
 
-Inspect or apply every pending migration in one plan. The standalone
-`akm-migrate` executable (installed alongside `akm`) runs the same migrator,
-which owns every historical shape akm 0.9.15 and later wrote. An install
-older than 0.9.15 (a `state.db` with fewer than the 27 migrations 0.9.15
+Inspect or apply every pending migration in one plan. The migrator owns every
+historical shape akm 0.9.32 and later wrote. An install
+older than 0.9.32 (a `state.db` with fewer than the 29 migrations 0.9.32
 applied, or a config in the legacy `stashDir`/`sources[]`/`installed` layout)
 is blocked before any step, changing no file and exiting 1, with one blocker:
 install akm 0.9.32 (`npm i -g akm-cli@0.9.32`), run `akm migrate apply` under
@@ -2811,17 +2809,10 @@ it, then upgrade again. Otherwise the steps, in order:
    first pending migration that drops schema, it copies the database beside
    itself to `state.db.pre-<id>.bak` (`VACUUM INTO`). This step applies them
    now and reports what it applied and the copy (`safetyCopyPath`);
-3. task files at version 2 or 3, and version 4 files still carrying the
-   retired `schedule[].enabled` key, rewritten as task source v4
-   (`taskFiles`) under one backup directory per run, each emitted document
-   re-parsed by the runtime v4 parser first (after `apply`, `taskFiles` lists the files it
-   rewrote, each `status: "changed"` with its `afterHash`, with `changed` counting them, and the text
-   output lists them and the backup path); a file the planner cannot
-   convert unambiguously is reported `blocked` and left alone. A task file
-   named on the command line (`akm migrate apply <task-file>...`) is converted
-   to [task source v5](tasks.md#converting-v4-to-v5) (`version: 5-beta.1`)
-   instead, after the same check a start makes of the result, under the same
-   backup directory. A named file must be a `.yml` file under the `tasks` folder
+3. a task file named on the command line (`akm migrate apply <task-file>...`)
+   converted to [task source v5](tasks.md#converting-v4-to-v5) (`version: 5-beta.1`),
+   after the same check a start makes of the result, under one backup
+   directory per run. A named file must be a `.yml` file under the `tasks` folder
    of an enabled bundle; no file that is not named is converted. What a v4 task
    did that v5 does not is listed per file, in `notes`, to change by hand, and a
    file with no v5 form is reported `blocked` and left as it is. A named workflow
@@ -2858,12 +2849,12 @@ it, then upgrade again. Otherwise the steps, in order:
    target directory) rewritten as the current record, which names assets by
    ref (`proposalRecords`), in one transaction after a copy of `state.db`
    (`state.db.pre-proposal-records.bak`). Until then every command reads them as
-   converted and warns once; `status` and `apply --dry-run` say
+   converted and warns once; `status` says
    `proposal records: <n> to rewrite`;
 8. index rows an earlier akm keyed under a path inside a keyring's or vault's
    bundle root re-keyed to hold no path (`indexRows`, present only when such
    rows exist), in one update that changes no column and not the index layout;
-   `status` and `apply --dry-run` say `index rows: <n> to re-key`;
+   `status` says `index rows: <n> to re-key`;
 9. superseded residue removed (`deadResidue`): pre-0.9.0 `.akm` leftovers in
    the stash, and the transaction-journal, maintenance-barrier, lock-mutex and
    version-stamp files older releases kept under `$DATA`, `$STATE` and
@@ -2890,10 +2881,9 @@ akm migrate apply
 akm migrate status tasks/nightly.yml            # what apply would make of one task file (version 5)
 akm migrate status workflows/weekly.md          # the same for a workflow file
 akm migrate apply workflows/weekly.md           # make tasks/weekly.yml from it
-akm-migrate apply          # the same, without the akm wrapper
 ```
 
-`status` is read-only with respect to the migrated files (`apply --dry-run`, deprecated, is the same run). Without
+`status` is read-only with respect to the migrated files. Without
 `--read-only`, `status` records diagnostic usage in the `cli_usage_*` tables of `metrics.db` like
 other commands; with `--read-only` the invocation records no CLI usage and writes nothing at all.
 Apply skips blocked task
@@ -4869,7 +4859,7 @@ closed shell and working-directory contract. Task source v4 has no
 `akm:` options bag or `on:` trigger block — scheduling, resolver overrides,
 `timeout`, `maxSteps`, `maxRetries`, and redaction names are all top-level
 keys on the document itself. Normal execution rejects v2 and v3 and points to
-`akm migrate apply --dry-run` followed by `akm migrate apply`. See
+`akm migrate status` followed by `akm migrate apply`. See
 [Tasks](tasks.md#migrating-to-task-source-v4) for the complete grammar and
 fail-closed migration behavior.
 

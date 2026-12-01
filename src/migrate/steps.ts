@@ -18,7 +18,6 @@ import { indexRowsStep } from "./steps/index-rows/step";
 import { proposalRecordsStep } from "./steps/proposal-records/step";
 import { schedulerStep } from "./steps/scheduler/step";
 import { stateDbStep } from "./steps/state-db/step";
-import { taskFilesStep } from "./steps/task-files/step";
 import { taskV5Step, workflowFilesStep } from "./steps/task-v5/step";
 
 export type MigrationStatus = "current" | "ready" | "blocked";
@@ -52,13 +51,8 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
   // First: every later step reads the config this one settles.
   configFileStep,
   stateDbStep,
-  // FLOOR(0.9.16): task files at version 2 or 3, and version 4's `schedule[].enabled`, which 0.9.16's reader refuses.
-  // Delete this entry when the floor reaches 0.9.16.
-  taskFilesStep,
-  // After the version 4 step, so a named version 2 or 3 file is converted from the file that step leaves.
   taskV5Step,
-  // After the task files (a v2/v3 task file may still carry `engine:` until it is rewritten) and the config (the names
-  // an engine had before its conversion come from that step's section).
+  // After the config: the names an engine had before its conversion come from that step's section.
   engineKeysStep,
   // After the engine keys, so a file is read once in its final shape.
   contentRefsStep,

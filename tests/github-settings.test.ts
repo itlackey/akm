@@ -42,7 +42,7 @@ describe("scripts/github-settings.ts required checks", () => {
       "node-smoke (24)",
       "upgrade-rehearsal (previous)",
       "upgrade-rehearsal (0.9.32)",
-      "upgrade-rehearsal (0.9.15)",
+      "upgrade-rehearsal (0.10.261134)",
       "upgrade-origins",
       "desktop-tests",
       "desktop-e2e",

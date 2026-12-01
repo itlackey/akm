@@ -4,8 +4,8 @@
 
 /**
  * The whole migration as one plan: the steps of `MIGRATION_STEPS` (`steps.ts`), run in order. `akm migrate` runs it
- * in process and renders it; `akm-migrate status` / `apply [--dry-run]` print it as one JSON line; `akm upgrade`
- * spawns the installed `akm migrate apply`.
+ * in process and renders it; `dist/scripts/akm-migrate.js`, the entry an older release's `akm upgrade` spawns, prints
+ * it as one JSON line; `akm upgrade` spawns the installed `akm migrate apply`.
  */
 
 import type { WorkflowFilesOfBundle } from "../commands/health/workflow-files";
@@ -19,7 +19,6 @@ import type { EngineKeysMigrationStatus } from "./steps/engine-keys/engine-key-m
 import type { IndexRowsMigrationStatus } from "./steps/index-rows/index-rows-migrate";
 import type { ProposalRecordsMigrationStatus } from "./steps/proposal-records/proposal-records-migrate";
 import type { SchedulerMigrationSection } from "./steps/scheduler/scheduler-migrate";
-import type { TaskFilesMigrationStatus } from "./steps/task-files/task-migrate";
 import type { TaskFilesV5MigrationStatus } from "./steps/task-v5/task-v5-migrate";
 
 /**
@@ -38,7 +37,6 @@ export interface MigrationPlanSections {
   /** Absent only when the step itself failed (`failedSteps` names it) — see {@link FailedMigrationStep}. */
   configFile?: ConfigFileNormalization;
   stateMigrations?: { pending: string[] } | { applied: string[]; safetyCopyPath?: string };
-  taskFiles?: TaskFilesMigrationStatus["taskFiles"];
   /** Assets whose retired `engine:` key becomes `connection:` or `harness:`. */
   assetEngineKeys?: EngineKeysMigrationStatus["assetEngineKeys"];
   /** Refs in writable bundles' files that still use the pre-#1432 spelling (`knowledge/WORK/x`, now `WORK/x`). */
@@ -54,9 +52,6 @@ export interface MigrationPlanSections {
   taskFilesV5BackupPath?: string;
   /** Present when workflow files remain in writable bundles: they are removed in 0.11 and convert only when named. */
   workflowFiles?: { bundles: WorkflowFilesOfBundle[]; message: string };
-  /** Present after a real apply that rewrote at least one task file: the run's backup directory. */
-  backupPath?: string;
-  applied?: number;
   deadResidue?: { pending: DeadResidueEntry[] } | { removed: DeadResidueRemoval[] };
   /** Present when this installation has per-task rows in the OS scheduler: the rows that move to the dispatch row. */
   scheduler?: SchedulerMigrationSection;
@@ -86,12 +81,9 @@ export interface CombinedMigrationPlan extends MigrationPlanSections {
 const SECTION_ORDER: readonly (keyof MigrationPlanSections)[] = [
   "configFile",
   "stateMigrations",
-  "taskFiles",
   "taskFilesV5",
   "taskFilesV5BackupPath",
   "workflowFiles",
-  "backupPath",
-  "applied",
   "assetEngineKeys",
   "assetContentRefs",
   "bundlePolicy",
@@ -160,7 +152,7 @@ export async function migrationStep<T>(
 /**
  * Run every step of {@link MIGRATION_STEPS} in order and return the combined plan. An install below the migration floor
  * (`floor.ts`) is blocked before any step runs, with the one remedy, and no file is changed. `apply: false` is read-only
- * (`status`, `apply --dry-run`); `apply: true` writes, each step under its own lock and backup. A step that throws is
+ * (`status`); `apply: true` writes, each step under its own lock and backup. A step that throws is
  * recorded in `failedSteps` and the others still run; under `apply` it is then inspected, so the plan still says what
  * it would do. The worst status wins, and the blockers are the steps' own, in order, then one per failed step.
  */

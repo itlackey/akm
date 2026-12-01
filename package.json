@@ -73,8 +73,7 @@
     "./dist/*": "./dist/*"
   },
   "bin": {
-    "akm": "dist/akm",
-    "akm-migrate": "dist/akm-migrate"
+    "akm": "dist/akm"
   },
   "scripts": {
     "desktop:setup": "cd desktop && bun run prepare:core",

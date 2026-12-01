@@ -35,7 +35,7 @@ In order, every run applies (or, under `status`, plans):
    form akm no longer reads move to `credentials.json` (`configFile.credentials`
    lists the entry names, never a value), and a leftover `models.json` is folded
    into the `models` of the connections and harnesses it names. A config older
-   than 0.9.15 (the legacy `stashDir`/`sources[]`/`installed` layout) is not
+   than 0.9.32 (the legacy `stashDir`/`sources[]`/`installed` layout) is not
    converted by 0.10: `akm migrate` blocks before any step, with a message to
    install akm 0.9.32, run `akm migrate apply` under it, then upgrade. What
    each retired key becomes is the table in
@@ -45,11 +45,10 @@ In order, every run applies (or, under `status`, plans):
    migration that drops schema first copies the file to
    `state.db.pre-<migrationId>.bak`. See
    [One-way state.db](#one-way-note-statedb-migrations-are-one-way) below.
-3. **Task files**: every task file at version 2 or 3, and every version 4
-   file still carrying the retired `schedule[].enabled` key, rewritten as
-   task source v4 (`taskFiles`) under one backup directory per run. A file
-   the planner cannot convert unambiguously is reported `blocked` and left
-   alone; the rest still convert.
+3. **Named task files** (`taskFilesV5`): a task file named on the command line
+   (`akm migrate apply <task-file>...`) converted to task source v5 under one
+   backup directory per run. A file with no v5 form is reported `blocked` and
+   left alone; the rest still convert.
 4. **Asset `engine:` keys** (`assetEngineKeys`): the retired `engine:` key on
    commands, agents, workflows and task sources rewritten to `connection:` or
    `harness:` by what the name is now, under one backup directory per run. A
@@ -102,7 +101,6 @@ same step names):
   "blockers": [],
   "configFile": { "keys": [], "changed": false, "applied": false },
   "stateMigrations": { "pending": [] },
-  "taskFiles": { "schemaVersion": 1, "changed": 0, "skipped": 0, "blocked": 0, "files": [] },
   "assetEngineKeys": { "schemaVersion": 1, "changed": 0, "skipped": 0, "files": [] },
   "assetContentRefs": { "schemaVersion": 1, "changed": 0, "skipped": 0, "refs": 0, "files": [], "shadowed": [] },
   "bundlePolicy": { "schemaVersion": 1, "changed": 0, "bundles": [], "notes": [] },
@@ -111,28 +109,22 @@ same step names):
 }
 ```
 
-`akm migrate status` against a tree with one blocked task file:
+`akm migrate status tasks/nightly.yml` against a task file with no v5 form:
 
 ```json
 {
   "schemaVersion": 1,
   "status": "blocked",
-  "blockers": ["tasks/nightly.yml: with-on-non-command-target"],
+  "blockers": ["tasks/nightly.yml: invalid-v4-task (…)"],
   "stateMigrations": { "pending": [] },
-  "taskFiles": {
-    "schemaVersion": 1,
-    "changed": 3,
-    "skipped": 1,
-    "blocked": 1,
-    "files": [
-      {
-        "filePath": "tasks/nightly.yml",
-        "status": "blocked",
-        "reason": "with-on-non-command-target",
-        "beforeHash": "…"
-      }
-    ]
-  }
+  "taskFilesV5": [
+    {
+      "filePath": "tasks/nightly.yml",
+      "status": "blocked",
+      "reason": "invalid-v4-task",
+      "detail": "…"
+    }
+  ]
 }
 ```
 
@@ -157,7 +149,6 @@ Key fields:
 | Field | Meaning |
 | --- | --- |
 | `stateMigrations` | `{ pending: string[] }` under `status`; `{ applied: string[], safetyCopyPath?: string }` after a real `apply`. `safetyCopyPath` is present only when a historical-destructive migration ran — see below. |
-| `taskFiles` | `changed`/`skipped`/`blocked` counts and a `files[]` array with each file's `status` and `reason`. |
 | `taskFilesV5` | Present when files were named (`status <file>...`, `apply <file>...`): one entry per named task or workflow file with `filePath`, `status` (`converted`, `skipped`, `blocked`), `reason`, `notes[]` (what version 5 does not keep, to change by hand), `taskFile` (the task a workflow file becomes) and, when blocked, `detail` and `guidance`. `taskFilesV5BackupPath` is the backup directory after a real apply. |
 | `workflowFiles` | Present when workflow files remain in enabled, writable bundles: `bundles[]` (`bundle`: the bundle's root, `files[]`) and `message`, the files part of the line `akm doctor` prints for its `workflow-files` advisory. Reported only: a workflow file is converted when it is named, and it does not change `status`. |
 | `assetEngineKeys` | `changed`/`skipped` counts and a `files[]` array with each rewritten file's `rewrites` (`at`, `from`, `to`). |
@@ -274,25 +265,6 @@ after an upgrade the check passes and names what health's own open applied:
 
 It is `fail` only when a pending migration could not be applied; `evidence.pending`
 then names what is still pending. Watch this row's `status`, not error text.
-
-## The `akm-migrate` executable
-
-`akm-migrate` is the second `bin` entry the `akm-cli` npm package installs
-(`akm` and `akm-migrate` side by side), and it is also embedded directly in
-the compiled standalone binary — a release binary re-execs itself internally
-to reach it, so it needs no separate download. Same surface either way:
-
-```sh
-akm-migrate status
-akm-migrate apply --dry-run
-akm-migrate apply
-```
-
-`akm migrate status`/`apply` (under the `akm` CLI) are a thin wrapper over
-this same executable — same plan, same exit codes. Reach for `akm-migrate`
-directly when you don't want `akm`'s `--format`/`--detail` output
-handling in the way, e.g. a shell script that just wants the raw JSON line
-on stdout and a plain exit code.
 
 ## Container entrypoint sketch
 

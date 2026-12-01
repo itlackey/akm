@@ -481,10 +481,10 @@ orchestration, checksum, and failure paths.
 
 `tests/integration/upgrade-rehearsal/` runs once per origin in
 `upgradeOrigins()` (`previous-release.ts`): the migration floor
-(`MIGRATION_FLOOR.version` in `src/migrate/floor.ts`, 0.9.15 today), the
+(`MIGRATION_FLOOR.version` in `src/migrate/floor.ts`, 0.9.32 today), the
 milestone releases above it (`MILESTONES`, each with the shape only it still
-writes: `0.9.32`, the last 0.9 and its full engines form; `0.10.261134`, the
-last release whose scheduler rows run `task run <ref> --scheduled`), and
+writes: `0.10.261134`, the last release whose scheduler rows run
+`task run <ref> --scheduled`), and
 `previous`, the highest stable release below the candidate's `package.json`
 version. Raising the floor drops the origins below it with no other edit.
 Each origin installs that release as a real global npm

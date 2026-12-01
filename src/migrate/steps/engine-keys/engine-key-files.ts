@@ -6,7 +6,7 @@
  * Filesystem boundary for the `assetEngineKeys` step: the command, agent,
  * workflow and task-source files of each bundle root, by the adapter that
  * reads it, as planner input ({@link planEngineKeys}), and the planned rewrites
- * written back under one backup, the way `task-files.ts` does for task sources.
+ * written back under one backup (`replaceFilesWithBackups` in `src/migrate/files.ts`).
  */
 
 import fs from "node:fs";

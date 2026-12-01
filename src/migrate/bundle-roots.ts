@@ -88,7 +88,7 @@ export function bundleRoots(config: AkmConfig): BundleRoot[] {
       configuredRoot = path.resolve(expandTilde(source.path));
     } else if (source.type === "git" || source.type === "npm") {
       const content = resolveEntryContent(source);
-      if ("error" in content) warn(`akm-migrate: skipping bundle "${bundleId}": ${content.error}`);
+      if ("error" in content) warn(`akm migrate: skipping bundle "${bundleId}": ${content.error}`);
       else configuredRoot = content.dir;
     }
     if (!configuredRoot || !existingDirectory(configuredRoot)) continue;

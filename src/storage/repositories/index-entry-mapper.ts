@@ -44,6 +44,8 @@ export type EntryRow = {
   document_json: string;
 };
 
+// TODO(0.11:reader-conversions): a `fileless` row is read as a row with no file; `akm migrate apply` (indexRows)
+// and `akm index` rewrite it. Removed in 0.11.
 /**
  * The path a row stores for an asset no file holds: none. A row written before 4f.2 keyed such an asset under a path
  * inside its bundle's root and marked its document `fileless`; until `akm migrate apply` re-keys it, that row is read

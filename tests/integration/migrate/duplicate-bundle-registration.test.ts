@@ -25,17 +25,29 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { withPrimaryBundle } from "../../../src/commands/sources/bundle-config-ops";
-import { type AkmConfig, bundleAtDir, bundleContentRoot } from "../../../src/core/config/config";
+import {
+  type AkmConfig,
+  bundleAtDir,
+  bundleContentRoot,
+  loadConfig,
+  resetConfigCache,
+} from "../../../src/core/config/config";
 import { ConfigError } from "../../../src/core/errors";
 import { resolveWorkingStashTarget } from "../../../src/core/write-source";
-import { inspectTaskFilesMigration } from "../../../src/migrate/steps/task-files/task-migrate";
+import { inspectTaskFiles, taskRoots } from "../../../src/migrate/steps/task-v5/task-v5-migrate";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
-function writeV2Task(tasksDir: string, name: string): void {
+function writeTask(tasksDir: string, name: string): void {
   fs.mkdirSync(tasksDir, { recursive: true });
-  fs.writeFileSync(path.join(tasksDir, name), "version: 2\nschedule: '@daily'\ncommand: /bin/echo ok\n", {
+  fs.writeFileSync(path.join(tasksDir, name), "version: 4\nschedule: '@daily'\nrun: /bin/echo ok\n", {
     mode: 0o640,
   });
+}
+
+/** What `akm migrate` enumerates: every task file of every task root. */
+function enumerateTaskFiles(): void {
+  resetConfigCache();
+  inspectTaskFiles(taskRoots(loadConfig()));
 }
 
 // ── Part 0: the identity primitive ──────────────────────────────────────────
@@ -127,7 +139,7 @@ describe("akm migrate task enumeration (issue #870 parts 2 & 3)", () => {
   test("two bundle ids resolving to the same directory are rejected before migration enumeration", () => {
     const storage = withIsolatedAkmStorage();
     try {
-      writeV2Task(path.join(storage.stashDir, "tasks"), "demo.yml");
+      writeTask(path.join(storage.stashDir, "tasks"), "demo.yml");
       writeSandboxConfig({
         defaultBundle: "bundle-a",
         bundles: {
@@ -144,7 +156,7 @@ describe("akm migrate task enumeration (issue #870 parts 2 & 3)", () => {
         },
       });
 
-      expect(() => inspectTaskFilesMigration()).toThrow(/bundle-a.*bundle-b.*same physical content root/i);
+      expect(() => enumerateTaskFiles()).toThrow(/bundle-a.*bundle-b.*same physical content root/i);
     } finally {
       storage.cleanup();
     }
@@ -153,7 +165,7 @@ describe("akm migrate task enumeration (issue #870 parts 2 & 3)", () => {
   test("an irreconcilable duplicate (conflicting writable settings) names both bundle ids and the shared path", () => {
     const storage = withIsolatedAkmStorage();
     try {
-      writeV2Task(path.join(storage.stashDir, "tasks"), "demo.yml");
+      writeTask(path.join(storage.stashDir, "tasks"), "demo.yml");
       writeSandboxConfig({
         defaultBundle: "bundle-a",
         bundles: {
@@ -172,7 +184,7 @@ describe("akm migrate task enumeration (issue #870 parts 2 & 3)", () => {
 
       let caught: unknown;
       try {
-        inspectTaskFilesMigration();
+        enumerateTaskFiles();
       } catch (error) {
         caught = error;
       }

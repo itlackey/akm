@@ -25,7 +25,6 @@ const PACKAGE_NAME = "akm-cli";
 export interface InstalledAkm {
   readonly prefix: string;
   readonly launcher: string;
-  readonly migrateLauncher: string;
   readonly version: string;
 }
 
@@ -46,8 +45,7 @@ export async function installAkmTarball(
   const verified = await verifyGlobalInstall(prefix, { name: PACKAGE_NAME, version: expectedVersion }, runner);
   return {
     prefix,
-    launcher: verified.launchers.akm,
-    migrateLauncher: verified.launchers["akm-migrate"],
+    launcher: verified.launcher,
     version: verified.version,
   };
 }
@@ -73,8 +71,7 @@ export async function installAkmFromRegistry(
   const verified = await verifyGlobalInstall(prefix, { name: PACKAGE_NAME, version: expectedVersion }, runner);
   return {
     prefix,
-    launcher: verified.launchers.akm,
-    migrateLauncher: verified.launchers["akm-migrate"],
+    launcher: verified.launcher,
     version: verified.version,
   };
 }
