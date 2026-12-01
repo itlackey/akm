@@ -331,6 +331,31 @@ describe("saveGitStash never loses work it did not write", () => {
     expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
   });
 
+  test("a rewritten upstream is neither merged nor pushed back: the dropped commit stays off the remote", () => {
+    const { remote, a, b } = setup();
+    const seed = git(a, "rev-parse", "HEAD");
+    expect(syncA(a, "leak.env", "secret\n")).toMatchObject({ committed: true, pushed: true });
+    const dropped = git(remote, "rev-parse", "main");
+    git(b, "pull", "--ff-only");
+    commitFile(b, "b-local.md", "b\n", "host B local commit");
+    const bLocal = git(b, "rev-parse", "HEAD");
+    // The leak is scrubbed from history with a force-push.
+    git(a, "reset", "--hard", seed);
+    commitFile(a, "scrubbed.md", "clean\n", "replacement without the leak");
+    git(a, "push", "--force", "origin", "main");
+    const rewritten = git(remote, "rev-parse", "main");
+
+    const result = saveGitStash(undefined, "host B sync", true, { repoDir: b, paths: ["nothing-changed.md"] });
+
+    expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+    expect(result.reason).toContain("not pushed:");
+    expect(result.reason).toContain("rewritten");
+    expect(git(remote, "rev-parse", "main")).toBe(rewritten);
+    expect(spawnSync("git", ["-C", remote, "merge-base", "--is-ancestor", dropped, "main"]).status).not.toBe(0);
+    expect(git(b, "rev-parse", "HEAD")).toBe(bLocal);
+    expect(spawnSync("git", ["-C", b, "merge-base", "--is-ancestor", rewritten, "HEAD"]).status).not.toBe(0);
+  });
+
   test("a fast-forward does not overwrite an ignored local file", () => {
     const { a, b } = setup();
     commitFile(a, ".gitignore", "media/\n", "ignore media");

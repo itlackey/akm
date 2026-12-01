@@ -32,3 +32,18 @@ export function comparableRemoteUrl(repoDir: string, remote: string): string | u
   const url = runGit(["-C", repoDir, "ls-remote", "--get-url", remote]);
   return url.status === 0 ? redactUrlCredentials(url.stdout.trim()).replace(/(\.git)?\/*$/i, "") : undefined;
 }
+
+/** Whether `descendant` contains `ancestor` (a commit contains itself). */
+export function isAncestor(repoDir: string, ancestor: string, descendant: string): boolean {
+  return runGit(["-C", repoDir, "merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
+}
+
+/**
+ * Why akm must not merge with or push onto an upstream whose remote-tracking commit moved from `before` to `after`:
+ * `after` no longer holds `before`, so the upstream was force-pushed (e.g. a secret scrubbed from its history), and a
+ * merge would publish the dropped commits again. Undefined after a first fetch (no `before`) or when `after` holds it.
+ */
+export function rewrittenUpstream(repoDir: string, before: string | undefined, after: string): string | undefined {
+  if (!before || before === after || isAncestor(repoDir, before, after)) return undefined;
+  return "the upstream was rewritten (force-pushed); reconcile it with this branch by hand";
+}
