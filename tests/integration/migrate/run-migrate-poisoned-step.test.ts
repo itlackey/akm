@@ -137,12 +137,11 @@ for (const apply of [false, true]) {
     // Every other step in the same run still completed normally.
     expect(plan.configFile).toBeDefined();
     expect(plan.stateMigrations).toBeDefined();
-    expect(plan.deadResidue).toBeDefined();
   });
 
   test(`${apply ? "apply" : "status"}: a config loadConfig() rejects blocks the plan instead of throwing out of runMigration`, async () => {
     // bundles.primary.path is a number, not a string — schema-invalid, so the
-    // workflow-file report's own `loadConfig()` throws, as the stash-dir step's does.
+    // workflow-file report's own `loadConfig()` throws.
     writeSandboxConfig({
       defaultBundle: "primary",
       bundles: { primary: { path: 42, writable: true } },

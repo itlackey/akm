@@ -145,7 +145,7 @@ describe.each(["health", "doctor"])("akm %s --read-only", (command) => {
       db,
       STATE_MIGRATIONS.slice(
         0,
-        STATE_MIGRATIONS.findIndex((m) => m.id === "018-drop-dead-lane-schema"),
+        STATE_MIGRATIONS.findIndex((m) => m.id === "031-bundle-id-columns"),
       ),
     );
     db.close();
@@ -158,7 +158,7 @@ describe.each(["health", "doctor"])("akm %s --read-only", (command) => {
         name: "state-db-migrations",
         status: "fail",
         evidence: {
-          pending: expect.arrayContaining(["018-drop-dead-lane-schema"]),
+          pending: expect.arrayContaining(["031-bundle-id-columns"]),
         },
       },
     ]);

@@ -12,9 +12,7 @@ import type { MigrationPlanSections } from "./run";
 import { bundlePolicyStep } from "./steps/bundle-policy/step";
 import { configFileStep } from "./steps/config-file/step";
 import { contentRefsStep } from "./steps/content-refs/step";
-import { deadResidueStep, stashDirStep } from "./steps/dead-residue/step";
 import { engineKeysStep } from "./steps/engine-keys/step";
-import { indexRowsStep } from "./steps/index-rows/step";
 import { proposalRecordsStep } from "./steps/proposal-records/step";
 import { schedulerStep } from "./steps/scheduler/step";
 import { stateDbStep } from "./steps/state-db/step";
@@ -60,11 +58,6 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
   // After the state migrations (the proposals table is as current as this akm reads) and the config (the bundles an
   // old record named).
   proposalRecordsStep,
-  indexRowsStep,
-  // Not a migration: the stash the residue sweep runs under, resolved as its own step so a config that fails to load
-  // here is recorded under its own name and the sweep still runs on the other locations.
-  stashDirStep,
-  deadResidueStep,
   // Report only, last: after the named conversions, so a workflow file removed since is not counted.
   workflowFilesStep,
   // Last: it reads the config and the task files the steps above settle, and moves the OS scheduler's per-task rows to
