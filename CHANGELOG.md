@@ -10,9 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The refusal of an install older than 0.9.15 now names akm 0.9.32 as the release to migrate through: install it (`npm i -g akm-cli@0.9.32`), run `akm migrate apply`, then upgrade again. It said "akm 0.9.x". `akm migrate status` and `apply` now find such an install before any step, from a `state.db` with fewer migrations than 0.9.15 applied or a config in the `stashDir`/`sources[]`/`installed[]` layout, and block (exit 1) with that one message, changing no file.
 
-### Deprecated
+### Removed
 
-- `akm-migrate` is deprecated in favour of `akm migrate` (`akm migrate status` / `akm migrate apply`) and is removed in 0.11. It still works, and now prints one line on stderr saying so; its JSON plan on stdout is unchanged.
+- The separate `akm-migrate` command is removed, and so is `akm migrate apply --dry-run`: use `akm migrate status` / `akm migrate apply`.
 
 ## [0.10.261138] - 2026-12-01
 

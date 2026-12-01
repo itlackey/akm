@@ -77,8 +77,7 @@ and a task that runs a workflow (workflows go in 0.11), `agent <ref>`,
 `remember --show-similar` (no replacement flag),
 `proposal reject --yes` (no longer needed), `upgrade --next` and `--timeout-ms`.
 Since 0.10.261122 these also print the line: `show --max-chars` (use `--max-tokens`),
-`lint --auto-fix` (use `--fix`), `migrate apply --dry-run` (use `akm migrate
-status`), `task add --rebind` (use `akm doctor scheduler sync --rebind`), global
+`lint --auto-fix` (use `--fix`), `task add --rebind` (use `akm doctor scheduler sync --rebind`), global
 `--output` (redirect stdout), `--format yaml` (use `--format json` or `text`),
 `hints --detail full` (use `akm hints`, `akm help <command>` and this reference),
 `--detail agent` on `search`, `curate` and `show` (use `--detail normal`), and,
@@ -87,10 +86,6 @@ with no replacement because they do nothing, `bundle update --yes`,
 `registry add --options`. A deprecated form whose replacement is not
 built yet prints nothing, unless it is removed in 0.11 with no replacement (the
 `remember` flags and workflows): then the line says so.
-
-Since 0.10.261201 the separate `akm-migrate` executable prints one such line on
-stderr, every run, naming `akm migrate status` / `akm migrate apply`; its JSON
-plan on stdout is unchanged.
 
 Running OpenCode 1 prints the same kind of line (`[deprecated] OpenCode 1 (<bin>
 <version>) is deprecated and is removed in 0.11: install OpenCode 2, or set the
@@ -2782,9 +2777,7 @@ akm registry remove my-team --yes    # Skip the confirmation prompt
 ### migrate
 
 Inspect or apply every pending migration in one plan. The migrator owns every
-historical shape akm 0.9.15 and later wrote. The separate `akm-migrate`
-executable, installed alongside `akm`, is deprecated: it prints one
-deprecation line on stderr and is removed in 0.11. An install
+historical shape akm 0.9.15 and later wrote. An install
 older than 0.9.15 (a `state.db` with fewer than the 27 migrations 0.9.15
 applied, or a config in the legacy `stashDir`/`sources[]`/`installed` layout)
 is blocked before any step, changing no file and exiting 1, with one blocker:
@@ -2862,12 +2855,12 @@ it, then upgrade again. Otherwise the steps, in order:
    target directory) rewritten as the current record, which names assets by
    ref (`proposalRecords`), in one transaction after a copy of `state.db`
    (`state.db.pre-proposal-records.bak`). Until then every command reads them as
-   converted and warns once; `status` and `apply --dry-run` say
+   converted and warns once; `status` says
    `proposal records: <n> to rewrite`;
 8. index rows an earlier akm keyed under a path inside a keyring's or vault's
    bundle root re-keyed to hold no path (`indexRows`, present only when such
    rows exist), in one update that changes no column and not the index layout;
-   `status` and `apply --dry-run` say `index rows: <n> to re-key`;
+   `status` says `index rows: <n> to re-key`;
 9. superseded residue removed (`deadResidue`): pre-0.9.0 `.akm` leftovers in
    the stash, and the transaction-journal, maintenance-barrier, lock-mutex and
    version-stamp files older releases kept under `$DATA`, `$STATE` and
@@ -2882,7 +2875,7 @@ akm migrate status workflows/weekly.md          # the same for a workflow file
 akm migrate apply workflows/weekly.md           # make tasks/weekly.yml from it
 ```
 
-`status` is read-only with respect to the migrated files (`apply --dry-run`, deprecated, is the same run). Without
+`status` is read-only with respect to the migrated files. Without
 `--read-only`, `status` records diagnostic usage in the `cli_usage_*` tables of `metrics.db` like
 other commands; with `--read-only` the invocation records no CLI usage and writes nothing at all.
 Apply skips blocked task
@@ -4858,7 +4851,7 @@ closed shell and working-directory contract. Task source v4 has no
 `akm:` options bag or `on:` trigger block — scheduling, resolver overrides,
 `timeout`, `maxSteps`, `maxRetries`, and redaction names are all top-level
 keys on the document itself. Normal execution rejects v2 and v3 and points to
-`akm migrate apply --dry-run` followed by `akm migrate apply`. See
+`akm migrate status` followed by `akm migrate apply`. See
 [Tasks](tasks.md#migrating-to-task-source-v4) for the complete grammar and
 fail-closed migration behavior.
 

@@ -270,13 +270,6 @@ after an upgrade the check passes and names what health's own open applied:
 It is `fail` only when a pending migration could not be applied; `evidence.pending`
 then names what is still pending. Watch this row's `status`, not error text.
 
-## Migrating in a script
-
-Use `akm migrate status` and `akm migrate apply`; `--format json` prints the
-plan as JSON on stdout, and a blocked plan exits 1. The separate `akm-migrate`
-executable the package also installs is deprecated: it prints one deprecation
-line on stderr and is removed in 0.11.
-
 ## Container entrypoint sketch
 
 ```sh

@@ -4,8 +4,8 @@
 
 /**
  * The whole migration as one plan: the steps of `MIGRATION_STEPS` (`steps.ts`), run in order. `akm migrate` runs it
- * in process and renders it; `akm-migrate status` / `apply [--dry-run]` print it as one JSON line; `akm upgrade`
- * spawns the installed `akm migrate apply`.
+ * in process and renders it; `dist/scripts/akm-migrate.js`, the entry an older release's `akm upgrade` spawns, prints
+ * it as one JSON line; `akm upgrade` spawns the installed `akm migrate apply`.
  */
 
 import type { WorkflowFilesOfBundle } from "../commands/health/workflow-files";
@@ -157,7 +157,7 @@ export async function migrationStep<T>(
 /**
  * Run every step of {@link MIGRATION_STEPS} in order and return the combined plan. An install below the migration floor
  * (`floor.ts`) is blocked before any step runs, with the one remedy, and no file is changed. `apply: false` is read-only
- * (`status`, `apply --dry-run`); `apply: true` writes, each step under its own lock and backup. A step that throws is
+ * (`status`); `apply: true` writes, each step under its own lock and backup. A step that throws is
  * recorded in `failedSteps` and the others still run; under `apply` it is then inspected, so the plan still says what
  * it would do. The worst status wins, and the blockers are the steps' own, in order, then one per failed step.
  */

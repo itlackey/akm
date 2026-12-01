@@ -11,8 +11,7 @@ import { parse as parseSemver } from "semver";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const PACKAGE_NAME = "akm-cli";
-// TODO(0.11:akm-migrate-bin): drop "akm-migrate" with the deprecated bin in package.json.
-const PUBLISHED_BINS = ["akm", "akm-migrate"] as const;
+const PUBLISHED_BINS = ["akm"] as const;
 
 export interface CommandResult {
   stdout: string;
@@ -46,7 +45,6 @@ export interface LocalPackageCandidate {
 
 export interface VerifiedInstall {
   launcher: string;
-  launchers: Record<(typeof PUBLISHED_BINS)[number], string>;
   packageDir: string;
   version: string;
 }
@@ -431,7 +429,6 @@ export async function verifyGlobalInstall(
     );
   }
 
-  const launchers = {} as VerifiedInstall["launchers"];
   for (const binName of PUBLISHED_BINS) {
     const expectedTarget = installedBinTarget(metadata, packageDir, binName);
 
@@ -444,18 +441,16 @@ export async function verifyGlobalInstall(
     } else if (fs.realpathSync(launcher) !== fs.realpathSync(expectedTarget)) {
       throw new Error(`npm's generated ${binName} launcher does not resolve to ${expectedTarget}`);
     }
-    launchers[binName] = launcher;
   }
 
-  // The migration launcher has no inert --help path; invoking it can inspect live migration state.
-  const launcher = launchers.akm;
+  const launcher = globalLauncherPath(prefix, "akm");
   const execution = await runner(launcherExecutionCommand(launcher, ["--version"]), { cwd: prefix });
   if (execution.stdout.trim() !== expected.version) {
     throw new Error(
       `Installed launcher reported ${JSON.stringify(execution.stdout.trim())}, expected ${expected.version}`,
     );
   }
-  return { launcher, launchers, packageDir, version: metadata.version };
+  return { launcher, packageDir, version: metadata.version };
 }
 
 function errorText(error: unknown): string {

@@ -80,14 +80,9 @@ export const migrateCommand = defineGroupCommand({
           required: false,
           description: "Task files or workflow files (workflows/<name>.md) to convert to version 5",
         },
-        "dry-run": {
-          type: "boolean",
-          default: false,
-          description: "Deprecated: use `akm migrate status`. Run the same eligibility checks without mutation.",
-        },
       },
       run({ args }) {
-        return runMigrateSubcommand("migrate-apply", { apply: !args.dryRun, files: args._.map(String) });
+        return runMigrateSubcommand("migrate-apply", { apply: true, files: args._.map(String) });
       },
     }),
   },
