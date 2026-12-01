@@ -69,11 +69,14 @@ function seedRepo(): { repoDir: string; seedHead: string } {
   return { repoDir, seedHead: git(repoDir, ["rev-parse", "HEAD"]) };
 }
 
-/** Land an unrelated commit, exactly as a second process would. */
+/**
+ * Land an unrelated commit of `name` alone, exactly as a second process would. Inside the race window the real index
+ * already holds akm's paths, so a plain `git commit` would carry them too.
+ */
 function landPredecessorCommit(repoDir: string, name: string): string {
   writeFile(path.join(repoDir, name), `${name}\n`);
   git(repoDir, ["add", "--", name]);
-  git(repoDir, ["commit", "-m", `concurrent ${name}`]);
+  git(repoDir, ["commit", "-m", `concurrent ${name}`, "--", name]);
   return git(repoDir, ["rev-parse", "HEAD"]);
 }
 
@@ -134,6 +137,8 @@ describe("akm sync — createExactPathCommit compare-and-swap", () => {
     expect(git(repoDir, ["rev-parse", "HEAD"])).toBe(racerHead);
     expect(historySubjects(repoDir)).toEqual(["concurrent user.txt", "seed"]);
     expect(git(repoDir, ["ls-tree", "-r", "--name-only", "HEAD"]).split("\n")).not.toContain("memories/owned.md");
+    // The real index keeps akm's path as staged work equal to the working tree, which the next sync commits.
+    expect(git(repoDir, ["status", "--porcelain", "--", "memories/owned.md"])).toBe("A  memories/owned.md");
   });
 
   test("the same publication succeeds when nothing races it", () => {

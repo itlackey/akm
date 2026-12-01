@@ -129,15 +129,12 @@ export function formatImportPlain(r: Record<string, unknown>): string {
 }
 
 export function formatSyncPlain(r: Record<string, unknown>): string {
-  if (r.ok === false) {
-    const reason = typeof r.reason === "string" ? r.reason : "unknown";
-    return `sync: failed (${reason})`;
-  }
   const name = typeof r.name === "string" ? r.name : "primary bundle";
   return [
     `sync: ${name}`,
     r.committed === true ? "committed" : "no changes",
     ...(r.pushed === true ? ["pushed"] : []),
+    ...(Array.isArray(r.partiallyStaged) ? [`left out (partly staged): ${r.partiallyStaged.join(", ")}`] : []),
   ].join(" — ");
 }
 

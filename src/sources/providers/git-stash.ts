@@ -65,9 +65,9 @@ const ZERO_OID = "0000000000000000000000000000000000000000";
  * Named points inside {@link createExactPathCommit}'s publication sequence.
  * TEST-ONLY.
  *
- *  - `before-update-ref` — the commit object exists, every pre-check has
- *    passed, and the branch ref is about to be compare-and-swapped from
- *    `baseHead` to it. A concurrent process that commits at exactly this
+ *  - `before-update-ref` — the commit object exists, the real index holds its
+ *    paths, every pre-check has passed, and the branch ref is about to be
+ *    compare-and-swapped from `baseHead` to it. A concurrent process that commits at exactly this
  *    instant is the race the `update-ref <ref> <new> <old>` CAS defends
  *    against, and it is the ONLY guard on the `akm sync` path.
  */
@@ -263,6 +263,14 @@ export function saveGitStash(
   });
   const exactCommit = exact.commit;
   partiallyStaged = exact.partiallyStaged;
+  if (partiallyStaged.length > 0) {
+    warn(
+      `warning: Git bundle ${name ? `"${name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
+    );
+  }
+  if (exact.reason) {
+    return report({ committed: false, pushed: false, skipped: false, reason: exact.reason, output: "" });
+  }
   if (!exactCommit) {
     return report(nothingToCommit(repoDir, "nothing to commit", syncWithRemote, remoteEnv));
   }
@@ -650,34 +658,6 @@ function indexHolds(entries: IndexEntry[] = [], state: GitExactPathState | null 
         entries[0]?.oid === state.oid;
 }
 
-/**
- * Reset to HEAD each path whose index entry is akm's own stale one: HEAD is an akm commit that changed the path, and the
- * entry still holds the path as HEAD's parent had it, because the index reset after that commit failed or never ran.
- * Returns the index entries of `paths` as they are afterwards.
- */
-function resetAkmStaleEntries(
-  repoDir: string,
-  head: string | undefined,
-  paths: string[],
-  headStates: Map<string, GitExactPathState | null>,
-): Map<string, IndexEntry[]> {
-  const index = readIndexEntries(repoDir, paths);
-  const dirty = paths.filter((filePath) => !indexHolds(index.get(filePath), headStates.get(filePath)));
-  if (
-    !head ||
-    dirty.length === 0 ||
-    runGit(["-C", repoDir, "log", "-1", "--format=%ae", head]).stdout.trim() !== "akm@local"
-  ) {
-    return index;
-  }
-  const parentStates = readTreeStates(repoDir, readOptionalHead(repoDir, `${head}^`), dirty);
-  const stale = dirty.filter((filePath) => indexHolds(index.get(filePath), parentStates.get(filePath)));
-  for (const result of runExactPathChunks(repoDir, ["reset", "--quiet", head], stale)) {
-    if (result.status !== 0) throw new Error(`Cannot reset akm's stale Git index entries: ${result.stderr.trim()}`);
-  }
-  return readIndexEntries(repoDir, paths);
-}
-
 /** Git's effective `core.filemode`: on unless the repository (or Git's probe at init) turned it off. */
 function fileModeTracked(repoDir: string): boolean {
   const result = runGit(["-C", repoDir, "config", "--type=bool", "--get", "core.filemode"]);
@@ -742,24 +722,26 @@ function sameIndexEntries(left: Map<string, IndexEntry[]>, right: Map<string, In
 }
 
 /**
- * Reset the committed paths in the real index to the commit, unless something changed them meanwhile. A failure only
- * warns: the commit has landed and is still pushed, and the next run resets akm's stale entries itself.
+ * Set the real index entries of `paths` to `states` in one `update-index`, which git applies under its own index.lock,
+ * unless they changed since `initial` was read. Returns why not: then nothing is committed and the next run retries.
  */
-function resetRealIndexPaths(
+function stageInRealIndex(
   repoDir: string,
-  commit: string,
   paths: string[],
+  states: Map<string, GitExactPathState | null>,
   initial: Map<string, IndexEntry[]>,
-): void {
-  const current = readIndexEntries(repoDir, paths);
-  if (!sameIndexEntries(initial, current)) return;
-  for (const result of runExactPathChunks(repoDir, ["reset", "--quiet", commit], paths)) {
-    if (result.status !== 0) {
-      warn(
-        `warning: Git index cleanup failed after commit ${commit}; the next sync repairs it: ${result.stderr.trim()}`,
-      );
-    }
+): string | undefined {
+  if (!sameIndexEntries(initial, readIndexEntries(repoDir, paths))) {
+    return "the Git index changed while committing; nothing was committed";
   }
+  // Mode 0 removes the entry: the commit deletes that path.
+  const input = paths
+    .map((filePath) => `${states.get(filePath)?.mode ?? "0"} ${states.get(filePath)?.oid ?? ZERO_OID}\t${filePath}\0`)
+    .join("");
+  const result = runGit(["-C", repoDir, "update-index", "-z", "--index-info"], { input });
+  return result.status === 0
+    ? undefined
+    : `could not update the Git index (${result.stderr.trim()}); nothing was committed`;
 }
 
 function createExactPathCommit(
@@ -769,10 +751,10 @@ function createExactPathCommit(
     commitMessage: string;
     paths: string[];
   },
-): { commit: string | null; partiallyStaged: string[] } {
+): { commit: string | null; partiallyStaged: string[]; reason?: string } {
   const branchRef = readBranchRef(repoDir);
   const baseStates = readTreeStates(repoDir, options.baseHead, options.paths);
-  const index = resetAkmStaleEntries(repoDir, options.baseHead, options.paths, baseStates);
+  const index = readIndexEntries(repoDir, options.paths);
 
   const ignoreFileMode = !fileModeTracked(repoDir);
   const captureState = (filePath: string) =>
@@ -837,6 +819,10 @@ function createExactPathCommit(
       throw new Error(`Git target changed before its exact commit could be attached.`);
     }
     assertPathStates(paths, expected, captureState);
+    // The real index takes the committed paths before the branch moves, so a run stopped in between leaves only staged
+    // work equal to the working tree, which the next run commits as staged.
+    const reason = stageInRealIndex(repoDir, paths, committedStates, initialIndex);
+    if (reason) return { commit: null, partiallyStaged, reason };
     // Race window: everything below this line is defended only by the
     // update-ref compare-and-swap. See
     // tests/integration/sync-exact-commit-cas.test.ts.
@@ -845,7 +831,6 @@ function createExactPathCommit(
     if (update.status !== 0) {
       throw new Error(`Git target advanced before its exact commit could be attached.`);
     }
-    resetRealIndexPaths(repoDir, commitOid, paths, initialIndex);
     return { commit: commitOid, partiallyStaged };
   } finally {
     fs.rmSync(temporaryIndex, { force: true });

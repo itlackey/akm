@@ -4,10 +4,10 @@
 
 /**
  * `saveGitStash` (`akm sync`, write boundaries, improve) never needs a person to clear the index for it:
- *  - akm's commit landed but resetting the real index failed (another git process held `index.lock`, or akm was
- *    killed): the push still runs, and the next sync resets akm's own stale entries to HEAD.
+ *  - the real index takes the committed paths before the branch moves: a held `index.lock` commits nothing and the next
+ *    run retries; a run stopped between the two leaves staged work equal to the working tree, which the next run commits.
  *  - a person staged a path the commit includes: a fully staged path is committed as staged, a partially staged one is
- *    left out and named, and their index is left as it was.
+ *    left out, named in the result and warned about, and their index is left as it was.
  */
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
@@ -17,8 +17,9 @@ import os from "node:os";
 import path from "node:path";
 import * as gitRun from "../../../src/core/git-run";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
-import { saveGitStash } from "../../../src/sources/providers/git";
-import { overrideSeam } from "../../_helpers/seams";
+import { formatSyncPlain } from "../../../src/output/text/command-format";
+import { _setGitExactCommitHookForTests, saveGitStash } from "../../../src/sources/providers/git";
+import { overrideSeam, withSeam } from "../../_helpers/seams";
 
 const tempDirs: string[] = [];
 
@@ -56,20 +57,23 @@ function setup(files: Record<string, string>): { remote: string; repo: string } 
 
 const sync = (repo: string, message: string) => saveGitStash(undefined, message, true, { repoDir: repo });
 
-/** The index entry of `file` equals HEAD's. */
-const indexMatchesHead = (repo: string, file: string) =>
-  git(repo, "ls-files", "--stage", "--", file).split(/\s/)[1] === git(repo, "rev-parse", `HEAD:${file}`);
+/** Every warning `warn()` emits during the test. */
+function captureWarnings(): string[] {
+  const warnings: string[] = [];
+  overrideSeam(_setWarnSinkForTests, (_level, args) => warnings.push(args.join(" ")));
+  return warnings;
+}
 
-describe("akm's own stale index entries", () => {
-  test("a failed index reset after the commit landed warns, still pushes, and the next sync repairs the index", () => {
+describe("the real index is updated before the branch moves", () => {
+  test("index.lock held during the index update: nothing is committed or changed, and the next sync commits", () => {
     const { remote, repo } = setup({ "f.md": "one\n" });
     fs.writeFileSync(path.join(repo, "f.md"), "two\n");
-    const warnings: string[] = [];
-    overrideSeam(_setWarnSinkForTests, (_level, args) => warnings.push(args.join(" ")));
-    // Another git process holds index.lock exactly while akm resets the real index after its commit.
+    const seed = git(repo, "rev-parse", "HEAD");
+    const indexBefore = git(repo, "ls-files", "--stage", "--", "f.md");
+    // Another git process holds index.lock exactly while akm updates the real index.
     const realRunGit = gitRun.runGit;
     const runGit = spyOn(gitRun, "runGit").mockImplementation((args, options) => {
-      if (!args.includes("reset") || options?.env?.GIT_INDEX_FILE) return realRunGit(args, options);
+      if (!args.includes("update-index")) return realRunGit(args, options);
       const lock = path.join(repo, ".git", "index.lock");
       fs.writeFileSync(lock, "");
       try {
@@ -81,51 +85,84 @@ describe("akm's own stale index entries", () => {
 
     const first = sync(repo, "akm first");
 
-    expect(first).toMatchObject({ committed: true, pushed: true });
-    expect(git(remote, "rev-parse", "main")).toBe(first.commit as string);
-    expect(warnings.join("\n")).toContain("index");
-    expect(indexMatchesHead(repo, "f.md")).toBe(false);
+    expect(first).toMatchObject({ committed: false, pushed: false });
+    expect(first.reason).toContain("nothing was committed");
+    expect(git(repo, "rev-parse", "HEAD")).toBe(seed);
+    expect(git(remote, "rev-parse", "main")).toBe(seed);
+    expect(git(repo, "ls-files", "--stage", "--", "f.md")).toBe(indexBefore);
+    expect(fs.readFileSync(path.join(repo, "f.md"), "utf8")).toBe("two\n");
     runGit.mockRestore();
 
-    // The next sync resets akm's stale entry to HEAD and commits the new change.
-    fs.writeFileSync(path.join(repo, "g.md"), "g\n");
     const second = sync(repo, "akm second");
 
     expect(second).toMatchObject({ committed: true, pushed: true });
-    expect(git(repo, "show", "--name-only", "--format=", "HEAD")).toBe("g.md");
-    expect(indexMatchesHead(repo, "f.md")).toBe(true);
-    expect(fs.readFileSync(path.join(repo, "f.md"), "utf8")).toBe("two\n");
+    expect(git(remote, "rev-parse", "main")).toBe(second.commit as string);
+    expect(git(repo, "show", "HEAD:f.md")).toBe("two");
     expect(git(repo, "status", "--porcelain")).toBe("");
   });
 
-  test("akm killed between its commit and the index reset: the next sync resets the stale entries and commits", () => {
+  test("a run stopped between the index update and update-ref: the next sync commits those paths", async () => {
     const { remote, repo } = setup({ "f.md": "one\n", "gone.md": "gone\n" });
-    // akm's commit changed f.md, added new.md and deleted gone.md; the real index still holds the parent's entries.
+    fs.writeFileSync(path.join(repo, "f.md"), "two\n");
+    fs.writeFileSync(path.join(repo, "new.md"), "new\n");
+    fs.rmSync(path.join(repo, "gone.md"));
+    const seed = git(repo, "rev-parse", "HEAD");
+    const stop = () => {
+      throw new Error("akm stopped");
+    };
+
+    await withSeam(_setGitExactCommitHookForTests, stop, () => {
+      expect(() => sync(repo, "akm stopped")).toThrow("akm stopped");
+    });
+    expect(git(repo, "rev-parse", "HEAD")).toBe(seed);
+    // The index holds exactly the working tree: ordinary staged work.
+    expect(git(repo, "status", "--porcelain").split("\n").sort()).toEqual(["A  new.md", "D  gone.md", "M  f.md"]);
+
+    const next = sync(repo, "akm next");
+
+    expect(next).toMatchObject({ committed: true, pushed: true });
+    expect(next.partiallyStaged).toBeUndefined();
+    expect(git(remote, "rev-parse", "main")).toBe(next.commit as string);
+    expect(git(repo, "show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual([
+      "f.md",
+      "gone.md",
+      "new.md",
+    ]);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  test("a stale index left by an older akm is not committed: its paths are left out, named and warned about", () => {
+    const { remote, repo } = setup({ "f.md": "one\n", "gone.md": "gone\n" });
+    // An older akm committed f.md, new.md and the deletion of gone.md, then never reset the real index.
     fs.writeFileSync(path.join(repo, "f.md"), "two\n");
     fs.writeFileSync(path.join(repo, "new.md"), "new\n");
     fs.rmSync(path.join(repo, "gone.md"));
     git(repo, "add", "-A");
     git(repo, "-c", "user.name=akm", "-c", "user.email=akm@local", "commit", "-m", "akm commit");
     git(repo, "read-tree", "HEAD^");
-    expect(git(repo, "status", "--porcelain").split("\n").sort()).toEqual([
-      "?? new.md",
-      "AD gone.md",
-      "D  new.md",
-      "MM f.md",
-    ]);
+    const staleIndex = git(repo, "ls-files", "--stage");
     fs.writeFileSync(path.join(repo, "g.md"), "g\n");
+    const warnings = captureWarnings();
 
     const result = sync(repo, "akm next");
 
     expect(result).toMatchObject({ committed: true, pushed: true });
+    expect(result.partiallyStaged?.sort()).toEqual(["f.md", "gone.md", "new.md"]);
+    expect(warnings.join("\n")).toMatch(/left out .*f\.md.*: partly staged; commit or unstage them/);
     expect(git(remote, "rev-parse", "main")).toBe(result.commit as string);
     expect(git(repo, "show", "--name-only", "--format=", "HEAD")).toBe("g.md");
-    expect(git(repo, "status", "--porcelain")).toBe("");
+    // The stale entries are still there, untouched, apart from g.md now committed.
+    expect(git(repo, "ls-files", "--stage", "--", "f.md", "gone.md", "new.md")).toBe(
+      staleIndex
+        .split("\n")
+        .filter((line) => /\t(f|gone|new)\.md$/.test(line))
+        .join("\n"),
+    );
   });
 });
 
 describe("a path a person staged", () => {
-  test("a fully staged path is committed, a partially staged one is left out and named, the rest committed", () => {
+  test("a fully staged path is committed, a partially staged one is left out, named and warned about", () => {
     const { remote, repo } = setup({ "full.md": "a\n", "part.md": "one\ntwo\n", "plain.md": "p\n" });
     fs.writeFileSync(path.join(repo, "full.md"), "a staged\n");
     git(repo, "add", "full.md");
@@ -133,10 +170,17 @@ describe("a path a person staged", () => {
     git(repo, "add", "part.md");
     fs.writeFileSync(path.join(repo, "part.md"), "ONE\nTWO\n");
     fs.writeFileSync(path.join(repo, "plain.md"), "p edited\n");
+    const warnings = captureWarnings();
 
     const result = sync(repo, "akm sync");
 
     expect(result).toMatchObject({ committed: true, pushed: true, partiallyStaged: ["part.md"] });
+    expect(warnings).toEqual([
+      `warning: Git bundle (${repo}): left out part.md: partly staged; commit or unstage them`,
+    ]);
+    expect(formatSyncPlain({ ...result })).toBe(
+      "sync: primary bundle — committed — pushed — left out (partly staged): part.md",
+    );
     expect(git(remote, "rev-parse", "main")).toBe(result.commit as string);
     expect(git(repo, "show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual(["full.md", "plain.md"]);
     expect(git(repo, "show", "HEAD:full.md")).toBe("a staged");
