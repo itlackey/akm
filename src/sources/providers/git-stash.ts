@@ -12,6 +12,7 @@ import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
 import { isAncestor, rebaseOntoRewrittenUpstream, runGit } from "../../core/git-run";
+import { warn } from "../../core/warn";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { gitCredentialEnvironment } from "../../registry/resolve";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
@@ -25,6 +26,8 @@ export interface SaveGitStashResult {
   output: string;
   /** Exact commit created by this invocation. */
   commit?: string;
+  /** Paths left out of the commit because a person staged only part of their change; their index and file are untouched. */
+  partiallyStaged?: string[];
 }
 
 export class GitStashPushError extends Error {
@@ -220,8 +223,12 @@ export function saveGitStash(
       }
     }
   }
-  const report = (result: SaveGitStashResult): SaveGitStashResult =>
-    credentialFailure && !result.reason ? { ...result, reason: credentialFailure } : result;
+  let partiallyStaged: string[] = [];
+  const report = (result: SaveGitStashResult): SaveGitStashResult => ({
+    ...result,
+    ...(credentialFailure && !result.reason ? { reason: credentialFailure } : {}),
+    ...(partiallyStaged.length > 0 ? { partiallyStaged } : {}),
+  });
   if (!statusResult.stdout.trim() && options?.paths === undefined) {
     return report(nothingToCommit(repoDir, "nothing to commit, working tree clean", syncWithRemote, remoteEnv));
   }
@@ -249,11 +256,13 @@ export function saveGitStash(
 
   const baseHead = readOptionalHead(repoDir);
 
-  const exactCommit = createExactPathCommit(repoDir, {
+  const exact = createExactPathCommit(repoDir, {
     baseHead,
     commitMessage,
     paths: requestedPaths,
   });
+  const exactCommit = exact.commit;
+  partiallyStaged = exact.partiallyStaged;
   if (!exactCommit) {
     return report(nothingToCommit(repoDir, "nothing to commit", syncWithRemote, remoteEnv));
   }
@@ -285,13 +294,13 @@ export function saveGitStash(
   const commit = head && !isAncestor(repoDir, exactCommit, head) ? head : exactCommit;
   const pushOutput = pushToUpstream(repoDir, pushTarget, head ?? exactCommit, commit, true, remoteEnv);
 
-  return {
+  return report({
     committed: true,
     pushed: true,
     skipped: false,
     output: pushOutput || "changes committed and pushed",
     commit,
-  };
+  });
 }
 
 function readHasRemote(repoDir: string): boolean {
@@ -631,38 +640,42 @@ function readTreeStates(
   return states;
 }
 
-function assertIndexMatchesBase(
-  paths: string[],
-  indexEntries: Map<string, IndexEntry[]>,
-  baseStates: Map<string, GitExactPathState | null>,
-): void {
-  const dirtyPath = paths.find((filePath) => !indexMatchesTree([filePath], indexEntries, baseStates));
-  if (dirtyPath === undefined) return;
-  throw new UsageError(
-    `Exact Git operation path has staged work: ${dirtyPath}. Commit, stash, or discard that path before retrying.`,
-  );
+/** Whether a path's index entries are exactly `state`: one stage-0 entry with its mode and blob, or none for null. */
+function indexHolds(entries: IndexEntry[] = [], state: GitExactPathState | null = null): boolean {
+  return state === null
+    ? entries.length === 0
+    : entries.length === 1 &&
+        entries[0]?.stage === 0 &&
+        entries[0]?.mode === state.mode &&
+        entries[0]?.oid === state.oid;
 }
 
-function indexMatchesTree(
+/**
+ * Reset to HEAD each path whose index entry is akm's own stale one: HEAD is an akm commit that changed the path, and the
+ * entry still holds the path as HEAD's parent had it, because the index reset after that commit failed or never ran.
+ * Returns the index entries of `paths` as they are afterwards.
+ */
+function resetAkmStaleEntries(
+  repoDir: string,
+  head: string | undefined,
   paths: string[],
-  indexEntries: Map<string, IndexEntry[]>,
-  treeStates: Map<string, GitExactPathState | null>,
-): boolean {
-  for (const filePath of paths) {
-    const entries = indexEntries.get(filePath) ?? [];
-    const state = treeStates.get(filePath) ?? null;
-    if (
-      !(state === null
-        ? entries.length === 0
-        : entries.length === 1 &&
-          entries[0]?.stage === 0 &&
-          entries[0]?.mode === state.mode &&
-          entries[0]?.oid === state.oid)
-    ) {
-      return false;
-    }
+  headStates: Map<string, GitExactPathState | null>,
+): Map<string, IndexEntry[]> {
+  const index = readIndexEntries(repoDir, paths);
+  const dirty = paths.filter((filePath) => !indexHolds(index.get(filePath), headStates.get(filePath)));
+  if (
+    !head ||
+    dirty.length === 0 ||
+    runGit(["-C", repoDir, "log", "-1", "--format=%ae", head]).stdout.trim() !== "akm@local"
+  ) {
+    return index;
   }
-  return true;
+  const parentStates = readTreeStates(repoDir, readOptionalHead(repoDir, `${head}^`), dirty);
+  const stale = dirty.filter((filePath) => indexHolds(index.get(filePath), parentStates.get(filePath)));
+  for (const result of runExactPathChunks(repoDir, ["reset", "--quiet", head], stale)) {
+    if (result.status !== 0) throw new Error(`Cannot reset akm's stale Git index entries: ${result.stderr.trim()}`);
+  }
+  return readIndexEntries(repoDir, paths);
 }
 
 /** Git's effective `core.filemode`: on unless the repository (or Git's probe at init) turned it off. */
@@ -707,17 +720,18 @@ function captureWorktreeState(
   return { oid: result.stdout.trim(), mode };
 }
 
-function samePathState(left: GitExactPathState | null, right: GitExactPathState | null): boolean {
+function samePathState(left: GitExactPathState | null = null, right: GitExactPathState | null = null): boolean {
   return left === null ? right === null : right !== null && left.oid === right.oid && left.mode === right.mode;
 }
 
-function assertWorktreeMatchesExpected(
+/** Throws when a path's state, as `readState` reads it (the worktree, or a tree just written), is not the expected one. */
+function assertPathStates(
   paths: string[],
   expected: Map<string, GitExactPathState | null>,
-  captureState: (filePath: string) => GitExactPathState | null,
+  readState: (filePath: string) => GitExactPathState | null | undefined,
 ): void {
   for (const filePath of paths) {
-    if (!samePathState(captureState(filePath), expected.get(filePath) ?? null)) {
+    if (!samePathState(readState(filePath), expected.get(filePath))) {
       throw new Error(`Exact Git publication path changed while committing: ${filePath}`);
     }
   }
@@ -727,6 +741,10 @@ function sameIndexEntries(left: Map<string, IndexEntry[]>, right: Map<string, In
   return JSON.stringify([...left]) === JSON.stringify([...right]);
 }
 
+/**
+ * Reset the committed paths in the real index to the commit, unless something changed them meanwhile. A failure only
+ * warns: the commit has landed and is still pushed, and the next run resets akm's stale entries itself.
+ */
 function resetRealIndexPaths(
   repoDir: string,
   commit: string,
@@ -736,7 +754,11 @@ function resetRealIndexPaths(
   const current = readIndexEntries(repoDir, paths);
   if (!sameIndexEntries(initial, current)) return;
   for (const result of runExactPathChunks(repoDir, ["reset", "--quiet", commit], paths)) {
-    if (result.status !== 0) throw new Error(`git index cleanup failed after exact commit`);
+    if (result.status !== 0) {
+      warn(
+        `warning: Git index cleanup failed after commit ${commit}; the next sync repairs it: ${result.stderr.trim()}`,
+      );
+    }
   }
 }
 
@@ -747,19 +769,27 @@ function createExactPathCommit(
     commitMessage: string;
     paths: string[];
   },
-): string | null {
+): { commit: string | null; partiallyStaged: string[] } {
   const branchRef = readBranchRef(repoDir);
   const baseStates = readTreeStates(repoDir, options.baseHead, options.paths);
-  const initialIndex = readIndexEntries(repoDir, options.paths);
-  assertIndexMatchesBase(options.paths, initialIndex, baseStates);
+  const index = resetAkmStaleEntries(repoDir, options.baseHead, options.paths, baseStates);
 
   const ignoreFileMode = !fileModeTracked(repoDir);
   const captureState = (filePath: string) =>
     captureWorktreeState(repoDir, filePath, ignoreFileMode ? { base: baseStates.get(filePath) ?? null } : undefined);
-  const expected = new Map<string, GitExactPathState | null>();
-  for (const filePath of options.paths) {
-    expected.set(filePath, captureState(filePath));
+  const expected = new Map(options.paths.map((filePath) => [filePath, captureState(filePath)]));
+  // A path a person staged is committed when the index holds exactly its file, which is then what they staged. One
+  // staged only in part is left out, so their index and file stay as they are.
+  const partiallyStaged = options.paths.filter(
+    (filePath) =>
+      !indexHolds(index.get(filePath), baseStates.get(filePath)) &&
+      !indexHolds(index.get(filePath), expected.get(filePath)),
+  );
+  const paths = options.paths.filter((filePath) => !partiallyStaged.includes(filePath));
+  if (paths.every((filePath) => samePathState(expected.get(filePath), baseStates.get(filePath)))) {
+    return { commit: null, partiallyStaged };
   }
+  const initialIndex = new Map(paths.map((filePath) => [filePath, index.get(filePath) ?? []]));
 
   const gitIndex = runGit(["-C", repoDir, "rev-parse", "--git-path", "index"]);
   if (gitIndex.status !== 0 || !gitIndex.stdout.trim()) throw new Error(`Cannot resolve Git index path.`);
@@ -771,30 +801,16 @@ function createExactPathCommit(
       ? runGit(["-C", repoDir, "read-tree", options.baseHead], { env })
       : runGit(["-C", repoDir, "read-tree", "--empty"], { env });
     if (seeded.status !== 0) throw new Error(`Cannot seed temporary Git index: ${seeded.stderr.trim()}`);
-    const stagePaths = options.paths.filter(
-      (filePath) => (expected.get(filePath) ?? null) !== null || (baseStates.get(filePath) ?? null) !== null,
-    );
+    const stagePaths = paths.filter((filePath) => expected.get(filePath) || baseStates.get(filePath));
     for (const result of runExactPathChunks(repoDir, ["add", "-A"], stagePaths, { env })) {
       if (result.status !== 0) throw new Error(`Cannot stage exact Git paths: ${result.stderr.trim()}`);
     }
     const tree = runGit(["-C", repoDir, "write-tree"], { env });
     if (tree.status !== 0 || !tree.stdout.trim()) throw new Error(`Cannot write exact Git tree.`);
     const treeOid = tree.stdout.trim();
-    const committedStates = readTreeStates(repoDir, treeOid, options.paths);
-    for (const filePath of options.paths) {
-      if (!samePathState(committedStates.get(filePath) ?? null, expected.get(filePath) ?? null)) {
-        throw new Error(`Exact Git publication path changed while committing: ${filePath}`);
-      }
-    }
-    assertWorktreeMatchesExpected(options.paths, expected, captureState);
-    const baseTreeResult = options.baseHead
-      ? runGit(["-C", repoDir, "rev-parse", `${options.baseHead}^{tree}`])
-      : undefined;
-    if (baseTreeResult && (baseTreeResult.status !== 0 || !baseTreeResult.stdout.trim())) {
-      throw new Error(`Cannot inspect base Git tree.`);
-    }
-    const baseTree = baseTreeResult?.stdout.trim() ?? "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-    if (treeOid === baseTree) return null;
+    const committedStates = readTreeStates(repoDir, treeOid, paths);
+    assertPathStates(paths, expected, (filePath) => committedStates.get(filePath));
+    assertPathStates(paths, expected, captureState);
 
     const body = `${options.commitMessage}\n`;
     const commit = runGit(
@@ -820,7 +836,7 @@ function createExactPathCommit(
     if (currentBranch !== branchRef || currentHead !== options.baseHead) {
       throw new Error(`Git target changed before its exact commit could be attached.`);
     }
-    assertWorktreeMatchesExpected(options.paths, expected, captureState);
+    assertPathStates(paths, expected, captureState);
     // Race window: everything below this line is defended only by the
     // update-ref compare-and-swap. See
     // tests/integration/sync-exact-commit-cas.test.ts.
@@ -829,8 +845,8 @@ function createExactPathCommit(
     if (update.status !== 0) {
       throw new Error(`Git target advanced before its exact commit could be attached.`);
     }
-    resetRealIndexPaths(repoDir, commitOid, options.paths, initialIndex);
-    return commitOid;
+    resetRealIndexPaths(repoDir, commitOid, paths, initialIndex);
+    return { commit: commitOid, partiallyStaged };
   } finally {
     fs.rmSync(temporaryIndex, { force: true });
     fs.rmSync(`${temporaryIndex}.lock`, { force: true });
