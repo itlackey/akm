@@ -322,6 +322,29 @@ project's name) left out.
   - `err_<CODE>`: the runs that failed with one of akm's own error codes, such
     as `err_INVALID_FLAG_VALUE` or `err_RESOURCE_ALREADY_EXISTS`. Only the code
     is sent, never the message, and a code akm does not define is not named.
+    A command that fails by reporting a failed result (exit 1) rather than an
+    error names why with a code too, which it never prints:
+    - an agent run that failed, `err_AGENT_<REASON>` from its `reason`
+      (`err_AGENT_TIMEOUT`, `err_AGENT_SPAWN_FAILED`, `err_AGENT_NON_ZERO_EXIT`,
+      `err_AGENT_LLM_RATE_LIMIT`, and so on for each reason a workflow step's
+      `retry.on` accepts), for `akm agent`, `akm proposal new`,
+      `akm exec --prompt` and `akm command run`;
+    - `err_LINT_FLAGGED` (`akm lint --fail-on-flagged` flagged something),
+      `err_HEALTH_CHECK_FAILED` (`akm doctor`: a hard check failed),
+      `err_MIGRATION_BLOCKED` (`akm migrate`), `err_UPGRADE_INCOMPLETE`
+      (`akm upgrade` installed but its migration, a plugin step or a channel
+      switch is not done; its notes say which), `err_JUDGE_FAILED` and
+      `err_JUDGE_UNPARSEABLE` (`akm judge`), `err_HARNESS_SESSIONS_UNAVAILABLE`
+      (`akm proposal extract`), and `err_WORKFLOW_RUN_FAILED`,
+      `err_WORKFLOW_RUN_BLOCKED` or `err_WORKFLOW_RUN_ABORTED`
+      (`akm workflow run`);
+    - from the scheduler commands, `err_SCHEDULER_SYNC_FAILED` (a task source
+      could not be reconciled), `err_SCHEDULER_REMOVALS_PENDING` (a
+      `--dry-run` or `--prune` preview lists removals it did not make),
+      `err_TASK_DISPATCH_FAILED` (`akm task dispatch`) and
+      `err_TASK_SCHEDULE_REFUSED` (`akm doctor explain`: the start check refuses
+      a schedule entry);
+    - a multi-id `akm proposal accept`, the code of the first id that failed.
   - `uflag_<name>`: the runs that typed a flag this command does not declare
     and akm declares on another command (`uflag_api-key-env` on `akm show`).
   - What the command noted about its outcome, each the runs it was noted in:

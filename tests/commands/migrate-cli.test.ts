@@ -11,6 +11,7 @@
 
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { EXIT_CODES } from "../../src/cli/shared";
+import { takeUsageOutcome } from "../../src/cli/usage-kinds";
 import { type RunMigrationTool, runMigrateSubcommand } from "../../src/commands/migrate-cli";
 import { initOutputMode, resetOutputMode } from "../../src/output/context";
 
@@ -86,13 +87,14 @@ test("apply --dry-run reaches the child verbatim", async () => {
   expect(calls).toEqual([["apply", "--dry-run"]]);
 });
 
-test("a blocked plan is re-emitted and the child's exit code is mirrored", async () => {
+test("a blocked plan is re-emitted, the child's exit code is mirrored, and usage records MIGRATION_BLOCKED", async () => {
   const plan = {
     schemaVersion: 1,
     status: "blocked",
     blockers: ["tasks/bad.yml: argv-array-has-no-portable-shell-string"],
   };
   const { runTool } = fakeTool({ status: EXIT_CODES.GENERAL, stdout: JSON.stringify(plan) });
+  takeUsageOutcome();
   const out = capture();
   try {
     await runMigrateSubcommand("migrate-apply", ["apply"], runTool);
@@ -101,6 +103,7 @@ test("a blocked plan is re-emitted and the child's exit code is mirrored", async
   }
   expect(JSON.parse(out.logs.join("\n"))).toMatchObject(plan);
   expect(process.exitCode).toBe(EXIT_CODES.GENERAL);
+  expect(takeUsageOutcome(EXIT_CODES.GENERAL).code).toBe("MIGRATION_BLOCKED");
 });
 
 test("a child that died with an error envelope has its stderr forwarded and its exit code mirrored", async () => {

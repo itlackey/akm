@@ -91,7 +91,7 @@ export const upgradeCommand = defineJsonCommand({
       return;
     }
     noteUpgrade(run.result);
-    outputWithExitCode("upgrade", run.result, run.failed ? EXIT_CODES.GENERAL : undefined);
+    outputWithExitCode("upgrade", run.result, run.failed ? EXIT_CODES.GENERAL : undefined, "UPGRADE_INCOMPLETE");
   },
 });
 

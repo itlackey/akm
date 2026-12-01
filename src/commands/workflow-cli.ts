@@ -281,6 +281,11 @@ export const workflowRunCommand = defineJsonCommand({
         "workflow-run",
         { ...result, ...(timedOut ? { timedOut: true as const } : {}) },
         failed ? (signalExitCode ?? EXIT_CODES.GENERAL) : undefined,
+        result.aborted
+          ? "WORKFLOW_RUN_ABORTED"
+          : result.run.status === "failed"
+            ? "WORKFLOW_RUN_FAILED"
+            : "WORKFLOW_RUN_BLOCKED",
       );
     } finally {
       deadline.disarm();

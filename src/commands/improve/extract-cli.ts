@@ -20,7 +20,7 @@
 
 import { getStringArg, PROJECT_ARG, parseTimeoutFlags, SCOPE_ARGS, scopeFromArgs } from "../../cli/parse-args";
 import { RETIRED_ENGINE_ARG, SELECTION_ARGS, selectionFromArgs } from "../../cli/selection";
-import { defineJsonCommand, EXIT_CODES, output } from "../../cli/shared";
+import { defineJsonCommand, failResult, output } from "../../cli/shared";
 import { loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { resolveProject } from "../../core/projects";
@@ -173,12 +173,12 @@ export const extractCommand = defineJsonCommand({
       // only renders; without this a scheduled run exits 0 on a total failure
       // and the breakage is invisible to exit-code monitoring. process.exitCode
       // (not process.exit) lets stdout flush before the process exits.
-      if (!ok) process.exitCode = EXIT_CODES.GENERAL;
+      if (!ok) failResult("HARNESS_SESSIONS_UNAVAILABLE");
       return;
     }
 
     const result = await akmExtract({ type, ...commonOptions });
     output("extract", result);
-    if (!result.ok) process.exitCode = EXIT_CODES.GENERAL;
+    if (!result.ok) failResult("HARNESS_SESSIONS_UNAVAILABLE");
   },
 });

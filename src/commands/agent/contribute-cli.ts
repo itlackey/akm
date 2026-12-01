@@ -27,15 +27,13 @@ import {
   parseTimeoutFlags,
 } from "../../cli/parse-args";
 import { RETIRED_ENGINE_ARG, SELECTION_ARGS, selectionFromArgs } from "../../cli/selection";
-import { EXIT_CODES, GLOBAL_OUTPUT_ARGS, output, runWithJsonErrors } from "../../cli/shared";
+import { failResult, GLOBAL_OUTPUT_ARGS, output, runWithJsonErrors } from "../../cli/shared";
 import { loadConfig } from "../../core/config/config";
-import { UsageError } from "../../core/errors";
+import { agentFailureCode, UsageError } from "../../core/errors";
 import { retryDispatch } from "../../execution/retry";
 import { getHyphenatedBoolean } from "../../output/context";
 import { akmLint } from "../lint/index";
 import { akmAgentDispatch } from "./agent-dispatch";
-
-const EXIT_GENERAL = EXIT_CODES.GENERAL;
 
 // asset-io: user-input stdin
 export function readPromptStdin(read: () => string = () => fs.readFileSync(0, "utf8")): string {
@@ -125,7 +123,7 @@ export const agentCommand = defineCommand({
         // `finally`/cleanup up the call stack (including the dispatched agent
         // process' own bookkeeping). `output()` has already run above, so the
         // process can exit naturally once the event loop drains.
-        process.exitCode = EXIT_GENERAL;
+        failResult(agentFailureCode(result.reason));
         return;
       }
     });
@@ -208,7 +206,7 @@ export const lintCommand = defineCommand({
       });
       output("lint", result);
       if (args["fail-on-flagged"] && result.summary.flagged > 0) {
-        process.exitCode = EXIT_GENERAL;
+        failResult("LINT_FLAGGED");
         return;
       }
     });
