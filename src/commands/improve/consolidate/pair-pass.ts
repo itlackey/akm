@@ -50,7 +50,6 @@ import type {
 import { parseEmbeddedJsonResponse } from "../../../core/parse";
 import { DERIVED_SUFFIX } from "../../../core/recognition-util";
 import { redactErrorBody } from "../../../core/redaction";
-import { warnOnce } from "../../../core/warn";
 import { sameScope, scopeFromFrontmatter } from "../../../indexer/passes/metadata";
 import type { RunnerSpec } from "../../../integrations/agent/runner";
 import type { Judge } from "../../../judges/registry";
@@ -252,9 +251,6 @@ function repoRelativeKey(stashDir: string, filePath: string): string {
   return path.relative(stashDir, filePath).replace(/\\/g, "/");
 }
 
-/** 16 MiB — see the buffer-overflow comment inside {@link loadGitFirstAddedMap}. */
-const GIT_LOG_MAX_BUFFER = 16 * 1024 * 1024;
-
 /**
  * Every tracked path's first-add time (unix ms), from one `git log` over the
  * whole bundle (~2.1s measured against the owner's real bundle) — never
@@ -277,32 +273,12 @@ export function loadGitFirstAddedMap(stashDir: string): ReadonlyMap<string, numb
   try {
     result = runGit(
       ["-c", "diff.renameLimit=20000", "log", "--reverse", "-M", "--diff-filter=AR", "--name-status", "--format=@%ct"],
-      {
-        cwd: stashDir,
-        // spawnSync's default maxBuffer (1 MB) is too small for a bundle
-        // with real history — the owner's real bundle alone prints
-        // multiple MB here (migration-tool.ts's `runInstalledAkm`
-        // uses the same 16 MiB figure). Silently exceeding it looks
-        // identical to "git failed" from the caller's side (status stays
-        // non-zero) — checked explicitly below instead of folded into the
-        // same silent fallback as "no .git", since raising the buffer
-        // again is an actual fix and worth telling the operator about.
-        maxBuffer: GIT_LOG_MAX_BUFFER,
-      },
+      { cwd: stashDir },
     );
   } catch {
     return undefined;
   }
-  if (result.error) {
-    const code = (result.error as NodeJS.ErrnoException).code;
-    if (code === "ENOBUFS" || /maxBuffer/i.test(result.error.message ?? "")) {
-      warnOnce(
-        "pair-pass-git-log-maxbuffer",
-        `[consolidate] pair pass: git log for first-add dates in ${stashDir} exceeded its ${GIT_LOG_MAX_BUFFER / (1024 * 1024)} MiB buffer — dates fall back to mtime this run.`,
-      );
-    }
-    return undefined;
-  }
+  if (result.error) return undefined;
   if (result.status !== 0 || typeof result.stdout !== "string") return undefined;
   // Oldest-first (--reverse): the FIRST time a path is seen, whether as a
   // plain add or as a rename's destination, IS its true first-add time — no
