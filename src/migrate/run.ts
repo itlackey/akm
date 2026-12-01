@@ -109,7 +109,7 @@ function statusWithFailedSteps(status: MigrationStatus, failedSteps: readonly Fa
  * Run one migration step under its own catch: a step's own throw is
  * recorded in `failedSteps` instead of ending `runMigration` for every
  * OTHER step too. `apply` mode's mutation falling back to `probe` (the same
- * read-only inspector `status`/`--dry-run` already uses for this step) means
+ * read-only inspector `status` already uses for this step) means
  * a step that fails to WRITE can usually still report what it would have
  * done; if even that throws, the section is simply absent and `failedSteps`
  * is the only record of it. A later step that genuinely needs an earlier
