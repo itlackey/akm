@@ -279,6 +279,8 @@ function readStashDirFromConfig(): string | undefined {
     // `defaultBundle`'s filesystem `path`. Read it directly (no config module
     // import) so the primary-stash location survives the stashDir → bundles
     // migration without a runtime rewire.
+    // TODO(0.11:reader-conversions): `components` is lifted in memory; `akm migrate apply` rewrites it
+    // (configFile). Removed in 0.11.
     const bundles = convertBundleComponents(raw).config.bundles as
       | Record<string, { path?: string; root?: string }>
       | undefined;

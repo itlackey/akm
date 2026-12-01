@@ -340,6 +340,8 @@ export function proposalRowToProposal(row: ProposalRow): Proposal {
     throw new Error("Proposal row has invalid metadata_json.", { cause: error });
   }
   // A record an older akm wrote names files: it is read as the current shape, and a command says so once (§0.2 P5).
+  // TODO(0.11:reader-conversions): a record that names files is converted in memory; `akm migrate apply` rewrites it
+  // (proposalRecords). In 0.11 the repository refuses it, naming `akm migrate apply`.
   const converted = convertLegacyProposalMetadata(meta, row.ref);
   if (converted.legacy) warnLegacyProposalRecords();
   meta = converted.meta;

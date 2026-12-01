@@ -169,6 +169,28 @@ describe("the keys an engines config holds that akm no longer reads", () => {
     expect(readConfig().plugins).toEqual(plugins);
   });
 
+  test("a models.json beside a config already in the connections form is folded into the file and moved aside", () => {
+    writeConfig({ connections: { lab: { endpoint: "http://lab:8080/v1", models: { fast: "mine" } } } });
+    const modelsFile = path.join(getConfigDir(), "models.json");
+    const models = JSON.stringify({ version: 1, aliases: { fast: { lab: "ignored" }, balanced: { "*": "wild" } } });
+    fs.writeFileSync(modelsFile, models);
+    const read = loadConfig().connections?.lab?.models;
+
+    const result = normalizeConfigFile(getConfigPath(), { apply: true, resolveFromStore });
+
+    expect(result.applied).toBe(true);
+    expect((readConfig().connections as Dict).lab).toEqual({
+      endpoint: "http://lab:8080/v1",
+      models: { fast: "mine", balanced: "wild" },
+    });
+    expect(fs.existsSync(modelsFile)).toBe(false);
+    expect(path.dirname(result.modelsFileBackupPath as string)).toBe(path.join(getCacheDir(), "config-backups"));
+    expect(fs.readFileSync(result.modelsFileBackupPath as string, "utf8")).toBe(models);
+    resetConfigCache();
+    expect(loadConfig().connections?.lab?.models).toEqual(read);
+    expect(normalizeConfigFile(getConfigPath(), { apply: false, resolveFromStore }).changed).toBe(false);
+  });
+
   test("--dry-run lists the entries and the notes, and writes nothing", () => {
     writeConfig({
       engines: { lab: llm({ apiKey: "sk-cloud-literal" }) },
