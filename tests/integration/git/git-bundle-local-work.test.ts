@@ -103,10 +103,16 @@ async function checkoutOutsideCache(): Promise<{ root: string; clone: string }> 
   return { root, clone };
 }
 
+/** The warning akm gives when it moves a bundle off a checkout and leaves the checkout on disk. */
+function keptNotice(checkoutDir: string): string {
+  return `Git bundle "${BUNDLE}": the checkout at ${checkoutDir} was left on disk; delete it when you no longer need it, or re-add with --writable to use it again`;
+}
+
 /** `bundle remove` of a writable bundle: unregistered, and its checkout left on disk and named in the result. */
 function expectUnregisteredAndKept(result: { code: number; stderr: string; stdout: string }, root: string): void {
   expect(result.code, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout).removed.keptCheckout).toBe(root);
+  expect(result.stderr).toContain(keptNotice(root));
   expect(loadConfig().bundles?.[BUNDLE]).toBeUndefined();
   expect(readLockfile().find((entry) => entry.id === BUNDLE)).toBeUndefined();
   expect(fs.existsSync(path.join(root, "knowledge", "hello.md"))).toBe(true);
@@ -247,7 +253,8 @@ describe("a git bundle checkout with local work", () => {
 
     const removed = await withTTY(false, () => runCliCapture(["bundle", "remove", BUNDLE, "--yes", "--format=text"]));
     expect(removed.code, removed.stderr).toBe(0);
-    expect(removed.stdout).toContain(`The checkout was left at ${root}`);
+    expect(removed.stdout).toContain(`remove: ${BUNDLE} OK`);
+    expect(removed.stderr).toContain(keptNotice(root));
     expect(loadConfig().bundles?.[BUNDLE]).toBeUndefined();
     expect(fs.existsSync(path.join(root, "knowledge", "pushed.md"))).toBe(true);
   }, 90_000);
@@ -292,6 +299,8 @@ describe("a git bundle checkout with local work", () => {
     makeReadOnly();
     const readded = await bundleCli("add", `git+${GIT_URL}`, "--name", BUNDLE);
     expect(readded.code, readded.stderr).toBe(0);
+    expect(JSON.parse(readded.stdout).keptCheckout).toBe(root);
+    expect(readded.stderr).toContain(keptNotice(root));
     expect(checkout()).not.toBe(root);
     expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");
     expect(fs.readFileSync(secret, "utf8")).toBe("s3cret\n");
@@ -330,6 +339,8 @@ describe("a git bundle checkout with local work", () => {
 
     const updated = await bundleCli("update", BUNDLE);
     expect(updated.code, updated.stderr).toBe(0);
+    expect(JSON.parse(updated.stdout).processed[0].keptCheckout).toBe(root);
+    expect(updated.stderr).toContain(keptNotice(root));
     expect(fs.existsSync(path.join(checkout(), "upstream.md"))).toBe(true);
     expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");
     expect(git(["-C", root, "log", "-1", "--format=%s"])).toBe("unpushed work");

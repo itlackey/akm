@@ -1754,8 +1754,9 @@ akm bundle remove my-provider --yes        # Skip the confirmation prompt
 A git bundle whose content is a checkout, writable or not, is unregistered and its
 checkout is left on disk, since it can hold work akm cannot see (ignored files such
 as `env/` and `secrets/`, stashes, other branches). The result names it in
-`removed.keptCheckout`, and text output prints where it was left; delete it
-yourself when you no longer need it.
+`removed.keptCheckout` and a warning names it: `Git bundle "<name>": the checkout
+at <dir> was left on disk; delete it when you no longer need it, or re-add with
+--writable to use it again`.
 
 akm deletes only what it created: a read-only snapshot inside akm's cache, which
 holds no `.git`. A lockless git source (`--provider git`) keeps its mirror, and its
@@ -1793,7 +1794,9 @@ checkout that has diverged or whose fast-forward would overwrite local work, and
 a re-add of such a bundle are refused with exit 78 (`SOURCE_HAS_LOCAL_WORK`),
 naming the commits and paths and the live checkout (not the staging folder). An
 update of a bundle set `writable: false` moves it off its checkout to a read-only
-snapshot and leaves the checkout on disk, as it is. A real revision change installs the new revision
+snapshot and leaves the checkout on disk, as it is; the item's `keptCheckout` and
+the same warning as `bundle remove` name it. A re-add with `akm bundle add` does
+the same, with `keptCheckout` in its result. A real revision change installs the new revision
 beside the old one, keeps the immediately previous revision directory (a task
 or workflow may still be running from it) and removes older ones. A revision
 directory another bundle still references is kept.

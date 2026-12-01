@@ -43,7 +43,7 @@ import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolv
 import type { InstalledBundle, InstallKind } from "../../registry/types";
 import { getCachePaths, parseGitRepoUrl, runGit, syncMirroredRepo } from "../../sources/providers/git";
 import { assertCheckoutHasNoLocalWork, LOCAL_WORK_HINT, replaceDirectory } from "../../sources/providers/git-install";
-import { checkoutHolding, cleanupDirectoryBestEffort, deletableSnapshotDir } from "../../sources/providers/install-dir";
+import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
@@ -307,13 +307,12 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   // Registry-managed installs (lock-backed bundles) lose their lock entry too.
   const managed = listManagedInstalls(config).find((install) => install.bundleKey === key);
   if (managed) {
-    // A checkout stays on disk, writable or not, and the result names it for the person to delete (a local install's
-    // directory is the person's own). `dir` is what this removal deletes: a snapshot inside akm's cache.
-    const keptCheckout = managed.source === "local" ? undefined : checkoutHolding(managed.localRoot);
+    // `dir` is what this removal deletes: a snapshot inside akm's cache. A checkout stays on disk, writable or not.
     const dir = deletableSnapshotDir(managed.localRoot);
     const updatedConfig = mutateConfig((current) => removeBundleFromConfig(current, key)).config;
     await removeLockEntry(key);
     if (dir) cleanupDirectoryBestEffort(dir, "remove");
+    const keptCheckout = leaveCheckout(key, managed.source, managed.localRoot);
     const index = await buildIndex({ stashDir });
 
     return {
@@ -940,6 +939,7 @@ async function updateManagedInstall(
         });
 
     if (movedRoot) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
+    const keptCheckout = leaveCheckout(managed.bundleKey, managed.source, managed.localRoot, synced.contentDir);
 
     const versionChanged = (managed.resolvedVersion ?? "") !== (synced.resolvedVersion ?? "");
     const revisionChanged = (managed.resolvedRevision ?? "") !== (synced.resolvedRevision ?? "");
@@ -960,6 +960,7 @@ async function updateManagedInstall(
           revision: revisionChanged,
           any: versionChanged || revisionChanged,
         },
+        keptCheckout,
       },
     };
   } finally {

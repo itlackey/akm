@@ -161,10 +161,7 @@ function formatDeclarativeAddPlain(r: Record<string, unknown>): string {
 export function formatRemovePlain(r: Record<string, unknown>): string {
   const target = r.target ?? r.ref ?? "";
   const ok = r.ok !== false ? "OK" : "FAILED";
-  const kept = (r.removed as Record<string, unknown> | undefined)?.keptCheckout;
-  const keptLine =
-    typeof kept === "string" ? `\nThe checkout was left at ${kept}; delete it when you no longer need it.` : "";
-  return `remove: ${target} ${ok}${keptLine}`;
+  return `remove: ${target} ${ok}`;
 }
 
 export function formatBundleRenamePlain(r: Record<string, unknown>): string {

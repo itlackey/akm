@@ -25,7 +25,7 @@ import { deriveBundleId } from "../../indexer/installations";
 import { readLockfile, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, toReadableLocalId } from "../../registry/resolve";
 import type { InstalledBundle } from "../../registry/types";
-import { cleanupDirectoryBestEffort, deletableSnapshotDir } from "../../sources/providers/install-dir";
+import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import { detectStashRoot } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { storeSecretResolver } from "../../sources/snapshot-fetchers/secret-seam";
@@ -385,6 +385,9 @@ async function addRegistryStash({
   // Clean up the old read-only install on re-install (moved cache), including one just promoted to writable (#1296),
   // unless the new root is inside it.
   if (priorDir && !isWithin(synced.contentDir, priorDir)) cleanupDirectoryBestEffort(priorDir, "bundle add");
+  const keptCheckout = priorLock?.localRoot
+    ? leaveCheckout(bundleId, priorLock.source, priorLock.localRoot, synced.contentDir)
+    : undefined;
 
   const index = await buildIndex({ stashDir });
 
@@ -406,6 +409,7 @@ async function addRegistryStash({
       extractedDir: synced.extractedDir,
       installedAt: synced.syncedAt,
     },
+    keptCheckout,
     config: {
       sourceCount: getSources(updatedConfig).length,
     },

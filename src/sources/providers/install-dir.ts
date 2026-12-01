@@ -14,7 +14,7 @@ import { isDirectory } from "./provider-utils";
  * Under akm's registry cache the search ends at the cache, which can sit inside a repository of the person's own (a
  * git-tracked home) that holds no install.
  */
-export function checkoutHolding(localRoot: string): string | undefined {
+function checkoutHolding(localRoot: string): string | undefined {
   if (!localRoot || !isDirectory(localRoot)) return undefined;
   const cache = getRegistryCacheDir();
   const bound = isWithin(localRoot, cache) ? cache : undefined;
@@ -23,6 +23,22 @@ export function checkoutHolding(localRoot: string): string | undefined {
     if (path.dirname(dir) === dir) return undefined;
   }
   return undefined;
+}
+
+/**
+ * The checkout a bundle's install root `from` was in, when `bundle remove`, a re-add or an update moves the bundle off
+ * it (to `to`, or nowhere): akm leaves it on disk and says so, naming it for the person to delete. A local install's
+ * directory is the person's own, so it is never named.
+ */
+export function leaveCheckout(bundle: string, source: string, from: string, to?: string): string | undefined {
+  if (source === "local") return undefined;
+  const dir = checkoutHolding(from);
+  if (!dir || (to !== undefined && isWithin(to, dir))) return undefined;
+  warn(
+    `Git bundle "${bundle}": the checkout at ${dir} was left on disk; delete it when you no longer need it, ` +
+      "or re-add with --writable to use it again",
+  );
+  return dir;
 }
 
 /**
