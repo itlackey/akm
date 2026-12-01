@@ -14,9 +14,7 @@ import { belowFloor } from "./floor";
 import { MIGRATION_STEPS, type MigrationContext, type MigrationStatus } from "./steps";
 import type { BundlePolicyMigrationStatus } from "./steps/bundle-policy/bundle-policy-migrate";
 import type { ContentRefsMigrationStatus } from "./steps/content-refs/content-ref-migrate";
-import type { DeadResidueEntry, DeadResidueRemoval } from "./steps/dead-residue/dead-residue";
 import type { EngineKeysMigrationStatus } from "./steps/engine-keys/engine-key-migrate";
-import type { IndexRowsMigrationStatus } from "./steps/index-rows/index-rows-migrate";
 import type { ProposalRecordsMigrationStatus } from "./steps/proposal-records/proposal-records-migrate";
 import type { TaskFilesV5MigrationStatus } from "./steps/task-v5/task-v5-migrate";
 
@@ -44,14 +42,11 @@ export interface MigrationPlanSections {
   bundlePolicy?: BundlePolicyMigrationStatus["bundlePolicy"];
   /** Proposals in state.db written by an older akm (they name files, not refs), and their rewrite. */
   proposalRecords?: ProposalRecordsMigrationStatus["proposalRecords"];
-  /** Present when the index holds rows of the form before it was keyed by ref, and their re-keying. */
-  indexRows?: IndexRowsMigrationStatus["indexRows"];
   /** Present when task files were named for conversion to version 5: each file's outcome, and what to change by hand. */
   taskFilesV5?: TaskFilesV5MigrationStatus["files"];
   taskFilesV5BackupPath?: string;
   /** Present when workflow files remain in writable bundles: they are removed in 0.11 and convert only when named. */
   workflowFiles?: { bundles: WorkflowFilesOfBundle[]; message: string };
-  deadResidue?: { pending: DeadResidueEntry[] } | { removed: DeadResidueRemoval[] };
 }
 
 export interface CombinedMigrationPlan extends MigrationPlanSections {
@@ -85,8 +80,6 @@ const SECTION_ORDER: readonly (keyof MigrationPlanSections)[] = [
   "assetContentRefs",
   "bundlePolicy",
   "proposalRecords",
-  "indexRows",
-  "deadResidue",
 ];
 
 function worstStatus(left: MigrationStatus, right: MigrationStatus): MigrationStatus {

@@ -2802,8 +2802,8 @@ it, then upgrade again. Otherwise the steps, in order:
    `defaults.improveStrategy: "quick"` becomes one) is dropped with a note, and the
    default strategy applies; a strategy of that name defined under
    `improve.strategies` is kept;
-2. pending `state.db` migrations (`stateMigrations`), the ones that drop
-   schema (`018-drop-dead-lane-schema`, `028-improve-ledger`) included. Any
+2. pending `state.db` migrations (`stateMigrations`), the one that drops
+   schema (`031-bundle-id-columns`) included. Any
    akm command that opens `state.db` applies them the same way: before the
    first pending migration that drops schema, it copies the database beside
    itself to `state.db.pre-<id>.bak` (`VACUUM INTO`). This step applies them
@@ -2849,15 +2849,7 @@ it, then upgrade again. Otherwise the steps, in order:
    ref (`proposalRecords`), in one transaction after a copy of `state.db`
    (`state.db.pre-proposal-records.bak`). Until then every command reads them as
    converted and warns once; `status` says
-   `proposal records: <n> to rewrite`;
-8. index rows an earlier akm keyed under a path inside a keyring's or vault's
-   bundle root re-keyed to hold no path (`indexRows`, present only when such
-   rows exist), in one update that changes no column and not the index layout;
-   `status` says `index rows: <n> to re-key`;
-9. superseded residue removed (`deadResidue`): pre-0.9.0 `.akm` leftovers in
-   the stash, and the transaction-journal, maintenance-barrier, lock-mutex and
-   version-stamp files older releases kept under `$DATA`, `$STATE` and
-   `$CONFIG`.
+   `proposal records: <n> to rewrite`.
 
 ```sh
 akm migrate status

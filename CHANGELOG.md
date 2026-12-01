@@ -9,11 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The migration floor is now 0.9.32: an install older than 0.9.32 must first install akm 0.9.32 (`npm i -g akm-cli@0.9.32`), run `akm migrate apply` under it, then upgrade again. `akm migrate status` and `apply` find such an install before any step, from a `state.db` with fewer migrations than 0.9.32 applied or a config in the `stashDir`/`sources[]`/`installed[]` layout, and block (exit 1) with that one message, changing no file; the refusal said "akm 0.9.x" before. 0.9.17 to 0.9.31 write the same `state.db` and config as 0.9.32, so such an install is not refused; its task files are refused when read, with the same message, if they are older than version 4 or carry `schedule[].enabled`.
+- `state.db`'s first 29 migrations are one baseline: a new `state.db` is created with the schema 0.9.32 had after them, and records the same 29 ids, so a `state.db` at 0.9.32 or later runs nothing again. A `state.db` from before 0.9.32 (fewer than 29 migrations applied) is refused when opened, with the floor message above, and is not changed.
 
 ### Removed
 
 - `akm migrate` no longer rewrites task files at version 2 or 3, or version 4 files carrying `schedule[].enabled` (the `taskFiles` section of its plan is gone): 0.9.32 does that. Such a file is refused with the message above. A task file named on the command line is still converted to version 5 (`taskFilesV5`).
 - The separate `akm-migrate` command is removed, and so is `akm migrate apply --dry-run`: use `akm migrate status` / `akm migrate apply`.
+- The `indexRows` and `deadResidue` sections of `akm migrate` output, and their steps: `akm index` rewrites the index rows the first one re-keyed (`akm upgrade` runs it after migrating), and the leftover files the second one removed are from before 0.9.0 or from 0.9.17 pre-releases. Such files are inert and can be deleted by hand.
 
 ## [0.10.261138] - 2026-12-01
 

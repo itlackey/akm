@@ -23,7 +23,7 @@
 import type { Database } from "./database";
 import { withImmediateTransaction } from "./sqlite-transaction";
 
-/** A single, append-only schema migration. */
+/** A single, append-only schema migration. An empty `up` only records `id` in the ledger. */
 export interface Migration {
   id: string;
   up: string;
@@ -175,7 +175,8 @@ export function runMigrations(db: Database, migrations: readonly Migration[]): s
     ensureMigrationsTable(db);
     const applied: string[] = [];
     for (const migration of pendingMigrations(db, migrations)) {
-      db.exec(migration.up);
+      // An empty body only records its id (state.db's baseline ids after the first).
+      if (migration.up !== "") db.exec(migration.up);
       db.prepare("INSERT INTO schema_migrations (id) VALUES (?)").run(migration.id);
       applied.push(migration.id);
     }

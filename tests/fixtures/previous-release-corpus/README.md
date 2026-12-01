@@ -51,6 +51,13 @@ JSON config, respectively) — there is nothing to check in here for them.
   row. Trimmed to the tables the opener reads. Paths are rebased to
   `/fixture/stash`.
 
+- `state-v0.9.32.sql` — the `state.db` schema at the migration floor: every
+  `CREATE` statement in `sqlite_master` after the real migrations 001–029 ran
+  (as SQLite stored them, in creation order), and those 29 ledger rows. Captured
+  from the registry before it was replaced by the baseline; its 001–029 bodies
+  were identical to tag v0.9.32's. Holds the baseline to the schema it replaced
+  (`tests/integration/storage/state-db-baseline.test.ts`). No rows.
+
 - `openpalm-consumer/` — downstream-consumer fixtures (#880) standing in for
   the shapes OpenPalm (a real, if unofficial, integration point) writes and
   schedules against: `config.json` (a `bundles` entry as its `akm-sources.ts`
