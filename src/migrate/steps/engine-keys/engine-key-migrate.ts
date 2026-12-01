@@ -120,6 +120,12 @@ function assetRoots(config: AkmConfig): EngineKeyRoot[] {
   return bundleRoots(config).map((root) => ({ ...root, adapter: root.adapter ?? detectAdapterId(root.root) }));
 }
 
+/** What an `engine:` key names now, as this step rewrites it: for the version 5 task step, which runs before it. */
+export function engineKeyResolver(targets?: EngineTargets): ResolveEngineKey {
+  resetConfigCache();
+  return resolverFor(loadConfig(), knownTargets(targets));
+}
+
 function plan(targets?: EngineTargets) {
   resetConfigCache();
   const config = loadConfig();

@@ -3,7 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { describeRemainingWorkflowFiles } from "../../../commands/health/workflow-files";
-import type { MigrationStep, StepResult } from "../../steps";
+import type { MigrationContext, MigrationStep, StepResult } from "../../steps";
+// task-v5 depends on engine-keys: a retired `engine:` key is resolved as that step will rewrite it.
+import { engineKeyResolver } from "../engine-keys/engine-key-migrate";
+import type { ResolveEngineKey } from "../engine-keys/engine-key-planner";
 import {
   applyTaskFilesV5Migration,
   inspectTaskFilesV5Migration,
@@ -11,21 +14,28 @@ import {
   type TaskFilesV5MigrationStatus,
 } from "./task-v5-migrate";
 
-function result(status: TaskFilesV5MigrationStatus): StepResult {
+async function run(
+  { files, plan, failed }: MigrationContext,
+  migrate: (named: readonly string[], resolveEngine?: ResolveEngineKey) => Promise<TaskFilesV5MigrationStatus>,
+): Promise<StepResult> {
+  // As for the engine-key step: a config the config step could not settle leaves the engine names unknown, so a file
+  // with `engine:` waits for a run that knows them.
+  const status = await migrate(
+    files,
+    failed.has("configFile") ? undefined : engineKeyResolver(plan.configFile?.engineTargets),
+  );
   return {
     status: status.status,
     blockers: status.blockers,
-    plan: { taskFilesV5: status.files, taskFilesV5BackupPath: status.backupPath },
+    plan: status.files.length > 0 ? { taskFilesV5: status.files, taskFilesV5BackupPath: status.backupPath } : {},
   };
 }
 
-/** Only the files named on the command line; with none named, nothing. */
+/** Every version 4 task file, and the files named on the command line. */
 export const taskV5Step: MigrationStep = {
   id: "taskFilesV5",
-  inspect: async ({ files }) =>
-    files.length === 0 ? { status: "current", plan: {} } : result(await inspectTaskFilesV5Migration(files)),
-  apply: async ({ files }) =>
-    files.length === 0 ? { status: "current", plan: {} } : result(await applyTaskFilesV5Migration(files)),
+  inspect: (context) => run(context, inspectTaskFilesV5Migration),
+  apply: (context) => run(context, applyTaskFilesV5Migration),
 };
 
 /**

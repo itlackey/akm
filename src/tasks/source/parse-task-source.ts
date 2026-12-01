@@ -139,6 +139,8 @@ export function parseTaskSource(input: ParseTaskSourceInput): ParsedTaskSource {
       "TASK_SOURCE_INVALID",
     );
   }
+  // TODO(0.11:task-v4): version 4 is still read here. `akm migrate apply` converts every v4 file that has a v5 form
+  // (the taskFilesV5 step); 0.11 refuses version 4, naming `akm migrate apply`, once 0.10.x installs have migrated.
   const v4 = parseTaskSourceV4Document(root, documentOptions);
   return Object.freeze({ version: 4 as const, v4, schedule: v4.schedule, description: v4.description });
 }
