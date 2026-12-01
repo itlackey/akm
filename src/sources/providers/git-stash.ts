@@ -268,9 +268,6 @@ export function saveGitStash(
       `warning: Git bundle ${name ? `"${name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
     );
   }
-  if (exact.reason) {
-    return report({ committed: false, pushed: false, skipped: false, reason: exact.reason, output: "" });
-  }
   if (!exactCommit) {
     return report(nothingToCommit(repoDir, "nothing to commit", syncWithRemote, remoteEnv));
   }
@@ -373,7 +370,13 @@ function nothingToCommit(
       output: pushOutput || `pushed ${upstream.upstreamHead.slice(0, 7)}..${head.slice(0, 7)}`,
     };
   }
-  return { committed: false, pushed: false, skipped: false, output: integration?.integrated ?? output };
+  return {
+    committed: false,
+    pushed: false,
+    skipped: false,
+    ...(typeof upstream === "string" ? { reason: `not pushed: ${upstream}` } : {}),
+    output: integration?.integrated ?? output,
+  };
 }
 
 interface UpstreamConfig {
@@ -723,25 +726,26 @@ function sameIndexEntries(left: Map<string, IndexEntry[]>, right: Map<string, In
 
 /**
  * Set the real index entries of `paths` to `states` in one `update-index`, which git applies under its own index.lock,
- * unless they changed since `initial` was read. Returns why not: then nothing is committed and the next run retries.
+ * unless they changed since `initial` was read. Throws otherwise, like a failed compare-and-swap: nothing is committed,
+ * the branch has not moved, and the next run retries.
  */
 function stageInRealIndex(
   repoDir: string,
   paths: string[],
   states: Map<string, GitExactPathState | null>,
   initial: Map<string, IndexEntry[]>,
-): string | undefined {
+): void {
   if (!sameIndexEntries(initial, readIndexEntries(repoDir, paths))) {
-    return "the Git index changed while committing; nothing was committed";
+    throw new Error(`The Git index changed while committing; nothing was committed.`);
   }
   // Mode 0 removes the entry: the commit deletes that path.
   const input = paths
     .map((filePath) => `${states.get(filePath)?.mode ?? "0"} ${states.get(filePath)?.oid ?? ZERO_OID}\t${filePath}\0`)
     .join("");
   const result = runGit(["-C", repoDir, "update-index", "-z", "--index-info"], { input });
-  return result.status === 0
-    ? undefined
-    : `could not update the Git index (${result.stderr.trim()}); nothing was committed`;
+  if (result.status !== 0) {
+    throw new Error(`Cannot update the Git index (${result.stderr.trim()}); nothing was committed.`);
+  }
 }
 
 function createExactPathCommit(
@@ -751,7 +755,7 @@ function createExactPathCommit(
     commitMessage: string;
     paths: string[];
   },
-): { commit: string | null; partiallyStaged: string[]; reason?: string } {
+): { commit: string | null; partiallyStaged: string[] } {
   const branchRef = readBranchRef(repoDir);
   const baseStates = readTreeStates(repoDir, options.baseHead, options.paths);
   const index = readIndexEntries(repoDir, options.paths);
@@ -821,8 +825,7 @@ function createExactPathCommit(
     assertPathStates(paths, expected, captureState);
     // The real index takes the committed paths before the branch moves, so a run stopped in between leaves only staged
     // work equal to the working tree, which the next run commits as staged.
-    const reason = stageInRealIndex(repoDir, paths, committedStates, initialIndex);
-    if (reason) return { commit: null, partiallyStaged, reason };
+    stageInRealIndex(repoDir, paths, committedStates, initialIndex);
     // Race window: everything below this line is defended only by the
     // update-ref compare-and-swap. See
     // tests/integration/sync-exact-commit-cas.test.ts.

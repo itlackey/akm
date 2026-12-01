@@ -10,15 +10,16 @@
  *    left out, named in the result and warned about, and their index is left as it was.
  */
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import * as gitRun from "../../../src/core/git-run";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import { formatSyncPlain } from "../../../src/output/text/command-format";
 import { _setGitExactCommitHookForTests, saveGitStash } from "../../../src/sources/providers/git";
+import { runCliCapture } from "../../_helpers/cli";
+import { withEnv } from "../../_helpers/sandbox";
 import { overrideSeam, withSeam } from "../../_helpers/seams";
 
 const tempDirs: string[] = [];
@@ -57,6 +58,31 @@ function setup(files: Record<string, string>): { remote: string; repo: string } 
 
 const sync = (repo: string, message: string) => saveGitStash(undefined, message, true, { repoDir: repo });
 
+/** `akm <args>` in-process, with `repo` as the writable default bundle and scratch config, cache, data and state. */
+function runAkmSync(repo: string, args: string[]) {
+  const config = tempDir("akm-self-heal-config-");
+  fs.mkdirSync(path.join(config, "akm"));
+  fs.writeFileSync(
+    path.join(config, "akm", "config.json"),
+    JSON.stringify({
+      configVersion: "0.9.0",
+      semanticSearchMode: "off",
+      bundles: { main: { path: repo, writable: true } },
+      defaultBundle: "main",
+    }),
+  );
+  return withEnv(
+    {
+      AKM_BUNDLE_DIR: repo,
+      XDG_CONFIG_HOME: config,
+      XDG_CACHE_HOME: tempDir("akm-self-heal-cache-"),
+      XDG_DATA_HOME: tempDir("akm-self-heal-data-"),
+      XDG_STATE_HOME: tempDir("akm-self-heal-state-"),
+    },
+    () => runCliCapture(args),
+  );
+}
+
 /** Every warning `warn()` emits during the test. */
 function captureWarnings(): string[] {
   const warnings: string[] = [];
@@ -65,33 +91,20 @@ function captureWarnings(): string[] {
 }
 
 describe("the real index is updated before the branch moves", () => {
-  test("index.lock held during the index update: nothing is committed or changed, and the next sync commits", () => {
+  test("index.lock held by another git process: nothing is committed or changed, and the next sync commits", () => {
     const { remote, repo } = setup({ "f.md": "one\n" });
     fs.writeFileSync(path.join(repo, "f.md"), "two\n");
     const seed = git(repo, "rev-parse", "HEAD");
     const indexBefore = git(repo, "ls-files", "--stage", "--", "f.md");
-    // Another git process holds index.lock exactly while akm updates the real index.
-    const realRunGit = gitRun.runGit;
-    const runGit = spyOn(gitRun, "runGit").mockImplementation((args, options) => {
-      if (!args.includes("update-index")) return realRunGit(args, options);
-      const lock = path.join(repo, ".git", "index.lock");
-      fs.writeFileSync(lock, "");
-      try {
-        return realRunGit(args, options);
-      } finally {
-        fs.rmSync(lock, { force: true });
-      }
-    });
+    const lock = path.join(repo, ".git", "index.lock");
+    fs.writeFileSync(lock, "");
 
-    const first = sync(repo, "akm first");
-
-    expect(first).toMatchObject({ committed: false, pushed: false });
-    expect(first.reason).toContain("nothing was committed");
+    expect(() => sync(repo, "akm first")).toThrow(/Cannot update the Git index .*index\.lock.*nothing was committed/s);
     expect(git(repo, "rev-parse", "HEAD")).toBe(seed);
     expect(git(remote, "rev-parse", "main")).toBe(seed);
     expect(git(repo, "ls-files", "--stage", "--", "f.md")).toBe(indexBefore);
     expect(fs.readFileSync(path.join(repo, "f.md"), "utf8")).toBe("two\n");
-    runGit.mockRestore();
+    fs.rmSync(lock);
 
     const second = sync(repo, "akm second");
 
@@ -99,6 +112,20 @@ describe("the real index is updated before the branch moves", () => {
     expect(git(remote, "rev-parse", "main")).toBe(second.commit as string);
     expect(git(repo, "show", "HEAD:f.md")).toBe("two");
     expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  test("plain-text `akm sync` with index.lock held fails and names the reason", async () => {
+    const { repo } = setup({ "f.md": "one\n" });
+    fs.writeFileSync(path.join(repo, "f.md"), "two\n");
+    const seed = git(repo, "rev-parse", "HEAD");
+    fs.writeFileSync(path.join(repo, ".git", "index.lock"), "");
+
+    const result = await runAkmSync(repo, ["sync", "--format", "text"]);
+
+    expect(result.code).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toMatch(/Cannot update the Git index .*nothing was committed/s);
+    expect(`${result.stdout}${result.stderr}`).not.toContain("no changes");
+    expect(git(repo, "rev-parse", "HEAD")).toBe(seed);
   });
 
   test("a run stopped between the index update and update-ref: the next sync commits those paths", async () => {
@@ -158,6 +185,22 @@ describe("the real index is updated before the branch moves", () => {
         .filter((line) => /\t(f|gone|new)\.md$/.test(line))
         .join("\n"),
     );
+  });
+});
+
+describe("plain-text `akm sync` says why a push did not happen", () => {
+  test("with no upstream branch: after a commit, and on a later sync with nothing new", async () => {
+    const { remote, repo } = setup({ "f.md": "one\n" });
+    git(repo, "branch", "--unset-upstream");
+    const published = git(remote, "rev-parse", "main");
+    fs.writeFileSync(path.join(repo, "f.md"), "two\n");
+
+    const first = await runAkmSync(repo, ["sync", "--format", "text"]);
+    const again = await runAkmSync(repo, ["sync", "--format", "text"]);
+
+    expect(first.stdout.trim()).toBe("sync: primary bundle — committed — not pushed: no upstream branch is configured");
+    expect(again.stdout.trim()).toBe("sync: primary bundle — not pushed: no upstream branch is configured");
+    expect(git(remote, "rev-parse", "main")).toBe(published);
   });
 });
 
