@@ -5,6 +5,8 @@
 import { z } from "zod";
 import { nonEmptyString } from "./primitives";
 
+// TODO(0.11:reader-conversions): a 0.9.16 `{kind, ref, sourceId}` entry is read as its ref in memory; `akm migrate
+// apply` (configFile) writes it back as the plain ref.
 /** A 0.9.17-alpha `{kind, ref, sourceId}` activation, read as its ref. */
 const LegacySchedulerActivationSchema = z
   .object({ ref: nonEmptyString })

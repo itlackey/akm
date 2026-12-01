@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { akmTasksSync } from "../../src/commands/tasks/tasks";
+import {
+  applySchedulerMigration,
+  inspectSchedulerMigration,
+} from "../../src/migrate/steps/scheduler/scheduler-migrate";
 import { setSchedulerRefEnabled } from "../../src/tasks/activation-config";
 import type { LaunchdExec, LaunchdFs } from "../../src/tasks/backends/launchd";
 import { buildPlistXml, extractPlistInvocation, LAUNCHD_BACKEND } from "../../src/tasks/backends/launchd";
@@ -578,6 +582,34 @@ describe("LAUNCHD_BACKEND drift signatures", () => {
         "--scheduled",
       ]);
       expect((await akmTasksSync({ backend })).unchanged).toEqual(["ping"]);
+    } finally {
+      stash.cleanup();
+    }
+  });
+
+  test("akm migrate apply moves an id-form row to the dispatch row, and then reports current", async () => {
+    const stash = sandboxStashDir();
+    try {
+      const tasksDir = path.join(stash.dir, "tasks");
+      fs.mkdirSync(tasksDir, { recursive: true });
+      fs.writeFileSync(path.join(tasksDir, "ping.yml"), 'version: 4\nrun: echo ping\nschedule: "0 9 * * *"\n', "utf8");
+      activateTask(stash.dir);
+      const { backend, exec } = makeBackend();
+      const bundleName = path.basename(stash.dir).toLowerCase();
+      const legacy: SchedulerBinding = {
+        ...makeTask("0 9 * * *"),
+        logicalSource: { kind: "task", ref: `${bundleName}//tasks/ping` },
+        invocation: ["task", "run", "ping", "--bundle", bundleName, "--scheduled"],
+      };
+      await backend.install(legacy, { environment: sandboxRowEnvironment(stash.dir) });
+
+      expect((await inspectSchedulerMigration({ backend })).scheduler?.rows).toEqual(["ping"]);
+      expect((await applySchedulerMigration({ backend })).status).toBe("current");
+
+      const rows = backend.list() as Array<{ id: string; invocation?: string[] }>;
+      expect(rows.map((row) => [row.id, row.invocation])).toEqual([["dispatch", ["task", "dispatch"]]]);
+      expect(exec.loadedLabels.has("com.akm.task.ping")).toBe(false);
+      expect(await inspectSchedulerMigration({ backend })).toEqual({ status: "current" });
     } finally {
       stash.cleanup();
     }

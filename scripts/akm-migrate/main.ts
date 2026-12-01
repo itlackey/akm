@@ -11,6 +11,7 @@
  * entry module" guard, and the plan is printed -- and apply run -- twice.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import { EXIT_CODES, runWithJsonErrors } from "../../src/cli/shared";
 import { UsageError } from "../../src/core/errors";
@@ -44,6 +45,35 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     default:
       throw new UsageError("Choose `status [<file>...]` or `apply [<file>...]`.", "MISSING_REQUIRED_ARGUMENT");
   }
+}
+
+/** The first `name` (`name.exe` on Windows) on `PATH`. */
+function findOnPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
+  const names = process.platform === "win32" ? [`${name}.exe`, name] : [name];
+  for (const dir of (env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    for (const candidate of names.map((file) => path.join(dir, file))) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * FLOOR(0.11.0): an older release's `akm upgrade` runs this file as `<runtime> <package>/dist/scripts/akm-migrate.js`,
+ * not through the package's `akm` launcher, so the scheduler row the migration writes would run
+ * `<runtime> <package>/dist/cli.js`, which akm takes for a source checkout. Name the package's launcher as `dist/akm`
+ * names itself (`AKM_LAUNCHER_PATH`, `AKM_LAUNCHER_NODE`, read by `resolveAkmInvocation`), when it is there and a
+ * Node is found.
+ */
+export function adoptPackageLauncher(entryFile: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (env.AKM_LAUNCHER_PATH?.trim()) return;
+  const launcher = path.resolve(path.dirname(entryFile), "..", "akm");
+  if (!fs.existsSync(launcher)) return;
+  const node = env.AKM_LAUNCHER_NODE?.trim() || (process.versions.bun ? findOnPath("node", env) : process.execPath);
+  if (!node) return;
+  env.AKM_LAUNCHER_PATH = launcher;
+  env.AKM_LAUNCHER_NODE = node;
 }
 
 /** Run {@link main} as an executable: an error becomes the JSON envelope on stderr. */

@@ -163,7 +163,7 @@ export interface PreparedSchedulerRuntime {
   via?: ResolvedAkmInvocation["via"];
 }
 
-type SchedulerDeps = Pick<TaskMutationDeps, "backend" | "schedulerRuntime">;
+export type SchedulerDeps = Pick<TaskMutationDeps, "backend" | "schedulerRuntime">;
 
 export async function akmTasksAdd(input: TasksAddInput, deps: TaskMutationDeps = {}): Promise<TasksAddResult> {
   const id = normaliseTaskId(input.id);
@@ -640,7 +640,8 @@ export interface SchedulerSyncOptions {
   dispatch?: boolean;
 }
 
-async function buildSchedulerSyncPlan(
+/** The plan a sync applies; `akm migrate apply` applies it with `dispatch: true`. */
+export async function buildSchedulerSyncPlan(
   deps: SchedulerDeps,
   bundleTarget: string | undefined,
   options: SchedulerSyncOptions & { dryRun?: boolean },
