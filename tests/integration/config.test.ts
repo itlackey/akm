@@ -613,14 +613,11 @@ describe("connections", () => {
     expect(literal.join("\n")).not.toContain("sk-secret");
   });
 
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal secret reference syntax under test
   test("a ${secrets/...} reference is not a key akm reads: kept, with a notice that names akm migrate apply", () => {
     writeCurrentConfig({
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal secret reference under test
       connections: { cloud: { endpoint: "https://x.test/v1", models: { fast: "m" }, apiKey: "${secrets/openai}" } },
     });
     const warnings = captureWarnings(() => {
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal secret reference under test
       expect(loadConfig().connections?.cloud?.apiKey).toBe("${secrets/openai}");
     });
     const notices = warnings.filter((w) => w.includes("secret-store reference"));

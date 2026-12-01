@@ -10,6 +10,7 @@
 
 import { parsePositiveIntFlag } from "../../cli/parse-args";
 import { defineGroupCommand, defineJsonCommand, EXIT_CODES, output } from "../../cli/shared";
+import { setUsageErrorCode } from "../../cli/usage-kinds";
 import { resolveStashDir } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
@@ -188,7 +189,10 @@ const proposalAcceptCommand = defineJsonCommand({
       });
       const failed = results.filter((result) => !result.ok).length;
       output("proposal-accept-batch", { accepted: results.length - failed, failed, results });
-      if (failed > 0) process.exitCode = EXIT_CODES.GENERAL;
+      if (failed > 0) {
+        process.exitCode = EXIT_CODES.GENERAL;
+        setUsageErrorCode(results.flatMap((result) => (result.ok ? [] : [result.code]))[0]);
+      }
       return;
     }
     const result = await akmProposalAccept({

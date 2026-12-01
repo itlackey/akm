@@ -644,7 +644,7 @@ describe("RemoteEmbedder.embedBatch: onBatch commit callback", () => {
         const embedder = new RemoteEmbedder(config);
         const committed: number[][] = [];
         await embedder.embedBatch(["a", "b", "c", "d"], undefined, undefined, (indices) => committed.push(indices));
-        expect(committed.flatMap((i) => i).sort()).toEqual([0, 1, 2, 3]);
+        expect(committed.flat().sort()).toEqual([0, 1, 2, 3]);
         expect(committed.length).toBe(2); // batchSize 2 → two provider batches
       },
       async (_url, init) => {

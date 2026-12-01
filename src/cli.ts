@@ -41,53 +41,12 @@
 // A reader that closed early (`akm search … | head`) is not a failure of the work: the command keeps
 // running, its remaining output goes nowhere, and the process ends with the code the work earned.
 // Only our own stdio is forgiven: an EPIPE from a socket (an embedding or LLM call) is still a failure.
-process.on("unhandledRejection", (reason) => {
-  if (explainedByReaderGone(reason)) return;
-  const err = reason instanceof Error ? reason : new Error(String(reason));
-  console.error(
-    JSON.stringify(
-      {
-        ok: false,
-        error: `Unhandled rejection: ${err.message}`,
-        code: "UNHANDLED_REJECTION",
-        hint: "Re-run with AKM_DEBUG=1 for a stack trace, or report at https://github.com/itlackey/akm/issues with the failing command.",
-      },
-      null,
-      2,
-    ),
-  );
-  if (process.env.AKM_DEBUG === "1" && err.stack) console.error(err.stack);
-  process.exit(EXIT_CODES.INTERNAL);
-});
-process.on("uncaughtException", (err) => {
-  if (explainedByReaderGone(err)) return;
-  console.error(
-    JSON.stringify(
-      {
-        ok: false,
-        error: `Uncaught exception: ${err.message}`,
-        code: "UNCAUGHT_EXCEPTION",
-        hint: "Re-run with AKM_DEBUG=1 for a stack trace, or report at https://github.com/itlackey/akm/issues with the failing command.",
-      },
-      null,
-      2,
-    ),
-  );
-  if (process.env.AKM_DEBUG === "1" && err.stack) console.error(err.stack);
-  process.exit(EXIT_CODES.INTERNAL);
-});
+installCrashHandlers();
 
 import fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
-import {
-  type ArgsDef,
-  type CommandDef,
-  defineCommand,
-  type ParsedArgs,
-  parseArgs,
-  renderUsage,
-  runCommand,
-} from "citty";
+import { type ArgsDef, type CommandDef, defineCommand, type ParsedArgs, renderUsage, runCommand } from "citty";
+import { installCrashHandlers } from "./cli/crash-handlers";
 import { warnDeprecatedUse } from "./cli/deprecations";
 import {
   type CittyArgsDefinitionForScan,
@@ -104,6 +63,7 @@ import {
   defineGroupCommand,
   EXIT_CODES,
   emitJsonError,
+  failResult,
   GLOBAL_OUTPUT_ARGS,
   output,
   runWithJsonErrors,
@@ -133,7 +93,7 @@ import { akmTasksDoctor } from "./commands/tasks/tasks";
 import { clearAdapterCaches } from "./core/assets/gate";
 import { embedPendingWrites } from "./core/assets/type";
 import { closestMatch } from "./core/closest-match";
-import { explainedByReaderGone, isTerminal, stdout } from "./core/stdio";
+import { isTerminal, stdout } from "./core/stdio";
 import "./commands/health/renderers";
 import "./commands/metrics/md-report";
 import { DOCTOR_ALIASES } from "./commands/doctor-aliases";
@@ -545,10 +505,11 @@ async function runHealth(args: ParsedArgs<typeof healthArgs>, scheduler: boolean
     // never clobbered by a mismatched health status.
     if (process.exitCode !== exitCodeBeforeRun) return;
     if (resultStatus === "fail") {
-      process.exitCode = EXIT_GENERAL;
+      failResult("HEALTH_CHECK_FAILED");
     }
+    // HEALTH_WARN (4): advisories fired but no hard check failed. CI monitors can map 0=pass, 4=warn, 1=fail.
     if (resultStatus === "warn") {
-      process.exitCode = EXIT_HEALTH_WARN;
+      process.exitCode = EXIT_CODES.HEALTH_WARN;
     }
   }
 }
@@ -904,14 +865,6 @@ export function isInfoCommand(invocation: ParsedInvocation): boolean {
   const subcommandIndex = findCittyTopLevelCommandIndex(doctorArgs, doctorCommand.args as ArgsDef);
   return subcommandIndex >= 0 && doctorArgs[subcommandIndex] === "info";
 }
-
-// ── Exit codes ──────────────────────────────────────────────────────────────
-// Canonical table lives in `src/cli/shared.ts` (EXIT_CODES). These aliases keep
-// the local call sites terse. EXIT_HEALTH_WARN (4) is the `akm health` "warn"
-// status — advisories fired but no hard failure; chosen to avoid colliding with
-// GENERAL (1) and USAGE (2). CI monitors can map: 0=pass, 4=warn, 1=fail.
-const EXIT_GENERAL = EXIT_CODES.GENERAL;
-const EXIT_HEALTH_WARN = EXIT_CODES.HEALTH_WARN;
 
 // ── Top-level driver (replaces citty's `runMain`) ───────────────────────────
 //

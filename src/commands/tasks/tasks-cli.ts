@@ -27,6 +27,7 @@ import {
   GLOBAL_OUTPUT_ARGS,
   output,
   outputWithExitCode,
+  reportChildExit,
   runWithJsonErrors,
 } from "../../cli/shared";
 import { assertKnownFlags, type FlagScanCommand, scanRoot } from "../../cli/unknown-flags";
@@ -341,7 +342,10 @@ export const tasksRunCommand = defineCommand({
       // skip pending cleanup (this command forwards a run task's own exit code,
       // so it can be any value, not just 0/1). output() has already run and
       // this is the last statement.
-      if (envelope.exitCode !== 0) process.exitCode = envelope.exitCode;
+      // A process the task ran that exited non-zero is that program's failure (usage counts it as `child`).
+      const ran = envelope.result.status === "failed" ? envelope.result.detail?.exitCode : undefined;
+      if (typeof ran === "number" && ran !== 0) reportChildExit(envelope.exitCode);
+      else if (envelope.exitCode !== 0) process.exitCode = envelope.exitCode;
     });
   },
 });
@@ -461,7 +465,12 @@ export async function runTaskSync(args: {
     };
     if (args["dry-run"] === true) {
       const preview = await akmTasksSyncPlan({}, args.bundle, options);
-      outputWithExitCode("task-sync-dry-run", preview, taskSyncDryRunExitCode(preview));
+      outputWithExitCode(
+        "task-sync-dry-run",
+        preview,
+        taskSyncDryRunExitCode(preview),
+        (preview.failures?.length ?? 0) > 0 ? "SCHEDULER_SYNC_FAILED" : "SCHEDULER_REMOVALS_PENDING",
+      );
       return;
     }
     const result = await akmTasksSync({}, args.bundle, options);
@@ -470,7 +479,12 @@ export async function runTaskSync(args: {
     // than poisoning the whole sync, but their presence must still fail
     // the command's exit code so the breakage stays visible. (#906: this key
     // matches the `--dry-run` preview's `failures` field — no separate name.)
-    outputWithExitCode("task-sync", result, result.failures.length > 0 ? EXIT_CODES.GENERAL : undefined);
+    outputWithExitCode(
+      "task-sync",
+      result,
+      result.failures.length > 0 ? EXIT_CODES.GENERAL : undefined,
+      "SCHEDULER_SYNC_FAILED",
+    );
   }
 }
 
@@ -495,7 +509,12 @@ const tasksDispatchCommand = defineJsonCommand({
   args: {},
   async run() {
     const result = await akmTaskDispatch();
-    outputWithExitCode("task-dispatch", result, result.failures.length > 0 ? EXIT_CODES.GENERAL : undefined);
+    outputWithExitCode(
+      "task-dispatch",
+      result,
+      result.failures.length > 0 ? EXIT_CODES.GENERAL : undefined,
+      "TASK_DISPATCH_FAILED",
+    );
   },
 });
 
@@ -519,7 +538,7 @@ export async function runTaskExplain(
   });
   // A schedule entry the start check refuses fails the preview, as it fails `doctor scheduler sync`.
   const refused = (result.schedule as readonly { error?: string }[]).some((entry) => entry.error !== undefined);
-  outputWithExitCode("task-explain", result, refused ? EXIT_CODES.GENERAL : undefined);
+  outputWithExitCode("task-explain", result, refused ? EXIT_CODES.GENERAL : undefined, "TASK_SCHEDULE_REFUSED");
 }
 
 const tasksExplainCommand = defineJsonCommand({
@@ -585,7 +604,7 @@ export async function runTaskPrune(args: { yes?: boolean; id?: string }): Promis
           .filter(Boolean)
       : undefined;
     const result = await akmTasksPrune({}, { yes: args.yes === true, id });
-    outputWithExitCode("task-prune", result, taskPruneExitCode(result));
+    outputWithExitCode("task-prune", result, taskPruneExitCode(result), "SCHEDULER_REMOVALS_PENDING");
   }
 }
 

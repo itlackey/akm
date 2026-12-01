@@ -14,7 +14,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { ConfigError } from "../../core/errors";
+import { ConfigError, UsageError } from "../../core/errors";
 import { classifyPathAccess, describeInaccessiblePath } from "../../core/path-access";
 import { getDbPath } from "../../core/paths";
 import { warnOnce } from "../../core/warn";
@@ -97,6 +97,14 @@ export function openIndexDatabase(
   });
 }
 
+/** Said when the library has no usable index and no build is running. */
+export const NO_INDEX_MESSAGE = "There is no search index for this library yet; run `akm index` to build one.";
+
+/** The refusal of a command that needs the index when there is none. */
+export function noIndexError(): UsageError {
+  return new UsageError(NO_INDEX_MESSAGE, "MISSING_REQUIRED_ARGUMENT", "akm index");
+}
+
 export function openExistingDatabase(dbPath?: string): Database {
   // Existing-DB callers do not mutate schema or embedding metadata on open;
   // they serve an older layout as-is and refuse a newer one (see checkIndexLayout).
@@ -111,7 +119,7 @@ export function openExistingDatabase(dbPath?: string): Database {
   const resolvedPath = dbPath ?? getDbPath();
   assertIndexPathReadable(resolvedPath);
   if (classifyPathAccess(resolvedPath).access === "absent") {
-    throw new Error(`Index database not found at ${resolvedPath}. Run 'akm index' to build it.`);
+    throw noIndexError();
   }
   const db = openManagedDatabase({ path: resolvedPath, create: false });
   try {
@@ -187,6 +195,16 @@ function openIsolatedSnapshotOrFallBack(resolvedPath: string): Database | undefi
     );
     return openPlainReadonly(resolvedPath);
   }
+}
+
+/** {@link openReadonlyExistingDatabase} for a command that needs the index: a missing one is {@link noIndexError}. */
+export function openReadonlyIndexOrRefuse(
+  dbPath: string,
+  options?: { isolatedSnapshot?: boolean; busyTimeoutMs?: number },
+): Database {
+  const db = openReadonlyExistingDatabase(dbPath, options);
+  if (!db) throw noIndexError();
+  return db;
 }
 
 /**

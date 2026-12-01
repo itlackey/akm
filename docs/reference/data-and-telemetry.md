@@ -219,7 +219,12 @@ outside learning, feedback and ranking; the only thing sent from them is the
   harness when one is detected, the type of the asset `akm show` or `akm run`
   resolved (when it is one of akm's own types), the outcome, exit code and
   duration, the `code` of the error a failed command reported (when it is one
-  of akm's own codes, such as `INVALID_FLAG_VALUE`), a UTC day, and a random
+  of akm's own codes, such as `INVALID_FLAG_VALUE`), what a command noted about
+  its outcome from akm's own list (`results_none` for a search or curate that
+  found nothing; for `akm upgrade`, `upgraded`, `install_<method>`,
+  `migration_<status>` and `plugin_<harness>_<outcome>`; for a crash, its cause
+  as `cause_<cause>` and, when it escaped every command, `crash_uncaught` or
+  `crash_unhandled`), a UTC day, and a random
   instance UUID created on first use, which no command prints.
 - **Only on each invocation's detail, never in the daily counts:** which of
   the command and its flags are marked Deprecated, and, for a command a task
@@ -228,7 +233,10 @@ outside learning, feedback and ranking; the only thing sent from them is the
 - **What is not recorded:** queries, notes, URLs, refs other than that task's,
   paths, filter values, secret values, and the arguments passed to a child
   program. Boolean flags are stored as true or false; every other flag value is
-  stored as `[redacted]`.
+  stored as `[redacted]`. A flag the command does not declare is stored as
+  `[redacted]`, unless akm declares a flag of that name on another command
+  (`--api-key-env` typed on `akm show`); an asset's own input flag, after
+  `akm run <ref>` and the like, is never named.
 - **How long:** per-invocation detail for 30 days; daily aggregate counters
   are kept indefinitely.
 - **Reading it:** `akm doctor metrics usage` reports it, with the Deprecated
@@ -279,6 +287,8 @@ project's name) left out.
   - What is set up, from the config, as counts and 0-or-1 switches: `bundles`
     (enabled bundles), `bundles_git`, `bundles_website`, `bundles_npm`,
     `registries` (akm's own defaults included), `connections`, `harnesses`,
+    `harness_<platform>` (the configured harnesses by platform, such as
+    `harness_claude`; a platform akm does not know is `harness_other`),
     `projects`, `tasks_enabled`, `semantic_search`, `improve` and `exec`.
   - Library sizes: `assets` (indexed assets), `assets_<type>` for each of akm's
     own asset types (skill, command, and so on) and `assets_other` for every
@@ -306,15 +316,56 @@ project's name) left out.
     fixed list of choices, also `flag_<name>_<choice>`. No other value is sent.
   - `out_<category>`: the runs that did not succeed, by akm's outcome category
     (`usage`, `config`, `general`, `internal`, `transient`, `health-warning`,
-    `failure`, `cancelled`).
+    `failure`, `cancelled`, and `child`: a program akm ran, such as the script
+    of `akm run`, `akm exec`, `akm env run` or a task, exited non-zero, and akm
+    ended with its exit code).
   - `err_<CODE>`: the runs that failed with one of akm's own error codes, such
     as `err_INVALID_FLAG_VALUE` or `err_RESOURCE_ALREADY_EXISTS`. Only the code
     is sent, never the message, and a code akm does not define is not named.
+    A command that fails by reporting a failed result (exit 1) rather than an
+    error names why with a code too, which it never prints:
+    - an agent run that failed, `err_AGENT_<REASON>` from its `reason`
+      (`err_AGENT_TIMEOUT`, `err_AGENT_SPAWN_FAILED`, `err_AGENT_NON_ZERO_EXIT`,
+      `err_AGENT_LLM_RATE_LIMIT`, and so on for each reason a workflow step's
+      `retry.on` accepts), for `akm agent`, `akm proposal new`,
+      `akm exec --prompt` and `akm command run`;
+    - `err_LINT_FLAGGED` (`akm lint --fail-on-flagged` flagged something),
+      `err_HEALTH_CHECK_FAILED` (`akm doctor`: a hard check failed),
+      `err_MIGRATION_BLOCKED` (`akm migrate`), `err_UPGRADE_INCOMPLETE`
+      (`akm upgrade` installed but its migration, a plugin step or a channel
+      switch is not done; its notes say which), `err_JUDGE_FAILED` and
+      `err_JUDGE_UNPARSEABLE` (`akm judge`), `err_HARNESS_SESSIONS_UNAVAILABLE`
+      (`akm proposal extract`), and `err_WORKFLOW_RUN_FAILED`,
+      `err_WORKFLOW_RUN_BLOCKED` or `err_WORKFLOW_RUN_ABORTED`
+      (`akm workflow run`);
+    - from the scheduler commands, `err_SCHEDULER_SYNC_FAILED` (a task source
+      could not be reconciled), `err_SCHEDULER_REMOVALS_PENDING` (a
+      `--dry-run` or `--prune` preview lists removals it did not make),
+      `err_TASK_DISPATCH_FAILED` (`akm task dispatch`) and
+      `err_TASK_SCHEDULE_REFUSED` (`akm doctor explain`: the start check refuses
+      a schedule entry);
+    - a multi-id `akm proposal accept`, the code of the first id that failed.
+  - `uflag_<name>`: the runs that typed a flag this command does not declare
+    and akm declares on another command (`uflag_api-key-env` on `akm show`).
+  - What the command noted about its outcome, each the runs it was noted in:
+    `results_none` (a search or curate that found nothing) and, for
+    `akm upgrade`, `upgraded`, `install_<method>` (`bun`, `npm`, `pnpm`,
+    `binary`, `package-local`, `unknown`), `migration_<status>` (`current`,
+    `ready`, `blocked`, `failed`) and `plugin_<harness>_<outcome>` (the harness
+    plugin step, such as `plugin_claude-code_failed`). A plugin's message is
+    never sent.
+  - For a crash (an error akm did not classify, exit 70), its cause:
+    `cause_<cause>`, the system error (`cause_ENOENT`), SQLite's primary
+    result code (`cause_SQLITE_BUSY`), else the JavaScript error class
+    (`cause_TypeError`), else `cause_other`; and `crash_uncaught` or
+    `crash_unhandled` when it escaped every command's own error handling. The
+    error's message and stack are never sent. `akm migrate` reports the code or
+    cause of the `akm-migrate` process it runs as its own.
   - `deprecated`: the runs of a command typed in a form akm marks Deprecated
     (`akm health`, `akm task run`), and `dflag_<name>`: the runs that typed a
     flag akm marks Deprecated.
-  - `type_<asset type>`: the runs of `akm show` and `akm run` by the type of
-    asset they resolved (`type_other` for a type that is not akm's own).
+  - `type_<asset type>`: the runs of `akm show` and `akm run` (a script run
+    included) by the type of asset they resolved (`type_other` for a type that is not akm's own).
 - **Page and route events (Desktop):** one for each page opened in the period,
   named by its page (`desktop page library/search`, `desktop page review`),
   and one for each API route called, named by its method and route

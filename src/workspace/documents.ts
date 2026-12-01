@@ -28,7 +28,8 @@ import { appendEvent } from "../core/events";
 import { resolveBundleWriteTarget } from "../core/mutation-target";
 import { warn } from "../core/warn";
 import { requireWriteTargetPath } from "../core/write-source";
-import { NO_INDEX_MESSAGE, readUsableIndex } from "../indexer/index-readiness";
+import { readUsableIndex } from "../indexer/index-readiness";
+import { noIndexError } from "../storage/repositories/index-connection";
 import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/index-entries-repository";
 import { retireBlocker } from "./file-actions";
 import { interactive } from "./lease";
@@ -54,7 +55,7 @@ async function resolveWritableIndexedAsset(ref: string) {
     const id = getEntryIdByFilePath(db, shown.path as string);
     return id === undefined ? undefined : (getItemRefById(db, id) ?? undefined);
   }, null);
-  if (canonical === null) throw new UsageError(NO_INDEX_MESSAGE, "MISSING_REQUIRED_ARGUMENT", "akm index");
+  if (canonical === null) throw noIndexError();
   if (!canonical) throw new UsageError("Only indexed documents can be edited.");
   const target = resolveBundleWriteTarget(loadConfig(), parseBundleRef(canonical).bundle!);
   assertAdapterWrites(target.source);

@@ -26,6 +26,7 @@ import {
   outputWithExitCode,
   runWithJsonErrors,
 } from "../../cli/shared";
+import { noteUpgrade } from "../../cli/usage-kinds";
 import { pkgVersion } from "../../version";
 import { runUpgrade } from "./plugin-upgrade";
 import { checkForUpdate, performUpgrade } from "./self-update";
@@ -89,7 +90,8 @@ export const upgradeCommand = defineJsonCommand({
       output("upgrade", run.result);
       return;
     }
-    outputWithExitCode("upgrade", run.result, run.failed ? EXIT_CODES.GENERAL : undefined);
+    noteUpgrade(run.result);
+    outputWithExitCode("upgrade", run.result, run.failed ? EXIT_CODES.GENERAL : undefined, "UPGRADE_INCOMPLETE");
   },
 });
 

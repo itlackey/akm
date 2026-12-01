@@ -125,7 +125,7 @@ describe("a file of a writable akm bundle", () => {
     await akmIndex({ stashDir: storage.stashDir });
 
     const manifest = (await entries("stash", "skills/backup"))["SKILL.md"] as FileActions;
-    const folder = (await entries("stash", "skills"))["backup"] as FileActions;
+    const folder = (await entries("stash", "skills")).backup as FileActions;
 
     expect(refusal(manifest, "move")).toBe("A skill moves as its folder.");
     expect(refusal(manifest, "retire")).toBe(
@@ -167,7 +167,7 @@ describe("a file of a writable akm bundle", () => {
     const open = spyOn(fs, "openSync");
     try {
       const env = (await entries("stash", "env"))["prod.env"] as FileActions;
-      const secret = (await entries("stash", "secrets"))["token"] as FileActions;
+      const secret = (await entries("stash", "secrets")).token as FileActions;
       await entries("stash", "knowledge");
       for (const verdicts of [env, secret])
         for (const action of ["read", "edit", "move", "copy", "retire", "delete"] as const)

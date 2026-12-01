@@ -7,7 +7,6 @@ import { buildSnapshotManifest } from "../../src/commands/improve/preparation";
 import { getProposal, listProposals } from "../../src/commands/proposal/repository";
 import { parseFrontmatter } from "../../src/core/asset/frontmatter";
 import { writeAssets } from "../../src/core/assets/write";
-import { localDateStamp } from "../../src/core/common";
 import { saveConfig } from "../../src/core/config/config";
 import { UsageError } from "../../src/core/errors";
 import { readEvents } from "../../src/core/events";

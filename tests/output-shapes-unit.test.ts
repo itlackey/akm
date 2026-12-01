@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../src/core/warn";
 import { resolveOutputMode } from "../src/output/context";
 import { shapeForCommand } from "../src/output/shapes";
 import {

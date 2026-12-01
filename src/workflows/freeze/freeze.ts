@@ -104,7 +104,7 @@ function resolveJudge(source: FreezeStep, rubric: string, context: ResolutionCon
     layers: [shippedAlias(SHIPPED_ALIAS.judge)],
     modelWork: true,
   });
-  return commandResult(source, { onError: "fail", source: source.source }, prepared, context);
+  return commandResult(source, { onError: "fail", source: source.source }, prepared);
 }
 
 function frozenRoot(

@@ -708,14 +708,6 @@ describe("secret manager bundles: what the stores do that a file does not", () =
   });
 });
 
-/** A fake store's state file, to change what a store holds while a test runs. */
-function editState(change: (state: Record<string, unknown>) => void): void {
-  const file = process.env.AKM_FAKE_STORE_STATE as string;
-  const state = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
-  change(state);
-  fs.writeFileSync(file, JSON.stringify(state));
-}
-
 describe("a keyring behaves like a directory of secrets (A10, N3)", () => {
   const b = { id: "keyring", root: "/x", location: "akm" };
 

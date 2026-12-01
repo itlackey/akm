@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { defineGroupCommand, defineJsonCommand, EXIT_CODES, outputWithExitCode } from "../cli/shared";
+import { noteUsage, setUsageErrorCode } from "../cli/usage-kinds";
 import { stderr } from "../core/stdio";
 import { runMigrationTool } from "./migration-tool";
 
@@ -31,11 +32,14 @@ export async function runMigrateSubcommand(
     plan = undefined;
   }
   if (plan) {
-    outputWithExitCode(command, plan, result.status);
+    outputWithExitCode(command, plan, result.status, plan.status === "blocked" ? "MIGRATION_BLOCKED" : undefined);
     return;
   }
   if (line) console.log(line);
   if (result.status !== EXIT_CODES.SUCCESS) process.exitCode = result.status;
+  // The child's own reason, for the usage report: what it printed is already on stderr above.
+  setUsageErrorCode(result.outcome?.code);
+  noteUsage(...(result.outcome?.notes ?? []));
 }
 
 export const migrateCommand = defineGroupCommand({

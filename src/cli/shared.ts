@@ -12,7 +12,7 @@
 import { type ArgsDef, type CommandContext, type CommandDef, defineCommand } from "citty";
 import { stringify as yamlStringify } from "yaml";
 import { assertNever } from "../core/assert";
-import { AkmError, UsageError } from "../core/errors";
+import { AkmError, type NotFoundErrorCode, UsageError } from "../core/errors";
 import { getOutputMode, type OutputFormat, type OutputMode } from "../output/context";
 import { renderGenericMarkdown, renderGenericText } from "../output/generic-render";
 import { getMdRendererHandler } from "../output/render-registry";
@@ -21,7 +21,7 @@ import { deliverRendered } from "../output/stdout";
 import { formatPlain, outputJsonl } from "../output/text";
 import { parseAllFlagValues } from "./invocation";
 import { hasSubcommand } from "./parse-args";
-import { setUsageErrorCode } from "./usage-kinds";
+import { setUsageChildExit, setUsageError, setUsageErrorCode } from "./usage-kinds";
 
 export { parseAllFlagValues };
 
@@ -118,6 +118,15 @@ export function emitJsonError(error: unknown): void {
   const code = error instanceof AkmError ? error.code : undefined;
   console.error(JSON.stringify({ ok: false, error: message, ...(code ? { code } : {}), hint }, null, 2));
   process.exitCode = exitCode;
+  setUsageError(error);
+}
+
+/**
+ * End a command that reports a failed result rather than throwing: exit 1, and record `code`, why it failed, for the
+ * usage report. The caller has already printed the result.
+ */
+export function failResult(code: NotFoundErrorCode | undefined): void {
+  process.exitCode = EXIT_CODES.GENERAL;
   setUsageErrorCode(code);
 }
 
@@ -126,7 +135,9 @@ export function emitJsonError(error: unknown): void {
  * is kept: a later result never turns a failure into success. 0 counts as no failure, as an unset code does.
  */
 export function reportChildExit(code: number): void {
-  if (!process.exitCode) process.exitCode = code;
+  if (process.exitCode) return;
+  process.exitCode = code;
+  setUsageChildExit(code);
 }
 
 /**
@@ -331,12 +342,20 @@ export function defineGroupCommand<const T extends ArgsDef = ArgsDef>(def: {
 /**
  * Emit a result whose success is graded by an exit code. `ok` on the envelope
  * and `process.exitCode` are set from the same value here, so the two cannot
- * disagree (#918); `exitCode` undefined or 0 means success.
+ * disagree (#918); `exitCode` undefined or 0 means success. A failure records
+ * `code`, why it failed, for the usage report.
  */
-export function outputWithExitCode(command: string, result: object, exitCode: number | undefined): void {
+export function outputWithExitCode(
+  command: string,
+  result: object,
+  exitCode: number | undefined,
+  code?: NotFoundErrorCode,
+): void {
   const failed = exitCode !== undefined && exitCode !== EXIT_CODES.SUCCESS;
   output(command, { ...result, ok: !failed });
-  if (failed) process.exitCode = exitCode;
+  if (!failed) return;
+  process.exitCode = exitCode;
+  setUsageErrorCode(code);
 }
 
 export function output(command: string, result: unknown): void {

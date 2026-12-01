@@ -8,10 +8,10 @@ const command = path.basename(process.argv[1]!);
 const args = process.argv.slice(2);
 const stateFile = path.join(root, "state.json");
 const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
-fs.appendFileSync(path.join(root, "calls.jsonl"), JSON.stringify({ command, args }) + "\n");
+fs.appendFileSync(path.join(root, "calls.jsonl"), `${JSON.stringify({ command, args })}\n`);
 const output = (x: unknown) => console.log(JSON.stringify(x));
 const native = (channel: string) => state.versions[channel];
-if (state.fail === command + " " + args.join(" ")) {
+if (state.fail === `${command} ${args.join(" ")}`) {
   console.error("fixture refresh failed");
   process.exit(1);
 }

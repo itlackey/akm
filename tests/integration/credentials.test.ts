@@ -380,7 +380,6 @@ describe("resolveApiKey", () => {
   test("a $VAR reference reads that variable and never the store", () => {
     writeCredential(lab, "stored", LAB);
     expect(resolveApiKey("$LAB_KEY", lab, LAB, { LAB_KEY: " from-env " })).toBe("from-env");
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal env-var reference syntax under test
     expect(resolveApiKey("${LAB_KEY}", lab, LAB, { LAB_KEY: "from-env" })).toBe("from-env");
   });
 

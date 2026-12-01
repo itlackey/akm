@@ -28,8 +28,15 @@ import { openDatabase } from "../storage/database";
 import { getEntryCountByType } from "../storage/repositories/index-entries-repository";
 import { pkgVersion } from "../version";
 import { flushDesktopUse, readDesktopUse } from "./desktop-usage";
-import { EXIT_CATEGORIES, openUsage, readUsage, type UsageCommand } from "./usage";
-import { CLI_USAGE_SOURCES, deprecatedUse, isFailureCategory } from "./usage-kinds";
+import { openUsage, readUsage, type UsageCommand } from "./usage";
+import {
+  CLI_USAGE_SOURCES,
+  declaredFlags,
+  deprecatedUse,
+  EXIT_CATEGORIES,
+  isFailureCategory,
+  USAGE_NOTES,
+} from "./usage-kinds";
 
 // The app key is write-only and public by design. The host is fixed: no environment variable or config key can
 // redirect it.
@@ -42,7 +49,7 @@ const BATCH_MAX = 25;
 const KEY_MAX = 40;
 
 const HARNESS_IDS: ReadonlySet<string> = new Set(HARNESS_REGISTRY.map((harness) => harness.id));
-const FAILURE_CATEGORIES: ReadonlySet<string> = new Set([...Object.values(EXIT_CATEGORIES), "cancelled"]);
+const FAILURE_CATEGORIES: ReadonlySet<string> = new Set([...Object.values(EXIT_CATEGORIES), "cancelled", "child"]);
 /** The string flags whose value is named, from akm's own closed lists. Any other value is counted, never named. */
 const NAMED_VALUES: Record<string, readonly string[]> = {
   format: OUTPUT_FORMATS,
@@ -203,13 +210,14 @@ function cliCounts(root: UsageCommand | undefined, through: string | undefined, 
       invokedCommand?: string[];
       source?: string;
       harness?: string;
-      arguments?: Array<{ name: string; explicit: boolean; value: string | boolean }>;
+      arguments?: Array<{ name: string; spelling?: string; explicit: boolean; value: string | boolean }>;
     };
     const attempts = Number(row.attempts);
     const outcomes = Object.entries(row.outcomes as Record<string, number>).map(([outcome, n]) => {
-      // An outcome is `<category>:<exit code>:<asset type, or "unresolved">`, then `:<error code>` when there was one.
-      const [category = "", , type = "unresolved", code] = outcome.split(":");
-      return { category, type, code, n };
+      // An outcome is `<category>:<exit code>:<asset type, or "unresolved">`, then `:<error code>` when there was one,
+      // then `:<notes>` joined by `+` (see outcomeKey).
+      const [category = "", , type = "unresolved", code, notes = ""] = outcome.split(":");
+      return { category, type, code, notes: notes.split("+"), n };
     });
     // From the outcomes, not the stored `failures` column: rows written by earlier releases counted warnings and
     // cancellations there.
@@ -228,6 +236,9 @@ function cliCounts(root: UsageCommand | undefined, through: string | undefined, 
     // A flag given twice in one run is one use of it.
     const used = new Set<string>();
     for (const argument of dimensions.arguments ?? []) {
+      // A flag this command does not declare, named only when akm declares it on another command.
+      const elsewhere = argument.name === "[unknown]" ? argument.spelling?.replace(/^--/, "") : undefined;
+      if (elsewhere && declaredFlags(root).has(elsewhere)) used.add(`uflag_${elsewhere}`);
       const definition = flags.get(argument.name);
       if (!argument.explicit || !definition || definition.type === "positional") continue;
       used.add(`flag_${argument.name}`);
@@ -239,7 +250,8 @@ function cliCounts(root: UsageCommand | undefined, through: string | undefined, 
     const deprecated = deprecatedUse(root, typed, dimensions.arguments ?? []);
     if (deprecated.command) add(counted, "deprecated", attempts);
     for (const flag of deprecated.flags) add(counted, `dflag_${flag}`, attempts);
-    for (const { category, type, code, n } of outcomes) {
+    for (const { category, type, code, notes, n } of outcomes) {
+      for (const note of notes) if (USAGE_NOTES.has(note)) add(counted, note, n);
       if (category !== "success") add(counted, `out_${FAILURE_CATEGORIES.has(category) ? category : "failure"}`, n);
       if (type !== "unresolved") add(counted, `type_${isKnownType(type) ? type : "other"}`, n);
       if (code !== undefined && AKM_ERROR_CODES.has(code)) add(counted, `err_${code}`, n);
@@ -295,12 +307,23 @@ function setupSnapshot(): Counts {
     registries: config.registries?.length ?? 0,
     connections: Object.keys(config.connections ?? {}).length,
     harnesses: Object.keys(config.harnesses ?? {}).length,
+    ...harnessPlatforms(config.harnesses ?? {}),
     projects: Object.keys(config.projects ?? {}).length,
     tasks_enabled: config.scheduler?.enabled?.length ?? 0,
     semantic_search: config.semanticSearchMode === "auto" ? 1 : 0,
     improve: config.improve?.enabled === false ? 0 : 1,
     exec: config.experimental?.exec === true ? 1 : 0,
   };
+}
+
+/** The configured harnesses by platform (`harness_claude`), a platform akm does not know as `harness_other`. */
+function harnessPlatforms(harnesses: Record<string, { platform?: string }>): Counts {
+  const counts: Counts = {};
+  for (const [name, harness] of Object.entries(harnesses)) {
+    const platform = harness.platform ?? name;
+    add(counts, `harness_${HARNESS_IDS.has(platform) ? platform : "other"}`, 1);
+  }
+  return counts;
 }
 
 /** The indexed asset counts, by akm's own types, from the read-only index. Absent when there is none to read. */

@@ -26,14 +26,12 @@ import {
   scopeFromArgs,
 } from "../../cli/parse-args";
 import { RETIRED_ENGINE_ARG, SELECTION_ARGS, selectionFromArgs } from "../../cli/selection";
-import { EXIT_CODES, GLOBAL_OUTPUT_ARGS, output, runWithJsonErrors } from "../../cli/shared";
+import { failResult, GLOBAL_OUTPUT_ARGS, output, runWithJsonErrors } from "../../cli/shared";
 import { assertFlatAssetName, combineCreatePath, normalizeCreateSubPath } from "../../core/asset/asset-create";
 import { loadConfig } from "../../core/config/config";
-import { UsageError } from "../../core/errors";
+import { agentFailureCode, UsageError } from "../../core/errors";
 import { resolveProject } from "../../core/projects";
 import { akmPropose } from "./propose";
-
-const EXIT_GENERAL = EXIT_CODES.GENERAL;
 
 export const proposeCommand = defineCommand({
   meta: {
@@ -115,7 +113,7 @@ export const proposeCommand = defineCommand({
         // Same reasoning as agentCommand in contribute-cli.ts: output() already
         // ran, this is the last statement in the handler, so process.exitCode +
         // return is equivalent without skipping any pending cleanup.
-        process.exitCode = EXIT_GENERAL;
+        failResult(agentFailureCode(result.reason));
         return;
       }
     });

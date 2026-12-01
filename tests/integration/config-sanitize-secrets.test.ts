@@ -71,20 +71,17 @@ describe("config writes — secret handling (#474)", () => {
     expect(warnings.join("\n")).not.toContain("sk-LITERAL-SECRET");
   });
 
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal env-var reference syntax under test
   it("preserves ${VAR} embedding.apiKey reference", () => {
     saveConfig(
       makeConfig({
         embedding: {
           endpoint: "https://example.com",
           model: "text-embedding-3-small",
-          // biome-ignore lint/suspicious/noTemplateCurlyInString: literal env-var reference under test
           apiKey: "${OPENAI_API_KEY}",
         },
       }),
     );
     const persisted = fs.readFileSync(path.join(configDir, "config.json"), "utf8");
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal env-var reference under test
     expect(persisted).toContain("${OPENAI_API_KEY}");
   });
 
@@ -95,7 +92,6 @@ describe("config writes — secret handling (#474)", () => {
           embedding: {
             endpoint: "https://example.com",
             model: "x",
-            // biome-ignore lint/suspicious/noTemplateCurlyInString: literal secret reference under test
             apiKey: "${secrets/embed-key}",
           },
         }),
@@ -120,7 +116,6 @@ describe("config writes — secret handling (#474)", () => {
     expect(persisted).toContain("$OPENAI_API_KEY");
   });
 
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal env-var reference syntax under test
   it("treats unsupported ${VAR:-default} syntax as a literal key: kept, never read", () => {
     const warnings = captureWarnings(() => {
       saveConfig(
@@ -128,7 +123,6 @@ describe("config writes — secret handling (#474)", () => {
           embedding: {
             endpoint: "https://example.com",
             model: "x",
-            // biome-ignore lint/suspicious/noTemplateCurlyInString: literal env-var reference under test
             apiKey: "${OPENAI_API_KEY:-fallback}",
           },
         }),
@@ -164,7 +158,6 @@ describe("config writes — secret handling (#474)", () => {
           anthropic: {
             endpoint: "https://api.anthropic.com/v1",
             models: { fast: "claude-opus-4-7" },
-            // biome-ignore lint/suspicious/noTemplateCurlyInString: literal env-var reference under test
             apiKey: "${ANTHROPIC_API_KEY}",
           },
         },
@@ -172,7 +165,6 @@ describe("config writes — secret handling (#474)", () => {
     );
     persisted = fs.readFileSync(path.join(configDir, "config.json"), "utf8");
     expect(persisted).toContain("$OPENAI_API_KEY");
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal env-var reference under test
     expect(persisted).toContain("${ANTHROPIC_API_KEY}");
   });
 });

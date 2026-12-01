@@ -5,8 +5,6 @@
 /** A URL is never a registry id: `akm bundle add git://host:port/repo.git` adds a git bundle. */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import path from "node:path";
 import { loadConfig } from "../../src/core/config/config";
 import { readLockfile } from "../../src/integrations/lockfile";
 import { runCliCapture } from "../_helpers/cli";

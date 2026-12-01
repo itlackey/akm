@@ -9,8 +9,6 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import path from "node:path";
 import type { AkmConfig } from "../../../src/core/config/config";
 import { buildExecution, currentLayer, resolveExecution } from "../../../src/integrations/agent/execution";
 import { executeInteractiveAgentInvocation, runExecution } from "../../../src/integrations/agent/runner-dispatch";

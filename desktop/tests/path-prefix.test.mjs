@@ -17,8 +17,6 @@ import { akm, answered, launchFixture, withFreePort } from "./support.mjs";
 const PREFIX = "/akm";
 const FRAME_HOST = "/frame-host.html"; // a page of the proxy's own origin (the "app"), not part of the UI
 
-const FORM = "application/x-www-form-urlencoded";
-
 /**
  * A prefix-stripping proxy and the server behind it, as a broker serving the UI under `/akm/` would run them. The
  * server's origin is the proxy's, it listens on a port of its own, and the proxy reaches it under another name
@@ -84,7 +82,13 @@ async function startProxied(t, { header = true, ...options } = {}) {
     });
   });
   t.after(() => server.stop());
-  t.after(() => new Promise((resolve) => (proxy.closeAllConnections(), proxy.close(resolve))));
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        proxy.closeAllConnections();
+        proxy.close(resolve);
+      }),
+  );
   assert.equal(server.origin, origin);
   return {
     server,

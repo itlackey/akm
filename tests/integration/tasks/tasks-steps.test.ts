@@ -323,7 +323,10 @@ describe("steps tasks: task steps, overlap, history", () => {
     const result = await run("caller", {
       taskStepRunner: {
         check: async (ref: string) => void seen.push(`check ${ref}`),
-        run: async (ref: string) => (seen.push(`run ${ref}`), finished),
+        run: async (ref: string) => {
+          seen.push(`run ${ref}`);
+          return finished;
+        },
       },
     });
     expect(seen).toEqual(["check stash//tasks/notify", "run stash//tasks/notify"]);

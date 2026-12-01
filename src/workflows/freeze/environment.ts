@@ -7,7 +7,7 @@ import { lookupAsset } from "../../core/assets/read";
 import { parseEnvRef } from "../../core/env-secret-ref";
 import { UsageError } from "../../core/errors";
 import type { FrozenWorkflowEnvironmentBinding, WorkflowExec } from "../plan";
-import type { FreezeStep, ResolutionContext } from "./step-values";
+import type { FreezeStep } from "./step-values";
 
 /**
  * A step's frozen environment: `pass_env` names, then one bundle-qualified
@@ -17,7 +17,6 @@ import type { FreezeStep, ResolutionContext } from "./step-values";
 export function freezeEnvironment(
   source: FreezeStep,
   exec: WorkflowExec | undefined,
-  context: ResolutionContext,
 ): FrozenWorkflowEnvironmentBinding[] {
   const passThrough = (exec?.passEnv ?? []).map((name) => Object.freeze({ kind: "pass-through" as const, name }));
   const seen = new Set<string>();

@@ -21,7 +21,7 @@ import { resolveMutationTarget } from "../core/mutation-target";
 import { getStateDbPath, withStateDb } from "../core/state-db";
 import { warn } from "../core/warn";
 import { requireWriteTargetPath } from "../core/write-source";
-import { NO_INDEX_MESSAGE, openSourceIndex } from "../indexer/index-readiness";
+import { openSourceIndex } from "../indexer/index-readiness";
 import { heldRebuildLock } from "../indexer/index-rebuild-lock";
 import { recomputeUtilityScores } from "../indexer/indexer";
 import { findSourceForPath, resolveSourceEntries } from "../indexer/search/search-source";
@@ -32,6 +32,7 @@ import {
   closeDatabase,
   indexDbIsDamaged,
   isCorruptionError,
+  noIndexError,
   openExistingDatabase,
 } from "../storage/repositories/index-connection";
 import {
@@ -710,7 +711,7 @@ export const feedbackCommand = defineJsonCommand({
           "INDEX_DB_CONTENDED",
         );
       }
-      throw new UsageError(NO_INDEX_MESSAGE, "MISSING_REQUIRED_ARGUMENT", "akm index");
+      throw noIndexError();
     }
     const { db } = usable;
     try {
@@ -800,8 +801,7 @@ export const feedbackCommand = defineJsonCommand({
       countsTowardRanking = recordResult.countsTowardRanking;
       rankingSkippedReason = recordResult.rankingSkippedReason;
     } catch (error) {
-      if (isCorruptionError(error) && indexDbIsDamaged())
-        throw new UsageError(NO_INDEX_MESSAGE, "MISSING_REQUIRED_ARGUMENT", "akm index");
+      if (isCorruptionError(error) && indexDbIsDamaged()) throw noIndexError();
       throw error;
     } finally {
       closeDatabase(db);

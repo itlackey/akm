@@ -18,11 +18,41 @@ function migrationEntryPoint(): string | undefined {
   return candidates.find((candidate) => fs.existsSync(candidate));
 }
 
+/**
+ * Set by {@link runMigrationTool}: the child ends its stderr with one {@link MIGRATE_OUTCOME_PREFIX} line holding why it
+ * failed, for akm's usage report. The line carries only akm's closed-list error code and notes, never a message.
+ */
+export const MIGRATE_OUTCOME_ENV = "AKM_MIGRATE_OUTCOME";
+export const MIGRATE_OUTCOME_PREFIX = "akm-migrate-outcome: ";
+
+/** Why the child failed: its error code, or for a crash its cause notes (`cause_TypeError`). */
+export interface MigrationToolOutcome {
+  code?: string;
+  notes: string[];
+}
+
 /** The standalone `akm-migrate` child process's captured exit status and output streams. */
 export interface MigrationToolResult {
   status: number;
   stdout: string;
   stderr: string;
+  outcome?: MigrationToolOutcome;
+}
+
+/** Split the child's outcome line from the stderr it shows: the line is for akm, not the user. */
+export function takeMigrationOutcome(stderr: string): { stderr: string; outcome?: MigrationToolOutcome } {
+  const at = stderr.lastIndexOf(MIGRATE_OUTCOME_PREFIX);
+  if (at === -1 || (at > 0 && stderr[at - 1] !== "\n")) return { stderr };
+  const end = stderr.indexOf("\n", at);
+  const raw = stderr.slice(at + MIGRATE_OUTCOME_PREFIX.length, end === -1 ? undefined : end);
+  const rest = stderr.slice(0, at) + (end === -1 ? "" : stderr.slice(end + 1));
+  try {
+    const parsed = JSON.parse(raw) as { code?: unknown; notes?: unknown };
+    const notes = Array.isArray(parsed.notes) ? parsed.notes.filter((note) => typeof note === "string") : [];
+    return { stderr: rest, outcome: { code: typeof parsed.code === "string" ? parsed.code : undefined, notes } };
+  } catch {
+    return { stderr: rest };
+  }
 }
 
 /**
@@ -50,7 +80,7 @@ export async function runMigrationTool(args: readonly string[]): Promise<Migrati
   // (src must not import scripts/: the dist build's tsc has `rootDir: src`.)
   const result = spawnSync(process.execPath, entry ? [entry, ...args] : [...args], {
     encoding: "utf8",
-    env: entry ? process.env : { ...process.env, AKM_MIGRATE_ENTRY: "1" },
+    env: { ...process.env, [MIGRATE_OUTCOME_ENV]: "1", ...(entry ? {} : { AKM_MIGRATE_ENTRY: "1" }) },
     maxBuffer: 16 * 1024 * 1024,
   });
   if (result.error) {
@@ -60,5 +90,5 @@ export async function runMigrationTool(args: readonly string[]): Promise<Migrati
       "Reinstall akm-cli, or use a runtime-free standalone release binary.",
     );
   }
-  return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+  return { status: result.status ?? 1, stdout: result.stdout ?? "", ...takeMigrationOutcome(result.stderr ?? "") };
 }
