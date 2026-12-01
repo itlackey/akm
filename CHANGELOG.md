@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - A `config.json` that starts with a UTF-8 byte-order mark, as Windows PowerShell 5.1 writes one (`Set-Content -Encoding UTF8`, `Out-File`), loads again: akm refused it with `INVALID_CONFIG_FILE` ("Unrecognized token"). The same holds for the other JSON-with-comments files akm reads.
 - A command that needs the search index and finds none, such as `akm command run` before the first `akm index`, exits 2 with `MISSING_REQUIRED_ARGUMENT` and the hint `akm index`, as `akm feedback` already did. It exited 70 as an internal error, so the daily usage report could not say why it failed.
+- `akm migrate` names why its migration process failed in the daily usage report: that process's error code (`err_INVALID_FLAG_VALUE`) or, for a crash, its cause (`cause_TypeError`). Only the printed error said why, so the report recorded no reason. Nothing `akm migrate` or `akm-migrate` prints changes. See [Daily usage report](docs/reference/data-and-telemetry.md#daily-usage-report).
 
 ## [0.10.261137] - 2026-11-30
 
