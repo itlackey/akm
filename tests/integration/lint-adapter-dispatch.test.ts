@@ -29,7 +29,6 @@ import path from "node:path";
 import { akmLint } from "../../src/commands/lint/index";
 import { detectAdapterId } from "../../src/core/adapter/detect-adapter";
 import { _setWarnSinkForTests } from "../../src/core/warn";
-import { checkChanges } from "../_helpers/adapter-hooks";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 import { overrideSeam } from "../_helpers/seams";
 

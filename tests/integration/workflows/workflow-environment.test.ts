@@ -70,7 +70,6 @@ function freezeRefs(
   return freezeEnvironment(
     { id: "run", unit: { env: refs }, source: { path: "workflows/env.md", start: 1, end: 1 } },
     undefined,
-    context,
   );
 }
 

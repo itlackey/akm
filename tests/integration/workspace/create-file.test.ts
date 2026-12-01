@@ -10,9 +10,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { loadConfig, resetConfigCache } from "../../../src/core/config/config";
+import { resetConfigCache } from "../../../src/core/config/config";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
-import { inspectWriteTarget } from "../../../src/core/write-source";
 import { assets, documents } from "../../../src/workspace";
 import { makeConfig } from "../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";

@@ -168,7 +168,7 @@ export function followMove(path: string, from: string, to: string): string | nul
 }
 
 export function createSensitiveHref(kind: string, bundle: string, path: string): string {
-  return "/library/new-sensitive?" + new URLSearchParams({ kind, bundle, returnTo: filesHref({ bundle, path }) });
+  return `/library/new-sensitive?${new URLSearchParams({ kind, bundle, returnTo: filesHref({ bundle, path }) })}`;
 }
 
 /** A file operation that asks first: a move or copy to a folder, a drop onto a folder, or a delete. */

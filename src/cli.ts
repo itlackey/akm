@@ -45,15 +45,7 @@ installCrashHandlers();
 
 import fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
-import {
-  type ArgsDef,
-  type CommandDef,
-  defineCommand,
-  type ParsedArgs,
-  parseArgs,
-  renderUsage,
-  runCommand,
-} from "citty";
+import { type ArgsDef, type CommandDef, defineCommand, type ParsedArgs, renderUsage, runCommand } from "citty";
 import { installCrashHandlers } from "./cli/crash-handlers";
 import { warnDeprecatedUse } from "./cli/deprecations";
 import {

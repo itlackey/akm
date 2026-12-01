@@ -16,7 +16,7 @@ export function directShell(source: FreezeStep, baseUnit: BaseUnit, context: Res
   const authoredExec = baseUnit.exec;
   if (!authoredExec) throw new Error(`workflow shell step ${source.id} has no argv`);
   const exec = freezeExecSpec(source, authoredExec, context);
-  const environment = Object.freeze(freezeEnvironment(source, authoredExec, context));
+  const environment = Object.freeze(freezeEnvironment(source, authoredExec));
   const target: FrozenWorkflowShellTarget = Object.freeze({
     kind: "shell",
     contentHash: "",

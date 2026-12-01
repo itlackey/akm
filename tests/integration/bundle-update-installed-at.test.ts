@@ -9,7 +9,6 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
-import path from "node:path";
 import { getLockfilePath } from "../../src/core/paths";
 import { readLockfile } from "../../src/integrations/lockfile";
 import { runCliCapture } from "../_helpers/cli";

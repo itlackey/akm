@@ -159,8 +159,7 @@ export function codexChannelEdit(file: string, channel: UpgradeChannel): Channel
       const ref = /(?:^|,)\s*(?:ref|"ref"|'ref')\s*=\s*(?:"(?:\\.|[^"\\])*"|'[^']*')\s*/;
       const stripped = body!.replace(ref, "").replace(/^\s*,/, "");
       const next = channel === "next" ? `${stripped.trimEnd()}${stripped.trim() ? ", " : ""}ref = "next" ` : stripped;
-      const candidate =
-        before.slice(0, match.index) + `${open}${next}${close}` + before.slice(match.index! + match[0].length);
+      const candidate = `${before.slice(0, match.index)}${open}${next}${close}${before.slice(match.index! + match[0].length)}`;
       try {
         if (isDeepStrictEqual(parseToml(candidate), expected)) {
           after = candidate;

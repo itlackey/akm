@@ -57,9 +57,7 @@ async function cli(command: string, args: string[]) {
 async function health(command: string, args: string[]) {
   const result = await cli(command, [...args, "--no-probe", "--format", "json", "--quiet"]);
   // --read-only writes nothing, so usage capture is skipped too.
-  expect(fs.existsSync(path.join(storage.dataDir, "akm", "metrics.db"))).toBe(
-    args.includes("--read-only") ? false : true,
-  );
+  expect(fs.existsSync(path.join(storage.dataDir, "akm", "metrics.db"))).toBe(!args.includes("--read-only"));
   return {
     ...result,
     data: JSON.parse(result.stdout) as AkmHealthResult & {

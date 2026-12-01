@@ -145,7 +145,6 @@ export function resolveEnvBinding(target: string, options: ResolveEnvBindingOpti
       `Env "${envRef}" references asset(s) that no bundle owns: ${missing.join(", ")}. Nothing was injected.`,
       "FILE_NOT_FOUND",
       [
-        // biome-ignore lint/suspicious/noTemplateCurlyInString: literal `${ref}` token syntax documented for users, not interpolation
         "Write each `${ref}` as a full akm ref that exists, e.g. `${secrets/name}` or `${team//scripts/run.sh}`.",
         ...new Set(missing.map(unindexedHint).filter((hint) => hint !== undefined)),
       ].join(" "),

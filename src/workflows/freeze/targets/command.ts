@@ -35,14 +35,13 @@ export async function commandDispatch(
     inlineContentMode: "literal" as const,
     current: executionUnitValues(source.unit),
   });
-  return commandResult(source, baseUnit, prepared, context);
+  return commandResult(source, baseUnit, prepared);
 }
 
 export function commandResult(
   source: FreezeStep,
   baseUnit: BaseUnit,
   prepared: PreparedCommandInvocation,
-  context: ResolutionContext,
   literals: readonly FrozenWorkflowEnvironmentBinding[] = [],
 ): ResolvedDispatch {
   const request = durableRequest(prepared.request);
@@ -56,7 +55,7 @@ export function commandResult(
     ...(request.inference ? { llm: request.inference } : {}),
     ...(request.outputSchema ? { output: request.outputSchema } : {}),
   };
-  const environment = Object.freeze([...literals, ...freezeEnvironment(source, undefined, context)]);
+  const environment = Object.freeze([...literals, ...freezeEnvironment(source, undefined)]);
   const target: FrozenWorkflowCommandTarget = Object.freeze({
     kind: "command",
     ref: request.command.source?.ref ?? null,

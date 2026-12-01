@@ -30,14 +30,12 @@ import { type Cleanup, makeSandboxDir, sandboxXdgDataHome, sandboxXdgStateHome }
 // directly (see `memoryInferenceOptions()`) — so this stub only needs to answer
 // with well-formed JSON, never anything content-specific.
 
-let llmCallCount = 0;
 let llmResponder: (body: string) => { entities: string[]; relations: { from: string; to: string; type?: string }[] } =
   () => ({ entities: [], relations: [] });
 
 const llmServer = Bun.serve({
   port: 0, // OS picks an available port
   fetch(_req) {
-    llmCallCount++;
     const result = llmResponder("");
     return new Response(
       JSON.stringify({
@@ -168,7 +166,6 @@ beforeEach(() => {
   tmpDbPath = path.join(tmpStash, "test.db");
   db = openIndexDatabase(tmpDbPath);
 
-  llmCallCount = 0;
   memoryCompressCallCount = 0;
   llmResponder = () => ({ entities: [], relations: [] });
   memoryCompressor = () => undefined;

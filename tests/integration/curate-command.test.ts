@@ -4,14 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { resetConfigCache } from "../../src/core/config/config";
 import { runCliCapture } from "../_helpers/cli";
-import {
-  type Cleanup,
-  sandboxStashDir,
-  sandboxXdgCacheHome,
-  sandboxXdgConfigHome,
-  withEnv,
-  writeSandboxConfig,
-} from "../_helpers/sandbox";
+import { type Cleanup, sandboxStashDir, sandboxXdgCacheHome, sandboxXdgConfigHome, withEnv } from "../_helpers/sandbox";
 
 // Migrated from per-test spawnSync("bun", [CLI, ...]) to the in-process harness
 // (tests/_helpers/cli.ts). Each runCli call pins a fresh isolated set of XDG

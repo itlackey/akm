@@ -11,7 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { compileWorkflowSource, workflowStepInstructions } from "../../src/workflows/compile";
+import { compileWorkflowSource } from "../../src/workflows/compile";
 import type { WorkflowPlan, WorkflowStepSpec } from "../../src/workflows/plan";
 
 const FIXTURES = path.join(import.meta.dir, "../fixtures/execution-contracts/workflows");

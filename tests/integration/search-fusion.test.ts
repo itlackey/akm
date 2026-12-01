@@ -22,7 +22,7 @@ import { closeDatabase, openIndexDatabase } from "../../src/storage/repositories
 import { upsertEntry } from "../../src/storage/repositories/index-entries-repository";
 import { setMeta } from "../../src/storage/repositories/index-meta-repository";
 import { upsertEmbedding } from "../../src/storage/repositories/index-vec-repository";
-import { type IsolatedAkmStorage, withIsolatedAkmStorage, withMockedFetch } from "../_helpers/sandbox";
+import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 import { overrideSeam } from "../_helpers/seams";
 
 const REMOTE_QWEN3 = {

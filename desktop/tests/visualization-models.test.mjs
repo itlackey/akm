@@ -363,9 +363,9 @@ test("the scrubber reaches the end of a window that is not a whole number of ste
   // The largest value a range input with this min and step can hold is short of `end`.
   const last = start + Math.floor((end - start) / SCRUB_STEP) * SCRUB_STEP;
   assert.ok(last < end);
-  assert.equal(scrubTime(last, start, end), end);
-  assert.equal(scrubTime(start, start, end), start);
-  assert.equal(scrubTime(last - SCRUB_STEP, start, end), last - SCRUB_STEP);
+  assert.equal(scrubTime(last, end), end);
+  assert.equal(scrubTime(start, end), start);
+  assert.equal(scrubTime(last - SCRUB_STEP, end), last - SCRUB_STEP);
 });
 
 test("replay pulses: the assets events touched in the window up to the playhead, each with its latest event's pulse", () => {

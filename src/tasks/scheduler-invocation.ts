@@ -356,7 +356,7 @@ function isValidSchedulerInputFlagTail(tail: readonly string[]): boolean {
   let index = 0;
   while (index < tail.length) {
     const token = tail[index];
-    if (!token || !token.startsWith("--")) return false;
+    if (!token?.startsWith("--")) return false;
     const body = token.slice(2);
     const equalsAt = body.indexOf("=");
     if (equalsAt !== -1) {

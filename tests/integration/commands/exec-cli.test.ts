@@ -65,7 +65,6 @@ describe("akm exec", () => {
 
   test("injects every env asset and secret given, later flags over earlier, secrets over env assets", () => {
     const stash = makeStash({
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal `${ref}` token an env file holds
       "env/base.env": "A=base\nB=base\nURL=https://u:${secrets/token}@host\n",
       "env/over.env": "B=over\nC=over\n",
       "secrets/token": "tok-value\n",

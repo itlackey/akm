@@ -93,7 +93,6 @@ if (dist) {
       productName: "AKM Desktop",
       extraMetadata: { version },
       // electron-builder expands these macros itself.
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: builder macros, not a template
       artifactName: "AKM-Desktop-${version}-${arch}.${ext}",
       directories: { output: installers },
       // Builder writes the channel file next to the installers (latest*.yml, or <stage>*.yml for a stage release),

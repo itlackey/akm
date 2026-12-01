@@ -148,8 +148,8 @@ button {
   color: inherit;
   cursor: pointer;
 }
-.detail li button:hover,
-.results button:hover {
+.results button:hover,
+.detail li button:hover {
   text-decoration: underline;
 }
 .detail li {

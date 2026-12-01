@@ -495,7 +495,6 @@ describe("akm run scripts/<file>", () => {
   });
 
   test("--clean starts without the parent's variables and --inherit keeps the named ones", async () => {
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion in the script
     write("scripts/env.sh", 'printf \'%s|%s\' "${B5_OUT:-gone}" "${B5_KEEP:-gone}" > "$1"\n');
     process.env.B5_KEEP = "kept";
     try {
