@@ -10,8 +10,9 @@ import {
   parseTimeoutFlags,
 } from "../../cli/parse-args";
 import { RETIRED_ENGINE_ARG, SELECTION_ARGS, selectionFromArgs } from "../../cli/selection";
-import { defineGroupCommand, defineJsonCommand, EXIT_CODES, output } from "../../cli/shared";
+import { defineGroupCommand, defineJsonCommand, failResult, output } from "../../cli/shared";
 import { loadConfig } from "../../core/config/config";
+import { agentFailureCode } from "../../core/errors";
 import { isVerbose, setVerbose, warn, warnVerbose } from "../../core/warn";
 import { retryDispatch } from "../../execution/retry";
 import type { UnresolvedExecutionDefaults } from "../../execution/source";
@@ -107,7 +108,7 @@ export const commandRunCommand = defineJsonCommand({
     );
     for (const message of result.warnings ?? []) warn(message);
     output("agent-result", result);
-    if (!result.ok) process.exitCode = EXIT_CODES.GENERAL;
+    if (!result.ok) failResult(agentFailureCode(result.reason));
   },
 });
 
