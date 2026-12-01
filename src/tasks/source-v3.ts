@@ -8,7 +8,7 @@
  * `src` does not accept task v3 source — the v3 grammar (`parseTaskV3Yaml`,
  * `parseTaskV3Document`, `classifyTaskV3Uses`, and the GitHub Action locator
  * grammar) survives only vendored, frozen, in
- * `src/migrate/migrate/task-source-v3-frozen.ts` — the ONE place
+ * `src/migrate/steps/task-files/task-source-v3-frozen.ts` — the ONE place
  * left that reads a v3 document, reachable only through `akm migrate apply`
  * / `akm-migrate`.
  *

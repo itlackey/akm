@@ -5,7 +5,7 @@
 /**
  * `akm migrate apply <task-file>...`: a version 4 task file named on the command line becomes version 5 by the
  * design's "Names" table, after the check a start makes of it. A file that is not named, or cannot convert, stays as
- * it is. The pure planner is `src/migrate/migrate/task-to-v5.ts`; the step is `task-migrate.ts`.
+ * it is. The pure planner is `src/migrate/steps/task-v5/task-to-v5.ts`; the step is `task-v5-migrate.ts`.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -14,13 +14,13 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { main } from "../../../scripts/akm-migrate";
 import { resetConfigCache } from "../../../src/core/config/config";
-import { planTaskToV5File } from "../../../src/migrate/migrate/task-to-v5";
-import { runMigration } from "../../../src/migrate/run-migrate";
+import { runMigration } from "../../../src/migrate/run";
+import { applyTaskFilesMigration } from "../../../src/migrate/steps/task-files/task-migrate";
+import { planTaskToV5File } from "../../../src/migrate/steps/task-v5/task-to-v5";
 import {
-  applyTaskFilesMigration,
   applyTaskFilesV5Migration,
   inspectTaskFilesV5Migration,
-} from "../../../src/migrate/task-migrate";
+} from "../../../src/migrate/steps/task-v5/task-v5-migrate";
 import { parseTaskSource } from "../../../src/tasks/source/parse-task-source";
 import { checkTaskV5 } from "../../../src/tasks/v5/check";
 import { TASK_SOURCE_V5_VERSION } from "../../../src/tasks/v5/source";

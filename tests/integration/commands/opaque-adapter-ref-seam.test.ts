@@ -29,7 +29,7 @@ import { resolveImproveScope } from "../../../src/commands/improve/eligibility";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { resolveAssetPath } from "../../../src/indexer/path-resolver";
-import { planTaskToV4File } from "../../../src/migrate/migrate/task-to-v4";
+import { planTaskToV4File } from "../../../src/migrate/steps/task-files/task-to-v4";
 import { type ProposalRow, proposalRowToProposal } from "../../../src/storage/repositories/proposals-repository";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 

@@ -18,11 +18,11 @@ import { getProposal, listProposals } from "../../../src/commands/proposal/repos
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
+import { runMigration } from "../../../src/migrate/run";
 import {
   applyProposalRecordsMigration,
   inspectProposalRecordsMigration,
-} from "../../../src/migrate/proposal-records-migrate";
-import { runMigration } from "../../../src/migrate/run-migrate";
+} from "../../../src/migrate/steps/proposal-records/proposal-records-migrate";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 import { withSeam } from "../../_helpers/seams";
 

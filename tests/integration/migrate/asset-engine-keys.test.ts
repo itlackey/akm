@@ -17,16 +17,16 @@ import { parse as parseYaml } from "yaml";
 import { selectionFromArgs } from "../../../src/cli/selection";
 import { executionDefaultsFromFrontmatter } from "../../../src/core/adapter/execution-source";
 import { loadUserConfig, resetConfigCache } from "../../../src/core/config/config";
-import { rememberEngineTargets, rememberedEngineTargets } from "../../../src/core/config/retired-engines";
 import { executionDefaultsOf } from "../../../src/execution/source";
 import { resolveTarget } from "../../../src/integrations/agent/resolution";
-import { applyEngineKeysPlan, inspectEngineKeyFiles } from "../../../src/migrate/migrate/engine-key-files";
+import { runMigration } from "../../../src/migrate/run";
+import { rememberEngineTargets, rememberedEngineTargets } from "../../../src/migrate/steps/config-file/retired-engines";
+import { applyEngineKeysPlan, inspectEngineKeyFiles } from "../../../src/migrate/steps/engine-keys/engine-key-files";
 import {
   planEngineKeyFile,
   planEngineKeys,
   type ResolveEngineKey,
-} from "../../../src/migrate/migrate/engine-key-planner";
-import { runMigration } from "../../../src/migrate/run-migrate";
+} from "../../../src/migrate/steps/engine-keys/engine-key-planner";
 import { freezeWorkflow } from "../../../src/workflows/freeze/freeze";
 import { loadWorkflowAsset } from "../../../src/workflows/runtime/workflow-asset-loader";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";

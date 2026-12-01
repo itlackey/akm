@@ -9,8 +9,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { convertBundleComponents } from "../../src/core/config/convert-bundle-components";
 import { getConfigPath } from "../../src/core/paths";
+import { convertBundleComponents } from "../../src/migrate/steps/config-file/convert-bundle-components";
 import { withIsolatedAkmStorage } from "../_helpers/sandbox";
 
 const CLI = path.resolve(import.meta.dir, "../../src/cli.ts");

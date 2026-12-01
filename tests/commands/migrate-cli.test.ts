@@ -15,7 +15,7 @@ import { EXIT_CODES } from "../../src/cli/shared";
 import { takeUsageOutcome } from "../../src/cli/usage-kinds";
 import { type RunMigration, runMigrateSubcommand } from "../../src/commands/migrate-cli";
 import { ConfigError, UsageError } from "../../src/core/errors";
-import type { CombinedMigrationPlan } from "../../src/migrate/run-migrate";
+import type { CombinedMigrationPlan } from "../../src/migrate/run";
 import { initOutputMode, resetOutputMode } from "../../src/output/context";
 
 const priorExitCode = process.exitCode;

@@ -26,10 +26,10 @@ import {
 } from "../../src/core/config/config";
 import { unknownConfigKeyPaths } from "../../src/core/config/config-file-forms";
 import { AkmConfigSchema } from "../../src/core/config/config-schema";
-import { convertEngineConfig } from "../../src/core/config/convert-engines";
 import { UsageError } from "../../src/core/errors";
 import { getConfigPath } from "../../src/core/paths";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
+import { convertEngineConfig } from "../../src/migrate/steps/config-file/convert-engines";
 import { withEnvSync } from "../_helpers/sandbox";
 
 type Dict = Record<string, unknown>;

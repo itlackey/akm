@@ -13,7 +13,7 @@
 import path from "node:path";
 import { EXIT_CODES, runWithJsonErrors } from "../../src/cli/shared";
 import { UsageError } from "../../src/core/errors";
-import { type CombinedMigrationPlan, runMigration } from "../../src/migrate/run-migrate";
+import { type CombinedMigrationPlan, runMigration } from "../../src/migrate/run";
 import helpText from "./help.txt" with { type: "text" };
 
 function printPlan(plan: CombinedMigrationPlan): void {

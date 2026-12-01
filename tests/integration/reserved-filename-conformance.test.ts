@@ -46,7 +46,7 @@ const ALLOWED = new Set([
   "commands/lint/index.ts", // OKF structural-file exclusion set
   "indexer/passes/metadata.ts", // WIKI_INFRA_FILES exclusion set
   "migrate/legacy/content-migration.ts", // D-R6 rename step (reserved-name detection)
-  "migrate/content-ref-migrate.ts", // migrator: rewrites refs inside existing structural index.md files
+  "migrate/steps/content-refs/content-ref-migrate.ts", // migrator: rewrites refs inside existing structural index.md files
   "sources/snapshot-fetchers/website-ingest.ts", // D-R6 remap: crawled pages avoid reserved basenames
 ]);
 

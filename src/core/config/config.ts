@@ -5,6 +5,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { convertBundleComponents } from "../../migrate/steps/config-file/convert-bundle-components";
+import { convertEngineConfig, type EngineTarget } from "../../migrate/steps/config-file/convert-engines";
+import { documentEndpoint, planKeyMoves } from "../../migrate/steps/config-file/migrate-keys";
+import { rememberEngineTargets } from "../../migrate/steps/config-file/retired-engines";
 import { deriveBundleId } from "../bundle-id";
 import { isRecord, resolveStashDir, toErrorMessage } from "../common";
 import { ConfigError, UsageError } from "../errors";
@@ -46,16 +50,12 @@ import type {
   RegistryConfigEntry,
   SourceConfigEntry,
 } from "./config-types";
-import { convertBundleComponents } from "./convert-bundle-components";
-import { convertEngineConfig, type EngineTarget } from "./convert-engines";
 import { fileFlatCredentials, writeCredential } from "./credentials";
 import { deepMergeConfig, isPlainObject } from "./deep-merge";
 import { warnDeprecatedConfigKeys } from "./deprecated-keys";
 import { REMOVED_IMPROVE_STRATEGY_NAMES } from "./engine-semantics";
 import { readLearningAliases } from "./learning-aliases";
-import { documentEndpoint, planKeyMoves } from "./migrate-keys";
 import { modelsFileExists, readModelsFile, retireModelsFile } from "./models-file";
-import { rememberEngineTargets } from "./retired-engines";
 import { dropUnusableProjects } from "./schema/projects";
 import { dropUnusableEntries, findUnusableEntries, type UnusableEntry } from "./unusable-entries";
 

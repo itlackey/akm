@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { findDeadResidueEntries, removeDeadResidue } from "../../../src/migrate/migrate/dead-residue";
+import { findDeadResidueEntries, removeDeadResidue } from "../../../src/migrate/steps/dead-residue/dead-residue";
 import { sandboxXdgDataHome, sandboxXdgStateHome } from "../../_helpers/sandbox";
 
 let stashDir: string;

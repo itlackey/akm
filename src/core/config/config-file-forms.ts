@@ -4,6 +4,9 @@
 
 /** How a config file is read: its retired forms lifted to the current shape, and its unknown keys named. */
 
+import { convertBundleComponents } from "../../migrate/steps/config-file/convert-bundle-components";
+import { convertEngineConfig } from "../../migrate/steps/config-file/convert-engines";
+import { type EngineTargets, rememberedEngineTargets } from "../../migrate/steps/config-file/retired-engines";
 import { isRecord } from "../common";
 import { getConfigPath } from "../paths";
 import { isRefToken } from "../ref-token";
@@ -11,11 +14,8 @@ import { warnOnce } from "../warn";
 import { parseConfigText, readConfigText } from "./config-io";
 import { AkmConfigSchema, CURRENT_CONFIG_VERSION } from "./config-schema";
 import { isOpaqueSchema, resolveSchemaAt } from "./config-walker";
-import { convertBundleComponents } from "./convert-bundle-components";
-import { convertEngineConfig } from "./convert-engines";
 import { isPlainObject } from "./deep-merge";
 import { readModelsFile } from "./models-file";
-import { type EngineTargets, rememberedEngineTargets } from "./retired-engines";
 
 /**
  * Run the per-file config pipeline every raw config object goes through
