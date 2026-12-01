@@ -581,7 +581,13 @@ function hasNoNewPrivileges(): boolean {
 
 function defaultCronExec(): CronExec {
   const run = (args: string[], input?: string): CronExecResult => {
-    const r = spawnSync("crontab", args, { encoding: "utf8", ...(input !== undefined ? { input } : {}) });
+    // `env` is passed explicitly: Bun 1.3 resolves a bare command against the PATH the process started with
+    // unless it is given the env, so a PATH set later (a test's fake `crontab`) would reach the real crontab.
+    const r = spawnSync("crontab", args, {
+      encoding: "utf8",
+      env: process.env,
+      ...(input !== undefined ? { input } : {}),
+    });
     return {
       status: r.status ?? 1,
       stdout: r.stdout ?? "",
