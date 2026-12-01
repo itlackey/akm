@@ -28,6 +28,7 @@ import type { Database } from "../storage/database";
 import {
   assertIndexPathReadable,
   closeDatabase,
+  NO_INDEX_MESSAGE,
   openExistingDatabase,
   openReadonlyExistingDatabase,
 } from "../storage/repositories/index-connection";
@@ -35,9 +36,6 @@ import { hasCurrentEntriesTable } from "../storage/repositories/index-entry-sche
 import { getMeta } from "../storage/repositories/index-meta-repository";
 import { type IndexLibrary, indexLibraryForSource, servesLibrary } from "./index-persist";
 import { heldRebuildLock } from "./index-rebuild-lock";
-
-/** Said when the library has no usable index and no build is running. */
-export const NO_INDEX_MESSAGE = "There is no search index for this library yet; run `akm index` to build one.";
 
 /** The single "no usable index" warning; it names the build when a live process holds the rebuild lock. */
 export function noIndexWarning(): string {
