@@ -43,7 +43,7 @@ import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolv
 import type { InstalledBundle, InstallKind } from "../../registry/types";
 import { getCachePaths, parseGitRepoUrl, runGit, syncMirroredRepo } from "../../sources/providers/git";
 import { assertCheckoutHasNoLocalWork, LOCAL_WORK_HINT, replaceDirectory } from "../../sources/providers/git-install";
-import { deletableInstallDir } from "../../sources/providers/install-dir";
+import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
@@ -292,13 +292,6 @@ function assertRemovableCheckout(repoDir: string | undefined): void {
   if (repoDir) assertCheckoutHasNoLocalWork(repoDir, `Git bundle checkout at ${repoDir}`);
 }
 
-/** The git checkout holding a managed install's content, when it is one (a read-only snapshot keeps no `.git`). */
-function managedCheckoutDir(managed: ManagedInstall): string | undefined {
-  if (!managed.localRoot || !isDirectory(managed.localRoot)) return undefined;
-  const top = runGit(["-C", managed.localRoot, "rev-parse", "--show-toplevel"]);
-  return top.status === 0 ? top.stdout.trim() : undefined;
-}
-
 export async function akmRemove(input: { target: string; stashDir?: string }): Promise<RemoveResponse> {
   const target = input.target.trim();
   if (!target)
@@ -314,13 +307,12 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   // Registry-managed installs (lock-backed bundles) lose their lock entry too.
   const managed = listManagedInstalls(config).find((install) => install.bundleKey === key);
   if (managed) {
-    // A writable checkout can hold work the local-work check cannot see (ignored files, stashes, other branches), so
-    // it stays on disk and the result names it for the person to delete. `dir` is what this removal deletes: a
-    // read-only root inside akm's cache (a local install's own directory never is).
-    const dir = managed.writable ? undefined : deletableInstallDir(managed.localRoot);
+    // `dir` is what this removal deletes: a snapshot inside akm's cache. A checkout stays on disk, writable or not.
+    const dir = deletableSnapshotDir(managed.localRoot);
     const updatedConfig = mutateConfig((current) => removeBundleFromConfig(current, key)).config;
     await removeLockEntry(key);
     if (dir) cleanupDirectoryBestEffort(dir, "remove");
+    const keptCheckout = leaveCheckout(key, managed.source, managed.localRoot);
     const index = await buildIndex({ stashDir });
 
     return {
@@ -333,7 +325,7 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
         ref: managed.ref,
         cacheDir: managed.localRoot,
         stashRoot: managed.localRoot,
-        keptCheckout: managed.writable ? managedCheckoutDir(managed) : undefined,
+        keptCheckout,
       },
       config: {
         sourceCount: getSources(updatedConfig).length,
@@ -699,11 +691,6 @@ async function stageManagedUpdate(
     };
   }
 
-  // A read-only update moves the install off a checkout that is not writable any more; the checkout is
-  // abandoned there, so it must hold no local work. Only a checkout inside akm's cache counts: the directory a
-  // snapshot sits in can be inside the person's own repository (a git-tracked home).
-  deletableInstallDir(managed.localRoot);
-
   const cacheRoot = getRegistryCacheDir();
   const stagingParent = createStagingParent(cacheRoot);
   try {
@@ -952,6 +939,7 @@ async function updateManagedInstall(
         });
 
     if (movedRoot) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
+    const keptCheckout = leaveCheckout(managed.bundleKey, managed.source, managed.localRoot, synced.contentDir);
 
     const versionChanged = (managed.resolvedVersion ?? "") !== (synced.resolvedVersion ?? "");
     const revisionChanged = (managed.resolvedRevision ?? "") !== (synced.resolvedRevision ?? "");
@@ -972,6 +960,7 @@ async function updateManagedInstall(
           revision: revisionChanged,
           any: versionChanged || revisionChanged,
         },
+        keptCheckout,
       },
     };
   } finally {
@@ -1150,26 +1139,4 @@ function updateFailureOutcome(id: string, kind: SourceKind, error: unknown): Upd
     ...(code ? { code } : {}),
     reason: `failed: ${message}`,
   };
-}
-
-/**
- * Best-effort removal of a directory that is no longer referenced by config
- * or the lockfile. `context` labels the call site (e.g. "remove", "update")
- * in the warning so an operator can tell which command left the directory
- * behind. Failure does not throw — callers already committed the config/lock
- * change that made `target` orphaned — but it must not be silent either:
- * a swallowed `rmSync` error would leave no trace anywhere the
- * caller could inspect, so a confirmed deletion that then failed (permission
- * error, file in use, …) looked identical to a successful one.
- */
-function cleanupDirectoryBestEffort(target: string, context: string): void {
-  try {
-    // asset-io: install
-    fs.rmSync(target, { recursive: true, force: true });
-  } catch (err) {
-    warn(
-      `[akm ${context}] failed to remove directory ${target}: ${toErrorMessage(err)}. ` +
-        "Remove it manually if it is no longer needed.",
-    );
-  }
 }

@@ -1751,19 +1751,19 @@ akm bundle remove my-provider --yes        # Skip the confirmation prompt
 | --- | --- |
 | `-y`, `--yes` | Skip the confirmation prompt |
 
-A writable git bundle is unregistered and its checkout is left on disk, since it
-can hold work akm cannot see (ignored files, stashes, other branches). The result
-names it in `removed.keptCheckout`, and text output prints where it was left;
-delete it yourself when you no longer need it.
+A git bundle whose content is a checkout, writable or not, is unregistered and its
+checkout is left on disk, since it can hold work akm cannot see (ignored files such
+as `env/` and `secrets/`, stashes, other branches). The result names it in
+`removed.keptCheckout` and a warning names it: `Git bundle "<name>": the checkout
+at <dir> was left on disk; delete it when you no longer need it, or re-add with
+--writable to use it again`.
 
-akm deletes only what it created: a read-only bundle's directory inside akm's
-cache, its whole git checkout when it has one. A read-only checkout elsewhere is
-left as it is. Removing a read-only bundle whose checkout akm deletes is refused
-(exit 78, `SOURCE_HAS_LOCAL_WORK`) while the checkout holds local work: uncommitted
-files (up to five are named) or commits that are not on its upstream. The error
-names the checkout, the paths and the commits. Push, move or discard them, then
-remove again; there is no flag that bypasses the refusal. A lockless git source
-(`--provider git`) keeps its mirror, and its removal is refused the same way.
+akm deletes only what it created: a read-only snapshot inside akm's cache, which
+holds no `.git`. A lockless git source (`--provider git`) keeps its mirror, and its
+removal is refused (exit 78, `SOURCE_HAS_LOCAL_WORK`) while the mirror holds local
+work: uncommitted files (up to five are named) or commits that are not on its
+upstream. The error names the checkout, the paths and the commits. Push, move or
+discard them, then remove again; there is no flag that bypasses the refusal.
 
 ### bundle update
 
@@ -1792,7 +1792,11 @@ An update never deletes unpushed commits or uncommitted files in a git checkout:
 a read-only refresh that would replace a checkout holding local work, a writable
 checkout that has diverged or whose fast-forward would overwrite local work, and
 a re-add of such a bundle are refused with exit 78 (`SOURCE_HAS_LOCAL_WORK`),
-naming the commits and paths and the live checkout (not the staging folder). A real revision change installs the new revision
+naming the commits and paths and the live checkout (not the staging folder). An
+update of a bundle set `writable: false` moves it off its checkout to a read-only
+snapshot and leaves the checkout on disk, as it is; the item's `keptCheckout` and
+the same warning as `bundle remove` name it. A re-add with `akm bundle add` does
+the same, with `keptCheckout` in its result. A real revision change installs the new revision
 beside the old one, keeps the immediately previous revision directory (a task
 or workflow may still be running from it) and removes older ones. A revision
 directory another bundle still references is kept.

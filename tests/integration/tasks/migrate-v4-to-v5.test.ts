@@ -684,21 +684,23 @@ describe("the preview is the apply", () => {
     expect(preview.status).toBe("ready");
   });
 
-  test("the check copies to the temporary folder only the files of the folders it reads assets from", async () => {
+  test("the check copies to the temporary folder only the files of the folders it reads assets from, and links nothing", async () => {
     put("commands/r.md", "R.\n");
     put("scripts/ok.sh", "#!/bin/sh\ntrue\n");
     put("tasks/other.yml", `version: ${TASK_SOURCE_V5_VERSION}\nrun: scripts/ok.sh\n`);
     put("workspaces/clips/clip.mp4", "media the check never reads\n");
+    // The `cwd:` names a folder under one the check makes empty: it is checked without reading the bundle's.
     const file = task(
       "media",
-      "version: 4\nsteps:\n  - name: a\n    prompt: commands/r\n  - name: b\n    task: tasks/other\n",
+      "version: 4\nworking-directory: workspaces/clips\nsteps:\n  - name: a\n    prompt: commands/r\n  - name: b\n    task: tasks/other\n",
     );
-    // The files each temporary folder holds when the check removes it: links are not copies.
+    // What each temporary folder holds when the check removes it: its files, and any link (to the bundle's folders).
     const written: string[] = [];
     const filesIn = (dir: string, under = ""): string[] =>
       fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const relative = path.posix.join(under, entry.name);
-        if (entry.isDirectory()) return filesIn(path.join(dir, entry.name), relative);
+        if (entry.isSymbolicLink()) return [`link: ${relative}`];
+        if (entry.isDirectory()) return [`${relative}/`, ...filesIn(path.join(dir, entry.name), relative)];
         return entry.isFile() ? [relative] : [];
       });
     const rmSync = fs.rmSync;
@@ -712,7 +714,16 @@ describe("the preview is the apply", () => {
     } finally {
       removal.mockRestore();
     }
-    expect(written.sort()).toEqual(["commands/r.md", "scripts/ok.sh", "tasks/media.yml", "tasks/other.yml"]);
+    const folders = written.filter((entry) => entry.endsWith("/"));
+    expect(written.filter((entry) => !folders.includes(entry)).sort()).toEqual([
+      "commands/r.md",
+      "scripts/ok.sh",
+      "tasks/media.yml",
+      "tasks/other.yml",
+    ]);
+    expect(folders).toContain("workspaces/");
+    expect(folders).not.toContain("workspaces/clips/");
+    expect(read(path.join(storage.stashDir, "workspaces/clips/clip.mp4"))).toBe("media the check never reads\n");
   });
 
   test("it reports what apply does, writes nothing, and calls the same conversion", async () => {

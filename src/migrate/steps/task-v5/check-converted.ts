@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { isFileOrFileSymlink } from "../../../core/adapter/directory/walker";
 import { checkTaskV5 } from "../../../tasks/v5/check";
-import type { TaskV5RefKind } from "../../../tasks/v5/source";
+import { FAMILY_KIND } from "../../../tasks/v5/source";
 import { contained, type TaskFileRoot } from "../../files";
 
 /** The task ref a file under a root's task directory has. */
@@ -30,15 +30,11 @@ export function rootOfTaskFile(roots: readonly TaskFileRoot[], filePath: string)
   });
 }
 
-/** The folders of the assets other than tasks that a step runs (`TaskV5RefKind`): the check reads them file by file. */
-const STEP_ASSET_FOLDERS: ReadonlySet<string> = new Set<TaskV5RefKind>(["commands", "scripts", "agents"]);
-
 /**
- * A folder shaped like the root, for a check: its tasks folder and the folders of the assets a step runs hold a copy
- * of each file the check reads, except the tasks in `replaced`, which hold the bytes they are to be given. Any other
- * folder is a junction to the root's, there for a `cwd:`, so none of its files is copied; a junction needs no
- * privilege on Windows. The check reads the overlay through its bundle's adapter, which does not descend a link to a
- * folder, so the folders it reads files from are copied.
+ * A folder shaped like the root, for a check: its tasks folder and the folders of the assets a step runs
+ * (`FAMILY_KIND`) hold a copy of each file the check reads, except the tasks in `replaced`, which hold the bytes they
+ * are to be given. Any other folder is made empty: the check reads none of its files, and a `cwd:` only asks whether
+ * a folder exists or can be made under one that does.
  */
 /** Build the overlay; returns the real tasks directory its `tasks/` stands for. */
 function overlayOf(root: TaskFileRoot, overlay: string, replaced: ReadonlyMap<string, Buffer>): string {
@@ -58,9 +54,9 @@ function overlayOf(root: TaskFileRoot, overlay: string, replaced: ReadonlyMap<st
     for (const entry of fs.readdirSync(root.root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name === "tasks" || entry.name.startsWith(".") || entry.name === "node_modules")
         continue;
-      const source = path.join(root.root, entry.name);
-      if (STEP_ASSET_FOLDERS.has(entry.name)) copy(source, path.join(overlay, entry.name));
-      else fs.symlinkSync(source, path.join(overlay, entry.name), "junction");
+      if (Object.hasOwn(FAMILY_KIND, entry.name))
+        copy(path.join(root.root, entry.name), path.join(overlay, entry.name));
+      else fs.mkdirSync(path.join(overlay, entry.name));
     }
   }
   copy(tasksDir, path.join(overlay, "tasks"));
