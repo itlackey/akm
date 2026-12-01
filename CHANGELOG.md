@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The separate `akm-migrate` command is removed, and so is `akm migrate apply --dry-run`: use `akm migrate status` / `akm migrate apply`.
 - The `indexRows` and `deadResidue` sections of `akm migrate` output, and their steps: `akm index` rewrites the index rows the first one re-keyed (`akm upgrade` runs it after migrating), and the leftover files the second one removed are from before 0.9.0 or from 0.9.17 pre-releases. Such files are inert and can be deleted by hand.
 
+### Fixed
+
+- A Git operation no longer fails on a large repository. akm capped what it read from git at 1 MB, so a long listing (`ls-files` on a bundle with thousands of ignored files, `log` on a long history) killed git, and `akm bundle update` failed with "Cannot inspect ignored files at …: " and nothing after the colon. Git output is now read whole.
+
 ## [0.10.261138] - 2026-12-01
 
 ### Added
