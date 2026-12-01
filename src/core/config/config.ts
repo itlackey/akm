@@ -821,12 +821,7 @@ export function normalizeConfigFile(configPath: string, options: NormalizeConfig
     if (dropsStrategy && improveBody) delete improveBody.strategy;
     // A key in the older flat form is filed only under an endpoint this file itself gives the block.
     const flat = fileFlatCredentials((slot) => documentEndpoint(plan.config, slot), false, plan.moves);
-    const notes = [
-      ...converted.notes,
-      ...plan.notes,
-      ...flat.notes,
-      ...fileForms.notes,
-    ];
+    const notes = [...converted.notes, ...plan.notes, ...flat.notes, ...fileForms.notes];
     if (dropsStrategy)
       notes.push(
         `improve.strategy: "${removedStrategy}" was removed in 0.10, so it is dropped and the default strategy applies; name "default" or "consolidate", or define "${removedStrategy}" under improve.strategies.`,
