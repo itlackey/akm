@@ -127,4 +127,18 @@ describe("akm bundle update on a read-only git bundle (#1235)", () => {
       expect(fs.readdirSync(path.join(third.slugDir, dir)).length).toBeGreaterThan(0);
     }
   });
+
+  test("a git repository enclosing akm's cache, with local work in it, does not stop the update", async () => {
+    // A git-tracked home holds the cache; the snapshot has no `.git` of its own, so git finds the outer repository.
+    git(["init", "--initial-branch=main", storage.cacheDir]);
+    fs.writeFileSync(path.join(storage.cacheDir, "dotfile"), "the person's own work\n");
+    const first = installDirs();
+
+    commitToRemote("second");
+    const result = await bundleCli("update", BUNDLE);
+
+    expect(processedChanged(result)).toBe(true);
+    expect(installDirs().revDir).not.toBe(first.revDir);
+    expect(fs.readFileSync(path.join(storage.cacheDir, "dotfile"), "utf8")).toBe("the person's own work\n");
+  });
 });
