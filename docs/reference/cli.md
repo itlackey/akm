@@ -2863,10 +2863,15 @@ it, then upgrade again. Otherwise the steps, in order:
     earlier akm wrote (`--scheduler-context` rows included), moved to the one row
     that runs [`akm task dispatch`](#task-dispatch) every minute (`scheduler`:
     `rows`, the rows that move, and `enabled`, the refs dispatch starts). It is
-    the switch `akm doctor scheduler sync --dispatch` makes, except that the
-    dispatch row is written before the old rows are removed, so a failure leaves
-    them firing and the next apply finishes. A config with no `scheduler.enabled`
-    first gets one, from what the rows ran (a disabled row's task is not on it).
+    the switch `akm doctor scheduler sync --dispatch` makes, in the same order:
+    the old rows are removed, then the dispatch row is written, and it is not
+    written while a removal failed, so no task is started by both. The step then
+    reads the scheduler back; when the dispatch row is not there it fails, naming
+    the rows it removed and what to run (`akm migrate apply` again finishes the
+    move). The descriptors the removed `--scheduler-context` rows named are moved
+    to `<data dir>/backups/scheduler-context/` (`backupPath`). A config with no
+    `scheduler.enabled` first gets one, from what the rows ran (a disabled row's
+    task is not on it).
     A failure the sync reports (an enabled `@reboot` entry, which dispatch never
     starts, a task source it cannot read, an enabled ref whose task is gone)
     blocks the step and changes nothing. Another installation's

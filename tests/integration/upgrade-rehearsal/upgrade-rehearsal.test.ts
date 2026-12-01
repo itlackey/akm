@@ -330,7 +330,11 @@ for (const origin of upgradeOrigins()) {
       // `akm task dispatch` row.
       const crontab = fs.readFileSync(home.fakeCrontab, "utf8");
       expect([...crontab.matchAll(/^# akm:task (\S+) BEGIN$/gm)].map((match) => match[1])).toEqual(["dispatch"]);
-      expect(extractCronCommandContaining(crontab, "task dispatch")).toContain(livePrefix);
+      // Its launcher is the installed package's `akm`, as an `akm` the package installed would write, not
+      // `<runtime> <package>/dist/cli.js` (`adoptPackageLauncher`, scripts/akm-migrate/main.ts).
+      const dispatchCommand = extractCronCommandContaining(crontab, "task dispatch");
+      expect(dispatchCommand).toContain(path.join(globalPackageDir(livePrefix, "akm-cli"), "dist", "akm"));
+      expect(dispatchCommand).not.toContain(path.join("dist", "cli.js"));
 
       const status = await runLauncher(candidateLauncher, ["migrate", "status"], home.env);
       expect(status.status, status.stderr).toBe(0);

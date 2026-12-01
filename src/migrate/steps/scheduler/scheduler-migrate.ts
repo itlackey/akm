@@ -5,21 +5,28 @@
 /**
  * The `scheduler` step: move this installation's per-task rows in the OS scheduler (every shape
  * `parseScheduledInvocationArgv` reads, `--scheduler-context` rows included) to the one row that runs
- * `akm task dispatch` every minute. It is `akm doctor scheduler sync --dispatch`'s plan (`buildSchedulerSyncPlan`),
- * which first writes what the rows ran as `scheduler.enabled` when the config has no such list, the list
- * `akm task dispatch` reads. Unlike that sync, the dispatch row is written before the old rows are removed, so a
- * failure leaves the old rows firing; the next apply removes what is left. `akm doctor scheduler sync --no-dispatch`
- * puts the per-task rows back.
+ * `akm task dispatch` every minute. It applies `akm doctor scheduler sync --dispatch`'s plan (`buildSchedulerSyncPlan`)
+ * as that sync does: when the config has no `scheduler.enabled`, the list `akm task dispatch` reads, it is first
+ * written from what the rows ran; the rows are removed before the dispatch row is written, and a write after a failed
+ * removal is held, because a task whose row and dispatch both start it in the same minute runs twice (only a steps
+ * task takes a run lock, and only against a run still going). Afterwards the step reads the scheduler back: a missing
+ * dispatch row is reported with what to run. The descriptors the removed `--scheduler-context` rows named move to the
+ * backups directory. `akm doctor scheduler sync --no-dispatch` puts the per-task rows back.
  */
 
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { buildSchedulerSyncPlan, type SchedulerDeps } from "../../../commands/tasks/tasks";
 import { loadConfig } from "../../../core/config/config";
+import { getDataDir } from "../../../core/paths";
 import { enabledRefsFromInstalled, schedulerEnabledRefs } from "../../../tasks/activation-config";
 import { selectBackend } from "../../../tasks/backends";
 import type { InstalledSchedulerBinding, SchedulerBackend } from "../../../tasks/backends/types";
 import { applySchedulerOperations } from "../../../tasks/dispatch-mode";
 import { isDispatchRow } from "../../../tasks/scheduler-binding";
 import { withSchedulerLock } from "../../../tasks/scheduler-lock";
+import { installedRowNativeId } from "../../../tasks/scheduler-sync";
 
 export interface SchedulerMigrationSection {
   /** This installation's per-task rows: to move (before the step runs) or moved (after). */
@@ -27,6 +34,8 @@ export interface SchedulerMigrationSection {
   /** The refs `akm task dispatch` starts (`scheduler.enabled`). */
   enabled: string[];
   message: string;
+  /** After a real apply: where the descriptors the removed `--scheduler-context` rows named were moved. */
+  backupPath?: string;
   warnings?: string[];
 }
 
@@ -50,7 +59,11 @@ async function taskRows(sched: SchedulerBackend): Promise<InstalledSchedulerBind
   }
 }
 
-type Move = Awaited<ReturnType<typeof buildSchedulerSyncPlan>> & { enabled: readonly string[] };
+type Move = Awaited<ReturnType<typeof buildSchedulerSyncPlan>> & {
+  enabled: readonly string[];
+  /** The rows listed before the move. */
+  rows: readonly InstalledSchedulerBinding[];
+};
 
 /** The dispatch plan, or undefined when no row of this installation is left to move. */
 async function planMove(deps: SchedulerDeps, dryRun: boolean): Promise<Move | undefined> {
@@ -60,7 +73,7 @@ async function planMove(deps: SchedulerDeps, dryRun: boolean): Promise<Move | un
   if (move.plan.removed.length === 0) return undefined;
   // What dispatch starts: the list, or, on a config without one, what the sync writes from the rows.
   const config = loadConfig();
-  return { ...move, enabled: schedulerEnabledRefs(config) ?? enabledRefsFromInstalled(rows, config) };
+  return { ...move, rows, enabled: schedulerEnabledRefs(config) ?? enabledRefsFromInstalled(rows, config) };
 }
 
 function section(move: Move, verb: "to move" | "moved"): SchedulerMigrationSection {
@@ -83,31 +96,69 @@ function inspect(move: Move | undefined): SchedulerMigrationStatus {
     : { status: "ready", scheduler: section(move, "to move") };
 }
 
+const contextFiles = (rows: readonly InstalledSchedulerBinding[]) =>
+  new Set(rows.flatMap((row) => (row.contextPath ? [path.resolve(row.contextPath)] : [])));
+
+/** Move each descriptor a removed row named, and no row still names, into one backup directory. */
+function backUpDescriptors(
+  removed: readonly InstalledSchedulerBinding[],
+  left: readonly InstalledSchedulerBinding[],
+): string | undefined {
+  const named = contextFiles(left);
+  const files = [...contextFiles(removed)].filter((file) => !named.has(file) && fs.existsSync(file));
+  if (files.length === 0) return undefined;
+  const backupPath = path.join(getDataDir(), "backups", "scheduler-context", `${Date.now()}-${randomUUID()}`);
+  fs.mkdirSync(backupPath, { recursive: true });
+  for (const file of files) {
+    const target = path.join(backupPath, path.basename(file));
+    try {
+      fs.renameSync(file, target);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "EXDEV") throw cause;
+      fs.copyFileSync(file, target);
+      fs.unlinkSync(file);
+    }
+  }
+  return backupPath;
+}
+
 /** Read only: the rows `apply` would move, and the refs dispatch would start. */
 export async function inspectSchedulerMigration(deps: SchedulerDeps = {}): Promise<SchedulerMigrationStatus> {
   return inspect(await planMove(deps, true));
 }
 
-/** Install the dispatch row, then remove the per-task rows. A failure throws, and a row not yet removed stays. */
+/**
+ * Remove the per-task rows, then install the dispatch row, as `akm doctor scheduler sync --dispatch` does, and read
+ * the scheduler back. A failure throws, naming what was removed, whether the dispatch row is installed, and what to run.
+ */
 export async function applySchedulerMigration(deps: SchedulerDeps = {}): Promise<SchedulerMigrationStatus> {
   return withSchedulerLock(async () => {
     const preview = inspect(await planMove(deps, true));
     if (preview.status !== "ready") return preview;
     const move = await planMove(deps, false);
     if (move === undefined) return current;
-    const writes = move.plan.operations.filter((operation) => operation.kind !== "remove");
-    const removals = move.plan.operations.filter((operation) => operation.kind === "remove");
-    for (const [operations, what] of [
-      [writes, "writing the dispatch row"],
-      [removals, "removing the per-task rows"],
-    ] as const) {
-      const { failures } = await applySchedulerOperations(move.sched, operations, false);
-      if (failures.length > 0) {
-        throw new Error(
-          `${what} failed: ${failures.map((failure) => `${failure.path}: ${failure.reason}`).join("; ")}`,
-        );
-      }
+    const { failures } = await applySchedulerOperations(move.sched, move.plan.operations, true);
+    const after = await move.sched.list();
+    const left = after.filter((row) => !isDispatchRow(row));
+    const remaining = new Set(left.map(installedRowNativeId));
+    const removed = move.rows.filter(
+      (row) => move.plan.removed.includes(row.id) && !remaining.has(installedRowNativeId(row)),
+    );
+    const backupPath = backUpDescriptors(removed, left);
+    const dispatchInstalled = after.some(isDispatchRow);
+    if (failures.length > 0 || !dispatchInstalled) {
+      const detail = failures.map((failure) => `${failure.path}: ${failure.reason}`).join("; ");
+      throw new Error(
+        `the move to the \`akm task dispatch\` row did not finish${detail ? ` (${detail})` : ""}. ` +
+          `Removed: ${removed.map((row) => row.id).join(", ") || "none"}. The dispatch row is ` +
+          `${dispatchInstalled ? "installed" : "NOT installed: the removed rows' tasks do not run until it is"}. ` +
+          "Run `akm migrate apply` again, `akm doctor scheduler sync --dispatch` to write the dispatch row, or " +
+          "`akm doctor scheduler sync --no-dispatch` to put the per-task rows back.",
+      );
     }
-    return { status: "current", scheduler: section(move, "moved") };
+    return {
+      status: "current",
+      scheduler: { ...section(move, "moved"), ...(backupPath !== undefined ? { backupPath } : {}) },
+    };
   });
 }

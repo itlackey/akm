@@ -5,16 +5,18 @@
 /**
  * The `scheduler` step: `akm migrate apply` moves this installation's per-task rows (a `--scheduler-context` row as
  * 0.9.15 wrote it, a 0.10 `task run <ref>` row, a disabled row) to the one `akm task dispatch` row, writing what they
- * ran as `scheduler.enabled` first. `status` writes nothing, a second apply changes nothing, a failure leaves the old
- * rows, and an old row still fires through the current CLI when nobody migrates. The OS scheduler is a fake `crontab`
- * first on PATH, or an in-memory double.
+ * ran as `scheduler.enabled` first, and the descriptors of the removed rows to the backups directory. `status` writes
+ * nothing, a second apply changes nothing, a failure says what is left, and an old row still fires through the current
+ * CLI when nobody migrates. The OS scheduler is a fake `crontab` first on PATH, or an in-memory double.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { adoptPackageLauncher } from "../../../scripts/akm-migrate/main";
 import { resetConfigCache } from "../../../src/core/config/config";
+import { getDataDir } from "../../../src/core/paths";
 import { runMigration } from "../../../src/migrate/run";
 import {
   applySchedulerMigration,
@@ -22,6 +24,7 @@ import {
 } from "../../../src/migrate/steps/scheduler/scheduler-migrate";
 import { CRON_BACKEND, listBlocks } from "../../../src/tasks/backends/cron";
 import type { InstalledSchedulerBinding, SchedulerBackend } from "../../../src/tasks/backends/types";
+import { resolveAkmInvocation } from "../../../src/tasks/resolve-akm-bin";
 import { type SchedulerBinding, schedulerBindingNativeId } from "../../../src/tasks/scheduler-binding";
 import type { ScheduledRowEnvironment } from "../../../src/tasks/scheduler-invocation";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
@@ -34,7 +37,7 @@ let crontabFile: string;
 let savedPath: string | undefined;
 
 const configPath = () => path.join(storage.configDir, "akm", "config.json");
-const readConfig = () => JSON.parse(fs.readFileSync(configPath(), "utf8")) as { scheduler?: { enabled?: string[] } };
+const readConfig = () => JSON.parse(fs.readFileSync(configPath(), "utf8")) as { scheduler?: { enabled?: unknown[] } };
 const crontab = () => fs.readFileSync(crontabFile, "utf8");
 const blockIds = () =>
   listBlocks(crontab())
@@ -140,6 +143,13 @@ describe("akm migrate: per-task rows to the dispatch row (cron)", () => {
     expect(blockIds()).toEqual(["dispatch"]);
     expect(crontab().startsWith(FOREIGN)).toBe(true);
     expect(rowCommand("dispatch")).toContain(" task dispatch ");
+    // The descriptor no row names any more is kept in the backups directory, not deleted.
+    const backupPath = applied.scheduler?.backupPath ?? "";
+    expect(backupPath.startsWith(path.join(getDataDir(), "backups", "scheduler-context"))).toBe(true);
+    expect(fs.existsSync(context)).toBe(false);
+    expect(JSON.parse(fs.readFileSync(path.join(backupPath, path.basename(context)), "utf8")).environment).toEqual({
+      AKM_BUNDLE_DIR: storage.stashDir,
+    });
 
     const after = crontab();
     const again = await runMigration({ apply: true });
@@ -160,7 +170,30 @@ describe("akm migrate: per-task rows to the dispatch row (cron)", () => {
     expect(blockIds()).toEqual(["dispatch"]);
   });
 
-  test("a crontab write that fails leaves every old row in place, and the next apply moves them", async () => {
+  test("0.9.16 `{kind, ref, sourceId}` entries in `scheduler.enabled` are written back as plain refs", async () => {
+    writeSandboxConfig({
+      scheduler: { enabled: [{ kind: "task", ref: "stash//tasks/a", sourceId: "stash-0123" }, "stash//tasks/b"] },
+    });
+    resetConfigCache();
+
+    const status = await runMigration({ apply: false });
+    expect(status.failedSteps).toBeUndefined();
+    expect(status.configFile?.changed).toBe(true);
+    expect(readConfig().scheduler?.enabled?.[0]).toEqual({
+      kind: "task",
+      ref: "stash//tasks/a",
+      sourceId: "stash-0123",
+    });
+
+    const applied = await runMigration({ apply: true });
+    expect(applied.failedSteps).toBeUndefined();
+    expect(readConfig().scheduler?.enabled).toEqual(["stash//tasks/a", "stash//tasks/b"]);
+    const after = fs.readFileSync(configPath(), "utf8");
+    await runMigration({ apply: true });
+    expect(fs.readFileSync(configPath(), "utf8")).toBe(after);
+  });
+
+  test("a crontab write that fails leaves every old row in place and its descriptor where it is, and the next apply moves them", async () => {
     const context = writeDescriptor();
     fs.writeFileSync(crontabFile, `${contextRow("a", "0 4 * * *", context)}\n${refRow("b", "0 5 * * *")}\n`);
     const before = crontab();
@@ -170,7 +203,9 @@ describe("akm migrate: per-task rows to the dispatch row (cron)", () => {
     expect(failed.status).toBe("blocked");
     expect(failed.failedSteps?.map((entry) => entry.step)).toEqual(["scheduler"]);
     expect(failed.scheduler?.rows.sort()).toEqual(["a", "b"]);
+    expect(failed.failedSteps?.[0]?.error).toContain("Removed: none. The dispatch row is NOT installed");
     expect(crontab()).toBe(before);
+    expect(fs.existsSync(context)).toBe(true);
 
     fs.rmSync(path.join(storage.root, "fail-write"));
     const resumed = await runMigration({ apply: true });
@@ -238,6 +273,64 @@ describe("akm migrate: per-task rows to the dispatch row (cron)", () => {
   });
 });
 
+describe("akm migrate: why the step never leaves both kinds of row", () => {
+  test("a task started twice in the same minute, as its row and the dispatch row would, runs twice: no run lock stops it", async () => {
+    // Only a steps task takes the task run lock (`acquireTaskRunLock`, `run-task.ts`), and only against a run still
+    // going, so the step removes the per-task rows before it writes the dispatch row, as `--dispatch` does.
+    fs.writeFileSync(
+      path.join(storage.stashDir, "tasks", "a.yml"),
+      'version: 4\nrun: sleep 1\nshell: sh\nschedule: "0 4 * * *"\n',
+    );
+    const start = () =>
+      new Promise<number>((resolve) => {
+        const child = spawn(
+          process.execPath,
+          [path.join(REPO_ROOT, "src", "cli.ts"), "run", "stash//tasks/a", "--scheduled"],
+          {
+            env: process.env,
+            stdio: "ignore",
+          },
+        );
+        child.on("exit", (code) => resolve(code ?? -1));
+      });
+    expect(await Promise.all([start(), start()])).toEqual([0, 0]);
+    const history = spawnSync(
+      process.execPath,
+      [path.join(REPO_ROOT, "src", "cli.ts"), "task", "history", "stash//tasks/a", "--limit", "5"],
+      { env: process.env, encoding: "utf8", timeout: 60_000 },
+    );
+    expect(history.status, history.stderr).toBe(0);
+    const rows = (JSON.parse(history.stdout) as { rows?: { status?: string }[] }).rows ?? [];
+    expect(rows.map((row) => row.status)).toEqual(["completed", "completed"]);
+  });
+});
+
+describe("akm migrate: the dispatch row's launcher when an older release's upgrader runs the migration", () => {
+  test("`dist/scripts/akm-migrate.js` names the package's `akm` launcher, which the row then runs", () => {
+    const pkg = path.join(storage.root, "prefix", "lib", "node_modules", "akm-cli");
+    const nodeBin = path.join(storage.root, "node-bin");
+    fs.mkdirSync(path.join(pkg, "dist", "scripts"), { recursive: true });
+    fs.mkdirSync(nodeBin, { recursive: true });
+    fs.writeFileSync(path.join(pkg, "dist", "akm"), "#!/usr/bin/env node\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(pkg, "dist", "cli.js"), "");
+    fs.writeFileSync(path.join(nodeBin, "node"), "#!/bin/sh\n", { mode: 0o755 });
+    const entry = path.join(pkg, "dist", "scripts", "akm-migrate.js");
+    const env: NodeJS.ProcessEnv = { PATH: nodeBin };
+
+    adoptPackageLauncher(entry, env);
+
+    const options = { env, runtime: "bun" as const, execPath: "/opt/bun/bin/bun", mainPath: entry };
+    expect(resolveAkmInvocation(options)).toEqual({
+      argv: [path.join(nodeBin, "node"), path.join(pkg, "dist", "akm")],
+      via: "npm",
+    });
+    // A launcher the process already names wins.
+    const named: NodeJS.ProcessEnv = { PATH: nodeBin, AKM_LAUNCHER_PATH: "/elsewhere/dist/akm" };
+    adoptPackageLauncher(entry, named);
+    expect(named.AKM_LAUNCHER_PATH).toBe("/elsewhere/dist/akm");
+  });
+});
+
 describe("akm migrate: the order of the move (in-memory scheduler)", () => {
   let rows: Map<string, { binding: SchedulerBinding; environment?: ScheduledRowEnvironment }>;
   let events: string[];
@@ -290,30 +383,34 @@ describe("akm migrate: the order of the move (in-memory scheduler)", () => {
       rows.set(id, { binding: taskRow(id), environment: { AKM_BUNDLE_DIR: storage.stashDir } });
   });
 
-  test("the dispatch row is installed before any old row is removed", async () => {
+  test("the old rows are removed, then the dispatch row is installed, as `--dispatch` does", async () => {
     const result = await applySchedulerMigration({ backend });
     expect(result.status).toBe("current");
-    expect(events).toEqual(["install dispatch", "remove a", "remove b"]);
+    expect(events).toEqual(["remove a", "remove b", "install dispatch"]);
     expect([...rows.keys()]).toEqual(["dispatch"]);
   });
 
-  test("a failed install removes nothing", async () => {
+  test("an install that fails after the removals is read back and reported with what to run", async () => {
     fail.install = true;
-    await expect(applySchedulerMigration({ backend })).rejects.toThrow(/writing the dispatch row failed/);
-    expect(events).toEqual(["install dispatch"]);
-    expect([...rows.keys()].sort()).toEqual(["a", "b"]);
+    const failure = applySchedulerMigration({ backend });
+    await expect(failure).rejects.toThrow(/Removed: a, b\. The dispatch row is NOT installed/);
+    await expect(applySchedulerMigration({ backend })).resolves.toEqual({ status: "current" });
+    expect([...rows.keys()]).toEqual([]);
   });
 
-  test("a failed removal leaves that row, and the next apply removes it", async () => {
+  test("a failed removal holds the install and leaves that row, and the next apply finishes the move", async () => {
     fail.uninstall = "a";
-    await expect(applySchedulerMigration({ backend })).rejects.toThrow(/removing the per-task rows failed/);
-    expect([...rows.keys()].sort()).toEqual(["a", "dispatch"]);
+    await expect(applySchedulerMigration({ backend })).rejects.toThrow(
+      /Removed: b\. The dispatch row is NOT installed/,
+    );
+    expect(events).toEqual(["remove a", "remove b"]);
+    expect([...rows.keys()]).toEqual(["a"]);
     expect((await inspectSchedulerMigration({ backend })).scheduler?.rows).toEqual(["a"]);
 
     fail = {};
     events = [];
     expect((await applySchedulerMigration({ backend })).status).toBe("current");
-    expect(events).toEqual(["remove a"]);
+    expect(events).toEqual(["remove a", "install dispatch"]);
     expect([...rows.keys()]).toEqual(["dispatch"]);
   });
 });
