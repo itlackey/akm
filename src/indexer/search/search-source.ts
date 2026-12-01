@@ -104,16 +104,25 @@ export function resolveSourceEntries(overrideStashDir?: string | null, existingC
         },
       ]
     : [];
-  const addSource = (
-    dir: string | undefined,
-    registryId: string,
-    writable: boolean,
-    type: SourceConfigEntry["type"],
-    adapterId?: string,
-    unresolved?: { reason: string; path?: string },
-    isDefault = false,
-    location?: string,
-  ) => {
+  const addSource = ({
+    dir,
+    registryId,
+    writable,
+    type,
+    adapterId,
+    unresolved,
+    isDefault,
+    location,
+  }: {
+    dir?: string;
+    registryId: string;
+    writable: boolean;
+    type: SourceConfigEntry["type"];
+    adapterId?: string;
+    unresolved?: { reason: string; path?: string };
+    isDefault: boolean;
+    location?: string;
+  }) => {
     const root = dir === undefined ? undefined : safeRealpath(dir);
     const existing = sources.find(
       (source) => source.path === root && (root !== undefined || source.bundleId === registryId),
@@ -159,56 +168,33 @@ export function resolveSourceEntries(overrideStashDir?: string | null, existingC
   for (const entry of configuredEntries) {
     if (entry.enabled === false || entry.name === undefined) continue;
     const bundle = config.bundles?.[entry.name];
+    const identity = {
+      registryId: entry.name,
+      writable: resolveWritable(entry),
+      type: entry.type,
+      adapterId: bundle?.adapter,
+      isDefault: entry.name === config.defaultBundle,
+    };
     if (entry.type === "location") {
-      addSource(
-        undefined,
-        entry.name,
-        resolveWritable(entry),
-        entry.type,
-        bundle?.adapter,
-        undefined,
-        entry.name === config.defaultBundle,
-        entry.location,
-      );
+      addSource({ ...identity, location: entry.location });
       continue;
     }
     const resolvedContent = resolveEntryContent(entry);
     if ("error" in resolvedContent) {
-      addSource(
-        undefined,
-        entry.name,
-        resolveWritable(entry),
-        entry.type,
-        bundle?.adapter,
-        { reason: resolvedContent.error },
-        entry.name === config.defaultBundle,
-      );
+      addSource({ ...identity, unresolved: { reason: resolvedContent.error } });
       continue;
     }
     const contentRoot = resolvedContent.dir;
     const dir = path.resolve(contentRoot, bundle?.root ?? ".");
     if (!isWithin(dir, contentRoot)) {
       warn(`Warning: root "${bundle?.root}" escapes bundle "${entry.name}"; skipping source.`);
-      addSource(
-        undefined,
-        entry.name,
-        resolveWritable(entry),
-        entry.type,
-        bundle?.adapter,
-        { reason: `root "${bundle?.root}" escapes bundle "${entry.name}"`, path: dir },
-        entry.name === config.defaultBundle,
-      );
+      addSource({
+        ...identity,
+        unresolved: { reason: `root "${bundle?.root}" escapes bundle "${entry.name}"`, path: dir },
+      });
       continue;
     }
-    addSource(
-      dir,
-      entry.name,
-      resolveWritable(entry),
-      entry.type,
-      bundle?.adapter,
-      undefined,
-      entry.name === config.defaultBundle,
-    );
+    addSource({ ...identity, dir });
   }
 
   const working = sources[0];

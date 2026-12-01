@@ -56,6 +56,15 @@ export function skippedIndexReport(result: SkippedIndexBuild): SkippedIndexRepor
   };
 }
 
+type IndexCounts = Pick<IndexResponse, "mode" | "totalEntries" | "directoriesScanned" | "directoriesSkipped">;
+
+/** The index block a bundle command reports: the build's counts, or why no build ran. */
+export function indexSummary(index: IndexCounts | SkippedIndexBuild): IndexCounts | { skipped: SkippedIndexReport } {
+  if (isSkippedIndexBuild(index)) return { skipped: skippedIndexReport(index) };
+  const { mode, totalEntries, directoriesScanned, directoriesSkipped } = index;
+  return { mode, totalEntries, directoriesScanned, directoriesSkipped };
+}
+
 export async function buildIndex(options: IndexOptions): Promise<IndexResponse | SkippedIndexBuild> {
   const lock = acquireBuildLock();
   if ("skipped" in lock) return lock;

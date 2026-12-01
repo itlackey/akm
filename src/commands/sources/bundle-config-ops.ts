@@ -19,6 +19,7 @@ import type { AkmConfig, BundleConfigEntry } from "../../core/config/config";
 import { bundleAtDir, primaryBundlePath } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { deriveBundleId } from "../../indexer/installations";
+import { revokeSchedulerActivationsForBundle } from "../../tasks/activation-config";
 
 export { primaryBundlePath };
 
@@ -106,4 +107,18 @@ export function nextBundleKey(
   seedLocator: string,
 ): string {
   return deriveBundleId(preferredName, seedLocator, new Set(Object.keys(bundles)));
+}
+
+/** `config` without bundle `key`: its scheduler grants are revoked and a default that named it is cleared. */
+export function removeBundleFromConfig(config: AkmConfig, key: string): AkmConfig {
+  const { [key]: _removed, ...bundles } = config.bundles ?? {};
+  return revokeSchedulerActivationsForBundle(
+    {
+      ...config,
+      bundles: Object.keys(bundles).length > 0 ? bundles : undefined,
+      ...(config.defaultBundle === key ? { defaultBundle: undefined } : {}),
+      ...(config.defaultWriteTarget === key ? { defaultWriteTarget: undefined } : {}),
+    },
+    key,
+  );
 }
