@@ -17,8 +17,8 @@
  * Two responsibilities:
  * 1. **Validate + transform** the raw JSON-parsed config object into the runtime
  *    `AkmConfig` shape consumed by the rest of the codebase. See `loadConfig` in `./config.ts`.
- * 2. **Reject hard-errored values** (openviking source type, legacy
- *    `stashes[]` key) at load time via `superRefine`.
+ * 2. **Reject hard-errored values** (the pre-floor source keys) at load time
+ *    via `superRefine`.
  *
  * Design rules:
  * - Top-level uses `.passthrough()` so unknown future keys round-trip intact on
@@ -83,12 +83,7 @@ export { CURRENT_CONFIG_VERSION, LlmInvocationOverridesSchema } from "./schema/p
 export { SchedulerConfigSchema } from "./schema/scheduler";
 export { SearchConfigSchema } from "./schema/search";
 export { SetupConfigSchema } from "./schema/setup";
-export {
-  BundleConfigEntrySchema,
-  BundlesConfigSchema,
-  RegistryConfigEntrySchema,
-  SourceConfigEntrySchema,
-} from "./schema/sources-bundles";
+export { BundleConfigEntrySchema, BundlesConfigSchema, RegistryConfigEntrySchema } from "./schema/sources-bundles";
 export { WorkflowConfigSchema } from "./schema/workflow";
 
 // ── Top-level AkmConfig ────────────────────────────────────────────────────

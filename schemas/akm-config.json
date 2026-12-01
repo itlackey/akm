@@ -431,10 +431,6 @@
               "url": {
                 "type": "string"
               },
-              "refresh": {
-                "type": "string",
-                "minLength": 1
-              },
               "maxPages": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
@@ -2459,10 +2455,6 @@
                 "properties": {
                   "url": {
                     "type": "string"
-                  },
-                  "refresh": {
-                    "type": "string",
-                    "minLength": 1
                   },
                   "maxPages": {
                     "type": "integer",

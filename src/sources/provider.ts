@@ -45,7 +45,7 @@ export interface SecretResolver {
 }
 
 /** Options the website provider passes to its injected mirror capability. */
-export interface WebsiteMirrorOptions {
+interface WebsiteMirrorOptions {
   requireStashDir?: boolean;
   force?: boolean;
   allowPrivateHosts?: boolean;

@@ -96,30 +96,6 @@ export async function computeFileHash(filePath: string): Promise<string> {
   return `sha256:${hash}`;
 }
 
-/** Recursively copy directory contents, excluding `.git`. */
-export function copyDirectoryContents(sourceDir: string, destinationDir: string): void {
-  for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
-    if (entry.name === ".git") continue;
-    const src = path.join(sourceDir, entry.name);
-    const dest = path.join(destinationDir, entry.name);
-    copyPathWithoutSymlinks(src, dest);
-  }
-}
-
-function copyPathWithoutSymlinks(sourcePath: string, destinationPath: string): void {
-  const stat = fs.lstatSync(sourcePath);
-  if (stat.isSymbolicLink()) return;
-
-  fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
-  if (stat.isDirectory()) {
-    fs.mkdirSync(destinationPath, { recursive: true });
-    copyDirectoryContents(sourcePath, destinationPath);
-    return;
-  }
-
-  fs.copyFileSync(sourcePath, destinationPath);
-}
-
 export function isDirectory(target: string): boolean {
   try {
     return fs.statSync(target).isDirectory();

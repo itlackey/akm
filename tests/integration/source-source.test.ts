@@ -35,7 +35,6 @@ function seedManagedBundle(
 import { resolveSourceProviderFactory } from "../../src/sources/provider-factory";
 import * as gitProvider from "../../src/sources/providers/git";
 import * as gitInstall from "../../src/sources/providers/git-install";
-import { NpmSourceProvider } from "../../src/sources/providers/npm";
 import { createWebsiteProvider } from "../../src/sources/providers/website";
 import * as websiteIngest from "../../src/sources/snapshot-fetchers/website-ingest";
 
@@ -615,31 +614,24 @@ describe("ensureSourceCaches", () => {
   // it materialized, so syncing it would hit the npm registry on every index run
   // and still index nothing. It is skipped with one warning naming the remedy.
   test("a lockless npm bundle is skipped with one warning naming `akm bundle update`", async () => {
-    const npmSyncSpy = spyOn(NpmSourceProvider.prototype, "sync").mockResolvedValue(undefined);
     const config: AkmConfig = {
       semanticSearchMode: "off",
       bundles: { "npm-source": { npm: "npm:test-pkg@1.2.3" } },
     };
     const warnings: string[] = [];
-    try {
-      await withSeam(
-        _setWarnSinkForTests,
-        (level: string, args: unknown[]) => {
-          if (level === "warn") warnings.push(args.map(String).join(" "));
-        },
-        () => ensureSourceCaches(config),
-      );
-      expect(npmSyncSpy).not.toHaveBeenCalled();
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain('npm source "npm-source" is not installed');
-      expect(warnings[0]).toContain("akm bundle update npm-source");
-    } finally {
-      npmSyncSpy.mockRestore();
-    }
+    await withSeam(
+      _setWarnSinkForTests,
+      (level: string, args: unknown[]) => {
+        if (level === "warn") warnings.push(args.map(String).join(" "));
+      },
+      () => ensureSourceCaches(config),
+    );
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('npm source "npm-source" is not installed');
+    expect(warnings[0]).toContain("akm bundle update npm-source");
   });
 
   test("an npm bundle with a lock entry is left to add/update and is never synced here", async () => {
-    const npmSyncSpy = spyOn(NpmSourceProvider.prototype, "sync").mockResolvedValue(undefined);
     const lockedRoot = path.join(stashDir, "locked-npm-root");
     fs.mkdirSync(lockedRoot, { recursive: true });
     fs.writeFileSync(path.join(lockedRoot, "README.md"), "locked\n");
@@ -653,19 +645,14 @@ describe("ensureSourceCaches", () => {
       },
     );
     const warnings: string[] = [];
-    try {
-      await withSeam(
-        _setWarnSinkForTests,
-        (level: string, args: unknown[]) => {
-          if (level === "warn") warnings.push(args.map(String).join(" "));
-        },
-        () => ensureSourceCaches(),
-      );
-      expect(npmSyncSpy).not.toHaveBeenCalled();
-      expect(warnings).toEqual([]);
-    } finally {
-      npmSyncSpy.mockRestore();
-    }
+    await withSeam(
+      _setWarnSinkForTests,
+      (level: string, args: unknown[]) => {
+        if (level === "warn") warnings.push(args.map(String).join(" "));
+      },
+      () => ensureSourceCaches(),
+    );
+    expect(warnings).toEqual([]);
   });
 
   test("reports 'Hydrating source i/n' progress per source before its sync resolves (#954)", async () => {

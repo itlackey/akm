@@ -5,7 +5,7 @@
 /** The install/registry source discriminator: exactly the kinds `parseRegistryRef` can emit. */
 export type InstallKind = ParsedRegistryRef["source"]; // "npm" | "github" | "git" | "local"
 
-export interface RegistryRefBase {
+interface RegistryRefBase {
   source: InstallKind;
   ref: string;
   id: string;

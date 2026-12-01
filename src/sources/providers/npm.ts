@@ -5,7 +5,7 @@
 /**
  * Npm-source stash provider.
  *
- * `sync()` resolves the npm package tarball, downloads it, verifies its
+ * `syncNpmRef` resolves the npm package tarball, downloads it, verifies its
  * integrity, extracts it securely (via `extractTarGzSecure`), and detects the
  * stash root inside the package. Cache hits short-circuit the fetch.
  */
@@ -23,22 +23,16 @@ import { buildInstallCacheDir, computeFileHash, detectStashRoot, downloadArchive
 import { extractTarGzSecure, verifyArchiveIntegrity } from "./tar-utils";
 
 /**
- * NPM source provider — fetches a tarball from the npm registry and extracts
- * it into a local cache. Implements the {@link SourceProvider} interface.
- *
- * The install-time pipeline (`syncNpmRef`) lives below as a standalone
- * function used by `akm add` / `akm update`; that path produces a
- * {@link SourceLockData} record for lockfile bookkeeping. The provider's own
- * `sync()` is a void refresh (delegates to the install pipeline but discards
- * the lock data, which is owned by `lockfile.ts`).
+ * NPM source provider. It has no `sync()`: an npm bundle is installed and
+ * refreshed only by `akm bundle add` and `akm bundle update`, through
+ * `syncNpmRef` below, which returns the {@link SourceLockData} the lockfile
+ * records.
  */
 class NpmSourceProvider implements SourceProvider {
   readonly kind = "npm" as const;
   readonly name: string;
-  readonly #config: SourceConfigEntry;
 
   constructor(config: SourceConfigEntry) {
-    this.#config = config;
     this.name = config.name ?? config.url ?? "npm";
   }
 
@@ -48,19 +42,6 @@ class NpmSourceProvider implements SourceProvider {
       `npm source "${this.name}" has no resolved content path — run \`akm bundle update\` to sync it before indexing.`,
     );
   }
-
-  async sync(options?: { force?: boolean }): Promise<void> {
-    const ref = npmRefFromConfig(this.#config);
-    await syncNpmRef(ref, { force: options?.force });
-  }
-}
-
-function npmRefFromConfig(config: SourceConfigEntry): string {
-  const candidate = config.path;
-  if (typeof candidate !== "string" || !candidate) {
-    throw new UsageError('npm source entry must include a package ref (e.g. "npm:my-pkg@1.2.3")');
-  }
-  return candidate.startsWith("npm:") ? candidate : `npm:${candidate}`;
 }
 
 /**
@@ -81,7 +62,7 @@ export async function syncNpmRef(ref: string, options?: SyncOptions): Promise<So
 
 async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<SourceLockData> {
   const resolved = await resolveRegistryArtifact(parsed);
-  const syncedAt = (options?.now ?? new Date()).toISOString();
+  const syncedAt = new Date().toISOString();
   const cacheRootDir = options?.cacheRootDir ?? getRegistryCacheDir();
   const cacheDir = buildInstallCacheDir(
     cacheRootDir,

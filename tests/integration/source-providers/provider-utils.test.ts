@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { copyDirectoryContents, detectStashRoot } from "../../../src/sources/providers/provider-utils";
+import { detectStashRoot } from "../../../src/sources/providers/provider-utils";
 import { type Cleanup, makeSandboxDir, makeStashDir } from "../../_helpers/sandbox";
 
 /** The conformance-oracle fixtures the ordered §1.2 probe classifies. */
@@ -13,27 +13,6 @@ let cleanup: Cleanup = () => {};
 afterEach(() => {
   cleanup();
   cleanup = () => {};
-});
-
-describe("source provider copy safety", () => {
-  test("copyDirectoryContents skips symlinks instead of dereferencing them", () => {
-    const source = makeSandboxDir("akm-provider-copy-src");
-    const dest = makeSandboxDir("akm-provider-copy-dest");
-    cleanup = () => {
-      dest.cleanup();
-      source.cleanup();
-    };
-
-    const outside = path.join(dest.dir, "outside.txt");
-    fs.writeFileSync(path.join(source.dir, "safe.md"), "safe\n", "utf8");
-    fs.writeFileSync(outside, "outside\n", "utf8");
-    fs.symlinkSync(outside, path.join(source.dir, "escaped.md"));
-
-    copyDirectoryContents(source.dir, dest.dir);
-
-    expect(fs.readFileSync(path.join(dest.dir, "safe.md"), "utf8")).toBe("safe\n");
-    expect(fs.existsSync(path.join(dest.dir, "escaped.md"))).toBe(false);
-  });
 });
 
 describe("detectStashRoot — ordered §1.2 registry probe (WI: registry wiring)", () => {

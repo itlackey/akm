@@ -8,10 +8,9 @@
  * Provides unified operations across all configured bundle source providers.
  * The CLI's `akm bundle list`, `akm bundle remove`, and `akm bundle update` commands are wired here.
  *
- * the retired `installed[]` array is gone — a
- * registry-managed source is now a `bundles.<slug>` entry (the desired locator)
+ * A registry-managed source is a `bundles.<slug>` entry (the desired locator)
  * paired with a lock entry (the resolved `localRoot`/version). A bundle that has
- * a lock entry is "managed" (installed from a registry and overwritten on
+ * a lock entry is "managed" (installed from a registry and refreshed by
  * `akm bundle update`); a bundle with no lock is a plain filesystem/git/website source.
  */
 
@@ -203,8 +202,6 @@ function describeLock(entry: LockfileEntry | undefined): SourceLock | null {
     ...(entry.resolvedRevision !== undefined ? { resolvedRevision: entry.resolvedRevision } : {}),
     ...(entry.integrity !== undefined ? { integrity: entry.integrity } : {}),
     ...(entry.localRoot !== undefined ? { localRoot: entry.localRoot } : {}),
-    ...(entry.manifestDigest !== undefined ? { manifestDigest: entry.manifestDigest } : {}),
-    ...(entry.adapterIds !== undefined ? { adapterIds: entry.adapterIds } : {}),
     ...(entry.installedAt !== undefined ? { installedAt: entry.installedAt } : {}),
   };
 }

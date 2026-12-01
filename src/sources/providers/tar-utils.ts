@@ -10,7 +10,7 @@
  * and verify integrity hashes (SRI or hex shasum) before extraction.
  *
  * Extracted from `registry-install.ts` and shared by all syncable
- * providers that fetch tarballs (currently `NpmSourceProvider` and the
+ * providers that fetch tarballs (currently `syncNpmRef` and the
  * registry index builder).
  */
 
@@ -151,7 +151,7 @@ function scanExtractedFiles(dir: string, root: string): void {
  *   - parent traversal (`..` / `../`)
  *   - any entry that would still escape after `--strip-components=1`
  */
-export function validateTarEntries(listOutput: string): void {
+function validateTarEntries(listOutput: string): void {
   const lines = listOutput.split(/\r?\n/).filter(Boolean);
   for (const rawLine of lines) {
     const entry = rawLine.trim();
