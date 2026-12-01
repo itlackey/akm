@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - A Git operation no longer fails on a large repository. akm capped what it read from git at 1 MB, so a long listing (`ls-files` on a bundle with thousands of ignored files, `log` on a long history) killed git, and `akm bundle update` failed with "Cannot inspect ignored files at …: " and nothing after the colon. Git output is now read whole.
+- `akm bundle remove` no longer deletes a writable git bundle's checkout. A checkout outside akm's registry cache, such as one at `<data dir>/bundles/<name>`, was deleted with no check for uncommitted changes or unpushed commits, and no check sees ignored files, stashes or other branches. A writable bundle is now unregistered and its checkout left on disk; `removed.keptCheckout` in the result, and a line in text output, name it for you to delete. A read-only bundle's checkout is deleted only inside akm's cache, and whole: when its content root was a subdirectory, only that subdirectory was deleted and the rest of the clone stayed. It is refused with `SOURCE_HAS_LOCAL_WORK` while the checkout holds local work. Re-adding a read-only bundle with `akm bundle add` deletes the checkout it replaces by the same rule; it deleted it with no check. A read-only `akm bundle update` that moves a bundle off a checkout now checks it wherever it lives.
 
 ## [0.10.261138] - 2026-12-01
 

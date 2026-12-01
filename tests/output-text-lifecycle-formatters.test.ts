@@ -102,6 +102,9 @@ describe("lifecycle formatters", () => {
   test("remove and clone", () => {
     expect(formatRemovePlain({ target: "t" })).toBe("remove: t OK");
     expect(formatRemovePlain({ ref: "r", ok: false })).toBe("remove: r FAILED");
+    expect(formatRemovePlain({ target: "t", removed: { keptCheckout: "/c" } })).toBe(
+      "remove: t OK\nThe checkout was left at /c; delete it when you no longer need it.",
+    );
     expect(formatClonePlain({})).toBe("Cloned → unknown");
     expect(formatClonePlain({ destination: { path: "/d" }, remoteFetched: true, overwritten: true })).toBe(
       "Cloned (fetched from remote) → /d (overwritten)",

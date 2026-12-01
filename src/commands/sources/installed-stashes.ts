@@ -44,6 +44,7 @@ import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolv
 import type { InstalledBundle, InstallKind } from "../../registry/types";
 import { getCachePaths, parseGitRepoUrl, runGit, syncMirroredRepo } from "../../sources/providers/git";
 import { assertCheckoutHasNoLocalWork, LOCAL_WORK_HINT, replaceDirectory } from "../../sources/providers/git-install";
+import { deletableInstallDir } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
@@ -321,8 +322,7 @@ function assertRemovableCheckout(repoDir: string | undefined): void {
 function managedCheckoutDir(managed: ManagedInstall): string | undefined {
   if (!managed.localRoot || !isDirectory(managed.localRoot)) return undefined;
   const top = runGit(["-C", managed.localRoot, "rev-parse", "--show-toplevel"]);
-  const repoDir = top.status === 0 ? top.stdout.trim() : "";
-  return repoDir && isWithin(repoDir, getRegistryCacheDir()) ? repoDir : undefined;
+  return top.status === 0 ? top.stdout.trim() : undefined;
 }
 
 export async function akmRemove(input: { target: string; stashDir?: string }): Promise<RemoveResponse> {
@@ -338,11 +338,12 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   // Registry-managed installs (lock-backed bundles) first.
   const managed = resolveManagedTarget(config, target);
   if (managed) {
-    assertRemovableCheckout(managedCheckoutDir(managed));
+    // A writable checkout can hold work the local-work check cannot see (ignored files, stashes, other branches), so
+    // it stays on disk and the result names it for the person to delete. `dir` is what this removal deletes: a
+    // read-only root inside akm's cache (a local install's own directory never is).
+    const dir = managed.writable ? undefined : deletableInstallDir(managed.localRoot);
     const updatedConfig = await removeInstalledRegistryEntry(managed.installId);
-    if (managed.source !== "local" && managed.localRoot) {
-      cleanupDirectoryBestEffort(managed.localRoot, "remove");
-    }
+    if (dir) cleanupDirectoryBestEffort(dir, "remove");
     const index = await buildIndex({ stashDir });
 
     return {
@@ -355,6 +356,7 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
         ref: managed.ref,
         cacheDir: managed.localRoot,
         stashRoot: managed.localRoot,
+        keptCheckout: managed.writable ? managedCheckoutDir(managed) : undefined,
       },
       config: {
         sourceCount: getSources(updatedConfig).length,
