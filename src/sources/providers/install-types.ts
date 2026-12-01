@@ -19,8 +19,6 @@ import type { InstallKind } from "../../registry/types";
 export interface SyncOptions {
   /** Force a fresh fetch even when cached content is still valid. */
   force?: boolean;
-  /** Override "now" — used by tests to make `syncedAt` deterministic. */
-  now?: Date;
   /** Treat the cloned repo as writable (keeps `.git` and pulls instead of re-cloning). */
   writable?: boolean;
   /** Existing writable content root to update in place without changing its durable path. */
@@ -56,7 +54,7 @@ export interface SourceLockData {
   contentDir: string;
   /** Cache directory holding raw + extracted artifacts. */
   cacheDir: string;
-  /** Provisional staging directory before include filtering, if any. */
+  /** The directory the artifact was extracted or cloned into; `contentDir` is at or below it. */
   extractedDir: string;
   /** Whether the synced cache should be treated as writable. */
   writable?: boolean;

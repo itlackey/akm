@@ -307,7 +307,7 @@ export function findSourceForPath(filePath: string, sources: SearchSource[]): Se
  * {@link findSourceForPath} for a path read from the index. The index and the sources both store the library's real
  * path, so the spelling is compared and nothing is read from disk: filtering every index row stays fast.
  */
-export function findSourceForIndexedPath(filePath: string, sources: SearchSource[]): SearchSource | undefined {
+function findSourceForIndexedPath(filePath: string, sources: SearchSource[]): SearchSource | undefined {
   const resolved = path.resolve(filePath);
   return longestSource(sources, (base) => resolved.startsWith(base + path.sep));
 }

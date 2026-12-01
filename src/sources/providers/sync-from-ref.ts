@@ -30,7 +30,7 @@ export async function syncFromRef(ref: string, options?: SyncOptions): Promise<S
 
 function syncLocalRef(parsed: ParsedLocalRef, options?: SyncOptions): SourceLockData {
   const stashRoot = detectStashRoot(parsed.sourcePath);
-  const syncedAt = (options?.now ?? new Date()).toISOString();
+  const syncedAt = new Date().toISOString();
   return {
     id: parsed.id,
     source: "local",

@@ -153,7 +153,7 @@ export async function syncMirroredRepo(config: SourceConfigEntry, options?: Sync
     displayRepoDir: options?.displayRoot,
   });
 
-  const syncedAt = (options?.now ?? new Date()).toISOString();
+  const syncedAt = new Date().toISOString();
   const contentDir = cachePaths.repoDir;
   return {
     id: repo.canonicalUrl,

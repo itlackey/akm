@@ -52,8 +52,3 @@ export function highestVersion(versions: string[]): string | undefined {
 export function isPrerelease(version: string): boolean {
   return semver.valid(version) !== null && semver.prerelease(version) !== null;
 }
-
-/** True when `version` satisfies `range` (both real semver forms). False for an invalid version or range. */
-export function satisfiesRange(version: string, range: string): boolean {
-  return semver.satisfies(version, range);
-}

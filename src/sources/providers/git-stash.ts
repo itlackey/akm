@@ -40,20 +40,15 @@ export class GitStashPushError extends Error {
   }
 }
 
-export interface GitExactPathState {
+interface GitExactPathState {
   oid: string;
   mode: "100644" | "100755" | "120000";
 }
-
-export type GitExactPathSnapshots = Record<string, GitExactPathState | null>;
 
 export interface SaveGitStashOptions {
   push?: boolean;
   repoDir?: string;
   paths?: string[];
-  transactionId?: string;
-  /** Exact post-mutation blobs the commit must contain. */
-  expectedSnapshots?: GitExactPathSnapshots;
   /** Lines appended to the commit message after a blank line, each sanitized to one line. */
   body?: string[];
 }
@@ -144,10 +139,6 @@ export function saveGitStash(
     sanitized || `akm save ${timestamp}`,
     ...(bodyLines.length > 0 ? ["", ...bodyLines] : []),
   ].join("\n");
-  const transactionId = options?.transactionId;
-  if (transactionId !== undefined && !/^[A-Za-z0-9._-]{1,128}$/.test(transactionId)) {
-    throw new Error("Invalid Git transaction identifier.");
-  }
 
   let repoDir: string;
   let writable = false;
@@ -262,8 +253,6 @@ export function saveGitStash(
     baseHead,
     commitMessage,
     paths: requestedPaths,
-    transactionId,
-    expectedSnapshots: options?.expectedSnapshots,
   });
   if (!exactCommit) {
     return report(nothingToCommit(repoDir, "nothing to commit", syncWithRemote, remoteEnv));
@@ -440,7 +429,6 @@ function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrat
   };
 }
 
-/** Git lists a nested repository as a bare directory; it is not a file sync can publish, so it is left out. */
 /**
  * The paths an explicit sync of the bundle at `managedRelativeRoot` of the repository would commit: every changed path inside
  * the bundle that is not a directory (a nested repository) or ignored. `ok` is false when git could not list the changes, and
@@ -457,6 +445,7 @@ export function pathsSyncWouldCommit(repoDir: string, managedRelativeRoot = ""):
   return { paths: withoutIgnoredPaths(repoDir, withoutDirectories(repoDir, inside)), ok: changed.ok };
 }
 
+/** Git lists a nested repository as a bare directory; it is not a file sync can publish, so it is left out. */
 function withoutDirectories(repoDir: string, paths: string[]): string[] {
   return paths.filter((candidate) => {
     try {
@@ -554,7 +543,7 @@ export function listIgnoredExactPaths(
   return result.stdout.split("\0").filter(Boolean);
 }
 
-export function assertNoIgnoredExactPaths(repoDir: string, paths: string[]): void {
+function assertNoIgnoredExactPaths(repoDir: string, paths: string[]): void {
   const ignored = listIgnoredExactPaths(repoDir, normalizeExactPaths(repoDir, paths));
   if (ignored.length > 0) {
     throw new UsageError(
@@ -649,19 +638,10 @@ function assertIndexMatchesBase(
   indexEntries: Map<string, IndexEntry[]>,
   baseStates: Map<string, GitExactPathState | null>,
 ): void {
-  if (indexMatchesTree(paths, indexEntries, baseStates)) return;
-  const dirtyPath = paths.find((filePath) => {
-    const entries = indexEntries.get(filePath) ?? [];
-    const base = baseStates.get(filePath) ?? null;
-    return !(base === null
-      ? entries.length === 0
-      : entries.length === 1 &&
-        entries[0]?.stage === 0 &&
-        entries[0]?.mode === base.mode &&
-        entries[0]?.oid === base.oid);
-  });
+  const dirtyPath = paths.find((filePath) => !indexMatchesTree([filePath], indexEntries, baseStates));
+  if (dirtyPath === undefined) return;
   throw new UsageError(
-    `Exact Git operation path has staged work: ${dirtyPath ?? paths[0]}. Commit, stash, or discard that path before retrying.`,
+    `Exact Git operation path has staged work: ${dirtyPath}. Commit, stash, or discard that path before retrying.`,
   );
 }
 
@@ -685,23 +665,6 @@ function indexMatchesTree(
     }
   }
   return true;
-}
-
-/** Repair only the stale base index left by a crash after an exact commit CAS. */
-export function reconcileGitExactPathIndex(repoDir: string, baseCommit: string, commit: string, paths: string[]): void {
-  const normalized = normalizeExactPaths(repoDir, paths);
-  const current = readIndexEntries(repoDir, normalized);
-  const committedStates = readTreeStates(repoDir, commit, normalized);
-  if (indexMatchesTree(normalized, current, committedStates)) return;
-  const baseStates = readTreeStates(repoDir, baseCommit, normalized);
-  if (!indexMatchesTree(normalized, current, baseStates)) {
-    throw new UsageError(
-      `Exact Git operation path has staged work after transaction recovery. Commit, stash, or discard it before retrying.`,
-    );
-  }
-  for (const result of runExactPathChunks(repoDir, ["reset", "--quiet", commit], normalized)) {
-    if (result.status !== 0) throw new Error(`git index cleanup failed during exact transaction recovery`);
-  }
 }
 
 /** Git's effective `core.filemode`: on unless the repository (or Git's probe at init) turned it off. */
@@ -785,8 +748,6 @@ function createExactPathCommit(
     baseHead?: string;
     commitMessage: string;
     paths: string[];
-    transactionId?: string;
-    expectedSnapshots?: GitExactPathSnapshots;
   },
 ): string | null {
   const branchRef = readBranchRef(repoDir);
@@ -799,12 +760,7 @@ function createExactPathCommit(
     captureWorktreeState(repoDir, filePath, ignoreFileMode ? { base: baseStates.get(filePath) ?? null } : undefined);
   const expected = new Map<string, GitExactPathState | null>();
   for (const filePath of options.paths) {
-    expected.set(
-      filePath,
-      options.expectedSnapshots && Object.hasOwn(options.expectedSnapshots, filePath)
-        ? (options.expectedSnapshots[filePath] ?? null)
-        : captureState(filePath),
-    );
+    expected.set(filePath, captureState(filePath));
   }
 
   const gitIndex = runGit(["-C", repoDir, "rev-parse", "--git-path", "index"]);
@@ -842,9 +798,7 @@ function createExactPathCommit(
     const baseTree = baseTreeResult?.stdout.trim() ?? "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
     if (treeOid === baseTree) return null;
 
-    const body = options.transactionId
-      ? `${options.commitMessage}\n\nAKM-Transaction: ${options.transactionId}\n`
-      : `${options.commitMessage}\n`;
+    const body = `${options.commitMessage}\n`;
     const commit = runGit(
       [
         "-C",

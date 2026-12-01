@@ -123,7 +123,18 @@ export interface ConfiguredSource {
  * SourceConfigEntry is the provider-ready internal projection of one current
  * bundle descriptor. It is not an accepted top-level config shape.
  */
-export type SourceConfigEntry = z.infer<typeof import("./config-schema").SourceConfigEntrySchema>;
+export interface SourceConfigEntry {
+  type: string;
+  path?: string;
+  url?: string;
+  name?: string;
+  enabled?: boolean;
+  writable?: boolean;
+  credential?: string;
+  location?: string;
+  primary?: boolean;
+  options?: Record<string, unknown>;
+}
 
 /** Output defaults for CLI rendering (`output`). */
 export type OutputConfig = z.infer<typeof import("./config-schema").OutputConfigSchema>;

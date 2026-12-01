@@ -3,16 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * Leaf util for sanitizing git commit messages.
- *
- * Split out of `core/write-source.ts` so that `sources/providers/git-stash.ts`
- * (which `core/write-source.ts` imports `getCachePaths`/`listGitChangedPaths`/
- * `parseGitRepoUrl`/`saveGitStash` from, via the `sources/providers/git`
- * barrel, by value) does not need to import back into `write-source.ts` just
- * for this helper — that back-edge was a 3-file static-graph cycle
- * (write-source.ts → git.ts → git-stash.ts → write-source.ts).
- * Callers import `sanitizeCommitMessage` directly so
- * the dependency graph stays acyclic.
+ * Leaf util for sanitizing git commit messages. It imports nothing, so
+ * `sources/providers/git-stash.ts` can use it without importing back into
+ * `core/write-source.ts`, which imports git-stash: that back-edge would be an
+ * import cycle.
  */
 
 /**
