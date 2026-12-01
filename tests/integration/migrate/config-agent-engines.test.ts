@@ -283,6 +283,9 @@ describe("an opencode-sdk engine that ran over an llmEngine", () => {
 describe("a config with only an agent engine and no defaults.llmEngine", () => {
   test("model work runs on the harness after the migration, as the note says; modelWork: false turns it off", async () => {
     writeSandboxConfig({
+      // The sandbox's AKM_BUNDLE_DIR, already the default bundle, so the step has no bundle to carry into config.
+      defaultBundle: "primary",
+      bundles: { primary: { path: storage.stashDir, writable: true } },
       engines: { opencode: { kind: "agent", platform: "opencode-sdk", model: "openai/gpt-x" } },
       defaults: { engine: "opencode" },
     });

@@ -327,6 +327,8 @@ function assertConfigExtendsPhysicalContainment(root: string, candidate: string,
  * (`DEFAULT_CONFIG` or schema default supplies it). Computed lazily by
  * re-walking the raw layers on each call — no merge-time bookkeeping.
  */
+// TODO(0.11:reader-conversions): `--show-source` walks the `extends` chain; `akm migrate apply` inlines it (configFile).
+// 0.11 stops reading it once migrate has converted installs.
 export function getConfigValueSource(dotted: string): string {
   const configPath = getConfigPath();
   const text = readConfigText(configPath);

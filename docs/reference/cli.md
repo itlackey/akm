@@ -2802,7 +2802,13 @@ it, then upgrade again. Otherwise the steps, in order:
    `reflect-distill`, `proactive-maintenance`, `graph-refresh`; 0.9's
    `defaults.improveStrategy: "quick"` becomes one) is dropped with a note, and the
    default strategy applies; a strategy of that name defined under
-   `improve.strategies` is kept;
+   `improve.strategies` is kept. A `secret://` value is rewritten as the
+   `${ref}` every read takes it as. `extends` is inlined: what the file
+   inherited is copied into it, merged as every read merges it, and the key is
+   removed (the base files are left alone). An `AKM_BUNDLE_DIR` set when the
+   command runs is carried into config: the bundle at that directory,
+   registered if none is, becomes `defaultBundle`; the plan says to unset the
+   variable, which akm reads until 0.11;
 2. pending `state.db` migrations (`stateMigrations`), the one that drops
    schema (`031-bundle-id-columns`) included. Any
    akm command that opens `state.db` applies them the same way: before the

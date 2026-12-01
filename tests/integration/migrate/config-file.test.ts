@@ -22,7 +22,9 @@ type Dict = Record<string, unknown>;
 let storage: IsolatedAkmStorage;
 
 beforeEach(() => {
-  storage = withIsolatedAkmStorage();
+  // AKM_BUNDLE_DIR is itself a retired form the step carries into config (config-retired-forms.test.ts); these tests
+  // are about the file alone.
+  storage = withIsolatedAkmStorage({ AKM_BUNDLE_DIR: undefined });
   resetConfigCache();
 });
 afterEach(() => {
@@ -589,7 +591,7 @@ describe("the retired models.json", () => {
     expect(notes).toContain("models.json coder.nowhere: names no configured connection or harness");
   });
 
-  test("is folded into a connection only an extends base defines, as a partial entry the base completes", () => {
+  test("is folded into a connection only an extends base defines, and the base is inlined with it", () => {
     fs.writeFileSync(
       path.join(path.dirname(getConfigPath()), "base.json"),
       JSON.stringify({
@@ -615,9 +617,11 @@ describe("the retired models.json", () => {
     const result = normalizeConfigFile(getConfigPath(), { apply: true, resolveFromStore });
 
     expect(fs.existsSync(modelsFile())).toBe(false);
-    // The local file carries what only the overlay put there; the base still completes the entry.
+    // The base is inlined: the file now holds the whole entry, what the overlay put there included.
+    expect(readConfig().extends).toBeUndefined();
     expect((readConfig().connections as Record<string, Dict>).shared).toEqual({
-      models: { reasoning: "s-big", balanced: "wild" },
+      endpoint: "http://shared:1/v1",
+      models: { fast: "s-fast", reasoning: "s-big", balanced: "wild" },
     });
     resetConfigCache();
     expect(loadConfig().connections?.shared?.models).toEqual(sharedBefore);
