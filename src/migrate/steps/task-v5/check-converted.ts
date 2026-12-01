@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isFileOrFileSymlink } from "../../../core/adapter/directory/walker";
 import { checkTaskV5 } from "../../../tasks/v5/check";
 import type { TaskV5RefKind } from "../../../tasks/v5/source";
 import { contained, type TaskFileRoot } from "../../files";
@@ -33,34 +34,36 @@ export function rootOfTaskFile(roots: readonly TaskFileRoot[], filePath: string)
 const STEP_ASSET_FOLDERS: ReadonlySet<string> = new Set<TaskV5RefKind>(["commands", "scripts", "agents"]);
 
 /**
- * A folder shaped like the root, for a check, holding no copy of its files: the tasks in `replaced` hold the bytes
- * they are to be given, and every other file is a link to the root's own. The check reads the overlay through its
- * bundle's adapter, which reads a link to a file but does not descend a link to a folder, so the tasks folder and the
- * folders of the assets a step runs are made as folders; any other entry is one link to the root's, there for a `cwd:`.
+ * A folder shaped like the root, for a check: its tasks folder and the folders of the assets a step runs hold a copy
+ * of each file the check reads, except the tasks in `replaced`, which hold the bytes they are to be given. Any other
+ * folder is a junction to the root's, there for a `cwd:`, so none of its files is copied; a junction needs no
+ * privilege on Windows. The check reads the overlay through its bundle's adapter, which does not descend a link to a
+ * folder, so the folders it reads files from are copied.
  */
 /** Build the overlay; returns the real tasks directory its `tasks/` stands for. */
 function overlayOf(root: TaskFileRoot, overlay: string, replaced: ReadonlyMap<string, Buffer>): string {
   const tasksDir = root.layout === "akm-task" ? root.root : path.join(root.root, "tasks");
-  const mirror = (from: string, to: string): void => {
+  const copy = (from: string, to: string): void => {
     fs.mkdirSync(to, { recursive: true });
     if (!fs.existsSync(from)) return;
     for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
       const source = path.join(from, entry.name);
-      if (entry.isDirectory()) mirror(source, path.join(to, entry.name));
+      if (entry.isDirectory()) copy(source, path.join(to, entry.name));
       else if (replaced.has(source)) fs.writeFileSync(path.join(to, entry.name), replaced.get(source) as Buffer);
-      // A link that leads nowhere holds nothing the check reads.
-      else if (fs.existsSync(source)) fs.symlinkSync(source, path.join(to, entry.name));
+      // A link that leads nowhere, or to a folder, holds no file the check reads.
+      else if (isFileOrFileSymlink(source)) fs.copyFileSync(source, path.join(to, entry.name));
     }
   };
   if (root.layout !== "akm-task") {
     for (const entry of fs.readdirSync(root.root, { withFileTypes: true })) {
-      if (entry.name === "tasks" || entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      if (!entry.isDirectory() || entry.name === "tasks" || entry.name.startsWith(".") || entry.name === "node_modules")
+        continue;
       const source = path.join(root.root, entry.name);
-      if (entry.isDirectory() && STEP_ASSET_FOLDERS.has(entry.name)) mirror(source, path.join(overlay, entry.name));
-      else fs.symlinkSync(source, path.join(overlay, entry.name));
+      if (STEP_ASSET_FOLDERS.has(entry.name)) copy(source, path.join(overlay, entry.name));
+      else fs.symlinkSync(source, path.join(overlay, entry.name), "junction");
     }
   }
-  mirror(tasksDir, path.join(overlay, "tasks"));
+  copy(tasksDir, path.join(overlay, "tasks"));
   for (const [file, bytes] of replaced) {
     const target = path.join(overlay, "tasks", path.relative(tasksDir, file));
     if (fs.existsSync(target)) continue;

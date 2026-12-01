@@ -684,7 +684,7 @@ describe("the preview is the apply", () => {
     expect(preview.status).toBe("ready");
   });
 
-  test("the check writes no file of the bundle to the temporary folder, only the converted bytes", async () => {
+  test("the check copies to the temporary folder only the files of the folders it reads assets from", async () => {
     put("commands/r.md", "R.\n");
     put("scripts/ok.sh", "#!/bin/sh\ntrue\n");
     put("tasks/other.yml", `version: ${TASK_SOURCE_V5_VERSION}\nrun: scripts/ok.sh\n`);
@@ -712,7 +712,7 @@ describe("the preview is the apply", () => {
     } finally {
       removal.mockRestore();
     }
-    expect(written).toEqual(["tasks/media.yml"]);
+    expect(written.sort()).toEqual(["commands/r.md", "scripts/ok.sh", "tasks/media.yml", "tasks/other.yml"]);
   });
 
   test("it reports what apply does, writes nothing, and calls the same conversion", async () => {
