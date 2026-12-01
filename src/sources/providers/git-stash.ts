@@ -10,7 +10,7 @@ import type { AkmConfig, SourceConfigEntry } from "../../core/config/config";
 import { getSources, loadConfig, resolveConfiguredSources, resolveSecret } from "../../core/config/config";
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
-import { isGitBackedStash, tryListGitChangedPaths } from "../../core/git-path-safety";
+import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
 import { runGit } from "../../core/git-run";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { gitCredentialEnvironment } from "../../registry/resolve";
@@ -272,11 +272,13 @@ export function saveGitStash(
   // Bring in whatever another host pushed, then push. A branch that cannot be pushed still keeps its
   // commit: only the push is skipped, and the result says why.
   const integration = syncWithRemote ? integrateUpstream(repoDir, remoteEnv) : undefined;
+  // The head is read once: the push publishes the commit whose ancestry was checked, never a later HEAD.
+  const head = readOptionalHead(repoDir);
   const upstream =
     integration && "blocked" in integration
       ? integration.blocked
       : syncWithRemote
-        ? readActualUpstream(repoDir, readOptionalHead(repoDir))
+        ? readActualUpstream(repoDir, head)
         : undefined;
   const pushTarget = typeof upstream === "object" ? upstream : undefined;
   if (!pushTarget) {
@@ -290,14 +292,7 @@ export function saveGitStash(
     });
   }
 
-  const pushOutput = pushToUpstream(
-    repoDir,
-    pushTarget,
-    readOptionalHead(repoDir) ?? exactCommit,
-    exactCommit,
-    true,
-    remoteEnv,
-  );
+  const pushOutput = pushToUpstream(repoDir, pushTarget, head ?? exactCommit, exactCommit, true, remoteEnv);
 
   return {
     committed: true,
@@ -317,28 +312,22 @@ function readHasRemote(repoDir: string): boolean {
 }
 
 /**
- * Push `head` to the upstream, leased on the upstream head just read. Throws {@link GitStashPushError}
- * (carrying `commit`) when git refuses. Returns git's stdout.
+ * Push `head` to the upstream, never forced: git refuses it when the remote has moved or the push is not a
+ * fast-forward, so published commits are never rewritten. Throws {@link GitStashPushError} (carrying `commit`)
+ * when git refuses. Returns git's stdout.
  */
 function pushToUpstream(
   repoDir: string,
-  target: { remote: string; mergeRef: string; upstreamHead: string },
+  target: { remote: string; mergeRef: string },
   head: string,
   commit: string,
   committedNow = true,
   env?: NodeJS.ProcessEnv,
 ): string {
-  const pushResult = runGit(
-    [
-      "-C",
-      repoDir,
-      "push",
-      `--force-with-lease=${target.mergeRef}:${target.upstreamHead}`,
-      target.remote,
-      `${head}:${target.mergeRef}`,
-    ],
-    { timeout: GIT_PUSH_TIMEOUT_MS, ...(env ? { env } : {}) },
-  );
+  const pushResult = runGit(["-C", repoDir, "push", target.remote, `${head}:${target.mergeRef}`], {
+    timeout: GIT_PUSH_TIMEOUT_MS,
+    env,
+  });
   if (pushResult.status !== 0) {
     throw new GitStashPushError(
       `git push failed: ${pushResult.stderr?.trim() || "unknown error"}`,
@@ -401,10 +390,13 @@ function isAncestor(repoDir: string, ancestor: string, descendant: string): bool
 /**
  * Fetch the branch's remote and bring its upstream into HEAD: nothing to do when HEAD already has it,
  * a fast-forward when HEAD is behind, otherwise git's default merge. A merge that conflicts is aborted
- * so the working tree and the local commits stay exactly as they were. `blocked` says why the branch
+ * so the working tree and the local commits stay exactly as they were. A detached HEAD or a person's unfinished
+ * merge, rebase, cherry-pick or revert is not merged into at all. `blocked` says why the branch
  * could not be brought up to date (and therefore must not be pushed); `integrated` describes what moved.
  */
 function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrated?: string } | { blocked: string } {
+  const blocked = unfinishedOperation(repoDir);
+  if (blocked) return { blocked };
   const config = readUpstreamConfig(repoDir);
   if (!config) return {};
   const fetch = runGit(["-C", repoDir, "fetch", config.remote], {
@@ -429,7 +421,9 @@ function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrat
     "-c",
     "user.email=akm@local",
     "merge",
-    ...(fastForward ? ["--ff-only"] : ["--no-edit", "-m", `akm sync: merge ${config.remote} upstream`]),
+    ...(fastForward
+      ? ["--ff-only", "--no-overwrite-ignore"]
+      : ["--no-edit", "-m", `akm sync: merge ${config.remote} upstream`]),
     upstreamHead,
   ]);
   if (merge.status === 0) return { integrated: fastForward ? "fast-forwarded to upstream" : "merged upstream" };
@@ -437,8 +431,9 @@ function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrat
   const conflicted = runGit(["-C", repoDir, "diff", "--name-only", "--diff-filter=U"])
     .stdout.split("\n")
     .filter(Boolean);
-  // Not every refusal leaves a merge in progress (e.g. local changes in the way); abort only if one is.
-  if (runGit(["-C", repoDir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).status === 0) {
+  // Not every refusal leaves a merge in progress (e.g. local changes in the way). Abort only the merge akm started:
+  // none was in progress before it, and MERGE_HEAD is the commit akm merged.
+  if (runGit(["-C", repoDir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).stdout.trim() === upstreamHead) {
     runGit(["-C", repoDir, "merge", "--abort"]);
   }
   return {

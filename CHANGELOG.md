@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - A Git operation no longer fails on a large repository. akm capped what it read from git at 1 MB, so a long listing (`ls-files` on a bundle with thousands of ignored files, `log` on a long history) killed git, and `akm bundle update` failed with "Cannot inspect ignored files at …: " and nothing after the colon. Git output is now read whole.
+- `akm sync` (and every write that commits and pushes a Git bundle) no longer loses work it did not write. Its push was forced with a lease, so a branch reset or rebased after akm checked it replaced the remote branch and dropped published commits; it is now a plain push of the commit akm checked, which git refuses unless it is a fast-forward. It no longer merges while HEAD is detached or a merge, rebase, cherry-pick or revert is in progress, where it used to abort a person's merge and discard their resolution: it reports the branch as not pushed instead, and aborts only a merge it started. Its fast-forward no longer overwrites an ignored local file that an incoming commit adds.
 
 ## [0.10.261138] - 2026-12-01
 
