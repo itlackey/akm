@@ -11,7 +11,7 @@ import { getSources, loadConfig, resolveConfiguredSources, resolveSecret } from 
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
-import { runGit } from "../../core/git-run";
+import { isAncestor, refuseRewrittenUpstream, runGit } from "../../core/git-run";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { gitCredentialEnvironment } from "../../registry/resolve";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
@@ -383,33 +383,29 @@ function readUpstreamConfig(repoDir: string): UpstreamConfig | undefined {
   return { remote: remote.stdout.trim(), mergeRef: merge.stdout.trim() };
 }
 
-function isAncestor(repoDir: string, ancestor: string, descendant: string): boolean {
-  return runGit(["-C", repoDir, "merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
-}
-
 /**
  * Fetch the branch's remote and bring its upstream into HEAD: nothing to do when HEAD already has it,
  * a fast-forward when HEAD is behind, otherwise git's default merge. A merge that conflicts is aborted
  * so the working tree and the local commits stay exactly as they were. A detached HEAD or a person's unfinished
- * merge, rebase, cherry-pick or revert is not merged into at all. `blocked` says why the branch
- * could not be brought up to date (and therefore must not be pushed); `integrated` describes what moved.
+ * merge, rebase, cherry-pick or revert is not merged into at all, nor is an upstream that was rewritten (force-pushed)
+ * until a person reconciles the branch with it. `blocked` says why the branch could not be brought up to date (and
+ * therefore must not be pushed); `integrated` describes what moved.
  */
 function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrated?: string } | { blocked: string } {
   const blocked = unfinishedOperation(repoDir);
   if (blocked) return { blocked };
   const config = readUpstreamConfig(repoDir);
   if (!config) return {};
-  const fetch = runGit(["-C", repoDir, "fetch", config.remote], {
-    timeout: GIT_PUSH_TIMEOUT_MS,
-    ...(env ? { env } : {}),
-  });
+  const trackedBefore = readOptionalHead(repoDir, "@{u}");
+  const fetch = runGit(["-C", repoDir, "fetch", config.remote], { timeout: GIT_PUSH_TIMEOUT_MS, env });
   if (fetch.status !== 0) {
     return { blocked: `could not fetch ${config.remote}: ${fetch.stderr?.trim() || "unknown error"}` };
   }
-  const upstream = runGit(["-C", repoDir, "rev-parse", "--verify", "@{u}"]);
+  const upstreamHead = readOptionalHead(repoDir, "@{u}");
   const head = readOptionalHead(repoDir);
-  if (upstream.status !== 0 || !head) return {};
-  const upstreamHead = upstream.stdout.trim();
+  if (!upstreamHead || !head) return {};
+  const rewritten = refuseRewrittenUpstream(repoDir, trackedBefore, upstreamHead);
+  if (rewritten) return { blocked: rewritten };
   if (isAncestor(repoDir, upstreamHead, head)) return {};
 
   const fastForward = isAncestor(repoDir, head, upstreamHead);
@@ -567,8 +563,8 @@ export function assertNoIgnoredExactPaths(repoDir: string, paths: string[]): voi
   }
 }
 
-function readOptionalHead(repoDir: string): string | undefined {
-  const result = runGit(["-C", repoDir, "rev-parse", "--verify", "HEAD"]);
+function readOptionalHead(repoDir: string, revision = "HEAD"): string | undefined {
+  const result = runGit(["-C", repoDir, "rev-parse", "--verify", revision]);
   return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : undefined;
 }
 
