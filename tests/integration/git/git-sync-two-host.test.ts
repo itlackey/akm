@@ -331,45 +331,140 @@ describe("saveGitStash never loses work it did not write", () => {
     expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
   });
 
-  test("a rewritten upstream is neither merged nor pushed back: the dropped commit stays off the remote", () => {
-    const { remote, a, b } = setup();
-    const seed = git(a, "rev-parse", "HEAD");
-    expect(syncA(a, "leak.env", "secret\n")).toMatchObject({ committed: true, pushed: true });
-    const dropped = git(remote, "rev-parse", "main");
-    git(b, "pull", "--ff-only");
-    commitFile(b, "b-local.md", "b\n", "host B local commit");
-    const bLocal = git(b, "rev-parse", "HEAD");
-    // The leak is scrubbed from history with a force-push.
-    git(a, "reset", "--hard", seed);
-    commitFile(a, "scrubbed.md", "clean\n", "replacement without the leak");
-    git(a, "push", "--force", "origin", "main");
-    const rewritten = git(remote, "rev-parse", "main");
+  describe("an upstream rewritten (force-pushed) after B fetched it", () => {
+    /**
+     * A publishes a leaked secret, B pulls it, then A scrubs it from history with a force-push whose replacement
+     * commit writes `content` to `file`. B has not fetched since, so its tracking ref still names the dropped commit.
+     */
+    function leakAndScrub(remote: string, a: string, b: string, file = "scrubbed.md", content = "clean\n") {
+      const seed = git(a, "rev-parse", "HEAD");
+      commitFile(a, "leak.env", "secret\n", "leaked secret");
+      git(a, "push", "origin", "main");
+      const dropped = git(remote, "rev-parse", "main");
+      git(b, "pull", "--ff-only");
+      git(a, "reset", "--hard", seed);
+      commitFile(a, file, content, "replacement without the leak");
+      git(a, "push", "--force", "origin", "main");
+      return { dropped, rewritten: git(remote, "rev-parse", "main") };
+    }
 
-    const result = saveGitStash(undefined, "host B sync", true, { repoDir: b, paths: ["nothing-changed.md"] });
+    const syncB = (b: string) =>
+      saveGitStash(undefined, "host B sync", true, { repoDir: b, paths: ["nothing-changed.md"] });
+    const contains = (cwd: string, ancestor: string, rev: string) =>
+      spawnSync("git", ["-C", cwd, "merge-base", "--is-ancestor", ancestor, rev]).status === 0;
+    /** HEAD, the branch, the index and the working tree, to show a refused sync changed none of them. */
+    const snapshot = (cwd: string) => ({
+      head: git(cwd, "rev-parse", "HEAD"),
+      branch: git(cwd, "symbolic-ref", "HEAD"),
+      index: git(cwd, "ls-files", "--stage"),
+      status: git(cwd, "status", "--porcelain"),
+      shared: fs.readFileSync(path.join(cwd, "shared.md"), "utf8"),
+    });
+    const rebaseInProgress = (cwd: string) =>
+      ["rebase-merge", "rebase-apply"].some((dir) => fs.existsSync(path.join(cwd, ".git", dir)));
 
-    expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
-    expect(result.reason).toContain("not pushed:");
-    expect(result.reason).toContain("rewritten");
-    expect(git(remote, "rev-parse", "main")).toBe(rewritten);
-    expect(spawnSync("git", ["-C", remote, "merge-base", "--is-ancestor", dropped, "main"]).status).not.toBe(0);
-    expect(git(b, "rev-parse", "HEAD")).toBe(bLocal);
-    expect(spawnSync("git", ["-C", b, "merge-base", "--is-ancestor", rewritten, "HEAD"]).status).not.toBe(0);
+    test("B's own commit is replayed onto the rewritten history and pushed; the dropped commit is gone", () => {
+      const { remote, a, b } = setup();
+      const { dropped, rewritten } = leakAndScrub(remote, a, b);
+      commitFile(b, "b-local.md", "b\n", "host B local commit");
 
-    // The next scheduled sync is refused the same way: the refusal lasts until a person reconciles.
-    const again = saveGitStash(undefined, "host B sync", true, { repoDir: b, paths: ["nothing-changed.md"] });
-    expect(again).toMatchObject({ committed: false, pushed: false, skipped: false });
-    expect(again.reason).toContain("rewritten");
-    expect(git(remote, "rev-parse", "main")).toBe(rewritten);
-    expect(git(b, "rev-parse", "HEAD")).toBe(bLocal);
+      const result = syncB(b);
 
-    // Reconciled by hand: B's own commit is moved onto the rewritten upstream, and the next sync pushes it.
-    git(b, "fetch", "origin");
-    git(b, "rebase", "--onto", "origin/main", dropped);
-    const reconciled = saveGitStash(undefined, "host B sync", true, { repoDir: b, paths: ["nothing-changed.md"] });
-    expect(reconciled).toMatchObject({ committed: false, pushed: true });
-    expect(git(remote, "log", "-1", "--format=%s", "main")).toBe("host B local commit");
-    expect(spawnSync("git", ["-C", remote, "merge-base", "--is-ancestor", dropped, "main"]).status).not.toBe(0);
-    expect(spawnSync("git", ["-C", remote, "merge-base", "--is-ancestor", rewritten, "main"]).status).toBe(0);
+      expect(result).toMatchObject({ committed: false, pushed: true, skipped: false });
+      expect(result.reason).toBeUndefined();
+      expect(git(remote, "log", "--format=%s", "main").split("\n")).toEqual([
+        "host B local commit",
+        "replacement without the leak",
+        "seed",
+      ]);
+      expect(git(remote, "rev-parse", "main~1")).toBe(rewritten);
+      expect(git(b, "rev-parse", "HEAD")).toBe(git(remote, "rev-parse", "main"));
+      expect(contains(remote, dropped, "main")).toBe(false);
+      expect(contains(b, dropped, "HEAD")).toBe(false);
+      expect(fs.existsSync(path.join(b, "leak.env"))).toBe(false);
+      expect(git(b, "status", "--porcelain")).toBe("");
+    });
+
+    test("with no commits of its own, B's branch moves to the rewritten head and nothing is pushed", () => {
+      const { remote, a, b } = setup();
+      const { dropped, rewritten } = leakAndScrub(remote, a, b);
+
+      const result = syncB(b);
+
+      expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+      expect(result.reason).toBeUndefined();
+      expect(git(b, "rev-parse", "HEAD")).toBe(rewritten);
+      expect(git(remote, "rev-parse", "main")).toBe(rewritten);
+      expect(contains(b, dropped, "HEAD")).toBe(false);
+      expect(fs.existsSync(path.join(b, "leak.env"))).toBe(false);
+    });
+
+    test("a commit that conflicts with the rewritten history is kept unchanged, and every sync is refused until B rebases it", () => {
+      const { remote, a, b } = setup();
+      const { dropped, rewritten } = leakAndScrub(remote, a, b, "shared.md", "one\nTWO FROM A\nthree\n");
+      commitFile(b, "shared.md", "one\nTWO FROM B\nthree\n", "host B local commit");
+      const before = snapshot(b);
+
+      const result = syncB(b);
+
+      expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+      expect(result.reason).toContain("not pushed:");
+      expect(result.reason).toContain("conflict");
+      expect(result.reason).toContain("shared.md");
+      expect(snapshot(b)).toEqual(before);
+      expect(rebaseInProgress(b)).toBe(false);
+      expect(git(remote, "rev-parse", "main")).toBe(rewritten);
+
+      // The next sync tries again and is refused the same way: nothing is merged.
+      const again = syncB(b);
+      expect(again).toMatchObject({ committed: false, pushed: false });
+      expect(again.reason).toContain("conflict");
+      expect(snapshot(b)).toEqual(before);
+      expect(rebaseInProgress(b)).toBe(false);
+      expect(git(remote, "rev-parse", "main")).toBe(rewritten);
+
+      // B rebases its commit by hand, resolving the conflict; the next sync pushes it.
+      git(b, "fetch", "origin");
+      expect(spawnSync("git", ["-C", b, "rebase", "--onto", "origin/main", dropped]).status).not.toBe(0);
+      fs.writeFileSync(path.join(b, "shared.md"), "one\nRESOLVED\nthree\n");
+      git(b, "add", "shared.md");
+      const proceed = spawnSync("git", ["-C", b, "rebase", "--continue"], {
+        env: { ...process.env, GIT_EDITOR: "true" },
+      });
+      expect(proceed.status).toBe(0);
+      const reconciled = syncB(b);
+      expect(reconciled).toMatchObject({ committed: false, pushed: true });
+      expect(git(remote, "log", "-1", "--format=%s", "main")).toBe("host B local commit");
+      expect(contains(remote, rewritten, "main")).toBe(true);
+      expect(contains(remote, dropped, "main")).toBe(false);
+    });
+
+    test("uncommitted changes to a tracked file refuse the sync and are kept; once committed, the next sync rebases and pushes", () => {
+      const { remote, a, b } = setup();
+      const { dropped, rewritten } = leakAndScrub(remote, a, b);
+      fs.writeFileSync(path.join(b, "shared.md"), "one\nTWO UNCOMMITTED\nthree\n");
+      const before = snapshot(b);
+      const diffBefore = git(b, "diff");
+
+      const result = syncB(b);
+
+      expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+      expect(result.reason).toContain("not pushed:");
+      expect(result.reason).toMatch(/uncommitted|unstaged/);
+      expect(snapshot(b)).toEqual(before);
+      expect(git(b, "diff")).toBe(diffBefore);
+      expect(rebaseInProgress(b)).toBe(false);
+      expect(git(remote, "rev-parse", "main")).toBe(rewritten);
+
+      git(b, "commit", "-am", "host B commits its change");
+      const next = syncB(b);
+
+      expect(next).toMatchObject({ committed: false, pushed: true });
+      expect(git(remote, "log", "-1", "--format=%s", "main")).toBe("host B commits its change");
+      expect(git(remote, "rev-parse", "main~1")).toBe(rewritten);
+      expect(contains(remote, dropped, "main")).toBe(false);
+      expect(fs.readFileSync(path.join(b, "shared.md"), "utf8")).toBe("one\nTWO UNCOMMITTED\nthree\n");
+    });
   });
 
   test("a fast-forward does not overwrite an ignored local file", () => {

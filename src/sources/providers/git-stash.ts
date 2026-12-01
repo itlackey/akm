@@ -11,7 +11,7 @@ import { getSources, loadConfig, resolveConfiguredSources, resolveSecret } from 
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
-import { isAncestor, refuseRewrittenUpstream, runGit } from "../../core/git-run";
+import { isAncestor, rebaseOntoRewrittenUpstream, runGit } from "../../core/git-run";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { gitCredentialEnvironment } from "../../registry/resolve";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
@@ -387,9 +387,9 @@ function readUpstreamConfig(repoDir: string): UpstreamConfig | undefined {
  * Fetch the branch's remote and bring its upstream into HEAD: nothing to do when HEAD already has it,
  * a fast-forward when HEAD is behind, otherwise git's default merge. A merge that conflicts is aborted
  * so the working tree and the local commits stay exactly as they were. A detached HEAD or a person's unfinished
- * merge, rebase, cherry-pick or revert is not merged into at all, nor is an upstream that was rewritten (force-pushed)
- * until a person reconciles the branch with it. `blocked` says why the branch could not be brought up to date (and
- * therefore must not be pushed); `integrated` describes what moved.
+ * merge, rebase, cherry-pick or revert is not merged into at all. An upstream that was rewritten (force-pushed) is not
+ * merged either: the branch's own commits are rebased onto it. `blocked` says why the branch could not be brought up
+ * to date (and therefore must not be pushed); `integrated` describes what moved.
  */
 function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrated?: string } | { blocked: string } {
   const blocked = unfinishedOperation(repoDir);
@@ -404,8 +404,8 @@ function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrat
   const upstreamHead = readOptionalHead(repoDir, "@{u}");
   const head = readOptionalHead(repoDir);
   if (!upstreamHead || !head) return {};
-  const rewritten = refuseRewrittenUpstream(repoDir, trackedBefore, upstreamHead);
-  if (rewritten) return { blocked: rewritten };
+  const rewritten = rebaseOntoRewrittenUpstream(repoDir, trackedBefore, upstreamHead);
+  if (rewritten) return rewritten;
   if (isAncestor(repoDir, upstreamHead, head)) return {};
 
   const fastForward = isAncestor(repoDir, head, upstreamHead);

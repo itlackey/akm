@@ -4,6 +4,8 @@
 
 import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from "node:child_process";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { redactUrlCredentials } from "./redaction";
 
 /**
@@ -39,19 +41,64 @@ export function isAncestor(repoDir: string, ancestor: string, descendant: string
 }
 
 /**
- * Why akm must not merge with or push onto an upstream whose remote-tracking commit moved from `before` to `after`:
- * `after` no longer holds `before`, so the upstream was force-pushed (e.g. a secret scrubbed from its history), and a
- * merge would publish the dropped commits again. Undefined after a first fetch (no `before`) or when `after` holds it.
- * On a refusal the tracking ref is put back to `before`, so every later sync refuses too until a person reconciles:
- * their own `git fetch` moves the ref to the rewritten head, and akm goes on once the branch is built on it.
+ * Bring the branch onto an upstream whose remote-tracking commit moved from `before` to an `after` that no longer holds
+ * it: the upstream was rewritten (force-pushed, e.g. to scrub a secret from its history). The commits this host had
+ * from the remote (reachable from `before`) are the old published history and are dropped; its own commits after them
+ * are replayed onto `after` with `git rebase --onto`, so the push that follows is a fast-forward and never publishes
+ * the dropped commits again. Undefined after a first fetch (no `before`) or when `after` holds `before`.
+ *
+ * When the rebase cannot start (uncommitted changes) or conflicts, only the rebase akm started is aborted, so the
+ * commits, index and working tree are as they were, and the tracking ref is put back to `before`: the next sync sees
+ * the rewrite again and retries once the cause is gone.
  */
-export function refuseRewrittenUpstream(
+export function rebaseOntoRewrittenUpstream(
   repoDir: string,
   before: string | undefined,
   after: string,
-): string | undefined {
+): { integrated: string } | { blocked: string } | undefined {
   if (!before || before === after || isAncestor(repoDir, before, after)) return undefined;
   const trackingRef = runGit(["-C", repoDir, "rev-parse", "--symbolic-full-name", "@{u}"]).stdout.trim();
+  // `--merge` keeps the rebase's state where rebaseOnto reads it; `--no-autostash` overrides a person's
+  // rebase.autoStash, so uncommitted changes refuse the rebase instead of being stashed.
+  const rebase = runGit([
+    "-C",
+    repoDir,
+    "-c",
+    "user.name=akm",
+    "-c",
+    "user.email=akm@local",
+    "rebase",
+    "--merge",
+    "--no-autostash",
+    "--onto",
+    after,
+    before,
+  ]);
+  if (rebase.status === 0) return { integrated: "rebased this branch's own commits onto the rewritten upstream" };
+
+  const conflicted = runGit(["-C", repoDir, "diff", "--name-only", "--diff-filter=U"])
+    .stdout.split("\n")
+    .filter(Boolean);
+  // A rebase that could not start leaves none in progress. Abort only the one akm started: none was in progress
+  // before it, and its onto commit is the rewritten head.
+  if (rebaseOnto(repoDir) === after) runGit(["-C", repoDir, "rebase", "--abort"]);
   runGit(["-C", repoDir, "update-ref", trackingRef, before, after]);
-  return "the upstream was rewritten (force-pushed); reconcile it with this branch by hand (git fetch, then rebase or reset)";
+  const cause =
+    conflicted.length > 0
+      ? `conflicts in ${conflicted.join(", ")}`
+      : `could not start (${rebase.stderr?.trim() || rebase.stdout?.trim() || "unknown error"})`;
+  return {
+    blocked: `the upstream was rewritten (force-pushed), and rebasing this branch's own commits onto it ${cause}; the branch, index and working tree were left as they were`,
+  };
+}
+
+/** The commit an unfinished `git rebase --merge` is rebasing onto; undefined when none is in progress. */
+function rebaseOnto(repoDir: string): string | undefined {
+  const ontoPath = runGit(["-C", repoDir, "rev-parse", "--git-path", "rebase-merge/onto"]).stdout.trim();
+  try {
+    // asset-io: bundle-root git operation state probe
+    return fs.readFileSync(path.resolve(repoDir, ontoPath), "utf8").trim();
+  } catch {
+    return undefined;
+  }
 }
