@@ -359,7 +359,8 @@ project's name) left out.
     result code (`cause_SQLITE_BUSY`), else the JavaScript error class
     (`cause_TypeError`), else `cause_other`; and `crash_uncaught` or
     `crash_unhandled` when it escaped every command's own error handling. The
-    error's message and stack are never sent.
+    error's message and stack are never sent. `akm migrate` reports the code or
+    cause of the `akm-migrate` process it runs as its own.
   - `deprecated`: the runs of a command typed in a form akm marks Deprecated
     (`akm health`, `akm task run`), and `dflag_<name>`: the runs that typed a
     flag akm marks Deprecated.

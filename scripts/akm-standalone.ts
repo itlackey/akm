@@ -57,9 +57,8 @@ if (process.argv[2] === STANDALONE_FROZEN_SCRIPT_ARG) {
   // Consume the marker so commands the migrator itself shells out to never
   // see it, and a re-entrant `akm` child dispatches normally.
   delete process.env.AKM_MIGRATE_ENTRY;
-  const { runWithJsonErrors } = await import("../src/cli/shared");
-  const { main } = await import("./akm-migrate/main");
-  await runWithJsonErrors(() => main(process.argv.slice(2)));
+  const { runMain } = await import("./akm-migrate/main");
+  await runMain(process.argv.slice(2));
 } else {
   process.env.AKM_STANDALONE_ENTRY = "1";
   await import("../src/cli");

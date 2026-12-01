@@ -5,12 +5,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { pathToFileURL } from "node:url";
-import { runWithJsonErrors } from "../src/cli/shared";
-import { main } from "./akm-migrate/main";
+import { main, runMain } from "./akm-migrate/main";
 
 export { main };
 
 const isMain =
   (import.meta as ImportMeta & { main?: boolean }).main === true ||
   (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url);
-if (isMain) await runWithJsonErrors(() => main());
+if (isMain) await runMain();

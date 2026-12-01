@@ -11,7 +11,9 @@
  */
 
 import path from "node:path";
-import { EXIT_CODES } from "../../src/cli/shared";
+import { EXIT_CODES, runWithJsonErrors } from "../../src/cli/shared";
+import { takeUsageOutcome } from "../../src/cli/usage-kinds";
+import { MIGRATE_OUTCOME_ENV, MIGRATE_OUTCOME_PREFIX } from "../../src/commands/migration-tool";
 import { UsageError } from "../../src/core/errors";
 import helpText from "./help.txt" with { type: "text" };
 import { type CombinedMigrationPlan, runMigration } from "./run-migrate";
@@ -50,4 +52,15 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     default:
       throw new UsageError("Choose `status [<file>...]` or `apply [<file>...]`.", "MISSING_REQUIRED_ARGUMENT");
   }
+}
+
+/**
+ * Run {@link main} as an executable: an error becomes the JSON envelope on stderr, and when akm ran this tool
+ * (`MIGRATE_OUTCOME_ENV`), a failure ends stderr with its outcome line, so akm's usage report can say why.
+ */
+export async function runMain(args = process.argv.slice(2)): Promise<void> {
+  await runWithJsonErrors(() => main(args));
+  if (process.env[MIGRATE_OUTCOME_ENV] !== "1" || !process.exitCode) return;
+  const { code, notes } = takeUsageOutcome(Number(process.exitCode));
+  if (code || notes.length) console.error(`${MIGRATE_OUTCOME_PREFIX}${JSON.stringify({ code, notes })}`);
 }
