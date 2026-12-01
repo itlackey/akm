@@ -247,16 +247,22 @@ that name is archived as the tag `archive/release-0.11.0`
 ## Raising the migration floor
 
 The floor is `MIGRATION_FLOOR` in `src/migrate/floor.ts`: the oldest release
-whose install `akm migrate apply` converts. It moves only at a minor release,
-and the release before says so in its notes.
+whose install `akm migrate apply` converts. Raising it is a breaking change for
+installs below it; announce it as below. 0.10.261201 raised it from 0.9.15 to
+0.9.32.
 
 1. Set `version` to the new floor, `bridge` to the last release of the minor
    before it, and `stateLedgerLength` to the number of `state.db` migrations
    the new floor release has (`src/core/state/migrations.ts` at its tag).
-   Replace those migrations with one baseline (`STATE_BASELINE_IDS` and its
-   schema in that file): first capture the schema they build as
-   `tests/fixtures/previous-release-corpus/state-v<floor>.sql`, which
-   `tests/integration/storage/state-db-baseline.test.ts` holds the baseline to.
+   Fold those migrations into the baseline in that file: first capture the
+   schema they build as
+   `tests/fixtures/previous-release-corpus/state-v<floor>.sql`, then extend
+   `STATE_BASELINE_IDS` with their ids, in order, and make
+   `STATE_BASELINE_SCHEMA` create that schema. Keep every id, so a ledger at the
+   new floor matches unchanged and no user's ledger is rewritten.
+   `tests/integration/storage/state-db-baseline.test.ts` holds the baseline to
+   the fixture, and the state opener refuses a shorter ledger with the floor's
+   remedy.
 2. Run `bun test tests/contracts/migration-floor.test.ts`. Delete what each
    `FLOOR(<version>)` comment it lists names, and the comment.
 3. Run `bunx tsc --noEmit` and delete the lines that still import what step 2
@@ -264,8 +270,11 @@ and the release before says so in its notes.
 4. The upgrade-rehearsal origins follow the floor (`upgradeOrigins()` in
    `tests/integration/upgrade-rehearsal/previous-release.ts`): the old floor's
    origin and the milestones below the new one drop out, and so do their
-   `upgrade-rehearsal (<origin>)` checks. Rerun `bun scripts/github-settings.ts`
-   with that release, or `main` keeps requiring a check that no longer runs.
+   `upgrade-rehearsal (<origin>)` checks. `main`'s ruleset still requires them
+   until it is reapplied, so the release pull request cannot merge. From a
+   checkout of the release branch, run `bun scripts/github-settings.ts --dry-run`
+   to see the change to the required checks, then `bun scripts/github-settings.ts`
+   (it needs `gh` with admin rights) before the release pull request merges.
 
 Announce it in:
 
