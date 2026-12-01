@@ -43,14 +43,14 @@ export const migrateCommand = defineGroupCommand({
   meta: {
     name: "migrate",
     description:
-      "Inspect or apply pending migrations: config, state.db, task files, and named task and workflow files to version 5",
+      "Inspect or apply pending migrations: config, state.db, every version 4 task file and named workflow files to version 5, and per-task scheduler rows",
   },
   subCommands: {
     status: defineJsonCommand({
       meta: {
         name: "status",
         description:
-          "Read-only check of every pending migration; for task and workflow files named after it, what apply would convert to version 5",
+          "Read-only check of every pending migration; including the version 4 task files apply would convert to version 5 and any workflow file named after it",
       },
       args: {
         files: {
@@ -72,7 +72,7 @@ export const migrateCommand = defineGroupCommand({
       meta: {
         name: "apply",
         description:
-          "Back up and apply every pending migration (`akm upgrade` runs this after an install); task files named after it are converted to version 5, and a workflow file named after it (workflows/<name>.md) becomes a new task file",
+          "Back up and apply every pending migration (`akm upgrade` runs this after an install); every version 4 task file is converted to version 5, and a workflow file named after it (workflows/<name>.md) becomes a new task file",
       },
       args: {
         files: {
