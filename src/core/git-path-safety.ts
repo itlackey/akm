@@ -26,6 +26,33 @@ export function isGitBackedStash(stashDir: string): boolean {
   return fs.existsSync(path.join(stashDir, ".git"));
 }
 
+/** The state files git keeps while a person's operation is unfinished, and the operation each one means. */
+const UNFINISHED_OPERATIONS = {
+  MERGE_HEAD: "merge",
+  CHERRY_PICK_HEAD: "cherry-pick",
+  REVERT_HEAD: "revert",
+  REBASE_HEAD: "rebase",
+  "rebase-merge": "rebase",
+  "rebase-apply": "rebase",
+};
+
+/**
+ * Why akm must not merge into the working tree of `repoDir`: HEAD is detached, or a merge, rebase, cherry-pick or
+ * revert is unfinished, so the index and working tree hold a person's work in progress. Undefined when neither holds.
+ * State paths come from `git rev-parse --git-path`, so a linked worktree is read correctly.
+ */
+export function unfinishedOperation(repoDir: string): string | undefined {
+  if (runGit(["-C", repoDir, "symbolic-ref", "--quiet", "HEAD"]).status !== 0) return "HEAD is detached from a branch";
+  for (const [file, operation] of Object.entries(UNFINISHED_OPERATIONS)) {
+    const statePath = runGit(["-C", repoDir, "rev-parse", "--git-path", file]).stdout.trim();
+    // asset-io: bundle-root git operation state probe
+    if (statePath && fs.existsSync(path.resolve(repoDir, statePath))) {
+      return `a ${operation} is in progress; finish it, then sync again`;
+    }
+  }
+  return undefined;
+}
+
 /** {@link listGitChangedPaths}/{@link tryListGitTrackedPaths}'s result: the paths, and whether the underlying git call itself succeeded. */
 export interface GitPathQueryResult {
   paths: string[];
