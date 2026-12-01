@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { toErrorMessage } from "../../core/common";
 import { UsageError } from "../../core/errors";
+import { runGit } from "../../core/git-run";
 import type { PluginUpgradeEntry, UpgradeChannel } from "../../sources/types";
 import { ChannelWriteError } from "./plugin-channels";
 
@@ -30,7 +31,16 @@ export function runCommand(command: string, args: string[], timeoutMs: number, o
     killSignal: "SIGKILL",
     cwd: opts?.cwd,
   });
-  const label = `${command} ${args.join(" ")}`;
+  return commandResult(`${command} ${args.join(" ")}`, result, timeoutMs);
+}
+
+/** {@link runCommand} for git, through `runGit`: no terminal prompt, no output cap. */
+function runGitCommand(args: string[], timeoutMs: number): CommandResult {
+  const result = runGit(args, { stdio: "pipe", timeout: timeoutMs, killSignal: "SIGKILL" });
+  return commandResult(`git ${args.join(" ")}`, result, timeoutMs);
+}
+
+function commandResult(label: string, result: childProcess.SpawnSyncReturns<string>, timeoutMs: number): CommandResult {
   if (result.error) {
     const code = (result.error as NodeJS.ErrnoException).code;
     if (code === "ETIMEDOUT")
@@ -66,9 +76,9 @@ export function marketplaceReader(
   }
   const branch = channel === "next" ? ["--branch", "next"] : [];
   const cloneArgs = ["clone", "--depth", "1", "--single-branch", "--filter=blob:none", "--no-checkout", ...branch];
-  const cloned = runCommand("git", [...cloneArgs, "--", source, checkout], REFRESH_TIMEOUT_MS);
+  const cloned = runGitCommand([...cloneArgs, "--", source, checkout], REFRESH_TIMEOUT_MS);
   if (!cloned.ok) throw new UsageError(`Could not check the target plugin version: ${cloned.error}`);
-  return (file) => runCommand("git", ["-C", checkout, "show", `HEAD:${file}`], REFRESH_TIMEOUT_MS);
+  return (file) => runGitCommand(["-C", checkout, "show", `HEAD:${file}`], REFRESH_TIMEOUT_MS);
 }
 
 export function skipped(harness: PluginUpgradeEntry["harness"], message: string): PluginUpgradeEntry {

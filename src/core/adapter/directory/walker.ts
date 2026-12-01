@@ -10,13 +10,13 @@
  * directories and group files by parent directory.
  */
 
-import { spawnSync as spawnSyncNode } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "../../../runtime";
 import { isRelevantAssetFile } from "../../asset/asset-placement";
 import { isScratchPath } from "../../asset/scratch";
 import { toErrorMessage, toPosix } from "../../common";
+import { findGitRepoRoot } from "../../git-path-safety";
+import { runGit } from "../../git-run";
 import { buildFileContext, type FileContext } from "./file-context";
 
 /** Directories akm and Git manage inside a bundle: never content, whatever a person or an adapter lists. */
@@ -76,14 +76,13 @@ export function walkedFiles(root: string, files: readonly string[], options: Wal
     candidates.push({ file, relPath, checkIgnore: !keptDespiteIgnore });
   }
   const toCheck = candidates.filter((candidate) => candidate.checkIgnore);
-  if (toCheck.length === 0 || !isInsideGitRepo(resolvedRoot)) return candidates.map((candidate) => candidate.file);
+  if (toCheck.length === 0 || !findGitRepoRoot(resolvedRoot)) return candidates.map((candidate) => candidate.file);
 
   // The paths go in on stdin, NUL-separated (`-z` needs `--stdin`), so a long list has no argument-size limit.
   // Exit 0: some ignored. Exit 1: none ignored. Anything else (git missing or failing): the walk would not have used git either.
-  const result = spawnSyncNode("git", ["check-ignore", "-z", "--stdin"], {
+  const result = runGit(["check-ignore", "-z", "--stdin"], {
     cwd: resolvedRoot,
     input: `${toCheck.map((candidate) => candidate.relPath).join("\0")}\0`,
-    encoding: "utf8",
   });
   const ignored = new Set<string>(result.status === 0 ? result.stdout.split("\0").filter(Boolean) : []);
   return candidates.filter((candidate) => !ignored.has(candidate.relPath)).map((candidate) => candidate.file);
@@ -207,28 +206,21 @@ export function walkStashFlatWithStatus(stashRoot: string, options: WalkStashFla
  * Returns null if the directory is not a git repo or git fails.
  */
 function walkStashGit(stashRoot: string, options: WalkStashFlatOptions): WalkStashFlatResult | null {
-  // Quick check: is this a git repo? Look for .git in this dir or parents.
-  if (!isInsideGitRepo(stashRoot)) return null;
+  // Quick check: is this a git repo? Look for .git in this dir or parents, so a
+  // parent repository's .gitignore rules apply to a stash nested inside it.
+  if (!findGitRepoRoot(stashRoot)) return null;
 
-  // Get tracked + untracked (non-ignored) files. spawnSync throws when git is not installed: walk manually then.
-  let result: ReturnType<typeof spawnSync>;
-  try {
-    result = spawnSync(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], {
-      cwd: stashRoot,
-    });
-  } catch {
-    return null;
-  }
-  if (!result.success) return null;
+  // Get tracked + untracked (non-ignored) files. Git missing or failing: walk manually then.
+  const result = runGit(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], {
+    cwd: stashRoot,
+  });
+  if (result.status !== 0) return null;
 
   // `--cached` includes tracked files deleted from the worktree. They are not
   // scan failures and must not make an otherwise complete snapshot look stale.
-  const deletedResult = spawnSync(["git", "ls-files", "--deleted", "-z", "--", "."], { cwd: stashRoot });
-  if (!deletedResult.success) return null;
-  const deletedStdout = Buffer.isBuffer(deletedResult.stdout)
-    ? deletedResult.stdout.toString("utf8")
-    : String(deletedResult.stdout ?? "");
-  const deletedFiles = new Set(deletedStdout.split("\0").filter(Boolean));
+  const deletedResult = runGit(["ls-files", "--deleted", "-z", "--", "."], { cwd: stashRoot });
+  if (deletedResult.status !== 0) return null;
+  const deletedFiles = new Set(deletedResult.stdout.split("\0").filter(Boolean));
 
   // `akm bundle create` git-ignores `env/` and `secrets/` so credentials are
   // never committed, but they are still bundle assets. List the ignored files
@@ -237,18 +229,15 @@ function walkStashGit(stashRoot: string, options: WalkStashFlatOptions): WalkSta
   // repository those are exactly the files the repository chose to hide.
   let ignoredStdout = "";
   if (!options.includeAllDirectories) {
-    const ignoredResult = spawnSync(
-      ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "env/", "secrets/"],
+    const ignoredResult = runGit(
+      ["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "env/", "secrets/"],
       { cwd: stashRoot },
     );
-    if (!ignoredResult.success) return null;
-    ignoredStdout = Buffer.isBuffer(ignoredResult.stdout)
-      ? ignoredResult.stdout.toString("utf8")
-      : String(ignoredResult.stdout ?? "");
+    if (ignoredResult.status !== 0) return null;
+    ignoredStdout = ignoredResult.stdout;
   }
 
-  const stdout = Buffer.isBuffer(result.stdout) ? result.stdout.toString("utf8") : String(result.stdout ?? "");
-  const files = [...stdout.split("\0"), ...ignoredStdout.split("\0")]
+  const files = [...result.stdout.split("\0"), ...ignoredStdout.split("\0")]
     .filter((f) => f.length > 0)
     .filter((f) => !deletedFiles.has(f))
     .filter((f) => !f.startsWith("..") && !path.isAbsolute(f))
@@ -273,29 +262,6 @@ function walkStashGit(stashRoot: string, options: WalkStashFlatOptions): WalkSta
   }
 
   return walkResult(results, failures);
-}
-
-/**
- * Check if a directory is inside a git repository by walking up to find .git.
- * Intentionally walks above stashRoot so that parent repo .gitignore rules
- * apply when the stash is nested inside a larger git repository.
- */
-function isInsideGitRepo(dir: string): boolean {
-  let current = path.resolve(dir);
-  const root = path.parse(current).root;
-  while (current !== root) {
-    try {
-      const gitDir = path.join(current, ".git");
-      const stat = fs.statSync(gitDir);
-      if (stat.isDirectory() || stat.isFile()) return true;
-    } catch {
-      // .git doesn't exist at this level, keep climbing
-    }
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return false;
 }
 
 /** Manual walk for non-git directories. */

@@ -96,6 +96,18 @@ describe("isWalkedFile", () => {
     expect(walkedFiles(storage.stashDir, [])).toEqual([]);
   });
 
+  test("walkedFiles still filters ignored files when git's answer is over 1 MB", () => {
+    expect(spawnSync("git", ["init", "-q"], { cwd: storage.stashDir }).status).toBe(0);
+    fs.writeFileSync(path.join(storage.stashDir, ".gitignore"), "*.mp4\n");
+    // 20,000 ignored names of 74 characters: `git check-ignore` prints 1.5 MB, past spawnSync's default cap.
+    const ignored = Array.from({ length: 20_000 }, (_, i) =>
+      path.join(storage.stashDir, "knowledge", `${String(i).padStart(60, "f")}.mp4`),
+    );
+    const kept = path.join(storage.stashDir, "knowledge", "kept.md");
+
+    expect(walkedFiles(storage.stashDir, [...ignored, kept])).toEqual([kept]);
+  });
+
   test("a file outside the root is not walked", () => {
     expect(isWalkedFile(storage.stashDir, path.join(storage.root, "elsewhere.md"))).toBe(false);
   });

@@ -9,11 +9,11 @@
  * in config.json, and ensures ripgrep is available.
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { stashDirNames } from "../../core/asset/asset-placement";
 import { mutateConfig } from "../../core/config/config";
+import { runGit } from "../../core/git-run";
 import { assertSafeStashDir, getConfigPath, getDefaultStashDir } from "../../core/paths";
 import { warnOnce } from "../../core/warn";
 import { primaryBundlePath, withPrimaryBundle } from "./bundle-config-ops";
@@ -191,5 +191,5 @@ function ensureGitRepo(dir: string): void {
   // asset-io: bundle-root git checkout probe
   if (fs.existsSync(gitDir)) return;
   // Non-fatal: git may not be available in all environments
-  spawnSync("git", ["init", dir], { encoding: "utf8", timeout: 15_000 });
+  runGit(["init", dir], { timeout: 15_000 });
 }

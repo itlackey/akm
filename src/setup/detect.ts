@@ -13,6 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { HarnessId } from "../core/config/config";
+import { findGitRepoRoot } from "../core/git-path-safety";
 import { defaultWhich, detectAgentCliProfiles, type WhichFn } from "../integrations/agent/detect";
 import { HARNESS_CONFIG_PLATFORMS, SESSION_LOG_HARNESSES } from "../integrations/harnesses";
 import { listEndpointModels } from "../llm/model-list";
@@ -193,22 +194,6 @@ export function detectStashDir(opts?: {
   }
 
   return suggestions.sort((a, b) => a.rank - b.rank);
-}
-
-/** Walk up from `start` looking for a directory containing `.git`. */
-function findGitRepoRoot(start: string): string | undefined {
-  let dir = path.resolve(start);
-  for (;;) {
-    try {
-      // asset-io: host harness and home probes
-      if (fs.existsSync(path.join(dir, ".git"))) return dir;
-    } catch {
-      // ignore
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) return undefined;
-    dir = parent;
-  }
 }
 
 // ── Harness Detection ────────────────────────────────────────────────────────
