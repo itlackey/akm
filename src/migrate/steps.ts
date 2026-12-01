@@ -51,6 +51,8 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
   // First: every later step reads the config this one settles.
   configFileStep,
   stateDbStep,
+  // FLOOR(0.9.16): task files at version 2 or 3, and version 4's `schedule[].enabled`, which 0.9.16's reader refuses.
+  // Delete this entry when the floor reaches 0.9.16.
   taskFilesStep,
   // After the version 4 step, so a named version 2 or 3 file is converted from the file that step leaves.
   taskV5Step,

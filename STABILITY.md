@@ -831,11 +831,12 @@ may include breaking changes.
 
 ### 0.10 compatibility floor (#1091)
 
-0.10 reads what 0.9.15 and later wrote: config,
-`state.db`, task sources, frozen workflow plans and scheduler rows. It does not
-convert anything older. An install on an earlier release runs `akm migrate
-apply` under akm 0.9.x first, then upgrades; a 0.10 reader that meets an older
-shape refuses with one message saying so. See
+0.10 reads what 0.9.15 (`MIGRATION_FLOOR` in `src/migrate/floor.ts`) and later
+wrote: config, `state.db`, task sources, frozen workflow plans and scheduler
+rows. It does not convert anything older. An install on an earlier release
+installs akm 0.9.32, runs `akm migrate apply` under it, then upgrades; a 0.10
+reader that meets an older shape refuses with one message saying so, and
+`akm migrate` blocks before it changes any file. See
 [`docs/architecture/persisted-data-compat.md`](docs/architecture/persisted-data-compat.md).
 
 ### Spellings already removed in 0.10 (#1091)

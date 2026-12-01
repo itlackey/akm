@@ -60,7 +60,7 @@
  *     file path`.
  *   - a real-shaped 0.8 config carrying the retired `stashDir`/`sources[]`/
  *     `installed[]` trio together (#863) — below the 0.9.15 floor (#1091):
- *     refused with a message naming `akm migrate apply` under akm 0.9.x.
+ *     refused with the floor's remedy, which names the bridge release.
  *   - downstream-consumer fixtures for OpenPalm (a real, if unofficial,
  *     integration point, #880): a `config.json` `bundles` shape and four
  *     task source v4 files exercising its grammar (`run:`/`shell:`,
@@ -121,6 +121,7 @@ import { openUsableIndex } from "../../src/indexer/index-readiness";
 import { deriveEntryProvenance } from "../../src/indexer/installations";
 import { generateEmbeddingsForDb } from "../../src/indexer/materialize-embeddings";
 import { _setEmbedderForTests } from "../../src/llm/embedder";
+import { belowFloorRemedy } from "../../src/migrate/floor";
 import { runMigration } from "../../src/migrate/run";
 import { inspectTaskFilesMigration } from "../../src/migrate/steps/task-files/task-migrate";
 import { planTaskToV4File } from "../../src/migrate/steps/task-files/task-to-v4";
@@ -829,13 +830,13 @@ describe("previous-release corpus — AKM_BUNDLE_DIR duplicate 'stash' bundle (#
 //
 // These fully predate the 0.9.0 `bundles` + `defaultBundle` shape. They are
 // older than the 0.9.15 floor (#1091): 0.10 converts nothing, and a real
-// 0.8-era config.json is refused with one message naming `akm migrate apply`
-// under akm 0.9.x rather than being silently misread.
+// 0.8-era config.json is refused with the floor's one remedy, which names the
+// bridge release, rather than being silently misread.
 describe("previous-release corpus — retired 0.8 source-config keys (below the 0.9.15 floor, #1091)", () => {
   beforeEach(() => resetConfigCache());
   afterEach(() => resetConfigCache());
 
-  test("a real-shaped 0.8 config (stashDir + sources[] + installed[] together) is refused, naming akm migrate apply under akm 0.9.x", () => {
+  test("a real-shaped 0.8 config (stashDir + sources[] + installed[] together) is refused, naming the bridge release", () => {
     const configPath = getConfigPath();
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(
@@ -856,7 +857,7 @@ describe("previous-release corpus — retired 0.8 source-config keys (below the 
       }),
     );
 
-    expect(() => loadConfig()).toThrow(/predates akm 0\.9\.15.*akm migrate apply.* with akm 0\.9\.x/);
+    expect(() => loadConfig()).toThrow(belowFloorRemedy("This config"));
   });
 });
 

@@ -4,6 +4,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// FLOOR(0.11.0): the entry the `akm upgrade` of 0.9.15 to 0.10.x spawns as dist/scripts/akm-migrate.js after it
+// installs. Delete this file and scripts/akm-migrate/ when the floor reaches 0.11.0.
+
 import { pathToFileURL } from "node:url";
 import { main, runMain } from "./akm-migrate/main";
 

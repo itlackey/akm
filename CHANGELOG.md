@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The refusal of an install older than 0.9.15 now names akm 0.9.32 as the release to migrate through: install it (`npm i -g akm-cli@0.9.32`), run `akm migrate apply`, then upgrade again. It said "akm 0.9.x". `akm migrate status` and `apply` now find such an install before any step, from a `state.db` with fewer migrations than 0.9.15 applied or a config in the `stashDir`/`sources[]`/`installed[]` layout, and block (exit 1) with that one message, changing no file.
+
 ## [0.10.261138] - 2026-12-01
 
 ### Added

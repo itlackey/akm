@@ -10,6 +10,7 @@
 
 import type { WorkflowFilesOfBundle } from "../commands/health/workflow-files";
 import type { ConfigFileNormalization } from "../core/config/config";
+import { belowFloor } from "./floor";
 import { MIGRATION_STEPS, type MigrationContext, type MigrationStatus } from "./steps";
 import type { BundlePolicyMigrationStatus } from "./steps/bundle-policy/bundle-policy-migrate";
 import type { ContentRefsMigrationStatus } from "./steps/content-refs/content-ref-migrate";
@@ -154,7 +155,8 @@ export async function migrationStep<T>(
 }
 
 /**
- * Run every step of {@link MIGRATION_STEPS} in order and return the combined plan. `apply: false` is read-only
+ * Run every step of {@link MIGRATION_STEPS} in order and return the combined plan. An install below the migration floor
+ * (`floor.ts`) is blocked before any step runs, with the one remedy, and no file is changed. `apply: false` is read-only
  * (`status`, `apply --dry-run`); `apply: true` writes, each step under its own lock and backup. A step that throws is
  * recorded in `failedSteps` and the others still run; under `apply` it is then inspected, so the plan still says what
  * it would do. The worst status wins, and the blockers are the steps' own, in order, then one per failed step.
@@ -164,6 +166,8 @@ export async function runMigration(options: {
   /** Task files to convert to task source v5; no other file is converted. */
   taskFiles?: readonly string[];
 }): Promise<CombinedMigrationPlan> {
+  const refusal = belowFloor();
+  if (refusal !== undefined) return { schemaVersion: 1, status: "blocked", blockers: [refusal] };
   const files = options.taskFiles ?? [];
   const failedSteps: FailedMigrationStep[] = [];
   const sections: MigrationPlanSections = {};

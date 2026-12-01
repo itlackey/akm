@@ -69,6 +69,8 @@ for (const [src, dest] of runtimeFiles) {
   chmodSync(dest, 0o755);
 }
 
+// FLOOR(0.11.0): dist/scripts/akm-migrate.js and akm-migrate-node.js, which the `akm upgrade` of 0.9.15 to 0.10.x
+// spawns after it installs. Delete these builds when the floor reaches 0.11.0.
 const migrationBuilds = [
   { entry: "scripts/akm-migrate.ts", outfile: "dist/scripts/akm-migrate.js", target: "bun" as const },
   { entry: "scripts/akm-migrate.ts", outfile: "dist/scripts/akm-migrate-node.js", target: "node" as const },
