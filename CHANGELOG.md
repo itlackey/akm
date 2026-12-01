@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - The daily usage report says more about why commands fail, still only in akm's own names and numbers. `akm upgrade` reports whether akm was upgraded, how it is installed (`install_bun`), the migration's status and each harness plugin's outcome (`plugin_claude-code_failed`), never a message. `akm search` and `akm curate` report the runs that found nothing (`results_none`). A flag typed on a command that does not declare it is counted by name when akm declares it on another command (`uflag_api-key-env`); any other unknown spelling, and an asset's own input flag, stays unnamed. The daily event counts the configured harnesses by platform (`harness_claude`). See [Daily usage report](docs/reference/data-and-telemetry.md#daily-usage-report).
+- The daily usage report says why akm crashed, from closed lists only: the system error (`cause_ENOENT`), SQLite's result code (`cause_SQLITE_BUSY`) or the JavaScript error class (`cause_TypeError`), and `crash_uncaught` or `crash_unhandled` when the error escaped every command; never its message. A program akm ran that exited non-zero (the script of `akm run`, `akm exec`, `akm env run`, a task's process) is counted as `out_child` instead of as akm's own exit class, so a script's exit 2 no longer reads as an akm usage error. A script run now reports its asset type (`type_script`). See [Daily usage report](docs/reference/data-and-telemetry.md#daily-usage-report).
 
 ### Fixed
 

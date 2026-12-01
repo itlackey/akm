@@ -222,7 +222,9 @@ outside learning, feedback and ranking; the only thing sent from them is the
   of akm's own codes, such as `INVALID_FLAG_VALUE`), what a command noted about
   its outcome from akm's own list (`results_none` for a search or curate that
   found nothing; for `akm upgrade`, `upgraded`, `install_<method>`,
-  `migration_<status>` and `plugin_<harness>_<outcome>`), a UTC day, and a random
+  `migration_<status>` and `plugin_<harness>_<outcome>`; for a crash, its cause
+  as `cause_<cause>` and, when it escaped every command, `crash_uncaught` or
+  `crash_unhandled`), a UTC day, and a random
   instance UUID created on first use, which no command prints.
 - **Only on each invocation's detail, never in the daily counts:** which of
   the command and its flags are marked Deprecated, and, for a command a task
@@ -314,7 +316,9 @@ project's name) left out.
     fixed list of choices, also `flag_<name>_<choice>`. No other value is sent.
   - `out_<category>`: the runs that did not succeed, by akm's outcome category
     (`usage`, `config`, `general`, `internal`, `transient`, `health-warning`,
-    `failure`, `cancelled`).
+    `failure`, `cancelled`, and `child`: a program akm ran, such as the script
+    of `akm run`, `akm exec`, `akm env run` or a task, exited non-zero, and akm
+    ended with its exit code).
   - `err_<CODE>`: the runs that failed with one of akm's own error codes, such
     as `err_INVALID_FLAG_VALUE` or `err_RESOURCE_ALREADY_EXISTS`. Only the code
     is sent, never the message, and a code akm does not define is not named.
@@ -327,11 +331,17 @@ project's name) left out.
     `ready`, `blocked`, `failed`) and `plugin_<harness>_<outcome>` (the harness
     plugin step, such as `plugin_claude-code_failed`). A plugin's message is
     never sent.
+  - For a crash (an error akm did not classify, exit 70), its cause:
+    `cause_<cause>`, the system error (`cause_ENOENT`), SQLite's primary
+    result code (`cause_SQLITE_BUSY`), else the JavaScript error class
+    (`cause_TypeError`), else `cause_other`; and `crash_uncaught` or
+    `crash_unhandled` when it escaped every command's own error handling. The
+    error's message and stack are never sent.
   - `deprecated`: the runs of a command typed in a form akm marks Deprecated
     (`akm health`, `akm task run`), and `dflag_<name>`: the runs that typed a
     flag akm marks Deprecated.
-  - `type_<asset type>`: the runs of `akm show` and `akm run` by the type of
-    asset they resolved (`type_other` for a type that is not akm's own).
+  - `type_<asset type>`: the runs of `akm show` and `akm run` (a script run
+    included) by the type of asset they resolved (`type_other` for a type that is not akm's own).
 - **Page and route events (Desktop):** one for each page opened in the period,
   named by its page (`desktop page library/search`, `desktop page review`),
   and one for each API route called, named by its method and route

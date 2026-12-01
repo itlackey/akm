@@ -21,7 +21,7 @@ import { deliverRendered } from "../output/stdout";
 import { formatPlain, outputJsonl } from "../output/text";
 import { parseAllFlagValues } from "./invocation";
 import { hasSubcommand } from "./parse-args";
-import { setUsageErrorCode } from "./usage-kinds";
+import { setUsageChildExit, setUsageError } from "./usage-kinds";
 
 export { parseAllFlagValues };
 
@@ -118,7 +118,7 @@ export function emitJsonError(error: unknown): void {
   const code = error instanceof AkmError ? error.code : undefined;
   console.error(JSON.stringify({ ok: false, error: message, ...(code ? { code } : {}), hint }, null, 2));
   process.exitCode = exitCode;
-  setUsageErrorCode(code);
+  setUsageError(error);
 }
 
 /**
@@ -126,7 +126,9 @@ export function emitJsonError(error: unknown): void {
  * is kept: a later result never turns a failure into success. 0 counts as no failure, as an unset code does.
  */
 export function reportChildExit(code: number): void {
-  if (!process.exitCode) process.exitCode = code;
+  if (process.exitCode) return;
+  process.exitCode = code;
+  setUsageChildExit(code);
 }
 
 /**

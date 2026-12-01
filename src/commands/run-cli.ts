@@ -181,6 +181,7 @@ export const runAssetCommand = defineJsonCommand({
     // `rawArgs` is what citty hands this command; `own` is the part of it akm parses.
     const own = invocation.ownArgsOf(rawArgs);
     if (resolved.kind === "script") {
+      setResolvedUsageAssetType("script");
       await runScript(resolved, own.slice(0, resolved.refIndex), invocation.passthroughArgs());
       return;
     }

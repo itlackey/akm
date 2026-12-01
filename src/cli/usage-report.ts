@@ -28,8 +28,15 @@ import { openDatabase } from "../storage/database";
 import { getEntryCountByType } from "../storage/repositories/index-entries-repository";
 import { pkgVersion } from "../version";
 import { flushDesktopUse, readDesktopUse } from "./desktop-usage";
-import { EXIT_CATEGORIES, openUsage, readUsage, type UsageCommand } from "./usage";
-import { CLI_USAGE_SOURCES, declaredFlags, deprecatedUse, isFailureCategory, USAGE_NOTES } from "./usage-kinds";
+import { openUsage, readUsage, type UsageCommand } from "./usage";
+import {
+  CLI_USAGE_SOURCES,
+  declaredFlags,
+  deprecatedUse,
+  EXIT_CATEGORIES,
+  isFailureCategory,
+  USAGE_NOTES,
+} from "./usage-kinds";
 
 // The app key is write-only and public by design. The host is fixed: no environment variable or config key can
 // redirect it.
@@ -42,7 +49,7 @@ const BATCH_MAX = 25;
 const KEY_MAX = 40;
 
 const HARNESS_IDS: ReadonlySet<string> = new Set(HARNESS_REGISTRY.map((harness) => harness.id));
-const FAILURE_CATEGORIES: ReadonlySet<string> = new Set([...Object.values(EXIT_CATEGORIES), "cancelled"]);
+const FAILURE_CATEGORIES: ReadonlySet<string> = new Set([...Object.values(EXIT_CATEGORIES), "cancelled", "child"]);
 /** The string flags whose value is named, from akm's own closed lists. Any other value is counted, never named. */
 const NAMED_VALUES: Record<string, readonly string[]> = {
   format: OUTPUT_FORMATS,

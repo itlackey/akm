@@ -27,6 +27,7 @@ import {
   GLOBAL_OUTPUT_ARGS,
   output,
   outputWithExitCode,
+  reportChildExit,
   runWithJsonErrors,
 } from "../../cli/shared";
 import { assertKnownFlags, type FlagScanCommand, scanRoot } from "../../cli/unknown-flags";
@@ -341,7 +342,10 @@ export const tasksRunCommand = defineCommand({
       // skip pending cleanup (this command forwards a run task's own exit code,
       // so it can be any value, not just 0/1). output() has already run and
       // this is the last statement.
-      if (envelope.exitCode !== 0) process.exitCode = envelope.exitCode;
+      // A process the task ran that exited non-zero is that program's failure (usage counts it as `child`).
+      const ran = envelope.result.status === "failed" ? envelope.result.detail?.exitCode : undefined;
+      if (typeof ran === "number" && ran !== 0) reportChildExit(envelope.exitCode);
+      else if (envelope.exitCode !== 0) process.exitCode = envelope.exitCode;
     });
   },
 });

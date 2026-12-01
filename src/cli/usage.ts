@@ -214,17 +214,6 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
   return result;
 }
 
-/** What an outcome calls an exit code. Any other code is "failure", and a signal is "cancelled". */
-export const EXIT_CATEGORIES: Readonly<Record<number, string>> = {
-  0: "success",
-  1: "general",
-  2: "usage",
-  4: "health-warning",
-  70: "internal",
-  75: "transient",
-  78: "config",
-};
-
 const RETENTION_MS = 30 * 86400_000;
 function usagePath(): string {
   return path.join(getDataDir(), "metrics.db");
@@ -391,8 +380,7 @@ export function startUsage(
     if (!stored) return;
     const duration = Math.max(0, Date.now() - started);
     const exitCode = signal ? (signal === "SIGINT" ? 130 : 143) : Number(process.exitCode ?? 0);
-    const category = signal ? "cancelled" : (EXIT_CATEGORIES[exitCode] ?? "failure");
-    const { code, notes } = takeUsageOutcome(category);
+    const { category, code, notes } = takeUsageOutcome(exitCode, signal);
     const failed = isFailureCategory(category) ? 1 : 0;
     const errorPatch = JSON.stringify({ errorCode: code });
     try {

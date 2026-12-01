@@ -41,41 +41,7 @@
 // A reader that closed early (`akm search … | head`) is not a failure of the work: the command keeps
 // running, its remaining output goes nowhere, and the process ends with the code the work earned.
 // Only our own stdio is forgiven: an EPIPE from a socket (an embedding or LLM call) is still a failure.
-process.on("unhandledRejection", (reason) => {
-  if (explainedByReaderGone(reason)) return;
-  const err = reason instanceof Error ? reason : new Error(String(reason));
-  console.error(
-    JSON.stringify(
-      {
-        ok: false,
-        error: `Unhandled rejection: ${err.message}`,
-        code: "UNHANDLED_REJECTION",
-        hint: "Re-run with AKM_DEBUG=1 for a stack trace, or report at https://github.com/itlackey/akm/issues with the failing command.",
-      },
-      null,
-      2,
-    ),
-  );
-  if (process.env.AKM_DEBUG === "1" && err.stack) console.error(err.stack);
-  process.exit(EXIT_CODES.INTERNAL);
-});
-process.on("uncaughtException", (err) => {
-  if (explainedByReaderGone(err)) return;
-  console.error(
-    JSON.stringify(
-      {
-        ok: false,
-        error: `Uncaught exception: ${err.message}`,
-        code: "UNCAUGHT_EXCEPTION",
-        hint: "Re-run with AKM_DEBUG=1 for a stack trace, or report at https://github.com/itlackey/akm/issues with the failing command.",
-      },
-      null,
-      2,
-    ),
-  );
-  if (process.env.AKM_DEBUG === "1" && err.stack) console.error(err.stack);
-  process.exit(EXIT_CODES.INTERNAL);
-});
+installCrashHandlers();
 
 import fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
@@ -88,6 +54,7 @@ import {
   renderUsage,
   runCommand,
 } from "citty";
+import { installCrashHandlers } from "./cli/crash-handlers";
 import { warnDeprecatedUse } from "./cli/deprecations";
 import {
   type CittyArgsDefinitionForScan,
@@ -133,7 +100,7 @@ import { akmTasksDoctor } from "./commands/tasks/tasks";
 import { clearAdapterCaches } from "./core/assets/gate";
 import { embedPendingWrites } from "./core/assets/type";
 import { closestMatch } from "./core/closest-match";
-import { explainedByReaderGone, isTerminal, stdout } from "./core/stdio";
+import { isTerminal, stdout } from "./core/stdio";
 import "./commands/health/renderers";
 import "./commands/metrics/md-report";
 import { DOCTOR_ALIASES } from "./commands/doctor-aliases";
