@@ -5,7 +5,7 @@
 import type { Database } from "../database";
 import { resolveStorageLocations } from "../locations";
 import { withManagedDb } from "../managed-db";
-import { openExistingDatabase, openReadonlyExistingDatabase } from "./index-connection";
+import { openExistingDatabase, openReadonlyIndexOrRefuse } from "./index-connection";
 
 /**
  * Busy-timeout (ms) for read-path telemetry writers. Small on purpose: a
@@ -62,10 +62,7 @@ export function withIndexDb<T>(fn: (db: Database) => T, opts?: WithIndexDbOption
   return withManagedDb(
     () => {
       const dbPath = resolveStorageLocations().indexDb;
-      if (!opts?.readOnly) return openExistingDatabase(dbPath);
-      const db = openReadonlyExistingDatabase(dbPath);
-      if (!db) throw new Error(`Index database not found at ${dbPath}. Run 'akm index' to build it.`);
-      return db;
+      return opts?.readOnly ? openReadonlyIndexOrRefuse(dbPath) : openExistingDatabase(dbPath);
     },
     (db) => {
       if (opts?.busyTimeoutMs !== undefined) {

@@ -44,6 +44,7 @@ import {
   openExistingDatabase,
   openIndexDatabase,
   openReadonlyExistingDatabase,
+  openReadonlyIndexOrRefuse,
 } from "../storage/repositories/index-connection";
 import {
   deleteEntriesByIds,
@@ -992,11 +993,7 @@ export async function lookupBundleRefWithResolutionReadonly(
   ref: BundleRef,
   options?: { isolatedSnapshot: boolean },
 ): Promise<BundleRefLookupResolution> {
-  return lookupBundleRefWithResolutionUsing(ref, (dbPath) => {
-    const db = openReadonlyExistingDatabase(dbPath, options);
-    if (!db) throw new Error(`Index database not found at ${dbPath}. Run 'akm index' to build it.`);
-    return db;
-  });
+  return lookupBundleRefWithResolutionUsing(ref, (dbPath) => openReadonlyIndexOrRefuse(dbPath, options));
 }
 
 /** Resolve an adapter-owned `[bundle//]conceptId` without interpreting its path as an AKM type. */
