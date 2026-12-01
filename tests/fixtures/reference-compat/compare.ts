@@ -108,6 +108,9 @@ export const APPROVED_ROWS: ReadonlySet<string> = new Set([
   // R6: `akm migrate apply`'s last step, `scheduler`, moves this installation's per-task scheduler rows to the one
   // `akm task dispatch` row (owner approved, #1882), so its plan has a `scheduler` section when such rows exist.
   "R6",
+  // R7 (#1844): scheduler rows run `akm run <bundle//concept-id> --scheduled`, not the Deprecated `akm task run`, so
+  // the row a sync writes or plans has the `run` form. Pending the owner's confirmation.
+  "R7",
 ]);
 
 /** True when `row` names only approved §0.2 rows (`A3`, or `A3+A5`). */
