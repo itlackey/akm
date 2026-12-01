@@ -671,7 +671,7 @@ function fileUriToPath(ref: string): string {
  *   /home/user/akm/skills     → ~/akm/skills
  *   /tmp/my-stash               → /tmp/my-stash
  */
-function toReadableLocalId(absolutePath: string): string {
+export function toReadableLocalId(absolutePath: string): string {
   const home = os.homedir();
   if (absolutePath === home) return "~";
   if (absolutePath.startsWith(home + path.sep)) {
