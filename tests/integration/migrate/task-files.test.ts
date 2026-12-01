@@ -12,15 +12,15 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { resetConfigCache } from "../../../src/core/config/config";
+import { getDataDir } from "../../../src/core/paths";
 import {
   applyTaskFilesPlan,
   inspectTaskFiles,
   planTaskFilesMigration,
   taskFileBackupPath,
-} from "../../../scripts/akm-migrate/migrate/task-files";
-import { applyTaskFilesMigration, inspectTaskFilesMigration } from "../../../scripts/akm-migrate/task-migrate";
-import { resetConfigCache } from "../../../src/core/config/config";
-import { getDataDir } from "../../../src/core/paths";
+} from "../../../src/migrate/migrate/task-files";
+import { applyTaskFilesMigration, inspectTaskFilesMigration } from "../../../src/migrate/task-migrate";
 import { parseTaskSourceV4 } from "../../../src/tasks/source/task-source-v4";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 

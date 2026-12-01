@@ -16,11 +16,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { runMigration } from "../../scripts/akm-migrate/run-migrate";
 import { loadConfig, resetConfigCache } from "../../src/core/config/config";
 import { STATE_MIGRATIONS } from "../../src/core/state/migrations";
 import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
+import { runMigration } from "../../src/migrate/run-migrate";
 import { openDatabase } from "../../src/storage/database";
 import { runMigrations } from "../../src/storage/sqlite-migrations";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";

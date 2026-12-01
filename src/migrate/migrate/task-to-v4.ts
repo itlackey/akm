@@ -7,7 +7,7 @@
  * file straight to task source v4 (spec docs/plans/specs/p2b-input-bindings.md
  * §1.3, §1.7 C-N1, §5). One planner, one outcome per file — the former
  * two-generation chain (legacy task to v3, then v3 to v4, composed by
- * `scripts/akm-migrate/migrate/task-files.ts`) is gone: a v2 file is read
+ * `src/migrate/migrate/task-files.ts`) is gone: a v2 file is read
  * once and converted directly, with no intermediate v3 file ever written to
  * disk or reported as its own outcome.
  *
@@ -33,13 +33,13 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { isMap, isSeq, LineCounter, parseDocument, stringify as stringifyYaml } from "yaml";
-import { bundleRefToString, parseBundleRef } from "../../../src/core/asset/asset-ref";
-import { assertBoundedTaskYamlDocument, TASK_V3_MAX_REDACT_NAMES } from "../../../src/core/asset/bounded-task-document";
-import { formatExtraParamsIssue, validateExtraParams } from "../../../src/core/extra-params";
-import { parseTaskSourceV4 } from "../../../src/tasks/source/task-source-v4";
-import { validateTaskId } from "../../../src/tasks/task-id";
-import { TASK_SOURCE_V5_VERSION_PATTERN } from "../../../src/tasks/v5/source";
-import { WORKFLOW_ENV_VAR_NAME_PATTERN, WORKFLOW_MAX_TIMEOUT_MS } from "../../../src/workflows/resource-limits";
+import { bundleRefToString, parseBundleRef } from "../../core/asset/asset-ref";
+import { assertBoundedTaskYamlDocument, TASK_V3_MAX_REDACT_NAMES } from "../../core/asset/bounded-task-document";
+import { formatExtraParamsIssue, validateExtraParams } from "../../core/extra-params";
+import { parseTaskSourceV4 } from "../../tasks/source/task-source-v4";
+import { validateTaskId } from "../../tasks/task-id";
+import { TASK_SOURCE_V5_VERSION_PATTERN } from "../../tasks/v5/source";
+import { WORKFLOW_ENV_VAR_NAME_PATTERN, WORKFLOW_MAX_TIMEOUT_MS } from "../../workflows/resource-limits";
 import { classifyTaskV3Uses, parseTaskV3Yaml, type TaskV3UsesTarget } from "./task-source-v3-frozen";
 
 export interface TaskToV4FileInput {
@@ -511,7 +511,7 @@ function planV3DataToV4(input: TaskToV4FileInput, data: Record<string, unknown>)
       // it. Hoisting it unconditionally would therefore emit bytes the real
       // parseTaskSourceV4 below rejects, blocking a valid, previously-runnable
       // v3 file from `akm migrate apply`
-      // (scripts/akm-migrate/migrate/task-files.ts). Dropping an
+      // (src/migrate/migrate/task-files.ts). Dropping an
       // already-inert field and SAYING SO is the faithful translation, and
       // keeps spec row B-66 / §5.3's `changed` guarantee intact.
       if (usesTarget !== undefined && (usesTarget.kind === "command" || usesTarget.kind === "builtin-command")) {

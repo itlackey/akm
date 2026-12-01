@@ -11,14 +11,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { detectAdapterId } from "../../src/core/adapter/detect-adapter";
-import { deriveBundleId } from "../../src/core/bundle-id";
-import type { AkmConfig } from "../../src/core/config/config";
-import { bundleAtDir, bundlesToSourceEntries } from "../../src/core/config/config-sources";
-import { ConfigError } from "../../src/core/errors";
-import { warn } from "../../src/core/warn";
-import { resolveWritable } from "../../src/core/write-source";
-import { implicitStashDir, resolveEntryContent } from "../../src/indexer/search/search-source";
+import { detectAdapterId } from "../core/adapter/detect-adapter";
+import { deriveBundleId } from "../core/bundle-id";
+import type { AkmConfig } from "../core/config/config";
+import { bundleAtDir, bundlesToSourceEntries } from "../core/config/config-sources";
+import { ConfigError } from "../core/errors";
+import { warn } from "../core/warn";
+import { resolveWritable } from "../core/write-source";
+import { implicitStashDir, resolveEntryContent } from "../indexer/search/search-source";
 
 export interface BundleRoot {
   readonly bundleId: string;

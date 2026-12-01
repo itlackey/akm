@@ -11,8 +11,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { runMigration } from "../../../scripts/akm-migrate/run-migrate";
 import { resetConfigCache } from "../../../src/core/config/config";
+import { runMigration } from "../../../src/migrate/run-migrate";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 const MARKER = "# akm: intentionally track env and secrets";

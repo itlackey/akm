@@ -1905,7 +1905,7 @@ checksummed, and staged before replacement; npm, Bun, and pnpm global installs
 use their package manager.
 
 Upgrade replaces the installed program when a newer release exists, then runs
-`akm-migrate apply` — the migrator that shipped with whatever is now installed
+`akm migrate apply` — the migrator that shipped with whatever is now installed
 — and rebuilds the derived index. The migration step runs on every
 `akm upgrade`, install or no install, and its plan is reported under
 `migration`; an upgrade whose migration is blocked or could not run exits 1.
@@ -2777,10 +2777,9 @@ akm registry remove my-team --yes    # Skip the confirmation prompt
 
 ### migrate
 
-Inspect or apply every pending migration in one plan. `akm migrate` is a thin
-wrapper over the standalone `akm-migrate` executable (installed alongside
-`akm`, and embedded in the release binary), which owns every historical shape
-akm 0.9.15 and later wrote so the CLI proper reads only current schemas. The steps,
+Inspect or apply every pending migration in one plan. The standalone
+`akm-migrate` executable (installed alongside `akm`) runs the same migrator,
+which owns every historical shape akm 0.9.15 and later wrote. The steps,
 in order:
 
 1. config.json rewritten in its current shape (`configFile`): retired keys

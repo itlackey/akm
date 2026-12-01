@@ -13,8 +13,8 @@
  * token names. It is listed instead ({@link ShadowedRef}).
  */
 
-import { placementTypes, stashDirFor, stashDirNames, withoutTypeHead } from "../../../src/core/asset/asset-placement";
-import { escapeRegExp, rewritePathTokens, SPELLING_BEFORE, splitRun } from "../../../src/core/asset/ref-rewrite";
+import { placementTypes, stashDirFor, stashDirNames, withoutTypeHead } from "../../core/asset/asset-placement";
+import { escapeRegExp, rewritePathTokens, SPELLING_BEFORE, splitRun } from "../../core/asset/ref-rewrite";
 
 export interface ShadowedRef {
   readonly bundleId: string;

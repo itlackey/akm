@@ -128,8 +128,8 @@ check the [migration guide](docs/migration/v0.10-to-v0.11.md) for availability.
 | --- | --- | --- |
 | `akm setup` | Stable | Answer flags (`--endpoint`, `--api-key-env`, `--name`, `--harness`, `--embedding`, ...) are new in 0.10. The old JSON-valued `setup --config` and `--probe` were removed; see [upgrade history](#connections-and-harnesses-in-010-1244). `--learning on\|off` and the `improve.enabled` key it writes are Experimental. |
 | `akm upgrade` | Stable | Includes the plugin step. `--next` is Deprecated in favor of coordinated `--channel` selection. Checksums are verified by default; `--skip-checksum` is the explicit recovery bypass, and the `AKM_UPGRADE_SKIP_CHECKSUM` variable it replaces is Deprecated for removal in 0.11. |
-| `akm migrate status` | Evolving | Forwards to the standalone `akm-migrate` tool and renders its result through the normal `--format` pipeline. |
-| `akm migrate apply` | Evolving | Forwards to the standalone `akm-migrate` tool and renders its result through the normal `--format` pipeline. Task files named after it are converted to task source v5 (Experimental). `--dry-run` is Deprecated, removed in 0.11: use `akm migrate status`; prints a notice since 0.10.261122. |
+| `akm migrate status` | Evolving | Runs the migrator and renders its plan through the normal `--format` pipeline. |
+| `akm migrate apply` | Evolving | Runs the migrator and renders its plan through the normal `--format` pipeline. Task files named after it are converted to task source v5 (Experimental). `--dry-run` is Deprecated, removed in 0.11: use `akm migrate status`; prints a notice since 0.10.261122. |
 | `akm-migrate status` / `akm-migrate apply` | Deprecated | Standalone executable removed in 0.11: use `akm migrate status` / `akm migrate apply`. |
 | `akm config path` | Stable | |
 | `akm config list` | Stable | |
@@ -429,15 +429,11 @@ else. Scripted `setup` modes emit a normal format-aware result; interactive
 `setup` is a terminal UI and emits no result document. `agent` leaves
 inherited child streams raw and formats its final result envelope.
 
-`migrate status`/`apply` both spawn the standalone `akm-migrate` tool but are
-NOT in the exempt set: `src/commands/migrate-cli.ts` parses the child's
-final JSON result line and renders it through the same `output()` pipeline
-(registered shape `src/output/shapes/migrate.ts`, text renderer
+`migrate status`/`apply` are NOT in the exempt set: `src/commands/migrate-cli.ts`
+runs the migrator in process and renders its plan through the same `output()`
+pipeline (registered shape `src/output/shapes/migrate.ts`, text renderer
 `src/output/text/migrate.ts`), so all five `--format` values work on them
-like any other command. Any progress-event lines the child prints during a
-real `apply` (content migration, proposal-ref repair) still print verbatim,
-ahead of the formatted result — those are operational logging, not part of
-the result envelope.
+like any other command.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -774,8 +770,8 @@ as internal (use `akm` commands, not direct SQL).
 
 `akm migrate status` inspects migration needs; `akm migrate apply` rewrites
 config, `state.db`, task files, and old on-disk residue with a backup first. In
-0.10 they forward to the standalone `akm-migrate` executable shipped in the
-same npm package. That executable is Deprecated for 0.11; the `akm migrate`
+0.10 the standalone `akm-migrate` executable shipped in the same npm package
+runs the same migrator. That executable is Deprecated for 0.11; the `akm migrate`
 commands remain. See [persisted-data compatibility](docs/architecture/persisted-data-compat.md)
 for supported formats, conversion, newer-version handling, and recovery.
 

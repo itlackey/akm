@@ -7,12 +7,12 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { type WorkflowFilesOfBundle, workflowFilesIn } from "../../src/commands/health/workflow-files";
-import { detectAdapterId } from "../../src/core/adapter/detect-adapter";
-import { type AkmConfig, loadConfig, resetConfigCache } from "../../src/core/config/config";
-import { withConfigLock } from "../../src/core/config/config-io";
-import { ConfigError } from "../../src/core/errors";
-import { getDataDir } from "../../src/core/paths";
+import { type WorkflowFilesOfBundle, workflowFilesIn } from "../commands/health/workflow-files";
+import { detectAdapterId } from "../core/adapter/detect-adapter";
+import { type AkmConfig, loadConfig, resetConfigCache } from "../core/config/config";
+import { withConfigLock } from "../core/config/config-io";
+import { ConfigError } from "../core/errors";
+import { getDataDir } from "../core/paths";
 import { type BundleRoot, bundleRoots } from "./bundle-roots";
 import {
   applyTaskFilesPlan,

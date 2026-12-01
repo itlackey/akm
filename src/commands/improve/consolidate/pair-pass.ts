@@ -281,7 +281,7 @@ export function loadGitFirstAddedMap(stashDir: string): ReadonlyMap<string, numb
         cwd: stashDir,
         // spawnSync's default maxBuffer (1 MB) is too small for a bundle
         // with real history — the owner's real bundle alone prints
-        // multiple MB here (migration-tool.ts's own git subprocess call
+        // multiple MB here (migration-tool.ts's `runInstalledAkm`
         // uses the same 16 MiB figure). Silently exceeding it looks
         // identical to "git failed" from the caller's side (status stays
         // non-zero) — checked explicitly below instead of folded into the

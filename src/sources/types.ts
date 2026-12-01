@@ -627,7 +627,7 @@ export interface UpgradeResponse {
     message: string;
   };
   /**
-   * The `akm-migrate apply` plan run after the install step -- or in its
+   * The `akm migrate apply` plan run after the install step -- or in its
    * place, when there is nothing to install. Every `akm upgrade` carries one.
    * `failed` means the migrator could not run at all; `error` says why.
    */

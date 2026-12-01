@@ -16,7 +16,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { getConfigPath, getDataDir, getStateDir } from "../../../src/core/paths";
+import { getConfigPath, getDataDir, getStateDir } from "../../core/paths";
 
 /**
  * One dead-residue path, relative to `$STASH/.akm`. `runs.archived-<ts>/` is

@@ -12,11 +12,11 @@
 
 import crypto from "node:crypto";
 import { Document } from "yaml";
-import { parseFrontmatter } from "../../../src/core/asset/frontmatter";
-import { TASK_SOURCE_V5_VERSION, unknownReferences } from "../../../src/tasks/v5/source";
-import { checkWorkflowPlan, compileWorkflowSource, workflowStepInstructions } from "../../../src/workflows/compile";
-import type { WorkflowPlan, WorkflowPlanStep } from "../../../src/workflows/plan";
-import { parseReference } from "../../../src/workflows/program/expressions";
+import { parseFrontmatter } from "../../core/asset/frontmatter";
+import { TASK_SOURCE_V5_VERSION, unknownReferences } from "../../tasks/v5/source";
+import { checkWorkflowPlan, compileWorkflowSource, workflowStepInstructions } from "../../workflows/compile";
+import type { WorkflowPlan, WorkflowPlanStep } from "../../workflows/plan";
+import { parseReference } from "../../workflows/program/expressions";
 
 export interface WorkflowToV5Input {
   /** The workflow file. */

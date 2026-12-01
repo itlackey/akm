@@ -14,17 +14,16 @@
  * commit 2 (`refactor(p4): remove github-action locator grammar from
  * native classification`) — i.e. INCLUDING the GitHub Action locator
  * grammar that commit deleted from native classification.
- * `scripts/akm-migrate/migrate/task-to-v4.ts`'s `github-action-target-removed`
+ * `src/migrate/migrate/task-to-v4.ts`'s `github-action-target-removed`
  * blocked reason needs this migrator to still be able to CLASSIFY a
  * locator (not merely detect its shape) so it can name the target
  * explicitly rather than guess (`tests/migrate/task-v3-to-v4.test.ts`'s
  * `github-action-target-removed` case).
  *
  * This is the ONLY place the task v3 grammar survives. The frozen-migrator
- * rule runs one way — this file may import from `src/`, `src/` may never
- * import from `scripts/`:
- * `rg -n 'from "\.\./\.\./scripts|from "\.\./scripts|scripts/akm-migrate' src/`
- * returns zero hits, before and after this file exists.
+ * rule runs one way — this file may import from the rest of `src/`, and
+ * only the migrator (`src/migrate/`) imports it:
+ * `rg -n 'from "[^"]*task-source-v3-frozen"' src/ | rg -v '^src/migrate/'` returns zero hits.
  *
  * Do not "fix" a bug found here by porting a task source v4 change, and do
  * not add a task source v4 feature here. A behavior change to what this
@@ -40,7 +39,7 @@
  * helpers for `src/`-side consumers, not part of reading a document).
  */
 
-import { bundleRefToString, parseBundleRef } from "../../../src/core/asset/asset-ref";
+import { bundleRefToString, parseBundleRef } from "../../core/asset/asset-ref";
 import {
   asRecord,
   type BoundedDocumentContext,
@@ -57,12 +56,12 @@ import {
   stringField,
   TASK_V3_MAX_REDACT_NAMES,
   TASK_V3_MAX_SCHEDULES,
-} from "../../../src/core/asset/bounded-task-document";
-import { type ParsedBuiltinCommandAction, parseBuiltinCommandAction } from "../../../src/core/builtin-action";
-import { UsageError } from "../../../src/core/errors";
-import { checkJsonSchemaDefinition } from "../../../src/core/json-schema";
-import type { ExecutionJsonObject, ExecutionJsonValue } from "../../../src/execution/json";
-import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../../src/workflows/resource-limits";
+} from "../../core/asset/bounded-task-document";
+import { type ParsedBuiltinCommandAction, parseBuiltinCommandAction } from "../../core/builtin-action";
+import { UsageError } from "../../core/errors";
+import { checkJsonSchemaDefinition } from "../../core/json-schema";
+import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
+import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../workflows/resource-limits";
 
 /** `akm.tools` — retired in task source v4; validated here as v3 did, then dropped by the migration. */
 function parseTools(

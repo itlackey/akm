@@ -16,9 +16,10 @@ import { pathToFileURL } from "node:url";
  * source/npm build exposes the same task-only implementation as `akm-migrate`.
  *
  * Dispatch:
- *   - `AKM_MIGRATE_ENTRY=1` (set by `runMigrationTool` when it re-execs this
- *     same binary): run the migrator's `main` over our args, exactly like the
- *     `scripts/akm-migrate.ts` subprocess would.
+ *   - `AKM_MIGRATE_ENTRY=1` (set by the `akm upgrade` of an older release when
+ *     it re-execs this same binary after installing it): run the migrator's
+ *     `main` over our args, exactly like the `scripts/akm-migrate.ts`
+ *     subprocess would.
  *   - otherwise: run the CLI. `AKM_STANDALONE_ENTRY=1` opts into cli.ts's
  *     startup block, the same pattern `dist/cli-node.mjs` uses with
  *     `AKM_NODE_ENTRY` — cli.ts is imported, so its `import.meta.main` is false.

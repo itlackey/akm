@@ -10,7 +10,7 @@
  */
 
 import fs from "node:fs";
-import { convertLegacyProposalMetadata, isLegacyProposalMetadata } from "../../src/commands/proposal/legacy-records";
+import { convertLegacyProposalMetadata, isLegacyProposalMetadata } from "../commands/proposal/legacy-records";
 import {
   classifyStateDbError,
   getStateDbPath,
@@ -18,8 +18,8 @@ import {
   openStateReadSnapshot,
   withImmediateTransaction,
   withStateDb,
-} from "../../src/core/state-db";
-import type { Database } from "../../src/storage/database";
+} from "../core/state-db";
+import type { Database } from "../storage/database";
 
 export interface ProposalRecordsSummary {
   schemaVersion: 1;

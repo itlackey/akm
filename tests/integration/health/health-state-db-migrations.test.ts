@@ -19,12 +19,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { runMigration } from "../../../scripts/akm-migrate/run-migrate";
 import { EXIT_CODES } from "../../../src/cli/shared";
 import { akmHealth } from "../../../src/commands/health";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
 import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
+import { runMigration } from "../../../src/migrate/run-migrate";
 import { openDatabase } from "../../../src/storage/database";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
 import { runCliCapture } from "../../_helpers/cli";
