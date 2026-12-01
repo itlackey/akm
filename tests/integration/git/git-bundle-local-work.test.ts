@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig, saveConfig } from "../../../src/core/config/config";
-import { readLockfile } from "../../../src/integrations/lockfile";
+import { readLockfile, upsertLockEntry } from "../../../src/integrations/lockfile";
 import * as gitProviderModule from "../../../src/sources/providers/git";
 import { getCachePaths, parseGitRepoUrl, syncMirroredRepo } from "../../../src/sources/providers/git";
 import { runCliCapture } from "../../_helpers/cli";
@@ -48,11 +48,15 @@ async function checkoutWithLocalWork(): Promise<string> {
   expect((await bundleCli("add", `git+${GIT_URL}`, "--name", BUNDLE, "--writable")).code).toBe(0);
   const root = checkout();
   configure(root);
+  addLocalWork(root);
+  return root;
+}
+
+function addLocalWork(root: string): void {
   fs.writeFileSync(path.join(root, "knowledge", "committed.md"), "---\ndescription: c\n---\n\n# Committed\n");
   git(["-C", root, "add", "-A"]);
   git(["-C", root, "commit", "-m", "unpushed work"]);
   fs.writeFileSync(path.join(root, "knowledge", "uncommitted.md"), "# Uncommitted\n");
-  return root;
 }
 
 /** Discard the checkout's unpushed commit and uncommitted file, as the refusal tells the person to. */
@@ -71,6 +75,32 @@ async function plainSourceWithLocalWork(): Promise<string> {
   git(["-C", root, "commit", "-m", "unpushed work"]);
   fs.writeFileSync(path.join(root, "knowledge", "uncommitted.md"), "# Uncommitted\n");
   return root;
+}
+
+/**
+ * A writable bundle whose checkout lives outside the registry cache: a linked worktree of another clone, as an
+ * adopted checkout at `<data dir>/bundles/<name>` is. Returns the worktree and the clone it belongs to.
+ */
+async function checkoutOutsideCache(): Promise<{ root: string; clone: string }> {
+  expect((await bundleCli("add", `git+${GIT_URL}`, "--name", BUNDLE, "--writable")).code).toBe(0);
+  const clone = path.join(storage.root, "clone");
+  const root = path.join(storage.root, "bundles", BUNDLE);
+  git(["clone", bare, clone]);
+  git(["-C", clone, "worktree", "add", "-b", "gb-work", root, "origin/main"]);
+  configure(root);
+  const lock = readLockfile().find((entry) => entry.id === BUNDLE);
+  if (!lock) throw new Error("lock missing");
+  await upsertLockEntry({ ...lock, localRoot: root });
+  return { root, clone };
+}
+
+/** `bundle remove` of a writable bundle: unregistered, and its checkout left on disk and named in the result. */
+function expectUnregisteredAndKept(result: { code: number; stderr: string; stdout: string }, root: string): void {
+  expect(result.code, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout).removed.keptCheckout).toBe(root);
+  expect(loadConfig().bundles?.[BUNDLE]).toBeUndefined();
+  expect(readLockfile().find((entry) => entry.id === BUNDLE)).toBeUndefined();
+  expect(fs.existsSync(path.join(root, "knowledge", "hello.md"))).toBe(true);
 }
 
 function makeReadOnly(): void {
@@ -156,8 +186,9 @@ describe("a git bundle checkout with local work", () => {
     expect(fs.existsSync(path.join(root, "knowledge", "committed.md"))).toBe(true);
   }, 90_000);
 
-  test("removing the bundle is refused with local work, and allowed once the work is discarded", async () => {
+  test("removing a read-only bundle is refused with local work, and deletes the checkout once the work is discarded", async () => {
     const root = await checkoutWithLocalWork();
+    makeReadOnly();
     expectRefusedWithWork(await bundleCli("remove", BUNDLE, "--yes"), root);
     expect(loadConfig().bundles?.[BUNDLE]).toBeDefined();
 
@@ -165,13 +196,82 @@ describe("a git bundle checkout with local work", () => {
     const removed = await bundleCli("remove", BUNDLE, "--yes");
     expect(removed.code, removed.stderr).toBe(0);
     expect(loadConfig().bundles?.[BUNDLE]).toBeUndefined();
+    expect(fs.existsSync(root)).toBe(false);
   }, 90_000);
 
-  test("removing a bundle whose checkout has no local work is not refused", async () => {
+  test("removing a writable bundle unregisters it and leaves its checkout on disk", async () => {
     expect((await bundleCli("add", `git+${GIT_URL}`, "--name", BUNDLE, "--writable")).code).toBe(0);
+    const root = checkout();
+    expectUnregisteredAndKept(await bundleCli("remove", BUNDLE, "--yes"), root);
+  }, 90_000);
+
+  test("a writable checkout outside the registry cache with local work is unregistered and left with its work", async () => {
+    const { root } = await checkoutOutsideCache();
+    addLocalWork(root);
+    expectUnregisteredAndKept(await bundleCli("remove", BUNDLE, "--yes"), root);
+    expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");
+    expect(git(["-C", root, "log", "-1", "--format=%s"])).toBe("unpushed work");
+  }, 90_000);
+
+  test("a clean, pushed writable checkout outside the registry cache is unregistered and left on disk", async () => {
+    const { root } = await checkoutOutsideCache();
+    fs.writeFileSync(path.join(root, "knowledge", "pushed.md"), "# Pushed\n");
+    git(["-C", root, "add", "-A"]);
+    git(["-C", root, "commit", "-m", "pushed work"]);
+    git(["-C", root, "push", "origin", "gb-work:main"]);
+    git(["-C", root, "fetch", "origin"]);
+
+    const removed = await withTTY(false, () => runCliCapture(["bundle", "remove", BUNDLE, "--yes", "--format=text"]));
+    expect(removed.code, removed.stderr).toBe(0);
+    expect(removed.stdout).toContain(`The checkout was left at ${root}`);
+    expect(loadConfig().bundles?.[BUNDLE]).toBeUndefined();
+    expect(fs.existsSync(path.join(root, "knowledge", "pushed.md"))).toBe(true);
+  }, 90_000);
+
+  test("a read-only checkout outside the registry cache is not akm's to delete: it is left, and its clone untouched", async () => {
+    const { root, clone } = await checkoutOutsideCache();
+    addLocalWork(root);
+    makeReadOnly();
     const removed = await bundleCli("remove", BUNDLE, "--yes");
     expect(removed.code, removed.stderr).toBe(0);
     expect(loadConfig().bundles?.[BUNDLE]).toBeUndefined();
+    expect(readLockfile().find((entry) => entry.id === BUNDLE)).toBeUndefined();
+    expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");
+    expect(git(["-C", clone, "worktree", "list", "--porcelain"])).toContain(root);
+  }, 90_000);
+
+  test("removing a read-only bundle whose content root is nested deletes the whole checkout, not only the root", async () => {
+    const seed = path.join(storage.root, "nested-seed");
+    git(["clone", bare, seed]);
+    configure(seed);
+    fs.mkdirSync(path.join(seed, "pkg", ".stash"), { recursive: true });
+    fs.writeFileSync(path.join(seed, "pkg", ".stash", ".keep"), "");
+    git(["-C", seed, "mv", "knowledge", "pkg/knowledge"]);
+    git(["-C", seed, "add", "-A"]);
+    git(["-C", seed, "commit", "-m", "nest the content"]);
+    git(["-C", seed, "push", "origin", "main"]);
+    expect((await bundleCli("add", `git+${GIT_URL}`, "--name", BUNDLE, "--writable")).code).toBe(0);
+    const root = checkout();
+    const top = git(["-C", root, "rev-parse", "--show-toplevel"]);
+    expect(root).toBe(path.join(top, "pkg"));
+    makeReadOnly();
+
+    const removed = await bundleCli("remove", BUNDLE, "--yes");
+    expect(removed.code, removed.stderr).toBe(0);
+    expect(fs.existsSync(top)).toBe(false);
+  }, 90_000);
+
+  test("re-adding a read-only bundle refuses while the checkout it would delete holds local work", async () => {
+    const root = await checkoutWithLocalWork();
+    makeReadOnly();
+    expectRefusedWithWork(await bundleCli("add", `git+${GIT_URL}`, "--name", BUNDLE), root);
+    expect(checkout()).toBe(root);
+
+    discardWork(root);
+    const readded = await bundleCli("add", `git+${GIT_URL}`, "--name", BUNDLE);
+    expect(readded.code, readded.stderr).toBe(0);
+    expect(checkout()).not.toBe(root);
+    expect(fs.existsSync(root)).toBe(false);
   }, 90_000);
 
   test("re-adding without --writable over the checkout refuses and keeps the work", async () => {

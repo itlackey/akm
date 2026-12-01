@@ -8,7 +8,7 @@ import { adapterSkipMessage, adapterSkipOf } from "../../core/adapter/adapter-sk
 import { isBundleSlug } from "../../core/asset/asset-ref";
 import { adapterAddressedBy, assertKnownAdapter, detectBundleAdapter } from "../../core/assets/gate";
 import { slugForRegistryId, validateExplicitBundleName } from "../../core/bundle-id";
-import { isHttpUrl, resolveStashDir } from "../../core/common";
+import { isHttpUrl, isWithin, resolveStashDir } from "../../core/common";
 import type { AkmConfig, BundleConfigEntry, SourceConfigEntry } from "../../core/config/config";
 import {
   bundleEntryToSourceEntry,
@@ -25,6 +25,7 @@ import { deriveBundleId } from "../../indexer/installations";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef } from "../../registry/resolve";
 import type { InstalledBundle } from "../../registry/types";
+import { deletableInstallDir } from "../../sources/providers/install-dir";
 import { detectStashRoot } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { storeSecretResolver } from "../../sources/snapshot-fetchers/secret-seam";
@@ -334,6 +335,9 @@ async function addRegistryStash(
   const priorLock = existingBundleKey ? readLockfile().find((entry) => entry.id === existingBundleKey) : undefined;
   const existingWritable = existingBundle?.writable === true;
   const effectiveWritable = writable === true || existingWritable;
+  // A read-only root this re-add moves off is deleted below, so refuse now, before anything changes, while its
+  // checkout holds local work. A writable checkout is never deleted.
+  const priorDir = !existingWritable && priorLock?.localRoot ? deletableInstallDir(priorLock.localRoot) : undefined;
   const requiredRoots =
     priorLock?.localRoot && existingBundle ? [path.resolve(priorLock.localRoot, existingBundle.root ?? ".")] : [];
   const synced = await syncFromRef(ref, {
@@ -367,10 +371,6 @@ async function addRegistryStash(
     explicitName,
   );
 
-  // The prior materialized root (if this is a re-install) — read BEFORE the lock
-  // upsert overwrites it, so a moved cache root can be cleaned afterwards.
-  const priorLocalRoot = priorLock?.localRoot;
-
   await upsertLockEntry({
     id: bundleId,
     source: synced.source,
@@ -383,13 +383,12 @@ async function addRegistryStash(
     installedAt: synced.syncedAt,
   });
 
-  // Clean up the old materialized root on re-install (moved cache). A writable
-  // checkout may hold local work and is never removed; a read-only snapshot
-  // (including one just promoted to writable, #1296) is.
-  if (!existingWritable && priorLocalRoot && path.resolve(priorLocalRoot) !== path.resolve(synced.contentDir)) {
+  // Clean up the old read-only install on re-install (moved cache), including one just promoted to writable (#1296),
+  // unless the new root is inside it.
+  if (priorDir && !isWithin(synced.contentDir, priorDir)) {
     try {
       // asset-io: install
-      fs.rmSync(priorLocalRoot, { recursive: true, force: true });
+      fs.rmSync(priorDir, { recursive: true, force: true });
     } catch {
       // Best-effort cleanup only.
     }

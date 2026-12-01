@@ -1751,11 +1751,19 @@ akm bundle remove my-provider --yes        # Skip the confirmation prompt
 | --- | --- |
 | `-y`, `--yes` | Skip the confirmation prompt |
 
-Removing a git bundle deletes or abandons its checkout, so it is refused (exit 78,
-`SOURCE_HAS_LOCAL_WORK`) while the checkout holds local work: uncommitted files
-(up to five are named) or commits that are not on its upstream. The error names
-the checkout, the paths and the commits. Push, move or discard them, then remove
-again; there is no flag that bypasses the refusal.
+A writable git bundle is unregistered and its checkout is left on disk, since it
+can hold work akm cannot see (ignored files, stashes, other branches). The result
+names it in `removed.keptCheckout`, and text output prints where it was left;
+delete it yourself when you no longer need it.
+
+akm deletes only what it created: a read-only bundle's directory inside akm's
+cache, its whole git checkout when it has one. A read-only checkout elsewhere is
+left as it is. Removing a read-only bundle whose checkout akm deletes is refused
+(exit 78, `SOURCE_HAS_LOCAL_WORK`) while the checkout holds local work: uncommitted
+files (up to five are named) or commits that are not on its upstream. The error
+names the checkout, the paths and the commits. Push, move or discard them, then
+remove again; there is no flag that bypasses the refusal. A lockless git source
+(`--provider git`) keeps its mirror, and its removal is refused the same way.
 
 ### bundle update
 

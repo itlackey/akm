@@ -387,6 +387,8 @@ export interface RemoveResponse {
     ref: string;
     cacheDir: string;
     stashRoot: string;
+    /** A writable git bundle's checkout, which remove leaves on disk for the person to delete. */
+    keptCheckout?: string;
   };
   config: {
     sourceCount: number;
