@@ -117,37 +117,16 @@ function candidatePackageVersion(): string {
   return version;
 }
 
-/** Each akm row's id with its five cron fields. */
-function cronSchedules(crontab: string): string[] {
-  const lines = crontab.split(/\r?\n/);
-  return lines.flatMap((line, index) => {
-    const id = /^# akm:task (.+) BEGIN$/.exec(line)?.[1];
-    const fields = (lines[index + 1] ?? "").split(/\s+/).slice(0, 5).join(" ");
-    return id ? [`${id} ${fields}`] : [];
-  });
-}
-
-/** Each akm row's id with its launcher: the words after its `NAME=value` environment, up to where akm's own arguments start. */
-function cronLaunchers(crontab: string): string[] {
-  const lines = crontab.split(/\r?\n/);
-  return lines.flatMap((line, index) => {
-    const id = /^# akm:task (.+) BEGIN$/.exec(line)?.[1];
-    if (!id) return [];
-    const words = withoutAssignments((lines[index + 1] ?? "").split(/\s+/).slice(5));
-    return [`${id} ${words.slice(0, akmArgsStart(words)).join(" ")}`];
-  });
-}
-
 /**
- * Where a row's akm arguments start, after its launcher: `--scheduler-context` (0.9), `task run <ref>`, or
- * `run <ref> --scheduled`. A launcher can hold a `run` of its own (`bun run`), so a bare `run` counts only when
- * `--scheduled` follows its ref.
+ * Where a row's akm arguments start, after its launcher: `--scheduler-context` (0.9), `task run <ref>`,
+ * `task dispatch`, or `run <ref> --scheduled`. A launcher can hold a `run` of its own (`bun run`), so a bare `run`
+ * counts only when `--scheduled` follows its ref.
  */
 function akmArgsStart(words: string[]): number {
   return words.findIndex(
     (word, at) =>
       word === "--scheduler-context" ||
-      (word === "task" && words[at + 1] === "run") ||
+      (word === "task" && (words[at + 1] === "run" || words[at + 1] === "dispatch")) ||
       (word === "run" && words[at + 2] === "--scheduled"),
   );
 }
@@ -183,8 +162,6 @@ for (const origin of upgradeOrigins()) {
     let originWritesInlineRows: boolean;
     /** Whether the previous release reads the candidate's index (see READS_CANDIDATE_INDEX_SINCE). */
     let originReadsIndex: boolean;
-    /** The rows step 5's dry run plans to rewrite; step 6's sync must rewrite exactly these. */
-    let plannedUpdates: string[] = [];
     let home: UpgradeHome;
     /** `migrate apply`'s plan, from test 3. */
     let applied: { status?: string; assetEngineKeys?: { notes?: string[] } };
@@ -265,6 +242,17 @@ for (const origin of upgradeOrigins()) {
       // running `akm migrate apply` first — the candidate reads what the old
       // release wrote.
       const crontab = fs.readFileSync(home.fakeCrontab, "utf8");
+      // A release before INLINE_SCHEDULER_ROWS_SINCE wrote rows that name a `--scheduler-context` descriptor; a
+      // release since then wrote inline rows.
+      if (originWritesInlineRows) {
+        expect(crontab).not.toContain("--scheduler-context");
+        for (const id of [home.taskIds.a, home.taskIds.b]) {
+          const row = extractCronCommandContaining(crontab, id);
+          expect(row.startsWith(`AKM_BUNDLE_DIR=${home.stashDir} `), row).toBe(true);
+        }
+      } else {
+        expect(crontab).toContain("--scheduler-context");
+      }
       const command = extractCronCommandContaining(crontab, home.taskIds.a);
       const executed = await runLauncher("/bin/sh", ["-c", command], home.env);
       expect(executed.status, executed.stderr).toBe(0);
@@ -279,9 +267,17 @@ for (const origin of upgradeOrigins()) {
     test("2. candidate migrate status is current or ready with no blockers", async () => {
       const result = await runLauncher(candidateLauncher, ["migrate", "status"], home.env);
       expect(result.status, result.stderr).toBe(0);
-      const plan = JSON.parse(result.stdout) as { status?: string; blockers?: string[] };
+      const plan = JSON.parse(result.stdout) as {
+        status?: string;
+        blockers?: string[];
+        scheduler?: { rows?: string[] };
+      };
       expect(["current", "ready"]).toContain(plan.status ?? "");
       expect(plan.blockers ?? []).toEqual([]);
+      // Every per-task row the origin wrote moves to the dispatch row, the ones it left disabled included.
+      expect([...(plan.scheduler?.rows ?? [])].sort()).toEqual(
+        [home.taskIds.a, home.taskIds.b, ...home.disabledRows].sort(),
+      );
     });
 
     test("2b. before `migrate apply` the origin model config loads; only the 0.9 engines form warns about migration", async () => {
@@ -329,6 +325,12 @@ for (const origin of upgradeOrigins()) {
       for (const [name, bundle] of Object.entries(configAfterApply.bundles ?? {})) {
         expect(bundle, `bundle ${JSON.stringify(name)}`).not.toHaveProperty("components");
       }
+
+      // The scheduler step moved every per-task row the origin wrote, the disabled ones included, to the one
+      // `akm task dispatch` row.
+      const crontab = fs.readFileSync(home.fakeCrontab, "utf8");
+      expect([...crontab.matchAll(/^# akm:task (\S+) BEGIN$/gm)].map((match) => match[1])).toEqual(["dispatch"]);
+      expect(extractCronCommandContaining(crontab, "task dispatch")).toContain(livePrefix);
 
       const status = await runLauncher(candidateLauncher, ["migrate", "status"], home.env);
       expect(status.status, status.stderr).toBe(0);
@@ -480,86 +482,44 @@ for (const origin of upgradeOrigins()) {
       expect(taskList.status, taskList.stderr).toBe(0);
     });
 
-    test("5. task sync --dry-run reconciles each previous-release row in place: each row updated or unchanged; no adds, no failures, and no removals but the rows the origin left disabled", async () => {
-      // A release before INLINE_SCHEDULER_ROWS_SINCE wrote rows that name a
-      // `--scheduler-context` descriptor; a release since then wrote inline
-      // rows. A row the previous release wrote differently from the candidate
-      // is rewritten in place once; one it already wrote as the candidate does
-      // is unchanged. None is added or removed. Step 6 checks the rows the sync
-      // leaves.
-      const crontab = fs.readFileSync(home.fakeCrontab, "utf8");
-      if (originWritesInlineRows) {
-        expect(crontab).not.toContain("--scheduler-context");
-        for (const id of [home.taskIds.a, home.taskIds.b]) {
-          const command = extractCronCommandContaining(crontab, id);
-          expect(command.startsWith(`AKM_BUNDLE_DIR=${home.stashDir} `), command).toBe(true);
-        }
-      } else {
-        expect(crontab).toContain("--scheduler-context");
-      }
-      // The only removals are the rows the origin left commented out (disabled), and a dry run that would remove
-      // exits 1.
+    test("5. after `migrate apply`, task sync --dry-run keeps the dispatch row: nothing to add, update or remove, no failures", async () => {
       const result = await runLauncher(candidateLauncher, ["task", "sync", "--dry-run"], home.env);
-      expect(result.status, result.stderr).toBe(home.disabledRows.length > 0 ? 1 : 0);
+      expect(result.status, result.stderr).toBe(0);
       const preview = JSON.parse(result.stdout) as {
-        adds?: { id: string }[];
-        updates?: { id: string }[];
-        removes?: { id: string }[];
+        adds?: unknown[];
+        updates?: unknown[];
+        removes?: unknown[];
         unchanged?: string[];
         failures?: unknown[];
       };
       expect(preview.failures ?? []).toEqual([]);
       expect(preview.adds ?? []).toEqual([]);
-      expect((preview.removes ?? []).map((remove) => remove.id).sort()).toEqual([...home.disabledRows].sort());
-      plannedUpdates = (preview.updates ?? []).map((update) => update.id).sort();
-      const bothRows = [home.taskIds.a, home.taskIds.b].sort();
-      expect([...plannedUpdates, ...(preview.unchanged ?? [])].sort()).toEqual(bothRows);
+      expect(preview.updates ?? []).toEqual([]);
+      expect(preview.removes ?? []).toEqual([]);
+      expect(preview.unchanged ?? []).toEqual(["dispatch"]);
     });
 
-    test("6. task sync (plain, no --rebind) keeps a/b scheduled inside `live`; c stays absent", async () => {
-      // Plain `task sync` is what an upgrading user actually runs — no other
-      // command sits between "install the new package" and "the scheduler
-      // keeps working". An installed binding whose schedule/inputs already
-      // match the desired state is left exactly as recorded, not implicitly
-      // repointed at whichever binary is running sync today (`--rebind` is
-      // the explicit "replace installed bindings with the current invocation"
-      // flag; see tasks-cli.ts) — there is nothing here for it to fix: the
-      // candidate was installed OVER `live` in place, so the launcher path a/b
-      // already embed still resolves inside `live` unchanged.
+    test("6. task sync (plain, no --rebind) keeps the dispatch row inside `live` and writes no per-task row; a and b are enabled, c is not", async () => {
+      // Plain `task sync` is what an upgrading user actually runs. After `migrate apply` the host is in dispatch mode,
+      // which a sync keeps: the dispatch row is left as written, and no per-task row comes back.
       const before = fs.readFileSync(home.fakeCrontab, "utf8");
       const result = await runLauncher(candidateLauncher, ["task", "sync"], home.env);
       expect(result.status, result.stderr).toBe(0);
-      const synced = JSON.parse(result.stdout) as { installed?: string[]; updated?: string[]; removed?: string[] };
+      const synced = JSON.parse(result.stdout) as {
+        installed?: string[];
+        updated?: string[];
+        removed?: string[];
+        unchanged?: string[];
+      };
       expect(synced.installed ?? []).toEqual([]);
-      expect([...(synced.removed ?? [])].sort()).toEqual([...home.disabledRows].sort());
-      // The rows step 5 planned to rewrite, and only those, are rewritten in place.
-      expect([...(synced.updated ?? [])].sort()).toEqual(plannedUpdates);
-
-      const crontab = fs.readFileSync(home.fakeCrontab, "utf8");
-      const commandA = extractCronCommandContaining(crontab, home.taskIds.a);
-      const commandB = extractCronCommandContaining(crontab, home.taskIds.b);
-      expect(commandA).toContain(livePrefix);
-      expect(commandB).toContain(livePrefix);
-      expect(crontab.includes(home.taskIds.c)).toBe(false);
-      // Each row is its command plus its schedule: the descriptor argument is
-      // gone (rewritten away, or never written by an inline origin), its one
-      // value (the working stash) is set inline, and every row keeps its
-      // launcher and its time.
-      expect(crontab).not.toContain("--scheduler-context");
-      expect(commandA.startsWith(`AKM_BUNDLE_DIR=${home.stashDir} `)).toBe(true);
-      expect(commandA).toContain(`AKM_CONFIG_DIR=${path.join(home.env.XDG_CONFIG_HOME ?? "", "akm")} `);
-      expect(commandA).toContain(`AKM_DATA_DIR=${path.join(home.env.XDG_DATA_HOME ?? "", "akm")} `);
-      const kept = (rows: string[]) => rows.filter((row) => !home.disabledRows.includes(row.split(" ")[0] as string));
-      expect(cronSchedules(crontab)).toEqual(kept(cronSchedules(before)));
-      expect(cronLaunchers(crontab)).toEqual(kept(cronLaunchers(before)));
-      // The rewritten rows are current: a second sync changes nothing.
-      const again = await runLauncher(candidateLauncher, ["task", "sync", "--dry-run"], home.env);
-      expect(again.status, again.stderr).toBe(0);
-      const second = JSON.parse(again.stdout) as { updates?: unknown[]; unchanged?: string[] };
-      expect(second.updates ?? []).toEqual([]);
-      expect([...(second.unchanged ?? [])].sort()).toEqual([home.taskIds.a, home.taskIds.b].sort());
+      expect(synced.updated ?? []).toEqual([]);
+      expect(synced.removed ?? []).toEqual([]);
+      expect(synced.unchanged ?? []).toEqual(["dispatch"]);
+      expect(fs.readFileSync(home.fakeCrontab, "utf8")).toBe(before);
+      expect(before).not.toContain("--scheduler-context");
+      expect(extractCronCommandContaining(before, "task dispatch")).toContain(livePrefix);
       // This host's choice is a and b: granted by the origin's `task enable`, or, for an origin before grants, taken
-      // from the rows its `task add` installed.
+      // by `migrate apply` from the rows its `task add` installed.
       const configGet = await runLauncher(candidateLauncher, ["config", "get", "scheduler.enabled"], home.env);
       expect(configGet.status, configGet.stderr).toBe(0);
       const enabled = (JSON.parse(configGet.stdout) as string[] | null) ?? [];
@@ -572,10 +532,22 @@ for (const origin of upgradeOrigins()) {
       expect(enabled.some((ref) => ref.endsWith(`tasks/${home.taskIds.c}`))).toBe(false);
     });
 
-    test("7. the generated cron command for scheduled-a runs the CANDIDATE and writes a task log", async () => {
+    test("7. the dispatch row runs the CANDIDATE, and its launcher starts scheduled-a as dispatch does and writes a task log", async () => {
       const crontab = fs.readFileSync(home.fakeCrontab, "utf8");
-      const command = extractCronCommandContaining(crontab, home.taskIds.a);
-      const executed = await runLauncher("/bin/sh", ["-c", command], home.env);
+      const command = extractCronCommandContaining(crontab, "task dispatch");
+      const dispatched = await runLauncher("/bin/sh", ["-c", command], home.env);
+      expect(dispatched.status, dispatched.stderr).toBe(0);
+      // `akm task dispatch` starts a due entry with the invocation its per-task row had: `run <ref> --scheduled`.
+      const tokens = withoutAssignments(command.split(/\s+/));
+      const argsIndex = akmArgsStart(tokens);
+      if (argsIndex <= 0) throw new Error(`Could not find akm's arguments in generated command: ${command}`);
+      const [rowRuntime, ...rowRuntimeArgs] = tokens.slice(0, argsIndex);
+      if (!rowRuntime) throw new Error(`Could not extract an invocation from command: ${command}`);
+      const executed = await runLauncher(
+        rowRuntime,
+        [...rowRuntimeArgs, "run", `stash//tasks/${home.taskIds.a}`, "--scheduled"],
+        home.env,
+      );
       expect(executed.status, executed.stderr).toBe(0);
 
       const history = await runLauncher(
@@ -590,19 +562,14 @@ for (const origin of upgradeOrigins()) {
       expect(row.status).toBe("completed");
       expect(row.log && fs.existsSync(row.log)).toBe(true);
 
-      // Prove the row that just ran was the CANDIDATE, not the previous
-      // release still installed at `previous-readback`: the generated command
-      // is the resolved invocation argv (one token per element — see
+      // Prove the row runs the CANDIDATE, not the previous release still
+      // installed at `previous-readback`: the generated command is the
+      // resolved invocation argv (one token per element — see
       // buildScheduledInvocation/resolveAkmInvocation in
       // src/tasks/backends/cron.ts and src/tasks/resolve-akm-bin.ts, unquoted
       // via quoteForCron since fixture paths never contain shell-special
-      // characters) followed by `run <ref> --scheduled`. Strip that tail
-      // and re-invoke the same resolved argv with `--version` instead.
-      const tokens = withoutAssignments(command.split(/\s+/));
-      const argsIndex = akmArgsStart(tokens);
-      if (argsIndex <= 0) throw new Error(`Could not find akm's arguments in generated command: ${command}`);
-      const [rowRuntime, ...rowRuntimeArgs] = tokens.slice(0, argsIndex);
-      if (!rowRuntime) throw new Error(`Could not extract an invocation from command: ${command}`);
+      // characters) followed by `task dispatch`. Re-invoke the same resolved
+      // argv with `--version` instead.
       const version = await runLauncher(rowRuntime, [...rowRuntimeArgs, "--version"], home.env);
       expect(version.status, version.stderr).toBe(0);
       expect(version.stdout).toContain(candidateVersion);

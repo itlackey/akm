@@ -578,7 +578,8 @@ none for the default. Only one installation per user can use dispatch mode;
 installed. In dispatch mode an
 `@reboot` entry never starts, and sync reports it. Per-task rows are
 Deprecated and removed in 0.11, where the dispatch row is the only entry;
-a sync that writes them says so in `warnings`.
+a sync that writes them says so in `warnings`. `akm migrate apply` makes the same
+switch (its `scheduler` step, under [migrate](#migrate)).
 
 `akm doctor explain <ref>` takes a task ref or id (`--bundle` selects the
 bundle), or a workflow ref (`workflows/<name>`), and prints the same secret-free,
@@ -2866,7 +2867,21 @@ it, then upgrade again. Otherwise the steps, in order:
 9. superseded residue removed (`deadResidue`): pre-0.9.0 `.akm` leftovers in
    the stash, and the transaction-journal, maintenance-barrier, lock-mutex and
    version-stamp files older releases kept under `$DATA`, `$STATE` and
-   `$CONFIG`.
+   `$CONFIG`;
+10. this installation's per-task rows in the OS scheduler, in every shape an
+    earlier akm wrote (`--scheduler-context` rows included), moved to the one row
+    that runs [`akm task dispatch`](#task-dispatch) every minute (`scheduler`:
+    `rows`, the rows that move, and `enabled`, the refs dispatch starts). It is
+    the switch `akm doctor scheduler sync --dispatch` makes, except that the
+    dispatch row is written before the old rows are removed, so a failure leaves
+    them firing and the next apply finishes. A config with no `scheduler.enabled`
+    first gets one, from what the rows ran (a disabled row's task is not on it).
+    A failure the sync reports (an enabled `@reboot` entry, which dispatch never
+    starts, a task source it cannot read, an enabled ref whose task is gone)
+    blocks the step and changes nothing. Another installation's
+    rows, and a host with no `crontab`, are left alone. An old row keeps working
+    until 0.11 if this never runs; `akm doctor scheduler sync --no-dispatch` puts
+    the per-task rows back.
 
 ```sh
 akm migrate status

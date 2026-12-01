@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `akm migrate apply` now moves this installation's per-task scheduler rows, every shape an earlier akm wrote (`--scheduler-context` rows included), to the single row that runs `akm task dispatch` every minute. It writes the dispatch row before it removes the old rows, so a failure leaves them firing, and a config with no `scheduler.enabled` first gets one from what the rows ran. `akm migrate status` lists the rows under `scheduler`. Old rows keep working until 0.11 on an install that is never migrated; `akm doctor scheduler sync --no-dispatch` puts the per-task rows back. See [migrate](docs/reference/cli.md#migrate).
 - The refusal of an install older than 0.9.15 now names akm 0.9.32 as the release to migrate through: install it (`npm i -g akm-cli@0.9.32`), run `akm migrate apply`, then upgrade again. It said "akm 0.9.x". `akm migrate status` and `apply` now find such an install before any step, from a `state.db` with fewer migrations than 0.9.15 applied or a config in the `stashDir`/`sources[]`/`installed[]` layout, and block (exit 1) with that one message, changing no file.
 
 ## [0.10.261138] - 2026-12-01

@@ -26,6 +26,7 @@ interface MigrationPlanResult {
   bundlePolicy?: { changed: number; notes?: string[] };
   proposalRecords?: { changed: number; message: string };
   indexRows?: { changed: number; message: string };
+  scheduler?: { message: string; warnings?: string[] };
   taskFilesV5?: { filePath: string; notes?: readonly string[]; guidance?: string }[];
   workflowFiles?: { message: string };
   backupPath?: string;
@@ -73,6 +74,7 @@ export function formatMigratePlain(result: unknown): string | null {
   if (plan.bundlePolicy) lines.push(`    bundle policy: ${plan.bundlePolicy.changed} change(s)`);
   if (plan.proposalRecords && plan.proposalRecords.changed > 0) lines.push(`    ${plan.proposalRecords.message}`);
   if (plan.indexRows && plan.indexRows.changed > 0) lines.push(`    ${plan.indexRows.message}`);
+  if (plan.scheduler) lines.push(`    ${plan.scheduler.message}`);
 
   if (plan.blockers?.length) {
     lines.push("", "blockers:", ...plan.blockers.map((blocker) => `  - ${blocker}`));
@@ -99,6 +101,10 @@ export function formatMigratePlain(result: unknown): string | null {
   if (v5Guidance?.length) lines.push("", "how to fix:", ...v5Guidance);
 
   if (plan.workflowFiles) lines.push("", `workflow files: ${plan.workflowFiles.message}`);
+
+  if (plan.scheduler?.warnings?.length) {
+    lines.push("", "scheduler notes:", ...plan.scheduler.warnings.map((warning) => `  - ${warning}`));
+  }
 
   if (plan.assetContentRefs?.shadowed?.length) {
     lines.push(

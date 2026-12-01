@@ -32,11 +32,10 @@ export const HOME_DEVIATIONS: readonly string[] = [
     "every 0.9.17 candidate), ignore `--name` on a registry add (npm, `github:`, git) and key the bundle " +
     "`extracted`, a slug of its extracted cache directory's basename. For those origins the key is read back " +
     "from `bundle list`: an upgraded home really carries it, and the candidate keeps an installed bundle's key.",
-  "Steps 5 and 6 expect the candidate to rewrite the previous release's scheduler rows only when the origin " +
-    "predates 0.9.17-alpha.7: until then a row named a `--scheduler-context` descriptor, so the first " +
-    "`task sync` shows each row as an update. From 0.9.17-alpha.7 on (0.9.17 is the `previous` origin of every " +
-    "0.9.18 candidate) the origin already writes the inline `AKM_BUNDLE_DIR=… task run …` row the candidate " +
-    "writes, so a dry run lists each row as unchanged and a plain sync updates nothing.",
+  "Step 0 expects the previous release's scheduler rows to name a `--scheduler-context` descriptor only when the " +
+    "origin predates 0.9.17-alpha.7; from then on the origin writes the inline `AKM_BUNDLE_DIR=… task run …` " +
+    "row. Either shape fires under the candidate, and step 3's `migrate apply` moves every one of them to the " +
+    "`akm task dispatch` row, so steps 5 to 7 see that row alone.",
 ];
 
 /**
@@ -81,7 +80,7 @@ export interface UpgradeHome {
   readonly fakeCrontab: string;
   readonly configPath: string;
   readonly taskIds: UpgradeHomeTaskIds;
-  /** Tasks the origin left in the crontab as commented-out (disabled) rows, which the candidate's sync removes. */
+  /** Tasks the origin left in the crontab as commented-out (disabled) rows, which `migrate apply` removes. */
   readonly disabledRows: readonly string[];
   readonly bundles: UpgradeHomeBundles;
   readonly searchTerm: string;
