@@ -36,8 +36,9 @@ In order, every run applies (or, under `status`, plans):
    lists the entry names, never a value), and a leftover `models.json` is folded
    into the `models` of the connections and harnesses it names. A config older
    than 0.9.15 (the legacy `stashDir`/`sources[]`/`installed` layout) is not
-   converted by 0.10: it blocks with a message to run `akm migrate apply` under
-   akm 0.9.x first. What each retired key becomes is the table in
+   converted by 0.10: `akm migrate` blocks before any step, with a message to
+   install akm 0.9.32, run `akm migrate apply` under it, then upgrade. What
+   each retired key becomes is the table in
    [Configuration](../reference/configuration.md#the-engines-form).
 2. **Pending `state.db` migrations** (`stateMigrations`). Any command that opens
    `state.db` applies them; this step does it up front and reports what ran. A

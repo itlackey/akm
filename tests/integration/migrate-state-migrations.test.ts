@@ -20,16 +20,18 @@ import { loadConfig, resetConfigCache } from "../../src/core/config/config";
 import { STATE_MIGRATIONS } from "../../src/core/state/migrations";
 import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
+import { belowFloorRemedy } from "../../src/migrate/floor";
 import { runMigration } from "../../src/migrate/run";
 import { openDatabase } from "../../src/storage/database";
 import { runMigrations } from "../../src/storage/sqlite-migrations";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 
-const BEFORE_018 = STATE_MIGRATIONS.slice(
+// The ledger of an install at the migration floor: an older one is refused before any step (floor.test.ts).
+const BEFORE_028 = STATE_MIGRATIONS.slice(
   0,
-  STATE_MIGRATIONS.findIndex((migration) => migration.id === "018-drop-dead-lane-schema"),
+  STATE_MIGRATIONS.findIndex((migration) => migration.id === "028-improve-ledger"),
 );
-const FROM_018 = STATE_MIGRATIONS.slice(BEFORE_018.length).map((migration) => migration.id);
+const FROM_028 = STATE_MIGRATIONS.slice(BEFORE_028.length).map((migration) => migration.id);
 
 let storage: IsolatedAkmStorage;
 beforeEach(() => {
@@ -41,14 +43,14 @@ afterEach(() => {
   storage.cleanup();
 });
 
-/** A state.db whose ledger stops exactly before 018, holding a dead-lane row 018 drops. */
-function seedBefore018(file: string): void {
+/** A state.db whose ledger stops exactly before 028, holding a row in a table 028 drops. */
+function seedBefore028(file: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const seeded = openDatabase(file);
-  runMigrations(seeded, BEFORE_018);
+  runMigrations(seeded, BEFORE_028);
   seeded
-    .prepare("INSERT INTO consolidation_judged (entry_key, content_hash, judged_at, outcome) VALUES (?, ?, ?, ?)")
-    .run("memories/hostile", "seeded-before-018", "2026-08-24T03:00:00.000Z", "actioned");
+    .prepare("INSERT INTO improve_gate_thresholds (phase, threshold, updated_at) VALUES (?, ?, ?)")
+    .run("reflect", 3, 1_787_000_000_000);
   seeded.close();
 }
 
@@ -100,37 +102,37 @@ function writeRetiredConfigKeysConfig(configDir: string): string {
 
 test("status names the pending state migrations without applying them", async () => {
   const file = getStateDbPath();
-  seedBefore018(file);
+  seedBefore028(file);
 
   const plan = await runMigration({ apply: false });
 
-  expect(plan.stateMigrations).toEqual({ pending: FROM_018 });
+  expect(plan.stateMigrations).toEqual({ pending: FROM_028 });
   // Pending state reads as "ready" (apply would change state.db), never "blocked".
   expect(plan.status).toBe("ready");
-  expect(ledgerLength(file)).toBe(BEFORE_018.length);
+  expect(ledgerLength(file)).toBe(BEFORE_028.length);
 });
 
 test("apply applies the pending state migrations, with the safety copy, and the task migrators then open state.db", async () => {
   const file = getStateDbPath();
-  seedBefore018(file);
+  seedBefore028(file);
 
   const plan = await runMigration({ apply: true });
 
   const state = plan.stateMigrations as { applied: string[]; safetyCopyPath?: string };
-  expect(state.applied).toEqual(FROM_018);
-  expect(state.safetyCopyPath).toMatch(/state\.db\.pre-018-drop-dead-lane-schema\./);
+  expect(state.applied).toEqual(FROM_028);
+  expect(state.safetyCopyPath).toMatch(/state\.db\.pre-028-improve-ledger\./);
   expect(fs.existsSync(state.safetyCopyPath as string)).toBe(true);
   expect(ledgerLength(file)).toBe(STATE_MIGRATIONS.length);
   expect(stateDbOpens(file)).toBe(true);
   // The task-file step ran after it and found nothing to do.
   expect(plan.status).toBe("current");
   expect(plan.taskFiles?.changed).toBe(0);
-  // The row 018 dropped survives in the verified safety copy.
+  // The row 028 dropped survives in the verified safety copy.
   const copy = openDatabase(state.safetyCopyPath as string, { readonly: true });
   try {
-    expect((copy.prepare("SELECT COUNT(*) AS count FROM consolidation_judged").get() as { count: number }).count).toBe(
-      1,
-    );
+    expect(
+      (copy.prepare("SELECT COUNT(*) AS count FROM improve_gate_thresholds").get() as { count: number }).count,
+    ).toBe(1);
   } finally {
     copy.close();
   }
@@ -138,7 +140,7 @@ test("apply applies the pending state migrations, with the safety copy, and the 
 
 test("apply is idempotent: a second run reports nothing pending and takes no copy", async () => {
   const file = getStateDbPath();
-  seedBefore018(file);
+  seedBefore028(file);
   await runMigration({ apply: true });
 
   const again = await runMigration({ apply: true });
@@ -149,13 +151,13 @@ test("apply is idempotent: a second run reports nothing pending and takes no cop
 
 test("dry-run reports the pending state migrations and applies nothing", async () => {
   const file = getStateDbPath();
-  seedBefore018(file);
+  seedBefore028(file);
 
   const plan = await runMigration({ apply: false });
 
-  expect(plan.stateMigrations).toEqual({ pending: FROM_018 });
+  expect(plan.stateMigrations).toEqual({ pending: FROM_028 });
   expect(plan.status).toBe("ready");
-  expect(ledgerLength(file)).toBe(BEFORE_018.length);
+  expect(ledgerLength(file)).toBe(BEFORE_028.length);
 });
 
 test("dry-run reports a pending retired top-level and nested key removal, leaving the config file unchanged", async () => {
@@ -226,7 +228,7 @@ test("experimental.web survives `akm migrate apply`, run twice", async () => {
   expect(written.experimental).toEqual({ web });
 });
 
-test("a pre-0.9.15 stashDir/sources config is not converted: apply blocks on it, naming akm 0.9.x, and leaves the file unchanged", async () => {
+test("a pre-0.9.15 stashDir/sources config is not converted: apply blocks on it, naming the bridge release, and leaves the file unchanged", async () => {
   const configPath = writeLegacySourceShapeConfig(storage.configDir, storage.stashDir);
   const before = fs.readFileSync(configPath, "utf8");
 
@@ -234,6 +236,6 @@ test("a pre-0.9.15 stashDir/sources config is not converted: apply blocks on it,
 
   expect(plan.configFile).toBeUndefined();
   expect(plan.status).toBe("blocked");
-  expect(plan.blockers.join("\n")).toMatch(/predates akm 0\.9\.15.*akm migrate apply.* with akm 0\.9\.x/);
+  expect(plan.blockers).toEqual([belowFloorRemedy(`The config ${configPath}`)]);
   expect(fs.readFileSync(configPath, "utf8")).toBe(before);
 });

@@ -23,9 +23,9 @@ import { readModelsFile } from "./models-file";
  * an `extends` base: JSONC parse already done by the caller, then the retired
  * `engines` form read as `connections`/`harnesses` ({@link readRetiredEngines})
  * and the `configVersion` read ({@link readConfigVersion}). Unknown keys are not an
- * error: the schema drops them in memory. A shape older than 0.9.15 is not
- * converted here; it fails validation with a message naming `akm migrate
- * apply` under akm 0.9.x. Shared by {@link parseAndValidateConfigText} (the
+ * error: the schema drops them in memory. A shape older than the migration
+ * floor is not converted here; it fails validation with the floor's remedy
+ * (`belowFloorRemedy`). Shared by {@link parseAndValidateConfigText} (the
  * local file) and {@link resolveExtendsChain} (each base in the chain) so a
  * fleet-shared base config can carry its own `configVersion` independently of
  * the file that extends it.

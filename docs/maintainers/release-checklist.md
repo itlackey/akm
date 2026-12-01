@@ -244,6 +244,33 @@ Latest release.
 that name is archived as the tag `archive/release-0.11.0`
 ([Branch model](#branch-model)).
 
+## Raising the migration floor
+
+The floor is `MIGRATION_FLOOR` in `src/migrate/floor.ts`: the oldest release
+whose install `akm migrate apply` converts. It moves only at a minor release,
+and the release before says so in its notes.
+
+1. Set `version` to the new floor, `bridge` to the last release of the minor
+   before it, and `stateLedgerLength` to the number of `state.db` migrations
+   the new floor release has (`src/core/state/migrations.ts` at its tag).
+2. Run `bun test tests/contracts/migration-floor.test.ts`. Delete what each
+   `FLOOR(<version>)` comment it lists names, and the comment.
+3. Run `bunx tsc --noEmit` and delete the lines that still import what step 2
+   deleted.
+4. Drop the upgrade-rehearsal origins below the new floor
+   (`tests/integration/upgrade-rehearsal/previous-release.ts`,
+   `.github/workflows/release.yml`).
+
+Announce it in:
+
+- `CHANGELOG.md`, under the release's breaking changes: "The migration floor
+  is now X. An install older than X: install akm B, run `akm migrate apply`,
+  then upgrade."
+- `docs/architecture/persisted-data-compat.md`, the "Version floor" paragraph,
+  and `STABILITY.md`, a floor row under "Versioning and upgrade history". The
+  contract test checks that both name the floor in `floor.ts`.
+- `docs/migration/README.md`: the floor and bridge of each release line.
+
 ## Repository settings
 
 The process is enforced by the repository's settings where GitHub allows it.

@@ -26,6 +26,7 @@ import { ConfigError } from "../../src/core/errors";
 import { getCacheDir, getConfigDir, getConfigPath } from "../../src/core/paths";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
 import { resolveIndexPassExecution } from "../../src/llm/index-passes";
+import { belowFloorRemedy } from "../../src/migrate/floor";
 import { schedulerEnabledRefs } from "../../src/tasks/activation-config";
 import {
   type Cleanup,
@@ -295,17 +296,16 @@ describe("loadConfig", () => {
   });
 
   // Older than the 0.9.15 floor: 0.10 does not convert these, it refuses them
-  // with one message naming `akm migrate apply` under akm 0.9.x (#1091).
+  // with the floor's one remedy, which names the bridge release (#1091).
   test.each([
     ["sources", [{ type: "filesystem", path: "/keep", name: "keep" }]],
     ["installed", [{ id: "npm:left-pad", source: "npm", ref: "npm:left-pad" }]],
     ["stashDir", "/legacy-stash"],
-  ])("refuses the pre-0.9 `%s` key, naming akm migrate apply under akm 0.9.x", (key, value) => {
+  ])("refuses the pre-0.9 `%s` key, naming the bridge release", (key, value) => {
     writeRawConfig(getConfigPath(), JSON.stringify({ configVersion: "0.9.0", [key]: value }));
 
-    expect(() => loadConfig()).toThrow(
-      new RegExp(`${key}: .*predates akm 0\\.9\\.15.*akm migrate apply.* with akm 0\\.9\\.x`),
-    );
+    expect(() => loadConfig()).toThrow(`${key}: `);
+    expect(() => loadConfig()).toThrow(belowFloorRemedy("This config"));
   });
 });
 

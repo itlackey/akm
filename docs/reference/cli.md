@@ -2779,8 +2779,12 @@ akm registry remove my-team --yes    # Skip the confirmation prompt
 
 Inspect or apply every pending migration in one plan. The standalone
 `akm-migrate` executable (installed alongside `akm`) runs the same migrator,
-which owns every historical shape akm 0.9.15 and later wrote. The steps,
-in order:
+which owns every historical shape akm 0.9.15 and later wrote. An install
+older than 0.9.15 (a `state.db` with fewer than the 27 migrations 0.9.15
+applied, or a config in the legacy `stashDir`/`sources[]`/`installed` layout)
+is blocked before any step, changing no file and exiting 1, with one blocker:
+install akm 0.9.32 (`npm i -g akm-cli@0.9.32`), run `akm migrate apply` under
+it, then upgrade again. Otherwise the steps, in order:
 
 1. config.json rewritten in its current shape (`configFile`): retired keys
    dropped (a key akm has never known is left as it is), `configVersion` bumped, and the `engines` / `defaults` form converted
@@ -2799,10 +2803,7 @@ in order:
    `reflect-distill`, `proactive-maintenance`, `graph-refresh`; 0.9's
    `defaults.improveStrategy: "quick"` becomes one) is dropped with a note, and the
    default strategy applies; a strategy of that name defined under
-   `improve.strategies` is kept. A config older
-   than 0.9.15 (the legacy `stashDir`/`sources[]`/`installed` layout) is not
-   converted by 0.10 and blocks this step: run `akm migrate apply` under akm
-   0.9.x first;
+   `improve.strategies` is kept;
 2. pending `state.db` migrations (`stateMigrations`), the ones that drop
    schema (`018-drop-dead-lane-schema`, `028-improve-ledger`) included. Any
    akm command that opens `state.db` applies them the same way: before the
