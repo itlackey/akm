@@ -4,11 +4,10 @@
 
 /**
  * `akm-migrate` runs every migration in one plan, in order: config.json in
- * its current shape, pending state.db migrations, task files, residue sweep.
- * These prove the two steps the CLI proper refuses to do on its own -- the
- * config rewrite (retired keys dropped), and the
- * historical-destructive state migration an ordinary open refuses (#895) --
- * and that they run BEFORE the task-file step, which loads config itself.
+ * its current shape, pending state.db migrations, then the steps over files
+ * and records. These prove the two steps the CLI proper refuses to do on its
+ * own -- the config rewrite (retired keys dropped), and the
+ * historical-destructive state migration an ordinary open refuses (#895).
  *
  * Integration: seeds and opens a real state.db under an isolated data dir.
  */
@@ -20,18 +19,17 @@ import { loadConfig, resetConfigCache } from "../../src/core/config/config";
 import { STATE_MIGRATIONS } from "../../src/core/state/migrations";
 import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
-import { belowFloorRemedy } from "../../src/migrate/floor";
+import { belowFloorRemedy, MIGRATION_FLOOR } from "../../src/migrate/floor";
 import { runMigration } from "../../src/migrate/run";
 import { openDatabase } from "../../src/storage/database";
 import { runMigrations } from "../../src/storage/sqlite-migrations";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 
 // The ledger of an install at the migration floor: an older one is refused before any step (floor.test.ts).
-const BEFORE_028 = STATE_MIGRATIONS.slice(
-  0,
-  STATE_MIGRATIONS.findIndex((migration) => migration.id === "028-improve-ledger"),
-);
-const FROM_028 = STATE_MIGRATIONS.slice(BEFORE_028.length).map((migration) => migration.id);
+const AT_FLOOR = STATE_MIGRATIONS.slice(0, MIGRATION_FLOOR.stateLedgerLength);
+const PENDING = STATE_MIGRATIONS.slice(AT_FLOOR.length).map((migration) => migration.id);
+// The first pending migration that drops schema: apply copies state.db before it.
+const DESTRUCTIVE = "031-bundle-id-columns";
 
 let storage: IsolatedAkmStorage;
 beforeEach(() => {
@@ -43,15 +41,21 @@ afterEach(() => {
   storage.cleanup();
 });
 
-/** A state.db whose ledger stops exactly before 028, holding a row in a table 028 drops. */
-function seedBefore028(file: string): void {
+/** A state.db whose ledger is the floor's, with the `stash_dir` columns 031 renames. */
+function seedAtFloor(file: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const seeded = openDatabase(file);
-  runMigrations(seeded, BEFORE_028);
-  seeded
-    .prepare("INSERT INTO improve_gate_thresholds (phase, threshold, updated_at) VALUES (?, ?, ?)")
-    .run("reflect", 3, 1_787_000_000_000);
+  runMigrations(seeded, AT_FLOOR);
   seeded.close();
+}
+
+function proposalColumns(file: string): string[] {
+  const db = openDatabase(file, { readonly: true });
+  try {
+    return (db.prepare("PRAGMA table_info(proposals)").all() as { name: string }[]).map((column) => column.name);
+  } finally {
+    db.close();
+  }
 }
 
 function ledgerLength(file: string): number {
@@ -102,45 +106,39 @@ function writeRetiredConfigKeysConfig(configDir: string): string {
 
 test("status names the pending state migrations without applying them", async () => {
   const file = getStateDbPath();
-  seedBefore028(file);
+  seedAtFloor(file);
 
   const plan = await runMigration({ apply: false });
 
-  expect(plan.stateMigrations).toEqual({ pending: FROM_028 });
+  expect(plan.stateMigrations).toEqual({ pending: PENDING });
   // Pending state reads as "ready" (apply would change state.db), never "blocked".
   expect(plan.status).toBe("ready");
-  expect(ledgerLength(file)).toBe(BEFORE_028.length);
+  expect(ledgerLength(file)).toBe(AT_FLOOR.length);
 });
 
-test("apply applies the pending state migrations, with the safety copy, and the task migrators then open state.db", async () => {
+test("apply applies the pending state migrations, with the safety copy, and the later steps then open state.db", async () => {
   const file = getStateDbPath();
-  seedBefore028(file);
+  seedAtFloor(file);
+  expect(PENDING).toContain(DESTRUCTIVE);
 
   const plan = await runMigration({ apply: true });
 
   const state = plan.stateMigrations as { applied: string[]; safetyCopyPath?: string };
-  expect(state.applied).toEqual(FROM_028);
-  expect(state.safetyCopyPath).toMatch(/state\.db\.pre-028-improve-ledger\./);
+  expect(state.applied).toEqual(PENDING);
+  expect(state.safetyCopyPath).toMatch(new RegExp(`state\\.db\\.pre-${DESTRUCTIVE}\\.`));
   expect(fs.existsSync(state.safetyCopyPath as string)).toBe(true);
   expect(ledgerLength(file)).toBe(STATE_MIGRATIONS.length);
   expect(stateDbOpens(file)).toBe(true);
-  // The task-file step ran after it and found nothing to do.
   expect(plan.status).toBe("current");
-  expect(plan.taskFiles?.changed).toBe(0);
-  // The row 028 dropped survives in the verified safety copy.
-  const copy = openDatabase(state.safetyCopyPath as string, { readonly: true });
-  try {
-    expect(
-      (copy.prepare("SELECT COUNT(*) AS count FROM improve_gate_thresholds").get() as { count: number }).count,
-    ).toBe(1);
-  } finally {
-    copy.close();
-  }
+  // The verified safety copy is the database as it was before the destructive migration.
+  expect(ledgerLength(state.safetyCopyPath as string)).toBe(AT_FLOOR.length);
+  expect(proposalColumns(state.safetyCopyPath as string)).toContain("stash_dir");
+  expect(proposalColumns(file)).not.toContain("stash_dir");
 });
 
 test("apply is idempotent: a second run reports nothing pending and takes no copy", async () => {
   const file = getStateDbPath();
-  seedBefore028(file);
+  seedAtFloor(file);
   await runMigration({ apply: true });
 
   const again = await runMigration({ apply: true });
@@ -151,13 +149,13 @@ test("apply is idempotent: a second run reports nothing pending and takes no cop
 
 test("dry-run reports the pending state migrations and applies nothing", async () => {
   const file = getStateDbPath();
-  seedBefore028(file);
+  seedAtFloor(file);
 
   const plan = await runMigration({ apply: false });
 
-  expect(plan.stateMigrations).toEqual({ pending: FROM_028 });
+  expect(plan.stateMigrations).toEqual({ pending: PENDING });
   expect(plan.status).toBe("ready");
-  expect(ledgerLength(file)).toBe(BEFORE_028.length);
+  expect(ledgerLength(file)).toBe(AT_FLOOR.length);
 });
 
 test("dry-run reports a pending retired top-level and nested key removal, leaving the config file unchanged", async () => {
@@ -228,7 +226,7 @@ test("experimental.web survives `akm migrate apply`, run twice", async () => {
   expect(written.experimental).toEqual({ web });
 });
 
-test("a pre-0.9.15 stashDir/sources config is not converted: apply blocks on it, naming the bridge release, and leaves the file unchanged", async () => {
+test("a stashDir/sources config, older than the floor, is not converted: apply blocks on it, naming the bridge release, and leaves the file unchanged", async () => {
   const configPath = writeLegacySourceShapeConfig(storage.configDir, storage.stashDir);
   const before = fs.readFileSync(configPath, "utf8");
 

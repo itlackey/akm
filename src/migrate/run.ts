@@ -18,7 +18,6 @@ import type { DeadResidueEntry, DeadResidueRemoval } from "./steps/dead-residue/
 import type { EngineKeysMigrationStatus } from "./steps/engine-keys/engine-key-migrate";
 import type { IndexRowsMigrationStatus } from "./steps/index-rows/index-rows-migrate";
 import type { ProposalRecordsMigrationStatus } from "./steps/proposal-records/proposal-records-migrate";
-import type { TaskFilesMigrationStatus } from "./steps/task-files/task-migrate";
 import type { TaskFilesV5MigrationStatus } from "./steps/task-v5/task-v5-migrate";
 
 /**
@@ -37,7 +36,6 @@ export interface MigrationPlanSections {
   /** Absent only when the step itself failed (`failedSteps` names it) — see {@link FailedMigrationStep}. */
   configFile?: ConfigFileNormalization;
   stateMigrations?: { pending: string[] } | { applied: string[]; safetyCopyPath?: string };
-  taskFiles?: TaskFilesMigrationStatus["taskFiles"];
   /** Assets whose retired `engine:` key becomes `connection:` or `harness:`. */
   assetEngineKeys?: EngineKeysMigrationStatus["assetEngineKeys"];
   /** Refs in writable bundles' files that still use the pre-#1432 spelling (`knowledge/WORK/x`, now `WORK/x`). */
@@ -53,9 +51,6 @@ export interface MigrationPlanSections {
   taskFilesV5BackupPath?: string;
   /** Present when workflow files remain in writable bundles: they are removed in 0.11 and convert only when named. */
   workflowFiles?: { bundles: WorkflowFilesOfBundle[]; message: string };
-  /** Present after a real apply that rewrote at least one task file: the run's backup directory. */
-  backupPath?: string;
-  applied?: number;
   deadResidue?: { pending: DeadResidueEntry[] } | { removed: DeadResidueRemoval[] };
 }
 
@@ -83,12 +78,9 @@ export interface CombinedMigrationPlan extends MigrationPlanSections {
 const SECTION_ORDER: readonly (keyof MigrationPlanSections)[] = [
   "configFile",
   "stateMigrations",
-  "taskFiles",
   "taskFilesV5",
   "taskFilesV5BackupPath",
   "workflowFiles",
-  "backupPath",
-  "applied",
   "assetEngineKeys",
   "assetContentRefs",
   "bundlePolicy",

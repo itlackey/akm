@@ -3,25 +3,23 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * The version 5 step: the task and workflow files named on the command line, converted to task source v5. It reads the
- * task directories the version 4 step reads, and converts a file that step rewrites from the bytes it writes.
+ * The version 5 step: the task and workflow files named on the command line, converted to task source v5. It reads
+ * every enabled bundle's task directory, and the working stash's.
  */
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { type WorkflowFilesOfBundle, workflowFilesIn } from "../../../commands/health/workflow-files";
-import { loadConfig, resetConfigCache } from "../../../core/config/config";
+import { detectAdapterId } from "../../../core/adapter/detect-adapter";
+import { type AkmConfig, loadConfig, resetConfigCache } from "../../../core/config/config";
 import { withConfigLock } from "../../../core/config/config-io";
+import { ConfigError } from "../../../core/errors";
 import { getDataDir } from "../../../core/paths";
-import { createFiles, replaceFilesWithBackups, type TaskFileRoot } from "../../files";
-// The version 5 step converts what the version 4 step leaves: it reads the same task roots and plans each file through
-// that step's planner first (task-files/), so this folder depends on it.
-import { inspectTaskFiles, planTaskFilesMigration } from "../task-files/task-files";
-import { taskRoots } from "../task-files/task-migrate";
-import type { TaskToV4FileInput } from "../task-files/task-to-v4";
+import { type BundleRoot, bundleRoots } from "../../bundle-roots";
+import { createFiles, migrationError, replaceFilesWithBackups, type TaskFileRoot, walkRootFiles } from "../../files";
 import { checkConvertedTaskFiles } from "./check-converted";
-import { planTaskToV5File, type TaskToV5Converted, type TaskToV5Outcome } from "./task-to-v5";
+import { planTaskToV5File, type TaskFileInput, type TaskToV5Converted, type TaskToV5Outcome } from "./task-to-v5";
 import {
   checkFailureGuidance,
   planWorkflowToV5File,
@@ -55,6 +53,79 @@ export interface TaskFilesV5MigrationStatus {
   conflicts?: string[];
 }
 
+/** Every enabled bundle's task directory, and the working stash's: the roots whose adapter holds task sources. */
+export function taskRoots(config: AkmConfig): TaskFileRoot[] {
+  return bundleRoots(config).flatMap((root) => {
+    const tasks = taskRoot(root);
+    return tasks ? [tasks] : [];
+  });
+}
+
+/** One task root, or none when its adapter holds no tasks. */
+function taskRoot(candidate: BundleRoot): TaskFileRoot | undefined {
+  const { bundleId, bundleRoot, root, writable } = candidate;
+  const adapter = candidate.adapter ?? detectAdapterId(root, "");
+  if (!candidate.adapter && adapter === "") {
+    const flatTasks = fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".yml"))
+      .map((entry) => entry.name)
+      .sort();
+    if (flatTasks.length > 0) {
+      throw new ConfigError(
+        `Task migration cannot classify top-level task file(s) ${flatTasks.join(", ")} in bundle ${bundleId}; configure adapter "akm-task" or move them under tasks/.`,
+        "INVALID_CONFIG_FILE",
+      );
+    }
+  }
+  if (adapter !== "akm" && adapter !== "akm-task") return undefined;
+  return { bundleId, root, bundleRoot, writable, layout: adapter === "akm-task" ? "akm-task" : "akm-stash" };
+}
+
+function isWritable(filePath: string): boolean {
+  try {
+    fs.accessSync(filePath, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Every `.yml` under each root's task directory. Read-only. */
+export function inspectTaskFiles(roots: readonly TaskFileRoot[]): TaskFileInput[] {
+  const files: TaskFileInput[] = [];
+  for (const root of [...roots].sort((a, b) => a.bundleId.localeCompare(b.bundleId))) {
+    const tasksDir = root.layout === "akm-task" ? root.root : path.join(root.root, "tasks");
+    try {
+      const stat = fs.lstatSync(tasksDir);
+      if (stat.isSymbolicLink()) throw migrationError(`task migration does not follow symbolic link ${tasksDir}.`);
+      if (!stat.isDirectory()) throw migrationError(`${tasksDir} must be a directory.`);
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw cause;
+    }
+    walkRootFiles(
+      root,
+      tasksDir,
+      ".yml",
+      (link) => {
+        throw migrationError(`task migration does not follow symbolic link ${link}.`);
+      },
+      (candidate, directory) => {
+        const mode = fs.lstatSync(candidate).mode & 0o777;
+        files.push({
+          filePath: candidate,
+          bytes: fs.readFileSync(candidate),
+          mode,
+          writable: root.writable,
+          onDiskWritable: isWritable(candidate) && isWritable(directory) && (mode & 0o222) !== 0,
+        });
+      },
+    );
+  }
+  return files.sort((a, b) => a.filePath.localeCompare(b.filePath));
+}
+
 function realPath(filePath: string): string {
   try {
     return fs.realpathSync(filePath);
@@ -83,7 +154,7 @@ function planWorkflow(
   root: TaskFileRoot,
   name: string,
   file: string,
-  taskFiles: readonly TaskToV4FileInput[],
+  taskFiles: readonly TaskFileInput[],
 ): WorkflowToV5Outcome {
   const stat = fs.lstatSync(file);
   const taskPath = path.join(root.root, "tasks", `${name}.yml`);
@@ -101,9 +172,8 @@ function planWorkflow(
 }
 
 /**
- * Plan version 5 for the named files, and check each conversion as a start checks it. A file the version 4 step
- * rewrites is converted from the bytes that step writes (`apply` has written them by now; a preview has not), so a
- * preview and an apply convert the same file. A named workflow file becomes a task file that does not exist yet.
+ * Plan version 5 for the named files, and check each conversion as a start checks it. A named workflow file becomes a
+ * task file that does not exist yet.
  */
 async function planNamed(named: readonly string[]): Promise<{
   outcomes: (TaskToV5Outcome | WorkflowToV5Outcome)[];
@@ -112,8 +182,7 @@ async function planNamed(named: readonly string[]): Promise<{
 }> {
   resetConfigCache();
   const roots = taskRoots(loadConfig());
-  const inputs: TaskToV4FileInput[] = inspectTaskFiles(roots);
-  const v4 = planTaskFilesMigration(inputs);
+  const inputs: TaskFileInput[] = inspectTaskFiles(roots);
   const outcomes: (TaskToV5Outcome | WorkflowToV5Outcome)[] = [];
   const planned = new Map<string, TaskToV5Outcome>();
   const workflows = new Map<string, WorkflowToV5Outcome>();
@@ -134,18 +203,7 @@ async function planNamed(named: readonly string[]): Promise<{
       );
       continue;
     }
-    const earlier = v4.files.find((file) => file.filePath === input.filePath);
-    if (earlier?.status === "blocked") {
-      outcomes.push(
-        blockedV5(
-          input.filePath,
-          "version-4-step-blocked",
-          `${earlier.reason}${earlier.detail ? ` (${earlier.detail})` : ""}`,
-        ),
-      );
-      continue;
-    }
-    planned.set(input.filePath, planTaskToV5File(input, earlier?.status === "changed" ? earlier.after : input.bytes));
+    planned.set(input.filePath, planTaskToV5File(input));
   }
   const converted = [...planned.values()].filter(
     (outcome): outcome is TaskToV5Converted => outcome.status === "converted",
@@ -229,7 +287,7 @@ export async function inspectTaskFilesV5Migration(named: readonly string[]): Pro
 /**
  * Convert the named task files to task source v5 under one backup directory for the run, and make a task file of
  * each named workflow file, which stays where it is. A file that is not converted is left as it is and reported
- * with why. Run after {@link applyTaskFilesMigration}, whose result a named version 2 or 3 file is converted from.
+ * with why.
  */
 export async function applyTaskFilesV5Migration(named: readonly string[]): Promise<TaskFilesV5MigrationStatus> {
   const { outcomes, converted, created } = await planNamed(named);

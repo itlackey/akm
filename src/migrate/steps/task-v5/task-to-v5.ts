@@ -13,15 +13,24 @@
  */
 
 import crypto from "node:crypto";
-import { Document, isMap, isScalar, isSeq, type YAMLMap } from "yaml";
+import { Document, isMap, isScalar, isSeq, LineCounter, parseDocument, type YAMLMap } from "yaml";
+import { assertBoundedTaskYamlDocument } from "../../../core/asset/bounded-task-document";
 import {
   parseTaskSourceV4,
   type TaskSourceV4Document,
   type TaskSourceV4Step,
 } from "../../../tasks/source/task-source-v4";
 import { TASK_SOURCE_V5_VERSION, TASK_SOURCE_V5_VERSION_PATTERN } from "../../../tasks/v5/source";
-// task-v5 depends on task-files: version 5 is planned from the version 4 file that step reads and writes.
-import { parseRawTaskYaml, type TaskToV4FileInput } from "../task-files/task-to-v4";
+
+/** One task file to plan: its bytes and mode, and whether its source may be written. */
+export interface TaskFileInput {
+  readonly filePath: string;
+  readonly bytes: Buffer;
+  readonly mode: number;
+  readonly writable: boolean;
+  /** False when the inspected file or its publication directory has no write bit. */
+  readonly onDiskWritable?: boolean;
+}
 
 interface TaskToV5OutcomeBase {
   readonly filePath: string;
@@ -73,7 +82,7 @@ const STEP_NAMES: Readonly<Record<string, readonly string[]>> = {
 /** Top-level values v5 keeps as written: their nodes, comments inside them included, are copied. */
 const KEPT_AS_WRITTEN = new Set(["name", "description", "when_to_use", "tags", "inputs", "schedule"]);
 
-function base(input: TaskToV4FileInput): Omit<TaskToV5OutcomeBase, "reason"> {
+function base(input: TaskFileInput): Omit<TaskToV5OutcomeBase, "reason"> {
   return {
     filePath: input.filePath,
     before: Buffer.from(input.bytes),
@@ -82,7 +91,7 @@ function base(input: TaskToV4FileInput): Omit<TaskToV5OutcomeBase, "reason"> {
   };
 }
 
-function blocked(input: TaskToV4FileInput, reason: string, detail: string): TaskToV5Blocked {
+function blocked(input: TaskFileInput, reason: string, detail: string): TaskToV5Blocked {
   return Object.freeze({ status: "blocked" as const, ...base(input), reason, detail });
 }
 
@@ -189,15 +198,51 @@ function stepsNotes(document: TaskSourceV4Document, steps: readonly TaskSourceV4
 }
 
 /**
- * Convert one v4 task file's bytes (`v4Bytes`, defaulting to the file's own) to v5. `input.bytes` are what the file
- * holds now and are the `before` of a converted outcome.
+ * The task YAML read as a raw record, through the bounded reader every task file goes through, so each value keeps the
+ * bytes it was written with (a typed parse would normalize a duration or an env value's type away).
  */
-export function planTaskToV5File(input: TaskToV4FileInput, v4Bytes: Buffer = input.bytes): TaskToV5Outcome {
-  const source = v4Bytes.toString("utf8");
-  let data: Record<string, unknown>;
-  let sourceDocument: ReturnType<typeof parseRawTaskYaml>["document"];
+function parseRawTaskYaml(input: TaskFileInput): {
+  data: Record<string, unknown>;
+  document: ReturnType<typeof parseDocument>;
+} {
+  let source: string;
   try {
-    ({ data, document: sourceDocument } = parseRawTaskYaml({ ...input, bytes: v4Bytes }));
+    source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(input.bytes);
+  } catch {
+    throw new Error("task YAML contains invalid UTF-8 bytes");
+  }
+  const lineCounter = new LineCounter();
+  let document: ReturnType<typeof parseDocument>;
+  try {
+    document = parseDocument(source, { lineCounter, uniqueKeys: true });
+  } catch (cause) {
+    throw new Error(`invalid YAML: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+  const [parseError] = document.errors;
+  if (parseError) throw new Error(`invalid YAML: ${parseError.message.split("\n")[0]}`);
+  const [parseWarning] = document.warnings;
+  if (parseWarning) throw new Error(`unsupported YAML construct: ${parseWarning.message}`);
+  assertBoundedTaskYamlDocument(document, {
+    filePath: input.filePath,
+    sourceLabel: "task migration source",
+    lineCounter,
+  });
+  const data: unknown = document.toJS({ maxAliasCount: 0 });
+  if (data === null || typeof data !== "object" || Array.isArray(data)) throw new Error("task YAML must be a mapping");
+  const prototype = Object.getPrototypeOf(data);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new Error("task YAML must use a plain or null prototype");
+  }
+  return { data: data as Record<string, unknown>, document };
+}
+
+/** Convert one v4 task file to v5. */
+export function planTaskToV5File(input: TaskFileInput): TaskToV5Outcome {
+  const source = input.bytes.toString("utf8");
+  let data: Record<string, unknown>;
+  let sourceDocument: ReturnType<typeof parseDocument>;
+  try {
+    ({ data, document: sourceDocument } = parseRawTaskYaml(input));
   } catch (cause) {
     return blocked(input, "invalid-task-yaml", cause instanceof Error ? cause.message : String(cause));
   }

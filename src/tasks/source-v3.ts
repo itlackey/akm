@@ -7,10 +7,8 @@
  *
  * `src` does not accept task v3 source — the v3 grammar (`parseTaskV3Yaml`,
  * `parseTaskV3Document`, `classifyTaskV3Uses`, and the GitHub Action locator
- * grammar) survives only vendored, frozen, in
- * `src/migrate/steps/task-files/task-source-v3-frozen.ts` — the ONE place
- * left that reads a v3 document, reachable only through `akm migrate apply`
- * / `akm-migrate`.
+ * grammar) is gone: a v3 document is below the migration floor
+ * (`src/migrate/floor.ts`) and is refused.
  *
  * This file's surviving purpose is the `TaskV3*` type family
  * `src/tasks/prepare/prepare.ts` (`prepareTaskV3Execution`) and its

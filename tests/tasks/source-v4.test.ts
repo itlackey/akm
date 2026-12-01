@@ -93,6 +93,7 @@ import {
 } from "../../src/core/json-schema";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../src/execution/limits";
+import { belowFloorRemedy } from "../../src/migrate/floor";
 import * as ParseTaskSourceModule from "../../src/tasks/source/parse-task-source";
 import * as TaskSourceV4Module from "../../src/tasks/source/task-source-v4";
 import { TASK_V3_MAX_SCHEDULES } from "../../src/tasks/source-v3";
@@ -562,11 +563,11 @@ describe("task source v4 — version router (spec §3.4, D2-N2's exact routing t
   });
 
   // The runtime reads only task source v4 (#987). A v2/v3 document, or a v4
-  // document still carrying 0.9.15's retired `schedule[].enabled`, is exactly
-  // what `akm migrate apply` rewrites; the reader refuses it, naming that
-  // command, and never converts it in memory. The caller reports the refusal
-  // per file (`akm task sync` keeps reconciling every other task).
-  describe("anything `akm migrate apply` would rewrite is refused, naming it", () => {
+  // document still carrying 0.9.15's retired `schedule[].enabled`, is older
+  // than the migration floor; the reader refuses it with the floor's remedy
+  // and never converts it in memory. The caller reports the refusal per file
+  // (`akm task sync` keeps reconciling every other task).
+  describe("a task file older than the migration floor is refused with the floor's remedy", () => {
     let warnCalls: string[] = [];
 
     beforeEach(() => {
@@ -601,18 +602,17 @@ describe("task source v4 — version router (spec §3.4, D2-N2's exact routing t
         "version: 2\nschedule: '0 2 * * *'\ncommand:\n  - /usr/local/bin/backup.sh\n  - --force\n",
         2,
       ],
-    ] as const)("%s raises TASK_SCHEMA_VERSION_UNSUPPORTED naming `akm migrate apply`, without converting it", (_label, yaml, version) => {
+    ] as const)("%s raises TASK_SCHEMA_VERSION_UNSUPPORTED with the floor's remedy, without converting it", (_label, yaml, version) => {
       const filePath = "/bundle/tasks/legacy.yml";
       const error = refusal(yaml, filePath);
       expect(error.code).toBe("TASK_SCHEMA_VERSION_UNSUPPORTED");
       expect(error.message).toBe(
-        `TASK_SCHEMA_VERSION_UNSUPPORTED: Task at ${filePath} uses task schema version ${version}; this release reads only version 4. Run \`akm migrate apply\` to convert it.`,
+        `TASK_SCHEMA_VERSION_UNSUPPORTED: Task at ${filePath} uses task schema version ${version}; this release reads only version 4. ${belowFloorRemedy("This task file")}`,
       );
-      expect(error.hint()).toContain("akm migrate status");
       expect(warnCalls).toEqual([]);
     });
 
-    test("a v4 document with a retired schedule[].enabled raises TASK_SOURCE_INVALID naming `akm migrate apply`, whatever the value", () => {
+    test("a v4 document with a retired schedule[].enabled raises TASK_SOURCE_INVALID with the floor's remedy, whatever the value", () => {
       for (const value of ["false", "true", "yes"]) {
         const filePath = `/bundle/tasks/retired-${value}.yml`;
         const error = refusal(
@@ -621,7 +621,7 @@ describe("task source v4 — version router (spec §3.4, D2-N2's exact routing t
         );
         expect(error.code).toBe("TASK_SOURCE_INVALID");
         expect(error.message).toBe(
-          `Invalid task source v4 at ${filePath}: schedule[].enabled was removed (scheduler activation is host-local config). Run \`akm migrate apply\` to rewrite it.`,
+          `Invalid task source v4 at ${filePath}: schedule[].enabled was removed (scheduler activation is host-local config). ${belowFloorRemedy("This task file")}`,
         );
       }
       expect(warnCalls).toEqual([]);

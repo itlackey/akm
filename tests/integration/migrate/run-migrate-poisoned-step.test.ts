@@ -14,7 +14,8 @@
  *     actions alike): precise, fast, and independent of which real
  *     migrate/*.ts step happens to be easiest to break today.
  *   - `runMigration` end to end, with a REAL poisoned step: a symlinked task
- *     file the task-file walker refuses, and a config `loadConfig()` rejects.
+ *     file the version 5 step's walker refuses, and a config `loadConfig()`
+ *     rejects.
  *     Both must land in `failedSteps` while every other section is still
  *     reported.
  */
@@ -125,14 +126,14 @@ for (const apply of [false, true]) {
       },
     });
 
-    const plan = await runMigration({ apply });
+    const plan = await runMigration({ apply, taskFiles: [path.join(tasksDir, "real.yml")] });
 
     expect(plan.status).toBe("blocked");
     expect(plan.failedSteps?.map((entry) => entry.step)).toEqual(
-      apply ? ["taskFiles", "taskFiles (read-only fallback)"] : ["taskFiles"],
+      apply ? ["taskFilesV5", "taskFilesV5 (read-only fallback)"] : ["taskFilesV5"],
     );
-    expect(plan.blockers.some((line) => line.includes('"taskFiles"') && line.includes("symbolic link"))).toBe(true);
-    expect(plan.taskFiles).toBeUndefined();
+    expect(plan.blockers.some((line) => line.includes('"taskFilesV5"') && line.includes("symbolic link"))).toBe(true);
+    expect(plan.taskFilesV5).toBeUndefined();
     // Every other step in the same run still completed normally.
     expect(plan.configFile).toBeDefined();
     expect(plan.stateMigrations).toBeDefined();
@@ -141,7 +142,7 @@ for (const apply of [false, true]) {
 
   test(`${apply ? "apply" : "status"}: a config loadConfig() rejects blocks the plan instead of throwing out of runMigration`, async () => {
     // bundles.primary.path is a number, not a string — schema-invalid, so the
-    // task-file step's own `loadConfig()` throws, as the stash-dir step's does.
+    // workflow-file report's own `loadConfig()` throws, as the stash-dir step's does.
     writeSandboxConfig({
       defaultBundle: "primary",
       bundles: { primary: { path: 42, writable: true } },
@@ -150,7 +151,7 @@ for (const apply of [false, true]) {
     const plan = await runMigration({ apply });
 
     expect(plan.status).toBe("blocked");
-    expect(plan.failedSteps?.some((entry) => entry.step === "taskFiles")).toBe(true);
+    expect(plan.failedSteps?.some((entry) => entry.step === "workflowFiles")).toBe(true);
     // A config-independent section (state.db migrations read XDG_STATE_HOME,
     // never `loadConfig()`) still ran and is present.
     expect(plan.stateMigrations).toBeDefined();

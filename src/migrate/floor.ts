@@ -16,11 +16,11 @@ import { migrationLedgerExists } from "../storage/sqlite-migrations";
 import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
 
 export const MIGRATION_FLOOR = {
-  version: "0.9.15",
+  version: "0.9.32",
   /** The last release that migrates an older install up to the floor. */
   bridge: "0.9.32",
-  /** How many state.db migrations an install at the floor has applied. */
-  stateLedgerLength: 27,
+  /** How many state.db migrations an install at the floor has applied: 29 from 0.9.17 on, 27 in 0.9.15 and 0.9.16. */
+  stateLedgerLength: 29,
 } as const;
 
 /** The config keys of the source layout akm wrote before the floor. */
@@ -64,7 +64,10 @@ function readable<T>(read: () => T, unreadable: T): T {
   }
 }
 
-/** Read-only. The refusal for an install below the floor, or undefined. */
+/**
+ * Read-only. The refusal for an install below the floor, or undefined. 0.9.17 to 0.9.31 write the same state.db ledger
+ * and the same config shapes as 0.9.32, so an install that last ran one of them is not told apart from one at the floor.
+ */
 export function belowFloor(): string | undefined {
   const dbPath = getStateDbPathInDataDir();
   const ledger = readable(() => stateLedgerLength(dbPath), 0);

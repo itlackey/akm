@@ -15,12 +15,12 @@ import { resolveUpgradeOriginVersion, upgradeOrigins } from "./integration/upgra
 
 describe("upgradeOrigins / resolveUpgradeOriginVersion", () => {
   test("the migration floor, the milestones above it, then the previous release", () => {
-    expect(MIGRATION_FLOOR.version).toBe("0.9.15");
-    expect(upgradeOrigins()).toEqual(["0.9.15", "0.9.32", "0.10.261134", "previous"]);
+    expect(MIGRATION_FLOOR.version).toBe("0.9.32");
+    expect(upgradeOrigins()).toEqual(["0.9.32", "0.10.261134", "previous"]);
   });
 
   test("raising the floor drops the origins below it", () => {
-    expect(upgradeOrigins("0.9.32")).toEqual(["0.9.32", "0.10.261134", "previous"]);
+    expect(upgradeOrigins("0.10.261134")).toEqual(["0.10.261134", "previous"]);
     expect(upgradeOrigins("0.11.0")).toEqual(["0.11.0", "previous"]);
   });
 
