@@ -137,6 +137,7 @@ import { setSchedulerRefEnabled } from "../../src/tasks/activation-config";
 import { CRON_BACKEND, type CronExec, type CronExecResult } from "../../src/tasks/backends/cron";
 import { readTaskHistory } from "../../src/tasks/run/task-history";
 import { parseTaskSource } from "../../src/tasks/source/parse-task-source";
+import { TASK_SOURCE_V5_VERSION } from "../../src/tasks/v5/source";
 import { withFakeSecretStores } from "../_helpers/fake-secret-stores";
 import {
   type IsolatedAkmStorage,
@@ -1506,7 +1507,10 @@ describe("previous-release corpus — a 0.9 `engines` config converts end to end
     expect(read("commands/review.md")).toBe("---\nname: review\nakm:\n  connection: default\n---\nReview it.\n");
     expect(read("workflows/nightly.md")).toContain("defaults:\n  connection: cloud");
     expect(read("workflows/nightly.md")).toContain("unit: { harness: claude }");
-    expect(read("tasks/daily.yml")).toBe("version: 4\nrun: echo hi\nconnection: default\n");
+    // The v4 task is converted to version 5 in the same run, under the name its engine has now.
+    expect(read("tasks/daily.yml")).toBe(
+      `version: ${TASK_SOURCE_V5_VERSION}\ncwd: .\nconnection: default\nexec: echo hi\n`,
+    );
 
     // Nothing is left to do, and the converted file reads with no warning.
     resetConfigCache();

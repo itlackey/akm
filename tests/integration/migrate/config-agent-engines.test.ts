@@ -217,7 +217,10 @@ describe("a config that ran agent work on the user's own OpenCode", () => {
       "workflows/select.md",
       "---\ntype: workflow\ndefaults:\n  engine: opencode-workflow\nsteps:\n  - id: pick\n    unit: { engine: opencode-lab }\n  - id: judge\n    unit: { engine: opencode }\n---\n",
     );
-    write("tasks/daily.yml", "version: 4\nrun: echo hi\nengine: opencode-lab\n");
+    // Left at version 4 by the version 5 step (`shell: zsh` has no version 5 form), so the engine-key step rewrites it.
+    write("tasks/daily.yml", "version: 4\nshell: zsh\nrun: echo hi\nengine: opencode-lab\n");
+    // Converted to version 5 in the same run, under the name the engine has now.
+    write("tasks/judge.yml", "version: 4\nrun: echo hi\nengine: opencode\n");
 
     const plan = await runMigration({ apply: true });
 
@@ -226,6 +229,8 @@ describe("a config that ran agent work on the user's own OpenCode", () => {
     expect(read("commands/summarize.md")).toContain("harness: opencode-workflow");
     expect(read("agents/reviewer.md")).toContain("harness: opencode-lab");
     expect(read("tasks/daily.yml")).toContain("harness: opencode-lab");
+    expect(read("tasks/judge.yml")).toContain("version: 5-beta.");
+    expect(read("tasks/judge.yml")).toContain("\nharness: default\n");
     // `opencode` is the harness now called `default`.
     expect(read("workflows/select.md")).toBe(
       "---\ntype: workflow\ndefaults:\n  harness: opencode-workflow\nsteps:\n  - id: pick\n    unit: { harness: opencode-lab }\n  - id: judge\n    unit: { harness: default }\n---\n",

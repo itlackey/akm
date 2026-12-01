@@ -282,13 +282,14 @@ bundle.
 
 ### Converting v4 to v5
 
-`akm migrate apply <task-file>...` converts the named v4 files to
-`version: 5-beta.1` after the same check a start makes of the result, keeping
-each file's comments with the key they were on. In 0.10 a file not named on the
-command line is not converted; 0.11 converts every v4 task file. The
+`akm migrate apply` converts every v4 task file to `version: 5-beta.1` after the
+same check a start makes of the result, keeping each file's comments with the key
+they were on; `akm migrate apply <task-file>...` converts the named ones too. A
+file it cannot convert is left as it is and listed with why: 0.10 still runs it,
+0.11 does not. The
 [migration guide](../migration/v0.10-to-v0.11.md#task-source-v5) has the
 conversion table and lists what does not convert. `akm migrate status
-<file>...` reports what apply would do with the named files and changes nothing.
+[<file>...]` reports what apply would do and changes nothing.
 
 `akm migrate apply workflows/<name>.md` makes `tasks/<name>.yml` from a named
 workflow file, which stays in place, after the same check; each prose step becomes

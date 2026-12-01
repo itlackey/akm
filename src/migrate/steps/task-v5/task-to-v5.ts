@@ -21,6 +21,8 @@ import {
   type TaskSourceV4Step,
 } from "../../../tasks/source/task-source-v4";
 import { TASK_SOURCE_V5_VERSION, TASK_SOURCE_V5_VERSION_PATTERN } from "../../../tasks/v5/source";
+// task-v5 depends on engine-keys: a retired `engine:` key is resolved as that step resolves it.
+import type { ResolveEngineKey } from "../engine-keys/engine-key-planner";
 
 /** One task file to plan: its bytes and mode, and whether its source may be written. */
 export interface TaskFileInput {
@@ -72,6 +74,7 @@ const TOP_LEVEL_NAMES: Readonly<Record<string, readonly string[]>> = {
   uses: ["run", "prompt"],
   "working-directory": ["cwd"],
   maxRetries: ["max-retries"],
+  engine: ["connection", "harness"],
 };
 const STEP_NAMES: Readonly<Record<string, readonly string[]>> = {
   run: ["exec"],
@@ -236,8 +239,11 @@ function parseRawTaskYaml(input: TaskFileInput): {
   return { data: data as Record<string, unknown>, document };
 }
 
-/** Convert one v4 task file to v5. */
-export function planTaskToV5File(input: TaskFileInput): TaskToV5Outcome {
+/**
+ * Convert one v4 task file to v5. Given `resolveEngine`, the retired `engine:` key becomes the `connection:` or
+ * `harness:` the asset engine-key step would write for it; without it, a file with one is left at v4.
+ */
+export function planTaskToV5File(input: TaskFileInput, resolveEngine?: ResolveEngineKey): TaskToV5Outcome {
   const source = input.bytes.toString("utf8");
   let data: Record<string, unknown>;
   let sourceDocument: ReturnType<typeof parseDocument>;
@@ -267,7 +273,12 @@ export function planTaskToV5File(input: TaskFileInput): TaskToV5Outcome {
     return blocked(input, "invalid-v4-task", cause instanceof Error ? cause.message : String(cause));
   }
   const target = document.target;
-  const stuck: string[] = UNCONVERTIBLE_KEYS.filter((key) => Object.hasOwn(data, key));
+  const execution = document.execution;
+  const engine = typeof execution.engine === "string" && resolveEngine ? resolveEngine(execution.engine) : undefined;
+  const engineAs = engine && execution[engine.key] === undefined ? engine : undefined;
+  const stuck: string[] = UNCONVERTIBLE_KEYS.filter(
+    (key) => Object.hasOwn(data, key) && !(key === "engine" && engineAs),
+  );
   if (target.kind === "uses" && target.uses.kind === "workflow") stuck.push("uses: workflows/...");
   const shell = target.kind === "uses" ? undefined : target.shell;
   if (shell !== undefined && !EXEC_SHELLS.includes(shell)) stuck.push(`shell: ${shell}`);
@@ -304,11 +315,14 @@ export function planTaskToV5File(input: TaskFileInput): TaskToV5Outcome {
   if (env.length > 0) out.env = env;
   // A v4 step ran in the bundle root unless `working-directory:` said otherwise; a v5 step runs in the run's own folder.
   out.cwd = (target.kind === "steps" || target.kind === "run" ? target.workingDirectory : undefined) ?? ".";
-  const execution = document.execution;
   if (execution.timeout !== undefined) out.timeout = execution.timeout;
   if (execution.maxRetries !== undefined) out["max-retries"] = execution.maxRetries;
   for (const key of ["harness", "connection", "model"] as const)
     if (execution[key] !== undefined) out[key] = execution[key];
+  if (engineAs) {
+    out[engineAs.key] = engineAs.name;
+    if (engineAs.note) notes.push(engineAs.note);
+  }
   if (target.kind === "steps") {
     out.steps = target.steps.map(stepOut);
     notes.push(...stepsNotes(document, target.steps));

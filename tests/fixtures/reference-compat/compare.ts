@@ -101,6 +101,10 @@ export const APPROVED_ROWS: ReadonlySet<string> = new Set([
   // R4: `akm migrate` drops the indexRows and deadResidue steps (owner decision D5, 2026-12-01), so its plan has no
   // `deadResidue` section.
   "R4",
+  // R5: `akm migrate apply` converts every v4 task file to v5 and lists the ones it leaves at v4 (owner principle,
+  // 2026-12-01: 0.10.x migrates installs off old forms), so the plan of `akm migrate` has a `taskFilesV5` section when
+  // a v4 task file is found. Pending the owner's confirmation of the plan output on its pull request.
+  "R5",
 ]);
 
 /** True when `row` names only approved §0.2 rows (`A3`, or `A3+A5`). */
