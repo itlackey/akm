@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
 import { mainRuleset, RELEASE_GATES, requiredChecks } from "../scripts/github-settings";
+import { upgradeOrigins } from "./integration/upgrade-rehearsal/previous-release";
 
 const releaseJobs = Object.keys(
   (
@@ -42,6 +43,7 @@ describe("scripts/github-settings.ts required checks", () => {
       "upgrade-rehearsal (previous)",
       "upgrade-rehearsal (0.9.32)",
       "upgrade-rehearsal (0.9.15)",
+      "upgrade-origins",
       "desktop-tests",
       "desktop-e2e",
       "desktop-usability",
@@ -53,6 +55,12 @@ describe("scripts/github-settings.ts required checks", () => {
     ]) {
       expect(checks, name).toContain(name);
     }
+  });
+
+  test("the upgrade-rehearsal checks are the origins the workflow computes, one per upgradeOrigins() entry", () => {
+    expect(checks.filter((name) => name.startsWith("upgrade-rehearsal"))).toEqual(
+      upgradeOrigins().map((origin) => `upgrade-rehearsal (${origin})`),
+    );
   });
 
   test("nothing release.yml builds or publishes is required, and no name repeats", () => {
