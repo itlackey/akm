@@ -17,11 +17,15 @@ const isolatedNode = path.join(nodeOnlyPathDir, process.platform === "win32" ? "
 const launcher = path.join(packageDir, "akm");
 const migrateLauncher = path.join(packageDir, "akm-migrate");
 
-const akmCase = { bin: "akm-fixture", bunArtifact: "bun-cli", nodeArtifact: "node-cli" } as const;
+// The deprecated `akm-migrate` bin says so, once, on stderr; `akm` prints nothing of its own.
+const MIGRATE_NOTICE =
+  "[deprecated] akm-migrate is deprecated and is removed in 0.11: use `akm migrate status` / `akm migrate apply`. See STABILITY.md.\n";
+const akmCase = { bin: "akm-fixture", bunArtifact: "bun-cli", nodeArtifact: "node-cli", stderr: "" } as const;
 const migrateCase = {
   bin: "akm-migrate-fixture",
   bunArtifact: "bun-migrate",
   nodeArtifact: "node-migrate",
+  stderr: MIGRATE_NOTICE,
 } as const;
 const launchers = [akmCase, migrateCase];
 
@@ -149,7 +153,7 @@ describe("package launcher", () => {
     for (const testCase of launchers) {
       const launched = launchThroughNpmShim(testCase.bin, runtimePath(node, bun));
 
-      expect(new TextDecoder().decode(launched.stderr)).toBe("");
+      expect(new TextDecoder().decode(launched.stderr)).toBe(testCase.stderr);
       expect(launched.exitCode).toBe(0);
       expect(result(launched.stdout)).toEqual({
         artifact: testCase.bunArtifact,
@@ -165,7 +169,7 @@ describe("package launcher", () => {
     expect(result(core.stdout)).toEqual({ artifact: akmCase.nodeArtifact, args: ["argument with spaces"] });
 
     const migration = launchThroughNpmShim(migrateCase.bin, nodeOnlyPathDir);
-    expect(new TextDecoder().decode(migration.stderr)).toBe("");
+    expect(new TextDecoder().decode(migration.stderr)).toBe(MIGRATE_NOTICE);
     expect(migration.exitCode).toBe(0);
     expect(result(migration.stdout)).toEqual({ artifact: migrateCase.nodeArtifact, args: ["argument with spaces"] });
   });
@@ -179,7 +183,7 @@ describe("package launcher", () => {
       expect(result(core.stdout)).toEqual({ artifact: akmCase.nodeArtifact, args: ["argument with spaces"] });
 
       const migration = launchThroughNpmShim(migrateCase.bin, pathValue);
-      expect(new TextDecoder().decode(migration.stderr)).toBe("");
+      expect(new TextDecoder().decode(migration.stderr)).toBe(MIGRATE_NOTICE);
       expect(migration.exitCode).toBe(0);
       expect(result(migration.stdout)).toEqual({
         artifact: migrateCase.nodeArtifact,

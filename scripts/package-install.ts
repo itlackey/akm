@@ -11,6 +11,7 @@ import { parse as parseSemver } from "semver";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const PACKAGE_NAME = "akm-cli";
+// TODO(0.11:akm-migrate-bin): drop "akm-migrate" with the deprecated bin in package.json.
 const PUBLISHED_BINS = ["akm", "akm-migrate"] as const;
 
 export interface CommandResult {

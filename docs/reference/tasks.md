@@ -784,9 +784,7 @@ Two cases produce one today:
   v4 task is runnable manually with `akm run` whether or not it has a
   `schedule:`. The migrated document simply has no `schedule:` key.
 
-The migrator is also installed as its own executable, `akm-migrate`, with the
-same `status` / `apply` surface; `akm migrate` wraps it, and
-`akm upgrade` runs `apply` after installing a release. A tree that is already
+`akm upgrade` runs `akm migrate apply` after installing a release. A tree that is already
 all `version: 3` simply reports the first generation as current.
 
 See the [0.9.1 to 0.9.2 migration guide](../migration/v0.9.1-to-v0.9.2.md#migrating-task-v3-to-task-source-v4)

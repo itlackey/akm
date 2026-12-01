@@ -270,24 +270,12 @@ after an upgrade the check passes and names what health's own open applied:
 It is `fail` only when a pending migration could not be applied; `evidence.pending`
 then names what is still pending. Watch this row's `status`, not error text.
 
-## The `akm-migrate` executable
+## Migrating in a script
 
-`akm-migrate` is the second `bin` entry the `akm-cli` npm package installs
-(`akm` and `akm-migrate` side by side), and it is also embedded directly in
-the compiled standalone binary — a release binary re-execs itself internally
-to reach it, so it needs no separate download. Same surface either way:
-
-```sh
-akm-migrate status
-akm-migrate apply --dry-run
-akm-migrate apply
-```
-
-`akm migrate status`/`apply` (under the `akm` CLI) are a thin wrapper over
-this same executable — same plan, same exit codes. Reach for `akm-migrate`
-directly when you don't want `akm`'s `--format`/`--detail` output
-handling in the way, e.g. a shell script that just wants the raw JSON line
-on stdout and a plain exit code.
+Use `akm migrate status` and `akm migrate apply`; `--format json` prints the
+plan as JSON on stdout, and a blocked plan exits 1. The separate `akm-migrate`
+executable the package also installs is deprecated: it prints one deprecation
+line on stderr and is removed in 0.11.
 
 ## Container entrypoint sketch
 

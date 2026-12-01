@@ -3,6 +3,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// TODO(0.11:akm-migrate-bin): the deprecated `akm-migrate` bin's launcher. Delete it in 0.11 with the bin in
+// package.json, its copy in scripts/copy-assets.ts and its PUBLISHED_BINS entry. Keep dist/scripts/akm-migrate.js and
+// akm-migrate-node.js: older releases' `akm upgrade` spawns them (FLOOR(0.11.0)).
+
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -39,6 +43,12 @@ if (!process.versions.bun) {
     process.exit(1);
   }
 }
+
+// Only the bin a user types says so: older releases' `akm upgrade` spawns dist/scripts/akm-migrate.js directly and
+// reports its stderr as the migration error when stdout is not a plan, so the entries themselves print nothing new.
+console.error(
+  "[deprecated] akm-migrate is deprecated and is removed in 0.11: use `akm migrate status` / `akm migrate apply`. See STABILITY.md.",
+);
 
 const bunProbe = process.versions.bun
   ? { status: 0, stdout: process.versions.bun }

@@ -130,7 +130,7 @@ check the [migration guide](docs/migration/v0.10-to-v0.11.md) for availability.
 | `akm upgrade` | Stable | Includes the plugin step. `--next` is Deprecated in favor of coordinated `--channel` selection. Checksums are verified by default; `--skip-checksum` is the explicit recovery bypass, and the `AKM_UPGRADE_SKIP_CHECKSUM` variable it replaces is Deprecated for removal in 0.11. |
 | `akm migrate status` | Evolving | Runs the migrator and renders its plan through the normal `--format` pipeline. |
 | `akm migrate apply` | Evolving | Runs the migrator and renders its plan through the normal `--format` pipeline. Task files named after it are converted to task source v5 (Experimental). `--dry-run` is Deprecated, removed in 0.11: use `akm migrate status`; prints a notice since 0.10.261122. |
-| `akm-migrate status` / `akm-migrate apply` | Deprecated | Standalone executable removed in 0.11: use `akm migrate status` / `akm migrate apply`. |
+| `akm-migrate status` / `akm-migrate apply` | Deprecated | Standalone executable removed in 0.11: use `akm migrate status` / `akm migrate apply`; prints a notice since 0.10.261201. |
 | `akm config path` | Stable | |
 | `akm config list` | Stable | |
 | `akm config get` | Stable | Default bare-value shape unchanged; `--show-source` (opt-in) wraps it as `{ value, source }`. |
@@ -771,8 +771,8 @@ as internal (use `akm` commands, not direct SQL).
 `akm migrate status` inspects migration needs; `akm migrate apply` rewrites
 config, `state.db`, task files, and old on-disk residue with a backup first. In
 0.10 the standalone `akm-migrate` executable shipped in the same npm package
-runs the same migrator. That executable is Deprecated for 0.11; the `akm migrate`
-commands remain. See [persisted-data compatibility](docs/architecture/persisted-data-compat.md)
+runs the same migrator. That executable is Deprecated, prints a notice, and is
+removed in 0.11; the `akm migrate` commands remain. See [persisted-data compatibility](docs/architecture/persisted-data-compat.md)
 for supported formats, conversion, newer-version handling, and recovery.
 
 ## Configuration and environment

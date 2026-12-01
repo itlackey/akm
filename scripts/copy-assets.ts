@@ -53,6 +53,7 @@ for await (const entry of yamlTemplateGlob.scan(".")) {
 //    and fall back to Node.
 const runtimeFiles: [string, string][] = [
   ["scripts/node-runtime/akm.mjs", "dist/akm"],
+  // TODO(0.11:akm-migrate-bin): the deprecated `akm-migrate` bin's launcher goes in 0.11.
   ["scripts/node-runtime/akm-migrate.mjs", "dist/akm-migrate"],
   ...[
     "scripts/node-runtime/cli-node.mjs",

@@ -88,6 +88,10 @@ with no replacement because they do nothing, `bundle update --yes`,
 built yet prints nothing, unless it is removed in 0.11 with no replacement (the
 `remember` flags and workflows): then the line says so.
 
+Since 0.10.261201 the separate `akm-migrate` executable prints one such line on
+stderr, every run, naming `akm migrate status` / `akm migrate apply`; its JSON
+plan on stdout is unchanged.
+
 Running OpenCode 1 prints the same kind of line (`[deprecated] OpenCode 1 (<bin>
 <version>) is deprecated and is removed in 0.11: install OpenCode 2, or set the
 harness's bin to an OpenCode 2 binary. See STABILITY.md.`), once per process, when an
@@ -2777,9 +2781,10 @@ akm registry remove my-team --yes    # Skip the confirmation prompt
 
 ### migrate
 
-Inspect or apply every pending migration in one plan. The standalone
-`akm-migrate` executable (installed alongside `akm`) runs the same migrator,
-which owns every historical shape akm 0.9.15 and later wrote. An install
+Inspect or apply every pending migration in one plan. The migrator owns every
+historical shape akm 0.9.15 and later wrote. The separate `akm-migrate`
+executable, installed alongside `akm`, is deprecated: it prints one
+deprecation line on stderr and is removed in 0.11. An install
 older than 0.9.15 (a `state.db` with fewer than the 27 migrations 0.9.15
 applied, or a config in the legacy `stashDir`/`sources[]`/`installed` layout)
 is blocked before any step, changing no file and exiting 1, with one blocker:
@@ -2875,7 +2880,6 @@ akm migrate apply
 akm migrate status tasks/nightly.yml            # what apply would make of one task file (version 5)
 akm migrate status workflows/weekly.md          # the same for a workflow file
 akm migrate apply workflows/weekly.md           # make tasks/weekly.yml from it
-akm-migrate apply          # the same, without the akm wrapper
 ```
 
 `status` is read-only with respect to the migrated files (`apply --dry-run`, deprecated, is the same run). Without
