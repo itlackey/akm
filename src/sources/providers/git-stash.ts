@@ -11,7 +11,7 @@ import { getSources, loadConfig, resolveConfiguredSources, resolveSecret } from 
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
-import { isAncestor, rebaseOntoRewrittenUpstream, runGit } from "../../core/git-run";
+import { integrateFetchedUpstream, isAncestor, runGit } from "../../core/git-run";
 import { warn } from "../../core/warn";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { gitCredentialEnvironment } from "../../registry/resolve";
@@ -395,60 +395,22 @@ function readUpstreamConfig(repoDir: string): UpstreamConfig | undefined {
 }
 
 /**
- * Fetch the branch's remote and bring its upstream into HEAD: nothing to do when HEAD already has it,
- * a fast-forward when HEAD is behind, otherwise git's default merge. A merge that conflicts is aborted
- * so the working tree and the local commits stay exactly as they were. A detached HEAD or a person's unfinished
- * merge, rebase, cherry-pick or revert is not merged into at all. An upstream that was rewritten (force-pushed) is not
- * merged either: the branch's own commits are rebased onto it. `blocked` says why the branch could not be brought up
- * to date (and therefore must not be pushed); `integrated` describes what moved.
+ * Fetch the branch's remote and bring its upstream into HEAD ({@link integrateFetchedUpstream}). A detached HEAD or a
+ * person's unfinished merge, rebase, cherry-pick or revert is not integrated into at all. `blocked` says why the branch
+ * could not be brought up to date (and therefore must not be pushed); `integrated` describes what moved.
  */
 function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrated?: string } | { blocked: string } {
   const blocked = unfinishedOperation(repoDir);
   if (blocked) return { blocked };
   const config = readUpstreamConfig(repoDir);
   if (!config) return {};
-  const trackedBefore = readOptionalHead(repoDir, "@{u}");
   const fetch = runGit(["-C", repoDir, "fetch", config.remote], { timeout: GIT_PUSH_TIMEOUT_MS, env });
   if (fetch.status !== 0) {
     return { blocked: `could not fetch ${config.remote}: ${fetch.stderr?.trim() || "unknown error"}` };
   }
   const upstreamHead = readOptionalHead(repoDir, "@{u}");
   const head = readOptionalHead(repoDir);
-  if (!upstreamHead || !head) return {};
-  const rewritten = rebaseOntoRewrittenUpstream(repoDir, trackedBefore, upstreamHead);
-  if (rewritten) return rewritten;
-  if (isAncestor(repoDir, upstreamHead, head)) return {};
-
-  const fastForward = isAncestor(repoDir, head, upstreamHead);
-  const merge = runGit([
-    "-C",
-    repoDir,
-    "-c",
-    "user.name=akm",
-    "-c",
-    "user.email=akm@local",
-    "merge",
-    ...(fastForward
-      ? ["--ff-only", "--no-overwrite-ignore"]
-      : ["--no-edit", "-m", `akm sync: merge ${config.remote} upstream`]),
-    upstreamHead,
-  ]);
-  if (merge.status === 0) return { integrated: fastForward ? "fast-forwarded to upstream" : "merged upstream" };
-
-  const conflicted = runGit(["-C", repoDir, "diff", "--name-only", "--diff-filter=U"])
-    .stdout.split("\n")
-    .filter(Boolean);
-  // Not every refusal leaves a merge in progress (e.g. local changes in the way). Abort only the merge akm started:
-  // none was in progress before it, and MERGE_HEAD is the commit akm merged.
-  if (runGit(["-C", repoDir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).stdout.trim() === upstreamHead) {
-    runGit(["-C", repoDir, "merge", "--abort"]);
-  }
-  return {
-    blocked:
-      conflicted.length > 0
-        ? `merging upstream conflicts in ${conflicted.join(", ")}; the merge was aborted and the local commit kept`
-        : `could not merge upstream (${merge.stderr?.trim() || merge.stdout?.trim() || "unknown error"}); the local commit was kept`,
-  };
+  return upstreamHead && head ? integrateFetchedUpstream(repoDir, config.remote, head, upstreamHead) : {};
 }
 
 /**
