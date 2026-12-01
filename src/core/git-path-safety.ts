@@ -26,6 +26,18 @@ export function isGitBackedStash(stashDir: string): boolean {
   return fs.existsSync(path.join(stashDir, ".git"));
 }
 
+/** The nearest directory at or above `startDir` that holds a `.git` entry; undefined when none does. */
+export function findGitRepoRoot(startDir: string): string | undefined {
+  let current = path.resolve(startDir);
+  while (true) {
+    // asset-io: host git root of a directory
+    if (fs.existsSync(path.join(current, ".git"))) return current;
+    const parent = path.dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+  }
+}
+
 /** The state files git keeps while a person's operation is unfinished, and the operation each one means. */
 const UNFINISHED_OPERATIONS = {
   MERGE_HEAD: "merge",

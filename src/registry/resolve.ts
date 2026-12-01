@@ -2,12 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ConfigError, NotFoundError, UsageError } from "../core/errors";
+import { findGitRepoRoot } from "../core/git-path-safety";
+import { runGit } from "../core/git-run";
 import { asRecord, asString, GITHUB_API_BASE, githubHeaders } from "../integrations/github";
 import { fetchRegistryJson } from "./network";
 import { isExactSemver, isSemverRange, maxSatisfying } from "./semver";
@@ -543,11 +544,7 @@ function resolveGitRevisionFromRemote(url: string, requestedRef?: string, creden
   validateGitUrl(url);
   const ref = requestedRef ?? "HEAD";
   if (requestedRef) validateGitRef(requestedRef);
-  const result = spawnSync("git", ["ls-remote", url, ref], {
-    encoding: "utf8",
-    timeout: 30_000,
-    env: gitCredentialEnvironment(credential),
-  });
+  const result = runGit(["ls-remote", url, ref], { timeout: 30_000, env: gitCredentialEnvironment(credential) });
   if (result.status !== 0) return undefined;
   const firstLine = result.stdout.trim().split(/\r?\n/)[0];
   return firstLine?.split(/\s/)[0] || undefined;
@@ -683,21 +680,8 @@ function toReadableLocalId(absolutePath: string): string {
   return absolutePath;
 }
 
-function findGitRepoRoot(startDir: string): string | undefined {
-  let current = path.resolve(startDir);
-  while (true) {
-    // asset-io: host git root of the working directory
-    if (fs.existsSync(path.join(current, ".git"))) {
-      return current;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) return undefined;
-    current = parent;
-  }
-}
-
 function readGitValue(repoRoot: string, ...args: string[]): string | undefined {
-  const result = spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" });
+  const result = runGit(["-C", repoRoot, ...args]);
   if (result.status !== 0) return undefined;
   const value = result.stdout.trim();
   return value || undefined;

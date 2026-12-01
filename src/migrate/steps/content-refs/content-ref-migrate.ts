@@ -12,7 +12,6 @@
  * `./migrate/content-ref-planner.ts`.
  */
 
-import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,6 +21,7 @@ import { adapterForId } from "../../../core/adapter/registry";
 import type { Bundle } from "../../../core/adapter/types";
 import { loadConfig, resetConfigCache } from "../../../core/config/config";
 import { withConfigLock } from "../../../core/config/config-io";
+import { runGit } from "../../../core/git-run";
 import { getDataDir } from "../../../core/paths";
 import { type BundleRoot, bundleRoots } from "../../bundle-roots";
 import { type FileReplacement, replaceFilesWithBackups } from "../../files";
@@ -121,14 +121,15 @@ function isStructuralFile(root: string, adapterId: string, filePath: string, ass
 
 /** The git checkout each file belongs to, when it has one (a bundle root may be a subdirectory of a checkout). */
 function gitReconcile(filePaths: readonly string[], backupPath: string): string[] {
-  const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, ...env } = process.env;
+  // An undefined value leaves the variable out of git's environment: each file's own checkout answers.
+  const env = { GIT_DIR: undefined, GIT_WORK_TREE: undefined };
   const topOf = new Map<string, string | undefined>();
   const byRoot = new Map<string, string[]>();
   for (const filePath of filePaths) {
     const real = fs.realpathSync(filePath);
     const dir = path.dirname(real);
     if (!topOf.has(dir)) {
-      const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", env });
+      const top = runGit(["-C", dir, "rev-parse", "--show-toplevel"], { env });
       topOf.set(dir, top.status === 0 ? top.stdout.trim() : undefined);
     }
     const gitRoot = topOf.get(dir);

@@ -10,16 +10,16 @@
  * file so each can be untracked or skipped (`lint.skip`) on its own.
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { runGit } from "../../core/git-run";
 import type { LintIssue } from "../../core/lint/types";
 
 /** Injectable git seam: the real one shells out; tests supply a fake. */
 export type GitRunner = (bundleRoot: string, args: string[]) => { ok: boolean; stdout: string };
 
 const realGit: GitRunner = (bundleRoot, args) => {
-  const result = spawnSync("git", ["-C", bundleRoot, ...args], { encoding: "utf8", timeout: 5_000 });
+  const result = runGit(["-C", bundleRoot, ...args], { timeout: 5_000 });
   return { ok: result.status === 0, stdout: (result.stdout ?? "").trim() };
 };
 
