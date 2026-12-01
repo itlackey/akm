@@ -163,7 +163,6 @@ describe("env and secrets outside their folder", () => {
     expect(resolveRefToken("team//projects/x/secrets/key.pem")).toEqual({ kind: "secret", value: "s3cr3t-value" });
 
     const { values, missing, secretValues } = substituteRefTokens(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal `${ref}` token syntax, not interpolation
       { API_KEY: "${team//projects/x/secrets/key.pem}" },
       resolveRefToken,
       isInstalledBundle,

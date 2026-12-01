@@ -992,7 +992,7 @@ describe("previous-release corpus — retired experimental.workflowEngine key", 
       }),
     );
 
-    const config = loadConfig();
+    loadConfig();
     const messages = (warnSpy.mock.calls as unknown[][]).map((call) => call.join(" "));
     expect(messages.some((m) => m.includes("experimental.improveAutonomyy"))).toBe(true);
   });

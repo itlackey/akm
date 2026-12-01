@@ -2,10 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// biome-ignore-all lint/suspicious/noTemplateCurlyInString: `${{ … }}`-looking
-// strings appear here as literal gate-feedback/instructions content under
-// test (proving they are never re-parsed), not JS template interpolation.
-
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { openStateDatabase } from "../../../src/core/state-db";

@@ -187,5 +187,5 @@ function isLegacyTaskDocument(yaml: string, filePath: string): boolean {
     return false;
   }
   const keys = LEGACY_TASK_TARGET_KEYS[peekTaskSourceVersion(root) ?? 0];
-  return keys !== undefined && keys.some((key) => Object.hasOwn(root as object, key));
+  return keys?.some((key) => Object.hasOwn(root as object, key)) === true;
 }

@@ -9,7 +9,7 @@ import { akmSearch } from "../../src/commands/read/search";
 import { akmShowUnified } from "../../src/commands/read/show";
 import { saveConfig } from "../../src/core/config/config";
 import { akmIndex } from "../../src/indexer/indexer";
-import { type IsolatedAkmStorage, withIsolatedAkmStorage, withMockedFetch } from "../_helpers/sandbox";
+import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
 const CLI = path.resolve(import.meta.dir, "../../src/cli.ts");

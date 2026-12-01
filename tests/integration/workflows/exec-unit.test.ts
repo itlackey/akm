@@ -1216,7 +1216,6 @@ describe("exec unit — a stderr-only diagnosis survives to the journal (finding
     const text = formatWorkflowStatusPlain({ ...detail } as unknown as Record<string, unknown>) ?? "";
     expect(text).toContain(`argv: ${JSON.stringify(argv)}`);
     expect(text).toContain("cwd: .");
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ref token as printed
     expect(text).toContain("${scripts/probe.ts} -> stash//scripts/probe.ts (argv)");
   }, 30_000);
 

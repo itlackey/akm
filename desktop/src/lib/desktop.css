@@ -137,6 +137,16 @@
     margin: 0;
     letter-spacing: -0.02em;
   }
+  .page-heading {
+    display: flex;
+    gap: var(--space-4);
+    justify-content: space-between;
+    align-items: center;
+    margin-block-end: var(--space-5);
+  }
+  .page-heading p {
+    margin-block-start: var(--space-2);
+  }
   .desktop-shell .page-head,
   .desktop-shell .page-header,
   .desktop-shell .page-heading {
@@ -228,16 +238,6 @@
   dialog::backdrop {
     background: var(--backdrop);
   }
-  .page-heading {
-    display: flex;
-    gap: var(--space-4);
-    justify-content: space-between;
-    align-items: center;
-    margin-block-end: var(--space-5);
-  }
-  .page-heading p {
-    margin-block-start: var(--space-2);
-  }
   .eyebrow {
     color: var(--muted);
     font-size: var(--text-xs);
@@ -254,30 +254,6 @@
   .toolbar > label {
     display: grid;
     gap: var(--space-1);
-  }
-  .section-links {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-4);
-    margin-block: var(--space-4);
-  }
-  .section-links a {
-    padding-block: var(--space-2);
-  }
-  .trend-disclosure,
-  .optional-settings {
-    margin-block: var(--space-4);
-  }
-  .trend-disclosure > summary,
-  .optional-settings > summary {
-    padding: var(--space-3) 0;
-    background: transparent;
-    border: 0;
-  }
-  .trend-disclosure[open] > summary,
-  .optional-settings[open] > summary {
-    margin-bottom: var(--space-4);
   }
   .chart-grid,
   .impact-sections,

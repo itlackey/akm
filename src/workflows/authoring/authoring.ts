@@ -120,7 +120,7 @@ export function createWorkflowAsset(input: { name: string; content?: string; fro
   const defaultBundle = defaultBundleForTarget(config);
   const ref = makeBundleRef(target.source.name === defaultBundle ? undefined : target.source.name, conceptId);
   // The bundle's adapter places the workflow and makes it a conformant akm document.
-  const written = writeAssets(target, { purpose: "workflow-authoring", message: `Create ${ref}` }, (w) =>
+  writeAssets(target, { purpose: "workflow-authoring", message: `Create ${ref}` }, (w) =>
     w.create({ type: "workflow", name: normalizedName, content }),
   );
 

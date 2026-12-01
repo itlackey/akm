@@ -31,7 +31,6 @@ import type { SourceConfigEntry } from "../../../src/core/config/config";
 import {
   _setWebsiteSnapshotWriteHookForTests,
   ensureWebsiteMirror,
-  getWebsiteCachePaths,
   type WebsiteSnapshotWriteEvent,
 } from "../../../src/sources/snapshot-fetchers/website-ingest";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";

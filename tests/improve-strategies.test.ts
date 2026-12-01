@@ -156,7 +156,7 @@ describe("resolveImproveStrategy", () => {
 describe("shouldSkipRef wiki-source", () => {
   test("reflect skips a raw wiki snapshot by type, with no config", () => {
     const strategy = resolveImproveStrategy("default", { semanticSearchMode: "off" }).config;
-    expect(shouldSkipRef({ ref: "wikis/articles/raw/some-page", type: "wiki-source" }, "reflect", strategy)).toEqual({
+    expect(shouldSkipRef({ type: "wiki-source" }, "reflect", strategy)).toEqual({
       skip: true,
       reason: "type-filter",
     });

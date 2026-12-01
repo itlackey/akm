@@ -188,7 +188,6 @@ describe("completions command", () => {
     const sourceCase = script.match(/--from\)[\s\S]*?return 0\n\s*;;/)?.[0];
     expect(sourceCase).toBeDefined();
     // Literal bash text, not a JS template placeholder.
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting on generated bash source, not a JS template
     expect(sourceCase).toContain('case "${cmd_path}" in');
     expect(sourceCase).toContain('"akm search"|"akm curate")');
     expect(sourceCase).toContain("local registry all");

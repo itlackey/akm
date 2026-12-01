@@ -414,7 +414,7 @@ posixOnly("akm upgrade: plugin step", () => {
     test("without the OpenCode plugin the CLI goes to the newest release", async () => {
       stubOpenCode({ latest: "0.9.27", pin: "0.9.27", running: false });
       const deps = fakeDeps("0.9.28", "0.9.25");
-      const run = await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.25", deps));
+      await withEnv(world.env, () => runUpgrade(UPGRADE, "0.9.25", deps));
       expect(deps.upgradeCalls[0]?.latestVersion).toBe("0.9.28");
     });
   });
@@ -644,7 +644,7 @@ esac`,
 
     test("without the OpenCode plugin the CLI goes to the --next target", async () => {
       const deps = fakeDeps("0.9.27-rc.1", "0.9.25");
-      const run = await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", deps));
+      await withEnv(world.env, () => runUpgrade(NEXT, "0.9.25", deps));
       expect(deps.upgradeCalls[0]?.latestVersion).toBe("0.9.27-rc.1");
     });
 

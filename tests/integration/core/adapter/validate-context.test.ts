@@ -17,7 +17,6 @@ import path from "node:path";
 import type { FileChange } from "../../../../src/core/adapter/file-change";
 import { createFileValidateContext } from "../../../../src/core/adapter/validate-context";
 import { slugForPath } from "../../../../src/core/bundle-id";
-import { checkChanges } from "../../../_helpers/adapter-hooks";
 
 function makeRoot(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "akm-validate-ctx-"));

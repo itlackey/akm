@@ -1,6 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import path from "node:path";
+import { describe, expect, test } from "bun:test";
 import {
   editFrontmatter,
   parseFrontmatter,
@@ -8,7 +6,6 @@ import {
   parseYamlScalar,
 } from "../../src/core/asset/frontmatter";
 import { asNonEmptyString } from "../../src/core/common";
-import { makeSandboxDir, type SandboxedDir } from "../_helpers/sandbox";
 
 // ── parseFrontmatter ────────────────────────────────────────────────────────
 

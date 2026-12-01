@@ -1021,7 +1021,6 @@ function substituteExecRefs(
     throw new NotFoundError(
       `exec unit "${unitId}" references asset(s) that no bundle owns: ${missing.join(", ")}. Nothing was run.`,
       "FILE_NOT_FOUND",
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal `${ref}` token syntax documented for users, not interpolation
       "Write each `${ref}` as a full akm ref that exists, e.g. `${team//scripts/run.sh}`.",
     );
   }

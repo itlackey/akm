@@ -903,7 +903,7 @@ async function updateFilesystemSource(
  * {@link updateManagedInstall} verbatim rather than duplicating its lock/config
  * bookkeeping.
  */
-function managedInstallViewOfPlainNpm(config: AkmConfig, npmSource: ConfiguredSource): ManagedInstall {
+function managedInstallViewOfPlainNpm(npmSource: ConfiguredSource): ManagedInstall {
   const id = npmSource.name ?? npmSource.path ?? "";
   const spec = npmSource.path ?? "";
   return {
@@ -1126,7 +1126,7 @@ export async function akmUpdate(input?: {
       return false;
     });
     if (npmMatch) {
-      const updated = await updateManagedInstall(managedInstallViewOfPlainNpm(config, npmMatch), force, stashDir);
+      const updated = await updateManagedInstall(managedInstallViewOfPlainNpm(npmMatch), force, stashDir);
       return buildUpdateResponse(stashDir, target, all, [updated.item], {
         index: updated.index ?? readCurrentIndexSummary(),
       });
@@ -1179,7 +1179,7 @@ export async function akmUpdate(input?: {
           plainSynced.push(updated.item);
           latestIndex = updated.index;
         } else if (plain.type === "npm") {
-          const updated = await updateManagedInstall(managedInstallViewOfPlainNpm(config, plain), force, stashDir);
+          const updated = await updateManagedInstall(managedInstallViewOfPlainNpm(plain), force, stashDir);
           processed.push(updated.item);
           latestIndex = updated.index ?? latestIndex;
         } else if (plain.type === "website") {

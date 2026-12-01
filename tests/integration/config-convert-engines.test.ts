@@ -66,9 +66,7 @@ describe("engines.<n> kind llm → connections.<n>", () => {
     });
   });
 
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal env-var reference syntax under test
   const braced = "${LAB_KEY}";
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal secret-store reference syntax under test
   const secretRef = "${secrets/lab}";
 
   test("accepts the braced spelling of a key reference", () => {

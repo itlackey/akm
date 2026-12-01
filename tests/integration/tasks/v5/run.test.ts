@@ -103,7 +103,10 @@ describe("a step is one akm command", () => {
           ],
         },
       },
-      agent: ({ prompt }) => (prompts.push(prompt), "ok"),
+      agent: ({ prompt }) => {
+        prompts.push(prompt);
+        return "ok";
+      },
     });
     await w.start("tasks/t");
     expect(prompts.map((prompt) => prompt.trim())).toEqual([
@@ -127,7 +130,10 @@ describe("a step is one akm command", () => {
         },
         "tasks/one": { prompt: "Say hello." },
       },
-      agent: ({ prompt }) => (prompts.push(prompt), "the-reply"),
+      agent: ({ prompt }) => {
+        prompts.push(prompt);
+        return "the-reply";
+      },
     });
     await w.start("tasks/t");
     expect(await w.start("tasks/one")).toBe("the-reply");
@@ -294,7 +300,10 @@ describe("a run has one state", () => {
     const replies = ["no object here", '{"title":"x"}'];
     const w = world({
       tasks: { "tasks/t": { prompt: "Write.", expect: ["title"] } },
-      agent: ({ prompt }) => (prompts.push(prompt), replies.shift() as string),
+      agent: ({ prompt }) => {
+        prompts.push(prompt);
+        return replies.shift() as string;
+      },
     });
     expect(await w.start("tasks/t")).toEqual({ title: "x" });
     expect(prompts).toHaveLength(2);
@@ -575,7 +584,10 @@ describe("a clean environment", () => {
           ],
         },
       },
-      agent: (input) => (seen.push(input), "ok"),
+      agent: (input) => {
+        seen.push(input);
+        return "ok";
+      },
     });
     const state = json(await w.start("tasks/outer", {}, { env: ["env/flag"], secret: ["secrets/x:EXTRA_TOKEN"] }));
     expect(state.own).toBe("token=[[REDACTED]] region=[flag]\n");
@@ -721,7 +733,10 @@ describe("secrets are never state", () => {
           ],
         },
       },
-      agent: ({ prompt }) => (prompts.push(prompt), "ok"),
+      agent: ({ prompt }) => {
+        prompts.push(prompt);
+        return "ok";
+      },
     });
     await w.start("tasks/t", {}, { secret: ["secrets/flag:FLAG"] });
     expect(prompts).toEqual(["[REDACTED]", "[REDACTED] [REDACTED] [REDACTED] [REDACTED]|[REDACTED]"]);
@@ -766,7 +781,10 @@ describe("every run has a working folder", () => {
           ],
         },
       },
-      agent: ({ cwd }) => (seen.push({ cwd, files: fs.readdirSync(cwd) }), "ok"),
+      agent: ({ cwd }) => {
+        seen.push({ cwd, files: fs.readdirSync(cwd) });
+        return "ok";
+      },
     });
     const root = fs.realpathSync(path.join(w.scratch, "stash"));
     const state = json(await w.start("tasks/outer"));
@@ -819,7 +837,10 @@ describe("every run has a working folder", () => {
           ],
         },
       },
-      agent: ({ cwd }) => (cwds.push(cwd), "ok"),
+      agent: ({ cwd }) => {
+        cwds.push(cwd);
+        return "ok";
+      },
     });
     const root = fs.realpathSync(path.join(w.scratch, "stash"));
     await w.start("tasks/in-bundle");
@@ -1156,11 +1177,12 @@ describe("timeout: and max-retries:, as the flags", () => {
     const w = world({
       tasks: { "tasks/t": { prompt: "think", timeout: "150ms" } },
       agent: ({ signal }) =>
-        new Promise(
-          (resolve) => (
-            signal.addEventListener("abort", () => (told = true)), setTimeout(() => resolve("too late"), 3000)
-          ),
-        ),
+        new Promise((resolve) => {
+          signal.addEventListener("abort", () => {
+            told = true;
+          });
+          setTimeout(() => resolve("too late"), 3000);
+        }),
     });
     expect(await message(w.start("tasks/t"))).toBe("step (only): timeout: agent timed out");
     expect(told).toBe(true);

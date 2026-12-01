@@ -296,7 +296,9 @@ Review safely.
     const inference = source.defaults.inference;
     expect(inference?.temperature).toBe(0);
     expect(Object.hasOwn(inference ?? {}, "__proto__")).toBe(true);
+    // biome-ignore lint/complexity/useLiteralKeys: these are own data keys named like prototype members, read as keys
     expect(inference?.["__proto__"]).toEqual({ polluted: true });
+    // biome-ignore lint/complexity/useLiteralKeys: these are own data keys named like prototype members, read as keys
     expect(inference?.["constructor"]).toEqual({ prototype: { polluted: true } });
   });
 });

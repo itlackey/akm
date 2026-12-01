@@ -573,7 +573,7 @@
             aria-valuetext={stampText(clock, span)}
             oninput={(event) => {
               pause();
-              seek(scrubTime(Number(event.currentTarget.value), start, end));
+              seek(scrubTime(Number(event.currentTarget.value), end));
             }}
           />
         </div>

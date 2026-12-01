@@ -29,7 +29,7 @@ describe("CI workflow", () => {
 
   test("the fast gate runs on every pull request except a draft into main: check, Desktop", () => {
     for (const job of ["check", "desktop"]) {
-      expect(workflow.jobs[job]?.if, job).toBe(`$` + `{{ !(${DRAFT_RELEASE_PULL_REQUEST}) }}`);
+      expect(workflow.jobs[job]?.if, job).toBe(`\${{ !(${DRAFT_RELEASE_PULL_REQUEST}) }}`);
       expect(workflow.jobs[job]?.needs, job).toBeUndefined();
     }
     expect(workflow.jobs.check?.steps?.some((step) => step.run === "bun run check")).toBe(true);

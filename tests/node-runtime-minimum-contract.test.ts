@@ -21,10 +21,6 @@ interface Workflow {
   jobs?: Record<string, WorkflowJob>;
 }
 
-function read(relativePath: string): string {
-  return fs.readFileSync(path.join(ROOT, relativePath), "utf8");
-}
-
 function runsBunInstall(run: string | undefined): boolean {
   return (run ?? "").split("\n").some((line) => {
     const command = line.trimStart();
