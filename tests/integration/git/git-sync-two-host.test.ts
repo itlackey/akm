@@ -37,6 +37,7 @@ function configure(cwd: string): void {
 }
 
 function commitFile(cwd: string, file: string, content: string, subject: string): void {
+  fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
   fs.writeFileSync(path.join(cwd, file), content);
   git(cwd, "add", file);
   git(cwd, "commit", "-m", subject);
@@ -397,6 +398,61 @@ describe("saveGitStash never loses work it did not write", () => {
       expect(git(remote, "rev-parse", "main")).toBe(rewritten);
       expect(contains(b, dropped, "HEAD")).toBe(false);
       expect(fs.existsSync(path.join(b, "leak.env"))).toBe(false);
+    });
+
+    test("a commit the sync makes is replayed, and the result names the replayed commit it pushed", () => {
+      const { remote, a, b } = setup();
+      const { rewritten } = leakAndScrub(remote, a, b);
+      fs.writeFileSync(path.join(b, "run.md"), "run\n");
+
+      const result = saveGitStash(undefined, "host B sync", true, { repoDir: b, paths: ["run.md"] });
+
+      expect(result).toMatchObject({ committed: true, pushed: true, skipped: false });
+      expect(result.commit).toBe(git(remote, "rev-parse", "main"));
+      expect(git(remote, "rev-parse", "main~1")).toBe(rewritten);
+      expect(git(remote, "log", "-1", "--format=%s", "main")).toBe("host B sync");
+    });
+
+    test("a rejected push after the replay names the replayed commit", () => {
+      const { remote, a, b } = setup();
+      leakAndScrub(remote, a, b);
+      fs.writeFileSync(path.join(remote, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      fs.writeFileSync(path.join(b, "run.md"), "run\n");
+
+      let error: unknown;
+      try {
+        saveGitStash(undefined, "host B sync", true, { repoDir: b, paths: ["run.md"] });
+      } catch (caught) {
+        error = caught;
+      }
+
+      expect(error).toBeInstanceOf(GitStashPushError);
+      expect((error as GitStashPushError).commit).toBe(git(b, "rev-parse", "HEAD"));
+      expect(git(b, "log", "-1", "--format=%s")).toBe("host B sync");
+    });
+
+    test("an ignored local file the rewritten history would overwrite blocks the rebase and survives byte for byte", () => {
+      const { remote, a, b } = setup();
+      fs.appendFileSync(path.join(b, ".git", "info", "exclude"), "media/\n");
+      fs.mkdirSync(path.join(b, "media"));
+      const local = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x0a]);
+      fs.writeFileSync(path.join(b, "media", "r.png"), local);
+      const { dropped, rewritten } = leakAndScrub(remote, a, b, "media/r.png", "from upstream\n");
+
+      const result = syncB(b);
+
+      expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+      expect(result.reason).toContain("not pushed:");
+      expect(result.reason).toContain("ignored");
+      expect(result.reason).toContain("media/r.png");
+      expect(fs.readFileSync(path.join(b, "media", "r.png")).equals(local)).toBe(true);
+      expect(git(b, "rev-parse", "HEAD")).toBe(dropped);
+      expect(git(remote, "rev-parse", "main")).toBe(rewritten);
+
+      // Once B moves its file out of the way, the next sync rebases.
+      fs.renameSync(path.join(b, "media", "r.png"), path.join(b, "r.png.local"));
+      expect(syncB(b).reason).toBeUndefined();
+      expect(git(b, "rev-parse", "HEAD")).toBe(rewritten);
     });
 
     test("a commit that conflicts with the rewritten history is kept unchanged, and every sync is refused until B rebases it", () => {

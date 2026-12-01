@@ -47,9 +47,9 @@ export function isAncestor(repoDir: string, ancestor: string, descendant: string
  * are replayed onto `after` with `git rebase --onto`, so the push that follows is a fast-forward and never publishes
  * the dropped commits again. Undefined after a first fetch (no `before`) or when `after` holds `before`.
  *
- * When the rebase cannot start (uncommitted changes) or conflicts, only the rebase akm started is aborted, so the
- * commits, index and working tree are as they were, and the tracking ref is put back to `before`: the next sync sees
- * the rewrite again and retries once the cause is gone.
+ * When the rebase would overwrite an ignored local file, cannot start (uncommitted changes) or conflicts, the branch,
+ * index and working tree are left as they were, and the tracking ref is put back to `before`: the next sync sees the
+ * rewrite again and retries once the cause is gone.
  */
 export function rebaseOntoRewrittenUpstream(
   repoDir: string,
@@ -58,7 +58,34 @@ export function rebaseOntoRewrittenUpstream(
 ): { integrated: string } | { blocked: string } | undefined {
   if (!before || before === after || isAncestor(repoDir, before, after)) return undefined;
   const trackingRef = runGit(["-C", repoDir, "rev-parse", "--symbolic-full-name", "@{u}"]).stdout.trim();
-  // `--merge` keeps the rebase's state where rebaseOnto reads it; `--no-autostash` overrides a person's
+  const cause = ignoredFilesInTheWay(repoDir, after) ?? rebaseOnto(repoDir, after, before);
+  if (!cause) return { integrated: "rebased this branch's own commits onto the rewritten upstream" };
+  runGit(["-C", repoDir, "update-ref", trackingRef, before, after]);
+  return {
+    blocked: `the upstream was rewritten (force-pushed), and rebasing this branch's own commits onto it ${cause}; the branch, index and working tree were left as they were`,
+  };
+}
+
+/**
+ * Why checking out `after` would overwrite ignored local files (a rebase has no `--no-overwrite-ignore`): the paths it
+ * changes from HEAD that are on disk and ignored. check-ignore without `--no-index` leaves out tracked paths, which a
+ * rebase updates safely.
+ */
+function ignoredFilesInTheWay(repoDir: string, after: string): string | undefined {
+  const changed = runGit(["-C", repoDir, "diff", "--name-only", "-z", "HEAD", after]).stdout;
+  const ignored = runGit(["-C", repoDir, "check-ignore", "-z", "--stdin"], { input: changed })
+    .stdout.split("\0")
+    // asset-io: bundle-root ignored local file probe
+    .filter((file) => file && fs.existsSync(path.join(repoDir, file)));
+  return ignored.length > 0 ? `would overwrite ignored local files: ${ignored.join(", ")}` : undefined;
+}
+
+/**
+ * Replay the branch's commits after `before` onto `after`. Undefined on success; otherwise why not, with only the rebase
+ * akm started aborted: none was in progress before it (the caller checks), and its onto commit is `after`.
+ */
+function rebaseOnto(repoDir: string, after: string, before: string): string | undefined {
+  // `--merge` keeps the rebase's state where ontoOfRebaseInProgress reads it; `--no-autostash` overrides a person's
   // rebase.autoStash, so uncommitted changes refuse the rebase instead of being stashed.
   const rebase = runGit([
     "-C",
@@ -74,26 +101,18 @@ export function rebaseOntoRewrittenUpstream(
     after,
     before,
   ]);
-  if (rebase.status === 0) return { integrated: "rebased this branch's own commits onto the rewritten upstream" };
-
+  if (rebase.status === 0) return undefined;
   const conflicted = runGit(["-C", repoDir, "diff", "--name-only", "--diff-filter=U"])
     .stdout.split("\n")
     .filter(Boolean);
-  // A rebase that could not start leaves none in progress. Abort only the one akm started: none was in progress
-  // before it, and its onto commit is the rewritten head.
-  if (rebaseOnto(repoDir) === after) runGit(["-C", repoDir, "rebase", "--abort"]);
-  runGit(["-C", repoDir, "update-ref", trackingRef, before, after]);
-  const cause =
-    conflicted.length > 0
-      ? `conflicts in ${conflicted.join(", ")}`
-      : `could not start (${rebase.stderr?.trim() || rebase.stdout?.trim() || "unknown error"})`;
-  return {
-    blocked: `the upstream was rewritten (force-pushed), and rebasing this branch's own commits onto it ${cause}; the branch, index and working tree were left as they were`,
-  };
+  if (ontoOfRebaseInProgress(repoDir) === after) runGit(["-C", repoDir, "rebase", "--abort"]);
+  return conflicted.length > 0
+    ? `conflicts in ${conflicted.join(", ")}`
+    : `could not start (${rebase.stderr?.trim() || rebase.stdout?.trim() || "unknown error"})`;
 }
 
 /** The commit an unfinished `git rebase --merge` is rebasing onto; undefined when none is in progress. */
-function rebaseOnto(repoDir: string): string | undefined {
+function ontoOfRebaseInProgress(repoDir: string): string | undefined {
   const ontoPath = runGit(["-C", repoDir, "rev-parse", "--git-path", "rebase-merge/onto"]).stdout.trim();
   try {
     // asset-io: bundle-root git operation state probe
