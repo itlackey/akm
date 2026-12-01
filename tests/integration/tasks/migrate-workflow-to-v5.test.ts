@@ -429,6 +429,8 @@ describe("akm doctor", () => {
 
   test("`akm-migrate status` reports the same files and stays current, since apply converts only a named file", async () => {
     const file = workflow("weekly", WEEKLY);
+    // The sandbox's AKM_BUNDLE_DIR as the default bundle, so the config step has nothing to carry and only the workflow is left.
+    writeSandboxConfig({ defaultBundle: "stash", bundles: { stash: { path: storage.stashDir, writable: true } } });
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
       await main(["status"]);

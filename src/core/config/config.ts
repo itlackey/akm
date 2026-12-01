@@ -5,8 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { convertBundleComponents } from "../../migrate/steps/config-file/convert-bundle-components";
 import { convertEngineConfig, type EngineTarget } from "../../migrate/steps/config-file/convert-engines";
+import { convertFileForms } from "../../migrate/steps/config-file/convert-file-forms";
 import { documentEndpoint, planKeyMoves } from "../../migrate/steps/config-file/migrate-keys";
 import { rememberEngineTargets } from "../../migrate/steps/config-file/retired-engines";
 import { deriveBundleId } from "../bundle-id";
@@ -248,6 +248,9 @@ function buildEffectiveConfig(liftedLocalRaw: Record<string, unknown>, sourcePat
       : chained;
 
   const where = sourcePath ? ` at ${sourcePath}` : "";
+  // TODO(0.11:reader-conversions): `extends` is resolved above (`resolveExtendsChain`); `akm migrate apply` inlines it
+  // (configFile, `inlineExtends`). 0.11 stops reading it once migrate has converted installs; the inherited-connection
+  // marker (`inheritedConnectionsOf`) goes with it.
   // Deprecated in 0.10.261120, removed in 0.11. The base files' own `extends` are not reported separately.
   if (liftedLocalRaw.extends !== undefined) {
     warnOnce(
@@ -767,7 +770,9 @@ function keepUnusableEntries(
  * durable: the retired `engines` form converted to `connections` / `harnesses`,
  * every key akm no longer reads from config filed in `credentials.json`
  * ({@link planKeyMoves}), and a connection or harness the reader drops kept as
- * written. Reports without writing unless `apply` is set.
+ * written, and the file's own retired forms converted ({@link convertFileForms}:
+ * `components`, `extends`, an `AKM_BUNDLE_DIR` set at migrate time).
+ * Reports without writing unless `apply` is set.
  */
 export function normalizeConfigFile(configPath: string, options: NormalizeConfigOptions): ConfigFileNormalization {
   const normalize = (): ConfigFileNormalization => {
@@ -787,8 +792,8 @@ export function normalizeConfigFile(configPath: string, options: NormalizeConfig
     const plan = planKeyMoves(document, converted, {
       resolveSecretRef: (ref) => resolveSecret(ref, options.resolveFromStore),
     });
-    const lifted = convertBundleComponents(plan.config);
-    const localRaw = lifted.config;
+    const fileForms = convertFileForms(plan.config, configPath, process.env);
+    const localRaw = fileForms.config;
     const current = buildEffectiveConfig(localRaw, configPath);
     const next = validateCompleteConfig({ ...current, configVersion: CURRENT_CONFIG_VERSION });
     const body = configWriteBody(localRaw, current, next) as Record<string, unknown>;
@@ -820,9 +825,7 @@ export function normalizeConfigFile(configPath: string, options: NormalizeConfig
       ...converted.notes,
       ...plan.notes,
       ...flat.notes,
-      ...lifted.bundles.map(
-        (name) => `bundles.${name}.components: its adapter, root and writable are now on the bundle itself.`,
-      ),
+      ...fileForms.notes,
     ];
     if (dropsStrategy)
       notes.push(
@@ -951,6 +954,8 @@ export async function mutateConfigWithPrecommit<T>(
  */
 export function schedulerSourceIdFor(config: AkmConfig, bundleId: string): string | undefined {
   if (isBundleEnabled(config, bundleId)) return bundleSourceId(config, bundleId);
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   if (config.bundles?.[bundleId] !== undefined || !process.env.AKM_BUNDLE_DIR?.trim()) return undefined;
   try {
     const root = resolveStashDir();

@@ -433,6 +433,8 @@ export function resolveImproveReadSource(
   }
   const selector = scopedRef?.origin ?? explicitTarget ?? config.defaultWriteTarget;
   if (!selector && fallbackStashDir) return { source: { name: "stash", path: fallbackStashDir } };
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   if (!selector && process.env.AKM_BUNDLE_DIR?.trim()) {
     // A live run's working bundle starts from AKM_BUNDLE_DIR (`resolveWorkingStashTarget`), so its preview does too.
     const { source } = resolveWorkingStashTarget(config, { requireWritable: false });

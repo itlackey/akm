@@ -209,6 +209,8 @@ export function writeFileAtomic(target: string, content: string | Buffer, mode?:
  */
 export function resolveStashDir(env: NodeJS.ProcessEnv = process.env): string {
   // 1. Env var override (for CI, scripts, testing)
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   const envDir = env.AKM_BUNDLE_DIR?.trim();
   if (envDir) {
     return validateStashDir(envDir);

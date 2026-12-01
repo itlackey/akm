@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The migration floor is now 0.9.32: an install older than 0.9.32 must first install akm 0.9.32 (`npm i -g akm-cli@0.9.32`), run `akm migrate apply` under it, then upgrade again. `akm migrate status` and `apply` find such an install before any step, from a `state.db` with fewer migrations than 0.9.32 applied or a config in the `stashDir`/`sources[]`/`installed[]` layout, and block (exit 1) with that one message, changing no file; the refusal said "akm 0.9.x" before. 0.9.17 to 0.9.31 write the same `state.db` and config as 0.9.32, so such an install is not refused; its task files are refused when read, with the same message, if they are older than version 4 or carry `schedule[].enabled`.
+- `akm migrate apply` now converts the three config forms 0.11 stops reading, under the config backup: it inlines `extends` (the inherited settings are copied into the config file and the key removed), carries an `AKM_BUNDLE_DIR` set at migrate time into config (the directory's bundle, registered if needed, becomes `defaultBundle`; the plan says to unset the variable), and, as before, rewrites `secret://` values as their `${ref}`. akm still reads all three until 0.11.
 
 ### Removed
 

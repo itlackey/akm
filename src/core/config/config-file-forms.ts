@@ -171,6 +171,8 @@ export function liftRetiredSecretRef(value: string): string | undefined {
  * ordinary config write and `akm migrate apply`'s `configFile` step then
  * persist the new form.
  */
+// TODO(0.11:reader-conversions): `secret://` is read as its `${ref}` here; `akm migrate apply` rewrites it on disk
+// (configFile). 0.11 stops reading it once migrate has converted installs.
 function readRetiredSecretRefs(node: unknown, keyPath: readonly string[], sourcePath?: string): unknown {
   if (typeof node === "string") {
     const lifted = liftRetiredSecretRef(node);

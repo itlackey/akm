@@ -102,6 +102,8 @@ export function getConfigDir(env: NodeJS.ProcessEnv = process.env, platform = pr
   // from silently clobbering the host config. See
   // the 2026-05-23 setup-clobbers-user-config incident.
   // Daily users with a persistent AKM_BUNDLE_DIR=~/my-stash are unaffected.
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   const stashOverride = env.AKM_BUNDLE_DIR?.trim();
   if (stashOverride && isTransientStashPath(stashOverride)) {
     return path.join(stashOverride, ".akm");
@@ -183,6 +185,8 @@ export function getCacheDir(env: NodeJS.ProcessEnv = process.env): string {
   // into `${AKM_BUNDLE_DIR}/.akm/cache` so that config backups, registry-index
   // cache, and other regenerable artifacts do not pollute the user's host
   // ~/.cache/akm directory.
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   const stashOverride = env.AKM_BUNDLE_DIR?.trim();
   if (stashOverride && isTransientStashPath(stashOverride)) {
     return path.join(stashOverride, ".akm", "cache");
@@ -409,6 +413,8 @@ export function akmLocations(): Record<string, string> {
     AKM_STATE_DIR: getStateDir(),
   };
   if (process.env.AKM_CONFIG_FILE?.trim()) locations.AKM_CONFIG_FILE = getConfigPath();
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   const bundleDir = process.env.AKM_BUNDLE_DIR?.trim();
   if (bundleDir) locations.AKM_BUNDLE_DIR = bundleDir;
   return locations;
@@ -447,6 +453,8 @@ export function getRunLogDir(kind: "improve" | "index"): string {
 // ── Default stash directory ──────────────────────────────────────────────────
 
 export function getDefaultStashDir(env: NodeJS.ProcessEnv = process.env): string {
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   const override = env.AKM_BUNDLE_DIR?.trim();
   if (override) return override;
 
