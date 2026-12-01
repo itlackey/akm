@@ -58,6 +58,8 @@ export function sourceAtPath(sources: readonly SearchSource[], root: string): Se
 export function implicitStashDir(config: AkmConfig, overrideStashDir?: string | null): string | undefined {
   if (overrideStashDir === null) return undefined;
   if (overrideStashDir !== undefined) return path.resolve(overrideStashDir);
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   if (process.env.AKM_BUNDLE_DIR?.trim()) return resolveStashDir();
   return config.defaultBundle ? undefined : resolveStashDir();
 }

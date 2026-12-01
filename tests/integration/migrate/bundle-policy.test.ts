@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { runMigration } from "../../../src/migrate/run";
-import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
+import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 const MARKER = "# akm: intentionally track env and secrets";
 
@@ -115,12 +115,12 @@ describe("the step", () => {
   });
 
   test("a bundle with no config entry has lint_skip stripped; its marker is reported, not moved", async () => {
-    writeSandboxConfig({
-      defaultBundle: "other",
-      bundles: { other: { path: path.join(stash(), "elsewhere"), writable: true } },
-    });
+    // The platform default `~/akm` is the one working bundle with no config entry: the config step carries an
+    // AKM_BUNDLE_DIR directory into config, so that one has an entry by the time this step runs.
+    writeSandboxConfig({ bundles: { other: { path: path.join(stash(), "elsewhere"), writable: true } } });
+    fs.symlinkSync(stash(), path.join(storage.root, "akm"), "dir");
     seed();
-    const plan = await runMigration({ apply: true });
+    const plan = await withEnv({ HOME: storage.root, AKM_BUNDLE_DIR: undefined }, () => runMigration({ apply: true }));
     expect(plan.bundlePolicy?.changed).toBe(3);
     expect(plan.bundlePolicy?.notes).toHaveLength(1);
     expect(read("knowledge/docs/a.md")).toBe(page(""));
