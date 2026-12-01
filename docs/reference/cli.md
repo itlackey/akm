@@ -2878,7 +2878,9 @@ it, then upgrade again. Otherwise the steps, in order:
    task is not on it).
    A failure the sync reports (an enabled `@reboot` entry, which dispatch never
    starts, a task source it cannot read, an enabled ref whose task is gone)
-   blocks the step and changes nothing. Another installation's
+   blocks the step and changes nothing. Like `akm task dispatch`, the step does
+   not check each task's target, so it needs no search index (`akm upgrade`
+   builds the index after it migrates). Another installation's
    rows, and a host with no `crontab`, are left alone. An old row keeps working
    until 0.11 if this never runs; `akm doctor scheduler sync --no-dispatch` puts
    the per-task rows back.

@@ -105,6 +105,9 @@ export const APPROVED_ROWS: ReadonlySet<string> = new Set([
   // 2026-12-01: 0.10.x migrates installs off old forms), so the plan of `akm migrate` has a `taskFilesV5` section when
   // a v4 task file is found. Pending the owner's confirmation of the plan output on its pull request.
   "R5",
+  // R6: `akm migrate apply`'s last step, `scheduler`, moves this installation's per-task scheduler rows to the one
+  // `akm task dispatch` row (owner approved, #1882), so its plan has a `scheduler` section when such rows exist.
+  "R6",
 ]);
 
 /** True when `row` names only approved §0.2 rows (`A3`, or `A3+A5`). */
