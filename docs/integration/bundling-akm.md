@@ -73,6 +73,11 @@ In order, every run applies (or, under `status`, plans):
    in one transaction after a copy of the database
    (`state.db.pre-proposal-records.bak`). Until then every command reads them as
    converted and warns once. Dry run: `proposal records: <n> to rewrite`.
+8. **Scheduler rows** (`scheduler`): this installation's per-task rows in the
+   OS scheduler move to the one `akm task dispatch` row: they are removed, then
+   that row is written, and the descriptors `--scheduler-context` rows named go
+   to `<data dir>/backups/scheduler-context/`. An image with no `crontab` has no rows and is
+   current. Dry run: ``scheduler: <n> per-task row(s) to move to the `akm task dispatch` row``.
 
 ### The plan JSON
 
@@ -142,6 +147,7 @@ Key fields:
 | `bundlePolicy` | `changed` (files to rewrite plus bundles whose config gains the skip), `bundles[]` (`bundleId`, `stripped`: assets whose `lint_skip` is removed, `skipTrackedSecrets`), and `notes[]`: a bundle with the marker and no config entry. After a real apply: `applied`, and `backupPath` when files were rewritten. |
 | `proposalRecords` | `changed` (records of an older shape to rewrite; after a real apply, how many were rewritten) and `message` (`proposal records: <n> to rewrite`). After a real apply that rewrote records: `applied`, and `backupPath` (the copy of `state.db` taken first). |
 | `backupPath` / `applied` | Present after a real apply that rewrote at least one task file: the run's backup directory and how many files it rewrote. |
+| `scheduler` | Present only when this installation has per-task rows in the OS scheduler: `rows` (their ids: to move, or after a real apply, moved), `enabled` (the refs `akm task dispatch` starts, `scheduler.enabled`), `message`, `backupPath` after a real apply that moved descriptors, and `warnings[]` when the sync has any. A failure the sync reports (an enabled `@reboot` entry, a task source it cannot read, an enabled ref whose task is gone) is a blocker, and nothing is changed. |
 
 **Backups and their retention:**
 

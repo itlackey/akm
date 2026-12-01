@@ -34,7 +34,7 @@ import {
 } from "./scheduler-sync";
 
 export const ROWS_DEPRECATED_WARNING =
-  "Per-task scheduler rows are deprecated and removed in 0.11. `akm doctor scheduler sync --dispatch` switches this host to one row that runs `akm task dispatch` every minute.";
+  "Per-task scheduler rows are deprecated and removed in 0.11. `akm migrate apply` (or `akm doctor scheduler sync --dispatch`) switches this host to one row that runs `akm task dispatch` every minute.";
 
 export interface SchedulerMode {
   readonly dispatch: boolean;

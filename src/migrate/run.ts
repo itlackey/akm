@@ -16,6 +16,7 @@ import type { BundlePolicyMigrationStatus } from "./steps/bundle-policy/bundle-p
 import type { ContentRefsMigrationStatus } from "./steps/content-refs/content-ref-migrate";
 import type { EngineKeysMigrationStatus } from "./steps/engine-keys/engine-key-migrate";
 import type { ProposalRecordsMigrationStatus } from "./steps/proposal-records/proposal-records-migrate";
+import type { SchedulerMigrationSection } from "./steps/scheduler/scheduler-migrate";
 import type { TaskFilesV5MigrationStatus } from "./steps/task-v5/task-v5-migrate";
 
 /**
@@ -47,6 +48,8 @@ export interface MigrationPlanSections {
   taskFilesV5BackupPath?: string;
   /** Present when workflow files remain in writable bundles: they are removed in 0.11 and convert only when named. */
   workflowFiles?: { bundles: WorkflowFilesOfBundle[]; message: string };
+  /** Present when this installation has per-task rows in the OS scheduler: the rows that move to the dispatch row. */
+  scheduler?: SchedulerMigrationSection;
 }
 
 export interface CombinedMigrationPlan extends MigrationPlanSections {

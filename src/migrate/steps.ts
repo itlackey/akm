@@ -14,6 +14,7 @@ import { configFileStep } from "./steps/config-file/step";
 import { contentRefsStep } from "./steps/content-refs/step";
 import { engineKeysStep } from "./steps/engine-keys/step";
 import { proposalRecordsStep } from "./steps/proposal-records/step";
+import { schedulerStep } from "./steps/scheduler/step";
 import { stateDbStep } from "./steps/state-db/step";
 import { taskV5Step, workflowFilesStep } from "./steps/task-v5/step";
 
@@ -59,4 +60,7 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
   proposalRecordsStep,
   // Report only, last: after the named conversions, so a workflow file removed since is not counted.
   workflowFilesStep,
+  // Last: it reads the config and the task files the steps above settle, and moves the OS scheduler's per-task rows to
+  // the one `akm task dispatch` row. FLOOR(0.11.0).
+  schedulerStep,
 ];
