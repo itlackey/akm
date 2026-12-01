@@ -15,7 +15,7 @@
  *  2. Publish: write the file atomically inside the bundle root, and for a
  *     git-backed target commit exactly the operation's paths once at the
  *     boundary ({@link commitWriteTargetBoundary} → `saveGitStash`), pushing
- *     with `--force-with-lease` when the target is writable and has an
+ *     (a fast-forward, never forced) when the target is writable and has an
  *     upstream.
  *
  * Nothing commits per asset (issue #507). Callers write assets through
@@ -513,7 +513,7 @@ export type CommitOutcome =
 
 /**
  * Commit a git target's recorded paths plus `options.paths` (absolute or
- * repository-relative) as one commit, and push it with `--force-with-lease`
+ * repository-relative) as one commit, and push it (a fast-forward, never forced)
  * when the target is writable, has an upstream, and `push !== false`. A no-op
  * for filesystem targets unless `filesystem` is set. Ignored paths stay local:
  * they are dropped from the commit with a warning rather than failing a write
