@@ -5,14 +5,13 @@
 /**
  * The whole migration, in order, as one plan: config.json in its current
  * shape, pending state.db migrations, task files to task source v4, assets'
- * retired `engine:` keys, refs in content that use the pre-#1432 spelling, stale bundle policy (`lint_skip`, the track-secrets marker), proposal records that name files, index rows of the form before the index was keyed by ref, then the residue sweep. `akm-migrate status` / `apply [--dry-run]` print exactly
- * this; `akm migrate` and `akm upgrade` spawn that executable and re-emit
- * it. Every historical shape lives here or under `./migrate/`, so the CLI
- * proper only ever reads current schemas.
+ * retired `engine:` keys, refs in content that use the pre-#1432 spelling, stale bundle policy (`lint_skip`, the track-secrets marker), proposal records that name files, index rows of the form before the index was keyed by ref, then the residue sweep. `akm migrate` runs it in
+ * process and renders it; `akm-migrate status` / `apply [--dry-run]` print it
+ * as one JSON line; `akm upgrade` spawns the installed `akm migrate apply`.
  */
 
-import { describeRemainingWorkflowFiles, type WorkflowFilesOfBundle } from "../../src/commands/health/workflow-files";
-import { resolveStashDir } from "../../src/core/common";
+import { describeRemainingWorkflowFiles, type WorkflowFilesOfBundle } from "../commands/health/workflow-files";
+import { resolveStashDir } from "../core/common";
 import {
   bundleAtDir,
   type ConfigFileNormalization,
@@ -20,11 +19,11 @@ import {
   loadConfig,
   normalizeConfigFile,
   resetConfigCache,
-} from "../../src/core/config/config";
-import { ConfigError } from "../../src/core/errors";
-import { getConfigPath } from "../../src/core/paths";
-import { listPendingStateMigrations, upgradeHistoricalStateDatabase } from "../../src/core/state-db";
-import { resolveSecretFromStore } from "../../src/sources/snapshot-fetchers/secret-seam";
+} from "../core/config/config";
+import { ConfigError } from "../core/errors";
+import { getConfigPath } from "../core/paths";
+import { listPendingStateMigrations, upgradeHistoricalStateDatabase } from "../core/state-db";
+import { resolveSecretFromStore } from "../sources/snapshot-fetchers/secret-seam";
 import {
   applyBundlePolicyMigration,
   type BundlePolicyMigrationStatus,

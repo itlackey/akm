@@ -10,14 +10,14 @@
  * an older akm keeps reading the index. A rebuild (`akm index`) writes the same rows in the new form on its own.
  */
 
-import { withAssetMutationLeaseSync } from "../../src/core/index-writer-lock";
-import { getDbPath } from "../../src/core/paths";
-import type { Database } from "../../src/storage/database";
+import { withAssetMutationLeaseSync } from "../core/index-writer-lock";
+import { getDbPath } from "../core/paths";
+import type { Database } from "../storage/database";
 import {
   closeDatabase,
   openExistingDatabase,
   openReadonlyExistingDatabase,
-} from "../../src/storage/repositories/index-connection";
+} from "../storage/repositories/index-connection";
 
 export interface IndexRowsSummary {
   schemaVersion: 1;

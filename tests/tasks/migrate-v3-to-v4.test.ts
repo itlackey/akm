@@ -3,13 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * The pure task v3 -> task source v4 planner (`scripts/akm-migrate/migrate/task-to-v4.ts`):
+ * The pure task v3 -> task source v4 planner (`src/migrate/migrate/task-to-v4.ts`):
  * the translation table, the blocked catalog, and classification/generation
  * determinism, driven off the fixture corpus at
  * tests/fixtures/execution-contracts/tasks/v3-to-v4/ (deterministic|blocked
  * split, mirroring tests/tasks/migrate-v2-to-v3.test.ts and the tasks/v2
  * manifest.json shape). It runs only under `akm migrate apply`
- * (`scripts/akm-migrate/migrate/task-files.ts`, tests/integration/migrate/task-files.test.ts):
+ * (`src/migrate/migrate/task-files.ts`, tests/integration/migrate/task-files.test.ts):
  * the runtime reads only task source v4.
  */
 
@@ -17,8 +17,8 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
-import { planTaskFilesMigration } from "../../scripts/akm-migrate/migrate/task-files";
-import { planTaskToV4File } from "../../scripts/akm-migrate/migrate/task-to-v4";
+import { planTaskFilesMigration } from "../../src/migrate/migrate/task-files";
+import { planTaskToV4File } from "../../src/migrate/migrate/task-to-v4";
 import { parseTaskSourceV4 } from "../../src/tasks/source/task-source-v4";
 import {
   assertFixtureBytesUnchanged,

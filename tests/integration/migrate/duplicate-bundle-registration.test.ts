@@ -15,7 +15,7 @@
  *      (`path.resolve(entry.path, bundle.root ?? ".")`), not the bare
  *      configured `path` — `bundleAtDir` / `withPrimaryBundle`.
  *   2. `akm migrate`'s file enumeration (`bundleRoots` in
- *      scripts/akm-migrate/bundle-roots.ts) reconciles two bundle ids that
+ *      src/migrate/bundle-roots.ts) reconciles two bundle ids that
  *      already resolve to the same directory instead of double-counting.
  *   3. A genuinely irreconcilable duplicate (conflicting settings) fails
  *      with a message naming both bundle ids and the shared path.
@@ -24,11 +24,11 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { inspectTaskFilesMigration } from "../../../scripts/akm-migrate/task-migrate";
 import { withPrimaryBundle } from "../../../src/commands/sources/bundle-config-ops";
 import { type AkmConfig, bundleAtDir, bundleContentRoot } from "../../../src/core/config/config";
 import { ConfigError } from "../../../src/core/errors";
 import { resolveWorkingStashTarget } from "../../../src/core/write-source";
+import { inspectTaskFilesMigration } from "../../../src/migrate/task-migrate";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 function writeV2Task(tasksDir: string, name: string): void {

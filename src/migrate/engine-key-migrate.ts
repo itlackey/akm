@@ -18,12 +18,12 @@
 
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { detectAdapterId } from "../../src/core/adapter/detect-adapter";
-import { type AkmConfig, loadConfig, resetConfigCache } from "../../src/core/config/config";
-import { retiredEngineTargets } from "../../src/core/config/config-file-forms";
-import { withConfigLock } from "../../src/core/config/config-io";
-import { type EngineTargets, forgetEngineTargets } from "../../src/core/config/retired-engines";
-import { getDataDir } from "../../src/core/paths";
+import { detectAdapterId } from "../core/adapter/detect-adapter";
+import { type AkmConfig, loadConfig, resetConfigCache } from "../core/config/config";
+import { retiredEngineTargets } from "../core/config/config-file-forms";
+import { withConfigLock } from "../core/config/config-io";
+import { type EngineTargets, forgetEngineTargets } from "../core/config/retired-engines";
+import { getDataDir } from "../core/paths";
 import { bundleRoots } from "./bundle-roots";
 import { applyEngineKeysPlan, type EngineKeyRoot, inspectEngineKeyFiles } from "./migrate/engine-key-files";
 import {

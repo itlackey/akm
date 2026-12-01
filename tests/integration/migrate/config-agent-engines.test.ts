@@ -15,11 +15,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { runMigration } from "../../../scripts/akm-migrate/run-migrate";
 import { loadUserConfig, resetConfigCache } from "../../../src/core/config/config";
 import { getConfigDir, getConfigPath } from "../../../src/core/paths";
 import { resolveTarget, retiredEngineSelection } from "../../../src/integrations/agent/resolution";
 import { resolveIndexPassExecution } from "../../../src/llm/index-passes";
+import { runMigration } from "../../../src/migrate/run-migrate";
 import {
   type IsolatedAkmStorage,
   withEnvSync,

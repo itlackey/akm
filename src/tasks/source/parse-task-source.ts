@@ -19,7 +19,7 @@
  *   | any other number       | `TASK_SCHEMA_VERSION_UNSUPPORTED`, naming the migrator          |
  *   | absent / not a number  | `parseTaskSourceV4Document` — its own `TASK_SOURCE_INVALID` "version is required and must be 4" / "must be exactly 4" wording |
  *
- * `akm migrate apply` (`scripts/akm-migrate/`) is the one place a v2/v3
+ * `akm migrate apply` (`src/migrate/`) is the one place a v2/v3
  * document, or a v4 document carrying the retired `schedule[].enabled`, is
  * converted: it rewrites the file once, under a backup. Nothing here converts
  * in memory. Every caller reports the refusal for that one file — `akm task

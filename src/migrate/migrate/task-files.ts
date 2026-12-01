@@ -6,7 +6,7 @@
  * Filesystem boundary for the task-source migration: every task file under a
  * bundle's task directory, whatever version it declares, planned to task
  * source v4 and written back under one backup. The version-specific work is
- * the pure planner `scripts/akm-migrate/migrate/task-to-v4.ts`, which only this
+ * the pure planner `src/migrate/migrate/task-to-v4.ts`, which only this
  * migration runs — the runtime reads only task source v4; this module only
  * walks directories, snapshots bytes, and replaces files.
  */
@@ -15,9 +15,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ConfigError } from "../../../src/core/errors";
-import { parseTaskSourceV4 } from "../../../src/tasks/source/task-source-v4";
-import { checkTaskV5 } from "../../../src/tasks/v5/check";
+import { ConfigError } from "../../core/errors";
+import { parseTaskSourceV4 } from "../../tasks/source/task-source-v4";
+import { checkTaskV5 } from "../../tasks/v5/check";
 import {
   planTaskToV4File,
   type TaskToV4Changed,

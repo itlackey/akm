@@ -5,8 +5,8 @@
 /**
  * `akm migrate status` / `akm migrate apply` output shape.
  *
- * The result is the task-only migrator's `MigrationPlan` JSON, parsed from the
- * packaging child by `src/commands/migrate-cli.ts`. Identity is deliberate:
+ * The result is the migrator's plan (`CombinedMigrationPlan`, `src/migrate/run-migrate.ts`),
+ * which `src/commands/migrate-cli.ts` runs in process. Identity is deliberate:
  * status and dry-run report byte-identical plans for the same inputs.
  */
 import type { OutputShapeEntry } from "./registry";

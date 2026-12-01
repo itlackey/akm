@@ -40,7 +40,7 @@ lives in `$STATE`, `$CACHE`, or `$DATA`.
 Older layouts under `.akm/` (`proposals/`, `runs.archived-*`, `archive/`,
 `graph.json`, `consolidate-journal.json`, `proposals.db`, `mv-transactions/`)
 are not read by akm. `akm migrate status` lists them and `akm migrate apply`
-removes them (`scripts/akm-migrate/migrate/dead-residue.ts`).
+removes them (`src/migrate/migrate/dead-residue.ts`).
 
 ## SQLite databases
 

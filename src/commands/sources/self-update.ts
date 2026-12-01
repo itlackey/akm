@@ -20,7 +20,7 @@ import { isPrerelease } from "../../registry/semver";
 import { getDirname, mainPath, semverOrder, spawnSync } from "../../runtime";
 import type { UpgradeChannel, UpgradeCheckResponse, UpgradeResponse } from "../../sources/types";
 import { resolveNpmGlobalRoot } from "../../tasks/resolve-akm-bin";
-import { runMigrationTool } from "../migration-tool";
+import { runInstalledAkm, runMigrationStep } from "../migration-tool";
 
 const REPO = "itlackey/akm";
 const DEFAULT_PACKAGE_NAME = "akm-cli";
@@ -34,7 +34,7 @@ export type InstallMethod = UpgradeCheckResponse["installMethod"];
 
 export interface SelfUpdateDependencies {
   execPath: string;
-  runMigrationTool: typeof runMigrationTool;
+  runInstalledAkm: typeof runInstalledAkm;
 }
 
 /**
@@ -303,9 +303,9 @@ export async function performUpgrade(
   const { currentVersion, latestVersion, installMethod } = check;
   const force = opts?.force === true;
   const skipPostUpgrade = opts?.skipPostUpgrade === true;
-  const runTool = dependencies?.runMigrationTool ?? runMigrationTool;
+  const runTool = dependencies?.runInstalledAkm ?? runInstalledAkm;
 
-  // Every `akm upgrade` ends by running `akm-migrate apply`, install or no
+  // Every `akm upgrade` ends by running `akm migrate apply`, install or no
   // install: the migrator on disk after the install step is the one whose
   // migrations the installed akm needs, and an image that ships akm has
   // nothing to install and nobody to run a migration by hand (#895). The two
@@ -489,7 +489,7 @@ export async function performUpgrade(
   // The replacement completed; the temporary rollback copy is no longer needed.
   removeFileBestEffort(backupPath);
 
-  // The new binary is at execPath now, so this re-execs the NEW migrator.
+  // The new binary is at execPath now, so this runs the NEW migrator.
   const migration = await runMigrationStep(runTool);
   return {
     currentVersion,
@@ -501,32 +501,6 @@ export async function performUpgrade(
     migration,
     postUpgrade: runPostUpgradeTasks(execPath, { skip: skipPostUpgrade }),
   };
-}
-
-/**
- * `akm-migrate apply`, spawned so it is whichever migrator is on disk NOW:
- * after a successful install, the new one. Its JSON plan becomes the
- * response's `migration`. A migrator that could not run or print a plan
- * reports `failed` with its error text instead of throwing, so the install
- * outcome the caller is about to report is never lost behind it.
- */
-async function runMigrationStep(runTool: typeof runMigrationTool): Promise<NonNullable<UpgradeResponse["migration"]>> {
-  let result: Awaited<ReturnType<typeof runMigrationTool>>;
-  try {
-    result = await runTool(["apply"]);
-  } catch (error) {
-    return { status: "failed", error: error instanceof Error ? error.message : String(error) };
-  }
-  const line = result.stdout.trim();
-  try {
-    const plan = JSON.parse(line) as { status?: unknown } & Record<string, unknown>;
-    if (plan.status === "current" || plan.status === "ready" || plan.status === "blocked") {
-      return plan as NonNullable<UpgradeResponse["migration"]>;
-    }
-  } catch {
-    // Not a plan; reported below with whatever the migrator did say.
-  }
-  return { status: "failed", error: result.stderr.trim() || line || `akm-migrate exited ${result.status}` };
 }
 
 /**
@@ -587,7 +561,7 @@ async function runPackageManagerUpgrade(input: {
   latestVersion: string | undefined;
   installMethod: InstallMethod;
   skipPostUpgrade: boolean;
-  runTool: typeof runMigrationTool;
+  runTool: typeof runInstalledAkm;
 }): Promise<UpgradeResponse> {
   const { packageManagerCommand, currentVersion, latestVersion, installMethod, skipPostUpgrade, runTool } = input;
   if (!latestVersion) {

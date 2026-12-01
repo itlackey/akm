@@ -54,7 +54,7 @@
  *     (`src/storage/repositories/task-history-repository.ts`'s
  *     `decodeTaskHistoryMetadata`).
  *   - the `AKM_BUNDLE_DIR`-synthesized duplicate `stash` bundle entry
- *     (#870) — read via `scripts/akm-migrate/bundle-roots.ts`'s `bundleRoots`,
+ *     (#870) — read via `src/migrate/bundle-roots.ts`'s `bundleRoots`,
  *     which reconciles two bundle ids resolving to the same content root
  *     instead of double-enumerating and throwing `duplicate task migration
  *     file path`.
@@ -100,9 +100,6 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { planTaskToV4File } from "../../scripts/akm-migrate/migrate/task-to-v4";
-import { runMigration } from "../../scripts/akm-migrate/run-migrate";
-import { inspectTaskFilesMigration } from "../../scripts/akm-migrate/task-migrate";
 import { akmHealth } from "../../src/commands/health";
 import { createProposal as createProposalImpl } from "../../src/commands/proposal/repository";
 import { akmTasksSync, akmTasksSyncPlan } from "../../src/commands/tasks/tasks";
@@ -124,6 +121,9 @@ import { openUsableIndex } from "../../src/indexer/index-readiness";
 import { deriveEntryProvenance } from "../../src/indexer/installations";
 import { generateEmbeddingsForDb } from "../../src/indexer/materialize-embeddings";
 import { _setEmbedderForTests } from "../../src/llm/embedder";
+import { planTaskToV4File } from "../../src/migrate/migrate/task-to-v4";
+import { runMigration } from "../../src/migrate/run-migrate";
+import { inspectTaskFilesMigration } from "../../src/migrate/task-migrate";
 import {
   closeDatabase,
   openIndexDatabase,

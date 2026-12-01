@@ -14,12 +14,8 @@
 
 import crypto from "node:crypto";
 import { Document, isMap, isScalar, isSeq, type YAMLMap } from "yaml";
-import {
-  parseTaskSourceV4,
-  type TaskSourceV4Document,
-  type TaskSourceV4Step,
-} from "../../../src/tasks/source/task-source-v4";
-import { TASK_SOURCE_V5_VERSION, TASK_SOURCE_V5_VERSION_PATTERN } from "../../../src/tasks/v5/source";
+import { parseTaskSourceV4, type TaskSourceV4Document, type TaskSourceV4Step } from "../../tasks/source/task-source-v4";
+import { TASK_SOURCE_V5_VERSION, TASK_SOURCE_V5_VERSION_PATTERN } from "../../tasks/v5/source";
 import { parseRawTaskYaml, type TaskToV4FileInput } from "./task-to-v4";
 
 interface TaskToV5OutcomeBase {
