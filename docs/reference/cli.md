@@ -143,10 +143,9 @@ and `secret run`), document payloads (`help`,
 documented shell-substitution primitive — wrapping it in an envelope would
 break `$(akm env path <ref>)` substitutions). Passing `--format` to one of
 those **warns on stderr** and is otherwise ignored; the exempt set is declared
-in `src/output/format-exempt.ts`. `migrate status`/`apply` invoke the packaged
-task migrator but are NOT exempt: the CLI parses its task plan and renders it
-through the normal `--format` pipeline, so `text`/`md`/`yaml` genuinely
-reformat it.
+in `src/output/format-exempt.ts`. `migrate status`/`apply` are NOT exempt: they
+run the migrator in process and render its plan through the normal `--format`
+pipeline, so `text`/`md`/`yaml` genuinely reformat it.
 
 Scripted `setup` modes emit a normal format-aware result. Interactive `setup`
 is a terminal UI and emits no result document. `agent` leaves inherited child
@@ -1322,7 +1321,7 @@ to run `akm bundle add <origin>` first.
 
 **Deprecated** (see [STABILITY.md](../../STABILITY.md)): workflows, the workflow asset format, the engine and every
 `akm workflow` command are removed in 0.11, where tasks with ordered steps replace them. Nothing changes in 0.10.x.
-Start runs with `akm run <ref>`; `akm migrate apply` converts workflow files in 0.11.
+Start runs with `akm run <ref>`; `akm migrate apply workflows/<name>.md` makes a task from a workflow file.
 
 Author, inspect, and execute structured workflow assets.
 
@@ -2777,96 +2776,118 @@ akm registry remove my-team --yes    # Skip the confirmation prompt
 
 ### migrate
 
-Inspect or apply every pending migration in one plan. The migrator owns every
-historical shape akm 0.9.32 and later wrote. An install
-older than 0.9.32 (a `state.db` with fewer than the 29 migrations 0.9.32
-applied, or a config in the legacy `stashDir`/`sources[]`/`installed` layout)
-is blocked before any step, changing no file and exiting 1, with one blocker:
-install akm 0.9.32 (`npm i -g akm-cli@0.9.32`), run `akm migrate apply` under
-it, then upgrade again. Otherwise the steps, in order:
+Inspect or apply every pending migration in one plan: `akm migrate status`
+says what `apply` would do and changes nothing; `akm migrate apply` does it.
+0.10 still reads every older shape below, so nothing stops working before
+you migrate; 0.11 stops reading them, so migrate before that upgrade (see
+[Before you upgrade to 0.11](../migration/v0.10-to-v0.11.md#before-you-upgrade-to-011)).
+`akm upgrade` runs `akm migrate apply` after its install step.
 
-1. config.json rewritten in its current shape (`configFile`): retired keys
-   dropped (a key akm has never known is left as it is), `configVersion` bumped, and the `engines` / `defaults` form converted
-   to `connections` / `harnesses` — the same conversion every load already
-   runs in memory, so this only persists it, under a backup. The keys akm no
-   longer reads from config (an engine's `apiKeyFile`, a literal or
-   `${secrets/...}` `apiKey`, and the same on a connection or `embedding`)
-   move to `credentials.json`, one note per key and
-   never its value; a key that cannot be moved stays where it was, with a
-   note. A leftover `models.json` is folded into the `models` of the
-   connections and harnesses it names, then moved to `config-backups/` in the
-   cache directory. A connection or harness akm cannot use stays in the file as
-   written, with a note on what to fix. What each retired key becomes is the
-   table in [Configuration](configuration.md#the-engines-form). An `improve.strategy`
-   that names a built-in strategy 0.10 removed (`quick`, `thorough`, `catchup`,
-   `reflect-distill`, `proactive-maintenance`, `graph-refresh`; 0.9's
-   `defaults.improveStrategy: "quick"` becomes one) is dropped with a note, and the
-   default strategy applies; a strategy of that name defined under
-   `improve.strategies` is kept. A `secret://` value is rewritten as the
-   `${ref}` every read takes it as. `extends` is inlined: what the file
-   inherited is copied into it, merged as every read merges it, and the key is
-   removed (the base files are left alone). An `AKM_BUNDLE_DIR` set when the
-   command runs is carried into config: the bundle at that directory,
-   registered if none is, becomes `defaultBundle`; the plan says to unset the
-   variable, which akm reads until 0.11;
-2. pending `state.db` migrations (`stateMigrations`), the one that drops
-   schema (`031-bundle-id-columns`) included. Any
-   akm command that opens `state.db` applies them the same way: before the
-   first pending migration that drops schema, it copies the database beside
-   itself to `state.db.pre-<id>.bak` (`VACUUM INTO`). This step applies them
-   now and reports what it applied and the copy (`safetyCopyPath`);
-3. every v4 task file under the `tasks` folder of an enabled bundle, and a task
-   file named on the command line (`akm migrate apply <task-file>...`),
-   converted to [task source v5](tasks.md#converting-v4-to-v5) (`version: 5-beta.1`),
-   after the same check a start makes of the result, under one backup
-   directory per run. A named file must be a `.yml` file under the `tasks` folder
-   of an enabled bundle. What a v4 task did that v5 does not is listed per file,
-   in `notes`, to change by hand. A named file with no v5 form is reported
-   `blocked` and left as it is; a file that was not named and cannot convert is
+**The floor and the bridge.** The migrator converts an install that akm 0.9.32
+or later wrote (the floor, `MIGRATION_FLOOR` in `src/migrate/floor.ts`). An
+install older than 0.9.32 (a `state.db` with fewer than the 29 migrations 0.9.32
+applied, or a config in the legacy `stashDir`/`sources[]`/`installed` layout)
+is blocked before any step: no file changes, the plan has that one blocker, and
+the command exits 1. The blocker names the bridge release: install akm 0.9.32
+(`npm i -g akm-cli@0.9.32`), run `akm migrate apply` under it, then upgrade
+again. 0.9.17 to 0.9.31 write the same `state.db` and config as 0.9.32, so such
+an install is not blocked; a task file older than version 4, or a version 4 file
+with `schedule[].enabled`, is refused when read, with the same message. The
+`akm upgrade` of an older release (0.9.15 to 0.10.261138) runs the new
+release's migrator after it installs, through `dist/scripts/akm-migrate.js`
+(`akm-migrate-node.js` under Node), which runs the same steps; those entries are
+kept until 0.11.
+
+The steps, in the order they run. Each one's plan section has the step's name:
+
+1. `configFile`: config.json rewritten in its current shape, under a backup.
+   Every key akm does not read, retired or unknown, is dropped, and
+   `configVersion` is set. The `engines` / `defaults` form is converted to
+   `connections` / `harnesses`, the same conversion every load runs in memory;
+   what each retired key becomes is the table in
+   [Configuration](configuration.md#the-engines-form). The keys akm no longer
+   reads from config (an engine's `apiKeyFile`, a literal or `${secrets/...}`
+   `apiKey`, and the same on a connection or `embedding`) move to
+   `credentials.json`, one note per key and never its value; a key that cannot
+   be moved stays where it was, with a note. A leftover `models.json` is folded
+   into the `models` of the connections and harnesses it names, then moved to
+   `config-backups/` in the cache directory. A connection or harness akm cannot
+   use stays in the file as written, with a note on what to fix. A bundle's
+   `components` map is lifted onto the bundle (`adapter`, `root`, `writable`).
+   `scheduler.enabled` entries 0.9.16 wrote as `{kind, ref, sourceId}` become
+   plain refs. An `improve.strategy` that names a built-in strategy 0.10 removed
+   (`quick`, `thorough`, `catchup`, `reflect-distill`, `proactive-maintenance`,
+   `graph-refresh`; 0.9's `defaults.improveStrategy: "quick"` becomes one) is
+   dropped with a note, and the default strategy applies; a strategy of that
+   name defined under `improve.strategies` is kept. A `secret://` value is
+   rewritten as the `${ref}` every read takes it as. `extends` is inlined: what
+   the file inherited is copied into it, merged as every read merges it, and the
+   key is removed (the base files are left alone). An `AKM_BUNDLE_DIR` set when
+   the command runs is carried into config: the bundle at that directory,
+   registered if none is, becomes `defaultBundle`, and the plan says to unset
+   the variable;
+2. `stateMigrations`: the pending `state.db` migrations. On an install at the
+   floor these are `030-usage-events-created-at-index` and
+   `031-bundle-id-columns`, the one that drops schema. Any akm command that
+   opens `state.db` applies them the same way: before a pending migration that
+   drops schema, it copies the database beside itself to
+   `state.db.pre-<id>.bak` (`VACUUM INTO`). This step applies them now and
+   reports what it applied and the copy (`safetyCopyPath`);
+3. `taskFilesV5`: every v4 task file under the `tasks` folder of an enabled
+   bundle, and a task file named on the command line
+   (`akm migrate apply <task-file>...`), converted to
+   [task source v5](tasks.md#converting-v4-to-v5) (`version: 5-beta.1`), after
+   the same check a start makes of the result, under one backup directory per
+   run. A named file must be a `.yml` file under the `tasks` folder of an
+   enabled bundle. What a v4 task did that v5 does not is listed per file, in
+   `notes`, to change by hand. A named file that cannot convert is reported
+   `blocked` and left as it is. A file that was not named and cannot convert is
    left as it is, since 0.10 still runs it, and reported `skipped` with its
-   reason, which does not change the plan's `status`. A task run by a v4 task
-   that stays is left too (`run-by-version-4-task`), since a v4 task does not
-   run a v5 one. A task's retired `engine:` key becomes the `connection:` or
-   `harness:` it names, as step 4 would write it. A named workflow
-   file (`workflows/<name>.md`) is not changed: a new `tasks/<name>.yml` is made
-   from it, or it is reported `blocked` with `detail` and `guidance` saying what
-   to change (see [Converting a workflow](../migration/v0.10-to-v0.11.md#converting-a-workflow)).
-   Each file's outcome is in `taskFilesV5`. The workflow files that remain
-   in writable bundles are counted by bundle in `workflowFiles`, as `akm doctor`
-   counts them; workflows are removed in 0.11;
-4. the retired `engine:` key on commands, agents, workflows and task sources
-   rewritten to `connection:` or `harness:` by what the name is now
-   (`assetEngineKeys`), under one backup directory per run. The run that has
-   rewritten every such key it can reach forgets the old engine names and adds one
-   note to `assetEngineKeys.notes` listing each renamed engine and the flag that
+   reason (`no-version-5-form`, `read-only-source`, `invalid-v4-task`,
+   `version-5-check-failed`), which does not change the plan's `status`. A task
+   run by a v4 task that stays is left too (`run-by-version-4-task`), since a v4
+   task does not run a v5 one. A task's retired `engine:` key becomes the
+   `connection:` or `harness:` it names, as step 4 would write it. A named
+   workflow file (`workflows/<name>.md`) is not changed: a new
+   `tasks/<name>.yml` is made from it, or it is reported `blocked` with
+   `detail` and `guidance` saying what to change (see
+   [Converting a workflow](../migration/v0.10-to-v0.11.md#converting-a-workflow));
+4. `assetEngineKeys`: the retired `engine:` key on commands, agents, workflows
+   and task sources rewritten to `connection:` or `harness:` by what the name is
+   now, under one backup directory per run. The run that has rewritten every
+   such key it can reach forgets the old engine names and adds one note to
+   `assetEngineKeys.notes` listing each renamed engine and the flag that
    replaces it (see [The `engines` form](configuration.md#the-engines-form));
-5. refs in the markdown and YAML files akm indexes in writable bundles (not those read with the `generic-files`,
-   `code-project` or `website-snapshot` adapters) that still use the spelling from
-   before refs became bundle paths (`knowledge/WORK/x`, now `WORK/x`; #1432),
-   in frontmatter and body: `[bundle//]<folder>/<path>[.md]`, `<type>:<path>`
-   and `wiki:<path>`, rewritten (`assetContentRefs`) under one backup directory
-   per run. An old spelling that is now another file's ref is not rewritten
-   and is listed in `assetContentRefs.shadowed`. JSON, plain text, scripts and
-   other files are never read or rewritten, so frozen corpora and captured
-   results stay byte-for-byte, and a second run changes nothing;
-6. stale bundle policy removed from files (`bundlePolicy`), in writable
-   bundles: an asset's `lint_skip:` frontmatter is stripped (lint skips live in
-   the bundle's `lint.skip` config), and a `.gitignore` with the old
+5. `assetContentRefs`: refs in the markdown and YAML files akm indexes in
+   writable bundles (not those read with the `generic-files`, `code-project` or
+   `website-snapshot` adapters) that still use the spelling from before refs
+   became bundle paths (`knowledge/WORK/x`, now `WORK/x`; #1432), in
+   frontmatter and body: `[bundle//]<folder>/<path>[.md]`, `<type>:<path>` and
+   `wiki:<path>`, rewritten under one backup directory per run. An old spelling
+   that is now another file's ref is not rewritten and is listed in
+   `assetContentRefs.shadowed`. JSON, plain text, scripts and other files are
+   never read or rewritten, so frozen corpora and captured results stay
+   byte-for-byte;
+6. `bundlePolicy`: stale bundle policy removed from files in writable bundles:
+   an asset's `lint_skip:` frontmatter is stripped (lint skips live in the
+   bundle's `lint.skip` config), and a `.gitignore` with the old
    `# akm: intentionally track env and secrets` line adds
    `"tracked-secrets": ["**"]` to that bundle's `lint.skip`. `.gitignore` is
-   never modified. The config is written first (its own backup), then the
-   files under one backup directory per run. A bundle with that line and no
-   config entry is listed in `bundlePolicy.notes`;
-7. proposals recorded by an older akm with the files they change (a path, a
-   target directory) rewritten as the current record, which names assets by
-   ref (`proposalRecords`), in one transaction after a copy of `state.db`
+   never modified. The config is written first (its own backup), then the files
+   under one backup directory per run. A bundle with that line and no config
+   entry is listed in `bundlePolicy.notes`;
+7. `proposalRecords`: proposals recorded by an older akm with the files they
+   change (a path, a target directory) rewritten as the current record, which
+   names assets by ref, in one transaction after a copy of `state.db`
    (`state.db.pre-proposal-records.bak`). Until then every command reads them as
-   converted and warns once; `status` says
-   `proposal records: <n> to rewrite`;
-8. this installation's per-task rows in the OS scheduler, in every shape an
-   earlier akm wrote (`--scheduler-context` rows included), moved to the one row
-   that runs [`akm task dispatch`](#task-dispatch) every minute (`scheduler`:
-   `rows`, the rows that move, and `enabled`, the refs dispatch starts). It is
+   converted and warns once; `status` says `proposal records: <n> to rewrite`;
+8. `workflowFiles`: report only. The workflow files that remain in writable
+   bundles, counted by bundle as `akm doctor` counts them. A workflow file is
+   converted only when it is named (step 3); workflows are removed in 0.11;
+9. `scheduler`: this installation's per-task rows in the OS scheduler, in every
+   shape an earlier akm wrote (`--scheduler-context` rows included), moved to
+   the one row that runs [`akm task dispatch`](#task-dispatch) every minute
+   (`rows`, the rows that move, and `enabled`, the refs dispatch starts). It is
    the switch `akm doctor scheduler sync --dispatch` makes, in the same order:
    the old rows are removed, then the dispatch row is written, and it is not
    written while a removal failed, so no task is started by both. The step then
@@ -2875,15 +2896,17 @@ it, then upgrade again. Otherwise the steps, in order:
    move). The descriptors the removed `--scheduler-context` rows named are moved
    to `<data dir>/backups/scheduler-context/` (`backupPath`). A config with no
    `scheduler.enabled` first gets one, from what the rows ran (a disabled row's
-   task is not on it).
-   A failure the sync reports (an enabled `@reboot` entry, which dispatch never
-   starts, a task source it cannot read, an enabled ref whose task is gone)
-   blocks the step and changes nothing. Like `akm task dispatch`, the step does
-   not check each task's target, so it needs no search index (`akm upgrade`
-   builds the index after it migrates). Another installation's
-   rows, and a host with no `crontab`, are left alone. An old row keeps working
-   until 0.11 if this never runs; `akm doctor scheduler sync --no-dispatch` puts
-   the per-task rows back.
+   task is not on it). A failure the sync reports (an enabled `@reboot` entry,
+   which dispatch never starts, a task source it cannot read, an enabled ref
+   whose task is gone) blocks the step and changes nothing. Like
+   `akm task dispatch`, the step does not check each task's target, so it needs
+   no search index (`akm upgrade` builds the index after it migrates). Another
+   installation's rows, and a host with no `crontab`, are left alone. An old row
+   keeps working until 0.11 if this never runs; `akm doctor scheduler sync
+   --no-dispatch` puts the per-task rows back.
+
+`fileless` rows in `index.db` are not a step: `akm index` rewrites them, and
+`akm upgrade` runs it after migrating.
 
 ```sh
 akm migrate status
@@ -2895,17 +2918,22 @@ akm migrate apply workflows/weekly.md           # make tasks/weekly.yml from it
 ```
 
 `status` is read-only with respect to the migrated files. Without
-`--read-only`, `status` records diagnostic usage in the `cli_usage_*` tables of `metrics.db` like
-other commands; with `--read-only` the invocation records no CLI usage and writes nothing at all.
-Apply skips blocked task
-sources rather than failing (and exits 1 while any remain), backs up each
-changed file immediately before replacement, and atomically publishes strict
-task source v4 YAML; it is idempotent, so a current installation is a no-op.
-`akm upgrade` runs `apply` after its install step. See [Tasks: Migrating to
-task source v4](tasks.md#migrating-to-task-source-v4) for the full
-blocked-reason table and worked examples, and
-[Bundling akm](../integration/bundling-akm.md) for the plan JSON shape and
-how to drive this from a container/image boot step.
+`--read-only`, `status` records diagnostic usage in the `cli_usage_*` tables of
+`metrics.db` like other commands; with `--read-only` the invocation records no
+CLI usage and writes nothing at all. `apply` runs every step in order and backs
+up each file before it rewrites it. What a blocker names is left as it is, and
+the rest is applied. A second `apply` finds nothing to do, so a current
+installation is a no-op. See [Bundling akm](../integration/bundling-akm.md) for
+the plan JSON shape and how to drive this from a container/image boot step.
+
+The plan's `status` is the worst of its steps': `current` (nothing to do),
+`ready` (under `status`: `apply` would change something) or `blocked` (an item
+needs a person; `blockers` names each one). `current` and `ready` exit 0;
+`blocked` exits 1 (error code `MIGRATION_BLOCKED`), the below-floor refusal
+included. Bare `akm migrate`, an unknown flag and a file argument that starts
+with `-` are usage errors (exit 2). `akm migrate apply --dry-run` and the
+separate `akm-migrate` command were removed in 0.10.261201: use
+`akm migrate status` and `akm migrate apply`.
 
 Each step above runs under its own catch: a step's own anomaly is always
 recorded in the plan's `failedSteps: [{step, error}]` instead of ending the
@@ -2921,8 +2949,9 @@ forces `status: "blocked"` and adds a matching line to `blockers`, so
 
 Remove old backups from the data directory. `akm migrate apply` copies each
 file into `backups/<folder>/<timestamp>-<id>/` (`tasks`, `asset-engine-keys`,
-`asset-content-refs`) before it rewrites it, and nothing deletes those copies
-later; `akm health` reports a `backups/` that has grown large (`data-dir-usage`).
+`asset-content-refs`, `bundle-policy`) before it rewrites it, and moves the
+descriptors of the scheduler rows it removes to `backups/scheduler-context/`;
+nothing deletes those copies later; `akm health` reports a `backups/` that has grown large (`data-dir-usage`).
 Nothing reads an old backup back at run time, so removing one only gives up
 restoring that run by hand.
 
@@ -4869,10 +4898,9 @@ agents and task refs are not executable. `run` accepts a shell string with the
 closed shell and working-directory contract. Task source v4 has no
 `akm:` options bag or `on:` trigger block — scheduling, resolver overrides,
 `timeout`, `maxSteps`, `maxRetries`, and redaction names are all top-level
-keys on the document itself. Normal execution rejects v2 and v3 and points to
-`akm migrate status` followed by `akm migrate apply`. See
-[Tasks](tasks.md#migrating-to-task-source-v4) for the complete grammar and
-fail-closed migration behavior.
+keys on the document itself. Normal execution rejects v2 and v3, which are
+older than the migration floor: install akm 0.9.32, run `akm migrate apply`
+under it, then upgrade. See [Tasks](tasks.md#task-files-older-than-version-4).
 
 **Task-log redaction and `redact:`.** A task's persisted output — the run `.log`
 file and its `logs.db` rows — is scrubbed before it is written. Two passes run:

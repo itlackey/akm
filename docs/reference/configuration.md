@@ -22,10 +22,12 @@ configVersion "X"; this release reads it as 0.9.0.`) and read as the
 current shape anyway — nothing is rewritten on disk. The next config write
 (`akm config set`, etc.) and `akm migrate apply`'s config step both persist
 `"0.9.0"`, which silences the note. When a newer akm wrote the shared
-config, `akm doctor`'s `binary-config-skew` advisory is what says so. Pre-0.9
-config and database layouts are not runtime inputs. Historical task sources
-are handled by the migrator that `akm migrate` and `akm upgrade` run; ordinary
-runtime code reads only the current shape.
+config, `akm doctor`'s `binary-config-skew` advisory is what says so. Nothing
+older than the migration floor, 0.9.32, is a runtime input: a config in the
+`stashDir`/`sources[]`/`installed` layout is refused, naming akm 0.9.32 as the
+release to migrate through (see [`akm migrate`](cli.md#migrate)). The older
+forms 0.9.32 and later wrote are read until 0.11, and `akm migrate apply`
+converts them on disk.
 
 ```jsonc
 {
@@ -62,8 +64,8 @@ each process runs](#where-each-process-runs) say how models are added.
 `scheduler.enabled` is this host's list of scheduled refs, such as
 `stash//tasks/nightly`, held and written as plain refs. A ref that is not
 listed is disabled, and removing a bundle drops its refs. The older
-`{kind, ref, sourceId}` entries are read as their `ref` and written back
-plain.
+`{kind, ref, sourceId}` entries are read as their `ref` until 0.11, and
+`akm migrate apply` writes them back plain.
 A config without the list (written before 0.9.17) means "keep what is
 installed": the first `akm doctor scheduler sync`, `akm setup`, `akm task enable` or `akm task
 disable` fills it from the akm-written native scheduler rows.

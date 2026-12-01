@@ -34,7 +34,11 @@ In order, every run applies (or, under `status`, plans):
    this persists it under a backup. The API keys a config still holds in any
    form akm no longer reads move to `credentials.json` (`configFile.credentials`
    lists the entry names, never a value), and a leftover `models.json` is folded
-   into the `models` of the connections and harnesses it names. A config older
+   into the `models` of the connections and harnesses it names. `extends` is
+   inlined, `secret://` values become `${ref}`, a bundle's `components` map is
+   lifted onto the bundle, and an `AKM_BUNDLE_DIR` set in the environment is
+   carried into config: the bundle at that directory, registered if none is,
+   becomes `defaultBundle`, and the plan says to unset the variable. A config older
    than 0.9.32 (the legacy `stashDir`/`sources[]`/`installed` layout) is not
    converted by 0.10: `akm migrate` blocks before any step, with a message to
    install akm 0.9.32, run `akm migrate apply` under it, then upgrade. What
@@ -123,10 +127,8 @@ same step names):
 
 `status` is one of:
 
-- **`current`** — no task-source file needs converting, and no config
-  rewrite is pending. A no-op boot.
-- **`ready`** — task sources have eligible changes and no config-lift
-  conflict; a real `apply` will clear them.
+- **`current`** — no step has anything to do. A no-op boot.
+- **`ready`** — under `status`, a step has something `apply` will do.
 - **`blocked`** — at least one item cannot be applied automatically (a
   genuine authoring problem, e.g. a task file the migrator can't rewrite
   unambiguously, or a config that fails validation). `blockers` names each one. `apply` still applies
@@ -148,7 +150,6 @@ Key fields:
 | `assetContentRefs` | `changed`/`skipped` file counts, `refs` (old-spelling refs found), a `files[]` array with each file's `refs`, and `shadowed[]` (`bundleId`, `from`, `to`): old spellings another file holds as its ref, not rewritten; and `reconcile[]`, present after an apply that rewrote files inside a git checkout: the checkout path and how to review, commit or restore the edits. Only asset files, `index.md` and wiki `schema.md` are rewritten. |
 | `bundlePolicy` | `changed` (files to rewrite plus bundles whose config gains the skip), `bundles[]` (`bundleId`, `stripped`: assets whose `lint_skip` is removed, `skipTrackedSecrets`), and `notes[]`: a bundle with the marker and no config entry. After a real apply: `applied`, and `backupPath` when files were rewritten. |
 | `proposalRecords` | `changed` (records of an older shape to rewrite; after a real apply, how many were rewritten) and `message` (`proposal records: <n> to rewrite`). After a real apply that rewrote records: `applied`, and `backupPath` (the copy of `state.db` taken first). |
-| `backupPath` / `applied` | Present after a real apply that rewrote at least one task file: the run's backup directory and how many files it rewrote. |
 | `scheduler` | Present only when this installation has per-task rows in the OS scheduler: `rows` (their ids: to move, or after a real apply, moved), `enabled` (the refs `akm task dispatch` starts, `scheduler.enabled`), `message`, `backupPath` after a real apply that moved descriptors, and `warnings[]` when the sync has any. A failure the sync reports (an enabled `@reboot` entry, a task source it cannot read, an enabled ref whose task is gone) is a blocker, and nothing is changed. |
 
 **Backups and their retention:**
@@ -244,12 +245,12 @@ after an upgrade the check passes and names what health's own open applied:
 {
   "name": "state-db-migrations",
   "status": "pass",
-  "message": "Applied 11 pending state.db migration(s) on open (018-drop-dead-lane-schema … 028-improve-ledger); the pre-migration copy is /data/akm/state.db.pre-018-drop-dead-lane-schema.bak.",
+  "message": "Applied 2 pending state.db migration(s) on open (030-usage-events-created-at-index … 031-bundle-id-columns); the pre-migration copy is /data/akm/state.db.pre-031-bundle-id-columns.bak.",
   "evidence": {
     "path": "/data/akm/state.db",
     "pending": [],
-    "applied": ["018-drop-dead-lane-schema", "…", "028-improve-ledger"],
-    "backupPath": "/data/akm/state.db.pre-018-drop-dead-lane-schema.bak"
+    "applied": ["030-usage-events-created-at-index", "031-bundle-id-columns"],
+    "backupPath": "/data/akm/state.db.pre-031-bundle-id-columns.bak"
   }
 }
 ```
@@ -275,13 +276,13 @@ rather than rely on `$HOME`-derived defaults:
 
 | Variable | What it points at |
 | --- | --- |
-| `AKM_BUNDLE_DIR` | The content bundle (`$STASH`) — assets akm indexes and serves. |
+| `AKM_BUNDLE_DIR` | Deprecated, read until 0.11: the content bundle (`$STASH`). Instead register the bundle in config and make it `defaultBundle`; `akm migrate apply` run with the variable set does both, after which the image can drop it. |
 | `AKM_CONFIG_DIR` | `config.json`'s directory. |
 | `AKM_DATA_DIR` | Durable, non-regenerable data: **`index.db` and `state.db` live here.** This is the directory a migration snapshot's safety copy sits beside. |
 | `AKM_CACHE_DIR` | Regenerable cache: installed git, npm and website bundles, config backups, task logs. If it is discarded, `akm bundle update --all` restores the bundles. |
 | `AKM_STATE_DIR` | **Not** where `state.db` lives, despite the name — this is the XDG "state" directory. Holds the scheduler lock and, per bundle, `akm improve`'s whole-run lock (`locks/`) — see [Storage locations](../architecture/internals/storage-locations.md). Set it too, so those locks sit on the same persistent volume as the rest of akm's state rather than under `$HOME/.local/state/akm`. |
 
-Set all five to paths that persist across container restarts (a mounted
+Set these to paths that persist across container restarts (a mounted
 volume), or `akm migrate apply` will see an empty `state.db` on every boot
 and never actually converge.
 
