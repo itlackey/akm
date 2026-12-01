@@ -241,7 +241,8 @@ describe("the step", () => {
       "workflows/nightly.md",
       "---\ntype: workflow\ndefaults:\n  engine: lab\nsteps:\n  - id: one\n    unit: { engine: claude }\n---\n",
     ],
-    task: ["tasks/daily.yml", "version: 4\nrun: echo hi\nengine: lab\n"],
+    // A task source the version 5 step leaves at version 4 (`shell: zsh` has no version 5 form), so this step rewrites it.
+    task: ["tasks/daily.yml", "version: 4\nshell: zsh\nrun: echo hi\nengine: lab\n"],
     untouched: ["knowledge/engine-notes.md", "---\ntitle: engines\nengine: postgres\n---\nBody.\n"],
   } as const;
 
@@ -264,7 +265,7 @@ describe("the step", () => {
       "---\ntype: workflow\ndefaults:\n  connection: lab\nsteps:\n  - id: one\n    unit: { harness: claude }\n---\n",
     );
     expect(fs.readFileSync(path.join(stash(), FILES.task[0]), "utf8")).toBe(
-      "version: 4\nrun: echo hi\nconnection: lab\n",
+      "version: 4\nshell: zsh\nrun: echo hi\nconnection: lab\n",
     );
     expect(fs.readFileSync(path.join(stash(), FILES.untouched[0]), "utf8")).toBe(FILES.untouched[1]);
 

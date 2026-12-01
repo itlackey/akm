@@ -2809,17 +2809,23 @@ it, then upgrade again. Otherwise the steps, in order:
    first pending migration that drops schema, it copies the database beside
    itself to `state.db.pre-<id>.bak` (`VACUUM INTO`). This step applies them
    now and reports what it applied and the copy (`safetyCopyPath`);
-3. a task file named on the command line (`akm migrate apply <task-file>...`)
+3. every v4 task file under the `tasks` folder of an enabled bundle, and a task
+   file named on the command line (`akm migrate apply <task-file>...`),
    converted to [task source v5](tasks.md#converting-v4-to-v5) (`version: 5-beta.1`),
    after the same check a start makes of the result, under one backup
    directory per run. A named file must be a `.yml` file under the `tasks` folder
-   of an enabled bundle; no file that is not named is converted. What a v4 task
-   did that v5 does not is listed per file, in `notes`, to change by hand, and a
-   file with no v5 form is reported `blocked` and left as it is. A named workflow
+   of an enabled bundle. What a v4 task did that v5 does not is listed per file,
+   in `notes`, to change by hand. A named file with no v5 form is reported
+   `blocked` and left as it is; a file that was not named and cannot convert is
+   left as it is, since 0.10 still runs it, and reported `skipped` with its
+   reason, which does not change the plan's `status`. A task run by a v4 task
+   that stays is left too (`run-by-version-4-task`), since a v4 task does not
+   run a v5 one. A task's retired `engine:` key becomes the `connection:` or
+   `harness:` it names, as step 4 would write it. A named workflow
    file (`workflows/<name>.md`) is not changed: a new `tasks/<name>.yml` is made
    from it, or it is reported `blocked` with `detail` and `guidance` saying what
    to change (see [Converting a workflow](../migration/v0.10-to-v0.11.md#converting-a-workflow)).
-   Each named file's outcome is in `taskFilesV5`. The workflow files that remain
+   Each file's outcome is in `taskFilesV5`. The workflow files that remain
    in writable bundles are counted by bundle in `workflowFiles`, as `akm doctor`
    counts them; workflows are removed in 0.11;
 4. the retired `engine:` key on commands, agents, workflows and task sources
@@ -2883,7 +2889,7 @@ it, then upgrade again. Otherwise the steps, in order:
 akm migrate status
 akm migrate status --read-only   # the same, and records no CLI usage, so nothing is written
 akm migrate apply
-akm migrate status tasks/nightly.yml            # what apply would make of one task file (version 5)
+akm migrate status tasks/nightly.yml            # the same, and what apply would make of that file (version 5)
 akm migrate status workflows/weekly.md          # the same for a workflow file
 akm migrate apply workflows/weekly.md           # make tasks/weekly.yml from it
 ```

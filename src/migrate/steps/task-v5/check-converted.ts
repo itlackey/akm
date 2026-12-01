@@ -11,7 +11,7 @@ import { checkTaskV5 } from "../../../tasks/v5/check";
 import { contained, type TaskFileRoot } from "../../files";
 
 /** The task ref a file under a root's task directory has. */
-function taskRefOf(root: TaskFileRoot, filePath: string): string {
+export function taskRefOf(root: TaskFileRoot, filePath: string): string {
   const tasksDir = root.layout === "akm-task" ? root.root : path.join(root.root, "tasks");
   return `tasks/${path
     .relative(tasksDir, filePath)
@@ -21,7 +21,7 @@ function taskRefOf(root: TaskFileRoot, filePath: string): string {
 }
 
 /** The root whose task directory holds `filePath`. */
-function rootOfTaskFile(roots: readonly TaskFileRoot[], filePath: string): TaskFileRoot | undefined {
+export function rootOfTaskFile(roots: readonly TaskFileRoot[], filePath: string): TaskFileRoot | undefined {
   return roots.find((root) => {
     const tasksDir = root.layout === "akm-task" ? root.root : path.join(root.root, "tasks");
     return contained(tasksDir, filePath) && filePath !== tasksDir;

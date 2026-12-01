@@ -26,7 +26,14 @@ interface MigrationPlanResult {
   proposalRecords?: { changed: number; message: string };
   indexRows?: { changed: number; message: string };
   scheduler?: { message: string; backupPath?: string; warnings?: string[] };
-  taskFilesV5?: { filePath: string; notes?: readonly string[]; guidance?: string }[];
+  taskFilesV5?: {
+    filePath: string;
+    status?: string;
+    reason?: string;
+    detail?: string;
+    notes?: readonly string[];
+    guidance?: string;
+  }[];
   workflowFiles?: { message: string };
 }
 
@@ -92,6 +99,14 @@ export function formatMigratePlain(result: unknown): string | null {
     file.guidance ? [`  - ${file.filePath}: ${file.guidance}`] : [],
   );
   if (v5Guidance?.length) lines.push("", "how to fix:", ...v5Guidance);
+  const leftAtV4 = plan.taskFilesV5?.flatMap((file) =>
+    file.status === "skipped" && file.reason !== "already-v5"
+      ? [`  - ${file.filePath}: ${file.reason}${file.detail ? ` (${file.detail})` : ""}`]
+      : [],
+  );
+  if (leftAtV4?.length) {
+    lines.push("", "left at version 4 (0.10 still runs these; 0.11 does not):", ...leftAtV4);
+  }
 
   if (plan.workflowFiles) lines.push("", `workflow files: ${plan.workflowFiles.message}`);
 
