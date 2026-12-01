@@ -24,7 +24,6 @@ interface MigrationPlanResult {
   };
   bundlePolicy?: { changed: number; notes?: string[] };
   proposalRecords?: { changed: number; message: string };
-  indexRows?: { changed: number; message: string };
   scheduler?: { message: string; backupPath?: string; warnings?: string[] };
   taskFilesV5?: { filePath: string; notes?: readonly string[]; guidance?: string }[];
   workflowFiles?: { message: string };
@@ -65,7 +64,6 @@ export function formatMigratePlain(result: unknown): string | null {
   }
   if (plan.bundlePolicy) lines.push(`    bundle policy: ${plan.bundlePolicy.changed} change(s)`);
   if (plan.proposalRecords && plan.proposalRecords.changed > 0) lines.push(`    ${plan.proposalRecords.message}`);
-  if (plan.indexRows && plan.indexRows.changed > 0) lines.push(`    ${plan.indexRows.message}`);
   if (plan.scheduler) lines.push(`    ${plan.scheduler.message}`);
   if (plan.scheduler?.backupPath) lines.push(`      descriptors moved to ${plan.scheduler.backupPath}`);
 

@@ -253,6 +253,10 @@ and the release before says so in its notes.
 1. Set `version` to the new floor, `bridge` to the last release of the minor
    before it, and `stateLedgerLength` to the number of `state.db` migrations
    the new floor release has (`src/core/state/migrations.ts` at its tag).
+   Replace those migrations with one baseline (`STATE_BASELINE_IDS` and its
+   schema in that file): first capture the schema they build as
+   `tests/fixtures/previous-release-corpus/state-v<floor>.sql`, which
+   `tests/integration/storage/state-db-baseline.test.ts` holds the baseline to.
 2. Run `bun test tests/contracts/migration-floor.test.ts`. Delete what each
    `FLOOR(<version>)` comment it lists names, and the comment.
 3. Run `bunx tsc --noEmit` and delete the lines that still import what step 2

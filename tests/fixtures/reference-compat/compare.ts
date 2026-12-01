@@ -98,6 +98,9 @@ export const APPROVED_ROWS: ReadonlySet<string> = new Set([
   // R3: the migration floor is 0.9.32 (owner decision, 2026-12-01), which deletes the taskFiles step, so the plan of
   // `akm migrate` has no `taskFiles` section.
   "R3",
+  // R4: `akm migrate` drops the indexRows and deadResidue steps (owner decision D5, 2026-12-01), so its plan has no
+  // `deadResidue` section.
+  "R4",
 ]);
 
 /** True when `row` names only approved §0.2 rows (`A3`, or `A3+A5`). */

@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Integration (ORG-03): opens real SQLite files through openStateDatabase /
-// the migration runner to exercise migration 028's backfill.
+// Integration (ORG-03): opens real SQLite files through openStateDatabase.
 
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
@@ -570,176 +569,16 @@ describe("reopening a rejected proposal resets its ledger rows (#997)", () => {
   });
 });
 
-describe("migration 028 backfills the ledger from proposals rows", () => {
-  const before028 = STATE_MIGRATIONS.slice(
-    0,
-    STATE_MIGRATIONS.findIndex((migration) => migration.id === "028-improve-ledger"),
-  );
-
-  function insertProposal(
-    db: ReturnType<typeof openDatabase>,
-    row: { id: string; ref: string; status: string; source: string; updatedAt: string; metadata?: string },
-  ): void {
-    db.prepare(
-      `INSERT INTO proposals (id, stash_dir, ref, status, source, created_at, updated_at, content, metadata_json)
-       VALUES (?, '/s', ?, ?, ?, ?, ?, 'body', ?)`,
-    ).run(row.id, row.ref, row.status, row.source, row.updatedAt, row.updatedAt, row.metadata ?? "{}");
-  }
-
-  test("the latest row per (stash, ref, source) becomes one ledger row with the outcome's window", () => {
-    const file = statePath();
-    const seeded = openDatabase(file);
-    runMigrations(seeded, before028);
-    expect(seeded.prepare("SELECT 1 FROM sqlite_master WHERE name = 'proposal_fingerprints'").get()).toBeTruthy();
-    seeded
-      .prepare(
-        `INSERT INTO proposal_fingerprints (stash_dir, fingerprint, ref, source, created_at)
-         VALUES ('/s', 'fp', 'personal//lessons/a', 'distill', ?)`,
-      )
-      .run(T0);
-    // An older rejection superseded by a newer pending mint for the same key.
-    insertProposal(seeded, {
-      id: "a-old",
-      ref: "personal//lessons/a",
-      status: "rejected",
-      source: "distill",
-      updatedAt: T0,
-    });
-    insertProposal(seeded, {
-      id: "a-new",
-      ref: "personal//lessons/a",
-      status: "pending",
-      source: "distill",
-      updatedAt: plusDays(T0, 3),
-    });
-    insertProposal(seeded, {
-      id: "b",
-      ref: "personal//skills/b",
-      status: "rejected",
-      source: "reflect",
-      updatedAt: T0,
-      metadata: JSON.stringify({ review: { outcome: "rejected", reason: "not helpful", decidedAt: T0 } }),
-    });
-    insertProposal(seeded, {
-      id: "c",
-      ref: "personal//skills/c",
-      status: "rejected",
-      source: "reflect",
-      updatedAt: T0,
-      metadata: JSON.stringify({
-        review: { outcome: "rejected", reason: "expired: no action within retention window", decidedAt: T0 },
-      }),
-    });
-    insertProposal(seeded, {
-      id: "d",
-      ref: "personal//skills/d",
-      status: "rejected",
-      source: "reflect",
-      updatedAt: T0,
-      metadata: JSON.stringify({
-        review: { outcome: "rejected", reason: "stale-target: changed", decidedAt: T0 },
-        gateDecision: { outcome: "auto-rejected", reason: "stale-target", decidedAt: T0 },
-      }),
-    });
-    insertProposal(seeded, {
-      id: "e",
-      ref: "personal//knowledge/e",
-      status: "accepted",
-      source: "consolidate",
-      updatedAt: T0,
-    });
-    insertProposal(seeded, {
-      id: "f",
-      ref: "personal//skills/f",
-      status: "reverted",
-      source: "reflect",
-      updatedAt: T0,
-    });
-    insertProposal(seeded, {
-      id: "g",
-      ref: "personal//skills/g",
-      status: "rejected",
-      source: "reflect",
-      updatedAt: T0,
-      metadata: "{not json",
-    });
-    insertProposal(seeded, {
-      id: "h",
-      ref: "personal//skills/h",
-      status: "rejected",
-      source: "reflect",
-      updatedAt: T0,
-      metadata: JSON.stringify({
-        review: { outcome: "rejected", reason: "Asset no longer exists on disk", decidedAt: T0 },
-      }),
-    });
-    seeded.close();
-
-    const db = openStateDatabase(file);
-    try {
-      const rows = new Map(listImproveLedgerRows(db, "/s").map((row) => [`${row.source} ${row.ref}`, row]));
-      expect(rows.get("distill personal//lessons/a")).toMatchObject({
-        outcome: "proposed",
-        proposalId: "a-new",
-        lastAttemptAt: plusDays(T0, 3),
-        nextEligibleAt: plusDays(T0, 10),
-      });
-      expect(rows.get("reflect personal//skills/b")).toMatchObject({
-        outcome: "rejected",
-        nextEligibleAt: plusDays(T0, 14),
-        detail: "not helpful",
-      });
-      expect(rows.get("reflect personal//skills/c")).toMatchObject({
-        outcome: "expired",
-        nextEligibleAt: plusDays(T0, 1),
-      });
-      expect(rows.get("reflect personal//skills/d")).toMatchObject({ outcome: "failed", nextEligibleAt: null });
-      expect(rows.get("consolidate personal//knowledge/e")).toMatchObject({
-        outcome: "accepted",
-        nextEligibleAt: null,
-      });
-      expect(rows.get("reflect personal//skills/f")).toMatchObject({
-        outcome: "rejected",
-        nextEligibleAt: plusDays(T0, 14),
-      });
-      expect(rows.get("reflect personal//skills/g")).toMatchObject({ outcome: "rejected", detail: null });
-      expect(rows.get("reflect personal//skills/h")).toMatchObject({ outcome: "failed", nextEligibleAt: null });
-      expect(rows.size).toBe(8);
-      for (const table of [
-        "proposal_fingerprints",
-        "improve_gate_thresholds",
-        "proposal_fs_imports",
-        "canary_queries",
-        "improve_cycle_metrics",
-      ]) {
-        expect(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)).toBeNull();
-      }
-      expect(db.prepare("SELECT COUNT(*) AS n FROM proposals").get()).toEqual({ n: 9 });
-    } finally {
-      db.close();
-    }
-  });
-});
-
 describe("read/list tolerate a pre-029 improve_ledger with no content_hash column (second review round, should-fix 6)", () => {
-  const before029 = STATE_MIGRATIONS.slice(
-    0,
-    STATE_MIGRATIONS.findIndex((migration) => migration.id === "029-improve-ledger-content-hash"),
-  );
-
   test("getImproveLedgerRow / listImproveLedgerRows degrade to contentHash: null instead of throwing", () => {
     const file = statePath();
     const db = openDatabase(file);
     try {
-      runMigrations(db, before029);
-      // Confirm the fixture really is pre-029: improve_ledger exists, but
-      // content_hash does not.
-      expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'improve_ledger'").get()).toBeTruthy();
-      expect(() => db.prepare("SELECT content_hash FROM improve_ledger").get()).toThrow();
-
-      // No released schema has `bundle_id` without `content_hash` (029 precedes 031): the column is renamed here so
-      // the repository's own degrade path, which tolerates a ledger that predates `content_hash`, is still read.
-      db.exec("ALTER TABLE improve_ledger RENAME COLUMN stash_dir TO bundle_id");
+      // A read snapshot of a state.db below the floor is read unmigrated: an improve_ledger from before migration 029
+      // has no content_hash. No released schema has `bundle_id` without `content_hash` (029 precedes 031): the
+      // current table loses the column here so the repository's own degrade path is still read.
+      runMigrations(db, STATE_MIGRATIONS);
+      db.exec("ALTER TABLE improve_ledger DROP COLUMN content_hash");
       db.prepare(
         `INSERT INTO improve_ledger (bundle_id, ref, source, outcome, last_attempt_at)
          VALUES ('s', 'memories/a', 'consolidate-pair', 'judged_no_action', ?)`,

@@ -4,9 +4,8 @@
 
 /**
  * A layout-26 index written before 4f.2 keys a keyring's entry under a path inside the bundle's root and marks its
- * document `fileless`. Every command serves such a row as a row with no file, with no message; `akm migrate apply`
- * re-keys it (`file_path = ''`, no `fileless`), changing no column and not the layout version, and the commands answer
- * as before; and `akm index` writes the same form on its own.
+ * document `fileless`. Every command serves such a row as a row with no file, with no message; `akm index` rewrites it
+ * (`file_path = ''`, no `fileless`), keeping its id and the layout version, and the commands answer as before.
  */
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
@@ -17,7 +16,6 @@ import { resetConfigCache } from "../../../src/core/config/config";
 import { readSecret } from "../../../src/core/env-secret-ref";
 import { getCacheDir, getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
-import { runMigration } from "../../../src/migrate/run";
 import { closeDatabase, openExistingDatabase } from "../../../src/storage/repositories/index-connection";
 import { withFakeSecretStores } from "../../_helpers/fake-secret-stores";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
@@ -122,7 +120,7 @@ async function answers(): Promise<unknown> {
 }
 
 describe("a layout-26 index from before 4f.2", () => {
-  test("serves a keyring's rows as rows with no file, `akm migrate apply` re-keys them, and the commands answer alike", async () => {
+  test("serves a keyring's rows as rows with no file, `akm index` rewrites them keeping their ids, and the commands answer alike", async () => {
     await withKeyring(async () => {
       await akmIndex({ stashDir: storage.stashDir, full: true });
       expect(rows().map((row) => row.file_path)).toEqual(["", ""]);
@@ -139,35 +137,16 @@ describe("a layout-26 index from before 4f.2", () => {
       expect((answeredBefore as { shown: { path?: string } }).shown.path).toBeUndefined();
       expect((answeredBefore as { hits: unknown[] }).hits.length).toBeGreaterThan(0);
 
-      const dry = await runMigration({ apply: false });
-      expect(dry.indexRows?.changed).toBe(2);
-      expect(dry.status).toBe("ready");
-      expect(rows().every((row) => row.file_path !== "")).toBe(true);
-
-      const ids = rows().map((row) => row.id);
-      const applied = await runMigration({ apply: true });
-      expect(applied.indexRows).toMatchObject({ changed: 2, applied: 2, message: "index rows: 2 re-keyed" });
-      expect(rows().map((row) => row.id)).toEqual(ids);
-      expect(rows().map((row) => row.file_path)).toEqual(["", ""]);
-      expect(rows().some((row) => "fileless" in JSON.parse(row.document_json))).toBe(false);
-      // A keyring entry's recorded locator survives the re-key, and a secret is read through it.
-      expect(locators()).toEqual(recorded);
-      expect(secretValue("keyring//secrets/gh")).toBe("v");
-      expect(layout()).toEqual(before);
-      expect(await answers()).toEqual(answeredBefore);
-      expect((await runMigration({ apply: false })).indexRows).toBeUndefined();
-    });
-  });
-
-  test("`akm index` writes a legacy row again in the new form, keeping its id", async () => {
-    await withKeyring(async () => {
-      await akmIndex({ stashDir: storage.stashDir, full: true });
-      writeLegacyForm();
       const ids = rows().map((row) => row.id);
       await akmIndex({ stashDir: storage.stashDir });
       expect(rows().map((row) => row.id)).toEqual(ids);
       expect(rows().map((row) => row.file_path)).toEqual(["", ""]);
       expect(rows().some((row) => "fileless" in JSON.parse(row.document_json))).toBe(false);
+      // A keyring entry's recorded locator survives the rewrite, and a secret is read through it.
+      expect(locators()).toEqual(recorded);
+      expect(secretValue("keyring//secrets/gh")).toBe("v");
+      expect(layout()).toEqual(before);
+      expect(await answers()).toEqual(answeredBefore);
     });
   });
 
