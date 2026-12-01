@@ -38,12 +38,14 @@ export function findGitRepoRoot(startDir: string): string | undefined {
   }
 }
 
-/** The state files git keeps while a person's operation is unfinished, and the operation each one means. */
+/**
+ * The state files git keeps while a person's operation is unfinished, and the operation each one means. Not
+ * REBASE_HEAD: git leaves it behind after a rebase that stopped on a conflict has finished.
+ */
 const UNFINISHED_OPERATIONS = {
   MERGE_HEAD: "merge",
   CHERRY_PICK_HEAD: "cherry-pick",
   REVERT_HEAD: "revert",
-  REBASE_HEAD: "rebase",
   "rebase-merge": "rebase",
   "rebase-apply": "rebase",
 };

@@ -11,7 +11,7 @@ import { getSources, loadConfig, resolveConfiguredSources, resolveSecret } from 
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
-import { isAncestor, refuseRewrittenUpstream, runGit } from "../../core/git-run";
+import { isAncestor, rebaseOntoRewrittenUpstream, runGit } from "../../core/git-run";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { gitCredentialEnvironment } from "../../registry/resolve";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
@@ -281,14 +281,16 @@ export function saveGitStash(
     });
   }
 
-  const pushOutput = pushToUpstream(repoDir, pushTarget, head ?? exactCommit, exactCommit, true, remoteEnv);
+  // A rebase onto a rewritten upstream replays the commit just made: what is pushed is then HEAD, its replay.
+  const commit = head && !isAncestor(repoDir, exactCommit, head) ? head : exactCommit;
+  const pushOutput = pushToUpstream(repoDir, pushTarget, head ?? exactCommit, commit, true, remoteEnv);
 
   return {
     committed: true,
     pushed: true,
     skipped: false,
     output: pushOutput || "changes committed and pushed",
-    commit: exactCommit,
+    commit,
   };
 }
 
@@ -342,8 +344,8 @@ function nothingToCommit(
   if (integration && "blocked" in integration) {
     return { committed: false, pushed: false, skipped: false, reason: `not pushed: ${integration.blocked}`, output };
   }
-  // readUpstreamConfig is undefined on a detached HEAD or a branch with no upstream: nothing to push.
-  const head = syncWithRemote && readUpstreamConfig(repoDir) ? readOptionalHead(repoDir) : undefined;
+  // A detached HEAD or a branch with no upstream has no push target (readActualUpstream says why): nothing to push.
+  const head = syncWithRemote ? readOptionalHead(repoDir) : undefined;
   const upstream = head ? readActualUpstream(repoDir, head) : undefined;
   if (head && typeof upstream === "object" && upstream.upstreamHead !== head) {
     const pushOutput = pushToUpstream(repoDir, upstream, head, head, false, env);
@@ -376,9 +378,9 @@ function readUpstreamConfig(repoDir: string): UpstreamConfig | undefined {
  * Fetch the branch's remote and bring its upstream into HEAD: nothing to do when HEAD already has it,
  * a fast-forward when HEAD is behind, otherwise git's default merge. A merge that conflicts is aborted
  * so the working tree and the local commits stay exactly as they were. A detached HEAD or a person's unfinished
- * merge, rebase, cherry-pick or revert is not merged into at all, nor is an upstream that was rewritten (force-pushed)
- * until a person reconciles the branch with it. `blocked` says why the branch could not be brought up to date (and
- * therefore must not be pushed); `integrated` describes what moved.
+ * merge, rebase, cherry-pick or revert is not merged into at all. An upstream that was rewritten (force-pushed) is not
+ * merged either: the branch's own commits are rebased onto it. `blocked` says why the branch could not be brought up
+ * to date (and therefore must not be pushed); `integrated` describes what moved.
  */
 function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrated?: string } | { blocked: string } {
   const blocked = unfinishedOperation(repoDir);
@@ -393,8 +395,8 @@ function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrat
   const upstreamHead = readOptionalHead(repoDir, "@{u}");
   const head = readOptionalHead(repoDir);
   if (!upstreamHead || !head) return {};
-  const rewritten = refuseRewrittenUpstream(repoDir, trackedBefore, upstreamHead);
-  if (rewritten) return { blocked: rewritten };
+  const rewritten = rebaseOntoRewrittenUpstream(repoDir, trackedBefore, upstreamHead);
+  if (rewritten) return rewritten;
   if (isAncestor(repoDir, upstreamHead, head)) return {};
 
   const fastForward = isAncestor(repoDir, head, upstreamHead);
@@ -574,17 +576,13 @@ function readActualUpstream(
   repoDir: string,
   baseHead: string | undefined,
 ): { remote: string; mergeRef: string; upstreamHead: string } | string {
-  const branchRef = readBranchRef(repoDir);
-  const branch = branchRef.replace(/^refs\/heads\//, "");
-  const remote = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.remote`]);
-  const merge = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.merge`]);
-  const upstream = runGit(["-C", repoDir, "rev-parse", "--verify", "@{u}"]);
-  if (remote.status !== 0 || merge.status !== 0 || upstream.status !== 0) return "no upstream branch is configured";
-  const upstreamHead = upstream.stdout.trim();
-  if (!baseHead || runGit(["-C", repoDir, "merge-base", "--is-ancestor", upstreamHead, baseHead]).status !== 0) {
+  const config = readUpstreamConfig(repoDir);
+  const upstreamHead = readOptionalHead(repoDir, "@{u}");
+  if (!config || !upstreamHead) return "no upstream branch is configured";
+  if (!baseHead || !isAncestor(repoDir, upstreamHead, baseHead)) {
     return "the branch is behind its upstream or has diverged from it";
   }
-  return { remote: remote.stdout.trim(), mergeRef: merge.stdout.trim(), upstreamHead };
+  return { ...config, upstreamHead };
 }
 
 interface IndexEntry {
