@@ -17,8 +17,6 @@ import { isGitBackedStash } from "../core/git-path-safety";
 import { pathsSyncWouldCommit } from "../sources/providers/git-stash";
 
 const GIT_TIMEOUT_MS = 10_000;
-/** `git log` output for a large accept can be big; cap what we buffer. */
-const GIT_MAX_BUFFER = 16 * 1024 * 1024;
 /** Paths listed per commit; `pathCount` still counts them all. */
 const PATHS_PER_COMMIT = 50;
 
@@ -35,7 +33,8 @@ function git(repoDir: string, args: string[]): Promise<GitResult> {
       ["-C", repoDir, "-c", "core.quotepath=false", ...args],
       {
         timeout: GIT_TIMEOUT_MS,
-        maxBuffer: GIT_MAX_BUFFER,
+        // Not capped, as `runGit` is not: a cap ends git on a large log or file and reports a failure.
+        maxBuffer: Number.POSITIVE_INFINITY,
         env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
       },
       (error, stdout, stderr) => {
