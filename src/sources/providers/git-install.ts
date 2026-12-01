@@ -248,7 +248,7 @@ async function doSyncGit(parsed: ParsedGitRef, options?: SyncOptions): Promise<S
   validateGitUrl(parsed.url);
   if (parsed.requestedRef) validateGitRef(parsed.requestedRef);
   const resolved = await resolveRegistryArtifact(parsed, { gitCredential: options?.credential });
-  const syncedAt = (options?.now ?? new Date()).toISOString();
+  const syncedAt = new Date().toISOString();
   if (options?.writable && options.writableRoot) {
     return syncExistingWritableCheckout(
       parsed,

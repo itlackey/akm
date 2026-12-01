@@ -18,8 +18,8 @@ import { runGit } from "./git-run";
  * Recognition is deliberately by `.git` presence — NOT by a configured remote.
  * `akm init` git-inits the primary stash (see init.ts `ensureGitRepo`), so a
  * freshly-initialized local stash with no remote is still git-backed. This is
- * the single source of truth used both by `saveGitStash` (below) and by the
- * end-of-run improve auto-sync gate.
+ * the single source of truth: `akm sync`, the write path, the workspace's git
+ * reads and the end-of-run improve auto-sync gate all ask it.
  */
 export function isGitBackedStash(stashDir: string): boolean {
   // asset-io: bundle-root git checkout probe
@@ -108,7 +108,7 @@ export function listGitChangedPaths(repoDir: string): string[] {
  * the whole repo when omitted), and whether `git ls-files` itself
  * succeeded — see {@link tryListGitChangedPaths}, the same contract.
  */
-export function tryListGitTrackedPaths(repoDir: string, pathspec?: string): GitPathQueryResult {
+function tryListGitTrackedPaths(repoDir: string, pathspec?: string): GitPathQueryResult {
   const args = ["-C", repoDir, "ls-files", "-z"];
   if (pathspec) args.push("--", pathspec);
   const result = runGit(args);
@@ -125,7 +125,7 @@ export function tryListGitTrackedPaths(repoDir: string, pathspec?: string): GitP
  * caller that trusts {@link tryListGitChangedPaths} alone would read a
  * genuinely modified file as clean.
  */
-export function tryListGitUnverifiablePaths(repoDir: string, pathspec?: string): GitPathQueryResult {
+function tryListGitUnverifiablePaths(repoDir: string, pathspec?: string): GitPathQueryResult {
   const args = ["-C", repoDir, "ls-files", "-v", "-z"];
   if (pathspec) args.push("--", pathspec);
   const result = runGit(args);

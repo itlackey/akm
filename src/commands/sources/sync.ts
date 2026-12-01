@@ -16,11 +16,7 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
   const result = saveGitStash(args.name, args.message, writable, { push: args.push !== false });
   appendEvent({
     eventType: "sync",
-    metadata: {
-      name: args.name ?? null,
-      message: args.message ?? null,
-      ok: (result as { ok?: boolean }).ok !== false,
-    },
+    metadata: { name: args.name ?? null, message: args.message ?? null },
   });
   return result;
 }

@@ -35,7 +35,7 @@ export type SearchExecutionMode = "semantic" | "keyword" | "fts-fallback";
 export type FragmentContextMode = "exact" | "lead";
 
 /** Public provenance for an indexed-safe Markdown fragment selection. */
-export interface FragmentProvenance {
+interface FragmentProvenance {
   /** Fragment-qualified selector that show resolved. */
   selectedRef?: string;
   /** Canonical parent asset ref, without a selector. */
@@ -321,7 +321,7 @@ export interface AddResponse {
     | { skipped: SkippedIndexReport };
 }
 
-export interface SourceInstallStatus extends InstalledBundle {
+interface SourceInstallStatus extends InstalledBundle {
   extractedDir: string;
 }
 
@@ -341,8 +341,6 @@ export interface SourceLock {
   resolvedRevision?: string;
   integrity?: string;
   localRoot?: string;
-  manifestDigest?: string;
-  adapterIds?: string[];
   installedAt?: string;
 }
 

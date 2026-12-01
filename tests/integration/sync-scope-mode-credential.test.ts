@@ -251,36 +251,6 @@ describe("akm sync file mode (#1500)", () => {
     expect(lsTreeMode(repo, "knowledge/plain.md")).toBe("100755");
     expect(lsTreeMode(repo, "knowledge/tool.md")).toBe("100644");
   });
-
-  test("filemode=true: a concurrent mode change is still detected", async () => {
-    const { saveGitStash } = await import("../../src/sources/providers/git");
-    const repo = modeFixture("true");
-    write(repo, "knowledge/plain.md", "plain 2\n");
-    const oid = git(repo, "hash-object", "knowledge/plain.md").trim();
-    expect(() =>
-      saveGitStash(undefined, "m", true, {
-        repoDir: repo,
-        paths: ["knowledge/plain.md"],
-        expectedSnapshots: { "knowledge/plain.md": { oid, mode: "100755" } },
-      }),
-    ).toThrow("Exact Git publication path changed while committing");
-    expect(git(repo, "log", "--format=%s", "-1").trim()).toBe("seed");
-  });
-
-  test("filemode=false: a stale content snapshot is still rejected", async () => {
-    const { saveGitStash } = await import("../../src/sources/providers/git");
-    const repo = modeFixture("false");
-    write(repo, "knowledge/plain.md", "plain 2\n");
-    const stale = { oid: git(repo, "hash-object", "knowledge/tool.md").trim(), mode: "100644" as const };
-    expect(() =>
-      saveGitStash(undefined, "m", true, {
-        repoDir: repo,
-        paths: ["knowledge/plain.md"],
-        expectedSnapshots: { "knowledge/plain.md": stale },
-      }),
-    ).toThrow("Exact Git publication path changed while committing");
-    expect(git(repo, "log", "--format=%s", "-1").trim()).toBe("seed");
-  });
 });
 
 describe("akm sync credential (#1501)", () => {

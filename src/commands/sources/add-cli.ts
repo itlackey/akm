@@ -24,7 +24,7 @@ export function buildWebsiteOptions(args: Record<string, unknown>): { maxPages?:
 
 // ── HTTP safety check ─────────────────────────────────────────────────────────
 
-export function shouldWarnOnPlainHttp(ref: string): boolean {
+function shouldWarnOnPlainHttp(ref: string): boolean {
   if (!ref.startsWith("http://")) return false;
   try {
     const hostname = new URL(ref).hostname.toLowerCase();

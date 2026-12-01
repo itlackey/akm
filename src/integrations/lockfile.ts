@@ -21,7 +21,7 @@ import type { InstallKind } from "../registry/types";
  * LockfileEntry — resolved lock state for one bundle: ONE entry per bundle id.
  * The core identity/locator fields are `id` (bundle id), `source` (source kind)
  * and `ref` (locator); the optional resolved fields are `localRoot`
- * (materialized root), `manifestDigest`, `adapterIds`, and `installedAt`. Old
+ * (materialized root) and `installedAt`. Old
  * per-source `akm.lock` files still read (shape-tolerant: `readLockfile`
  * validates only id/source/ref and carries unknown/absent optional fields
  * through); an entry is upgraded to the new shape lazily on its next
@@ -44,10 +44,6 @@ export interface LockfileEntry {
   integrity?: string;
   /** Local materialized root. */
   localRoot?: string;
-  /** Manifest digest, when the install flow computed one. */
-  manifestDigest?: string;
-  /** Adapter ids, when known. */
-  adapterIds?: string[];
   /** Installation timestamp. */
   installedAt?: string;
 }
@@ -203,12 +199,10 @@ function readLockfileOrThrow(): LockfileEntry[] {
  * bundle — the desired/resolved split: the desired config carries
  * only the source LOCATOR and the resolved `localRoot` lives here.
  *
- * This is the SINGLE lock-first resolution point shared by the indexer READ
- * path (`resolveEntryContent` in indexer/search) and the command-layer WRITE
- * path (`adaptConfiguredSource` in core/write-source): consulting it first makes
- * a write land in exactly the directory a read walks. Returns `undefined` for a
- * bundle with no lock `localRoot` or a non-managed type, so both callers fall
- * back to the identical provider-path derivation.
+ * This is the SINGLE lock-first resolution point: reads, writes and `akm sync`
+ * all consult it first, so a write lands in exactly the directory a read walks.
+ * Returns `undefined` for a bundle with no lock `localRoot` or a non-managed
+ * type; callers then fall back to the provider's own path.
  */
 export function lockContentRootFor(bundleId: string | undefined, type: string): string | undefined {
   if (!bundleId || (type !== "git" && type !== "npm")) return undefined;
@@ -295,7 +289,7 @@ export async function removeLockEntry(id: string): Promise<void> {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-export function isValidLockfileEntry(value: unknown): value is LockfileEntry {
+function isValidLockfileEntry(value: unknown): value is LockfileEntry {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const obj = value as Record<string, unknown>;
   return (

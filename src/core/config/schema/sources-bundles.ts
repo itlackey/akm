@@ -2,72 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/**
- * Sources / registries / installed entries + the 0.9.0 `bundles` shape.
- * Extracted verbatim from the former `config-schema.ts` monolith — no behavior
- * change.
- */
+/** Registry entries and the `bundles` shape. */
 import { z } from "zod";
 import { isBundleSlug } from "../../asset/asset-ref";
 import { httpUrl, isApiKeyReference, nonEmptyString, positiveInt } from "./primitives";
 
-// ── Sources / registries / installed ────────────────────────────────────────
-
-const SourceConfigEntryOptionsSchema = z.record(z.string(), z.unknown());
-
-export const SourceConfigEntrySchema = z
-  .object({
-    type: nonEmptyString,
-    path: z.string().min(1).optional(),
-    url: z.string().min(1).optional(),
-    name: z.string().min(1).optional(),
-    enabled: z.boolean().optional(),
-    writable: z.boolean().optional(),
-    credential: z.string().min(1).optional(),
-    location: z.string().min(1).optional(),
-    primary: z.boolean().optional(),
-    options: SourceConfigEntryOptionsSchema.optional(),
-  })
-  .passthrough()
-  .superRefine((entry, ctx) => {
-    if (entry.options && "pushOnCommit" in entry.options) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["options", "pushOnCommit"],
-        message: "options.pushOnCommit is not supported",
-      });
-    }
-    if (!["filesystem", "git", "website", "npm", "location"].includes(entry.type)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["type"],
-        message: `unsupported source type "${entry.type}"; expected filesystem, git, website, npm, or location`,
-      });
-    }
-    if (entry.writable === true && (entry.type === "website" || entry.type === "npm")) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message:
-          `writable: true is only supported on filesystem, git and location sources (got "${entry.type}"` +
-          (entry.name ? ` on source "${entry.name}"` : "") +
-          ").",
-      });
-    }
-    if (entry.credential !== undefined && entry.type !== "git") {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["credential"],
-        message: "credential is only supported on git sources",
-      });
-    }
-    if (entry.credential !== undefined && !isApiKeyReference(entry.credential)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["credential"],
-        message: "git credential must be a $VAR, ${VAR} or ${secrets/<name>} reference",
-      });
-    }
-  });
+// ── Registries ──────────────────────────────────────────────────────────────
 
 export const RegistryConfigEntrySchema = z
   .object({
@@ -96,7 +36,6 @@ export const RegistryConfigEntrySchema = z
 const BundleWebsiteDescriptorSchema = z
   .object({
     url: httpUrl,
-    refresh: z.string().min(1).optional(),
     maxPages: positiveInt.optional(),
     maxDepth: positiveInt.optional(),
     // Default true: crawl-scoped robots.txt compliance (Disallow/Crawl-delay

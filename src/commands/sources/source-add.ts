@@ -438,7 +438,7 @@ async function addRegistryStash(
  * keyed by `explicitName` (the CLI's `--name`) when given. Returns the config
  * plus the derived bundle id so the caller keys its lock entry identically.
  */
-export function upsertInstalledRegistryEntry(
+function upsertInstalledRegistryEntry(
   entry: InstalledBundle,
   position: BundleInsertPosition = {},
   credential?: string,
