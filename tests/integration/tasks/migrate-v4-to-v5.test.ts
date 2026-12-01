@@ -684,6 +684,37 @@ describe("the preview is the apply", () => {
     expect(preview.status).toBe("ready");
   });
 
+  test("the check copies to the temporary folder only the files of the folders it reads assets from", async () => {
+    put("commands/r.md", "R.\n");
+    put("scripts/ok.sh", "#!/bin/sh\ntrue\n");
+    put("tasks/other.yml", `version: ${TASK_SOURCE_V5_VERSION}\nrun: scripts/ok.sh\n`);
+    put("workspaces/clips/clip.mp4", "media the check never reads\n");
+    const file = task(
+      "media",
+      "version: 4\nsteps:\n  - name: a\n    prompt: commands/r\n  - name: b\n    task: tasks/other\n",
+    );
+    // The files each temporary folder holds when the check removes it: links are not copies.
+    const written: string[] = [];
+    const filesIn = (dir: string, under = ""): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const relative = path.posix.join(under, entry.name);
+        if (entry.isDirectory()) return filesIn(path.join(dir, entry.name), relative);
+        return entry.isFile() ? [relative] : [];
+      });
+    const rmSync = fs.rmSync;
+    const removal = spyOn(fs, "rmSync").mockImplementation((target, options) => {
+      if (path.basename(String(target)).startsWith("akm-migrate-v5-")) written.push(...filesIn(String(target)));
+      return rmSync(target, options);
+    });
+    try {
+      const applied = await applyTaskFilesV5Migration([file]);
+      expect(applied.files).toContainEqual(expect.objectContaining({ filePath: file, status: "converted" }));
+    } finally {
+      removal.mockRestore();
+    }
+    expect(written.sort()).toEqual(["commands/r.md", "scripts/ok.sh", "tasks/media.yml", "tasks/other.yml"]);
+  });
+
   test("it reports what apply does, writes nothing, and calls the same conversion", async () => {
     put("commands/r.md", "R.\n");
     const text = "version: 4\nsteps:\n  - name: a\n    run: ls\n  - name: b\n    prompt: commands/r\n";
