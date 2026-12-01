@@ -116,6 +116,8 @@ nothing else with 0.11's tables:
   `:<error code>` when there was one, then `:<notes>` (`+`-joined names from
   akm's own list) when the command noted any, with an empty error code when it
   had none; an older reader takes the first four parts and ignores the notes.
+  The category `child` (from 0.10.261138) is a program akm ran that exited
+  non-zero; an older report reader counts it as `failure`.
 - **Skew:** readers and collectors refuse a newer `schema` without altering CLI
   outcomes, and reports explain the gap. A 0.10.261119 build opening a
   `metrics.db` 0.11 created adds only its own tables, which 0.11 ignores. An

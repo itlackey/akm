@@ -745,19 +745,22 @@ test("warnings and cancellations are not failures; every error category, and an 
   });
 });
 
-test("error codes are counted as err_<CODE>, only from akm's own closed list", async () => {
+test("error codes, crash causes and failed programs are counted, only by akm's own names", async () => {
   sandbox();
   seed("2026-11-01", [
     {
       day: "2026-11-19",
       command: ["search"],
       source: "user",
-      attempts: 5,
+      attempts: 9,
       outcomes: {
         "usage:2:unresolved:INVALID_FLAG_VALUE": 2,
         "usage:2:unresolved:RESOURCE_ALREADY_EXISTS": 1,
         "general:1:skill:ASSET_NOT_FOUND": 1,
         "general:1:unresolved:ACME_PRIVATE_CODE": 1, // not one of akm's codes: counted as a failure, never named
+        "child:3:script": 2, // a program akm ran failed
+        "internal:70:unresolved::cause_TypeError+crash_uncaught": 1,
+        "internal:70:unresolved::cause_ACME_PRIVATE": 1, // not one of akm's causes: never named
       },
     },
   ]);
@@ -765,13 +768,18 @@ test("error codes are counted as err_<CODE>, only from akm's own closed list", a
   const { fn, sent } = fakeFetch();
   expect(await reportUsageIfDue({ surface: "cli", commands: TREE }, { ...NOW, fetch: fn })).toBe(true);
   expect(event(sent, "akm search")?.props).toMatchObject({
-    failures: 5,
+    failures: 9,
     out_usage: 3,
     out_general: 2,
+    out_child: 2,
+    out_internal: 2,
     type_skill: 1,
+    type_script: 2,
     err_INVALID_FLAG_VALUE: 2,
     err_RESOURCE_ALREADY_EXISTS: 1,
     err_ASSET_NOT_FOUND: 1,
+    cause_TypeError: 1,
+    crash_uncaught: 1,
   });
   expect(JSON.stringify(events(sent))).not.toContain("ACME");
 });
