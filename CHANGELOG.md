@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Removed
 
 - `akm migrate` no longer rewrites task files at version 2 or 3, or version 4 files carrying `schedule[].enabled` (the `taskFiles` section of its plan is gone): 0.9.32 does that. Such a file is refused with the message above. A task file named on the command line is still converted to version 5 (`taskFilesV5`).
+- The separate `akm-migrate` command is removed, and so is `akm migrate apply --dry-run`: use `akm migrate status` / `akm migrate apply`.
 
 ## [0.10.261138] - 2026-12-01
 

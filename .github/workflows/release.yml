@@ -464,8 +464,8 @@ jobs:
           echo "version=$CANDIDATE_VERSION" >> "$GITHUB_OUTPUT"
           echo "Releasing akm-cli@$CANDIDATE_VERSION"
 
-      # tests/release-check.sh proves the packaged artifact: npm bin targets,
-      # the akm-migrate bundle under Bun and Node, and package acceptance. Docker
+      # tests/release-check.sh proves the packaged artifact: the npm bin target,
+      # the migrator entries older upgrades spawn, under Bun and Node, and package acceptance. Docker
       # runs in Gated CI; the upgrade rehearsal in the upgrade-rehearsal job.
       - name: Release check
         run: ./tests/release-check.sh --skip-docker

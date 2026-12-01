@@ -59,6 +59,8 @@ export function withoutModelsOverlay<T>(fn: () => T): T {
   }
 }
 
+// TODO(0.11:reader-conversions): the models.json overlay is read on every config read; `akm migrate apply` folds it
+// in and moves it aside (configFile). Remove the overlay read in 0.11.
 function convertEngines(raw: Record<string, unknown>) {
   const overlay = modelsOverlayOverride ? modelsOverlayOverride.overlay : readModelsFile();
   return convertEngineConfig(raw, { modelsOverlay: overlay, env: process.env });
@@ -142,6 +144,8 @@ export function retiredBundleComponents(): Map<string, { name: string; root?: st
   return found;
 }
 
+// TODO(0.11:reader-conversions): the `engines` form and `bundles.<name>.components` are converted in memory here;
+// `akm migrate apply` converts them on disk (configFile). In 0.11 the reader refuses them, naming `akm migrate apply`.
 /** Every retired form of the file the reader still takes, read as the current one. */
 export function readRetiredForms(raw: Record<string, unknown>, sourcePath?: string): Record<string, unknown> {
   return readRetiredBundleComponents(readRetiredEngines(raw, sourcePath), sourcePath);

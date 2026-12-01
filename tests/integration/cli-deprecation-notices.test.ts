@@ -264,7 +264,6 @@ const formNotices = notices;
 
 const FORMS: { args: string[]; mentions: string[] }[] = [
   { args: ["lint", "--auto-fix"], mentions: ["--auto-fix", "use `--fix`"] },
-  { args: ["migrate", "apply", "--dry-run"], mentions: ["--dry-run", "`akm migrate status [<file>...]`"] },
   { args: ["show", "skills/x", "--lead", "--max-chars", "50"], mentions: ["--max-chars", "`--max-tokens`"] },
   { args: ["config", "list", "--format", "yaml"], mentions: ["--format yaml", "`--format json`"] },
   { args: ["hints", "--detail", "full"], mentions: ["--detail full", "`akm hints`", "`akm help <command>`"] },

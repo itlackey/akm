@@ -567,7 +567,8 @@ describe("the preview is the apply", () => {
 });
 
 describe("the command line", () => {
-  test("`apply` takes task files and --dry-run, and no other flag", async () => {
+  test("`apply` takes task files and no flag", async () => {
     await expect(main(["apply", "--force", "x.yml"])).rejects.toThrow(/`apply` does not accept --force/);
+    await expect(main(["apply", "--dry-run", "x.yml"])).rejects.toThrow(/`apply` does not accept --dry-run/);
   });
 });

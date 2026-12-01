@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * The `akm-migrate` command surface, importable without side effects.
- * `scripts/akm-migrate.ts` is the executable shim around it, and the compiled
- * standalone binary (`scripts/akm-standalone.ts`) dispatches here directly:
+ * The migrator entry that the `akm upgrade` of an older release spawns after it
+ * installs (`dist/scripts/akm-migrate.js apply`), importable without side
+ * effects. `scripts/akm-migrate.ts` is the executable shim around it, and the
+ * compiled standalone binary (`scripts/akm-standalone.ts`) dispatches here directly:
  * importing the shim from inside a single-file bundle trips its "am I the
  * entry module" guard, and the plan is printed -- and apply run -- twice.
  */
@@ -14,7 +15,6 @@ import path from "node:path";
 import { EXIT_CODES, runWithJsonErrors } from "../../src/cli/shared";
 import { UsageError } from "../../src/core/errors";
 import { type CombinedMigrationPlan, runMigration } from "../../src/migrate/run";
-import helpText from "./help.txt" with { type: "text" };
 
 function printPlan(plan: CombinedMigrationPlan): void {
   console.log(JSON.stringify(plan));
@@ -29,11 +29,6 @@ function printPlan(plan: CombinedMigrationPlan): void {
 export async function main(args = process.argv.slice(2)): Promise<void> {
   const [command, ...rest] = args;
   switch (command) {
-    case "--help":
-    case "-h":
-    case "help":
-      console.log(helpText.trimEnd());
-      return;
     case "status": {
       const unknown = rest.find((arg) => arg.startsWith("-"));
       if (unknown !== undefined) throw new UsageError(`\`status\` does not accept ${unknown}.`, "INVALID_FLAG_VALUE");
@@ -41,10 +36,9 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       return;
     }
     case "apply": {
-      const unknown = rest.find((arg) => arg.startsWith("-") && arg !== "--dry-run");
+      const unknown = rest.find((arg) => arg.startsWith("-"));
       if (unknown !== undefined) throw new UsageError(`\`apply\` does not accept ${unknown}.`, "INVALID_FLAG_VALUE");
-      const taskFiles = rest.filter((arg) => arg !== "--dry-run").map((file) => path.resolve(file));
-      printPlan(await runMigration({ apply: !rest.includes("--dry-run"), taskFiles }));
+      printPlan(await runMigration({ apply: true, taskFiles: rest.map((file) => path.resolve(file)) }));
       return;
     }
     default:

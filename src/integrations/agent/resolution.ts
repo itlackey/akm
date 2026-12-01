@@ -145,6 +145,8 @@ export function retiredEngineSelection(
   config: AkmConfig,
   name: string,
 ): { kind: "connection" | "harness"; name: string } {
+  // TODO(0.11:reader-conversions): an old engine name is translated in memory; `akm migrate apply` rewrites `engine:` keys
+  // (assetEngineKeys). Removed in 0.11, with the remembered names.
   const became = retiredEngineTargets()[name];
   if (became)
     return "harness" in became

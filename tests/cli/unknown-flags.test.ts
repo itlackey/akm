@@ -59,6 +59,7 @@ describe("rejects undeclared flags", () => {
     expect(shape.hint()).not.toContain("--type");
     expect(errorFor(["env", "create", "x", "--target", "b"]).hint()).toContain("`--bundle`");
     expect(errorFor(["config", "path", "--all"]).hint()).toContain("`akm doctor info`");
+    expect(errorFor(["migrate", "apply", "--dry-run"]).hint()).toContain("`akm migrate status [<file>...]`");
     // `--target` is only gone where STABILITY says so.
     expect(errorFor(["search", "foo", "--target", "b"]).hint() ?? "").not.toContain("is gone");
   });

@@ -48,12 +48,11 @@ for await (const entry of yamlTemplateGlob.scan(".")) {
   await Bun.write(dest, Bun.file(src));
 }
 
-// 5. Copy the published launchers plus the core CLI's Node-runtime entry
-//    wrapper and text-import loader hook into dist/. Both launchers prefer Bun
-//    and fall back to Node.
+// 5. Copy the published launcher plus the core CLI's Node-runtime entry
+//    wrapper and text-import loader hook into dist/. The launcher prefers Bun
+//    and falls back to Node.
 const runtimeFiles: [string, string][] = [
   ["scripts/node-runtime/akm.mjs", "dist/akm"],
-  ["scripts/node-runtime/akm-migrate.mjs", "dist/akm-migrate"],
   ...[
     "scripts/node-runtime/cli-node.mjs",
     "scripts/node-runtime/text-import-hook.mjs",
