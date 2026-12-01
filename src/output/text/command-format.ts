@@ -129,16 +129,13 @@ export function formatImportPlain(r: Record<string, unknown>): string {
 }
 
 export function formatSyncPlain(r: Record<string, unknown>): string {
-  if (r.ok === false) {
-    const reason = typeof r.reason === "string" ? r.reason : "unknown";
-    return `sync: failed (${reason})`;
-  }
   const name = typeof r.name === "string" ? r.name : "primary bundle";
-  return [
-    `sync: ${name}`,
-    r.committed === true ? "committed" : "no changes",
-    ...(r.pushed === true ? ["pushed"] : []),
-  ].join(" — ");
+  // Each part says what happened or why not (`reason`: a push that was skipped, or why nothing was done at all).
+  const leftOut = Array.isArray(r.partiallyStaged) && `left out (partly staged): ${r.partiallyStaged.join(", ")}`;
+  const parts = [r.committed === true && "committed", r.pushed === true && "pushed", r.reason, leftOut].filter(
+    (part) => typeof part === "string",
+  );
+  return [`sync: ${name}`, ...(parts.length > 0 ? parts : ["no changes"])].join(" — ");
 }
 
 export function formatRegistryListPlain(r: Record<string, unknown>): string {
