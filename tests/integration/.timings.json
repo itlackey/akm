@@ -8,7 +8,6 @@
   "tests/integration/agent/agent-spawn.test.ts": 1.4,
   "tests/integration/agent/harness-shells.test.ts": 0.57,
   "tests/integration/agent/harness-stand-ins.test.ts": 1.95,
-  "tests/integration/akm-migrate-signal-forwarding.test.ts": 0.59,
   "tests/integration/akm-search-vector-only.test.ts": 0.13,
   "tests/integration/api/curate-api.test.ts": 19.62,
   "tests/integration/architecture/asset-io-lint.test.ts": 3.1,

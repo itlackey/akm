@@ -246,6 +246,7 @@ const GONE_FLAGS: ReadonlyArray<{ flag: string; use: string; commands?: readonly
   { flag: "--since", use: "`akm doctor metrics improve --since`", commands: ["improve"] },
   { flag: "--config", use: "`--endpoint <url> --yes` and the other answer flags", commands: ["setup"] },
   { flag: "--probe", use: "no flag: probing is the default, and `--no-probe` runs offline", commands: ["setup"] },
+  { flag: "--dry-run", use: "`akm migrate status [<file>...]`", commands: ["migrate apply"] },
 ];
 
 /**
