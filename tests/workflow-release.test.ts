@@ -6,7 +6,6 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
-import { KNOWN_UPGRADE_ORIGINS } from "./integration/upgrade-rehearsal/previous-release";
 
 const source = fs.readFileSync(path.resolve(import.meta.dir, "../.github/workflows/release.yml"), "utf8");
 const STAGE_INPUT = "$" + "{{ inputs.stage }}";
@@ -28,7 +27,7 @@ type Job = {
   permissions?: unknown;
   steps?: Step[];
   outputs?: Record<string, string>;
-  strategy?: { matrix: Record<string, string[]> };
+  strategy?: { matrix: Record<string, string[] | string> };
 };
 const workflow = YAML.parse(source) as {
   on: {
@@ -44,6 +43,7 @@ const workflow = YAML.parse(source) as {
 const GATES = [
   "integration",
   "node-smoke",
+  "upgrade-origins",
   "upgrade-rehearsal",
   "desktop-tests",
   "desktop-e2e",
@@ -95,6 +95,7 @@ describe("release workflow", () => {
       "proven",
       "integration",
       "node-smoke",
+      "upgrade-origins",
       "upgrade-rehearsal",
       "desktop-tests",
       "desktop-e2e",
@@ -111,6 +112,7 @@ describe("release workflow", () => {
       "ci",
       "integration",
       "node-smoke",
+      "upgrade-origins",
       "upgrade-rehearsal",
       "desktop-tests",
       "desktop-e2e",
@@ -125,14 +127,23 @@ describe("release workflow", () => {
     // gate the stable push and the prerelease alike.
     for (const gate of GATES) {
       expect(workflow.jobs[gate]?.if, gate).toBe(GATE_IF);
-      expect(workflow.jobs[gate]?.needs, gate).toBe("proven");
+      expect(workflow.jobs[gate]?.needs, gate).toEqual(
+        gate === "upgrade-rehearsal" ? ["proven", "upgrade-origins"] : "proven",
+      );
     }
-    // The Node fallback on both supported Node versions; one rehearsal per KNOWN_UPGRADE_ORIGINS entry.
+    // The Node fallback on both supported Node versions; one rehearsal per upgradeOrigins() entry, which the
+    // upgrade-origins job prints.
     expect(workflow.jobs["node-smoke"]?.strategy?.matrix["node-version"]).toEqual(["22", "24"]);
     expect(workflow.jobs["node-smoke"]?.steps?.find((step) => step.name === "Verify the Node fallback")?.run).toContain(
       "bun run test:node-smoke",
     );
-    expect(workflow.jobs["upgrade-rehearsal"]?.strategy?.matrix.origin).toEqual([...KNOWN_UPGRADE_ORIGINS]);
+    expect(workflow.jobs["upgrade-rehearsal"]?.strategy?.matrix.origin).toBe(
+      "$" + "{{ fromJSON(needs.upgrade-origins.outputs.origins) }}",
+    );
+    expect(workflow.jobs["upgrade-origins"]?.outputs?.origins).toBe("$" + "{{ steps.origins.outputs.origins }}");
+    expect(workflow.jobs["upgrade-origins"]?.steps?.find((step) => step.id === "origins")?.run).toContain(
+      "JSON.stringify(upgradeOrigins())",
+    );
     expect(source).toContain("tests/integration/upgrade-rehearsal/");
     // A skipped gate (CI for a stable, every gate for a dry run) lets the release go on; a failed or cancelled one
     // stops it.

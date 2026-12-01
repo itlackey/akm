@@ -257,9 +257,11 @@ and the release before says so in its notes.
    `FLOOR(<version>)` comment it lists names, and the comment.
 3. Run `bunx tsc --noEmit` and delete the lines that still import what step 2
    deleted.
-4. Drop the upgrade-rehearsal origins below the new floor
-   (`tests/integration/upgrade-rehearsal/previous-release.ts`,
-   `.github/workflows/release.yml`).
+4. The upgrade-rehearsal origins follow the floor (`upgradeOrigins()` in
+   `tests/integration/upgrade-rehearsal/previous-release.ts`): the old floor's
+   origin and the milestones below the new one drop out, and so do their
+   `upgrade-rehearsal (<origin>)` checks. Rerun `bun scripts/github-settings.ts`
+   with that release, or `main` keeps requiring a check that no longer runs.
 
 Announce it in:
 

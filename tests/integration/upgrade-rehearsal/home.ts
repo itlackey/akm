@@ -49,6 +49,13 @@ export const HOME_DEVIATIONS: readonly string[] = [
  */
 const REGISTRY_ADD_HONORS_NAME_SINCE = "0.9.17-alpha.4";
 
+/**
+ * The first release with source-bound scheduler grants (`task enable`, `scheduler.enabled`) and with
+ * `--allow-insecure-transport`. Before it, `task add` installs a row directly, with no grant recorded anywhere, and
+ * `bundle add` takes `--allow-insecure`.
+ */
+const SCHEDULER_GRANTS_SINCE = "0.9.16";
+
 /** The first release whose scheduler rows set their environment inline (#987); 0.9.0 – 0.9.17-alpha.6 name a `--scheduler-context` file. */
 export const INLINE_SCHEDULER_ROWS_SINCE = "0.9.17-alpha.7";
 
@@ -74,6 +81,8 @@ export interface UpgradeHome {
   readonly fakeCrontab: string;
   readonly configPath: string;
   readonly taskIds: UpgradeHomeTaskIds;
+  /** Tasks the origin left in the crontab as commented-out (disabled) rows, which the candidate's sync removes. */
+  readonly disabledRows: readonly string[];
   readonly bundles: UpgradeHomeBundles;
   readonly searchTerm: string;
   readonly rememberedTerm: string;
@@ -94,16 +103,6 @@ export interface UpgradeHomeEngines {
   readonly key: string;
   /** The user's `models.json`, which `akm models copy-defaults` wrote. */
   readonly modelsFile: string;
-}
-
-/** A single installed scheduled task, with no full-suite bundle/index/search fixture around it. */
-export interface LegacyGrantHome {
-  readonly root: string;
-  readonly env: NodeJS.ProcessEnv;
-  readonly stashDir: string;
-  readonly fakeCrontab: string;
-  readonly configPath: string;
-  readonly taskId: string;
 }
 
 function git(args: readonly string[], cwd: string): void {
@@ -239,20 +238,19 @@ export async function buildHome(oldLauncher: string, oldVersion: string, root: s
 
   // ── 2. Task sources (v4): three scheduled, one manual ────────────────────
   const taskIds: UpgradeHomeTaskIds = { a: "scheduled-a", b: "scheduled-b", c: "scheduled-c", manual: "manual" };
+  const grants = semverGte(oldVersion, SCHEDULER_GRANTS_SINCE);
   const scheduledTask = (name: string, id: string, cron: string) =>
     `version: 4\nname: ${name}\nrun: echo ${id}\nshell: sh\nschedule: "${cron}"\n`;
-  fs.writeFileSync(
-    path.join(stashDir, "tasks", `${taskIds.a}.yml`),
-    scheduledTask("Scheduled A", taskIds.a, "0 4 * * *"),
-  );
-  fs.writeFileSync(
-    path.join(stashDir, "tasks", `${taskIds.b}.yml`),
-    scheduledTask("Scheduled B", taskIds.b, "0 5 * * *"),
-  );
-  fs.writeFileSync(
-    path.join(stashDir, "tasks", `${taskIds.c}.yml`),
-    scheduledTask("Scheduled C", taskIds.c, "0 6 * * *"),
-  );
+  const scheduled = [
+    { id: taskIds.a, name: "Scheduled A", cron: "0 4 * * *" },
+    { id: taskIds.b, name: "Scheduled B", cron: "0 5 * * *" },
+    { id: taskIds.c, name: "Scheduled C", cron: "0 6 * * *" },
+  ];
+  if (grants) {
+    for (const task of scheduled) {
+      fs.writeFileSync(path.join(stashDir, "tasks", `${task.id}.yml`), scheduledTask(task.name, task.id, task.cron));
+    }
+  }
   fs.writeFileSync(
     path.join(stashDir, "tasks", `${taskIds.manual}.yml`),
     `version: 4\nname: Manual task\nrun: echo ${taskIds.manual}\nshell: sh\n`,
@@ -270,9 +268,19 @@ export async function buildHome(oldLauncher: string, oldVersion: string, root: s
   // every requirement of steps 7-8 (crontab rows for a/b, none for c); the
   // git bundle's symlink is then exercised for the first time by the
   // CANDIDATE's sync in the test file, which is what actually has the fix.
-  await runStep("task enable scheduled-a", oldLauncher, ["task", "enable", `stash//tasks/${taskIds.a}`], env);
-  await runStep("task enable scheduled-b", oldLauncher, ["task", "enable", `stash//tasks/${taskIds.b}`], env);
-  await runStep("task sync", oldLauncher, ["task", "sync"], env);
+  // An origin before SCHEDULER_GRANTS_SINCE has no `task enable`: its own `task add` writes each task and installs a
+  // and b directly, with no grant recorded (the 2026-09-24 case the candidate's sync carries forward), and c disabled.
+  if (grants) {
+    await runStep("task enable scheduled-a", oldLauncher, ["task", "enable", `stash//tasks/${taskIds.a}`], env);
+    await runStep("task enable scheduled-b", oldLauncher, ["task", "enable", `stash//tasks/${taskIds.b}`], env);
+    await runStep("task sync", oldLauncher, ["task", "sync"], env);
+  } else {
+    for (const { id, cron } of scheduled) {
+      const disabled = id === taskIds.c ? ["--disabled"] : [];
+      const args = ["task", "add", id, "--schedule", cron, "--command", `echo ${id}`, ...disabled];
+      await runStep(`task add ${id}`, oldLauncher, args, env);
+    }
+  }
 
   // ── 7b. Model configuration written by the origin's own CLI ─────────────
   // Before the git symlink: old `task add` reconciles the scheduler too.
@@ -394,7 +402,7 @@ export async function buildHome(oldLauncher: string, oldVersion: string, root: s
         `http://127.0.0.1:${websiteServer.port}`,
         "--name",
         "site",
-        "--allow-insecure-transport",
+        grants ? "--allow-insecure-transport" : "--allow-insecure",
         "--max-pages",
         "5",
       ],
@@ -468,6 +476,8 @@ export async function buildHome(oldLauncher: string, oldVersion: string, root: s
     fakeCrontab,
     configPath,
     taskIds,
+    // Before grants, `task add --disabled` writes the row commented out (`# akm:disabled`); since, it writes none.
+    disabledRows: grants ? [] : [taskIds.c, "engine-task"],
     bundles: { stash: "stash", secondFs: "second-fs", git: "git-bundle", website: "site", npm: npmBundleName },
     searchTerm,
     rememberedTerm,
@@ -479,77 +489,4 @@ export async function buildHome(oldLauncher: string, oldVersion: string, root: s
     },
     deviations: HOME_DEVIATIONS,
   };
-}
-
-/**
- * Builds the minimal home the `"0.9.15"` upgrade origin needs: a single
- * scheduled task, installed by the 0.9.15 launcher's OWN direct activation
- * (`akm task add --schedule ... --command ...`, no `--disabled`) — 0.9.15
- * predates `task enable`/`task disable` and source-bound scheduler grants
- * (0.9.16) entirely, so this installs a real crontab row with NO
- * `scheduler.enabled` config grant at all, the exact 2026-09-24 scenario
- * the scheduler-grant carry-forward exists to rescue. Deliberately reduced from
- * {@link buildHome}'s full five-bundle-kind fixture (brief's own allowance:
- * "adapt the home builder per origin ... report any gap as a deviation") --
- * every other bundle kind, index/search/remember, and the retired
- * `experimental.workflowEngine` config-shape fixture are already covered
- * by the `"previous"` origin; this origin exists ONLY to prove the
- * ungranted-row carry-forward against a home the current grant model never
- * touched.
- */
-export async function buildLegacyGrantHome(oldLauncher: string, root: string): Promise<LegacyGrantHome> {
-  const fakeBin = path.join(root, "fake-bin");
-  const fakeCrontab = path.join(root, "crontab");
-  const home = path.join(root, "home");
-  const configHome = path.join(root, "config");
-  const dataHome = path.join(root, "data");
-  const cacheHome = path.join(root, "cache");
-  const stateHome = path.join(root, "state");
-  const stashDir = path.join(root, "stash");
-  const configPath = path.join(configHome, "akm", "config.json");
-
-  for (const dir of [fakeBin, home, path.join(configHome, "akm"), dataHome, cacheHome, stateHome, stashDir]) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-
-  fs.writeFileSync(path.join(fakeBin, "crontab"), fakeCrontabScript(), { mode: 0o755 });
-
-  fs.writeFileSync(
-    configPath,
-    `${JSON.stringify(
-      {
-        configVersion: "0.9.0",
-        bundles: { stash: { path: stashDir } },
-        defaultBundle: "stash",
-        semanticSearchMode: "off",
-      },
-      null,
-      2,
-    )}\n`,
-    { mode: 0o600 },
-  );
-
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    HOME: home,
-    XDG_CONFIG_HOME: configHome,
-    XDG_DATA_HOME: dataHome,
-    XDG_CACHE_HOME: cacheHome,
-    XDG_STATE_HOME: stateHome,
-    AKM_BUNDLE_DIR: stashDir,
-    FAKE_CRONTAB: fakeCrontab,
-    PATH: [fakeBin, process.env.PATH ?? ""].join(path.delimiter),
-    NO_COLOR: "1",
-    CI: "1",
-  };
-
-  const taskId = "legacy-scheduled";
-  await runStep(
-    "task add (0.9.15 direct activation, no host-local grant)",
-    oldLauncher,
-    ["task", "add", taskId, "--schedule", "0 4 * * *", "--command", `echo ${taskId}`],
-    env,
-  );
-
-  return { root, env, stashDir, fakeCrontab, configPath, taskId };
 }
