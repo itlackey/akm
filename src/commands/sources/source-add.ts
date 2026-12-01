@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import fs from "node:fs";
 import path from "node:path";
 import { adapterSkipMessage, adapterSkipOf } from "../../core/adapter/adapter-skips";
 import { isBundleSlug } from "../../core/asset/asset-ref";
@@ -26,7 +25,7 @@ import { deriveBundleId } from "../../indexer/installations";
 import { readLockfile, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, toReadableLocalId } from "../../registry/resolve";
 import type { InstalledBundle } from "../../registry/types";
-import { deletableInstallDir } from "../../sources/providers/install-dir";
+import { cleanupDirectoryBestEffort, deletableSnapshotDir } from "../../sources/providers/install-dir";
 import { detectStashRoot } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { storeSecretResolver } from "../../sources/snapshot-fetchers/secret-seam";
@@ -336,9 +335,8 @@ async function addRegistryStash({
   const priorLock = existingBundleKey ? readLockfile().find((entry) => entry.id === existingBundleKey) : undefined;
   const existingWritable = existingBundle?.writable === true;
   const effectiveWritable = writable === true || existingWritable;
-  // A read-only root this re-add moves off is deleted below, so refuse now, before anything changes, while its
-  // checkout holds local work. A writable checkout is never deleted.
-  const priorDir = !existingWritable && priorLock?.localRoot ? deletableInstallDir(priorLock.localRoot) : undefined;
+  // The snapshot this re-add moves off is deleted below; a checkout it moves off is left on disk.
+  const priorDir = priorLock?.localRoot ? deletableSnapshotDir(priorLock.localRoot) : undefined;
   const requiredRoots =
     priorLock?.localRoot && existingBundle ? [path.resolve(priorLock.localRoot, existingBundle.root ?? ".")] : [];
   const synced = await syncFromRef(ref, {
@@ -386,14 +384,7 @@ async function addRegistryStash({
 
   // Clean up the old read-only install on re-install (moved cache), including one just promoted to writable (#1296),
   // unless the new root is inside it.
-  if (priorDir && !isWithin(synced.contentDir, priorDir)) {
-    try {
-      // asset-io: install
-      fs.rmSync(priorDir, { recursive: true, force: true });
-    } catch {
-      // Best-effort cleanup only.
-    }
-  }
+  if (priorDir && !isWithin(synced.contentDir, priorDir)) cleanupDirectoryBestEffort(priorDir, "bundle add");
 
   const index = await buildIndex({ stashDir });
 

@@ -2,23 +2,58 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { isWithin } from "../../core/common";
-import { runGit } from "../../core/git-run";
+import fs from "node:fs";
+import path from "node:path";
+import { isWithin, toErrorMessage } from "../../core/common";
 import { getRegistryCacheDir } from "../../core/paths";
-import { assertCheckoutHasNoLocalWork } from "./git-install";
+import { warn } from "../../core/warn";
 import { isDirectory } from "./provider-utils";
 
 /**
- * The directory akm deletes for a read-only install root it stops using: the top level of the git checkout holding
- * the root, else the root itself, and only inside akm's registry cache, which akm created. Undefined when there is
- * nothing akm may delete. Refuses, changing nothing, while that checkout holds local work. A writable checkout is
- * never deleted, so it is never passed here.
+ * The git checkout holding an install root: the nearest directory, from `localRoot` up, with a `.git` of its own.
+ * Under akm's registry cache the search ends at the cache, which can sit inside a repository of the person's own (a
+ * git-tracked home) that holds no install.
  */
-export function deletableInstallDir(localRoot: string): string | undefined {
+export function checkoutHolding(localRoot: string): string | undefined {
   if (!localRoot || !isDirectory(localRoot)) return undefined;
-  const top = runGit(["-C", localRoot, "rev-parse", "--show-toplevel"]);
-  const dir = top.status === 0 ? top.stdout.trim() : localRoot;
-  if (!isWithin(dir, getRegistryCacheDir())) return undefined;
-  assertCheckoutHasNoLocalWork(dir, `Git bundle checkout at ${dir}`);
-  return dir;
+  const cache = getRegistryCacheDir();
+  const bound = isWithin(localRoot, cache) ? cache : undefined;
+  for (let dir = path.resolve(localRoot); !bound || isWithin(dir, bound); dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, ".git"))) return dir;
+    if (path.dirname(dir) === dir) return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The directory akm deletes for an install root it stops using: the root itself, when it is a snapshot inside akm's
+ * registry cache, which akm created. Undefined for anything else. akm never deletes a git checkout: it can hold work
+ * no check sees (ignored files such as `env/` and `secrets/`, stashes, other branches). A read-only install keeps no
+ * `.git`, so a checkout in the cache is one that was writable.
+ */
+export function deletableSnapshotDir(localRoot: string): string | undefined {
+  if (!localRoot || !isDirectory(localRoot) || !isWithin(localRoot, getRegistryCacheDir())) return undefined;
+  return checkoutHolding(localRoot) ? undefined : localRoot;
+}
+
+/**
+ * Best-effort removal of a directory that is no longer referenced by config
+ * or the lockfile. `context` labels the call site (e.g. "remove", "update")
+ * in the warning so an operator can tell which command left the directory
+ * behind. Failure does not throw — callers already committed the config/lock
+ * change that made `target` orphaned — but it must not be silent either:
+ * a swallowed `rmSync` error would leave no trace anywhere the
+ * caller could inspect, so a confirmed deletion that then failed (permission
+ * error, file in use, …) looked identical to a successful one.
+ */
+export function cleanupDirectoryBestEffort(target: string, context: string): void {
+  try {
+    // asset-io: install
+    fs.rmSync(target, { recursive: true, force: true });
+  } catch (err) {
+    warn(
+      `[akm ${context}] failed to remove directory ${target}: ${toErrorMessage(err)}. ` +
+        "Remove it manually if it is no longer needed.",
+    );
+  }
 }
