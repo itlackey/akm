@@ -28,7 +28,7 @@ import { withPrimaryBundle } from "../../../src/commands/sources/bundle-config-o
 import { type AkmConfig, bundleAtDir, bundleContentRoot } from "../../../src/core/config/config";
 import { ConfigError } from "../../../src/core/errors";
 import { resolveWorkingStashTarget } from "../../../src/core/write-source";
-import { inspectTaskFilesMigration } from "../../../src/migrate/task-migrate";
+import { inspectTaskFilesMigration } from "../../../src/migrate/steps/task-files/task-migrate";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 function writeV2Task(tasksDir: string, name: string): void {

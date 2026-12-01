@@ -24,7 +24,7 @@ import { akmHealth } from "../../../src/commands/health";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
 import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
-import { runMigration } from "../../../src/migrate/run-migrate";
+import { runMigration } from "../../../src/migrate/run";
 import { openDatabase } from "../../../src/storage/database";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
 import { runCliCapture } from "../../_helpers/cli";

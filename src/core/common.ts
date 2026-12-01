@@ -5,7 +5,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { convertBundleComponents } from "./config/convert-bundle-components";
+import { convertBundleComponents } from "../migrate/steps/config-file/convert-bundle-components";
 import { ConfigError } from "./errors";
 import { stripJsonComments } from "./jsonc";
 import { getConfigPath, getDefaultStashDir, getRegistryCacheDir, getRegistryIndexCacheDir } from "./paths";

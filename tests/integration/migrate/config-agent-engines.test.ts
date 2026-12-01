@@ -19,7 +19,7 @@ import { loadUserConfig, resetConfigCache } from "../../../src/core/config/confi
 import { getConfigDir, getConfigPath } from "../../../src/core/paths";
 import { resolveTarget, retiredEngineSelection } from "../../../src/integrations/agent/resolution";
 import { resolveIndexPassExecution } from "../../../src/llm/index-passes";
-import { runMigration } from "../../../src/migrate/run-migrate";
+import { runMigration } from "../../../src/migrate/run";
 import {
   type IsolatedAkmStorage,
   withEnvSync,

@@ -5,7 +5,7 @@
 import path from "node:path";
 import { defineGroupCommand, defineJsonCommand, EXIT_CODES, outputWithExitCode } from "../cli/shared";
 import { UsageError } from "../core/errors";
-import type { runMigration } from "../migrate/run-migrate";
+import type { runMigration } from "../migrate/run";
 
 export type RunMigration = typeof runMigration;
 
@@ -25,7 +25,7 @@ export async function runMigrateSubcommand(
     const name = command === "migrate-status" ? "status" : "apply";
     throw new UsageError(`\`${name}\` does not accept ${unknown}.`, "INVALID_FLAG_VALUE");
   }
-  const runMigrationNow = run ?? (await import("../migrate/run-migrate")).runMigration;
+  const runMigrationNow = run ?? (await import("../migrate/run")).runMigration;
   const plan = await runMigrationNow({
     apply: options.apply,
     taskFiles: options.files.map((file) => path.resolve(file)),

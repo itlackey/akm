@@ -14,13 +14,13 @@ import os from "node:os";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getDataDir } from "../../../src/core/paths";
+import { taskFileBackupPath } from "../../../src/migrate/files";
 import {
   applyTaskFilesPlan,
   inspectTaskFiles,
   planTaskFilesMigration,
-  taskFileBackupPath,
-} from "../../../src/migrate/migrate/task-files";
-import { applyTaskFilesMigration, inspectTaskFilesMigration } from "../../../src/migrate/task-migrate";
+} from "../../../src/migrate/steps/task-files/task-files";
+import { applyTaskFilesMigration, inspectTaskFilesMigration } from "../../../src/migrate/steps/task-files/task-migrate";
 import { parseTaskSourceV4 } from "../../../src/tasks/source/task-source-v4";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 

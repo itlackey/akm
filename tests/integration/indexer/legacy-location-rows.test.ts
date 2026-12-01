@@ -17,7 +17,7 @@ import { resetConfigCache } from "../../../src/core/config/config";
 import { readSecret } from "../../../src/core/env-secret-ref";
 import { getCacheDir, getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
-import { runMigration } from "../../../src/migrate/run-migrate";
+import { runMigration } from "../../../src/migrate/run";
 import { closeDatabase, openExistingDatabase } from "../../../src/storage/repositories/index-connection";
 import { withFakeSecretStores } from "../../_helpers/fake-secret-stores";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";

@@ -17,7 +17,10 @@ import { main } from "../../../scripts/akm-migrate/main";
 import { collectWorkflowFilesAdvisory } from "../../../src/commands/health/workflow-files";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { openStateDatabase } from "../../../src/core/state-db";
-import { applyTaskFilesV5Migration, inspectTaskFilesV5Migration } from "../../../src/migrate/task-migrate";
+import {
+  applyTaskFilesV5Migration,
+  inspectTaskFilesV5Migration,
+} from "../../../src/migrate/steps/task-v5/task-v5-migrate";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git-provider";
 import type { Database } from "../../../src/storage/database";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";

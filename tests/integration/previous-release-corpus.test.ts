@@ -121,9 +121,9 @@ import { openUsableIndex } from "../../src/indexer/index-readiness";
 import { deriveEntryProvenance } from "../../src/indexer/installations";
 import { generateEmbeddingsForDb } from "../../src/indexer/materialize-embeddings";
 import { _setEmbedderForTests } from "../../src/llm/embedder";
-import { planTaskToV4File } from "../../src/migrate/migrate/task-to-v4";
-import { runMigration } from "../../src/migrate/run-migrate";
-import { inspectTaskFilesMigration } from "../../src/migrate/task-migrate";
+import { runMigration } from "../../src/migrate/run";
+import { inspectTaskFilesMigration } from "../../src/migrate/steps/task-files/task-migrate";
+import { planTaskToV4File } from "../../src/migrate/steps/task-files/task-to-v4";
 import {
   closeDatabase,
   openIndexDatabase,

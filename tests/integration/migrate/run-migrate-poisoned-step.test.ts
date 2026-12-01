@@ -23,7 +23,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
-import { migrationStep, runMigration } from "../../../src/migrate/run-migrate";
+import { migrationStep, runMigration } from "../../../src/migrate/run";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 // ── migrationStep directly ──────────────────────────────────────────────────
