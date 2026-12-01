@@ -42,8 +42,16 @@ export function isAncestor(repoDir: string, ancestor: string, descendant: string
  * Why akm must not merge with or push onto an upstream whose remote-tracking commit moved from `before` to `after`:
  * `after` no longer holds `before`, so the upstream was force-pushed (e.g. a secret scrubbed from its history), and a
  * merge would publish the dropped commits again. Undefined after a first fetch (no `before`) or when `after` holds it.
+ * On a refusal the tracking ref is put back to `before`, so every later sync refuses too until a person reconciles:
+ * their own `git fetch` moves the ref to the rewritten head, and akm goes on once the branch is built on it.
  */
-export function rewrittenUpstream(repoDir: string, before: string | undefined, after: string): string | undefined {
+export function refuseRewrittenUpstream(
+  repoDir: string,
+  before: string | undefined,
+  after: string,
+): string | undefined {
   if (!before || before === after || isAncestor(repoDir, before, after)) return undefined;
-  return "the upstream was rewritten (force-pushed); reconcile it with this branch by hand";
+  const trackingRef = runGit(["-C", repoDir, "rev-parse", "--symbolic-full-name", "@{u}"]).stdout.trim();
+  runGit(["-C", repoDir, "update-ref", trackingRef, before, after]);
+  return "the upstream was rewritten (force-pushed); reconcile it with this branch by hand (git fetch, then rebase or reset)";
 }

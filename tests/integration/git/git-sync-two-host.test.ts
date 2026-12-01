@@ -354,6 +354,22 @@ describe("saveGitStash never loses work it did not write", () => {
     expect(spawnSync("git", ["-C", remote, "merge-base", "--is-ancestor", dropped, "main"]).status).not.toBe(0);
     expect(git(b, "rev-parse", "HEAD")).toBe(bLocal);
     expect(spawnSync("git", ["-C", b, "merge-base", "--is-ancestor", rewritten, "HEAD"]).status).not.toBe(0);
+
+    // The next scheduled sync is refused the same way: the refusal lasts until a person reconciles.
+    const again = saveGitStash(undefined, "host B sync", true, { repoDir: b, paths: ["nothing-changed.md"] });
+    expect(again).toMatchObject({ committed: false, pushed: false, skipped: false });
+    expect(again.reason).toContain("rewritten");
+    expect(git(remote, "rev-parse", "main")).toBe(rewritten);
+    expect(git(b, "rev-parse", "HEAD")).toBe(bLocal);
+
+    // Reconciled by hand: B's own commit is moved onto the rewritten upstream, and the next sync pushes it.
+    git(b, "fetch", "origin");
+    git(b, "rebase", "--onto", "origin/main", dropped);
+    const reconciled = saveGitStash(undefined, "host B sync", true, { repoDir: b, paths: ["nothing-changed.md"] });
+    expect(reconciled).toMatchObject({ committed: false, pushed: true });
+    expect(git(remote, "log", "-1", "--format=%s", "main")).toBe("host B local commit");
+    expect(spawnSync("git", ["-C", remote, "merge-base", "--is-ancestor", dropped, "main"]).status).not.toBe(0);
+    expect(spawnSync("git", ["-C", remote, "merge-base", "--is-ancestor", rewritten, "main"]).status).toBe(0);
   });
 
   test("a fast-forward does not overwrite an ignored local file", () => {
