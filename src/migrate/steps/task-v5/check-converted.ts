@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checkTaskV5 } from "../../../tasks/v5/check";
+import type { TaskV5RefKind } from "../../../tasks/v5/source";
 import { contained, type TaskFileRoot } from "../../files";
 
 /** The task ref a file under a root's task directory has. */
@@ -28,38 +29,38 @@ export function rootOfTaskFile(roots: readonly TaskFileRoot[], filePath: string)
   });
 }
 
+/** The folders of the assets other than tasks that a step runs (`TaskV5RefKind`): the check reads them file by file. */
+const STEP_ASSET_FOLDERS: ReadonlySet<string> = new Set<TaskV5RefKind>(["commands", "scripts", "agents"]);
+
 /**
- * A folder shaped like the root, for a check: its other folders are the root's own, and its tasks folder holds each
- * task as a copy of the file, except the ones in `replaced`, which hold the bytes they are to be given.
+ * A folder shaped like the root, for a check, holding no copy of its files: the tasks in `replaced` hold the bytes
+ * they are to be given, and every other file is a link to the root's own. The check reads the overlay through its
+ * bundle's adapter, which reads a link to a file but does not descend a link to a folder, so the tasks folder and the
+ * folders of the assets a step runs are made as folders; any other entry is one link to the root's, there for a `cwd:`.
  */
 /** Build the overlay; returns the real tasks directory its `tasks/` stands for. */
 function overlayOf(root: TaskFileRoot, overlay: string, replaced: ReadonlyMap<string, Buffer>): string {
   const tasksDir = root.layout === "akm-task" ? root.root : path.join(root.root, "tasks");
-  for (const entry of fs.readdirSync(root.root)) {
-    // Copied (links as links, so a dangling or looping one is copied as it is): the check reads the overlay through its
-    // bundle's adapter, which does not follow a link out of it.
-    if (root.layout !== "akm-task" && entry !== "tasks" && !entry.startsWith(".") && entry !== "node_modules") {
-      fs.cpSync(path.join(root.root, entry), path.join(overlay, entry), { recursive: true, verbatimSymlinks: true });
-    }
-  }
-  const copy = (from: string, to: string): void => {
+  const mirror = (from: string, to: string): void => {
     fs.mkdirSync(to, { recursive: true });
     if (!fs.existsSync(from)) return;
     for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
       const source = path.join(from, entry.name);
-      if (entry.isDirectory()) copy(source, path.join(to, entry.name));
+      if (entry.isDirectory()) mirror(source, path.join(to, entry.name));
       else if (replaced.has(source)) fs.writeFileSync(path.join(to, entry.name), replaced.get(source) as Buffer);
-      else {
-        try {
-          fs.copyFileSync(source, path.join(to, entry.name));
-        } catch (error) {
-          // A link that leads nowhere holds no task.
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        }
-      }
+      // A link that leads nowhere holds nothing the check reads.
+      else if (fs.existsSync(source)) fs.symlinkSync(source, path.join(to, entry.name));
     }
   };
-  copy(tasksDir, path.join(overlay, "tasks"));
+  if (root.layout !== "akm-task") {
+    for (const entry of fs.readdirSync(root.root, { withFileTypes: true })) {
+      if (entry.name === "tasks" || entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const source = path.join(root.root, entry.name);
+      if (entry.isDirectory() && STEP_ASSET_FOLDERS.has(entry.name)) mirror(source, path.join(overlay, entry.name));
+      else fs.symlinkSync(source, path.join(overlay, entry.name));
+    }
+  }
+  mirror(tasksDir, path.join(overlay, "tasks"));
   for (const [file, bytes] of replaced) {
     const target = path.join(overlay, "tasks", path.relative(tasksDir, file));
     if (fs.existsSync(target)) continue;
