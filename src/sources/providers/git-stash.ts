@@ -12,6 +12,7 @@ import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
 import { isAncestor, rebaseOntoRewrittenUpstream, runGit } from "../../core/git-run";
+import { warn } from "../../core/warn";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { gitCredentialEnvironment } from "../../registry/resolve";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
@@ -25,6 +26,8 @@ export interface SaveGitStashResult {
   output: string;
   /** Exact commit created by this invocation. */
   commit?: string;
+  /** Paths left out of the commit because a person staged only part of their change; their index and file are untouched. */
+  partiallyStaged?: string[];
 }
 
 export class GitStashPushError extends Error {
@@ -62,9 +65,9 @@ const ZERO_OID = "0000000000000000000000000000000000000000";
  * Named points inside {@link createExactPathCommit}'s publication sequence.
  * TEST-ONLY.
  *
- *  - `before-update-ref` — the commit object exists, every pre-check has
- *    passed, and the branch ref is about to be compare-and-swapped from
- *    `baseHead` to it. A concurrent process that commits at exactly this
+ *  - `before-update-ref` — the commit object exists, the real index holds its
+ *    paths, every pre-check has passed, and the branch ref is about to be
+ *    compare-and-swapped from `baseHead` to it. A concurrent process that commits at exactly this
  *    instant is the race the `update-ref <ref> <new> <old>` CAS defends
  *    against, and it is the ONLY guard on the `akm sync` path.
  */
@@ -220,8 +223,12 @@ export function saveGitStash(
       }
     }
   }
-  const report = (result: SaveGitStashResult): SaveGitStashResult =>
-    credentialFailure && !result.reason ? { ...result, reason: credentialFailure } : result;
+  let partiallyStaged: string[] = [];
+  const report = (result: SaveGitStashResult): SaveGitStashResult => ({
+    ...result,
+    ...(credentialFailure && !result.reason ? { reason: credentialFailure } : {}),
+    ...(partiallyStaged.length > 0 ? { partiallyStaged } : {}),
+  });
   if (!statusResult.stdout.trim() && options?.paths === undefined) {
     return report(nothingToCommit(repoDir, "nothing to commit, working tree clean", syncWithRemote, remoteEnv));
   }
@@ -249,11 +256,18 @@ export function saveGitStash(
 
   const baseHead = readOptionalHead(repoDir);
 
-  const exactCommit = createExactPathCommit(repoDir, {
+  const exact = createExactPathCommit(repoDir, {
     baseHead,
     commitMessage,
     paths: requestedPaths,
   });
+  const exactCommit = exact.commit;
+  partiallyStaged = exact.partiallyStaged;
+  if (partiallyStaged.length > 0) {
+    warn(
+      `warning: Git bundle ${name ? `"${name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
+    );
+  }
   if (!exactCommit) {
     return report(nothingToCommit(repoDir, "nothing to commit", syncWithRemote, remoteEnv));
   }
@@ -285,13 +299,13 @@ export function saveGitStash(
   const commit = head && !isAncestor(repoDir, exactCommit, head) ? head : exactCommit;
   const pushOutput = pushToUpstream(repoDir, pushTarget, head ?? exactCommit, commit, true, remoteEnv);
 
-  return {
+  return report({
     committed: true,
     pushed: true,
     skipped: false,
     output: pushOutput || "changes committed and pushed",
     commit,
-  };
+  });
 }
 
 function readHasRemote(repoDir: string): boolean {
@@ -356,7 +370,13 @@ function nothingToCommit(
       output: pushOutput || `pushed ${upstream.upstreamHead.slice(0, 7)}..${head.slice(0, 7)}`,
     };
   }
-  return { committed: false, pushed: false, skipped: false, output: integration?.integrated ?? output };
+  return {
+    committed: false,
+    pushed: false,
+    skipped: false,
+    ...(typeof upstream === "string" ? { reason: `not pushed: ${upstream}` } : {}),
+    output: integration?.integrated ?? output,
+  };
 }
 
 interface UpstreamConfig {
@@ -631,38 +651,14 @@ function readTreeStates(
   return states;
 }
 
-function assertIndexMatchesBase(
-  paths: string[],
-  indexEntries: Map<string, IndexEntry[]>,
-  baseStates: Map<string, GitExactPathState | null>,
-): void {
-  const dirtyPath = paths.find((filePath) => !indexMatchesTree([filePath], indexEntries, baseStates));
-  if (dirtyPath === undefined) return;
-  throw new UsageError(
-    `Exact Git operation path has staged work: ${dirtyPath}. Commit, stash, or discard that path before retrying.`,
-  );
-}
-
-function indexMatchesTree(
-  paths: string[],
-  indexEntries: Map<string, IndexEntry[]>,
-  treeStates: Map<string, GitExactPathState | null>,
-): boolean {
-  for (const filePath of paths) {
-    const entries = indexEntries.get(filePath) ?? [];
-    const state = treeStates.get(filePath) ?? null;
-    if (
-      !(state === null
-        ? entries.length === 0
-        : entries.length === 1 &&
-          entries[0]?.stage === 0 &&
-          entries[0]?.mode === state.mode &&
-          entries[0]?.oid === state.oid)
-    ) {
-      return false;
-    }
-  }
-  return true;
+/** Whether a path's index entries are exactly `state`: one stage-0 entry with its mode and blob, or none for null. */
+function indexHolds(entries: IndexEntry[] = [], state: GitExactPathState | null = null): boolean {
+  return state === null
+    ? entries.length === 0
+    : entries.length === 1 &&
+        entries[0]?.stage === 0 &&
+        entries[0]?.mode === state.mode &&
+        entries[0]?.oid === state.oid;
 }
 
 /** Git's effective `core.filemode`: on unless the repository (or Git's probe at init) turned it off. */
@@ -707,17 +703,18 @@ function captureWorktreeState(
   return { oid: result.stdout.trim(), mode };
 }
 
-function samePathState(left: GitExactPathState | null, right: GitExactPathState | null): boolean {
+function samePathState(left: GitExactPathState | null = null, right: GitExactPathState | null = null): boolean {
   return left === null ? right === null : right !== null && left.oid === right.oid && left.mode === right.mode;
 }
 
-function assertWorktreeMatchesExpected(
+/** Throws when a path's state, as `readState` reads it (the worktree, or a tree just written), is not the expected one. */
+function assertPathStates(
   paths: string[],
   expected: Map<string, GitExactPathState | null>,
-  captureState: (filePath: string) => GitExactPathState | null,
+  readState: (filePath: string) => GitExactPathState | null | undefined,
 ): void {
   for (const filePath of paths) {
-    if (!samePathState(captureState(filePath), expected.get(filePath) ?? null)) {
+    if (!samePathState(readState(filePath), expected.get(filePath))) {
       throw new Error(`Exact Git publication path changed while committing: ${filePath}`);
     }
   }
@@ -727,16 +724,27 @@ function sameIndexEntries(left: Map<string, IndexEntry[]>, right: Map<string, In
   return JSON.stringify([...left]) === JSON.stringify([...right]);
 }
 
-function resetRealIndexPaths(
+/**
+ * Set the real index entries of `paths` to `states` in one `update-index`, which git applies under its own index.lock,
+ * unless they changed since `initial` was read. Throws otherwise, like a failed compare-and-swap: nothing is committed,
+ * the branch has not moved, and the next run retries.
+ */
+function stageInRealIndex(
   repoDir: string,
-  commit: string,
   paths: string[],
+  states: Map<string, GitExactPathState | null>,
   initial: Map<string, IndexEntry[]>,
 ): void {
-  const current = readIndexEntries(repoDir, paths);
-  if (!sameIndexEntries(initial, current)) return;
-  for (const result of runExactPathChunks(repoDir, ["reset", "--quiet", commit], paths)) {
-    if (result.status !== 0) throw new Error(`git index cleanup failed after exact commit`);
+  if (!sameIndexEntries(initial, readIndexEntries(repoDir, paths))) {
+    throw new Error(`The Git index changed while committing; nothing was committed.`);
+  }
+  // Mode 0 removes the entry: the commit deletes that path.
+  const input = paths
+    .map((filePath) => `${states.get(filePath)?.mode ?? "0"} ${states.get(filePath)?.oid ?? ZERO_OID}\t${filePath}\0`)
+    .join("");
+  const result = runGit(["-C", repoDir, "update-index", "-z", "--index-info"], { input });
+  if (result.status !== 0) {
+    throw new Error(`Cannot update the Git index (${result.stderr.trim()}); nothing was committed.`);
   }
 }
 
@@ -747,19 +755,27 @@ function createExactPathCommit(
     commitMessage: string;
     paths: string[];
   },
-): string | null {
+): { commit: string | null; partiallyStaged: string[] } {
   const branchRef = readBranchRef(repoDir);
   const baseStates = readTreeStates(repoDir, options.baseHead, options.paths);
-  const initialIndex = readIndexEntries(repoDir, options.paths);
-  assertIndexMatchesBase(options.paths, initialIndex, baseStates);
+  const index = readIndexEntries(repoDir, options.paths);
 
   const ignoreFileMode = !fileModeTracked(repoDir);
   const captureState = (filePath: string) =>
     captureWorktreeState(repoDir, filePath, ignoreFileMode ? { base: baseStates.get(filePath) ?? null } : undefined);
-  const expected = new Map<string, GitExactPathState | null>();
-  for (const filePath of options.paths) {
-    expected.set(filePath, captureState(filePath));
+  const expected = new Map(options.paths.map((filePath) => [filePath, captureState(filePath)]));
+  // A path a person staged is committed when the index holds exactly its file, which is then what they staged. One
+  // staged only in part is left out, so their index and file stay as they are.
+  const partiallyStaged = options.paths.filter(
+    (filePath) =>
+      !indexHolds(index.get(filePath), baseStates.get(filePath)) &&
+      !indexHolds(index.get(filePath), expected.get(filePath)),
+  );
+  const paths = options.paths.filter((filePath) => !partiallyStaged.includes(filePath));
+  if (paths.every((filePath) => samePathState(expected.get(filePath), baseStates.get(filePath)))) {
+    return { commit: null, partiallyStaged };
   }
+  const initialIndex = new Map(paths.map((filePath) => [filePath, index.get(filePath) ?? []]));
 
   const gitIndex = runGit(["-C", repoDir, "rev-parse", "--git-path", "index"]);
   if (gitIndex.status !== 0 || !gitIndex.stdout.trim()) throw new Error(`Cannot resolve Git index path.`);
@@ -771,30 +787,16 @@ function createExactPathCommit(
       ? runGit(["-C", repoDir, "read-tree", options.baseHead], { env })
       : runGit(["-C", repoDir, "read-tree", "--empty"], { env });
     if (seeded.status !== 0) throw new Error(`Cannot seed temporary Git index: ${seeded.stderr.trim()}`);
-    const stagePaths = options.paths.filter(
-      (filePath) => (expected.get(filePath) ?? null) !== null || (baseStates.get(filePath) ?? null) !== null,
-    );
+    const stagePaths = paths.filter((filePath) => expected.get(filePath) || baseStates.get(filePath));
     for (const result of runExactPathChunks(repoDir, ["add", "-A"], stagePaths, { env })) {
       if (result.status !== 0) throw new Error(`Cannot stage exact Git paths: ${result.stderr.trim()}`);
     }
     const tree = runGit(["-C", repoDir, "write-tree"], { env });
     if (tree.status !== 0 || !tree.stdout.trim()) throw new Error(`Cannot write exact Git tree.`);
     const treeOid = tree.stdout.trim();
-    const committedStates = readTreeStates(repoDir, treeOid, options.paths);
-    for (const filePath of options.paths) {
-      if (!samePathState(committedStates.get(filePath) ?? null, expected.get(filePath) ?? null)) {
-        throw new Error(`Exact Git publication path changed while committing: ${filePath}`);
-      }
-    }
-    assertWorktreeMatchesExpected(options.paths, expected, captureState);
-    const baseTreeResult = options.baseHead
-      ? runGit(["-C", repoDir, "rev-parse", `${options.baseHead}^{tree}`])
-      : undefined;
-    if (baseTreeResult && (baseTreeResult.status !== 0 || !baseTreeResult.stdout.trim())) {
-      throw new Error(`Cannot inspect base Git tree.`);
-    }
-    const baseTree = baseTreeResult?.stdout.trim() ?? "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-    if (treeOid === baseTree) return null;
+    const committedStates = readTreeStates(repoDir, treeOid, paths);
+    assertPathStates(paths, expected, (filePath) => committedStates.get(filePath));
+    assertPathStates(paths, expected, captureState);
 
     const body = `${options.commitMessage}\n`;
     const commit = runGit(
@@ -820,7 +822,10 @@ function createExactPathCommit(
     if (currentBranch !== branchRef || currentHead !== options.baseHead) {
       throw new Error(`Git target changed before its exact commit could be attached.`);
     }
-    assertWorktreeMatchesExpected(options.paths, expected, captureState);
+    assertPathStates(paths, expected, captureState);
+    // The real index takes the committed paths before the branch moves, so a run stopped in between leaves only staged
+    // work equal to the working tree, which the next run commits as staged.
+    stageInRealIndex(repoDir, paths, committedStates, initialIndex);
     // Race window: everything below this line is defended only by the
     // update-ref compare-and-swap. See
     // tests/integration/sync-exact-commit-cas.test.ts.
@@ -829,8 +834,7 @@ function createExactPathCommit(
     if (update.status !== 0) {
       throw new Error(`Git target advanced before its exact commit could be attached.`);
     }
-    resetRealIndexPaths(repoDir, commitOid, options.paths, initialIndex);
-    return commitOid;
+    return { commit: commitOid, partiallyStaged };
   } finally {
     fs.rmSync(temporaryIndex, { force: true });
     fs.rmSync(`${temporaryIndex}.lock`, { force: true });
