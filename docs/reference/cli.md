@@ -2246,14 +2246,12 @@ git's default merge), and pushes the commit the branch is on to the branch of th
 name on origin, never forced. A pull that cannot be made, such as a merge that
 conflicts (which is aborted), keeps your commit, skips the push, and `reason` says why.
 
-Without a name, `akm sync` also publishes every other enabled writable git bundle:
-it pulls each one and pushes its branch the same way, but commits nothing in it. What
-it publishes is what akm's own writes committed there (a write into a writable git
-bundle commits its paths locally and leaves publishing to sync) and your own commits on
-that branch; uncommitted edits stay yours. Every bundle is then listed under `bundles`
-in the output, the primary first with its sync result, the others as
-`{ name, pushed, output }`, and any of them as `{ name, error }` when it could not be
-synced. A bundle that fails does not stop the others, and `akm sync` then exits 1. A
+Without a name, `akm sync` also syncs every other enabled writable bundle, git or
+path, exactly as `akm sync <name>` would: it commits every unignored change, pulls, and
+pushes. What akm's own writes committed there (a write into a writable git bundle
+commits its paths locally and leaves publishing to sync) goes out with it. Every bundle
+is then listed under `bundles` in the output, the primary first, each with its sync
+result, and any of them as `{ name, error }` when it could not be synced. A bundle that fails does not stop the others, and `akm sync` then exits 1. A
 primary that fails also prints its own error with its own exit code, as it does alone.
 `--no-push` publishes none of them.
 
