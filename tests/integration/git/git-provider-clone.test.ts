@@ -473,7 +473,7 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).not.toBe(revision);
   });
 
-  test("mutation preparation warns instead of refusing pre-existing unpushed commits", () => {
+  test("mutation preparation neither refuses nor warns about pre-existing unpushed commits", () => {
     const fixture = makeWritableFixture();
     fs.writeFileSync(path.join(fixture.contentRoot, "lessons", "local.md"), "local commit\n", "utf8");
     git(["-C", fixture.checkout, "add", "."]);
@@ -497,7 +497,7 @@ exec ${JSON.stringify(realGit)} "$@"
         config: { type: "git", name, path: fixture.contentRoot, writable: true },
       });
       expect(prepared.source.path).toBe(fixture.contentRoot);
-      expect(warnings.some((w) => w.includes("unpushed commit"))).toBe(true);
+      expect(warnings).toEqual([]);
     } finally {
       _setWarnSinkForTests(undefined);
     }

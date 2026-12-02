@@ -222,11 +222,11 @@ describe("saveGitStash across two hosts", () => {
       expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
     });
 
-    test("a branch with no upstream is left alone", () => {
+    test("a branch origin does not have is left alone", () => {
       const { remote, a } = setup();
       const remoteBefore = git(remote, "rev-parse", "main");
+      git(a, "checkout", "-q", "-b", "topic");
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
-      git(a, "branch", "--unset-upstream");
 
       const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
 

@@ -2239,10 +2239,23 @@ CI or fresh environments without running `akm setup` first.
 ### sync
 
 Stage and commit local changes in a git-backed bundle. If the bundle has a
-remote configured and is marked `writable: true`, `akm sync` first fetches the
-remote, brings in what another host pushed (a fast-forward when it can, otherwise
-git's default merge), and then pushes. A merge that conflicts is aborted: your
-commit stays, the push is skipped, and `reason` names the conflicting files.
+remote configured and is marked `writable: true`, `akm sync` then pulls it the way
+[`bundle update`](#bundle-update) does (it fetches the branch the checkout is on from
+origin and brings in what another host pushed: a fast-forward when it can, otherwise
+git's default merge), and pushes the commit the branch is on to the branch of the same
+name on origin, never forced. A pull that cannot be made, such as a merge that
+conflicts (which is aborted), keeps your commit, skips the push, and `reason` says why.
+
+Without a name, `akm sync` also publishes every other enabled writable git bundle:
+it pulls each one and pushes its branch the same way, but commits nothing in it. What
+it publishes is what akm's own writes committed there (a write into a writable git
+bundle commits its paths locally and leaves publishing to sync) and your own commits on
+that branch; uncommitted edits stay yours. Every bundle is then listed under `bundles`
+in the output, the primary first with its sync result, the others as
+`{ name, pushed, output }`, and any of them as `{ name, error }` when it could not be
+synced. A bundle that fails does not stop the others, and `akm sync` then exits 1. A
+primary that fails also prints its own error with its own exit code, as it does alone.
+`--no-push` publishes none of them.
 
 An explicit `akm sync` commits every unignored change inside the bundle: additions,
 edits and deletions, in any directory (root `README.md`, `notes/`, attachments), not
@@ -2292,8 +2305,8 @@ value also looks like a format token.
 | Git repo, has remote, not writable | Stage and commit only |
 | Git repo, has remote, `writable: true` | Stage, commit, fetch, fast-forward or merge the upstream, and push |
 | Writable with a remote, nothing to commit, upstream has moved | Fast-forward or merge the upstream; nothing is pushed unless there is a new commit |
-| Writable with a remote, but no upstream branch, the fetch fails, or the merge conflicts | Stage and commit; the merge is aborted, the push is skipped, and `reason` says `not pushed: ...` |
-| Writable with a remote and ahead of its upstream | Stage, commit, and push, unpushed commits included |
+| Writable with a remote, but its branch is not on origin, the fetch fails, or the merge conflicts | Stage and commit; the merge is aborted, the push is skipped, and `reason` says `not pushed: ...` |
+| Writable with a remote and ahead of origin's branch | Stage, commit, and push, unpushed commits included |
 | Any writable repo with `--no-push` | Stage and commit only (push suppressed) |
 
 **Primary bundle writable config:**

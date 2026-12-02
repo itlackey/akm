@@ -32,7 +32,7 @@ import { warn } from "../../core/warn";
 import { beginWriteProvenance } from "../../core/write-provenance";
 import {
   type CommitOutcome,
-  commitAcceptedPaths,
+  commitLandedPaths,
   prepareWriteTargetForMutation,
   type ResolvedWriteTarget,
   repoDirFor,
@@ -477,7 +477,7 @@ function commitAccept(
     collector.push({ target, proposal, paths });
     return undefined;
   }
-  return commitAcceptedPaths(target, acceptCommitMessage(proposal), paths);
+  return commitLandedPaths(target, acceptCommitMessage(proposal), paths);
 }
 
 /**
@@ -495,14 +495,14 @@ export function commitCollectedAccepts(collector: AcceptCommitCollector, label: 
     if (entries.length === 1) {
       outcomes.set(
         first.proposal.id,
-        commitAcceptedPaths(first.target, acceptCommitMessage(first.proposal), first.paths),
+        commitLandedPaths(first.target, acceptCommitMessage(first.proposal), first.paths),
       );
       continue;
     }
     const counts = new Map<string, number>();
     for (const { proposal } of entries) counts.set(proposal.source, (counts.get(proposal.source) ?? 0) + 1);
     const bySource = [...counts].sort((a, b) => b[1] - a[1]).map(([source, count]) => `${source} ${count}`);
-    const outcome = commitAcceptedPaths(
+    const outcome = commitLandedPaths(
       first.target,
       `${label}: ${entries.length} accepted (${bySource.join(", ")})`,
       entries.flatMap((entry) => entry.paths),

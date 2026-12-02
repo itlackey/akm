@@ -15,6 +15,7 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { main } from "../../../scripts/akm-migrate";
 import { resetConfigCache } from "../../../src/core/config/config";
+import { getDataDir } from "../../../src/core/paths";
 import { runMigration } from "../../../src/migrate/run";
 import { planTaskToV5File } from "../../../src/migrate/steps/task-v5/task-to-v5";
 import {
@@ -646,6 +647,30 @@ describe("every version 4 file converts", () => {
       expect.objectContaining({ filePath: unnamed, status: "converted" }),
     ]);
     expect(plan.taskFilesV5BackupPath).toBeDefined();
+  });
+
+  test("a file converted in a writable git bundle is committed there; a person's other edit is left alone", async () => {
+    const checkout = path.join(getDataDir(), "bundles", "team");
+    const git = (...args: string[]) =>
+      Bun.spawnSync(["git", "-C", checkout, ...args])
+        .stdout.toString()
+        .trim();
+    fs.mkdirSync(path.join(checkout, "tasks"), { recursive: true });
+    expect(Bun.spawnSync(["git", "init", "-q", "--initial-branch=main", checkout]).exitCode).toBe(0);
+    fs.writeFileSync(path.join(checkout, "tasks", "a.yml"), "version: 4\nrun: ls\n");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "seed");
+    fs.writeFileSync(path.join(checkout, "notes.md"), "a person's edit\n");
+    writeSandboxConfig({ bundles: { team: { git: "https://example.invalid/acme/team.git", writable: true } } });
+    resetConfigCache();
+
+    const plan = await runMigration({ apply: true });
+
+    expect(plan.taskFilesV5).toEqual([expect.objectContaining({ status: "converted" })]);
+    expect(versionOf(path.join(checkout, "tasks", "a.yml"))).toBe(TASK_SOURCE_V5_VERSION);
+    expect(git("log", "-1", "--format=%s")).toBe("akm migrate apply: taskFilesV5");
+    expect(git("show", "--name-only", "--format=", "HEAD")).toBe("tasks/a.yml");
+    expect(git("status", "--porcelain")).toBe("?? notes.md");
   });
 
   test("the converted file's original is backed up", async () => {

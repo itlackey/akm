@@ -189,17 +189,17 @@ describe("the real index is updated before the branch moves", () => {
 });
 
 describe("plain-text `akm sync` says why a push did not happen", () => {
-  test("with no upstream branch: after a commit, and on a later sync with nothing new", async () => {
+  test("with a branch origin does not have: after a commit, and on a later sync with nothing new", async () => {
     const { remote, repo } = setup({ "f.md": "one\n" });
-    git(repo, "branch", "--unset-upstream");
+    git(repo, "checkout", "-q", "-b", "topic");
     const published = git(remote, "rev-parse", "main");
     fs.writeFileSync(path.join(repo, "f.md"), "two\n");
 
     const first = await runAkmSync(repo, ["sync", "--format", "text"]);
     const again = await runAkmSync(repo, ["sync", "--format", "text"]);
 
-    expect(first.stdout.trim()).toBe("sync: primary bundle — committed — not pushed: no upstream branch is configured");
-    expect(again.stdout.trim()).toBe("sync: primary bundle — not pushed: no upstream branch is configured");
+    expect(first.stdout.trim()).toBe("sync: primary bundle — committed — not pushed: topic is not on origin");
+    expect(again.stdout.trim()).toBe("sync: primary bundle — not pushed: topic is not on origin");
     expect(git(remote, "rev-parse", "main")).toBe(published);
   });
 });

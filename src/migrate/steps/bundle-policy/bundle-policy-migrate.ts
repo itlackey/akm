@@ -19,7 +19,7 @@ import { walkStashFlat } from "../../../core/adapter/directory/walker";
 import { documentStashDirs } from "../../../core/asset/asset-placement";
 import { loadConfig, mutateConfig, resetConfigCache } from "../../../core/config/config";
 import { getDataDir } from "../../../core/paths";
-import { bundleRoots } from "../../bundle-roots";
+import { bundleRoots, commitRewrittenFiles } from "../../bundle-roots";
 import { type FileReplacement, replaceFilesWithBackups } from "../../files";
 
 export interface BundlePolicySummary {
@@ -144,6 +144,7 @@ export function applyBundlePolicyMigration(): BundlePolicyMigrationStatus {
   const { replaced, conflicts } = backupPath
     ? replaceFilesWithBackups(planned.files, backupPath)
     : { replaced: [], conflicts: [] };
+  commitRewrittenFiles(replaced, "bundlePolicy");
   return {
     schemaVersion: 1,
     status: conflicts.length > 0 ? "ready" : "current",

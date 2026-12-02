@@ -65,17 +65,14 @@ describe("feedback lesson publication", () => {
     expect(JSON.parse(result.stdout).appliedTo.lessonStrength).toBe(1);
   });
 
-  test("a push failure propagates and reports the commit that owns the lesson mutation", async () => {
+  test("the lesson mutation is committed locally and nothing is pushed", async () => {
     const repo = git(path.dirname(lessonPath), ["rev-parse", "--show-toplevel"]);
     const remote = path.join(storage.root, "remote.git");
     const initialized = spawnSync("git", ["init", "--bare", "--initial-branch=main", remote], { encoding: "utf8" });
     if (initialized.status !== 0) throw new Error(initialized.stderr);
     git(repo, ["remote", "add", "origin", remote]);
     git(repo, ["push", "-u", "origin", "main"]);
-    const hook = path.join(repo, ".git", "hooks", "pre-push");
-    fs.writeFileSync(hook, `#!/bin/sh\ngit -C '${repo}' commit --allow-empty -m descendant >/dev/null\nexit 1\n`, {
-      mode: 0o755,
-    });
+    const published = git(remote, ["rev-parse", "main"]);
 
     const result = await runCliCapture([
       "feedback",
@@ -87,14 +84,23 @@ describe("feedback lesson publication", () => {
       "json",
     ]);
 
-    expect(result.code).toBe(70);
-    const error = String(JSON.parse(result.stderr).error);
-    const reportedCommit = error.match(/committed as ([0-9a-f]+)/i)?.[1];
-    expect(reportedCommit).toBe(git(repo, ["rev-parse", "HEAD^"]));
-    expect(reportedCommit).not.toBe(git(repo, ["rev-parse", "HEAD"]));
-    expect(git(repo, ["rev-list", "--count", "HEAD"])).toBe("3");
+    expect(result.code).toBe(0);
+    expect(git(repo, ["rev-list", "--count", "HEAD"])).toBe("2");
+    expect(git(repo, ["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"])).toBe("content/lessons/credited.md");
+    expect(git(remote, ["rev-parse", "main"])).toBe(published);
     expect(fs.readFileSync(lessonPath, "utf8")).toContain("lessonStrength");
     expect(readEvents({ type: "feedback", ref: memoryRef }).events).toHaveLength(1);
+  });
+
+  test("an asset write whose commit fails exits non-zero", async () => {
+    const repo = git(path.dirname(lessonPath), ["rev-parse", "--show-toplevel"]);
+    fs.writeFileSync(path.join(repo, ".git", "index.lock"), "");
+
+    const result = await runCliCapture(["remember", "Team note", "--name", "team-note", "--bundle", "team"]);
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("index.lock");
+    expect(git(repo, ["rev-list", "--count", "HEAD"])).toBe("1");
   });
 
   test("a failed write names the lesson's file in the warning", async () => {

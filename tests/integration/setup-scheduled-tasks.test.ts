@@ -358,7 +358,7 @@ describe("task definition preparation", () => {
       expect(embedded).toBeDefined();
       await prepareSetupTaskDefinitions(
         [{ task: embedded!, schedule: listed[0]!.schedule, enabled: true, installed: true }],
-        { commitBoundary: () => {} },
+        { commitBoundary: () => ({ committed: false, reason: "not-git" }) },
       );
 
       const updated = fs.readFileSync(filePath, "utf8");
@@ -404,7 +404,7 @@ describe("task definition preparation", () => {
             if (writes === 2) throw new Error("injected write failure");
             return result;
           },
-          commitBoundary: () => {},
+          commitBoundary: () => ({ committed: false, reason: "not-git" }),
         }),
       ).rejects.toThrow("injected write failure");
 
@@ -432,6 +432,7 @@ describe("task definition preparation", () => {
           commitBoundary: () => {
             commits += 1;
             if (commits === 1) throw new Error("injected commit failure");
+            return { committed: false, reason: "not-git" };
           },
         }),
       ).rejects.toThrow("injected commit failure");
