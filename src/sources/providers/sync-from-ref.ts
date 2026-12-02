@@ -32,20 +32,27 @@ export async function syncFromRef(ref: string, options?: SyncOptions): Promise<S
 }
 
 /**
- * A git ref that is no configured bundle (`akm import <repo>//<asset>`): cloned into a new temporary directory, which
- * the OS clears. A git bundle lives in `$DATA/bundles` (`cloneBundle`).
+ * A git ref that is no configured bundle (`akm import <repo>//<asset>`): cloned into a new temporary directory, its
+ * `cacheDir`, which the caller removes when it is done. A failed clone removes it here. A git bundle lives in
+ * `$DATA/bundles` (`cloneBundle`).
  */
 function cloneToTemp(parsed: ParsedGitRef | ParsedGithubRef): SourceLockData {
   const url = parsed.source === "git" ? parsed.url : `https://github.com/${parsed.owner}/${parsed.repo}.git`;
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "akm-import-")), "repo");
-  cloneRepository(url, parsed.requestedRef ?? null, dir);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "akm-import-"));
+  const dir = path.join(tmp, "repo");
+  try {
+    cloneRepository(url, parsed.requestedRef ?? null, dir);
+  } catch (err) {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    throw err;
+  }
   return {
     id: parsed.id,
     source: parsed.source,
     ref: parsed.ref,
     artifactUrl: url,
     contentDir: detectStashRoot(dir),
-    cacheDir: dir,
+    cacheDir: tmp,
     extractedDir: dir,
     syncedAt: new Date().toISOString(),
   };

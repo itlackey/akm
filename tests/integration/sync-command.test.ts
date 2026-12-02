@@ -301,7 +301,7 @@ describe("akm sync", () => {
     writeJson(path.join(xdgConfigHome, "akm", "config.json"), {
       configVersion: "0.9.0",
       semanticSearchMode: "off",
-      bundles: { "named-stash": { git: namedRepoUrl } },
+      bundles: { "named-stash": { git: namedRepoUrl, writable: true } },
     });
 
     const result = await runCliWithEnv(["sync", "named-stash", "-m", "named target commit"], primaryStashDir, {
@@ -338,7 +338,7 @@ describe("akm sync", () => {
     writeJson(path.join(configRoot, "akm", "config.json"), {
       configVersion: "0.9.0",
       semanticSearchMode: "off",
-      bundles: { "akm-stash": { git: namedRepoUrl, registryId: namedRepoName } },
+      bundles: { "akm-stash": { git: namedRepoUrl, registryId: namedRepoName, writable: true } },
     });
 
     const result = await withEnv(

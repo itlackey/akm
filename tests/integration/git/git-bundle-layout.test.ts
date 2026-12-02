@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { akmClone } from "../../../src/commands/sources/source-clone";
 import { loadConfig, saveConfig } from "../../../src/core/config/config";
 import { getCacheDir, getDataDir, getDbPath } from "../../../src/core/paths";
 import { type LockfileEntry, readLockfile } from "../../../src/integrations/lockfile";
@@ -154,6 +155,46 @@ describe("a git bundle's checkout is $DATA/bundles/<name>", () => {
     expect(removed.code, removed.stderr).toBe(0);
     expect(JSON.parse(removed.stdout).removed.keptCheckout).toBe(own("rw"));
     expect(fs.existsSync(path.join(own("rw"), "knowledge", "note.md"))).toBe(true);
+  }, 60_000);
+
+  test("sync refuses a read-only bundle and commits nothing in its clone", async () => {
+    expect((await cli("bundle", "add", url, "--name", "ro")).code).toBe(0);
+    const head = git(["-C", own("ro"), "rev-parse", "HEAD"]);
+    fs.writeFileSync(path.join(own("ro"), "knowledge", "edit.md"), "# Edit\n");
+
+    const result = await cli("sync", "ro");
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stderr).error).toBe('Git bundle "ro" is read-only; only writable bundles are synced.');
+    expect(git(["-C", own("ro"), "rev-parse", "HEAD"])).toBe(head);
+  }, 60_000);
+
+  test("import from a git origin removes its temporary clone, whether the asset is there or not", async () => {
+    const tmp = path.join(storage.root, "tmp");
+    fs.mkdirSync(tmp);
+    const dest = path.join(storage.root, "dest");
+    // A `github:` origin, the git form an import ref can name, served from the bare repository.
+    const env: Record<string, string> = {
+      TMPDIR: tmp,
+      GIT_ALLOW_PROTOCOL: "file",
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.${path.join(storage.root, "remote.git")}.insteadOf`,
+      GIT_CONFIG_VALUE_0: "https://github.com/acme/fixture.git",
+    };
+    const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+    Object.assign(process.env, env);
+    try {
+      const imported = await akmClone({ sourceRef: "github:acme/fixture//knowledge/note", dest });
+      expect(fs.readFileSync(imported.destination.path, "utf8")).toContain("# A note");
+      await expect(akmClone({ sourceRef: "github:acme/fixture//knowledge/missing", dest })).rejects.toThrow(
+        "not found",
+      );
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    expect(fs.readdirSync(tmp)).toEqual([]);
   }, 60_000);
 
   test("bundle rename moves the checkout and reindexes its files where they now are", async () => {

@@ -227,10 +227,10 @@ describe("a bundle's checkout, for every layout", () => {
     }
   });
 
-  test("akm sync refuses a registry snapshot, which is no checkout", () => {
+  test("akm sync refuses a read-only registry snapshot", () => {
     const { layouts: all, locks } = layouts();
     configure(all, locks);
-    expect(() => akmSync({ name: "a2" })).toThrow(/is not a checkout at/);
+    expect(() => akmSync({ name: "a2" })).toThrow('Git bundle "a2" is read-only; only writable bundles are synced.');
   });
 
   // Changed: a snapshot in a cache inside a repository of the person's own was committed into that repository.
@@ -239,18 +239,26 @@ describe("a bundle's checkout, for every layout", () => {
     const { layouts: all, locks } = layouts();
     configure(all, locks);
     const head = git(home, "rev-parse", "HEAD");
-    expect(() => akmSync({ name: "a2" })).toThrow(/is not a checkout at/);
+    expect(() => akmSync({ name: "a2" })).toThrow(/is read-only/);
     expect(git(home, "rev-parse", "HEAD")).toBe(head);
   });
 
   // Changed: a lockless bundle whose mirror is no checkout used to be reported as skipped.
-  test("akm sync refuses a lockless bundle whose mirror is no checkout", () => {
+  test("akm sync refuses a read-only lockless bundle, and a writable one with no checkout", () => {
     const { layouts: all, locks } = layouts();
     configure(
-      [...all, { name: "never", bundle: { git: "https://example.test/never.git" }, read: "", write: { path: "" } }],
+      [
+        ...all,
+        {
+          name: "never",
+          bundle: { git: "https://example.test/never.git", writable: true },
+          read: "",
+          write: { path: "" },
+        },
+      ],
       locks,
     );
-    expect(() => akmSync({ name: "flat" })).toThrow(/is not a checkout at/);
+    expect(() => akmSync({ name: "flat" })).toThrow(/is read-only/);
     expect(() => akmSync({ name: "never" })).toThrow(/is not a checkout at/);
   });
 

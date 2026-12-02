@@ -155,7 +155,7 @@ describe("saveGitStash named stash resolution", () => {
 
     saveConfig({
       semanticSearchMode: "off",
-      bundles: { "akm-stash": { git: stashUrl, registryId: "itlackey/akm-stash" } },
+      bundles: { "akm-stash": { git: stashUrl, registryId: "itlackey/akm-stash", writable: true } },
     });
     resetConfigCache();
 
@@ -176,7 +176,7 @@ describe("saveGitStash named stash resolution", () => {
 
     saveConfig({
       semanticSearchMode: "off",
-      bundles: { "akm-stash": { git: stashUrl } },
+      bundles: { "akm-stash": { git: stashUrl, writable: true } },
     });
     resetConfigCache();
 
@@ -197,7 +197,7 @@ describe("saveGitStash named stash resolution", () => {
 
     saveConfig({
       semanticSearchMode: "off",
-      bundles: { "akm-stash": { git: stashUrl } },
+      bundles: { "akm-stash": { git: stashUrl, writable: true } },
     });
     resetConfigCache();
 

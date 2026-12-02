@@ -1879,8 +1879,10 @@ targeted bundle update if the checkout/lock is not the intended approved
 revision, then run `akm index --full` to rebuild the search index and relink
 durable usage state.
 
-Reports per-entry change flags: `changed.version`, `changed.revision`, and
-`changed.any`. With `--all`, each bundle is isolated: successful entries appear
+Reports per-entry change flags for an npm bundle in `processed`:
+`changed.version`, `changed.revision`, and `changed.any`. A git bundle has no
+lock to compare, so it is listed in `plainSynced` (`{ id, kind: "git", ref }`),
+or in `skipped` with its `reason`. With `--all`, each bundle is isolated: successful entries appear
 in `processed`/`plainSynced`; provider or transaction errors report
 `status: "failed"` and a code. The command continues with later bundles without
 half-publishing a failed one, and exits 1 (`BUNDLE_UPDATE_FAILED`) when any
@@ -2252,6 +2254,10 @@ origin and brings in what another host pushed: a fast-forward when it can, other
 git's default merge), and pushes the commit the branch is on to the branch of the same
 name on origin, never forced. A pull that cannot be made, such as a merge that
 conflicts (which is aborted), keeps your commit, skips the push, and `reason` says why.
+
+A read-only git bundle is refused (exit 2, `Git bundle "<name>" is read-only; only
+writable bundles are synced.`) and nothing is committed in its clone: a commit there
+would make every later `bundle update` of it refuse.
 
 Without a name, `akm sync` also syncs every other enabled writable bundle, git or
 path, exactly as `akm sync <name>` would: it commits every unignored change, pulls, and
