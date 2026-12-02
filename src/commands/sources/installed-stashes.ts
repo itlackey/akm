@@ -84,11 +84,7 @@ function describeBundleSource(entry: BundleConfigEntry): SourceDescriptor {
   // asset-io: config the config entry's kind, described
   if (entry.location !== undefined) return { kind: "location", locator: entry.location };
   if (entry.website) {
-    return {
-      kind: "website",
-      locator: entry.website.url,
-      ...(entry.website.maxPages !== undefined ? { maxPages: entry.website.maxPages } : {}),
-    };
+    return { kind: "website", locator: entry.website.url, maxPages: entry.website.maxPages };
   }
   return { kind: "npm", locator: entry.npm ?? "" };
 }
@@ -124,27 +120,13 @@ function describeComponents(
   written: { name: string; root?: string; writable?: boolean } | undefined,
 ): SourceEntry["components"] {
   const root = written === undefined ? entry.root : written.root;
-  return [
-    {
-      name: written?.name ?? "main",
-      ...(root !== undefined ? { root } : {}),
-      ...described,
-      ...(written?.writable !== undefined ? { writable: written.writable } : {}),
-    },
-  ];
+  return [{ name: written?.name ?? "main", root, ...described, writable: written?.writable }];
 }
 
 function describeLock(entry: LockfileEntry | undefined): SourceLock | null {
   if (!entry) return null;
-  return {
-    source: entry.source,
-    ref: entry.ref,
-    ...(entry.resolvedVersion !== undefined ? { resolvedVersion: entry.resolvedVersion } : {}),
-    ...(entry.resolvedRevision !== undefined ? { resolvedRevision: entry.resolvedRevision } : {}),
-    ...(entry.integrity !== undefined ? { integrity: entry.integrity } : {}),
-    ...(entry.localRoot !== undefined ? { localRoot: entry.localRoot } : {}),
-    ...(entry.installedAt !== undefined ? { installedAt: entry.installedAt } : {}),
-  };
+  const { source, ref, resolvedVersion, resolvedRevision, integrity, localRoot, installedAt } = entry;
+  return { source, ref, resolvedVersion, resolvedRevision, integrity, localRoot, installedAt };
 }
 
 interface BundleCounts {
@@ -200,12 +182,12 @@ export async function akmListSources(input?: { stashDir?: string; kind?: SourceK
       kind,
       default: key === config.defaultBundle,
       source: describeBundleSource(configured),
-      ...(root ? { path: root } : {}),
-      ...(lock ? { ref: lock.ref } : {}),
+      path: root || undefined,
+      ref: lock?.ref,
       provider: bundle.url != null ? bundle.type : undefined,
-      ...(lock?.resolvedVersion !== undefined ? { version: lock.resolvedVersion } : {}),
+      version: lock?.resolvedVersion,
       writable: resolveWritable(bundle),
-      ...(configured.registryId !== undefined ? { registryId: configured.registryId } : {}),
+      registryId: configured.registryId,
       ...described,
       components: describeComponents(configured, described, retired.get(key)),
       lock: describeLock(lock),
@@ -278,7 +260,7 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
       ref: managed?.ref ?? source.path ?? source.url ?? target,
       cacheDir: managed?.localRoot ?? "",
       stashRoot: managed?.localRoot ?? source.path ?? "",
-      ...(keptCheckout ? { keptCheckout } : {}),
+      keptCheckout,
     },
     config: {
       sourceCount: getSources(updatedConfig).length,
@@ -450,13 +432,7 @@ export async function akmUpdate(input?: {
       if (!all) throw error;
       const code = error instanceof AkmError ? error.code : undefined;
       const reason = `failed: ${toErrorMessage(error)}`;
-      skipped.push({
-        id: source.name,
-        kind: source.type as SourceKind,
-        status: "failed",
-        ...(code ? { code } : {}),
-        reason,
-      });
+      skipped.push({ id: source.name, kind: source.type as SourceKind, status: "failed", code, reason });
     }
   }
 
