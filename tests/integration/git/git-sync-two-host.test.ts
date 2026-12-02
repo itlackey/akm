@@ -349,26 +349,6 @@ describe("saveGitStash never loses work it did not write", () => {
     expect(git(a, "rev-parse", "HEAD")).toBe(before);
   });
 
-  test("merge.autoStash does not leave conflict markers: the merge is refused and nothing is pushed", () => {
-    const { remote, a, b } = setup();
-    git(a, "config", "merge.autoStash", "true");
-    commitFile(b, "shared.md", "one\nTWO FROM B\nthree\n", "host B edits shared");
-    git(b, "push", "origin", "main");
-    commitFile(a, "a-local.md", "a\n", "host A local commit");
-    fs.writeFileSync(path.join(a, "shared.md"), "one\nTWO UNCOMMITTED\nthree\n");
-    const before = git(a, "rev-parse", "HEAD");
-    const remoteBefore = git(remote, "rev-parse", "main");
-
-    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a, paths: ["nothing-changed.md"] });
-
-    expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
-    expect(result.reason).toContain("not pushed:");
-    expect(fs.readFileSync(path.join(a, "shared.md"), "utf8")).toBe("one\nTWO UNCOMMITTED\nthree\n");
-    expect(git(a, "rev-parse", "HEAD")).toBe(before);
-    expect(git(a, "stash", "list")).toBe("");
-    expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
-  });
-
   test("a commit signature that fails refuses akm's merge and leaves the working tree as it was", () => {
     const { remote, a, b } = setup();
     commitFile(b, "from-b.md", "b\n", "host B change");

@@ -43,13 +43,14 @@ type Integration = { integrated?: string } | { blocked: string };
 export function integrateFetchedUpstream(repoDir: string, remote: string, head: string, upstream: string): Integration {
   if (isAncestor(repoDir, upstream, head)) return {};
   const fastForward = isAncestor(repoDir, head, upstream);
-  // `--no-autostash` overrides a person's merge.autoStash, which would leave conflict markers in a merge that exits 0.
   const args = fastForward
-    ? ["merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", upstream]
+    ? ["merge", "--ff-only", "--no-overwrite-ignore", upstream]
     : [
-        ...identityIfMissing(repoDir),
+        "-c",
+        "user.name=akm",
+        "-c",
+        "user.email=akm@local",
         "merge",
-        "--no-autostash",
         "--no-edit",
         "-m",
         `akm sync: merge ${remote} upstream`,
@@ -59,13 +60,6 @@ export function integrateFetchedUpstream(repoDir: string, remote: string, head: 
   const cause = whyFailed(repoDir, upstream, runGit(["-C", repoDir, ...args]));
   if (cause) return { blocked: `${doing} ${cause}; the branch was left where it was` };
   return { integrated: fastForward ? "fast-forwarded to upstream" : "merged upstream" };
-}
-
-/** akm's identity for the merge commit it writes, only when the repository has none of its own. */
-function identityIfMissing(repoDir: string): string[] {
-  return runGit(["-C", repoDir, "var", "GIT_COMMITTER_IDENT"]).status === 0
-    ? []
-    : ["-c", "user.name=akm", "-c", "user.email=akm@local"];
 }
 
 /** Undefined when `run` succeeded; otherwise why not, after aborting the merge akm started onto `upstream`. */

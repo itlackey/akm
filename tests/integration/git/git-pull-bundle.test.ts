@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { saveConfig } from "../../../src/core/config/config";
+import { loadConfig, saveConfig } from "../../../src/core/config/config";
 import { getDataDir } from "../../../src/core/paths";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
 import { pullBundle } from "../../../src/sources/providers/git-pull";
@@ -146,7 +146,7 @@ describe("akm bundle update", () => {
     expect(fs.existsSync(path.join(dir, "knowledge", "new.md"))).toBe(true);
   }, 60_000);
 
-  test("skips a path bundle with no origin or a detached HEAD, exits 0, and pulls one whose branch has no upstream", async () => {
+  test("skips a path bundle with no origin, fails a detached one, and pulls one whose branch has no upstream", async () => {
     const local = path.join(storage.root, "local");
     git(["init", "-q", "--initial-branch=main", local]);
     commit(local, "knowledge/a.md", "# A\n");
@@ -159,12 +159,23 @@ describe("akm bundle update", () => {
     const upstream = pushUpstream("knowledge/new.md", "# New\n");
 
     const result = await bundleCli("update", "--all");
-    expect(result.code, result.stderr).toBe(0);
+    expect(result.code, result.stderr).toBe(1);
     expect(JSON.parse(result.stdout).skipped).toEqual([
       expect.objectContaining({ id: "local", status: "skipped", reason: "local-only" }),
-      expect.objectContaining({ id: "release", status: "skipped", reason: "detached HEAD" }),
+      expect.objectContaining({ id: "release", status: "failed", reason: expect.stringContaining("HEAD is detached") }),
     ]);
     expect(git(["-C", untracked, "rev-parse", "HEAD"])).toBe(upstream);
+  }, 60_000);
+
+  test("bundle add refuses a checkout with a detached HEAD and writes nothing to config", async () => {
+    const dir = clone("release");
+    git(["-C", dir, "checkout", "-q", "--detach"]);
+    saveConfig({ semanticSearchMode: "off" });
+
+    const result = await bundleCli("add", dir);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain(`${dir} is a git checkout with a detached HEAD; check out a branch first`);
+    expect(loadConfig().bundles ?? {}).toEqual({});
   }, 60_000);
 
   test("a writable git bundle whose branch has no upstream is pulled", async () => {

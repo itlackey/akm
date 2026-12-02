@@ -16,7 +16,7 @@ export interface PullTarget {
   /** The checkout's top level. */
   repoDir: string;
   writable: boolean;
-  /** A path bundle: its repository is the person's, so one with nothing to follow is skipped, not a failure. */
+  /** A path bundle: its repository is the person's, so one with no branch on origin to follow is skipped, not a failure. */
   path?: boolean;
   /** The environment git reaches the remote with: the bundle's credential. */
   env?: NodeJS.ProcessEnv;
@@ -30,10 +30,10 @@ const FETCH_TIMEOUT_MS = 120_000;
  * Bring a git bundle's checkout up to date in place: the one way akm pulls (`akm bundle update`, a re-add, the index's
  * refresh of a writable mirror). It fetches outside the asset-mutation lease and writes the checkout under it.
  *
- * - A person's merge, rebase, cherry-pick, revert or bisect is never touched.
+ * - A person's merge, rebase, cherry-pick, revert or bisect is never touched, and a detached HEAD is refused.
  * - It fetches the branch HEAD is on from origin into `refs/remotes/origin/<branch>` and integrates that; neither
- *   origin's nor the branch's config is read or written. A checkout with nothing to follow (a detached HEAD, no origin,
- *   or a branch origin does not have) fails a git bundle; a path bundle is skipped, and the reason returned.
+ *   origin's nor the branch's config is read or written. No origin, or a branch origin does not have, fails a git
+ *   bundle; a path bundle is skipped, and the reason returned.
  * - Integration ({@link integrateFetchedUpstream}): fast-forward or merge. A read-only checkout is only fast-forwarded.
  *   A dirty tracked file already holding exactly what the upstream brings is staged first, so git takes it as merged;
  *   any other local change in the way refuses.
@@ -45,15 +45,12 @@ export function pullBundle(target: PullTarget): string | undefined {
   if (!head) throw new ConfigError(`${subject} has no commit to pull onto.`);
   const operation = operationInProgress(repoDir);
   if (operation) throw localWorkError(`${subject}: ${operation}`);
+  const branch = currentBranch(repoDir);
+  if (!branch) throw localWorkError(`${subject}: HEAD is detached; check out a branch, then update again`);
   const notFollowed = (reason: string, error: Error): string => {
     if (target.path) return reason;
     throw error;
   };
-  const branch = currentBranch(repoDir);
-  if (!branch) {
-    const error = localWorkError(`${subject}: HEAD is detached; check out a branch, then update again`);
-    return notFollowed("detached HEAD", error);
-  }
   if (!runGit(["-C", repoDir, "remote"]).stdout.split("\n").includes("origin")) {
     return notFollowed("local-only", new ConfigError(`${subject}: local-only; nothing to pull from.`));
   }

@@ -1660,6 +1660,10 @@ akm bundle update <name>
 `root` is relative to the detected stash root of the checkout, not always the
 repo root, and takes effect on the next `bundle update` or `akm index`.
 
+A detached checkout cannot be a bundle: `akm bundle add` refuses a local
+directory that is a git checkout with a detached HEAD, naming it. Check out a
+branch first.
+
 #### Env files and process-hijacking keys
 
 Installing a bundle is the trust decision. `akm bundle add` and `akm bundle
@@ -1798,16 +1802,17 @@ upstream is pulled too, and origin is fetched however its URL is spelled.
 
 - A merge, rebase, cherry-pick, revert or bisect you have in progress is refused
   and left alone.
+- A detached checkout cannot be a bundle: an update fails on one, a path bundle
+  too, until a branch is checked out.
 - A writable checkout is fast-forwarded, or merged when it has commits of its
   own. A read-only checkout is only fast-forwarded: commits of its own refuse.
 - An uncommitted change the upstream does not touch is kept and does not stop
   the update. A dirty tracked file that already holds exactly the bytes and mode
   the upstream brings is staged, so git takes it as merged. Any other local
   change in the way is refused, and git leaves it as it was.
-- A checkout with nothing to follow (a detached HEAD, no origin, or a branch
-  origin does not have: `... <branch> is not on origin; nothing pulled.`) fails
-  a git or registry bundle. A path bundle is your own repository, so it is
-  skipped instead, with the reason (`detached HEAD`, `local-only` or
+- No origin, or a branch origin does not have (`... <branch> is not on origin;
+  nothing pulled.`), fails a git or registry bundle. A path bundle is your own
+  repository, so it is skipped instead, with the reason (`local-only` or
   `<branch> is not on origin`), and the update exits 0.
 
 An update never deletes unpushed commits or

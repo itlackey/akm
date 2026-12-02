@@ -17,6 +17,7 @@ import {
   mutateConfig,
 } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
+import { isGitBackedStash } from "../../core/git-path-safety";
 import { warn } from "../../core/warn";
 import { buildIndex, indexSummary, isSkippedIndexBuild, type SkippedIndexBuild } from "../../indexer/index-build";
 import type { IndexResponse } from "../../indexer/indexer";
@@ -25,6 +26,7 @@ import { readLockfile, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, toReadableLocalId } from "../../registry/resolve";
 import type { InstalledBundle } from "../../registry/types";
 import { gitCredentialFor } from "../../sources/providers/git-checkout";
+import { currentBranch } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import { detectStashRoot } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
@@ -120,6 +122,11 @@ async function addLocalSource({
 }): Promise<AddResponse> {
   const stashRoot = detectStashRoot(sourcePath);
   const resolvedPath = path.resolve(stashRoot);
+  if (isGitBackedStash(resolvedPath) && !currentBranch(resolvedPath)) {
+    throw new UsageError(
+      `${resolvedPath} is a git checkout with a detached HEAD; check out a branch first, then add it.`,
+    );
+  }
   const adapter = explicitAdapter ?? detectBundleAdapter(resolvedPath);
   let bundleKey = explicitName ?? toReadableLocalId(resolvedPath);
   assertKnownAdapter(bundleKey, adapter);
