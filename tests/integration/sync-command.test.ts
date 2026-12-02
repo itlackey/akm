@@ -486,7 +486,10 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     );
 
     expect(result.code).toBe(0);
-    expect(parseSaveOutput(result.stdout).bundles).toEqual([expect.objectContaining({ name: "team", pushed: true })]);
+    expect(parseSaveOutput(result.stdout).bundles).toEqual([
+      expect.objectContaining({ committed: false }),
+      expect.objectContaining({ name: "team", pushed: true }),
+    ]);
     expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
     expect(git(team.remote, "log", "-1", "--format=%s", "main")).toBe("Update boundary");
     expect(git(team.checkout, "status", "--porcelain")).toBe("?? draft.md");
@@ -511,16 +514,16 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     expect(result.code).toBe(1);
     const json = parseSaveOutput(result.stdout);
     expect(json.bundles).toEqual([
+      expect.objectContaining({ committed: false }),
       { name: "broken", error: expect.stringContaining("could not fetch origin") },
       expect.objectContaining({ name: "team", pushed: true }),
     ]);
     expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
   });
 
-  test("a primary bundle that fails to push stops sync before any other bundle is pushed", async () => {
+  test("a primary bundle that fails to push is reported with its error and exit code; the others are still published", async () => {
     const dataHome = makeTempDir("akm-sync-data-");
     const team = bundleWithLocalCommit(dataHome, "team");
-    const published = git(team.remote, "rev-parse", "main");
     const primary = bundleWithLocalCommit(makeTempDir("akm-sync-primary-data-"), "primary").checkout;
     fs.writeFileSync(path.join(primary, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 
@@ -536,8 +539,12 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
       primary,
     );
 
-    expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("git push failed");
-    expect(git(team.remote, "rev-parse", "main")).toBe(published);
+    expect(result.code).toBe(70);
+    expect(JSON.parse(result.stderr).error).toContain("git push failed");
+    expect(parseSaveOutput(result.stdout).bundles).toEqual([
+      { name: "stash", error: expect.stringContaining("git push failed") },
+      expect.objectContaining({ name: "team", pushed: true }),
+    ]);
+    expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
   });
 });
