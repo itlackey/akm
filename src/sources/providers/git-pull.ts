@@ -16,10 +16,8 @@ export interface PullTarget {
   /** The checkout's top level. */
   repoDir: string;
   writable: boolean;
-  /** A path bundle: its repository is the person's, so one with no origin is skipped, not a failure. */
+  /** A path bundle: its repository is the person's, so one with nothing to follow is skipped, not a failure. */
   path?: boolean;
-  /** The branch the bundle's locator names. */
-  ref?: string;
   /** The environment git reaches the remote with: the bundle's credential. */
   env?: NodeJS.ProcessEnv;
   /** Directories below `repoDir` the bundle reads its content from, which the upstream must still have. */
@@ -32,11 +30,10 @@ const FETCH_TIMEOUT_MS = 120_000;
  * Bring a git bundle's checkout up to date in place: the one way akm pulls (`akm bundle update`, a re-add, the index's
  * refresh of a writable mirror). It fetches outside the asset-mutation lease and writes the checkout under it.
  *
- * - A person's merge, rebase, cherry-pick, revert or bisect is never touched, and a detached HEAD is refused.
- * - It fetches one branch from origin into `refs/remotes/origin/<branch>` and integrates that into the branch HEAD is
- *   on: the branch the locator names, else origin's default branch; for a path bundle, its own branch. Neither origin's
- *   nor the branch's config is read or written. A path bundle with no origin is skipped, and the reason returned; a git
- *   bundle with none, or a branch origin does not have, fails.
+ * - A person's merge, rebase, cherry-pick, revert or bisect is never touched.
+ * - It fetches the branch HEAD is on from origin into `refs/remotes/origin/<branch>` and integrates that; neither
+ *   origin's nor the branch's config is read or written. A checkout with nothing to follow (a detached HEAD, no origin,
+ *   or a branch origin does not have) fails a git bundle; a path bundle is skipped, and the reason returned.
  * - Integration ({@link integrateFetchedUpstream}): fast-forward or merge. A read-only checkout is only fast-forwarded.
  *   A dirty tracked file already holding exactly what the upstream brings is staged first, so git takes it as merged;
  *   any other local change in the way refuses.
@@ -48,13 +45,18 @@ export function pullBundle(target: PullTarget): string | undefined {
   if (!head) throw new ConfigError(`${subject} has no commit to pull onto.`);
   const operation = operationInProgress(repoDir);
   if (operation) throw localWorkError(`${subject}: ${operation}`);
-  const current = currentBranch(repoDir);
-  if (!current) throw localWorkError(`${subject}: HEAD is detached; check out a branch, then update again`);
-  if (!runGit(["-C", repoDir, "remote"]).stdout.split("\n").includes("origin")) {
-    if (target.path) return "local-only";
-    throw new ConfigError(`${subject}: local-only; nothing to pull from.`);
+  const notFollowed = (reason: string, error: Error): string => {
+    if (target.path) return reason;
+    throw error;
+  };
+  const branch = currentBranch(repoDir);
+  if (!branch) {
+    const error = localWorkError(`${subject}: HEAD is detached; check out a branch, then update again`);
+    return notFollowed("detached HEAD", error);
   }
-  const branch = (!target.path && configuredBranch(repoDir, target.ref)) || current;
+  if (!runGit(["-C", repoDir, "remote"]).stdout.split("\n").includes("origin")) {
+    return notFollowed("local-only", new ConfigError(`${subject}: local-only; nothing to pull from.`));
+  }
   const tracking = `refs/remotes/origin/${branch}`;
   const fetch = runGit(["-C", repoDir, "fetch", "origin", `+refs/heads/${branch}:${tracking}`], {
     timeout: FETCH_TIMEOUT_MS,
@@ -68,7 +70,10 @@ export function pullBundle(target: PullTarget): string | undefined {
     );
   }
   const upstream = fetch.status === 0 ? readOptionalHead(repoDir, tracking) : undefined;
-  if (!upstream) throw new ConfigError(`${subject}: ${branch} is not on origin; nothing pulled.`);
+  if (!upstream) {
+    const error = new ConfigError(`${subject}: ${branch} is not on origin; nothing pulled.`);
+    return notFollowed(`${branch} is not on origin`, error);
+  }
   assertContentRootsKept(target, subject, upstream);
   if (isAncestor(repoDir, upstream, head)) return undefined;
   if (!target.writable && !isAncestor(repoDir, head, upstream)) {
@@ -76,7 +81,7 @@ export function pullBundle(target: PullTarget): string | undefined {
       .stdout.trim()
       .split("\n");
     throw localWorkError(
-      `${subject}: ${current} has commits its upstream does not (${listShown(own)}), and a read-only bundle is only fast-forwarded`,
+      `${subject}: ${branch} has commits its upstream does not (${listShown(own)}), and a read-only bundle is only fast-forwarded`,
     );
   }
   withAssetMutationLeaseSync("source-update", () => {
@@ -99,13 +104,6 @@ export function branchUpstream(repoDir: string, branch: string): { remote: strin
   const merge = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.merge`]);
   if (remote.status !== 0 || merge.status !== 0) return undefined;
   return { remote: remote.stdout.trim(), mergeRef: merge.stdout.trim() };
-}
-
-/** The branch the locator names, else origin's default branch (`origin/HEAD`); undefined when neither is known. */
-function configuredBranch(repoDir: string, ref: string | undefined): string | undefined {
-  if (ref) return ref.replace(/^refs\/heads\//, "");
-  const originHead = runGit(["-C", repoDir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-  return originHead.status === 0 ? originHead.stdout.trim().replace(/^origin\//, "") || undefined : undefined;
 }
 
 /**

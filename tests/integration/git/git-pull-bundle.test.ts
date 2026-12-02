@@ -108,15 +108,14 @@ describe("pullBundle", () => {
     expect(spawnSync("git", ["-C", repoDir, "symbolic-ref", "-q", "HEAD"]).status).toBe(1);
   });
 
-  test("a branch with no upstream gets the configured branch, its config untouched; an unreachable origin is transient", () => {
+  test("a branch with no upstream is pulled from origin, its config untouched; an unreachable origin is transient", () => {
     const repoDir = clone("checkout");
-    git(["-C", repoDir, "checkout", "-q", "-b", "solo"]);
+    git(["-C", repoDir, "branch", "--unset-upstream"]);
     const upstream = pushUpstream("b.md", "b\n");
 
     pullBundle({ name: "b", repoDir, writable: true });
-    expect(git(["-C", repoDir, "symbolic-ref", "--short", "HEAD"])).toBe("solo");
     expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(upstream);
-    expect(spawnSync("git", ["-C", repoDir, "config", "--get", "branch.solo.merge"]).status).toBe(1);
+    expect(spawnSync("git", ["-C", repoDir, "config", "--get", "branch.main.merge"]).status).toBe(1);
 
     fs.renameSync(bare, `${bare}.gone`);
     expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(
@@ -147,19 +146,23 @@ describe("akm bundle update", () => {
     expect(fs.existsSync(path.join(dir, "knowledge", "new.md"))).toBe(true);
   }, 60_000);
 
-  test("skips a path bundle with no origin, exits 0, and pulls one whose branch has no upstream", async () => {
+  test("skips a path bundle with no origin or a detached HEAD, exits 0, and pulls one whose branch has no upstream", async () => {
     const local = path.join(storage.root, "local");
     git(["init", "-q", "--initial-branch=main", local]);
     commit(local, "knowledge/a.md", "# A\n");
+    const release = clone("release");
+    git(["-C", release, "checkout", "-q", "--detach"]);
     const untracked = clone("untracked");
     git(["-C", untracked, "branch", "--unset-upstream"]);
-    saveConfig({ semanticSearchMode: "off", bundles: { local: { path: local }, untracked: { path: untracked } } });
+    const bundles = { local: { path: local }, release: { path: release }, untracked: { path: untracked } };
+    saveConfig({ semanticSearchMode: "off", bundles });
     const upstream = pushUpstream("knowledge/new.md", "# New\n");
 
     const result = await bundleCli("update", "--all");
     expect(result.code, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout).skipped).toEqual([
       expect.objectContaining({ id: "local", status: "skipped", reason: "local-only" }),
+      expect.objectContaining({ id: "release", status: "skipped", reason: "detached HEAD" }),
     ]);
     expect(git(["-C", untracked, "rev-parse", "HEAD"])).toBe(upstream);
   }, 60_000);
@@ -179,9 +182,9 @@ describe("akm bundle update", () => {
     const own = path.join(getDataDir(), "bundles", "gb");
     fs.mkdirSync(path.dirname(own), { recursive: true });
     git(["clone", "-q", gitUrl, own]);
+    git(["-C", own, "checkout", "-q", "-b", "gone"]);
     const dir = clone("mine");
-    const gb = { git: "https://github.com/akm-test/repo/tree/gone", writable: true };
-    saveConfig({ semanticSearchMode: "off", bundles: { gb, mine: { path: dir } } });
+    saveConfig({ semanticSearchMode: "off", bundles: { gb: { git: gitUrl, writable: true }, mine: { path: dir } } });
     pushUpstream("knowledge/new.md", "# New\n");
 
     const result = await bundleCli("update", "--all");
@@ -204,25 +207,5 @@ describe("akm bundle update", () => {
     expect(result.code, result.stderr).toBe(0);
     expect(git(["-C", own, "rev-parse", "HEAD"])).toBe(upstream);
     expect(fs.existsSync(getCachePaths(parseGitRepoUrl(gitUrl).canonicalUrl).repoDir)).toBe(false);
-  }, 60_000);
-
-  test("a bundle added from a /tree/<ref> URL while it installed main pulls the ref into main", async () => {
-    const dev = clone("dev");
-    git(["-C", dev, "checkout", "-q", "-b", "dev"]);
-    const devTip = commit(dev, "knowledge/dev.md", "# Dev\n");
-    git(["-C", dev, "push", "-q", "origin", "dev"]);
-    const own = path.join(getDataDir(), "bundles", "gb");
-    fs.mkdirSync(path.dirname(own), { recursive: true });
-    git(["clone", "-q", gitUrl, own]);
-    saveConfig({
-      semanticSearchMode: "off",
-      bundles: { gb: { git: "https://github.com/akm-test/repo/tree/dev", writable: true } },
-    });
-
-    const result = await bundleCli("update", "gb");
-    expect(result.code, result.stderr).toBe(0);
-    expect(git(["-C", own, "symbolic-ref", "--short", "HEAD"])).toBe("main");
-    expect(git(["-C", own, "rev-parse", "HEAD"])).toBe(devTip);
-    expect(git(["-C", own, "rev-parse", "--abbrev-ref", "main@{upstream}"])).toBe("origin/main");
   }, 60_000);
 });

@@ -1790,27 +1790,25 @@ akm bundle update --all --force   # Force fresh download even if version is unch
 A read-only git or npm bundle whose upstream revision still matches its lock
 is left exactly as it is: nothing is fetched or replaced, and the update
 reports it as unchanged, with the `installedAt` of the install that is there.
-Pulling a git checkout fetches one branch from origin
+Pulling a git checkout fetches the branch it is on from origin
 (`git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>`), then,
-under akm's asset-mutation lease, integrates it into the branch the checkout is
-on and reindexes once. The branch is the one the bundle's URL names
-(`/tree/<ref>`), else origin's default branch; for a path bundle, the branch it
-is on. Neither origin's nor the branch's config is read or written, so a
-checkout on another branch, or one with no upstream, has that branch integrated
-into it, and origin is fetched however its URL is spelled.
+under akm's asset-mutation lease, integrates it and reindexes once. Neither
+origin's nor the branch's config is read or written, so a branch with no
+upstream is pulled too, and origin is fetched however its URL is spelled.
 
-- A merge, rebase, cherry-pick, revert or bisect you have in progress, or a
-  detached HEAD, is refused and left alone.
+- A merge, rebase, cherry-pick, revert or bisect you have in progress is refused
+  and left alone.
 - A writable checkout is fast-forwarded, or merged when it has commits of its
   own. A read-only checkout is only fast-forwarded: commits of its own refuse.
 - An uncommitted change the upstream does not touch is kept and does not stop
   the update. A dirty tracked file that already holds exactly the bytes and mode
   the upstream brings is staged, so git takes it as merged. Any other local
   change in the way is refused, and git leaves it as it was.
-- A branch origin does not have fails (`... <branch> is not on origin; nothing
-  pulled.`), and so does a git or registry bundle with no origin; a path bundle
-  with no origin is your own repository, so it is skipped instead, with the
-  reason `local-only`, and the update exits 0.
+- A checkout with nothing to follow (a detached HEAD, no origin, or a branch
+  origin does not have: `... <branch> is not on origin; nothing pulled.`) fails
+  a git or registry bundle. A path bundle is your own repository, so it is
+  skipped instead, with the reason (`detached HEAD`, `local-only` or
+  `<branch> is not on origin`), and the update exits 0.
 
 An update never deletes unpushed commits or
 uncommitted files in a git checkout: a refusal is exit 78

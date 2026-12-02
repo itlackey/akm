@@ -374,7 +374,6 @@ export function syncExistingWritableCheckout(
     name: options.name ?? parsed.id,
     repoDir,
     writable: true,
-    ref: parsed.requestedRef,
     env: gitCredentialEnvironment(options.credential),
     contentRoots: rootsToPreserve,
   });

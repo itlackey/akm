@@ -198,7 +198,7 @@ describe("bundle add --writable on an existing read-only Git bundle (#1296)", ()
     expect(shown.stdout).toContain("# New");
   }, 60_000);
 
-  test("bundle update of a branch with no upstream pulls the configured branch into it", async () => {
+  test("bundle update of a branch with no upstream pulls it from origin", async () => {
     await promote();
     const root = installed().lock?.localRoot as string;
     git(["-C", root, "branch", "--unset-upstream"]);

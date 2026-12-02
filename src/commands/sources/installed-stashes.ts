@@ -42,7 +42,7 @@ import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
 import { gitCredentialEnvironment, parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { InstalledBundle, InstallKind } from "../../registry/types";
-import { parseGitRepoUrl, syncMirroredRepo } from "../../sources/providers/git";
+import { syncMirroredRepo } from "../../sources/providers/git";
 import { gitBundleCheckout, gitCredentialFor } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
 import { pullBundle } from "../../sources/providers/git-pull";
@@ -581,9 +581,7 @@ async function syncGitPlainSource(
   const checkout = gitBundleCheckout(gitSource);
   const credential = gitCredentialFor(gitSource);
   if (checkout && isGitBackedStash(checkout.repoDir)) {
-    const locatorRef = parseGitRepoUrl(gitSource.url).ref ?? undefined;
-    const env = gitCredentialEnvironment(credential);
-    pullBundle({ name: id, repoDir: checkout.repoDir, writable, ref: locatorRef, env });
+    pullBundle({ name: id, repoDir: checkout.repoDir, writable, env: gitCredentialEnvironment(credential) });
   } else {
     await syncMirroredRepo(gitSource, {
       force: true,
