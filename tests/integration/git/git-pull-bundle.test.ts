@@ -14,7 +14,7 @@ import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/g
 import { pullBundle } from "../../../src/sources/providers/git-pull";
 import { runCliCapture } from "../../_helpers/cli";
 import { type GitDaemon, startGitDaemon } from "../../_helpers/git-daemon";
-import { type IsolatedAkmStorage, withIsolatedAkmStorage, withTTY } from "../../_helpers/sandbox";
+import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, withTTY } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
 let bare: string;
@@ -179,31 +179,60 @@ describe("pullBundle", () => {
     expect(() => pullBundle({ name: "b", repoDir, writable: true, ref: "v2" })).toThrow(/does not contain its pin v2/);
   });
 
-  test("a checkout on another branch than its locator names pulls the branch it is on", () => {
+  test("a git bundle on another branch than its locator names keeps the branch's name and tracks the named one", () => {
     // A writable install from `https://github.com/<owner>/<repo>/tree/dev` made before /tree/<ref> was read is on main.
     const repoDir = clone("checkout");
     const dev = clone("dev");
     git(["-C", dev, "checkout", "-q", "-b", "dev"]);
-    commit(dev, "dev.md", "dev\n");
+    const devTip = commit(dev, "dev.md", "dev\n");
     git(["-C", dev, "push", "-q", "origin", "dev"]);
-    const upstream = pushUpstream("b.md", "b\n");
+    pushUpstream("b.md", "b\n");
 
-    expect(pullBundle({ name: "b", repoDir, writable: true, ref: "dev" }).outcome).toBe("fast-forwarded to upstream");
+    expect(pullBundle({ name: "b", repoDir, writable: true, url: bare, ref: "dev" }).outcome).toBe(
+      "fast-forwarded to upstream",
+    );
     expect(git(["-C", repoDir, "symbolic-ref", "--short", "HEAD"])).toBe("main");
-    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(upstream);
+    expect(git(["-C", repoDir, "config", "branch.main.merge"])).toBe("refs/heads/dev");
+    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(devTip);
   });
 
-  test("a branch with no upstream is the checkout's configuration, and an unreachable remote can be retried", () => {
-    const repoDir = clone("checkout");
-    git(["-C", repoDir, "checkout", "-q", "-b", "solo"]);
-    expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(
-      expect.objectContaining({ kind: "config", message: expect.stringMatching(/branch solo has no upstream/) }),
-    );
+  test("a single-branch shallow clone fetches the branch its locator names", () => {
+    const dev = clone("dev");
+    git(["-C", dev, "checkout", "-q", "-b", "dev"]);
+    const devTip = commit(dev, "dev.md", "dev\n");
+    git(["-C", dev, "push", "-q", "origin", "dev"]);
+    const url = `file://${bare}`;
+    const repoDir = path.join(storage.root, "shallow");
+    git(["clone", "-q", "--depth", "1", "--branch", "main", url, repoDir]);
 
-    git(["-C", repoDir, "checkout", "-q", "main"]);
+    pullBundle({ name: "b", repoDir, writable: false, url, ref: "dev" });
+    expect(git(["-C", repoDir, "config", "--get-all", "remote.origin.fetch"]).split("\n")).toEqual([
+      "+refs/heads/main:refs/remotes/origin/main",
+      "+refs/heads/dev:refs/remotes/origin/dev",
+    ]);
+    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(devTip);
+  });
+
+  test("a git bundle's branch with no upstream is given the configured one, and an unreachable remote can be retried", () => {
+    const repoDir = clone("checkout");
+    git(["-C", repoDir, "branch", "--unset-upstream"]);
+    const upstream = pushUpstream("b.md", "b\n");
+
+    expect(pullBundle({ name: "b", repoDir, writable: true, url: bare }).outcome).toBe("fast-forwarded to upstream");
+    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(upstream);
+
     fs.renameSync(bare, `${bare}.gone`);
-    expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(
+    expect(() => pullBundle({ name: "b", repoDir, writable: true, url: bare })).toThrow(
       expect.objectContaining({ kind: "transient", code: "GIT_REMOTE_UNREACHABLE" }),
+    );
+  });
+
+  test("a linked worktree's branch with no upstream still fails: its config is its main repository's", () => {
+    const repoDir = path.join(storage.root, "worktree");
+    git(["-C", clone("main-clone"), "worktree", "add", "-q", "-b", "solo", repoDir]);
+
+    expect(() => pullBundle({ name: "b", repoDir, writable: true, url: bare })).toThrow(
+      expect.objectContaining({ kind: "config", message: expect.stringMatching(/branch solo has no upstream/) }),
     );
   });
 });
@@ -250,10 +279,23 @@ describe("akm bundle update", () => {
     );
   }, 60_000);
 
-  test("--all fails a git bundle with no upstream, names why, still updates the others, and exits 1", async () => {
+  test("a writable git bundle whose branch has no upstream is given the configured one and pulled", async () => {
     expect((await bundleCli("add", gitUrl, "--provider", "git", "--name", "gb", "--writable")).code).toBe(0);
     const mirror = getCachePaths(parseGitRepoUrl(gitUrl).canonicalUrl).repoDir;
     git(["-C", mirror, "branch", "--unset-upstream"]);
+    const upstream = pushUpstream("knowledge/new.md", "# New\n");
+
+    const result = await bundleCli("update", "gb");
+    expect(result.code, result.stderr).toBe(0);
+    expect(git(["-C", mirror, "rev-parse", "--abbrev-ref", "main@{upstream}"])).toBe("origin/main");
+    expect(git(["-C", mirror, "rev-parse", "HEAD"])).toBe(upstream);
+  }, 60_000);
+
+  test("--all fails a git bundle with no upstream, names why, still updates the others, and exits 1", async () => {
+    // A linked worktree's config is its main repository's, so akm does not give its branch an upstream.
+    const own = path.join(getDataDir(), "bundles", "gb");
+    fs.mkdirSync(path.dirname(own), { recursive: true });
+    git(["-C", clone("main-clone"), "worktree", "add", "-q", "-b", "solo", own]);
     const dir = clone("mine");
     saveConfig({ semanticSearchMode: "off", bundles: { gb: { git: gitUrl, writable: true }, mine: { path: dir } } });
     pushUpstream("knowledge/new.md", "# New\n");
@@ -278,5 +320,25 @@ describe("akm bundle update", () => {
     expect(result.code, result.stderr).toBe(0);
     expect(git(["-C", own, "rev-parse", "HEAD"])).toBe(upstream);
     expect(fs.existsSync(getCachePaths(parseGitRepoUrl(gitUrl).canonicalUrl).repoDir)).toBe(false);
+  }, 60_000);
+
+  test("a bundle added from a /tree/<ref> URL while it installed main keeps main's name and tracks the ref", async () => {
+    const dev = clone("dev");
+    git(["-C", dev, "checkout", "-q", "-b", "dev"]);
+    const devTip = commit(dev, "knowledge/dev.md", "# Dev\n");
+    git(["-C", dev, "push", "-q", "origin", "dev"]);
+    const own = path.join(getDataDir(), "bundles", "gb");
+    fs.mkdirSync(path.dirname(own), { recursive: true });
+    git(["clone", "-q", gitUrl, own]);
+    const repo = "https://github.com/akm-test/repo";
+    saveConfig({ semanticSearchMode: "off", bundles: { gb: { git: `${repo}/tree/dev`, writable: true } } });
+    const github = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.${gitUrl}.insteadOf`, GIT_CONFIG_VALUE_0: repo };
+
+    const result = await withEnv(github, () => bundleCli("update", "gb"));
+    expect(result.code, result.stderr).toBe(0);
+    expect(git(["-C", own, "symbolic-ref", "--short", "HEAD"])).toBe("main");
+    expect(git(["-C", own, "rev-parse", "--abbrev-ref", "main@{upstream}"])).toBe("origin/dev");
+    expect(git(["-C", own, "config", "remote.origin.url"])).toBe(repo);
+    expect(git(["-C", own, "rev-parse", "HEAD"])).toBe(devTip);
   }, 60_000);
 });

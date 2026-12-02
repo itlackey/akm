@@ -582,9 +582,9 @@ async function syncGitPlainSource(
   const credential = gitCredentialFor(gitSource);
   let pulled: Pulled | undefined;
   if (checkout && isGitBackedStash(checkout.repoDir)) {
-    const locatorRef = parseGitRepoUrl(gitSource.url).ref;
-    const target = { name: id, repoDir: checkout.repoDir, writable, env: gitCredentialEnvironment(credential) };
-    pulled = pullBundle(locatorRef ? { ...target, ref: locatorRef } : target);
+    const { cloneUrl: url, ref: locatorRef } = parseGitRepoUrl(gitSource.url);
+    const env = gitCredentialEnvironment(credential);
+    pulled = pullBundle({ name: id, repoDir: checkout.repoDir, writable, url, ref: locatorRef ?? undefined, env });
   } else {
     await syncMirroredRepo(gitSource, {
       force: true,
@@ -656,7 +656,7 @@ async function reconcileFilesystemSources(
     const id = source.name ?? source.path ?? "";
     if (!source.path || !isGitBackedStash(source.path)) continue;
     try {
-      const pull = pullBundle({ name: id, repoDir: source.path, writable: resolveWritable(source), path: true });
+      const pull = pullBundle({ name: id, repoDir: source.path, writable: resolveWritable(source) });
       if (pull.skipped) notPulled.push({ id, kind: "filesystem", status: "skipped", reason: pull.outcome });
       else pulled.set(id, pull);
     } catch (error) {

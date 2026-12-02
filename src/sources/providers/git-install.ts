@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../../core/common";
 import { ConfigError, UsageError } from "../../core/errors";
-import { comparableRemoteUrl, runGit } from "../../core/git-run";
+import { runGit } from "../../core/git-run";
 import { getRegistryCacheDir } from "../../core/paths";
 import {
   gitCredentialEnvironment,
@@ -341,8 +341,8 @@ async function doSyncGit(parsed: ParsedGitRef, options?: SyncOptions): Promise<S
 }
 
 /**
- * Bring an existing writable install's checkout up to date in place ({@link pullBundle}), after checking it is the
- * checkout of the requested repository. The configured content roots must survive the update.
+ * Bring an existing writable install's checkout up to date in place ({@link pullBundle}), its origin pointed at the
+ * requested repository. The configured content roots must survive the update.
  */
 export function syncExistingWritableCheckout(
   parsed: ParsedGitRef,
@@ -363,13 +363,6 @@ export function syncExistingWritableCheckout(
     throw new UsageError(`Writable Git content root ${root} resolves outside its checkout at ${repoDir}.`);
   }
 
-  const origin = comparableRemoteUrl(repoDir, "origin");
-  if (origin === undefined || origin !== comparableRemoteUrl(repoDir, parsed.url)) {
-    throw new UsageError(
-      `Writable Git install at ${root} points at a different origin; refusing to update or replace the checkout.`,
-    );
-  }
-
   const requiredRoots = options.writableRequiredRoots ?? [];
   const rootsToPreserve = [...new Set([root, ...requiredRoots.map((candidate) => path.resolve(candidate))])];
   for (const requiredRoot of rootsToPreserve) {
@@ -381,6 +374,7 @@ export function syncExistingWritableCheckout(
     name: options.name ?? parsed.id,
     repoDir,
     writable: true,
+    url: parsed.url,
     ref: parsed.requestedRef,
     env: gitCredentialEnvironment(options.credential),
     contentRoots: rootsToPreserve,

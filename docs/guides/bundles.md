@@ -174,6 +174,12 @@ previous revision directory is kept and older ones are removed.
 `--allow-dangerous-env-keys` and `--yes` are deprecated no-ops on update,
 accepted through 0.10 so existing scripts keep working.
 
+Before it fetches, an update points a git bundle's checkout at the bundle's
+config: origin's URL, and the branch the checkout is on tracking the branch the
+bundle's URL names (else the remote's default branch). The branch keeps its
+name, and nothing is checked out. See
+[bundle update](../reference/cli.md#bundle-update).
+
 With `--all`, a bundle that fails is reported and the rest continue; a failed
 bundle keeps its previous contents and index. If an update is interrupted, rerun
 `akm bundle update <name>`, then `akm doctor`, and `akm index --full` if health

@@ -6,7 +6,6 @@ import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from "node:
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { redactUrlCredentials } from "./redaction";
 import { warn } from "./warn";
 
 /**
@@ -25,15 +24,6 @@ export function runGit(
     maxBuffer: Number.POSITIVE_INFINITY,
     env: { ...process.env, ...options?.env, GIT_TERMINAL_PROMPT: "0" },
   });
-}
-
-/**
- * A remote (or URL) as an origin check compares it: as git expands it, so a `url.<base>.insteadOf` rule that
- * rewrites a URL names the same origin, without its credentials, trailing `/` or `.git`. Undefined when git cannot.
- */
-export function comparableRemoteUrl(repoDir: string, remote: string): string | undefined {
-  const url = runGit(["-C", repoDir, "ls-remote", "--get-url", remote]);
-  return url.status === 0 ? redactUrlCredentials(url.stdout.trim()).replace(/(\.git)?\/*$/i, "") : undefined;
 }
 
 /** The commit `revision` names in `repoDir`; undefined when it names none. */

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, TransientError } from "../../core/errors";
 import { operationInProgress } from "../../core/git-path-safety";
@@ -15,6 +16,7 @@ import {
   warnDisplaced,
 } from "../../core/git-run";
 import { withAssetMutationLeaseSync } from "../../core/index-writer-lock";
+import { redactUrlCredentials } from "../../core/redaction";
 import { assertNoLocalWork, isCommitSha, listShown, localWorkError } from "./git-install";
 
 /** A git bundle's checkout to pull, and what its config says about it. */
@@ -24,8 +26,11 @@ export interface PullTarget {
   /** The checkout's top level. */
   repoDir: string;
   writable: boolean;
-  /** A path bundle: its repository is the person's, so one with no remote or upstream is skipped, not a failure. */
-  path?: boolean;
+  /**
+   * A git bundle's configured repository URL, which its checkout's origin is pointed at ({@link applyRemote}). A path
+   * bundle has none: its repository is the person's, so one with no remote or upstream is skipped, not a failure.
+   */
+  url?: string;
   /** The branch, tag or commit the bundle's locator names. A tag or a full commit hash pins the bundle. */
   ref?: string;
   /** The environment git reaches the remote with: the bundle's credential. */
@@ -48,9 +53,9 @@ const FETCH_TIMEOUT_MS = 120_000;
  *
  * - Pinned to a tag or commit: at the pin, or (writable) with the pin in its history, it is done with no fetch. A
  *   read-only checkout moves to the pin once nothing of the person's would be lost; a writable one without it refuses.
- * - A person's merge, rebase, cherry-pick, revert or bisect is never touched. The branch HEAD is on is pulled from its
- *   upstream; a detached HEAD at the configured branch's tip is put back on it, and a read-only one elsewhere is
- *   switched to it once nothing would be lost.
+ * - A person's merge, rebase, cherry-pick, revert or bisect is never touched. A git bundle's checkout is pointed at its
+ *   config ({@link applyRemote}). The branch HEAD is on is pulled from its upstream; a detached HEAD at the configured
+ *   branch's tip is put back on it, and a read-only one elsewhere is switched to it once nothing would be lost.
  * - No remote or no upstream: a path bundle is skipped, a git bundle fails. So does a tracking ref missing after fetch.
  * - Integration ({@link integrateFetchedUpstream}): fast-forward, merge, or the branch's own commits rebased onto a
  *   rewritten upstream. A read-only checkout is only fast-forwarded. A dirty tracked file already holding exactly what
@@ -67,12 +72,14 @@ export function pullBundle(target: PullTarget): Pulled {
   if (operation) throw localWorkError(`${subject}: ${operation}`);
 
   const current = currentBranch(repoDir);
-  const branch = current ?? configuredBranch(repoDir, target.ref);
+  const configured = configuredBranch(repoDir, target.ref);
+  const branch = current ?? configured;
   if (!branch) throw localWorkError(`${subject}: HEAD is detached and no branch is configured to put it back on`);
+  if (target.url) applyRemote(repoDir, subject, target.url, branch, configured);
   const tracking = branchUpstream(repoDir, branch);
   if (!tracking) {
     const why = runGit(["-C", repoDir, "remote"]).stdout.trim() ? `branch ${branch} has no upstream` : "local-only";
-    if (target.path) return { outcome: why, skipped: true };
+    if (!target.url) return { outcome: why, skipped: true };
     throw new ConfigError(`${subject}: ${why}; nothing to pull from.`);
   }
   const reattach = current ? undefined : reattachment(target, subject, branch, head);
@@ -122,6 +129,35 @@ export function branchUpstream(repoDir: string, branch: string): { remote: strin
   const merge = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.merge`]);
   if (remote.status !== 0 || merge.status !== 0) return undefined;
   return { remote: remote.stdout.trim(), mergeRef: merge.stdout.trim() };
+}
+
+/**
+ * Point a git bundle's checkout at its config: origin's URL, a fetch refspec that covers the `configured` branch (a
+ * shallow or single-branch clone fetches only its own), and `branch` tracking the configured branch on origin. The
+ * local branch keeps its name; nothing is checked out, and origin's `pushurl` is left alone. An origin that names the
+ * URL apart from its userinfo (a credential in the URL), a trailing `.git` or `/` is kept, so a checkout that signs in
+ * through its URL goes on doing so. A checkout whose `.git` is a file (a linked worktree, which shares its main
+ * repository's config) is left alone. git's `config.lock` serialises these writes with any other git process.
+ */
+function applyRemote(repoDir: string, subject: string, url: string, branch: string, configured?: string): void {
+  // asset-io: bundle-root git checkout layout
+  if (!fs.statSync(path.join(repoDir, ".git"), { throwIfNoEntry: false })?.isDirectory()) return;
+  const set = (...args: string[]) => {
+    const run = runGit(["-C", repoDir, "config", ...args]);
+    if (run.status !== 0) throw new ConfigError(`${subject}: could not set ${args.at(-2)} (${run.stderr.trim()})`);
+  };
+  const bare = (remote: string) => redactUrlCredentials(remote).replace(/(\.git)?\/*$/i, "");
+  if (bare(runGit(["-C", repoDir, "config", "--get", "remote.origin.url"]).stdout.trim()) !== bare(url)) {
+    set("remote.origin.url", url);
+  }
+  if (!configured) return;
+  const refspec = `+refs/heads/${configured}:refs/remotes/origin/${configured}`;
+  const refspecs = runGit(["-C", repoDir, "config", "--get-all", "remote.origin.fetch"]).stdout.split("\n");
+  if (!refspecs.includes(refspec) && !refspecs.includes("+refs/heads/*:refs/remotes/origin/*")) {
+    set("--add", "remote.origin.fetch", refspec);
+  }
+  set(`branch.${branch}.remote`, "origin");
+  set(`branch.${branch}.merge`, `refs/heads/${configured}`);
 }
 
 /** How a detached HEAD is put back on `branch`, and the commit HEAD is then at. Refuses when that could lose work. */

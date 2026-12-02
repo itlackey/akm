@@ -359,21 +359,25 @@ describe("writable Git checkout safety", () => {
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
   });
 
-  test("a wrong origin still refuses a dirty checkout untouched", () => {
+  test("an origin naming another repository is pointed at the configured one and pulled, its pushurl kept", () => {
     const fixture = makeWritableFixture();
     const edited = path.join(fixture.contentRoot, "lessons", "seed.md");
     fs.writeFileSync(edited, "dirty work\n", "utf8");
     git(["-C", fixture.checkout, "remote", "set-url", "origin", "https://example.org/other/repo.git"]);
-    const revision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
+    git(["-C", fixture.checkout, "remote", "set-url", "--push", "origin", "https://example.org/push/repo.git"]);
+    const revision = pushUpstream(fixture, { "lessons/new.md": "new\n" });
 
-    expect(() => update(fixture, revision)).toThrow(/different origin/);
+    expect(update(fixture, revision).resolvedRevision).toBe(revision);
+    expect(git(["-C", fixture.checkout, "config", "remote.origin.url"])).toBe(fixture.remote);
+    expect(git(["-C", fixture.checkout, "config", "remote.origin.pushurl"])).toBe("https://example.org/push/repo.git");
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
   });
 
-  test("an origin that differs only by the credential in its URL is the same origin", () => {
+  test("an origin that differs only by the credential in its URL is kept as it is", () => {
     const fixture = makeWritableFixture();
     const url = "https://127.0.0.1:9/owner/repo.git";
-    git(["-C", fixture.checkout, "remote", "set-url", "origin", "https://akm:secret@127.0.0.1:9/owner/repo"]);
+    const origin = "https://akm:secret@127.0.0.1:9/owner/repo";
+    git(["-C", fixture.checkout, "remote", "set-url", "origin", origin]);
     const update = () =>
       syncExistingWritableCheckout(
         parsedRef(url),
@@ -382,12 +386,13 @@ describe("writable Git checkout safety", () => {
         "2026-01-01T00:00:00.000Z",
       );
 
-    // Past the origin check: the fetch from the unreachable address is what fails, and its message has no credential.
+    // The fetch from the unreachable address is what fails, and its message has no credential.
     expect(update).toThrow(/could not fetch origin/);
     expect(update).not.toThrow(/secret/);
+    expect(git(["-C", fixture.checkout, "config", "remote.origin.url"])).toBe(origin);
   });
 
-  test("an origin that a git insteadOf rule rewrites is the same origin", () => {
+  test("an origin that a git insteadOf rule rewrites is fetched through the rule", () => {
     const fixture = makeWritableFixture();
     const url = "https://127.0.0.1:9/owner/repo.git";
     git(["-C", fixture.checkout, "remote", "set-url", "origin", url]);
@@ -400,7 +405,7 @@ describe("writable Git checkout safety", () => {
         "2026-01-01T00:00:00.000Z",
       );
 
-    // Past the origin check: the fetch from the unreachable address is what fails.
+    // The fetch from the unreachable address the rule rewrites to is what fails.
     expect(update).toThrow(/could not fetch origin/);
   });
 

@@ -1798,6 +1798,14 @@ asset-mutation lease, integrates it and reindexes once:
   history as `pinned at <pin> (+N local commits)`. A writable checkout whose
   HEAD does not contain its pin is refused; a read-only one is moved to the pin
   once nothing of yours would be lost.
+- A git or registry bundle's checkout is first pointed at its config: origin's
+  URL is set to the bundle's, a shallow or single-branch clone's fetch refspec
+  gains the configured branch (the ref the bundle's URL names, else the remote's
+  default branch), and the branch the checkout is on tracks the configured
+  branch on origin, keeping its own name. Nothing is checked out or renamed, and
+  origin's `pushurl` is left as it is. An origin that names the bundle's URL
+  apart from a credential in it, a trailing `.git` or a `/` is kept. A path
+  bundle, and a linked worktree (whose `.git` is a file), are left as they are.
 - A merge, rebase, cherry-pick, revert or bisect you have in progress is refused
   and left alone. The branch the checkout is on is pulled from its upstream. A
   HEAD detached at the configured branch's tip is put back on the branch; a
@@ -1811,7 +1819,8 @@ asset-mutation lease, integrates it and reindexes once:
   the update. A dirty tracked file that already holds exactly the bytes and mode
   the upstream brings is staged, so git takes it as merged. Any other local
   change in the way is refused, and git leaves it as it was.
-- A branch with no upstream, or no remote at all, fails a git or registry bundle
+- A branch with no upstream that akm could not point at its config (a linked
+  worktree's), or no remote at all, fails a git or registry bundle
   (`... has no upstream; nothing to pull from.`) and so does an upstream branch
   that is gone after the fetch; a path bundle is the person's own repository, so
   it is skipped instead, with the reason (`local-only` or

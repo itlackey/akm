@@ -198,17 +198,16 @@ describe("bundle add --writable on an existing read-only Git bundle (#1296)", ()
     expect(shown.stdout).toContain("# New");
   }, 60_000);
 
-  test("bundle update of a branch with no upstream fails and names why, instead of reporting success", async () => {
+  test("bundle update of a branch with no upstream gives it the configured one and pulls it", async () => {
     await promote();
     const root = installed().lock?.localRoot as string;
     git(["-C", root, "branch", "--unset-upstream"]);
-    const head = git(["-C", root, "rev-parse", "HEAD"]).trim();
-    pushUpstream({ "knowledge/new.md": "new\n" });
+    const upstream = pushUpstream({ "knowledge/new.md": "new\n" });
 
     const result = await update();
-    expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("branch main has no upstream");
-    expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(head);
+    expect(result.code, result.stderr).toBe(0);
+    expect(git(["-C", root, "rev-parse", "--abbrev-ref", "main@{upstream}"]).trim()).toBe("origin/main");
+    expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(upstream);
   }, 60_000);
 
   test("bundle update preserves a local-ahead HEAD and the independently fetched upstream tip", async () => {
@@ -349,14 +348,15 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(installed().lock?.resolvedRevision).toBe(lockedBefore);
   }, 60_000);
 
-  test("a re-add of an existing writable checkout still refuses a mismatched origin", async () => {
+  test("a re-add of an existing writable checkout points a mismatched origin at the configured URL", async () => {
     await promote();
     const root = installed().lock?.localRoot as string;
     git(["-C", root, "remote", "set-url", "origin", "https://example.org/other/repo.git"]);
+    pushUpstream({ "knowledge/new.md": "new\n" });
 
     const result = await add("--writable");
-    expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("different origin");
-    expect(fs.existsSync(path.join(root, ".git"))).toBe(true);
+    expect(result.code, result.stderr).toBe(0);
+    expect(git(["-C", root, "remote", "get-url", "origin"]).trim()).toBe(REMOTE_URL);
+    expect(fs.existsSync(path.join(root, "knowledge", "new.md"))).toBe(true);
   }, 60_000);
 });
