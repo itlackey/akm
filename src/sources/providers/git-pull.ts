@@ -5,17 +5,9 @@
 import path from "node:path";
 import { ConfigError, TransientError } from "../../core/errors";
 import { operationInProgress } from "../../core/git-path-safety";
-import {
-  forkPoint,
-  integrateFetchedUpstream,
-  isAncestor,
-  moveIgnoredFilesAside,
-  readOptionalHead,
-  runGit,
-  warnDisplaced,
-} from "../../core/git-run";
+import { integrateFetchedUpstream, isAncestor, readOptionalHead, runGit } from "../../core/git-run";
 import { withAssetMutationLeaseSync } from "../../core/index-writer-lock";
-import { assertNoLocalWork, isCommitSha, listShown, localWorkError } from "./git-install";
+import { listShown, localWorkError } from "./git-install";
 
 /** A git bundle's checkout to pull, and what its config says about it. */
 export interface PullTarget {
@@ -24,20 +16,12 @@ export interface PullTarget {
   /** The checkout's top level. */
   repoDir: string;
   writable: boolean;
-  /** A path bundle: its repository is the person's, so one with no remote or upstream is skipped, not a failure. */
+  /** A path bundle: its repository is the person's, so one with no branch on origin to follow is skipped, not a failure. */
   path?: boolean;
-  /** The branch, tag or commit the bundle's locator names. A tag or a full commit hash pins the bundle. */
-  ref?: string;
   /** The environment git reaches the remote with: the bundle's credential. */
   env?: NodeJS.ProcessEnv;
   /** Directories below `repoDir` the bundle reads its content from, which the upstream must still have. */
   contentRoots?: readonly string[];
-}
-
-/** What a pull did: `outcome` says it, or why a path bundle was `skipped`. */
-export interface Pulled {
-  outcome: string;
-  skipped?: true;
 }
 
 const FETCH_TIMEOUT_MS = 120_000;
@@ -46,68 +30,63 @@ const FETCH_TIMEOUT_MS = 120_000;
  * Bring a git bundle's checkout up to date in place: the one way akm pulls (`akm bundle update`, a re-add, the index's
  * refresh of a writable mirror). It fetches outside the asset-mutation lease and writes the checkout under it.
  *
- * - Pinned to a tag or commit: at the pin, or (writable) with the pin in its history, it is done with no fetch. A
- *   read-only checkout moves to the pin once nothing of the person's would be lost; a writable one without it refuses.
- * - A person's merge, rebase, cherry-pick, revert or bisect is never touched. The branch HEAD is on is pulled from its
- *   upstream; a detached HEAD at the configured branch's tip is put back on it, and a read-only one elsewhere is
- *   switched to it once nothing would be lost.
- * - No remote or no upstream: a path bundle is skipped, a git bundle fails. So does a tracking ref missing after fetch.
- * - Integration ({@link integrateFetchedUpstream}): fast-forward, merge, or the branch's own commits rebased onto a
- *   rewritten upstream. A read-only checkout is only fast-forwarded. A dirty tracked file already holding exactly what
- *   the upstream brings is staged first, so git takes it as merged; any other local change in the way refuses.
+ * - A person's merge, rebase, cherry-pick, revert or bisect is never touched, and a detached HEAD is refused.
+ * - It fetches the branch HEAD is on from origin into `refs/remotes/origin/<branch>` and integrates that; neither
+ *   origin's nor the branch's config is read or written. No origin, or a branch origin does not have, fails a git
+ *   bundle; a path bundle is skipped, and the reason returned.
+ * - Integration ({@link integrateFetchedUpstream}): fast-forward or merge. A read-only checkout is only fast-forwarded.
+ *   A dirty tracked file already holding exactly what the upstream brings is staged first, so git takes it as merged;
+ *   any other local change in the way refuses.
  */
-export function pullBundle(target: PullTarget): Pulled {
+export function pullBundle(target: PullTarget): string | undefined {
   const { repoDir } = target;
   const subject = `Git bundle "${target.name}" (${repoDir})`;
   const head = readOptionalHead(repoDir);
   if (!head) throw new ConfigError(`${subject} has no commit to pull onto.`);
-  const pin = pinOf(repoDir, target.ref);
-  if (pin) return pullPinned(target, subject, head, pin);
   const operation = operationInProgress(repoDir);
   if (operation) throw localWorkError(`${subject}: ${operation}`);
-
-  const current = currentBranch(repoDir);
-  const branch = current ?? configuredBranch(repoDir, target.ref);
-  if (!branch) throw localWorkError(`${subject}: HEAD is detached and no branch is configured to put it back on`);
-  const tracking = branchUpstream(repoDir, branch);
-  if (!tracking) {
-    const why = runGit(["-C", repoDir, "remote"]).stdout.trim() ? `branch ${branch} has no upstream` : "local-only";
-    if (target.path) return { outcome: why, skipped: true };
-    throw new ConfigError(`${subject}: ${why}; nothing to pull from.`);
+  const branch = currentBranch(repoDir);
+  if (!branch) throw localWorkError(`${subject}: HEAD is detached; check out a branch, then update again`);
+  const notFollowed = (reason: string, error: Error): string => {
+    if (target.path) return reason;
+    throw error;
+  };
+  if (!runGit(["-C", repoDir, "remote"]).stdout.split("\n").includes("origin")) {
+    return notFollowed("local-only", new ConfigError(`${subject}: local-only; nothing to pull from.`));
   }
-  const reattach = current ? undefined : reattachment(target, subject, branch, head);
-  fetchOrThrow(target, subject, [tracking.remote]);
-  const upstream = readOptionalHead(repoDir, `${branch}@{upstream}`);
-  if (!upstream) {
-    throw new ConfigError(
-      `${subject}: ${tracking.mergeRef} is not on ${tracking.remote} after the fetch; nothing pulled.`,
+  const tracking = `refs/remotes/origin/${branch}`;
+  const fetch = runGit(["-C", repoDir, "fetch", "origin", `+refs/heads/${branch}:${tracking}`], {
+    timeout: FETCH_TIMEOUT_MS,
+    env: target.env,
+  });
+  const why = fetch.stderr?.trim() ?? "";
+  if (fetch.status !== 0 && !why.includes("couldn't find remote ref")) {
+    throw new TransientError(
+      `${subject}: could not fetch origin; nothing pulled. ${why}`.trim(),
+      "GIT_REMOTE_UNREACHABLE",
     );
   }
+  const upstream = fetch.status === 0 ? readOptionalHead(repoDir, tracking) : undefined;
+  if (!upstream) {
+    const error = new ConfigError(`${subject}: ${branch} is not on origin; nothing pulled.`);
+    return notFollowed(`${branch} is not on origin`, error);
+  }
   assertContentRootsKept(target, subject, upstream);
-  const from = reattach?.head ?? head;
-  const behind = !isAncestor(repoDir, upstream, from);
-  if (
-    behind &&
-    !target.writable &&
-    !isAncestor(repoDir, from, upstream) &&
-    forkPoint(repoDir, `${branch}@{upstream}`, from) !== from
-  ) {
-    const own = runGit(["-C", repoDir, "log", "--oneline", `${upstream}..${from}`])
+  if (isAncestor(repoDir, upstream, head)) return undefined;
+  if (!target.writable && !isAncestor(repoDir, head, upstream)) {
+    const own = runGit(["-C", repoDir, "log", "--oneline", `${upstream}..${head}`])
       .stdout.trim()
       .split("\n");
     throw localWorkError(
       `${subject}: ${branch} has commits its upstream does not (${listShown(own)}), and a read-only bundle is only fast-forwarded`,
     );
   }
-  if (!behind && !reattach) return { outcome: "up to date" };
-  return withAssetMutationLeaseSync("source-update", () => {
-    const reattached = reattach?.run();
-    if (!behind) return { outcome: reattached ?? "up to date" };
+  withAssetMutationLeaseSync("source-update", () => {
     stageAlreadyUpstream(repoDir, subject, upstream);
-    const result = integrateFetchedUpstream(repoDir, tracking.remote, from, upstream);
+    const result = integrateFetchedUpstream(repoDir, "origin", head, upstream);
     if ("blocked" in result) throw localWorkError(`${subject}: ${result.blocked}.`);
-    return { outcome: result.integrated ?? "up to date" };
   });
+  return undefined;
 }
 
 /** The branch HEAD is on; undefined when HEAD is detached. */
@@ -122,76 +101,6 @@ export function branchUpstream(repoDir: string, branch: string): { remote: strin
   const merge = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.merge`]);
   if (remote.status !== 0 || merge.status !== 0) return undefined;
   return { remote: remote.stdout.trim(), mergeRef: merge.stdout.trim() };
-}
-
-/** How a detached HEAD is put back on `branch`, and the commit HEAD is then at. Refuses when that could lose work. */
-function reattachment(
-  target: PullTarget,
-  subject: string,
-  branch: string,
-  head: string,
-): { head: string; run(): string } {
-  const { repoDir } = target;
-  const tip = readOptionalHead(repoDir, `refs/heads/${branch}`);
-  if (tip === head) {
-    const args = ["symbolic-ref", "HEAD", `refs/heads/${branch}`];
-    return { head, run: () => gitOrRefuse(repoDir, subject, args, `reattached HEAD to ${branch}`) };
-  }
-  if (!tip || target.writable) {
-    throw localWorkError(
-      `${subject}: HEAD is detached at ${head.slice(0, 7)}, not at the tip of ${branch}; check out ${branch}, then update again`,
-    );
-  }
-  assertNoLocalWork(repoDir, subject);
-  return {
-    head: tip,
-    run: () => {
-      clearIgnoredFiles(repoDir, subject, tip);
-      return gitOrRefuse(repoDir, subject, ["checkout", branch], `checked out ${branch}`);
-    },
-  };
-}
-
-/**
- * The branch a detached HEAD is put back on: the one the locator names, else the remote's default branch
- * (`origin/HEAD`). Undefined for a pin, or when neither is known.
- */
-function configuredBranch(repoDir: string, ref: string | undefined): string | undefined {
-  if (ref) return pinOf(repoDir, ref) ? undefined : ref.replace(/^refs\/heads\//, "");
-  const originHead = runGit(["-C", repoDir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-  return originHead.status === 0 ? originHead.stdout.trim().replace(/^origin\//, "") || undefined : undefined;
-}
-
-/** The revision a tag or full commit hash `ref` pins the bundle to; undefined when `ref` names a branch, or nothing. */
-function pinOf(repoDir: string, ref: string | undefined): { ref: string; rev: string } | undefined {
-  if (!ref) return undefined;
-  if (isCommitSha(ref)) return { ref, rev: ref };
-  if (readOptionalHead(repoDir, `refs/heads/${ref}`) || !readOptionalHead(repoDir, `refs/tags/${ref}`))
-    return undefined;
-  return { ref, rev: `refs/tags/${ref}` };
-}
-
-function pullPinned(target: PullTarget, subject: string, head: string, pin: { ref: string; rev: string }): Pulled {
-  const { repoDir } = target;
-  const pinned = readOptionalHead(repoDir, `${pin.rev}^{commit}`);
-  if (pinned === head) return { outcome: `pinned at ${pin.ref}` };
-  if (target.writable) {
-    if (!pinned || !isAncestor(repoDir, pinned, head)) {
-      throw localWorkError(
-        `${subject}: HEAD ${head.slice(0, 7)} does not contain its pin ${pin.ref}; check out ${pin.ref}, or remove the pin from the bundle's config, then update again`,
-      );
-    }
-    const ahead = runGit(["-C", repoDir, "rev-list", "--count", `${pinned}..HEAD`]).stdout.trim();
-    return { outcome: `pinned at ${pin.ref} (+${ahead} local commits)` };
-  }
-  assertNoLocalWork(repoDir, subject);
-  fetchOrThrow(target, subject, ["origin", isCommitSha(pin.ref) ? pin.ref : `+${pin.rev}:${pin.rev}`]);
-  const fetched = readOptionalHead(repoDir, `${pin.rev}^{commit}`);
-  if (!fetched) throw new ConfigError(`${subject}: its pin ${pin.ref} is not on origin; nothing pulled.`);
-  return withAssetMutationLeaseSync("source-update", () => {
-    clearIgnoredFiles(repoDir, subject, fetched);
-    return { outcome: gitOrRefuse(repoDir, subject, ["checkout", "--detach", fetched], `checked out ${pin.ref}`) };
-  });
 }
 
 /**
@@ -224,32 +133,6 @@ function assertContentRootsKept(target: PullTarget, subject: string, upstream: s
       throw new ConfigError(`${subject}: the upstream removes the configured content root ${root}; nothing pulled.`);
     }
   }
-}
-
-/** Move the ignored local files in the way of checking out `target` aside, saying where; refuse when they cannot be. */
-function clearIgnoredFiles(repoDir: string, subject: string, target: string): void {
-  const cleared = moveIgnoredFilesAside(repoDir, target);
-  if ("blocked" in cleared) throw localWorkError(`${subject}: ${cleared.blocked}`);
-  warnDisplaced(repoDir, cleared.displaced);
-}
-
-function fetchOrThrow(target: PullTarget, subject: string, args: string[]): void {
-  const fetch = runGit(["-C", target.repoDir, "fetch", "--prune", ...args], {
-    timeout: FETCH_TIMEOUT_MS,
-    env: target.env,
-  });
-  if (fetch.status !== 0) {
-    throw new TransientError(
-      `${subject}: could not fetch ${args[0]}; nothing pulled. ${fetch.stderr?.trim() ?? ""}`.trim(),
-      "GIT_REMOTE_UNREACHABLE",
-    );
-  }
-}
-
-function gitOrRefuse(repoDir: string, subject: string, args: string[], done: string): string {
-  const run = runGit(["-C", repoDir, ...args]);
-  if (run.status !== 0) throw localWorkError(`${subject}: git ${args[0]} failed (${run.stderr.trim()})`);
-  return done;
 }
 
 function namesOf(repoDir: string, args: string[]): string[] {

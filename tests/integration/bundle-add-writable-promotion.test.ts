@@ -198,17 +198,15 @@ describe("bundle add --writable on an existing read-only Git bundle (#1296)", ()
     expect(shown.stdout).toContain("# New");
   }, 60_000);
 
-  test("bundle update of a branch with no upstream fails and names why, instead of reporting success", async () => {
+  test("bundle update of a branch with no upstream pulls it from origin", async () => {
     await promote();
     const root = installed().lock?.localRoot as string;
     git(["-C", root, "branch", "--unset-upstream"]);
-    const head = git(["-C", root, "rev-parse", "HEAD"]).trim();
-    pushUpstream({ "knowledge/new.md": "new\n" });
+    const upstream = pushUpstream({ "knowledge/new.md": "new\n" });
 
     const result = await update();
-    expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("branch main has no upstream");
-    expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(head);
+    expect(result.code, result.stderr).toBe(0);
+    expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(upstream);
   }, 60_000);
 
   test("bundle update preserves a local-ahead HEAD and the independently fetched upstream tip", async () => {
@@ -347,16 +345,5 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(result.stderr).toContain("killed by SIGKILL");
     expect(result.stderr).not.toContain("nothing was changed");
     expect(installed().lock?.resolvedRevision).toBe(lockedBefore);
-  }, 60_000);
-
-  test("a re-add of an existing writable checkout still refuses a mismatched origin", async () => {
-    await promote();
-    const root = installed().lock?.localRoot as string;
-    git(["-C", root, "remote", "set-url", "origin", "https://example.org/other/repo.git"]);
-
-    const result = await add("--writable");
-    expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("different origin");
-    expect(fs.existsSync(path.join(root, ".git"))).toBe(true);
   }, 60_000);
 });

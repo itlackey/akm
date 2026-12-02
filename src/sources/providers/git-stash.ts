@@ -248,16 +248,14 @@ export function saveGitStash(
     });
   }
 
-  // A rebase onto a rewritten upstream replays the commit just made: what is pushed is then HEAD, its replay.
-  const commit = head && !isAncestor(repoDir, exactCommit, head) ? head : exactCommit;
-  const pushOutput = pushToUpstream(repoDir, pushTarget, head ?? exactCommit, commit, true, remoteEnv);
+  const pushOutput = pushToUpstream(repoDir, pushTarget, head ?? exactCommit, exactCommit, true, remoteEnv);
 
   return report({
     committed: true,
     pushed: true,
     skipped: false,
     output: pushOutput || "changes committed and pushed",
-    commit,
+    commit: exactCommit,
   });
 }
 

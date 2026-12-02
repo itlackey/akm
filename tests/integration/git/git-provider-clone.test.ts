@@ -51,31 +51,6 @@ function parsedRef(remote: string): ParsedGitRef {
   return { source: "git", ref: `git+${remote}#main`, id: `git:${remote}`, url: remote, requestedRef: "main" };
 }
 
-/** `fn`'s result and the warnings it gave. */
-function withWarnings<T>(fn: () => T): { result: T; warnings: string[] } {
-  const warnings: string[] = [];
-  _setWarnSinkForTests((level, args) => {
-    if (level === "warn") warnings.push(args.map(String).join(" "));
-  });
-  try {
-    return { result: fn(), warnings };
-  } finally {
-    _setWarnSinkForTests(undefined);
-  }
-}
-
-/** The one file under `$GIT_DIR/akm/displaced/` of `checkout`, which must be `file` with a UTC time appended. */
-function displacedFrom(checkout: string, file: string): string {
-  const root = path.join(checkout, ".git", "akm", "displaced");
-  const moved = (fs.readdirSync(root, { recursive: true }) as string[]).filter((entry) =>
-    fs.statSync(path.join(root, entry)).isFile(),
-  );
-  expect(moved).toHaveLength(1);
-  expect(moved[0]?.startsWith(`${file}.`)).toBe(true);
-  expect(moved[0]?.slice(file.length + 1)).toMatch(/^\d{8}T\d{6}\.\d{3}Z$/);
-  return path.join(root, moved[0] as string);
-}
-
 function resolvedRef(remote: string, revision: string) {
   return {
     id: `git:${remote}`,
@@ -158,28 +133,6 @@ describe("classifyCloneFailure: credential redaction", () => {
 });
 
 describe("writable Git checkout safety", () => {
-  test("a writable checkout at its pinned tag is pinned, with no fetch", () => {
-    const fixture = makeWritableFixture();
-    git(["-C", fixture.author, "tag", "v1"]);
-    git(["-C", fixture.author, "push", "origin", "v1"]);
-    git(["-C", fixture.checkout, "fetch", "origin", "tag", "v1"]);
-    git(["-C", fixture.checkout, "checkout", "--detach", "v1"]);
-    const revision = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
-    const tagRef = { ...parsedRef(fixture.remote), ref: `git+${fixture.remote}#v1`, requestedRef: "v1" };
-
-    fs.renameSync(fixture.remote, `${fixture.remote}.gone`);
-
-    const result = syncExistingWritableCheckout(
-      tagRef,
-      { ...resolvedRef(fixture.remote, revision), ref: tagRef.ref, resolvedVersion: "v1" },
-      fixture.contentRoot,
-      "2026-01-01T00:00:00.000Z",
-      { writableRequiredRoots: [fixture.contentRoot] },
-    );
-    expect(result.pulled?.outcome).toBe("pinned at v1");
-    expect(result.resolvedRevision).toBe(revision);
-  });
-
   test("fast-forwards in place and retains the configured content root", () => {
     const fixture = makeWritableFixture();
     fs.writeFileSync(path.join(fixture.author, "content", "lessons", "seed.md"), "updated\n", "utf8");
@@ -286,20 +239,17 @@ describe("writable Git checkout safety", () => {
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(before);
   });
 
-  test("moves an ignored file in the way of an incoming one aside, and fast-forwards", () => {
+  test("refuses an incoming overwrite of an ignored file without losing it", () => {
     const fixture = makeWritableFixture();
     fs.appendFileSync(path.join(fixture.checkout, ".git", "info", "exclude"), "content/lessons/ignored.md\n");
     const local = path.join(fixture.contentRoot, "lessons", "ignored.md");
     fs.writeFileSync(local, "ignored work\n", "utf8");
+    const before = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
     const revision = pushUpstream(fixture, { "lessons/ignored.md": "upstream\n" });
 
-    const { result, warnings } = withWarnings(() => update(fixture, revision));
-
-    expect(result.resolvedRevision).toBe(revision);
-    expect(fs.readFileSync(local, "utf8")).toBe("upstream\n");
-    const moved = displacedFrom(fixture.checkout, "content/lessons/ignored.md");
-    expect(fs.readFileSync(moved, "utf8")).toBe("ignored work\n");
-    expect(warnings).toEqual([expect.stringContaining(`moved content/lessons/ignored.md to ${moved}`)]);
+    expect(() => update(fixture, revision)).toThrow(/would be overwritten/);
+    expect(fs.readFileSync(local, "utf8")).toBe("ignored work\n");
+    expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(before);
   });
 
   test("refusal names the configured path, the blocking file and how to proceed", () => {
@@ -359,49 +309,17 @@ describe("writable Git checkout safety", () => {
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
   });
 
-  test("a wrong origin still refuses a dirty checkout untouched", () => {
+  test("an origin spelled otherwise than the configured URL is pulled from as it is", () => {
     const fixture = makeWritableFixture();
     const edited = path.join(fixture.contentRoot, "lessons", "seed.md");
     fs.writeFileSync(edited, "dirty work\n", "utf8");
-    git(["-C", fixture.checkout, "remote", "set-url", "origin", "https://example.org/other/repo.git"]);
-    const revision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
+    const origin = `file://${fixture.remote}`;
+    git(["-C", fixture.checkout, "remote", "set-url", "origin", origin]);
+    const revision = pushUpstream(fixture, { "lessons/new.md": "new\n" });
 
-    expect(() => update(fixture, revision)).toThrow(/different origin/);
+    expect(update(fixture, revision).resolvedRevision).toBe(revision);
+    expect(git(["-C", fixture.checkout, "config", "remote.origin.url"])).toBe(origin);
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
-  });
-
-  test("an origin that differs only by the credential in its URL is the same origin", () => {
-    const fixture = makeWritableFixture();
-    const url = "https://127.0.0.1:9/owner/repo.git";
-    git(["-C", fixture.checkout, "remote", "set-url", "origin", "https://akm:secret@127.0.0.1:9/owner/repo"]);
-    const update = () =>
-      syncExistingWritableCheckout(
-        parsedRef(url),
-        resolvedRef(url, "0".repeat(40)),
-        fixture.contentRoot,
-        "2026-01-01T00:00:00.000Z",
-      );
-
-    // Past the origin check: the fetch from the unreachable address is what fails, and its message has no credential.
-    expect(update).toThrow(/could not fetch origin/);
-    expect(update).not.toThrow(/secret/);
-  });
-
-  test("an origin that a git insteadOf rule rewrites is the same origin", () => {
-    const fixture = makeWritableFixture();
-    const url = "https://127.0.0.1:9/owner/repo.git";
-    git(["-C", fixture.checkout, "remote", "set-url", "origin", url]);
-    git(["-C", fixture.checkout, "config", "url.ssh://git@127.0.0.1:9/.insteadOf", "https://127.0.0.1:9/"]);
-    const update = () =>
-      syncExistingWritableCheckout(
-        parsedRef(url),
-        resolvedRef(url, "0".repeat(40)),
-        fixture.contentRoot,
-        "2026-01-01T00:00:00.000Z",
-      );
-
-    // Past the origin check: the fetch from the unreachable address is what fails.
-    expect(update).toThrow(/could not fetch origin/);
   });
 
   test("a failed fetch keeps local work and reports the failure", () => {
@@ -444,13 +362,12 @@ describe("writable Git checkout safety", () => {
     git(["-C", both.author, "push"]);
     const remoteRevision = git(["-C", both.author, "rev-parse", "HEAD"]);
 
-    const result = syncExistingWritableCheckout(
+    syncExistingWritableCheckout(
       parsedRef(both.remote),
       resolvedRef(both.remote, remoteRevision),
       both.contentRoot,
       "2026-01-01T00:00:00.000Z",
     );
-    expect(result.pulled?.outcome).toMatch(/merged/);
     expect(fs.existsSync(path.join(both.contentRoot, "lessons", "local.md"))).toBe(true);
     expect(fs.existsSync(path.join(both.contentRoot, "lessons", "upstream.md"))).toBe(true);
   });
@@ -476,7 +393,7 @@ describe("writable Git checkout safety", () => {
     expect(fs.readFileSync(path.join(fixture.contentRoot, "lessons", "seed.md"), "utf8")).toBe("seed\n");
   });
 
-  test("moves ignored local content an upstream file would overwrite out of the working tree", () => {
+  test("rejects an upstream file that would overwrite ignored local content", () => {
     const fixture = makeWritableFixture();
     fs.appendFileSync(path.join(fixture.checkout, ".git", "info", "exclude"), "content/secrets/local.env\n");
     const localSecret = path.join(fixture.contentRoot, "secrets", "local.env");
@@ -494,20 +411,16 @@ describe("writable Git checkout safety", () => {
     git(["-C", fixture.author, "push"]);
     const revision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
 
-    const { warnings } = withWarnings(() =>
+    expect(() =>
       syncExistingWritableCheckout(
         parsedRef(fixture.remote),
         resolvedRef(fixture.remote, revision),
         fixture.contentRoot,
         "2026-01-01T00:00:00.000Z",
       ),
-    );
-
-    expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(revision);
-    expect(fs.readFileSync(localSecret, "utf8")).toBe("UPSTREAM VALUE\n");
-    const moved = displacedFrom(fixture.checkout, "content/secrets/local.env");
-    expect(fs.readFileSync(moved, "utf8")).toBe("LOCAL SECRET\n");
-    expect(warnings).toEqual([expect.stringContaining(`moved content/secrets/local.env to ${moved}`)]);
+    ).toThrow(/would be overwritten/);
+    expect(fs.readFileSync(localSecret, "utf8")).toBe("LOCAL SECRET\n");
+    expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).not.toBe(revision);
   });
 
   test("preserves ignored content created in the final pre-merge race window", () => {
