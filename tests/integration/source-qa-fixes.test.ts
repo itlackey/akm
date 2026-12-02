@@ -19,6 +19,7 @@ import { akmAdd } from "../../src/commands/sources/source-add";
 import { addStash } from "../../src/commands/sources/source-manage";
 import { loadConfig, saveConfig } from "../../src/core/config/config";
 import { ConfigError } from "../../src/core/errors";
+import { getRegistryCacheDir } from "../../src/core/paths";
 import { akmIndex } from "../../src/indexer/indexer";
 import { readLockfile } from "../../src/integrations/lockfile";
 import * as gitProvider from "../../src/sources/providers/git";
@@ -69,11 +70,11 @@ afterEach(() => {
   stashDir = "";
 });
 
-/** Mock `syncMirroredRepo` to mirror a repo into the update's staging cache root, as the git provider does. */
+/** Mock `syncMirroredRepo` to mirror a repo into its cache, as the git provider does. */
 function mockGitMirror(): ReturnType<typeof spyOn> {
-  return spyOn(gitProvider, "syncMirroredRepo").mockImplementation(async (source, options) => {
+  return spyOn(gitProvider, "syncMirroredRepo").mockImplementation(async (source) => {
     const url = gitProvider.parseGitRepoUrl(source.url ?? "").canonicalUrl;
-    const paths = gitProvider.getCachePaths(url, options?.cacheRootDir);
+    const paths = gitProvider.getCachePaths(url);
     makeStashDir(paths.repoDir);
     return {
       id: url,
@@ -89,11 +90,10 @@ function mockGitMirror(): ReturnType<typeof spyOn> {
   });
 }
 
-/** Mock `syncFromRef` to fetch left-pad into the update's staging cache root, as the npm provider does. */
+/** Mock `syncFromRef` to fetch left-pad into the registry cache, as the npm provider does. */
 function mockNpmFetch(): ReturnType<typeof spyOn> {
-  return spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
-    if (!options?.cacheRootDir) throw new Error("update did not provide a staging cache root");
-    const cacheDir = path.join(options.cacheRootDir, "left-pad-cache");
+  return spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async () => {
+    const cacheDir = path.join(getRegistryCacheDir(), "left-pad-cache");
     const contentDir = path.join(cacheDir, "content");
     makeStashDir(contentDir);
     return {
@@ -435,15 +435,15 @@ describe("issue #19: akm bundle update website sources", () => {
     // `plainSynced` rather than vanishing into an empty `processed: []` that
     // renders identically to a true no-op.
     expect(result.plainSynced).toEqual([{ id: "test-git", kind: "git", ref: "https://github.com/example/repo" }]);
-    // updateGitSource refreshes once into an isolated cache root. The indexer
-    // is deliberately told not to hydrate again, otherwise a second fetch
-    // could bypass the audit boundary.
+    // updateGitSource refreshes the mirror once. The indexer is deliberately
+    // told not to hydrate again, otherwise a second fetch could bypass the
+    // audit boundary.
     expect(syncSpy).toHaveBeenCalledTimes(1);
     expect(syncSpy).toHaveBeenCalledWith(
       expect.objectContaining({ name: "test-git" }),
-      expect.objectContaining({ force: true, writable: false, cacheRootDir: expect.any(String) }),
+      expect.objectContaining({ force: true, writable: false }),
     );
-    // The audited mirror was published to the live cache path.
+    // The mirror is at the live cache path.
     const livePaths = gitProvider.getCachePaths("https://github.com/example/repo");
     expect(fs.existsSync(path.join(livePaths.repoDir, "knowledge"))).toBe(true);
     syncSpy.mockRestore();
@@ -497,7 +497,7 @@ describe("update preserves entry.source for writable installed entries", () => {
     let auditedHead = "";
     const syncSpy = spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
       const stagedRoot = options?.writableRoot;
-      if (!stagedRoot) throw new Error("writable update did not pass a staged root");
+      if (!stagedRoot) throw new Error("writable update did not pass its checkout");
       fs.writeFileSync(path.join(stagedRoot, "knowledge", "revision.md"), "writable audited new\n");
       git(stagedRoot, ["add", "-A"]);
       git(stagedRoot, ["commit", "-m", "audited revision"]);
@@ -531,17 +531,9 @@ describe("update preserves entry.source for writable installed entries", () => {
       result = await akmUpdate({ target: "github:dimm-city/agent-stash", stashDir });
       expect(syncSpy).toHaveBeenCalledTimes(1);
       const updateOptions = syncSpy.mock.calls[0]?.[1];
-      expect(updateOptions).toEqual(
-        expect.objectContaining({
-          force: false,
-          writable: true,
-          writableRoot: expect.stringContaining(".akm-update-stage-"),
-        }),
-      );
-      expect(updateOptions?.writableRoot).not.toBe(stashRoot);
-      const stagedWritableRoot = updateOptions?.writableRoot;
-      if (!stagedWritableRoot) throw new Error("update did not pass a staged writable root");
-      expect(updateOptions?.writableRequiredRoots).toEqual([stagedWritableRoot]);
+      // The live checkout is pulled in place: no staging copy.
+      expect(updateOptions).toEqual(expect.objectContaining({ force: false, writable: true, writableRoot: stashRoot }));
+      expect(updateOptions?.writableRequiredRoots).toEqual([stashRoot]);
     } finally {
       syncSpy.mockRestore();
       mirrorSpy.mockRestore();
@@ -605,6 +597,7 @@ describe("update preserves entry.source for writable installed entries", () => {
       expect(syncSpy).toHaveBeenCalledWith("github:dimm-city/agent-stash", {
         writable: true,
         writableRoot: stashRoot,
+        name: "dimm-city-agent-stash",
         writableRequiredRoots: [stashRoot],
       });
     } finally {

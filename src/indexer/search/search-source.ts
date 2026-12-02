@@ -14,7 +14,6 @@ import { warn } from "../../core/warn";
 import { resolveWritable } from "../../core/write-source";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { resolveSourceProviderFactory } from "../../sources/provider-factory";
-import { gitBundleCheckout } from "../../sources/providers/git-checkout";
 import { ensureWebsiteMirror } from "../../sources/snapshot-fetchers/website-ingest";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -213,9 +212,9 @@ export function resolveSourceEntries(overrideStashDir?: string | null, existingC
  * The content directory the indexer should walk for a config entry: `{ dir }`, or `{ error }` with the
  * provider's own reason there is none, so the caller can skip the entry and say why.
  *
- * A git bundle's is its checkout's ({@link gitBundleCheckout}, which writes use too). Otherwise each provider owns its
- * own path: an npm bundle's lock row records it, and for any other entry we instantiate the registered
- * {@link import("../../sources/provider").SourceProvider} and call `provider.path()`.
+ * Each provider owns its own path: an npm bundle's lock row records it, and for any other entry we instantiate the
+ * registered {@link import("../../sources/provider").SourceProvider} and call `provider.path()` (a git bundle's is its
+ * checkout's, which writes use too).
  */
 export function resolveEntryContent(entry: SourceConfigEntry): { dir: string } | { error: string } {
   // A git bundle's lock row is one step of gitBundleCheckout's order, below.
@@ -226,9 +225,7 @@ export function resolveEntryContent(entry: SourceConfigEntry): { dir: string } |
   if (!factory) return { error: `no source provider is registered for type "${entry.type}"` };
 
   try {
-    if (entry.type !== "git") return { dir: factory(entry).path() };
-    const checkout = gitBundleCheckout(entry);
-    return checkout ? { dir: checkout.contentRoot } : { error: "git bundle has no URL" };
+    return { dir: factory(entry).path() };
   } catch (err) {
     return { error: toErrorMessage(err) };
   }

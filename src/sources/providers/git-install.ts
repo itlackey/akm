@@ -7,13 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../../core/common";
 import { ConfigError, UsageError } from "../../core/errors";
-import {
-  comparableRemoteUrl,
-  type DisplacedFile,
-  moveIgnoredFilesAside,
-  runGit,
-  warnDisplaced,
-} from "../../core/git-run";
+import { comparableRemoteUrl, runGit } from "../../core/git-run";
 import { getRegistryCacheDir } from "../../core/paths";
 import {
   gitCredentialEnvironment,
@@ -23,6 +17,7 @@ import {
   validateGitUrl,
 } from "../../registry/resolve";
 import type { ParsedGitRef } from "../../registry/types";
+import { pullBundle } from "./git-pull";
 import type { SourceLockData, SyncOptions } from "./install-types";
 import { buildInstallCacheDir, detectStashRoot, isDirectory } from "./provider-utils";
 
@@ -37,12 +32,11 @@ export function localWorkError(message: string): ConfigError {
 
 /**
  * The one guard for a git checkout that akm is about to replace or delete. It refuses, naming what it found,
- * when the checkout holds uncommitted paths or commits that are not on `upstream` (`false` skips the commit
- * check, for a fast-forward that keeps them; omitted compares against the checkout's own upstream, else every
- * remote). The refusal is an environment error: the work is the person's, and only they can move it.
+ * when the checkout holds uncommitted paths or commits that are not on its upstream (else on any remote).
+ * The refusal is an environment error: the work is the person's, and only they can move it.
  * `subject` names the live checkout in the message; `repoDir` is the directory inspected.
  */
-export function assertNoLocalWork(repoDir: string, subject: string, upstream?: string | false): void {
+export function assertNoLocalWork(repoDir: string, subject: string): void {
   const status = runGit(["-C", repoDir, "-c", "core.quotePath=false", "status", "--porcelain"]);
   if (status.error || status.status !== 0) {
     throw new UsageError(
@@ -55,10 +49,8 @@ export function assertNoLocalWork(repoDir: string, subject: string, upstream?: s
     .map((line) => line.slice(3));
   const found: string[] = [];
   if (paths.length > 0) found.push(`uncommitted changes: ${listShown(paths)}`);
-  if (upstream !== false) {
-    const unpushed = unpushedCommits(repoDir, upstream);
-    if (unpushed.commits.length > 0) found.push(`commits not on ${unpushed.against}: ${listShown(unpushed.commits)}`);
-  }
+  const unpushed = unpushedCommits(repoDir);
+  if (unpushed.commits.length > 0) found.push(`commits not on ${unpushed.against}: ${listShown(unpushed.commits)}`);
   if (found.length === 0) return;
   throw localWorkError(`${subject} holds local work that would be lost; it has ${found.join("; it has ")}.`);
 }
@@ -68,17 +60,14 @@ export function assertCheckoutHasNoLocalWork(dir: string, subject: string): void
   if (fs.existsSync(path.join(dir, ".git"))) assertNoLocalWork(dir, subject);
 }
 
-function listShown(items: string[]): string {
+export function listShown(items: string[]): string {
   const more = items.length > DIRTY_PATHS_SHOWN ? ` (and ${items.length - DIRTY_PATHS_SHOWN} more)` : "";
   return `${items.slice(0, DIRTY_PATHS_SHOWN).join(", ")}${more}`;
 }
 
-function unpushedCommits(repoDir: string, upstream?: string): { against: string; commits: string[] } {
-  let against = upstream;
-  if (!against) {
-    const own = runGit(["-C", repoDir, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
-    against = own.status === 0 && own.stdout.trim() ? own.stdout.trim() : undefined;
-  }
+function unpushedCommits(repoDir: string): { against: string; commits: string[] } {
+  const own = runGit(["-C", repoDir, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+  const against = own.status === 0 && own.stdout.trim() ? own.stdout.trim() : undefined;
   const range = against ? [`${against}..HEAD`] : ["HEAD", "--not", "--remotes"];
   const log = runGit(["-C", repoDir, "log", "--oneline", ...range]);
   if (log.error || log.status !== 0) {
@@ -162,25 +151,13 @@ function gitRelation(repoDir: string, target: string): { ahead: number; behind: 
 }
 
 /**
- * {@link moveIgnoredFilesAside} for an update: the files it moved or deleted, or a refusal naming why they could not be
- * moved, after which the step is not run. `shownDir` names the checkout in messages; a checkout shown under another
- * path is a staging copy of it, whose moves are discarded with it, so only the live checkout's are warned about.
- */
-export function clearIgnoredFiles(repoDir: string, target: string, shownDir = repoDir): DisplacedFile[] | undefined {
-  const cleared = moveIgnoredFilesAside(repoDir, target);
-  if ("blocked" in cleared) throw localWorkError(`Git checkout at ${shownDir}: ${cleared.blocked}.`);
-  if (shownDir === repoDir) warnDisplaced(repoDir, cleared.displaced);
-  return cleared.displaced;
-}
-
-/**
  * Whether a requested ref is a full commit hash rather than a branch or tag.
  *
  * Only the unambiguous 40-hex (SHA-1) and 64-hex (SHA-256) forms count. An
  * abbreviated hash is indistinguishable from a legal branch name, so it stays
  * on the `--branch` path where git itself reports the mismatch.
  */
-function isCommitSha(ref: string): boolean {
+export function isCommitSha(ref: string): boolean {
   return /^[0-9a-f]{40}$/i.test(ref) || /^[0-9a-f]{64}$/i.test(ref);
 }
 
@@ -239,20 +216,10 @@ async function doSyncGit(parsed: ParsedGitRef, options?: SyncOptions): Promise<S
   const resolved = await resolveRegistryArtifact(parsed, { gitCredential: options?.credential });
   const syncedAt = new Date().toISOString();
   if (options?.writable && options.writableRoot) {
-    return syncExistingWritableCheckout(
-      parsed,
-      resolved,
-      options.writableRoot,
-      syncedAt,
-      options.writableRequiredRoots,
-      options.credential,
-      options.allowLocalChanges,
-      options.displayRoot,
-    );
+    return syncExistingWritableCheckout(parsed, resolved, options.writableRoot, syncedAt, options);
   }
-  const cacheRootDir = options?.cacheRootDir ?? getRegistryCacheDir();
   const cacheDir = buildInstallCacheDir(
-    cacheRootDir,
+    getRegistryCacheDir(),
     parsed.source,
     parsed.id,
     options?.writable ? "writable" : resolved.resolvedRevision,
@@ -264,15 +231,7 @@ async function doSyncGit(parsed: ParsedGitRef, options?: SyncOptions): Promise<S
   // can be committed; an older extracted snapshot is not eligible.
   if (isDirectory(extractedDir) && (!options?.writable || isDirectory(path.join(extractedDir, ".git")))) {
     if (options?.writable) {
-      return syncExistingWritableCheckout(
-        parsed,
-        resolved,
-        detectStashRoot(extractedDir),
-        syncedAt,
-        options.writableRequiredRoots,
-        options.credential,
-        options.allowLocalChanges,
-      );
+      return syncExistingWritableCheckout(parsed, resolved, detectStashRoot(extractedDir), syncedAt, options);
     }
     try {
       if (options?.force) {
@@ -381,130 +340,51 @@ async function doSyncGit(parsed: ParsedGitRef, options?: SyncOptions): Promise<S
   };
 }
 
+/**
+ * Bring an existing writable install's checkout up to date in place ({@link pullBundle}), after checking it is the
+ * checkout of the requested repository. The configured content roots must survive the update.
+ */
 export function syncExistingWritableCheckout(
   parsed: ParsedGitRef,
   resolved: Awaited<ReturnType<typeof resolveRegistryArtifact>>,
   contentRoot: string,
   syncedAt: string,
-  requiredRoots: readonly string[] = [],
-  credential?: string,
-  allowLocalChanges = false,
-  displayRoot?: string,
+  options: SyncOptions = {},
 ): SourceLockData {
   const root = path.resolve(contentRoot);
-  // Messages name the live checkout, not the staging copy an update works in.
-  const shownRoot = displayRoot ? path.resolve(displayRoot) : root;
   const repoResult = runGit(["-C", root, "rev-parse", "--show-toplevel"]);
   if (repoResult.status !== 0 || !repoResult.stdout.trim()) {
     throw new UsageError(
-      `Writable Git install at ${shownRoot} is not a checkout; refusing to replace it because it may contain local work.`,
+      `Writable Git install at ${root} is not a checkout; refusing to replace it because it may contain local work.`,
     );
   }
   const repoDir = path.resolve(repoResult.stdout.trim());
   if (!isWithin(root, repoDir)) {
-    throw new UsageError(`Writable Git content root ${shownRoot} resolves outside its checkout at ${repoDir}.`);
+    throw new UsageError(`Writable Git content root ${root} resolves outside its checkout at ${repoDir}.`);
   }
-  const shownRepo = path.resolve(shownRoot, path.relative(root, repoDir));
 
   const origin = comparableRemoteUrl(repoDir, "origin");
   if (origin === undefined || origin !== comparableRemoteUrl(repoDir, parsed.url)) {
     throw new UsageError(
-      `Writable Git install at ${shownRoot} points at a different origin; refusing to update or replace the checkout.`,
+      `Writable Git install at ${root} points at a different origin; refusing to update or replace the checkout.`,
     );
   }
 
-  // Only the staged `bundle update` path leaves local changes to git's own fast-forward protection.
-  if (!allowLocalChanges) {
-    assertNoLocalWork(repoDir, `Writable Git install at ${shownRoot}`, false);
-  }
-
-  if (parsed.requestedRef) {
-    const branch = runGit(["-C", repoDir, "branch", "--show-current"]);
-    const expectedBranch = parsed.requestedRef.replace(/^refs\/heads\//, "");
-    if (branch.status !== 0 || !branch.stdout.trim() || branch.stdout.trim() !== expectedBranch) {
-      throw new UsageError(
-        `Writable Git install at ${shownRoot} is checked out on a different branch than requested ref "${parsed.requestedRef}".`,
-      );
-    }
-  }
-
-  const shallow = runGit(["-C", repoDir, "rev-parse", "--is-shallow-repository"]);
-  const fetchArgs = ["-C", repoDir, "fetch", "--prune", "--tags"];
-  if (shallow.status === 0 && shallow.stdout.trim() === "true") fetchArgs.push("--unshallow");
-  fetchArgs.push("origin");
-  if (parsed.requestedRef) fetchArgs.push(parsed.requestedRef);
-  const fetch = runGit(fetchArgs, { timeout: 120_000, env: gitCredentialEnvironment(credential) });
-  if (fetch.status !== 0) {
-    throw new UsageError(
-      `Writable Git install at ${shownRoot} could not fetch its expected origin; local work was preserved. ${fetch.stderr.trim()}`,
-    );
-  }
-
-  let targetRevision = resolved.resolvedRevision;
-  if (targetRevision) {
-    const resolvedTarget = runGit(["-C", repoDir, "rev-parse", "--verify", `${targetRevision}^{commit}`]);
-    if (resolvedTarget.status === 0) targetRevision = resolvedTarget.stdout.trim();
-    else targetRevision = undefined;
-  }
-  if (!targetRevision) {
-    const fallbackTarget = runGit([
-      "-C",
-      repoDir,
-      "rev-parse",
-      "--verify",
-      parsed.requestedRef ? "FETCH_HEAD" : "@{u}",
-    ]);
-    if (fallbackTarget.status !== 0 || !fallbackTarget.stdout.trim()) {
-      throw new UsageError(`Writable Git install at ${shownRoot} has no verifiable upstream revision.`);
-    }
-    targetRevision = fallbackTarget.stdout.trim();
-  }
-
-  const relation = gitRelation(repoDir, targetRevision);
+  const requiredRoots = options.writableRequiredRoots ?? [];
   const rootsToPreserve = [...new Set([root, ...requiredRoots.map((candidate) => path.resolve(candidate))])];
   for (const requiredRoot of rootsToPreserve) {
     if (!isWithin(requiredRoot, repoDir)) {
       throw new UsageError(`Configured Git root ${requiredRoot} resolves outside ${repoDir}.`);
     }
   }
-
-  if (relation.behind > 0) {
-    if (relation.ahead > 0) {
-      // ahead > 0 guarantees commits the target does not hold, so this names them and refuses.
-      assertNoLocalWork(repoDir, `Writable Git install at ${shownRoot}`, targetRevision);
-    }
-
-    for (const requiredRoot of rootsToPreserve) {
-      const relative = path.relative(repoDir, requiredRoot).replaceAll(path.sep, "/");
-      if (!relative) continue;
-      const tree = runGit(["-C", repoDir, "ls-tree", "-d", "-z", "--name-only", targetRevision, "--", relative]);
-      const names = tree.stdout.split("\0").filter(Boolean);
-      if (tree.status !== 0 || !names.includes(relative)) {
-        throw new UsageError(
-          `Writable Git update would remove configured content root ${requiredRoot}; the existing checkout was left unchanged.`,
-        );
-      }
-    }
-
-    if (!allowLocalChanges) {
-      assertNoLocalWork(repoDir, `Writable Git install at ${shownRoot}`, false);
-    }
-    clearIgnoredFiles(repoDir, targetRevision, shownRepo);
-    // Git itself refuses (and changes nothing) when the fast-forward would overwrite local work.
-    const merge = runGit(["-C", repoDir, "merge", "--ff-only", "--no-overwrite-ignore", targetRevision], {
-      timeout: 120_000,
-    });
-    if (merge.status !== 0) {
-      throw localWorkError(
-        `Writable Git install at ${shownRoot} cannot fast-forward without overwriting local work; nothing was changed. ${merge.stderr.trim()}`,
-      );
-    }
-  }
-  for (const requiredRoot of rootsToPreserve) {
-    if (!isDirectory(requiredRoot)) {
-      throw new UsageError(`Writable Git update did not preserve configured content root ${requiredRoot}.`);
-    }
-  }
+  const pulled = pullBundle({
+    name: options.name ?? parsed.id,
+    repoDir,
+    writable: true,
+    ref: parsed.requestedRef,
+    env: gitCredentialEnvironment(options.credential),
+    contentRoots: rootsToPreserve,
+  });
   const head = runGit(["-C", repoDir, "rev-parse", "HEAD"]);
   return {
     id: resolved.id,
@@ -512,12 +392,13 @@ export function syncExistingWritableCheckout(
     ref: resolved.ref,
     artifactUrl: resolved.artifactUrl,
     resolvedVersion: resolved.resolvedVersion,
-    resolvedRevision: head.status === 0 ? head.stdout.trim() : targetRevision,
+    resolvedRevision: head.status === 0 ? head.stdout.trim() : resolved.resolvedRevision,
     contentDir: root,
     cacheDir: repoDir,
     extractedDir: repoDir,
     writable: true,
     syncedAt,
+    pulled,
   };
 }
 

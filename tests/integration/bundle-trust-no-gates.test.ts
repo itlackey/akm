@@ -56,9 +56,9 @@ describe("bundle add and update carry no env-key gate (#1237)", () => {
   test("bundle add and bundle update --all of a registry bundle with PATH in env/ succeed with no flag", async () => {
     const root = bundleWithPathEnv("akm-1237-registry");
     const ref = "npm:team-bundle";
-    // Into the cache root it is given (the update's staging root) or the registry cache, as the npm provider does.
-    const spy = spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
-      const cacheDir = path.join(options?.cacheRootDir ?? getRegistryCacheDir(), "npm-team-bundle", "1.0.0");
+    // Into the registry cache, as the npm provider does.
+    const spy = spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async () => {
+      const cacheDir = path.join(getRegistryCacheDir(), "npm-team-bundle", "1.0.0");
       const extractedDir = path.join(cacheDir, "extracted");
       fs.cpSync(root, extractedDir, { recursive: true });
       return {

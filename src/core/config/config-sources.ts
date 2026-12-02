@@ -10,7 +10,6 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { lockContentRootFor } from "../../integrations/lockfile";
-import { formatGitLocator, parseGitLocator } from "../../sources/providers/git-locator";
 import { ConfigError } from "../errors";
 import type { AkmConfig, BundleConfigEntry, ConfiguredSource, SourceConfigEntry, SourceSpec } from "./config-types";
 
@@ -314,11 +313,15 @@ export function installedSourceDescriptor(
   return { path: stashRoot };
 }
 
+/** The spelling stored for an installed git ref: GitHub shorthand `[github:]<owner>/<repo>[#<ref>]` as its web URL. */
 function normalizeInstalledGitRef(source: string, ref: string): string {
   if (ref.startsWith("git+")) return ref.slice(4);
-  if (ref.startsWith("github:")) return formatGitLocator(parseGitLocator(ref));
   const bareShorthand = source === "github" && /^[^/:#]+\/[^/#]+(?:#.+)?$/.test(ref);
-  return bareShorthand ? formatGitLocator(parseGitLocator(`github:${ref}`)) : ref;
+  const shorthand = ref.startsWith("github:") ? ref.slice("github:".length) : bareShorthand ? ref : undefined;
+  if (shorthand === undefined) return ref;
+  const [repo = "", branch] = shorthand.split(/#(.*)/s);
+  const url = `https://github.com/${repo.replace(/\.git$/i, "")}`;
+  return branch ? `${url}/tree/${branch}` : url;
 }
 
 /**

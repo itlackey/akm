@@ -22,6 +22,7 @@ import type { AkmConfig, BundleConfigEntry } from "../../core/config/config";
 import { bundleEntryToSourceEntry, getSources, loadConfig, mutateConfig } from "../../core/config/config";
 import { retiredBundleComponents } from "../../core/config/config-file-forms";
 import { AkmError, ConfigError, NotFoundError, UsageError } from "../../core/errors";
+import { isGitBackedStash } from "../../core/git-path-safety";
 import { withAssetMutationLease } from "../../core/index-writer-lock";
 import { isPathAbsent } from "../../core/path-access";
 import { getDbPath, getRegistryCacheDir } from "../../core/paths";
@@ -41,9 +42,10 @@ import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { InstalledBundle, InstallKind } from "../../registry/types";
-import { getCachePaths, localWorkError, parseGitRepoUrl, runGit, syncMirroredRepo } from "../../sources/providers/git";
-import { gitBundleCheckout, gitCredentialFor } from "../../sources/providers/git-checkout";
-import { assertCheckoutHasNoLocalWork, clearIgnoredFiles, replaceDirectory } from "../../sources/providers/git-install";
+import { parseGitRepoUrl, syncMirroredRepo } from "../../sources/providers/git";
+import { gitBundleCheckout, gitCredentialFor, gitEnvFor } from "../../sources/providers/git-checkout";
+import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
+import { type Pulled, pullBundle } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
@@ -468,87 +470,6 @@ function incompleteFilesystemOutcome(id: string): UpdateSkippedItem {
 }
 
 /**
- * A fetched update that is not live yet. Every remote update fetches into a
- * staging directory beside its cache and only then is published: one rename
- * for a read-only cache, a fast-forward for a writable checkout. A failed
- * update never touches the live content, the lock, or the index.
- */
-interface StagedUpdate {
-  /** True when publishing would move nothing: the live checkout is already at the fetched commit. */
-  unchanged?: boolean;
-  /** The ignored local files publishing moved out of its way. */
-  publish(): UpdateResultItem["displaced"];
-  cleanup(): void;
-}
-
-function createStagingParent(parent: string): string {
-  fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
-  return fs.mkdtempSync(path.join(parent, ".akm-update-stage-"));
-}
-
-function gitOrThrow(repoDir: string, args: string[]): string {
-  const result = runGit(["-C", repoDir, ...args], { timeout: 120_000 });
-  if (result.status !== 0) {
-    throw new UsageError(
-      `git ${args[0]} failed in ${repoDir}: ${result.stderr.trim() || result.stdout.trim() || "unknown error"}`,
-    );
-  }
-  return result.stdout.trim();
-}
-
-/** The current branch's upstream in the origin that the provider verified, when configured. */
-function originUpstream(repo: string): { ref: string; revision: string } | undefined {
-  // A detached HEAD names no branch, and an unborn one has no ref yet: neither has an upstream.
-  const branch = runGit(["-C", repo, "symbolic-ref", "-q", "HEAD"]);
-  if (branch.status !== 0) return undefined;
-  const [ref, remote] = gitOrThrow(repo, [
-    "for-each-ref",
-    "--format=%(upstream) %(upstream:remotename)",
-    branch.stdout.trim(),
-  ]).split(" ");
-  return ref && remote === "origin" ? { ref, revision: gitOrThrow(repo, ["rev-parse", "--verify", ref]) } : undefined;
-}
-
-/**
- * Publish a staged writable checkout: fast-forward the live checkout to
- * exactly the staged commit. Git refuses a non-fast-forward or a merge that
- * would overwrite local work, preserving those files in that case.
- */
-function fastForwardCheckout(
-  liveRepo: string,
-  stagedRepo: string,
-  expectedUpstream: ReturnType<typeof originUpstream>,
-): UpdateResultItem["displaced"] {
-  const head = gitOrThrow(stagedRepo, ["rev-parse", "HEAD"]);
-  const upstream = originUpstream(stagedRepo);
-  if (upstream?.ref !== expectedUpstream?.ref || originUpstream(liveRepo)?.ref !== expectedUpstream?.ref) {
-    throw new UsageError(`Writable Git install at ${liveRepo} changed its upstream while the update was prepared.`);
-  }
-  gitOrThrow(liveRepo, ["fetch", "--no-tags", stagedRepo, head, ...(upstream ? [upstream.ref] : [])]);
-  const displaced = clearIgnoredFiles(liveRepo, head);
-  if (upstream && expectedUpstream) {
-    // Use the tip Git fetched, not HEAD: local commits or a moving remote can
-    // make them differ. The pre-staging value preserves a concurrent live fetch.
-    gitOrThrow(liveRepo, ["update-ref", upstream.ref, upstream.revision, expectedUpstream.revision]);
-  }
-  const merge = runGit(["-C", liveRepo, "merge", "--ff-only", "--no-overwrite-ignore", head], { timeout: 120_000 });
-  if (merge.status !== 0 && upstream && expectedUpstream) {
-    // A refused publish publishes nothing: put the tracking ref back, unless another writer has moved it since.
-    runGit(["-C", liveRepo, "update-ref", upstream.ref, expectedUpstream.revision, upstream.revision]);
-  }
-  if (merge.status === null) {
-    // Spawn failure, timeout or signal: git may have been interrupted mid-checkout.
-    throw new UsageError(
-      `git merge did not finish in ${liveRepo} (${merge.error?.message ?? `killed by ${merge.signal}`}); the checkout may be partly updated. Check \`git status\` there.`,
-    );
-  }
-  if (merge.status === 0) return displaced;
-  throw localWorkError(
-    `Writable Git install at ${liveRepo} cannot fast-forward without overwriting local work; local work was preserved. ${merge.stderr.trim()}`,
-  );
-}
-
-/**
  * Reindex after an update. Sources are not re-fetched (the update just did
  * that) and detected adapters are not written to config.json — an update
  * leaves config alone; the next `akm index` records them.
@@ -628,96 +549,27 @@ async function unchangedManagedItem(managed: ManagedInstall, force: boolean): Pr
   };
 }
 
-/** Fetch a registry-managed install into staging without touching its live content. */
-async function stageManagedUpdate(
-  managed: ManagedInstall,
-  force: boolean,
-): Promise<{ synced: SourceLockData; staged: StagedUpdate }> {
+/**
+ * Fetch a registry-managed install: a writable checkout is pulled in place, anything else is fetched into its cache
+ * (a read-only one into the directory of its resolved revision).
+ */
+function syncManagedInstall(managed: ManagedInstall, force: boolean): Promise<SourceLockData> {
   const credential = gitCredentialFor(managed);
-
-  if (managed.writable && managed.localRoot) {
-    // A writable install is a checkout that may carry local commits: the
-    // provider fast-forwards a copy, and the live checkout is then
-    // fast-forwarded to exactly that fetched commit.
-    const topLevel = runGit(["-C", managed.localRoot, "rev-parse", "--show-toplevel"]);
-    if (topLevel.status !== 0 || !topLevel.stdout.trim()) {
-      throw new UsageError(`Writable Git install at ${managed.localRoot} is not a checkout; refusing to update it.`);
-    }
-    const liveRepo = topLevel.stdout.trim();
-    const expectedUpstream = originUpstream(liveRepo);
-    const stagingParent = createStagingParent(path.dirname(liveRepo));
-    const stagedRepo = path.join(stagingParent, path.basename(liveRepo));
-    try {
-      // asset-io: install
-      fs.cpSync(liveRepo, stagedRepo, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
-      const stagedRoot = path.join(stagedRepo, path.relative(liveRepo, fs.realpathSync(managed.localRoot)));
-      const fetched = await syncFromRef(managed.ref, {
-        force,
-        writable: true,
-        writableRoot: stagedRoot,
-        displayRoot: managed.localRoot,
-        allowLocalChanges: true,
-        writableRequiredRoots: managed.requiredRoots.map((root) =>
-          path.join(stagedRoot, path.relative(managed.localRoot, root)),
-        ),
-        ...(credential ? { credential } : {}),
-      });
-      return {
-        synced: { ...fetched, contentDir: managed.localRoot, cacheDir: liveRepo, extractedDir: liveRepo },
-        staged: {
-          unchanged:
-            gitOrThrow(liveRepo, ["rev-parse", "HEAD"]) === gitOrThrow(stagedRepo, ["rev-parse", "HEAD"]) &&
-            expectedUpstream?.revision === originUpstream(stagedRepo)?.revision &&
-            originUpstream(liveRepo)?.revision === expectedUpstream?.revision,
-          publish: () => fastForwardCheckout(liveRepo, stagedRepo, expectedUpstream),
-          cleanup: () => cleanupDirectoryBestEffort(stagingParent, "bundle update"),
-        },
-      };
-    } catch (error) {
-      cleanupDirectoryBestEffort(stagingParent, "bundle update");
-      throw error;
-    }
-  }
-
-  if (managed.source === "local") {
-    // The user's own directory: nothing to fetch or publish.
-    const synced = await syncFromRef(managed.ref, { force, writable: managed.writable });
-    return {
-      synced,
-      staged: { publish: () => undefined, cleanup() {} },
-    };
-  }
-
-  const cacheRoot = getRegistryCacheDir();
-  const stagingParent = createStagingParent(cacheRoot);
-  try {
-    const fetched = await syncFromRef(managed.ref, {
-      force,
-      writable: false,
-      cacheRootDir: stagingParent,
-      ...(credential ? { credential } : {}),
-    });
-    const liveCacheDir = path.join(cacheRoot, path.relative(stagingParent, fetched.cacheDir));
-    const toLive = (candidate: string): string => path.join(liveCacheDir, path.relative(fetched.cacheDir, candidate));
-    return {
-      synced: {
-        ...fetched,
-        cacheDir: liveCacheDir,
-        contentDir: toLive(fetched.contentDir),
-        extractedDir: toLive(fetched.extractedDir),
-      },
-      staged: {
-        publish: () => void replaceDirectory(fetched.cacheDir, liveCacheDir),
-        cleanup: () => cleanupDirectoryBestEffort(stagingParent, "bundle update"),
-      },
-    };
-  } catch (error) {
-    cleanupDirectoryBestEffort(stagingParent, "bundle update");
-    throw error;
-  }
+  const pull = managed.writable && managed.localRoot !== "";
+  return syncFromRef(managed.ref, {
+    force,
+    writable: pull || (managed.writable && managed.source === "local"),
+    ...(pull
+      ? { writableRoot: managed.localRoot, writableRequiredRoots: managed.requiredRoots, name: managed.bundleKey }
+      : {}),
+    ...(credential ? { credential } : {}),
+  });
 }
 
-/** Fetch a plain git source into staging, publish it, and reindex. */
+/**
+ * Update a plain git source: its checkout is pulled in place; without one (not cloned yet, or a read-only snapshot,
+ * which keeps no `.git`) it is cloned afresh. Then reindex.
+ */
 async function syncGitPlainSource(
   config: AkmConfig,
   gitSource: ConfiguredSource,
@@ -727,45 +579,20 @@ async function syncGitPlainSource(
   const ref = gitSource.url ?? "";
   if (!gitSource.url) throw new ConfigError(`Git source "${id}" has no URL.`);
   const writable = config.bundles?.[id]?.writable === true;
-  const canonicalUrl = parseGitRepoUrl(gitSource.url).canonicalUrl;
-  const livePaths = getCachePaths(canonicalUrl);
-  // A read-only refresh replaces the live directory; a checkout there is replaced only without local work.
-  // Checked before the fetch, and again right before the replacement, since work can appear in between.
-  const assertLiveCheckoutHasNoWork = () => {
-    if (!writable) {
-      assertCheckoutHasNoLocalWork(livePaths.repoDir, `Git source checkout at ${livePaths.repoDir}`);
-    }
-  };
-  assertLiveCheckoutHasNoWork();
-  const stagingParent = createStagingParent(path.dirname(livePaths.rootDir));
-  try {
-    const stagedPaths = getCachePaths(canonicalUrl, stagingParent);
-    // A writable mirror may carry local commits: pull into a copy, then
-    // fast-forward the live checkout to it.
-    // asset-io: install
-    const liveCheckout = writable && fs.existsSync(livePaths.repoDir);
-    const expectedUpstream = liveCheckout ? originUpstream(livePaths.repoDir) : undefined;
-    // asset-io: install
-    if (liveCheckout) fs.cpSync(livePaths.rootDir, stagedPaths.rootDir, { recursive: true, preserveTimestamps: true });
+  const checkout = gitBundleCheckout(gitSource);
+  let pulled: Pulled | undefined;
+  if (checkout && isGitBackedStash(checkout.repoDir)) {
+    const locatorRef = parseGitRepoUrl(gitSource.url).ref;
+    const target = { name: id, repoDir: checkout.repoDir, writable, env: gitEnvFor(gitSource) };
+    pulled = pullBundle(locatorRef ? { ...target, ref: locatorRef } : target);
+  } else {
     await syncMirroredRepo(gitSource, {
       force: true,
       writable,
-      cacheRootDir: stagingParent,
-      displayRoot: livePaths.repoDir,
       ...(gitSource.credential ? { credential: gitCredentialFor(gitSource) } : {}),
     });
-    let displaced: UpdateResultItem["displaced"];
-    const index = await publishAndIndex(stashDir, () => {
-      if (liveCheckout) displaced = fastForwardCheckout(livePaths.repoDir, stagedPaths.repoDir, expectedUpstream);
-      else {
-        assertLiveCheckoutHasNoWork();
-        replaceDirectory(stagedPaths.rootDir, livePaths.rootDir);
-      }
-    });
-    return { item: { id, kind: "git", ref, displaced }, index };
-  } finally {
-    cleanupDirectoryBestEffort(stagingParent, "bundle update");
   }
+  return { item: { id, kind: "git", ref, ...pulled }, index: await reindexAfterUpdate(stashDir) };
 }
 
 /**
@@ -813,8 +640,10 @@ async function updatePlainSource(
 }
 
 /**
- * Reconcile filesystem sources' current bytes without provider hydration. A build from earlier in this run counts
- * only when it scanned completely: a remote source may have reconciled before a later one finished hydrating, so an
+ * Pull each filesystem source whose directory is a git checkout ({@link pullBundle}), then reconcile their current
+ * bytes without provider hydration. One with nowhere to pull from is skipped; one that cannot be pulled fails, and
+ * with `isolate` (`--all`) the others still go on. A build from earlier in this run counts only when nothing was pulled
+ * and it scanned completely: a remote source may have reconciled before a later one finished hydrating, so an
  * incomplete or skipped one is retried once. A filesystem root that is really missing stays incomplete and is
  * reported without claiming reconciliation.
  */
@@ -822,20 +651,42 @@ async function reconcileFilesystemSources(
   sources: ConfiguredSource[],
   stashDir: string,
   latest: IndexResult | undefined,
+  isolate = false,
 ): Promise<{ plainSynced: UpdatePlainSyncedItem[]; skipped: UpdateSkippedItem[]; index: IndexResult }> {
+  const pulled = new Map<string, Pulled>();
+  const notPulled: UpdateSkippedItem[] = [];
+  for (const source of sources) {
+    const id = source.name ?? source.path ?? "";
+    if (!source.path || !isGitBackedStash(source.path)) continue;
+    try {
+      const pull = pullBundle({ name: id, repoDir: source.path, writable: resolveWritable(source), path: true });
+      if (pull.skipped) notPulled.push({ id, kind: "filesystem", status: "skipped", reason: pull.outcome });
+      else pulled.set(id, pull);
+    } catch (error) {
+      if (!isolate) throw error;
+      notPulled.push(updateFailureOutcome(id, "filesystem", error));
+    }
+  }
   const index =
-    latest && !isSkippedIndexBuild(latest) && latest.scanComplete
+    latest && pulled.size === 0 && !isSkippedIndexBuild(latest) && latest.scanComplete
       ? latest
       : await withIndexBuildLock((build) => build({ stashDir, hydrateSources: false }));
-  const ids = sources.map((source) => source.name ?? source.path ?? "");
-  if (isSkippedIndexBuild(index)) return { plainSynced: [], skipped: ids.map(skippedFilesystemOutcome), index };
-  if (!index.scanComplete) return { plainSynced: [], skipped: ids.map(incompleteFilesystemOutcome), index };
-  const plainSynced = sources.map((source) => ({
-    id: source.name ?? source.path ?? "",
-    kind: "filesystem" as const,
-    ref: source.path ?? source.name ?? "",
-  }));
-  return { plainSynced, skipped: [], index };
+  const ids = sources
+    .map((source) => source.name ?? source.path ?? "")
+    .filter((id) => !notPulled.some((item) => item.id === id));
+  if (isSkippedIndexBuild(index))
+    return { plainSynced: [], skipped: [...notPulled, ...ids.map(skippedFilesystemOutcome)], index };
+  if (!index.scanComplete)
+    return { plainSynced: [], skipped: [...notPulled, ...ids.map(incompleteFilesystemOutcome)], index };
+  const plainSynced = sources
+    .filter((source) => ids.includes(source.name ?? source.path ?? ""))
+    .map((source) => ({
+      id: source.name ?? source.path ?? "",
+      kind: "filesystem" as const,
+      ref: source.path ?? source.name ?? "",
+      ...pulled.get(source.name ?? source.path ?? ""),
+    }));
+  return { plainSynced, skipped: notPulled, index };
 }
 
 /**
@@ -867,7 +718,7 @@ function managedInstallViewOfPlainNpm(npmSource: ConfiguredSource): ManagedInsta
 
 /**
  * Sync a single registry-managed install and return the processed record:
- * fetch into staging, publish, write its lock entry, reindex.
+ * fetch it, write its lock entry, reindex.
  *
  * Read-only installs are keyed by resolved revision. An unchanged revision
  * returns early: nothing is fetched or published. After a real change the new
@@ -884,42 +735,40 @@ async function updateManagedInstall(
   const unchanged = await unchangedManagedItem(managed, force);
   if (unchanged) return { item: unchanged };
 
-  const { synced, staged } = await stageManagedUpdate(managed, force);
-  try {
-    // A check that moved nothing is not an install: the last real install time stays.
-    const installedAt = staged.unchanged && managed.installedAt ? managed.installedAt : synced.syncedAt;
-    const installedEntry: InstalledBundle = {
-      id: managed.installId,
-      // Preserve the original source classification. syncFromRef() re-derives the
-      // source type from the ref scheme (e.g. "github:" → source: "github"), but
-      // an update should not reclassify an existing entry.
-      source: managed.source,
-      ref: synced.ref,
-      artifactUrl: synced.artifactUrl,
-      resolvedVersion: synced.resolvedVersion,
-      resolvedRevision: synced.resolvedRevision,
-      stashRoot: synced.contentDir,
-      cacheDir: synced.cacheDir,
-      installedAt,
-      writable: synced.writable ?? managed.writable,
-    };
-    const movedRoot =
-      managed.localRoot !== "" &&
-      path.resolve(managed.localRoot) !== path.resolve(synced.contentDir) &&
-      managed.source !== "local" &&
-      !managed.writable;
+  const synced = await syncManagedInstall(managed, force);
+  const versionChanged = (managed.resolvedVersion ?? "") !== (synced.resolvedVersion ?? "");
+  const revisionChanged = (managed.resolvedRevision ?? "") !== (synced.resolvedRevision ?? "");
+  // A pull that left the checkout at its locked commit is not an install: the last real install time stays.
+  const pulledNothing = synced.pulled !== undefined && !versionChanged && !revisionChanged;
+  const installedAt = pulledNothing && managed.installedAt ? managed.installedAt : synced.syncedAt;
+  const installedEntry: InstalledBundle = {
+    id: managed.installId,
+    // Preserve the original source classification. syncFromRef() re-derives the
+    // source type from the ref scheme (e.g. "github:" → source: "github"), but
+    // an update should not reclassify an existing entry.
+    source: managed.source,
+    ref: synced.ref,
+    artifactUrl: synced.artifactUrl,
+    resolvedVersion: synced.resolvedVersion,
+    resolvedRevision: synced.resolvedRevision,
+    stashRoot: synced.contentDir,
+    cacheDir: synced.cacheDir,
+    installedAt,
+    writable: synced.writable ?? managed.writable,
+  };
+  const movedRoot =
+    managed.localRoot !== "" &&
+    path.resolve(managed.localRoot) !== path.resolve(synced.contentDir) &&
+    managed.source !== "local" &&
+    !managed.writable;
 
-    const versionChanged = (managed.resolvedVersion ?? "") !== (synced.resolvedVersion ?? "");
-    const revisionChanged = (managed.resolvedRevision ?? "") !== (synced.resolvedRevision ?? "");
-    // Same commit as the live checkout and the same lock revision/version: the publish and the lock write would
-    // change nothing, so there is nothing to index. Local edits are not part of an update; the next build sees them.
-    const nothingNew = !force && staged.unchanged === true && !versionChanged && !revisionChanged;
-    let displaced: UpdateResultItem["displaced"];
-    const index = nothingNew
+  // The lock write would change nothing, so there is nothing to index. Local edits are not part of an update; the
+  // next build sees them.
+  const index =
+    !force && pulledNothing
       ? undefined
-      : await publishAndIndex(stashDir, async () => {
-          displaced = staged.publish();
-          await upsertLockEntry({
+      : await publishAndIndex(stashDir, () =>
+          upsertLockEntry({
             id: managed.bundleKey,
             // Preserve the STORED install kind: a `github:`-ref entry recorded as
             // source "git" must not be reclassified by the sync flow's re-derivation.
@@ -930,36 +779,33 @@ async function updateManagedInstall(
             integrity: synced.integrity ?? (synced.source === "local" ? "local" : undefined),
             localRoot: synced.contentDir,
             installedAt,
-          });
-        });
+          }),
+        );
 
-    if (movedRoot) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
-    const keptCheckout = leaveCheckout(managed.bundleKey, managed.source, managed.localRoot, synced.contentDir);
+  if (movedRoot) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
+  const keptCheckout = leaveCheckout(managed.bundleKey, managed.source, managed.localRoot, synced.contentDir);
 
-    return {
-      index,
-      item: {
-        id: managed.installId,
-        source: managed.source,
-        ref: managed.ref,
-        previous: {
-          resolvedVersion: managed.resolvedVersion,
-          resolvedRevision: managed.resolvedRevision,
-          cacheDir: managed.localRoot,
-        },
-        installed: { ...installedEntry, extractedDir: synced.extractedDir },
-        changed: {
-          version: versionChanged,
-          revision: revisionChanged,
-          any: versionChanged || revisionChanged,
-        },
-        keptCheckout,
-        displaced,
+  return {
+    index,
+    item: {
+      id: managed.installId,
+      source: managed.source,
+      ref: managed.ref,
+      previous: {
+        resolvedVersion: managed.resolvedVersion,
+        resolvedRevision: managed.resolvedRevision,
+        cacheDir: managed.localRoot,
       },
-    };
-  } finally {
-    staged.cleanup();
-  }
+      installed: { ...installedEntry, extractedDir: synced.extractedDir },
+      changed: {
+        version: versionChanged,
+        revision: revisionChanged,
+        any: versionChanged || revisionChanged,
+      },
+      keptCheckout,
+      ...synced.pulled,
+    },
+  };
 }
 
 /**
@@ -1063,7 +909,7 @@ export async function akmUpdate(input?: {
   const filesystemSources = plainSources.filter((source) => !isFetchedPlainSource(source));
   if (filesystemSources.length > 0) {
     try {
-      const reconciled = await reconcileFilesystemSources(filesystemSources, stashDir, latestIndex);
+      const reconciled = await reconcileFilesystemSources(filesystemSources, stashDir, latestIndex, true);
       plainSynced.push(...reconciled.plainSynced);
       skipped.push(...reconciled.skipped);
       latestIndex = reconciled.index;

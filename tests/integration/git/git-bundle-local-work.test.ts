@@ -5,14 +5,13 @@
 // an update or re-add that would is refused with SOURCE_HAS_LOCAL_WORK (exit 78), naming the work and the checkout's
 // real path.
 
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig, saveConfig } from "../../../src/core/config/config";
 import { readLockfile, upsertLockEntry } from "../../../src/integrations/lockfile";
-import * as gitProviderModule from "../../../src/sources/providers/git";
-import { getCachePaths, parseGitRepoUrl, syncMirroredRepo } from "../../../src/sources/providers/git";
+import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
 import { runCliCapture } from "../../_helpers/cli";
 import { type GitDaemon, startGitDaemon } from "../../_helpers/git-daemon";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, withTTY } from "../../_helpers/sandbox";
@@ -72,6 +71,17 @@ function withIgnoredSecret(root: string): string {
 function discardWork(root: string): void {
   git(["-C", root, "reset", "--hard", "origin/main"]);
   git(["-C", root, "clean", "-fd"]);
+}
+
+/** Push a commit to the bare origin from another clone. */
+function pushUpstream(): void {
+  const work = path.join(storage.root, "other");
+  git(["clone", bare, work]);
+  configure(work);
+  fs.writeFileSync(path.join(work, "upstream.md"), "upstream\n");
+  git(["-C", work, "add", "-A"]);
+  git(["-C", work, "commit", "-m", "upstream change"]);
+  git(["-C", work, "push", "origin", "main"]);
 }
 
 /** A plain (lockless) git source mirrored into the registry-index cache, with the same local work. */
@@ -169,8 +179,18 @@ afterEach(() => {
 describe("a git bundle checkout with local work", () => {
   test("a read-only refresh of a git source refuses, names the work and the live path, and deletes nothing", async () => {
     const root = await plainSourceWithLocalWork();
+    pushUpstream();
     makeReadOnly();
-    expectRefusedWithWork(await bundleCli("update", BUNDLE), root);
+    const result = await bundleCli("update", BUNDLE);
+    const text = `${result.stdout}${result.stderr}`;
+    expect(result.code, text).toBe(78);
+    expect(text).toContain("SOURCE_HAS_LOCAL_WORK");
+    // The commit is why: a read-only bundle is only fast-forwarded.
+    expect(text).toContain("unpushed work");
+    expect(text).toContain("a read-only bundle is only fast-forwarded");
+    expect(text).toContain(root);
+    expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");
+    expect(git(["-C", root, "log", "-1", "--format=%s"])).toBe("unpushed work");
   }, 90_000);
 
   test("removing a git source is refused with local work, and allowed once the work is discarded", async () => {
@@ -181,24 +201,16 @@ describe("a git bundle checkout with local work", () => {
     expect((await bundleCli("remove", BUNDLE, "--yes")).code).toBe(0);
   }, 90_000);
 
-  test("a diverged writable checkout is an environment error that names the live path", async () => {
+  test("a diverged writable checkout merges its upstream in place and keeps its work", async () => {
     const root = await checkoutWithLocalWork();
-    const work = path.join(storage.root, "other");
-    git(["clone", bare, work]);
-    configure(work);
-    fs.writeFileSync(path.join(work, "upstream.md"), "upstream\n");
-    git(["-C", work, "add", "-A"]);
-    git(["-C", work, "commit", "-m", "upstream change"]);
-    git(["-C", work, "push", "origin", "main"]);
+    pushUpstream();
 
     const result = await bundleCli("update", BUNDLE);
-    const text = `${result.stdout}${result.stderr}`;
-    expect(result.code, text).toBe(78);
-    expect(text).toContain("SOURCE_HAS_LOCAL_WORK");
-    expect(text).toContain("unpushed work");
-    expect(text).toContain(root);
-    expect(text).not.toContain(".akm-update-stage-");
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).processed[0].outcome).toBe("merged upstream");
+    expect(fs.existsSync(path.join(root, "upstream.md"))).toBe(true);
     expect(fs.existsSync(path.join(root, "knowledge", "committed.md"))).toBe(true);
+    expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");
   }, 90_000);
 
   test("a checkout made writable, then set read-only, is unregistered and left with its ignored secrets", async () => {
@@ -306,13 +318,10 @@ describe("a git bundle checkout with local work", () => {
     expect(fs.readFileSync(secret, "utf8")).toBe("s3cret\n");
   }, 90_000);
 
-  test("re-adding without --writable over the checkout refuses and keeps the work", async () => {
+  test("re-adding without --writable over the checkout pulls it in place and keeps the work", async () => {
     const root = await checkoutWithLocalWork();
     const readd = await bundleCli("add", `git+${GIT_URL}`, "--name", BUNDLE);
-    const text = `${readd.stdout}${readd.stderr}`;
-    expect(readd.code, text).toBe(78);
-    expect(text).toContain("SOURCE_HAS_LOCAL_WORK");
-    expect(text).toContain("uncommitted.md");
+    expect(readd.code, readd.stderr).toBe(0);
     expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");
     expect(git(["-C", root, "log", "-1", "--format=%s"])).toBe("unpushed work");
   }, 90_000);
@@ -328,13 +337,7 @@ describe("a git bundle checkout with local work", () => {
   test("a read-only update moves a bundle off its checkout to a snapshot and leaves the checkout with its work", async () => {
     const root = await checkoutWithLocalWork();
     const secret = withIgnoredSecret(root);
-    const work = path.join(storage.root, "other");
-    git(["clone", bare, work]);
-    configure(work);
-    fs.writeFileSync(path.join(work, "upstream.md"), "upstream\n");
-    git(["-C", work, "add", "-A"]);
-    git(["-C", work, "commit", "-m", "upstream change"]);
-    git(["-C", work, "push", "origin", "main"]);
+    pushUpstream();
     makeReadOnly();
 
     const updated = await bundleCli("update", BUNDLE);
@@ -345,26 +348,5 @@ describe("a git bundle checkout with local work", () => {
     expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");
     expect(git(["-C", root, "log", "-1", "--format=%s"])).toBe("unpushed work");
     expect(fs.readFileSync(secret, "utf8")).toBe("s3cret\n");
-  }, 90_000);
-
-  test("a git source that gains local work while its refresh is fetched is not replaced", async () => {
-    expect((await bundleCli("add", GIT_URL, "--provider", "git", "--name", BUNDLE, "--writable")).code).toBe(0);
-    const repoDir = getCachePaths(parseGitRepoUrl(GIT_URL).canonicalUrl).repoDir;
-    makeReadOnly();
-    const original = syncMirroredRepo;
-    const spy = spyOn(gitProviderModule, "syncMirroredRepo").mockImplementation(async (...args) => {
-      const result = await original(...args);
-      fs.writeFileSync(path.join(repoDir, "knowledge", "late.md"), "# Late work\n");
-      return result;
-    });
-    try {
-      const result = await bundleCli("update", BUNDLE);
-      const text = `${result.stdout}${result.stderr}`;
-      expect(result.code, text).toBe(78);
-      expect(text).toContain("late.md");
-    } finally {
-      spy.mockRestore();
-    }
-    expect(fs.readFileSync(path.join(repoDir, "knowledge", "late.md"), "utf8")).toBe("# Late work\n");
   }, 90_000);
 });

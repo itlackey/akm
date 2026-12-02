@@ -293,10 +293,8 @@ describe("akm bundle update: the update's embedding phase carries the stored cre
     // that path is already covered by the in-process akmIndex variant).
     capture.authHeaders.length = 0;
 
-    const syncSpy = spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
-      const cacheRootDir = options?.cacheRootDir;
-      if (!cacheRootDir) throw new Error("update did not provide an isolated cacheRootDir");
-      const updatedCacheDir = path.join(cacheRootDir, `${id}-cache`);
+    const syncSpy = spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async () => {
+      const updatedCacheDir = path.join(getRegistryCacheDir(), `${id}-cache-2`);
       const updatedContentDir = path.join(updatedCacheDir, "content");
       writeMarkdownFiles(updatedContentDir, 2, "updated");
       return {

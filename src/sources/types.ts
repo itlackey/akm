@@ -5,7 +5,6 @@
 import type { TargetRow } from "../commands/targets";
 import type { OkfProvenance } from "../core/adapter/types";
 import type { MarkdownTocEntry } from "../core/asset/markdown";
-import type { DisplacedFile } from "../core/git-run";
 import type { IncludeSelectors } from "../core/include";
 import type { ProjectView } from "../core/projects";
 import type { SkippedIndexReport } from "../indexer/index-build";
@@ -422,8 +421,11 @@ export interface UpdateResultItem {
   };
   /** The checkout this update moved the bundle off (it was set `writable: false`), left on disk for the person. */
   keptCheckout?: string;
-  /** Ignored local files that were in the way of the update: moved under `$GIT_DIR/akm/displaced/`, or deleted when identical. */
-  displaced?: DisplacedFile[];
+  /**
+   * What pulling the bundle's git checkout did: `up to date`, `fast-forwarded to upstream`, `merged upstream`,
+   * `pinned at v1 (+2 local commits)`, ... Absent when the update did not pull a checkout.
+   */
+  outcome?: string;
 }
 
 /**
@@ -436,8 +438,8 @@ export interface UpdatePlainSyncedItem {
   id: string;
   kind: "filesystem" | "git" | "website";
   ref: string;
-  /** As {@link UpdateResultItem.displaced}. */
-  displaced?: DisplacedFile[];
+  /** As {@link UpdateResultItem.outcome}. */
+  outcome?: string;
 }
 
 /**

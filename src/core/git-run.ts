@@ -36,12 +36,23 @@ export function comparableRemoteUrl(repoDir: string, remote: string): string | u
   return url.status === 0 ? redactUrlCredentials(url.stdout.trim()).replace(/(\.git)?\/*$/i, "") : undefined;
 }
 
+/** The commit `revision` names in `repoDir`; undefined when it names none. */
+export function readOptionalHead(repoDir: string, revision = "HEAD"): string | undefined {
+  const result = runGit(["-C", repoDir, "rev-parse", "--verify", revision]);
+  return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : undefined;
+}
+
 /** Whether `descendant` contains `ancestor` (a commit contains itself). */
 export function isAncestor(repoDir: string, ancestor: string, descendant: string): boolean {
   return runGit(["-C", repoDir, "merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
 }
 
 type Integration = { integrated?: string } | { blocked: string };
+
+/** The commit the branch at `head` left `upstream` (such as `@{u}`) at, as git's reflog of the upstream records it. */
+export function forkPoint(repoDir: string, upstream: string, head: string): string {
+  return runGit(["-C", repoDir, "merge-base", "--fork-point", upstream, head]).stdout.trim();
+}
 
 /**
  * Bring the branch at `head` onto `upstream`, the commit its upstream (`@{u}`) names after a fetch: nothing to do, a
@@ -58,7 +69,7 @@ type Integration = { integrated?: string } | { blocked: string };
  * `blocked` says why the branch must not be pushed; the branch is then where it was.
  */
 export function integrateFetchedUpstream(repoDir: string, remote: string, head: string, upstream: string): Integration {
-  const fork = runGit(["-C", repoDir, "merge-base", "--fork-point", "@{u}", head]).stdout.trim();
+  const fork = forkPoint(repoDir, "@{u}", head);
   const behind = isAncestor(repoDir, head, upstream);
   if (!fork && !behind) {
     return {
@@ -168,7 +179,7 @@ export function moveIgnoredFilesAside(
     try {
       displaced.push(moveAside(repoDir, target, file, path.join(displacedDir, `${file}.${stamp}`)));
     } catch (error) {
-      // The error's code, not its message: the message names the path in a staging copy, not the checkout.
+      // The error's code, not its message: the message repeats the paths this one already names.
       const why = (error as NodeJS.ErrnoException).code ?? String(error);
       const before = displaced.length > 0 ? `; already ${describeDisplaced(displaced)}` : "";
       return { blocked: `could not move the ignored local file ${file} out of the way (${why})${before}` };
@@ -242,7 +253,7 @@ function whyFailed(repoDir: string, upstream: string, run: SpawnSyncReturns<stri
 }
 
 function errorOf(run: SpawnSyncReturns<string>): string {
-  return run.stderr?.trim() || run.stdout?.trim() || "unknown error";
+  return run.stderr?.trim() || run.stdout?.trim() || (run.signal ? `killed by ${run.signal}` : "unknown error");
 }
 
 /** The commit an unfinished `git rebase --merge` is rebasing onto; undefined when none is in progress. */

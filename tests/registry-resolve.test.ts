@@ -333,6 +333,18 @@ describe("parseRegistryRef — a URL is never a registry id", () => {
     });
   });
 
+  test("a GitHub web URL's /tree/<ref> is the requested ref, slashes and all", () => {
+    expect(parseRegistryRef("https://github.com/o/r/tree/dev")).toMatchObject({
+      source: "github",
+      owner: "o",
+      repo: "r",
+      requestedRef: "dev",
+    });
+    expect(parseRegistryRef("https://github.com/o/r/tree/feature/x")).toMatchObject({ requestedRef: "feature/x" });
+    expect(parseRegistryRef("https://github.com/o/r#v1")).toMatchObject({ requestedRef: "v1" });
+    expect(parseRegistryRef("https://github.com/o/r")).not.toHaveProperty("requestedRef", expect.anything());
+  });
+
   test("a registry search result id is still refused", () => {
     expect(() => parseRegistryRef("skills-sh:org/skills/name")).toThrow(/registry search result ID/);
   });

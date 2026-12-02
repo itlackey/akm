@@ -131,8 +131,9 @@ Valid `--kind` values are the four bundle providers: `filesystem`, `git`,
 
 ## akm bundle update / akm bundle remove
 
-`akm bundle update` re-fetches git, npm, and website bundles into a staging
-directory, then publishes and indexes the result. Installing a bundle is the
+`akm bundle update` pulls a git bundle's checkout in place (a path bundle's too,
+when its directory is a git checkout), re-fetches npm and website bundles, then
+indexes the result. Installing a bundle is the
 trust decision: neither `add` nor `update` inspects its `env/` files, so a
 bundle that sets `PATH` in an env file installs and refreshes unattended with no
 flag. `akm bundle remove` disconnects a bundle and re-indexes without it.

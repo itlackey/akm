@@ -11,10 +11,11 @@ import { getSources, loadConfig, resolveConfiguredSources } from "../../core/con
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
-import { integrateFetchedUpstream, isAncestor, runGit } from "../../core/git-run";
+import { integrateFetchedUpstream, isAncestor, readOptionalHead, runGit } from "../../core/git-run";
 import { warn } from "../../core/warn";
 import { checkoutHolding, gitBundleCheckout, gitEnvFor } from "./git-checkout";
 import { parseGitRepoUrl } from "./git-provider";
+import { branchUpstream, currentBranch } from "./git-pull";
 
 export interface SaveGitStashResult {
   committed: boolean;
@@ -368,19 +369,9 @@ function nothingToCommit(
   };
 }
 
-interface UpstreamConfig {
-  remote: string;
-  mergeRef: string;
-}
-
-function readUpstreamConfig(repoDir: string): UpstreamConfig | undefined {
-  const branchRef = runGit(["-C", repoDir, "symbolic-ref", "--quiet", "HEAD"]);
-  if (branchRef.status !== 0 || !branchRef.stdout.trim()) return undefined;
-  const branch = branchRef.stdout.trim().replace(/^refs\/heads\//, "");
-  const remote = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.remote`]);
-  const merge = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.merge`]);
-  if (remote.status !== 0 || merge.status !== 0) return undefined;
-  return { remote: remote.stdout.trim(), mergeRef: merge.stdout.trim() };
+function readUpstreamConfig(repoDir: string): { remote: string; mergeRef: string } | undefined {
+  const branch = currentBranch(repoDir);
+  return branch ? branchUpstream(repoDir, branch) : undefined;
 }
 
 /**
@@ -520,11 +511,6 @@ function assertNoIgnoredExactPaths(repoDir: string, paths: string[]): void {
       `Exact Git publication path is ignored: ${ignored[0]}. Update .gitignore or choose a tracked destination before writing.`,
     );
   }
-}
-
-function readOptionalHead(repoDir: string, revision = "HEAD"): string | undefined {
-  const result = runGit(["-C", repoDir, "rev-parse", "--verify", revision]);
-  return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : undefined;
 }
 
 function readBranchRef(repoDir: string): string {

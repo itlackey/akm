@@ -82,15 +82,13 @@ describe("bundle update with an ignored local file in the way", () => {
     const result = await bundleCli("update", BUNDLE);
 
     expect(result.code, result.stderr).toBe(0);
-    const [displaced] = JSON.parse(result.stdout).processed[0].displaced;
-    expect(displaced.path).toBe("media/r.png");
-    expect(path.relative(path.join(root, ".git", "akm", "displaced"), displaced.movedTo)).toMatch(
-      /^media\/r\.png\.\d{8}T\d{6}\.\d{3}Z$/,
-    );
-    expect(fs.readFileSync(displaced.movedTo).equals(LOCAL)).toBe(true);
-    expect(result.stderr).toContain(
-      `${root}: ignored local files were in the way: moved media/r.png to ${displaced.movedTo}`,
-    );
+    const displacedDir = path.join(root, ".git", "akm", "displaced", "media");
+    const moved = fs.readdirSync(displacedDir);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatch(/^r\.png\.\d{8}T\d{6}\.\d{3}Z$/);
+    const movedTo = path.join(displacedDir, moved[0] as string);
+    expect(fs.readFileSync(movedTo).equals(LOCAL)).toBe(true);
+    expect(result.stderr).toContain(`${root}: ignored local files were in the way: moved media/r.png to ${movedTo}`);
     expect(result.stderr).not.toContain(".akm-update-stage-");
     expect(fs.readFileSync(path.join(root, "media", "r.png"), "utf8")).toBe("from upstream\n");
     expect(git(["-C", root, "rev-parse", "HEAD"])).toBe(git(["-C", author, "rev-parse", "HEAD"]));

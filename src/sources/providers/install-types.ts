@@ -15,6 +15,7 @@
  */
 
 import type { InstallKind } from "../../registry/types";
+import type { Pulled } from "./git-pull";
 
 export interface SyncOptions {
   /** Force a fresh fetch even when cached content is still valid. */
@@ -23,16 +24,12 @@ export interface SyncOptions {
   writable?: boolean;
   /** Existing writable content root to update in place without changing its durable path. */
   writableRoot?: string;
-  /** The live checkout's content root, named in messages when `writableRoot` is a staging copy of it. */
-  displayRoot?: string;
-  /** Leave uncommitted changes to git's own fast-forward protection instead of refusing a dirty worktree. */
-  allowLocalChanges?: boolean;
   /** Configured roots that must still exist in the fetched revision. */
   writableRequiredRoots?: readonly string[];
-  /** Materialize under this cache root instead of the default (`akm bundle update` fetches into staging). */
-  cacheRootDir?: string;
   /** Resolved HTTPS bearer credential. Never persisted or included in diagnostics. */
   credential?: string;
+  /** The bundle's name, for messages about its checkout. */
+  name?: string;
 }
 
 export interface SourceLockData {
@@ -60,4 +57,6 @@ export interface SourceLockData {
   writable?: boolean;
   /** ISO timestamp at which the sync resolved. */
   syncedAt: string;
+  /** What pulling an existing writable checkout in place did. */
+  pulled?: Pulled;
 }
