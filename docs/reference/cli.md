@@ -2260,14 +2260,15 @@ A read-only git bundle is refused (exit 2, `Git bundle "<name>" is read-only; on
 writable bundles are synced.`) and nothing is committed in its clone: a commit there
 would make every later `bundle update` of it refuse.
 
-Without a name, `akm sync` also syncs every other enabled writable bundle, git or
-path, exactly as `akm sync <name>` would: it commits every unignored change, pulls, and
+Without a name, `akm sync` also syncs every other enabled bundle marked
+`writable: true`, git or path, exactly as `akm sync <name>` would: it commits every unignored change, pulls, and
 pushes. What akm's own writes committed there (a write into a writable git bundle
 commits its paths locally and leaves publishing to sync) goes out with it. Every bundle
 is then listed under `bundles` in the output, the primary first, each with its sync
 result, and any of them as `{ name, error }` when it could not be synced. A bundle that fails does not stop the others, and `akm sync` then exits 1. A
 primary that fails also prints its own error with its own exit code, as it does alone.
-`--no-push` publishes none of them.
+`--no-push` publishes none of them. A path bundle that is writable only by default (no
+`writable` key) is left to `akm sync <name>`.
 
 An explicit `akm sync` commits every unignored change inside the bundle: additions,
 edits and deletions, in any directory (root `README.md`, `notes/`, attachments), not
