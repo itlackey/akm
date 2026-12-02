@@ -21,8 +21,7 @@ import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, withTTY } fro
 
 const NAMES = ["big", "small", "wr"] as const;
 type Name = (typeof NAMES)[number];
-// big and small are read-only installs reached through a Git insteadOf rule. A writable checkout compares its
-// origin with the ref, and `git remote get-url` applies insteadOf, so wr is served by a loopback git daemon instead.
+// big and small are read-only installs reached through a Git insteadOf rule; wr is served by a loopback git daemon.
 let wrUrl = "";
 let daemon: GitDaemon | undefined;
 const url = (name: Name) => (name === "wr" ? wrUrl : `https://git.example.test/acme/${name}.git`);
