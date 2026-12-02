@@ -475,7 +475,7 @@ export type CommitOutcome =
  * Commit a target's recorded paths plus `options.paths` (absolute or repository-relative) as one local commit: the
  * write boundary. It never fetches or pushes; `akm sync` publishes. A git target commits; a filesystem one only with
  * `filesystem` (a path bundle that is a git repository). Ignored paths stay local, with a warning. A commit that fails
- * only warns, since the write already landed. Returns what the commit came to.
+ * throws. Returns what the commit came to.
  */
 export function commitWriteTargetBoundary(
   target: ResolvedWriteTarget,
@@ -495,21 +495,34 @@ export function commitWriteTargetBoundary(
   const paths = [...new Set([...(options?.paths ?? []), ...recorded].map(toRepoRelative))];
   if (paths.length === 0) return { committed: false, reason: "nothing-to-commit" };
 
+  const ignored = new Set(listIgnoredExactPaths(repoDir, paths));
+  if (ignored.size > 0) {
+    warn(
+      `warning: ${ignored.size} path(s) in "${target.source.name}" are ignored by .gitignore and stay local (not committed): ${[...ignored].join(", ")}`,
+    );
+  }
+  const committable = paths.filter((filePath) => !ignored.has(filePath));
+  if (committable.length === 0) return { committed: false, reason: "ignored" };
+  const saved = saveGitStash(undefined, message, undefined, {
+    repoDir,
+    paths: committable,
+    ...(options?.body ? { body: options.body } : {}),
+  });
+  return saved.commit ? { committed: true, sha: saved.commit } : { committed: false, reason: "nothing-to-commit" };
+}
+
+/**
+ * {@link commitWriteTargetBoundary} for `paths` whose write already landed as part of a batch (an accept, a migration
+ * step), in any git repository: a commit that fails only warns, since the rest of the batch has landed too.
+ */
+export function commitLandedPaths(
+  target: ResolvedWriteTarget,
+  message: string,
+  paths: string[],
+  body?: string[],
+): CommitOutcome {
   try {
-    const ignored = new Set(listIgnoredExactPaths(repoDir, paths));
-    if (ignored.size > 0) {
-      warn(
-        `warning: ${ignored.size} path(s) in "${target.source.name}" are ignored by .gitignore and stay local (not committed): ${[...ignored].join(", ")}`,
-      );
-    }
-    const committable = paths.filter((filePath) => !ignored.has(filePath));
-    if (committable.length === 0) return { committed: false, reason: "ignored" };
-    const saved = saveGitStash(undefined, message, undefined, {
-      repoDir,
-      paths: committable,
-      ...(options?.body ? { body: options.body } : {}),
-    });
-    return saved.commit ? { committed: true, sha: saved.commit } : { committed: false, reason: "nothing-to-commit" };
+    return commitWriteTargetBoundary(target, message, { paths, filesystem: true, ...(body ? { body } : {}) });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     warn(`warning: could not commit "${message}": ${detail}`);

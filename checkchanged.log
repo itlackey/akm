@@ -1,0 +1,30 @@
+$ bun run lint && bunx tsc --noEmit && bun test tests/integration/output-baseline.test.ts tests/integration/registry/registry-search.test.ts tests/integration/show-argv-entrypoint.test.ts tests/output-shapes-unit.test.ts
+$ bunx biome check src/ tests/ scripts/ desktop/ && bun scripts/lint-secret-resolver-boundary.ts && bun scripts/lint-stdio-owner.ts && bun scripts/lint-shipped-assets.ts && bun scripts/lint-doc-examples.ts && bun scripts/lint-lockfile.ts && bun scripts/lint-asset-io.ts
+Checked 2265 files in 1582ms. No fixes applied.
+lint-secret-resolver-boundary: OK - every materializing source refresh injects a SecretResolver.
+lint-stdio-owner: ok
+lint-shipped-assets: OK - 0 dead `type:name` ref token(s) in shipped assets.
+lint-doc-examples: OK - 0 doc-example violations found.
+lint-lockfile: OK
+lint-asset-io: OK - 253 exemption(s)
+  user-input: 32
+  config: 12
+  state: 28
+  install: 40
+  scratch: 7
+  shipped: 20
+  host: 33
+  disk-usage: 2
+  display: 10
+  exec: 8
+  files-view: 5
+  bundle-meta: 0
+  bundle-root: 18
+  deprecated: 31
+  base: 7
+bun test v1.4.1 (4661e494f)
+
+ 123 pass
+ 0 fail
+ 321 expect() calls
+Ran 123 tests across 4 files. [6.46s]

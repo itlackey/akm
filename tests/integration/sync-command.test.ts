@@ -457,14 +457,17 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     return { remote, checkout };
   }
 
-  async function bareSync(bundles: Record<string, unknown>, dataHome: string): Promise<CliResult> {
-    const primary = makeTempDir("akm-sync-primary-");
-    initGitRepo(primary);
+  async function bareSync(
+    config: Record<string, unknown>,
+    dataHome: string,
+    primary = makeTempDir("akm-sync-primary-"),
+  ): Promise<CliResult> {
+    if (!fs.existsSync(path.join(primary, ".git"))) initGitRepo(primary);
     const configHome = makeTempDir("akm-sync-config-");
     writeJson(path.join(configHome, "akm", "config.json"), {
       configVersion: "0.9.0",
       semanticSearchMode: "off",
-      bundles,
+      ...config,
     });
     return runCliWithEnv(["sync", "--format", "json"], primary, {
       XDG_CONFIG_HOME: configHome,
@@ -477,7 +480,10 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     const team = bundleWithLocalCommit(dataHome, "team");
     fs.writeFileSync(path.join(team.checkout, "draft.md"), "a person's draft\n");
 
-    const result = await bareSync({ team: { git: "https://example.invalid/acme/team.git", writable: true } }, dataHome);
+    const result = await bareSync(
+      { bundles: { team: { git: "https://example.invalid/acme/team.git", writable: true } } },
+      dataHome,
+    );
 
     expect(result.code).toBe(0);
     expect(parseSaveOutput(result.stdout).bundles).toEqual([expect.objectContaining({ name: "team", pushed: true })]);
@@ -494,8 +500,10 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
 
     const result = await bareSync(
       {
-        broken: { git: "https://example.invalid/acme/broken.git", writable: true },
-        team: { git: "https://example.invalid/acme/team.git", writable: true },
+        bundles: {
+          broken: { git: "https://example.invalid/acme/broken.git", writable: true },
+          team: { git: "https://example.invalid/acme/team.git", writable: true },
+        },
       },
       dataHome,
     );
@@ -507,5 +515,29 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
       expect.objectContaining({ name: "team", pushed: true }),
     ]);
     expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
+  });
+
+  test("a primary bundle that fails to push stops sync before any other bundle is pushed", async () => {
+    const dataHome = makeTempDir("akm-sync-data-");
+    const team = bundleWithLocalCommit(dataHome, "team");
+    const published = git(team.remote, "rev-parse", "main");
+    const primary = bundleWithLocalCommit(makeTempDir("akm-sync-primary-data-"), "primary").checkout;
+    fs.writeFileSync(path.join(primary, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+
+    const result = await bareSync(
+      {
+        bundles: {
+          stash: { path: primary, writable: true },
+          team: { git: "https://example.invalid/acme/team.git", writable: true },
+        },
+        defaultBundle: "stash",
+      },
+      dataHome,
+      primary,
+    );
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("git push failed");
+    expect(git(team.remote, "rev-parse", "main")).toBe(published);
   });
 });

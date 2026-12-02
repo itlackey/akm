@@ -1,0 +1,7 @@
+$ bun test tests/integration/architecture/persisted-fields.test.ts tests/integration/architecture/stdio-owner.test.ts tests/integration/architecture/secret-resolver-boundary.test.ts
+bun test v1.4.1 (4661e494f)
+
+ 11 pass
+ 0 fail
+ 22 expect() calls
+Ran 11 tests across 3 files. [2.20s]

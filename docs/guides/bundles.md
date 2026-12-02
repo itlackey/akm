@@ -271,7 +271,8 @@ are committed as one local commit at the end of the operation. `akm sync` with n
 name publishes them: besides the primary bundle, it pulls every other writable git
 bundle and pushes its branch, committing nothing in it, so your uncommitted edits
 there stay yours. A bundle it cannot pull or push is listed with the error, the
-others still go, and sync exits 1.
+others still go, and sync exits 1. The primary bundle goes first; when it fails,
+sync stops before the others.
 
 **Example: publish your own bundle**
 

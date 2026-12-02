@@ -92,6 +92,17 @@ describe("feedback lesson publication", () => {
     expect(readEvents({ type: "feedback", ref: memoryRef }).events).toHaveLength(1);
   });
 
+  test("an asset write whose commit fails exits non-zero", async () => {
+    const repo = git(path.dirname(lessonPath), ["rev-parse", "--show-toplevel"]);
+    fs.writeFileSync(path.join(repo, ".git", "index.lock"), "");
+
+    const result = await runCliCapture(["remember", "Team note", "--name", "team-note", "--bundle", "team"]);
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("index.lock");
+    expect(git(repo, ["rev-list", "--count", "HEAD"])).toBe("1");
+  });
+
   test("a failed write names the lesson's file in the warning", async () => {
     const lease = await acquireAssetMutationLease({ purpose: "test-holder", maxWaitMs: 0 });
     _setAssetMutationLeaseSyncTimingForTests({ maxWaitMs: 50 });

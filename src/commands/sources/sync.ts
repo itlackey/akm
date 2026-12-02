@@ -34,9 +34,10 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
     }
   }
   const push = args.push !== false;
-  const bundles = args.name === undefined && push ? publishOtherBundles(config, key) : [];
   const target = args.name === undefined ? undefined : bundle;
+  // The primary goes first: when it fails, sync stops before pushing any other, so nothing pushed goes unreported.
   const result = saveGitStash(target, args.message, bundle && resolveWritable(bundle), { push });
+  const bundles = args.name === undefined && push ? publishOtherBundles(config, key) : [];
   appendEvent({
     eventType: "sync",
     metadata: { name: args.name ?? null, message: args.message ?? null },

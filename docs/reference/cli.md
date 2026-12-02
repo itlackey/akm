@@ -2253,6 +2253,7 @@ bundle commits its paths locally and leaves publishing to sync) and your own com
 that branch; uncommitted edits stay yours. Each one is listed under `bundles` in the
 output, as `{ name, pushed, output }`, or `{ name, error }` when it could not be pulled
 or pushed. A bundle that fails does not stop the others, and `akm sync` then exits 1.
+The primary bundle is synced first; when it fails, sync stops before the others.
 `--no-push` publishes none of them.
 
 An explicit `akm sync` commits every unignored change inside the bundle: additions,
