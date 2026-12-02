@@ -53,7 +53,6 @@ import {
   isGitBackedStash,
   listGitChangedPaths,
   listIgnoredExactPaths,
-  resolveWritableOverride,
   saveGitStash,
 } from "../../sources/providers/git";
 import type { Database } from "../../storage/database";
@@ -976,11 +975,11 @@ function runStashSync(
     scopePaths: (target: { repoDir: string; assetRoot: string }) => { paths?: string[]; unattributed?: number };
   },
 ): ImproveSyncOutcome | undefined {
-  const { writeTarget, primaryStashDir, options, config, improveProfile } = run;
+  const { writeTarget, primaryStashDir, options, improveProfile } = run;
   const repoDir = writeTarget?.source.repoPath ?? primaryStashDir;
   if (!primaryStashDir || !repoDir || !syncsStash(run)) return undefined;
   const saveGitStashFn = options.saveGitStashFn ?? saveGitStash;
-  const writableOverride = writeTarget ? resolveWritable(writeTarget.config) : resolveWritableOverride(config);
+  const writable = writeTarget && resolveWritable(writeTarget.config);
   const push = input.push ?? options.sync?.push ?? improveProfile.sync?.push ?? true;
   const record = (metadata: Record<string, unknown>) =>
     appendEvent({ eventType: "stash_synced", metadata: { phase, ...metadata } }, eventsCtx);
@@ -989,7 +988,7 @@ function runStashSync(
       repoDir,
       assetRoot: writeTarget?.source.path ?? primaryStashDir,
     });
-    const syncResult = saveGitStashFn(undefined, input.message, writableOverride, {
+    const syncResult = saveGitStashFn(undefined, input.message, writable, {
       push,
       repoDir,
       ...(paths ? { paths } : {}),

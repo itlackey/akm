@@ -1,7 +1,7 @@
 // INTEGRATION TEST — writes a sandboxed config and lockfile.
 //
-// `akm bundle update <target>` and `akm bundle remove <target>` resolve their target through one function. Every
-// spelling either command accepted before they shared it must still name the same bundle.
+// `akm bundle update <target>`, `akm bundle remove <target>` and `akm sync <target>` resolve their target through one
+// function. Every spelling any of them accepted before they shared it must still name the same bundle.
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
@@ -32,6 +32,7 @@ beforeEach(async () => {
       lab: { git: "https://git.example.test/acme/lab.git", registryId: "git:https://git.example.test/acme/lab" },
       notes: { git: "https://gitlab.example.test/team/notes.git" },
       "plain-gh": { git: "github:acme/plain" },
+      branchy: { git: "https://github.com/acme/branchy/tree/dev" },
       site: { website: { url: "https://docs.example.test" }, adapter: "website-snapshot", writable: false },
       pkg: { npm: "@scope/pkg" },
       local: { path: localDir, adapter: "akm" },
@@ -77,6 +78,12 @@ describe("bundle target resolution for update and remove", () => {
     ["https://gitlab.example.test/team/notes.git", "notes"],
     ["plain-gh", "plain-gh"],
     ["https://github.com/acme/plain", "plain-gh"],
+    // Plain GitHub git, as `akm sync` accepted it: `[github:]owner/repo`, alone or with the bundle's own `#ref`.
+    ["acme/plain", "plain-gh"],
+    ["acme/branchy", "branchy"],
+    ["github:acme/branchy", "branchy"],
+    ["acme/branchy#dev", "branchy"],
+    ["github:acme/branchy#dev", "branchy"],
     // Plain website and npm: name and locator.
     ["site", "site"],
     ["https://docs.example.test", "site"],
@@ -117,6 +124,8 @@ describe("bundle target resolution for update and remove", () => {
 
   test("a target that names nothing resolves to nothing", () => {
     expect(resolve("missing")).toBeUndefined();
+    expect(resolve("github:acme/branchy#main")).toBeUndefined();
+    expect(resolve("acme/plain#main")).toBeUndefined();
     expect(resolve("https://unknown.example.test/x.git")).toBeUndefined();
     expect(resolve(path.join(storage.root, "elsewhere"))).toBeUndefined();
   });

@@ -6,15 +6,21 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveStashDir } from "../../core/common";
-import type { AkmConfig, SourceConfigEntry } from "../../core/config/config";
-import { getSources, loadConfig, resolveConfiguredSources } from "../../core/config/config";
-import { NotFoundError, UsageError } from "../../core/errors";
+import type { SourceConfigEntry } from "../../core/config/config";
+import { getSources, loadConfig } from "../../core/config/config";
+import { UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
-import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
+import {
+  findGitRepoRoot,
+  isGitBackedStash,
+  tryListGitChangedPaths,
+  unfinishedOperation,
+} from "../../core/git-path-safety";
 import { integrateFetchedUpstream, isAncestor, readOptionalHead, runGit } from "../../core/git-run";
+import { getCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
-import { checkoutHolding, gitBundleCheckout, gitEnvFor } from "./git-checkout";
-import { parseGitRepoUrl } from "./git-provider";
+import { gitCredentialEnvironment } from "../../registry/resolve";
+import { gitBundleCheckout, gitCredentialFor } from "./git-checkout";
 import { branchUpstream, currentBranch } from "./git-pull";
 
 export interface SaveGitStashResult {
@@ -91,16 +97,6 @@ function gitExactCommitHook(point: GitExactCommitPoint): void {
 }
 
 /**
- * Resolve the writable flag for an end-of-run / `akm sync` commit from the
- * configured default bundle.
- */
-export function resolveWritableOverride(config: AkmConfig): true | undefined {
-  const source = resolveConfiguredSources(config).find((entry) => entry.name === config.defaultBundle);
-  if (!source) return undefined;
-  return (source.writable ?? source.type === "filesystem") ? true : undefined;
-}
-
-/**
  * Commit (and optionally push) local changes in a git-backed stash.
  *
  * Behaviour:
@@ -111,20 +107,22 @@ export function resolveWritableOverride(config: AkmConfig): true | undefined {
  *     branch has no upstream or is behind or diverged from it: then commit
  *     only, and `reason` says why
  *
- * When `name` is omitted the primary stash directory is used.
+ * `bundle` is the configured bundle the caller resolved; when it is omitted
+ * the primary stash directory is used. `writable` is the bundle's writability,
+ * which the caller resolves from config.
  * When `message` is omitted a timestamp is used.
  *
  * `options.repoDir` overrides the primary-stash directory the commit targets
- * (only honoured when `name` is omitted). Callers that already resolved the
+ * (only honoured when `bundle` is omitted). Callers that already resolved the
  * primary stash dir (e.g. `akm improve`'s end-of-run sync, whose pre-commit
  * gate validates that exact directory) pass it here so the gate and the commit
  * operate on the SAME directory instead of independently calling
  * `resolveStashDir()`. When absent, behaviour is unchanged.
  */
 export function saveGitStash(
-  name?: string,
+  bundle?: SourceConfigEntry,
   message?: string,
-  writableOverride?: boolean,
+  writable?: boolean,
   options?: SaveGitStashOptions,
 ): SaveGitStashResult {
   // `push: false` (from `akm sync --no-push`) commits but never pushes, even
@@ -142,50 +140,15 @@ export function saveGitStash(
     ...(bodyLines.length > 0 ? ["", ...bodyLines] : []),
   ].join("\n");
 
-  let repoDir: string;
-  let writable = false;
-  let managedContentRoot: string | undefined;
-  let bundle: SourceConfigEntry | undefined;
-
-  if (name) {
-    const config = loadConfig();
-    const stash = findSyncStashByTarget(getSources(config), name);
-    // NotFoundError (exit 1), not UsageError (exit 2): the argument is
-    // well-formed, the bundle just isn't configured.
-    if (!stash) throw new NotFoundError(`No git-backed bundle found with name "${name}"`, "SOURCE_NOT_FOUND");
-    bundle = stash;
-    if (stash.enabled === false) {
-      throw new UsageError(`Bundle "${name}" is disabled and cannot be synced.`, "INVALID_FLAG_VALUE");
-    }
-    if (stash.type === "filesystem") {
-      if (!stash.path) throw new UsageError(`Filesystem bundle "${name}" has no path configured.`);
-      const contentRoot = path.resolve(stash.path);
-      const topLevel = runGit(["-C", contentRoot, "rev-parse", "--show-toplevel"]);
-      if (topLevel.status !== 0 || !topLevel.stdout.trim()) {
-        throw new UsageError(`Filesystem bundle "${name}" is not a Git working tree at ${contentRoot}.`);
-      }
-      repoDir = path.resolve(topLevel.stdout.trim());
-      managedContentRoot = contentRoot;
-      writable = stash.writable !== false;
-    } else {
-      const checkout = gitBundleCheckout(stash);
-      if (!checkout) throw new UsageError(`Stash "${name}" has no URL configured`);
-      // A legacy lock row's install root can sit below the repository's top level.
-      const holding = checkoutHolding(checkout.repoDir);
-      if (!holding) throw new UsageError(`Git bundle "${name}" is not a checkout at ${checkout.repoDir}`);
-      repoDir = holding;
-      managedContentRoot = checkout.repoDir;
-      writable = stash.writable === true;
-    }
-  } else {
-    // Honour an explicit primary-stash dir override (keeps the improve gate and
-    // the commit on the same directory); otherwise resolve the default.
-    repoDir = options?.repoDir ?? resolveStashDir();
-    // Allow the caller to pass the configured default bundle's writability.
-    if (writableOverride !== undefined) {
-      writable = writableOverride;
-    }
-  }
+  // A filesystem bundle's directory, or a git bundle's checkout, whose repository can hold it below its top level (a
+  // legacy lock row's install root). Without a bundle: the caller's directory (keeping the improve gate and the commit
+  // on the same directory), else the primary stash.
+  const managedContentRoot =
+    bundle && (bundle.type === "filesystem" ? bundle.path : gitBundleCheckout(bundle)?.repoDir);
+  const repoDir = bundle
+    ? findGitRepoRoot(managedContentRoot ?? "", getCacheDir())
+    : (options?.repoDir ?? resolveStashDir());
+  if (!repoDir) throw new UsageError(`Bundle "${bundle?.name}" is not a checkout at ${managedContentRoot}`);
 
   // No-op: not a git repo
   if (!isGitBackedStash(repoDir)) {
@@ -200,14 +163,14 @@ export function saveGitStash(
   }
   const hasRemote = readHasRemote(repoDir);
   // `--no-push`, a read-only bundle and a bundle without a remote never touch the network.
-  let syncWithRemote = hasRemote && writable && allowPush;
+  let syncWithRemote = hasRemote && writable === true && allowPush;
   // The bundle's configured credential reaches fetch and push through the child environment only. One
   // that cannot be resolved only skips the network step: the local commit still happens.
   let remoteEnv: NodeJS.ProcessEnv | undefined;
   let credentialFailure: string | undefined;
   if (syncWithRemote) {
     try {
-      remoteEnv = gitEnvFor(bundle ?? credentialedBundleAt(repoDir) ?? {});
+      remoteEnv = gitCredentialEnvironment(gitCredentialFor(bundle ?? credentialedBundleAt(repoDir) ?? {}));
     } catch (error) {
       credentialFailure = `not pushed: ${error instanceof Error ? error.message : "credential could not be resolved"}`;
       syncWithRemote = false;
@@ -255,7 +218,7 @@ export function saveGitStash(
   partiallyStaged = exact.partiallyStaged;
   if (partiallyStaged.length > 0) {
     warn(
-      `warning: Git bundle ${name ? `"${name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
+      `warning: Git bundle ${bundle ? `"${bundle.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
     );
   }
   if (!exactCommit) {
@@ -428,7 +391,7 @@ function credentialedBundleAt(repoDir: string): SourceConfigEntry | undefined {
       entry.type === "git" &&
       entry.credential &&
       entry.enabled !== false &&
-      checkoutHolding(gitBundleCheckout(entry)?.repoDir ?? "") === top,
+      findGitRepoRoot(gitBundleCheckout(entry)?.repoDir ?? "", getCacheDir()) === top,
   );
 }
 
@@ -772,52 +735,5 @@ function createExactPathCommit(
   } finally {
     fs.rmSync(temporaryIndex, { force: true });
     fs.rmSync(`${temporaryIndex}.lock`, { force: true });
-  }
-}
-
-function findSyncStashByTarget(stashes: SourceConfigEntry[], target: string): SourceConfigEntry | undefined {
-  return stashes.find((stash) => {
-    if (stash.type === "git") return matchesGitStashTarget(stash, target);
-    if (stash.type !== "filesystem") return false;
-    if (stash.name === target || stash.path === target) return true;
-    return stash.path !== undefined && path.resolve(stash.path) === path.resolve(target);
-  });
-}
-
-function matchesGitStashTarget(stash: SourceConfigEntry, target: string): boolean {
-  if (stash.type !== "git") return false;
-  if (stash.name === target || stash.url === target) return true;
-  if (!stash.url) return false;
-
-  try {
-    const repo = parseGitRepoUrl(stash.url);
-    if (repo.canonicalUrl === target) return true;
-    return buildGithubTargetAliases(repo.canonicalUrl).has(target);
-  } catch {
-    return false;
-  }
-}
-
-function buildGithubTargetAliases(canonicalUrl: string): Set<string> {
-  try {
-    const parsed = new URL(canonicalUrl);
-    if (parsed.hostname !== "github.com") return new Set();
-
-    const segments = parsed.pathname.split("/").filter(Boolean);
-    if (segments.length < 2) return new Set();
-
-    const owner = segments[0];
-    const repo = segments[1];
-    const aliases = new Set<string>([`${owner}/${repo}`, `github:${owner}/${repo}`]);
-
-    if (segments[2] === "tree" && segments.length >= 4) {
-      const ref = segments.slice(3).join("/");
-      aliases.add(`${owner}/${repo}#${ref}`);
-      aliases.add(`github:${owner}/${repo}#${ref}`);
-    }
-
-    return aliases;
-  } catch {
-    return new Set();
   }
 }

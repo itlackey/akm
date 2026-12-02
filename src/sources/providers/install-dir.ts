@@ -4,9 +4,9 @@
 
 import fs from "node:fs";
 import { isWithin, toErrorMessage } from "../../core/common";
-import { getRegistryCacheDir } from "../../core/paths";
+import { findGitRepoRoot } from "../../core/git-path-safety";
+import { getCacheDir, getRegistryCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
-import { checkoutHolding } from "./git-checkout";
 import { isDirectory } from "./provider-utils";
 
 /**
@@ -16,7 +16,7 @@ import { isDirectory } from "./provider-utils";
  */
 export function leaveCheckout(bundle: string, source: string, from: string, to?: string): string | undefined {
   if (source === "local") return undefined;
-  const dir = checkoutHolding(from);
+  const dir = findGitRepoRoot(from, getCacheDir());
   if (!dir || (to !== undefined && isWithin(to, dir))) return undefined;
   warn(
     `Git bundle "${bundle}": the checkout at ${dir} was left on disk; delete it when you no longer need it, ` +
@@ -33,7 +33,7 @@ export function leaveCheckout(bundle: string, source: string, from: string, to?:
  */
 export function deletableSnapshotDir(localRoot: string): string | undefined {
   if (!localRoot || !isDirectory(localRoot) || !isWithin(localRoot, getRegistryCacheDir())) return undefined;
-  return checkoutHolding(localRoot) ? undefined : localRoot;
+  return findGitRepoRoot(localRoot, getCacheDir()) ? undefined : localRoot;
 }
 
 /**

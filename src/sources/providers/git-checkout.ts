@@ -5,17 +5,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isBundleSlug } from "../../core/asset/asset-ref";
-import { isWithin } from "../../core/common";
 import { resolveSecret, type SourceConfigEntry } from "../../core/config/config";
-import { getCacheDir, getDataDir } from "../../core/paths";
+import { getDataDir } from "../../core/paths";
 import { lockContentRootFor } from "../../integrations/lockfile";
-import { gitCredentialEnvironment } from "../../registry/resolve";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
 import { getCachePaths, parseGitRepoUrl } from "./git-provider";
-import { isDirectory } from "./provider-utils";
 
 /** Where a git bundle's checkout is on disk. */
-export interface GitBundleCheckout {
+interface GitBundleCheckout {
   /**
    * The directory akm keeps the checkout in, and the extent of what `akm sync` commits. A legacy lock row's is the
    * install root it recorded, which can sit below the repository's top level.
@@ -50,25 +47,4 @@ export function gitBundleCheckout(bundle: Pick<SourceConfigEntry, "name" | "url"
 /** A git bundle's configured credential, resolved from the environment or akm's store. Throws when it cannot be. */
 export function gitCredentialFor(bundle: Pick<SourceConfigEntry, "credential">): string | undefined {
   return bundle.credential ? resolveSecret(bundle.credential, storeSecretResolver.resolveSecret) : undefined;
-}
-
-/** The environment git reaches a bundle's remote with: its credential, when it has one. */
-export function gitEnvFor(bundle: Pick<SourceConfigEntry, "credential">): NodeJS.ProcessEnv {
-  return gitCredentialEnvironment(gitCredentialFor(bundle));
-}
-
-/**
- * The git checkout holding an install root: the nearest directory, from `localRoot` up, with a `.git` of its own.
- * Under akm's cache the search ends at the cache, which can sit inside a repository of the person's own (a
- * git-tracked home) that holds no install.
- */
-export function checkoutHolding(localRoot: string): string | undefined {
-  if (!localRoot || !isDirectory(localRoot)) return undefined;
-  const cache = getCacheDir();
-  const bound = isWithin(localRoot, cache) ? cache : undefined;
-  for (let dir = path.resolve(localRoot); !bound || isWithin(dir, bound); dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, ".git"))) return dir;
-    if (path.dirname(dir) === dir) return undefined;
-  }
-  return undefined;
 }

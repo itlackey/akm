@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { akmSync } from "../../../src/commands/sources/sync";
 import { resetConfigCache, saveConfig } from "../../../src/core/config/config";
 import { resolveSourceProviderFactory } from "../../../src/sources/provider-factory";
 import { ensureGitMirror, getCachePaths, parseGitRepoUrl, saveGitStash } from "../../../src/sources/providers/git";
@@ -366,7 +367,7 @@ describe("saveGitStash named stash resolution", () => {
 
     writeFile(path.join(cachePaths.repoDir, "skills", "named", "SKILL.md"), "# named\n");
 
-    const result = saveGitStash("itlackey/akm-stash", "slash name");
+    const result = akmSync({ name: "itlackey/akm-stash", message: "slash name" });
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", cachePaths.repoDir, "log", "--format=%s", "-1"], { encoding: "utf8" });
@@ -387,7 +388,7 @@ describe("saveGitStash named stash resolution", () => {
 
     writeFile(path.join(cachePaths.repoDir, "skills", "owner-repo", "SKILL.md"), "# owner-repo\n");
 
-    const result = saveGitStash("itlackey/akm-stash", "owner repo");
+    const result = akmSync({ name: "itlackey/akm-stash", message: "owner repo" });
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", cachePaths.repoDir, "log", "--format=%s", "-1"], { encoding: "utf8" });
@@ -408,7 +409,7 @@ describe("saveGitStash named stash resolution", () => {
 
     writeFile(path.join(cachePaths.repoDir, "skills", "branch-ref", "SKILL.md"), "# branch-ref\n");
 
-    const result = saveGitStash("github:itlackey/akm-stash#feature/save-fix", "branch ref");
+    const result = akmSync({ name: "github:itlackey/akm-stash#feature/save-fix", message: "branch ref" });
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", cachePaths.repoDir, "log", "--format=%s", "-1"], { encoding: "utf8" });

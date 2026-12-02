@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { akmSync } from "../../../src/commands/sources/sync";
 import { parsePlacementRef } from "../../../src/core/asset/resolve-ref";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import { commitWriteTargetBoundary, prepareWriteTargetForMutation } from "../../../src/core/write-source";
@@ -129,7 +130,7 @@ describe("commitWriteTargetBoundary — exact operation paths", () => {
     ]);
     writeFile(path.join(contentDir, "memories", "managed.md"), "managed\n");
 
-    const result = saveGitStash("team", "managed sync", true, { push: false });
+    const result = akmSync({ name: "team", message: "managed sync", push: false });
 
     expect(result.committed).toBe(true);
     expect(committedFiles(repoDir)).toEqual(["content/memories/managed.md"]);
