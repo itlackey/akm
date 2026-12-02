@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { _setWarnSinkForTests } from "../../../src/core/warn";
 import { GitStashPushError, inspectGitUpstream, saveGitStash } from "../../../src/sources/providers/git";
 
 const tempDirs: string[] = [];
@@ -69,6 +70,38 @@ const syncA = (a: string, file: string, content: string) => {
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
+
+/** `fn`'s result and the warnings it gave. */
+function withWarnings<T>(fn: () => T): { result: T; warnings: string[] } {
+  const warnings: string[] = [];
+  _setWarnSinkForTests((level, args) => {
+    if (level === "warn") warnings.push(args.map(String).join(" "));
+  });
+  try {
+    return { result: fn(), warnings };
+  } finally {
+    _setWarnSinkForTests(undefined);
+  }
+}
+
+/** The files under `$GIT_DIR/akm/displaced/` of the checkout at `cwd`, relative to it. */
+function displacedFiles(cwd: string): string[] {
+  const root = path.join(cwd, ".git", "akm", "displaced");
+  if (!fs.existsSync(root)) return [];
+  return (fs.readdirSync(root, { recursive: true }) as string[])
+    .filter((entry) => fs.statSync(path.join(root, entry)).isFile())
+    .map((entry) => path.join(root, entry));
+}
+
+/** The one file displaced from `file` in the checkout at `cwd`: it keeps the name, with a UTC time appended. */
+function displacedFrom(cwd: string, file: string): string {
+  const moved = displacedFiles(cwd);
+  expect(moved).toHaveLength(1);
+  expect(path.relative(path.join(cwd, ".git", "akm", "displaced"), moved[0] as string)).toMatch(
+    new RegExp(`^${file.replaceAll(".", "\\.")}\\.\\d{8}T\\d{6}\\.\\d{3}Z$`),
+  );
+  return moved[0] as string;
+}
 
 describe("saveGitStash across two hosts", () => {
   test("B pushed first: A fetches, merges, and pushes, so both hosts converge", () => {
@@ -426,28 +459,23 @@ describe("saveGitStash never loses work it did not write", () => {
       expect(git(b, "log", "-1", "--format=%s")).toBe("host B sync");
     });
 
-    test("an ignored local file the rewritten history would overwrite blocks the rebase and survives byte for byte", () => {
+    test("an ignored local file the rewritten history would overwrite is moved aside byte for byte, and the rebase proceeds", () => {
       const { remote, a, b } = setup();
       fs.appendFileSync(path.join(b, ".git", "info", "exclude"), "media/\n");
       fs.mkdirSync(path.join(b, "media"));
       const local = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x0a]);
       fs.writeFileSync(path.join(b, "media", "r.png"), local);
-      const { dropped, rewritten } = leakAndScrub(remote, a, b, "media/r.png", "from upstream\n");
+      const { rewritten } = leakAndScrub(remote, a, b, "media/r.png", "from upstream\n");
 
-      const result = syncB(b);
+      const { result, warnings } = withWarnings(() => syncB(b));
 
       expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
-      expect(result.reason).toContain("not pushed:");
-      expect(result.reason).toContain("ignored");
-      expect(result.reason).toContain("media/r.png");
-      expect(fs.readFileSync(path.join(b, "media", "r.png")).equals(local)).toBe(true);
-      expect(git(b, "rev-parse", "HEAD")).toBe(dropped);
-      expect(git(remote, "rev-parse", "main")).toBe(rewritten);
-
-      // Once B moves its file out of the way, the next sync rebases.
-      fs.renameSync(path.join(b, "media", "r.png"), path.join(b, "r.png.local"));
-      expect(syncB(b).reason).toBeUndefined();
+      expect(result.reason).toBeUndefined();
       expect(git(b, "rev-parse", "HEAD")).toBe(rewritten);
+      expect(fs.readFileSync(path.join(b, "media", "r.png"), "utf8")).toBe("from upstream\n");
+      const moved = displacedFrom(b, "media/r.png");
+      expect(fs.readFileSync(moved).equals(local)).toBe(true);
+      expect(warnings).toEqual([expect.stringContaining(`moved media/r.png to ${moved}`)]);
     });
 
     test("a commit that conflicts with the rewritten history is kept unchanged, and every sync is refused until B rebases it", () => {
@@ -613,7 +641,7 @@ describe("saveGitStash never loses work it did not write", () => {
     });
   });
 
-  test("a fast-forward does not overwrite an ignored local file", () => {
+  test("a fast-forward moves an ignored local file in its way aside instead of overwriting it", () => {
     const { a, b } = setup();
     commitFile(a, ".gitignore", "media/\n", "ignore media");
     git(a, "push", "origin", "main");
@@ -627,15 +655,19 @@ describe("saveGitStash never loses work it did not write", () => {
     git(b, "push", "origin", "main");
     const before = git(a, "rev-parse", "HEAD");
 
-    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+    const { result, warnings } = withWarnings(() => saveGitStash(undefined, "host A sync", true, { repoDir: a }));
 
     expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
-    expect(result.reason).toContain("not pushed:");
-    expect(fs.readFileSync(path.join(a, "media", "r.png"), "utf8")).toBe("local only\n");
-    expect(git(a, "rev-parse", "HEAD")).toBe(before);
+    expect(result.reason).toBeUndefined();
+    expect(git(a, "rev-parse", "HEAD")).not.toBe(before);
+    expect(git(a, "rev-parse", "HEAD")).toBe(git(b, "rev-parse", "HEAD"));
+    expect(fs.readFileSync(path.join(a, "media", "r.png"), "utf8")).toBe("from upstream\n");
+    const moved = displacedFrom(a, "media/r.png");
+    expect(fs.readFileSync(moved, "utf8")).toBe("local only\n");
+    expect(warnings).toEqual([expect.stringContaining(`moved media/r.png to ${moved}`)]);
   });
 
-  test("a merge does not overwrite an ignored local file the upstream adds", () => {
+  test("a merge moves an ignored local file the upstream adds aside, merges and pushes", () => {
     const { remote, a, b } = setup();
     fs.appendFileSync(path.join(a, ".git", "info", "exclude"), "media/\n");
     fs.mkdirSync(path.join(a, "media"));
@@ -644,18 +676,88 @@ describe("saveGitStash never loses work it did not write", () => {
     commitFile(a, "a-local.md", "a\n", "host A local commit");
     commitFile(b, "media/r.png", "from upstream\n", "host B adds media/r.png");
     git(b, "push", "origin", "main");
+    const upstream = git(remote, "rev-parse", "main");
+
+    const { result, warnings } = withWarnings(() => saveGitStash(undefined, "host A sync", true, { repoDir: a }));
+
+    expect(result).toMatchObject({ committed: false, pushed: true, skipped: false });
+    expect(result.reason).toBeUndefined();
+    expect(git(a, "rev-parse", "HEAD^2")).toBe(upstream);
+    expect(git(remote, "rev-parse", "main")).toBe(git(a, "rev-parse", "HEAD"));
+    expect(fs.readFileSync(path.join(a, "media", "r.png"), "utf8")).toBe("from upstream\n");
+    const moved = displacedFrom(a, "media/r.png");
+    expect(fs.readFileSync(moved).equals(local)).toBe(true);
+    expect(warnings).toEqual([expect.stringContaining(`moved media/r.png to ${moved}`)]);
+  });
+
+  /** A ignores `.env` and holds its own; B commits a different `.env` by force and pushes it. */
+  function upstreamCommitsAnIgnoredEnv(a: string, b: string, local: string): void {
+    commitFile(a, ".gitignore", ".env\n", "ignore .env");
+    git(a, "push", "origin", "main");
+    git(b, "pull", "--ff-only");
+    fs.writeFileSync(path.join(a, ".env"), local);
+    fs.writeFileSync(path.join(b, ".env"), "TOKEN=from-upstream\n");
+    git(b, "add", "-f", ".env");
+    git(b, "commit", "-m", "host B commits .env by mistake");
+    git(b, "push", "origin", "main");
+  }
+
+  test("an ignored local file with the incoming file's bytes is deleted, and nothing is displaced", () => {
+    const { a, b } = setup();
+    upstreamCommitsAnIgnoredEnv(a, b, "TOKEN=from-upstream\n");
+
+    const { result, warnings } = withWarnings(() => saveGitStash(undefined, "host A sync", true, { repoDir: a }));
+
+    expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+    expect(result.reason).toBeUndefined();
+    expect(git(a, "rev-parse", "HEAD")).toBe(git(b, "rev-parse", "HEAD"));
+    expect(fs.readFileSync(path.join(a, ".env"), "utf8")).toBe("TOKEN=from-upstream\n");
+    expect(displacedFiles(a)).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining("deleted .env (same bytes as the incoming file)")]);
+  });
+
+  test("a displaced .env is kept out of the working tree, so the next sync never commits it", () => {
+    const { remote, a, b } = setup();
+    upstreamCommitsAnIgnoredEnv(a, b, "TOKEN=host-a-secret\n");
+
+    expect(saveGitStash(undefined, "host A sync", true, { repoDir: a }).reason).toBeUndefined();
+    fs.writeFileSync(path.join(a, "run.md"), "run\n");
+    const next = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+
+    expect(next).toMatchObject({ committed: true, pushed: true });
+    expect(fs.readFileSync(displacedFrom(a, ".env"), "utf8")).toBe("TOKEN=host-a-secret\n");
+    expect(git(a, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    expect(git(remote, "show", "main:.env")).toBe("TOKEN=from-upstream");
+    expect(git(remote, "log", "--all", "--format=", "--name-only").split("\n").filter(Boolean).sort()).toEqual([
+      ".env",
+      ".gitignore",
+      "run.md",
+      "shared.md",
+    ]);
+  });
+
+  test("a move that fails blocks the sync with its reason, and the file stays where it was", () => {
+    const { remote, a, b } = setup();
+    upstreamCommitsAnIgnoredEnv(a, b, "TOKEN=host-a-secret\n");
+    const displacedDir = path.join(a, ".git", "akm", "displaced");
+    fs.mkdirSync(displacedDir, { recursive: true });
+    fs.chmodSync(displacedDir, 0o500);
     const before = git(a, "rev-parse", "HEAD");
     const remoteBefore = git(remote, "rev-parse", "main");
 
-    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+    try {
+      const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
 
-    expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
-    expect(result.reason).toContain("not pushed:");
-    expect(result.reason).toContain("ignored");
-    expect(result.reason).toContain("media/r.png");
-    expect(fs.readFileSync(path.join(a, "media", "r.png")).equals(local)).toBe(true);
-    expect(git(a, "rev-parse", "HEAD")).toBe(before);
-    expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
+      expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+      expect(result.reason).toContain("not pushed:");
+      expect(result.reason).toContain("could not move the ignored local file .env out of the way");
+      expect(result.reason).toContain("(EACCES)");
+      expect(fs.readFileSync(path.join(a, ".env"), "utf8")).toBe("TOKEN=host-a-secret\n");
+      expect(git(a, "rev-parse", "HEAD")).toBe(before);
+      expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
+    } finally {
+      fs.chmodSync(displacedDir, 0o700);
+    }
   });
 
   test("merge.autoStash does not leave conflict markers: the merge is refused and nothing is pushed", () => {

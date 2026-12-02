@@ -41,8 +41,8 @@ import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { InstalledBundle, InstallKind } from "../../registry/types";
-import { getCachePaths, parseGitRepoUrl, runGit, syncMirroredRepo } from "../../sources/providers/git";
-import { assertCheckoutHasNoLocalWork, LOCAL_WORK_HINT, replaceDirectory } from "../../sources/providers/git-install";
+import { getCachePaths, localWorkError, parseGitRepoUrl, runGit, syncMirroredRepo } from "../../sources/providers/git";
+import { assertCheckoutHasNoLocalWork, clearIgnoredFiles, replaceDirectory } from "../../sources/providers/git-install";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
@@ -474,7 +474,8 @@ function incompleteFilesystemOutcome(id: string): UpdateSkippedItem {
 interface StagedUpdate {
   /** True when publishing would move nothing: the live checkout is already at the fetched commit. */
   unchanged?: boolean;
-  publish(): void;
+  /** The ignored local files publishing moved out of its way. */
+  publish(): UpdateResultItem["displaced"];
   cleanup(): void;
 }
 
@@ -515,13 +516,14 @@ function fastForwardCheckout(
   liveRepo: string,
   stagedRepo: string,
   expectedUpstream: ReturnType<typeof originUpstream>,
-): void {
+): UpdateResultItem["displaced"] {
   const head = gitOrThrow(stagedRepo, ["rev-parse", "HEAD"]);
   const upstream = originUpstream(stagedRepo);
   if (upstream?.ref !== expectedUpstream?.ref || originUpstream(liveRepo)?.ref !== expectedUpstream?.ref) {
     throw new UsageError(`Writable Git install at ${liveRepo} changed its upstream while the update was prepared.`);
   }
   gitOrThrow(liveRepo, ["fetch", "--no-tags", stagedRepo, head, ...(upstream ? [upstream.ref] : [])]);
+  const displaced = clearIgnoredFiles(liveRepo, head);
   if (upstream && expectedUpstream) {
     // Use the tip Git fetched, not HEAD: local commits or a moving remote can
     // make them differ. The pre-staging value preserves a concurrent live fetch.
@@ -538,13 +540,10 @@ function fastForwardCheckout(
       `git merge did not finish in ${liveRepo} (${merge.error?.message ?? `killed by ${merge.signal}`}); the checkout may be partly updated. Check \`git status\` there.`,
     );
   }
-  if (merge.status !== 0) {
-    throw new ConfigError(
-      `Writable Git install at ${liveRepo} cannot fast-forward without overwriting local work; local work was preserved. ${merge.stderr.trim()}`,
-      "SOURCE_HAS_LOCAL_WORK",
-      LOCAL_WORK_HINT,
-    );
-  }
+  if (merge.status === 0) return displaced;
+  throw localWorkError(
+    `Writable Git install at ${liveRepo} cannot fast-forward without overwriting local work; local work was preserved. ${merge.stderr.trim()}`,
+  );
 }
 
 /**
@@ -687,7 +686,7 @@ async function stageManagedUpdate(
     const synced = await syncFromRef(managed.ref, { force, writable: managed.writable });
     return {
       synced,
-      staged: { publish() {}, cleanup() {} },
+      staged: { publish: () => undefined, cleanup() {} },
     };
   }
 
@@ -710,7 +709,7 @@ async function stageManagedUpdate(
         extractedDir: toLive(fetched.extractedDir),
       },
       staged: {
-        publish: () => replaceDirectory(fetched.cacheDir, liveCacheDir),
+        publish: () => void replaceDirectory(fetched.cacheDir, liveCacheDir),
         cleanup: () => cleanupDirectoryBestEffort(stagingParent, "bundle update"),
       },
     };
@@ -759,14 +758,15 @@ async function syncGitPlainSource(
         ? { credential: resolveSecret(gitSource.credential, storeSecretResolver.resolveSecret) }
         : {}),
     });
+    let displaced: UpdateResultItem["displaced"];
     const index = await publishAndIndex(stashDir, () => {
-      if (liveCheckout) fastForwardCheckout(livePaths.repoDir, stagedPaths.repoDir, expectedUpstream);
+      if (liveCheckout) displaced = fastForwardCheckout(livePaths.repoDir, stagedPaths.repoDir, expectedUpstream);
       else {
         assertLiveCheckoutHasNoWork();
         replaceDirectory(stagedPaths.rootDir, livePaths.rootDir);
       }
     });
-    return { item: { id, kind: "git", ref }, index };
+    return { item: { id, kind: "git", ref, displaced }, index };
   } finally {
     cleanupDirectoryBestEffort(stagingParent, "bundle update");
   }
@@ -913,17 +913,16 @@ async function updateManagedInstall(
       managed.source !== "local" &&
       !managed.writable;
 
+    const versionChanged = (managed.resolvedVersion ?? "") !== (synced.resolvedVersion ?? "");
+    const revisionChanged = (managed.resolvedRevision ?? "") !== (synced.resolvedRevision ?? "");
     // Same commit as the live checkout and the same lock revision/version: the publish and the lock write would
     // change nothing, so there is nothing to index. Local edits are not part of an update; the next build sees them.
-    const nothingNew =
-      !force &&
-      staged.unchanged === true &&
-      managed.resolvedRevision === synced.resolvedRevision &&
-      (managed.resolvedVersion ?? "") === (synced.resolvedVersion ?? "");
+    const nothingNew = !force && staged.unchanged === true && !versionChanged && !revisionChanged;
+    let displaced: UpdateResultItem["displaced"];
     const index = nothingNew
       ? undefined
       : await publishAndIndex(stashDir, async () => {
-          staged.publish();
+          displaced = staged.publish();
           await upsertLockEntry({
             id: managed.bundleKey,
             // Preserve the STORED install kind: a `github:`-ref entry recorded as
@@ -941,8 +940,6 @@ async function updateManagedInstall(
     if (movedRoot) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
     const keptCheckout = leaveCheckout(managed.bundleKey, managed.source, managed.localRoot, synced.contentDir);
 
-    const versionChanged = (managed.resolvedVersion ?? "") !== (synced.resolvedVersion ?? "");
-    const revisionChanged = (managed.resolvedRevision ?? "") !== (synced.resolvedRevision ?? "");
     return {
       index,
       item: {
@@ -961,6 +958,7 @@ async function updateManagedInstall(
           any: versionChanged || revisionChanged,
         },
         keptCheckout,
+        displaced,
       },
     };
   } finally {

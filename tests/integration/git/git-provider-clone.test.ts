@@ -51,6 +51,31 @@ function parsedRef(remote: string): ParsedGitRef {
   return { source: "git", ref: `git+${remote}#main`, id: `git:${remote}`, url: remote, requestedRef: "main" };
 }
 
+/** `fn`'s result and the warnings it gave. */
+function withWarnings<T>(fn: () => T): { result: T; warnings: string[] } {
+  const warnings: string[] = [];
+  _setWarnSinkForTests((level, args) => {
+    if (level === "warn") warnings.push(args.map(String).join(" "));
+  });
+  try {
+    return { result: fn(), warnings };
+  } finally {
+    _setWarnSinkForTests(undefined);
+  }
+}
+
+/** The one file under `$GIT_DIR/akm/displaced/` of `checkout`, which must be `file` with a UTC time appended. */
+function displacedFrom(checkout: string, file: string): string {
+  const root = path.join(checkout, ".git", "akm", "displaced");
+  const moved = (fs.readdirSync(root, { recursive: true }) as string[]).filter((entry) =>
+    fs.statSync(path.join(root, entry)).isFile(),
+  );
+  expect(moved).toHaveLength(1);
+  expect(moved[0]?.startsWith(`${file}.`)).toBe(true);
+  expect(moved[0]?.slice(file.length + 1)).toMatch(/^\d{8}T\d{6}\.\d{3}Z$/);
+  return path.join(root, moved[0] as string);
+}
+
 function resolvedRef(remote: string, revision: string) {
   return {
     id: `git:${remote}`,
@@ -278,17 +303,20 @@ describe("writable Git checkout safety", () => {
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(before);
   });
 
-  test("refuses an incoming overwrite of an ignored file without losing it", () => {
+  test("moves an ignored file in the way of an incoming one aside, and fast-forwards", () => {
     const fixture = makeWritableFixture();
     fs.appendFileSync(path.join(fixture.checkout, ".git", "info", "exclude"), "content/lessons/ignored.md\n");
     const local = path.join(fixture.contentRoot, "lessons", "ignored.md");
     fs.writeFileSync(local, "ignored work\n", "utf8");
-    const before = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
     const revision = pushUpstream(fixture, { "lessons/ignored.md": "upstream\n" });
 
-    expect(() => update(fixture, revision)).toThrow(/overwrite ignored local path/);
-    expect(fs.readFileSync(local, "utf8")).toBe("ignored work\n");
-    expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(before);
+    const { result, warnings } = withWarnings(() => update(fixture, revision));
+
+    expect(result.resolvedRevision).toBe(revision);
+    expect(fs.readFileSync(local, "utf8")).toBe("upstream\n");
+    const moved = displacedFrom(fixture.checkout, "content/lessons/ignored.md");
+    expect(fs.readFileSync(moved, "utf8")).toBe("ignored work\n");
+    expect(warnings).toEqual([expect.stringContaining(`moved content/lessons/ignored.md to ${moved}`)]);
   });
 
   test("refusal names the configured path, the blocking file and how to proceed", () => {
@@ -471,7 +499,7 @@ describe("writable Git checkout safety", () => {
     expect(fs.readFileSync(path.join(fixture.contentRoot, "lessons", "seed.md"), "utf8")).toBe("seed\n");
   });
 
-  test("rejects an upstream file that would overwrite ignored local content", () => {
+  test("moves ignored local content an upstream file would overwrite out of the working tree", () => {
     const fixture = makeWritableFixture();
     fs.appendFileSync(path.join(fixture.checkout, ".git", "info", "exclude"), "content/secrets/local.env\n");
     const localSecret = path.join(fixture.contentRoot, "secrets", "local.env");
@@ -489,16 +517,20 @@ describe("writable Git checkout safety", () => {
     git(["-C", fixture.author, "push"]);
     const revision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
 
-    expect(() =>
+    const { warnings } = withWarnings(() =>
       syncExistingWritableCheckout(
         parsedRef(fixture.remote),
         resolvedRef(fixture.remote, revision),
         fixture.contentRoot,
         "2026-01-01T00:00:00.000Z",
       ),
-    ).toThrow(/overwrite ignored local path/);
-    expect(fs.readFileSync(localSecret, "utf8")).toBe("LOCAL SECRET\n");
-    expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).not.toBe(revision);
+    );
+
+    expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(revision);
+    expect(fs.readFileSync(localSecret, "utf8")).toBe("UPSTREAM VALUE\n");
+    const moved = displacedFrom(fixture.checkout, "content/secrets/local.env");
+    expect(fs.readFileSync(moved, "utf8")).toBe("LOCAL SECRET\n");
+    expect(warnings).toEqual([expect.stringContaining(`moved content/secrets/local.env to ${moved}`)]);
   });
 
   test("preserves ignored content created in the final pre-merge race window", () => {

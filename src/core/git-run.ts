@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { redactUrlCredentials } from "./redaction";
+import { warn } from "./warn";
 
 /**
  * Shared subprocess wrapper for `git` invocations. Disables git's interactive
@@ -121,36 +122,110 @@ function identityIfMissing(repoDir: string): string[] {
 }
 
 /**
- * Run one step that writes the working tree onto `upstream`, unless it would overwrite an ignored local file. A step
- * that fails is aborted only when akm started it: none was in progress before it (the caller checks), and its target is
- * `upstream`.
+ * Run one step that writes the working tree onto `upstream`, once the ignored local files in its way are moved aside. A
+ * step that fails is aborted only when akm started it: none was in progress before it (the caller checks), and its
+ * target is `upstream`.
  */
 function integrateBy(
   repoDir: string,
   upstream: string,
   step: { doing: string; done: string; args: string[] },
 ): Integration {
-  const cause =
-    ignoredFilesInTheWay(repoDir, upstream) ?? whyFailed(repoDir, upstream, runGit(["-C", repoDir, ...step.args]));
+  const cleared = moveIgnoredFilesAside(repoDir, upstream);
+  if ("blocked" in cleared) return { blocked: `${step.doing} ${cleared.blocked}; the branch was left where it was` };
+  warnDisplaced(repoDir, cleared.displaced);
+  const cause = whyFailed(repoDir, upstream, runGit(["-C", repoDir, ...step.args]));
   return cause ? { blocked: `${step.doing} ${cause}; the branch was left where it was` } : { integrated: step.done };
 }
 
+/** An ignored local file that was in the way of a step that writes the working tree. */
+export interface DisplacedFile {
+  /** Its path in the repository. */
+  path: string;
+  /** Where it was moved; absent when its bytes equalled the incoming file's, so it was deleted. */
+  movedTo?: string;
+}
+
 /**
- * Why moving the working tree from HEAD to `target` would overwrite ignored local files, or why that could not be
- * checked: the paths it changes that are on disk and ignored. `--no-overwrite-ignore` covers only a fast-forward, not a
- * merge or a rebase. check-ignore without `--no-index` leaves out tracked paths, which every step updates safely.
+ * Clear the ignored local files that moving the working tree from HEAD to `target` would overwrite. One with the same
+ * bytes as the incoming file is deleted: nothing is lost. Any other is moved to `$GIT_DIR/akm/displaced/<path>.<UTC
+ * time>`, never beside itself: a renamed `.env` no longer matches its ignore rule, and the next sync would commit it.
+ * `blocked` says why the files could not be listed or moved; files moved before a failure are named there.
  */
-function ignoredFilesInTheWay(repoDir: string, target: string): string | undefined {
+export function moveIgnoredFilesAside(
+  repoDir: string,
+  target: string,
+): { displaced?: DisplacedFile[] } | { blocked: string } {
+  const inTheWay = ignoredFilesInTheWay(repoDir, target);
+  if ("blocked" in inTheWay) return inTheWay;
+  if (inTheWay.files.length === 0) return {};
+  const gitPath = runGit(["-C", repoDir, "rev-parse", "--git-path", "akm/displaced"]);
+  if (gitPath.status !== 0) return { blocked: `could not find the git directory (${errorOf(gitPath)})` };
+  const displacedDir = path.resolve(repoDir, gitPath.stdout.trim());
+  const stamp = new Date().toISOString().replace(/[-:]/g, "");
+  const displaced: DisplacedFile[] = [];
+  for (const file of inTheWay.files) {
+    try {
+      displaced.push(moveAside(repoDir, target, file, path.join(displacedDir, `${file}.${stamp}`)));
+    } catch (error) {
+      // The error's code, not its message: the message names the path in a staging copy, not the checkout.
+      const why = (error as NodeJS.ErrnoException).code ?? String(error);
+      const before = displaced.length > 0 ? `; already ${describeDisplaced(displaced)}` : "";
+      return { blocked: `could not move the ignored local file ${file} out of the way (${why})${before}` };
+    }
+  }
+  return { displaced };
+}
+
+/** The one warning for the ignored local files a step in `repoDir` moved aside or deleted. */
+export function warnDisplaced(repoDir: string, displaced: DisplacedFile[] | undefined): void {
+  if (displaced) warn(`warning: ${repoDir}: ignored local files were in the way: ${describeDisplaced(displaced)}`);
+}
+
+function describeDisplaced(displaced: DisplacedFile[]): string {
+  return displaced
+    .map((file) =>
+      file.movedTo ? `moved ${file.path} to ${file.movedTo}` : `deleted ${file.path} (same bytes as the incoming file)`,
+    )
+    .join("; ");
+}
+
+/** Delete `file` when it holds exactly the bytes `target` has there; otherwise move it to `movedTo`. Throws on failure. */
+function moveAside(repoDir: string, target: string, file: string, movedTo: string): DisplacedFile {
+  const from = path.join(repoDir, file);
+  const incoming = runGit(["-C", repoDir, "rev-parse", "--verify", "--quiet", `${target}:${file}`]).stdout.trim();
+  const local = runGit(["-C", repoDir, "hash-object", "--no-filters", "--", file]);
+  if (incoming && local.status === 0 && local.stdout.trim() === incoming) {
+    // asset-io: install
+    fs.rmSync(from);
+    return { path: file };
+  }
+  // asset-io: install
+  fs.mkdirSync(path.dirname(movedTo), { recursive: true });
+  // asset-io: install
+  fs.renameSync(from, movedTo);
+  return { path: file, movedTo };
+}
+
+/**
+ * The ignored local files that moving the working tree from HEAD to `target` would overwrite, or why they could not be
+ * listed: the paths it changes that are on disk and ignored. check-ignore without `--no-index` leaves out tracked
+ * paths, which every step updates safely.
+ */
+function ignoredFilesInTheWay(repoDir: string, target: string): { files: string[] } | { blocked: string } {
   const changed = runGit(["-C", repoDir, "diff", "--name-only", "-z", "HEAD", target]);
-  if (changed.status !== 0) return `could not check for ignored local files (${errorOf(changed)})`;
+  if (changed.status !== 0) return { blocked: `could not check for ignored local files (${errorOf(changed)})` };
   const check = runGit(["-C", repoDir, "check-ignore", "-z", "--stdin"], { input: changed.stdout });
   // check-ignore exits 1 when nothing is ignored; any other failure must not pass for that.
-  if (check.status !== 0 && check.status !== 1) return `could not check for ignored local files (${errorOf(check)})`;
-  const ignored = check.stdout
-    .split("\0")
-    // asset-io: bundle-root ignored local file probe
-    .filter((file) => file && fs.existsSync(path.join(repoDir, file)));
-  return ignored.length > 0 ? `would overwrite ignored local files: ${ignored.join(", ")}` : undefined;
+  if (check.status !== 0 && check.status !== 1) {
+    return { blocked: `could not check for ignored local files (${errorOf(check)})` };
+  }
+  return {
+    files: check.stdout
+      .split("\0")
+      // asset-io: bundle-root ignored local file probe
+      .filter((file) => file && fs.existsSync(path.join(repoDir, file))),
+  };
 }
 
 /** Undefined when `run` succeeded; otherwise why not, after aborting the merge or rebase akm started onto `upstream`. */

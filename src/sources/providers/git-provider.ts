@@ -15,8 +15,8 @@ import { withFreshnessCache } from "../freshness";
 import type { SyncOptions as ProviderSyncOptions, SourceProvider } from "../provider";
 import {
   assertCheckoutHasNoLocalWork,
-  assertNoIgnoredPathOverwrite,
   assertNoLocalWork,
+  clearIgnoredFiles,
   cloneRepo,
   inspectGitUpstream,
 } from "./git-install";
@@ -175,7 +175,7 @@ function pullRepo(repoDir: string, credential?: string, displayDir = repoDir): v
   if (relation.behind > 0 && relation.upstream) {
     // ahead > 0 guarantees commits the upstream does not hold, so this names them and refuses.
     assertNoLocalWork(repoDir, subject, relation.ahead > 0 ? relation.upstream : false);
-    assertNoIgnoredPathOverwrite(repoDir, relation.upstream, displayDir);
+    clearIgnoredFiles(repoDir, relation.upstream, displayDir);
     const merge = runGit(["-C", repoDir, "merge", "--ff-only", "--no-overwrite-ignore", relation.upstream], {
       timeout: 120_000,
     });

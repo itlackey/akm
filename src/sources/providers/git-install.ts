@@ -7,7 +7,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../../core/common";
 import { ConfigError, UsageError } from "../../core/errors";
-import { comparableRemoteUrl, runGit } from "../../core/git-run";
+import {
+  comparableRemoteUrl,
+  type DisplacedFile,
+  moveIgnoredFilesAside,
+  runGit,
+  warnDisplaced,
+} from "../../core/git-run";
 import { getRegistryCacheDir } from "../../core/paths";
 import {
   gitCredentialEnvironment,
@@ -21,8 +27,13 @@ import type { SourceLockData, SyncOptions } from "./install-types";
 import { buildInstallCacheDir, detectStashRoot, isDirectory } from "./provider-utils";
 
 const DIRTY_PATHS_SHOWN = 5;
-export const LOCAL_WORK_HINT =
+const LOCAL_WORK_HINT =
   "Local work was preserved. Commit, move or discard the paths or commits named above in the checkout, then run the command again.";
+
+/** The refusal for local work in a checkout: an environment error, since the work is the person's and only they can move it. */
+export function localWorkError(message: string): ConfigError {
+  return new ConfigError(message, "SOURCE_HAS_LOCAL_WORK", LOCAL_WORK_HINT);
+}
 
 /**
  * The one guard for a git checkout that akm is about to replace or delete. It refuses, naming what it found,
@@ -49,11 +60,7 @@ export function assertNoLocalWork(repoDir: string, subject: string, upstream?: s
     if (unpushed.commits.length > 0) found.push(`commits not on ${unpushed.against}: ${listShown(unpushed.commits)}`);
   }
   if (found.length === 0) return;
-  throw new ConfigError(
-    `${subject} holds local work that would be lost; it has ${found.join("; it has ")}.`,
-    "SOURCE_HAS_LOCAL_WORK",
-    LOCAL_WORK_HINT,
-  );
+  throw localWorkError(`${subject} holds local work that would be lost; it has ${found.join("; it has ")}.`);
 }
 
 /** {@link assertNoLocalWork} for `dir` when it is a git checkout; a directory with no `.git` holds none. */
@@ -154,34 +161,16 @@ function gitRelation(repoDir: string, target: string): { ahead: number; behind: 
   return { ahead: Number(match[1]), behind: Number(match[2]) };
 }
 
-/** Reject a fast-forward that would replace an ignored, untracked local path. */
-export function assertNoIgnoredPathOverwrite(repoDir: string, targetRevision: string, displayDir = repoDir): void {
-  const ignored = runGit(["-C", repoDir, "ls-files", "--others", "--ignored", "--exclude-standard", "-z"]);
-  if (ignored.status !== 0) {
-    throw new UsageError(`Cannot inspect ignored files at ${repoDir}: ${ignored.stderr.trim()}`);
-  }
-  const ignoredPaths = ignored.stdout.split("\0").filter(Boolean);
-  if (ignoredPaths.length === 0) return;
-  const changed = runGit(["-C", repoDir, "diff", "--name-only", "--no-renames", "-z", "HEAD", targetRevision]);
-  if (changed.status !== 0) {
-    throw new UsageError(`Cannot inspect incoming Git paths at ${repoDir}: ${changed.stderr.trim()}`);
-  }
-  const changedPaths = changed.stdout.split("\0").filter(Boolean);
-  const conflict = ignoredPaths.find((ignoredPath) =>
-    changedPaths.some(
-      (changedPath) =>
-        changedPath === ignoredPath ||
-        changedPath.startsWith(`${ignoredPath}/`) ||
-        ignoredPath.startsWith(`${changedPath}/`),
-    ),
-  );
-  if (conflict) {
-    throw new ConfigError(
-      `Git update would overwrite ignored local path ${path.join(displayDir, conflict)}; move or remove it before update.`,
-      "SOURCE_HAS_LOCAL_WORK",
-      LOCAL_WORK_HINT,
-    );
-  }
+/**
+ * {@link moveIgnoredFilesAside} for an update: the files it moved or deleted, or a refusal naming why they could not be
+ * moved, after which the step is not run. `shownDir` names the checkout in messages; a checkout shown under another
+ * path is a staging copy of it, whose moves are discarded with it, so only the live checkout's are warned about.
+ */
+export function clearIgnoredFiles(repoDir: string, target: string, shownDir = repoDir): DisplacedFile[] | undefined {
+  const cleared = moveIgnoredFilesAside(repoDir, target);
+  if ("blocked" in cleared) throw localWorkError(`Git checkout at ${shownDir}: ${cleared.blocked}.`);
+  if (shownDir === repoDir) warnDisplaced(repoDir, cleared.displaced);
+  return cleared.displaced;
 }
 
 /**
@@ -485,8 +474,6 @@ export function syncExistingWritableCheckout(
       assertNoLocalWork(repoDir, `Writable Git install at ${shownRoot}`, targetRevision);
     }
 
-    assertNoIgnoredPathOverwrite(repoDir, targetRevision, shownRepo);
-
     for (const requiredRoot of rootsToPreserve) {
       const relative = path.relative(repoDir, requiredRoot).replaceAll(path.sep, "/");
       if (!relative) continue;
@@ -502,16 +489,14 @@ export function syncExistingWritableCheckout(
     if (!allowLocalChanges) {
       assertNoLocalWork(repoDir, `Writable Git install at ${shownRoot}`, false);
     }
-    assertNoIgnoredPathOverwrite(repoDir, targetRevision, shownRepo);
+    clearIgnoredFiles(repoDir, targetRevision, shownRepo);
     // Git itself refuses (and changes nothing) when the fast-forward would overwrite local work.
     const merge = runGit(["-C", repoDir, "merge", "--ff-only", "--no-overwrite-ignore", targetRevision], {
       timeout: 120_000,
     });
     if (merge.status !== 0) {
-      throw new ConfigError(
+      throw localWorkError(
         `Writable Git install at ${shownRoot} cannot fast-forward without overwriting local work; nothing was changed. ${merge.stderr.trim()}`,
-        "SOURCE_HAS_LOCAL_WORK",
-        LOCAL_WORK_HINT,
       );
     }
   }
