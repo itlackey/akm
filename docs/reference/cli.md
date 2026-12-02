@@ -1793,6 +1793,13 @@ a read-only refresh that would replace a checkout holding local work, a writable
 checkout that has diverged or whose fast-forward would overwrite local work, and
 a re-add of such a bundle are refused with exit 78 (`SOURCE_HAS_LOCAL_WORK`),
 naming the commits and paths and the live checkout (not the staging folder). An
+ignored local file in the way of an incoming file (one `.gitignore` matches, such
+as an `.env`) is not refused: it is moved to
+`$GIT_DIR/akm/displaced/<path>.<UTC time>`, or deleted when its bytes equal the
+incoming file's, and the update goes on. A warning names each file and where it
+went, and so does the item's `displaced` (`[{path, movedTo?}]`, `movedTo` absent
+for a deleted file). A move that fails refuses the update with its reason
+(`SOURCE_HAS_LOCAL_WORK`) and leaves the file where it was. An
 update of a bundle set `writable: false` moves it off its checkout to a read-only
 snapshot and leaves the checkout on disk, as it is; the item's `keptCheckout` and
 the same warning as `bundle remove` name it. A re-add with `akm bundle add` does
@@ -2225,6 +2232,10 @@ remote configured and is marked `writable: true`, `akm sync` first fetches the
 remote, brings in what another host pushed (a fast-forward when it can, otherwise
 git's default merge), and then pushes. A merge that conflicts is aborted: your
 commit stays, the push is skipped, and `reason` names the conflicting files.
+An ignored local file the fast-forward, merge or rebase would overwrite is first
+moved to `$GIT_DIR/akm/displaced/<path>.<UTC time>` (or deleted when its bytes
+equal the incoming file's), with a warning naming each file and where it went; a
+move that fails skips the push, and `reason` says why.
 
 An explicit `akm sync` commits every unignored change inside the bundle: additions,
 edits and deletions, in any directory (root `README.md`, `notes/`, attachments), not
