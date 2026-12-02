@@ -19,7 +19,7 @@ import path from "node:path";
 import { bundleStorageExists, detectBundleAdapter } from "../../core/assets/gate";
 import { isWithin, resolveStashDir, toErrorMessage } from "../../core/common";
 import type { AkmConfig, BundleConfigEntry } from "../../core/config/config";
-import { getSources, loadConfig, mutateConfig, resolveSecret } from "../../core/config/config";
+import { bundleEntryToSourceEntry, getSources, loadConfig, mutateConfig } from "../../core/config/config";
 import { retiredBundleComponents } from "../../core/config/config-file-forms";
 import { AkmError, ConfigError, NotFoundError, UsageError } from "../../core/errors";
 import { withAssetMutationLease } from "../../core/index-writer-lock";
@@ -42,6 +42,7 @@ import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integratio
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { InstalledBundle, InstallKind } from "../../registry/types";
 import { getCachePaths, parseGitRepoUrl, runGit, syncMirroredRepo } from "../../sources/providers/git";
+import { gitBundleCheckout, gitCredentialFor } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork, LOCAL_WORK_HINT, replaceDirectory } from "../../sources/providers/git-install";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
@@ -335,8 +336,9 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   }
 
   // Plain sources (filesystem/git/website bundles) via the bundle-map remover.
-  const plainGitUrl = config.bundles?.[key]?.git;
-  if (plainGitUrl) assertRemovableCheckout(getCachePaths(parseGitRepoUrl(plainGitUrl).canonicalUrl).repoDir);
+  const bundle = config.bundles?.[key];
+  const plainGit = bundle?.git ? bundleEntryToSourceEntry(key, bundle) : undefined;
+  if (plainGit) assertRemovableCheckout(gitBundleCheckout(plainGit)?.repoDir);
   const stashResult = removeStash(key);
   if (!stashResult.removed || !stashResult.entry) {
     throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
@@ -585,10 +587,6 @@ function publishAndIndex(stashDir: string, publish: () => Promise<void> | void):
   );
 }
 
-function managedCredential(managed: ManagedInstall): string | undefined {
-  return managed.credential ? resolveSecret(managed.credential, storeSecretResolver.resolveSecret) : undefined;
-}
-
 /**
  * The unchanged result for a read-only git or npm install whose upstream still
  * resolves to the locked revision while its `<rev>` directory is in place, so
@@ -602,7 +600,7 @@ async function unchangedManagedItem(managed: ManagedInstall, force: boolean): Pr
   const revisionDir = installRevisionDir(getRegistryCacheDir(), managed.localRoot);
   if (!revisionDir || !isDirectory(managed.localRoot)) return undefined;
   const resolved = await resolveRegistryArtifact(parseRegistryRef(managed.ref), {
-    gitCredential: managedCredential(managed),
+    gitCredential: gitCredentialFor(managed),
   });
   if (resolved.resolvedRevision !== managed.resolvedRevision) return undefined;
   return {
@@ -636,7 +634,7 @@ async function stageManagedUpdate(
   managed: ManagedInstall,
   force: boolean,
 ): Promise<{ synced: SourceLockData; staged: StagedUpdate }> {
-  const credential = managedCredential(managed);
+  const credential = gitCredentialFor(managed);
 
   if (managed.writable && managed.localRoot) {
     // A writable install is a checkout that may carry local commits: the
@@ -755,9 +753,7 @@ async function syncGitPlainSource(
       writable,
       cacheRootDir: stagingParent,
       displayRoot: livePaths.repoDir,
-      ...(gitSource.credential
-        ? { credential: resolveSecret(gitSource.credential, storeSecretResolver.resolveSecret) }
-        : {}),
+      ...(gitSource.credential ? { credential: gitCredentialFor(gitSource) } : {}),
     });
     const index = await publishAndIndex(stashDir, () => {
       if (liveCheckout) fastForwardCheckout(livePaths.repoDir, stagedPaths.repoDir, expectedUpstream);

@@ -7,16 +7,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveStashDir } from "../../core/common";
 import type { AkmConfig, SourceConfigEntry } from "../../core/config/config";
-import { getSources, loadConfig, resolveConfiguredSources, resolveSecret } from "../../core/config/config";
+import { getSources, loadConfig, resolveConfiguredSources } from "../../core/config/config";
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
 import { integrateFetchedUpstream, isAncestor, runGit } from "../../core/git-run";
 import { warn } from "../../core/warn";
-import { lockContentRootFor } from "../../integrations/lockfile";
-import { gitCredentialEnvironment } from "../../registry/resolve";
-import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
-import { getCachePaths, parseGitRepoUrl } from "./git-provider";
+import { checkoutHolding, gitBundleCheckout, gitEnvFor } from "./git-checkout";
+import { parseGitRepoUrl } from "./git-provider";
 
 export interface SaveGitStashResult {
   committed: boolean;
@@ -146,7 +144,7 @@ export function saveGitStash(
   let repoDir: string;
   let writable = false;
   let managedContentRoot: string | undefined;
-  let namedCredential: string | undefined;
+  let bundle: SourceConfigEntry | undefined;
 
   if (name) {
     const config = loadConfig();
@@ -154,7 +152,7 @@ export function saveGitStash(
     // NotFoundError (exit 1), not UsageError (exit 2): the argument is
     // well-formed, the bundle just isn't configured.
     if (!stash) throw new NotFoundError(`No git-backed bundle found with name "${name}"`, "SOURCE_NOT_FOUND");
-    namedCredential = stash.credential;
+    bundle = stash;
     if (stash.enabled === false) {
       throw new UsageError(`Bundle "${name}" is disabled and cannot be synced.`, "INVALID_FLAG_VALUE");
     }
@@ -169,19 +167,13 @@ export function saveGitStash(
       managedContentRoot = contentRoot;
       writable = stash.writable !== false;
     } else {
-      const lockedRoot = lockContentRootFor(stash.name, stash.type);
-      if (lockedRoot) {
-        const topLevel = runGit(["-C", lockedRoot, "rev-parse", "--show-toplevel"]);
-        if (topLevel.status !== 0 || !topLevel.stdout.trim()) {
-          throw new UsageError(`Managed Git stash "${name}" is not a checkout at ${lockedRoot}`);
-        }
-        repoDir = path.resolve(topLevel.stdout.trim());
-        managedContentRoot = path.resolve(lockedRoot);
-      } else {
-        if (!stash.url) throw new UsageError(`Stash "${name}" has no URL configured`);
-        const repo = parseGitRepoUrl(stash.url);
-        repoDir = getCachePaths(repo.canonicalUrl).repoDir;
-      }
+      const checkout = gitBundleCheckout(stash);
+      if (!checkout) throw new UsageError(`Stash "${name}" has no URL configured`);
+      // A legacy lock row's install root can sit below the repository's top level.
+      const holding = checkoutHolding(checkout.repoDir);
+      if (!holding) throw new UsageError(`Git bundle "${name}" is not a checkout at ${checkout.repoDir}`);
+      repoDir = holding;
+      managedContentRoot = checkout.repoDir;
       writable = stash.writable === true;
     }
   } else {
@@ -213,14 +205,11 @@ export function saveGitStash(
   let remoteEnv: NodeJS.ProcessEnv | undefined;
   let credentialFailure: string | undefined;
   if (syncWithRemote) {
-    const credentialRef = name ? namedCredential : credentialForRepo(repoDir);
-    if (credentialRef) {
-      try {
-        remoteEnv = gitCredentialEnvironment(resolveSecret(credentialRef, storeSecretResolver.resolveSecret));
-      } catch (error) {
-        credentialFailure = `not pushed: ${error instanceof Error ? error.message : "credential could not be resolved"}`;
-        syncWithRemote = false;
-      }
+    try {
+      remoteEnv = gitEnvFor(bundle ?? credentialedBundleAt(repoDir) ?? {});
+    } catch (error) {
+      credentialFailure = `not pushed: ${error instanceof Error ? error.message : "credential could not be resolved"}`;
+      syncWithRemote = false;
     }
   }
   let partiallyStaged: string[] = [];
@@ -440,19 +429,16 @@ function withoutDirectories(repoDir: string, paths: string[]): string[] {
   });
 }
 
-/** The credential reference of the configured Git bundle whose working tree is `repoDir`. */
-function credentialForRepo(repoDir: string): string | undefined {
-  for (const stash of getSources(loadConfig())) {
-    if (!stash.credential || stash.enabled === false || stash.type === "filesystem") continue;
-    const root =
-      lockContentRootFor(stash.name, stash.type) ??
-      (stash.url ? getCachePaths(parseGitRepoUrl(stash.url).canonicalUrl).repoDir : undefined);
-    if (!root) continue;
-    const topLevel = runGit(["-C", path.resolve(root), "rev-parse", "--show-toplevel"]);
-    if (topLevel.status === 0 && path.resolve(topLevel.stdout.trim()) === path.resolve(repoDir))
-      return stash.credential;
-  }
-  return undefined;
+/** The enabled git bundle with a credential whose checkout is the repository at `repoDir`. */
+function credentialedBundleAt(repoDir: string): SourceConfigEntry | undefined {
+  const top = path.resolve(repoDir);
+  return getSources(loadConfig()).find(
+    (entry) =>
+      entry.type === "git" &&
+      entry.credential &&
+      entry.enabled !== false &&
+      checkoutHolding(gitBundleCheckout(entry)?.repoDir ?? "") === top,
+  );
 }
 
 /**
