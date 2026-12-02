@@ -97,6 +97,17 @@ describe("collectDataDirUsageAdvisory (#896)", () => {
     expect(collectDataDirUsageAdvisory(dataDir)).toBeUndefined();
   });
 
+  // Every git bundle akm clones lives in `bundles/`: the person's content, as large as their repositories, not akm's
+  // own overhead. Counting it made doctor warn permanently once a large bundle moved there.
+  test("leaves bundles/ out: a large bundle checkout is not data-dir bloat", () => {
+    const dataDir = makeTempDir("akm-ddu-bundles-");
+    writeFileOfSize(path.join(dataDir, "state.db"), 1_000_000_000);
+    writeFileOfSize(path.join(dataDir, "index.db"), 200_000_000);
+    writeFileOfSize(path.join(dataDir, "bundles", "homelab", "renders", "frame.png"), 50_000_000_000);
+
+    expect(collectDataDirUsageAdvisory(dataDir)).toBeUndefined();
+  });
+
   test("stays silent on a small data dir, whatever the ratio", () => {
     const dataDir = makeTempDir("akm-ddu-small-");
     writeFileOfSize(path.join(dataDir, "state.db"), 8_000);
