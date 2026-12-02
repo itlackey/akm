@@ -171,6 +171,8 @@ export function collectDataDirUsageAdvisory(dataDir: string): HealthCheckResult 
   const sizes = new Map<string, { bytes: number; isDirectory: boolean }>();
 
   for (const entry of topEntries) {
+    // `bundles/` holds the git bundles akm clones: the person's content, not akm's own data.
+    if (entry.name === "bundles") continue;
     const size = sizeOfPath(path.join(dataDir, entry.name), budget);
     totalBytes += size.bytes;
     if (size.truncated) truncated = true;
