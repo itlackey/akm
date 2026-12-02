@@ -307,7 +307,6 @@ describe("akm bundle update: the update's embedding phase carries the stored cre
         cacheDir: updatedCacheDir,
         extractedDir: updatedContentDir,
         syncedAt: "2026-08-19T00:00:00.000Z",
-        writable: false,
       };
     });
 

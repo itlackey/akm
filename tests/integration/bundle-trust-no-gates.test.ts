@@ -72,7 +72,6 @@ describe("bundle add and update carry no env-key gate (#1237)", () => {
         resolvedVersion: "1.0.0",
         integrity: "sha512-team-fixture",
         syncedAt: "2026-10-22T00:00:00.000Z",
-        writable: false,
       };
     });
     try {

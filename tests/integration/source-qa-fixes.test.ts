@@ -14,12 +14,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { akmSearch } from "../../src/commands/read/search";
-import { akmListSources, akmUpdate } from "../../src/commands/sources/installed-stashes";
+import { akmListSources, akmRemove, akmUpdate } from "../../src/commands/sources/installed-stashes";
 import { akmAdd } from "../../src/commands/sources/source-add";
 import { addStash } from "../../src/commands/sources/source-manage";
 import { loadConfig, saveConfig } from "../../src/core/config/config";
 import { ConfigError } from "../../src/core/errors";
 import { bundleCheckoutDir, getRegistryCacheDir } from "../../src/core/paths";
+import * as indexerModule from "../../src/indexer/indexer";
 import { akmIndex } from "../../src/indexer/indexer";
 import { readLockfile } from "../../src/integrations/lockfile";
 import * as gitProvider from "../../src/sources/providers/git";
@@ -96,7 +97,6 @@ function mockNpmFetch(): ReturnType<typeof spyOn> {
       extractedDir: contentDir,
       integrity: "sha512-fake",
       syncedAt: new Date().toISOString(),
-      writable: false,
     };
   });
 }
@@ -662,6 +662,51 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
     // The npm source must now be a genuine managed install (lock-backed).
     const npmLock = readLockfile().find((entry) => entry.id === "left-pad");
     expect(npmLock?.resolvedVersion).toBe("1.3.0");
+  });
+
+  test("fetches every source first, then builds the index once", async () => {
+    const fsDir = createTmpDir("akm-r015-one-build-");
+    makeStashDir(fsDir);
+    saveConfig({
+      semanticSearchMode: "off",
+      bundles: {
+        "local-fs": { path: fsDir, adapter: "akm", writable: true },
+        "mirror-git": { git: "https://github.com/example/mirror-git.git" },
+        "left-pad": { npm: "left-pad" },
+      },
+    });
+    const gitSyncSpy = mockGitClone();
+    const npmSyncSpy = mockNpmFetch();
+    const indexSpy = spyOn(indexerModule, "akmIndex");
+
+    try {
+      const result = await akmUpdate({ all: true, stashDir });
+      expect(result.processed.map((item) => item.id)).toEqual(["left-pad"]);
+      expect(result.plainSynced).toContainEqual({ id: "local-fs", kind: "filesystem", ref: fsDir });
+      expect(indexSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      gitSyncSpy.mockRestore();
+      npmSyncSpy.mockRestore();
+      indexSpy.mockRestore();
+    }
+  });
+
+  test("a path bundle with a lock row an older akm wrote is a filesystem bundle, and remove drops the row", async () => {
+    const fsDir = createTmpDir("akm-r015-local-lock-");
+    makeStashDir(fsDir);
+    saveConfig({ semanticSearchMode: "off", bundles: { notes: { path: fsDir, adapter: "akm", writable: true } } });
+    seedLockEntries([{ id: "notes", source: "local", ref: fsDir, localRoot: fsDir }]);
+
+    for (const input of [{ target: "notes" }, { all: true }]) {
+      const result = await akmUpdate({ ...input, stashDir });
+      expect(result.processed).toEqual([]);
+      expect(result.plainSynced).toEqual([{ id: "notes", kind: "filesystem", ref: fsDir }]);
+    }
+
+    const removed = await akmRemove({ target: "notes", stashDir });
+    expect(removed.removed).toMatchObject({ id: "notes", source: "filesystem", stashRoot: fsDir });
+    expect(readLockfile()).toEqual([]);
+    expect(fs.existsSync(fsDir)).toBe(true);
   });
 
   test("akm bundle update <plain-npm-name> promotes it to a managed install instead of the wrong 'local directory' error", async () => {
