@@ -330,7 +330,8 @@ project's name) left out.
       `retry.on` accepts), for `akm agent`, `akm proposal new`,
       `akm exec --prompt` and `akm command run`;
     - `err_LINT_FLAGGED` (`akm lint --fail-on-flagged` flagged something),
-      `err_HEALTH_CHECK_FAILED` (`akm doctor`: a hard check failed),
+      `err_BUNDLE_UPDATE_FAILED` (`akm bundle update --all`: a bundle could not
+      be updated), `err_HEALTH_CHECK_FAILED` (`akm doctor`: a hard check failed),
       `err_MIGRATION_BLOCKED` (`akm migrate`), `err_UPGRADE_INCOMPLETE`
       (`akm upgrade` installed but its migration, a plugin step or a channel
       switch is not done; its notes say which), `err_JUDGE_FAILED` and

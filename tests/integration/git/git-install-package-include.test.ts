@@ -45,7 +45,7 @@ function install(writable: boolean) {
       GIT_CONFIG_KEY_0: `url.${fileUrl}.insteadOf`,
       GIT_CONFIG_VALUE_0: REMOTE_URL,
     },
-    () => syncGitRef(REMOTE_URL, { writable, cacheRootDir: path.join(storage.cacheDir, "registry") }),
+    () => syncGitRef(REMOTE_URL, { writable }),
   );
 }
 

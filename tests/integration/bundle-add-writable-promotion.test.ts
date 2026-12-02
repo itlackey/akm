@@ -151,14 +151,13 @@ describe("bundle add --writable on an existing read-only Git bundle (#1296)", ()
     expect(isWritable(after.bundle)).toBe(false);
   }, 60_000);
 
-  test("a re-add of an existing writable checkout still refuses a dirty worktree", async () => {
+  test("a re-add of an existing writable checkout pulls past a dirty worktree and keeps the work", async () => {
     await promote();
     const root = installed().lock?.localRoot as string;
     fs.writeFileSync(path.join(root, "knowledge", "local.md"), "local work\n");
 
     const result = await add("--writable");
-    expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("uncommitted changes");
+    expect(result.code, result.stderr).toBe(0);
     expect(fs.readFileSync(path.join(root, "knowledge", "local.md"), "utf8")).toBe("local work\n");
   }, 60_000);
 
@@ -199,16 +198,17 @@ describe("bundle add --writable on an existing read-only Git bundle (#1296)", ()
     expect(shown.stdout).toContain("# New");
   }, 60_000);
 
-  test("bundle update with an explicit branch still works without configured tracking", async () => {
+  test("bundle update of a branch with no upstream fails and names why, instead of reporting success", async () => {
     await promote();
     const root = installed().lock?.localRoot as string;
     git(["-C", root, "branch", "--unset-upstream"]);
-    const revision = pushUpstream({ "knowledge/new.md": "new\n" });
+    const head = git(["-C", root, "rev-parse", "HEAD"]).trim();
+    pushUpstream({ "knowledge/new.md": "new\n" });
 
     const result = await update();
-    expect(result.code, result.stderr).toBe(0);
-    expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(revision);
-    expect(git(["-C", root, "for-each-ref", "--format=%(upstream)", "refs/heads/main"]).trim()).toBe("");
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("branch main has no upstream");
+    expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(head);
   }, 60_000);
 
   test("bundle update preserves a local-ahead HEAD and the independently fetched upstream tip", async () => {
@@ -255,61 +255,7 @@ describe("bundle add --writable on an existing read-only Git bundle (#1296)", ()
     expect(git(["-C", root, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"]).trim()).toBe("1\t0");
   }, 60_000);
 
-  test.each([
-    "staging",
-    "publication",
-  ])("bundle update preserves a live upstream tracking change during %s", async (phase) => {
-    await promote();
-    const root = installed().lock?.localRoot as string;
-    const head = git(["-C", root, "rev-parse", "HEAD"]).trim();
-    const lockedBefore = installed().lock?.resolvedRevision;
-    pushUpstream({ "knowledge/new.md": "new\n" });
-    const concurrentTip = git([
-      "-C",
-      root,
-      "-c",
-      "user.name=akm-test",
-      "-c",
-      "user.email=akm@test",
-      "commit-tree",
-      `${head}^{tree}`,
-      "-p",
-      head,
-      "-m",
-      "concurrent tracking writer",
-    ]).trim();
-    const realGit = Bun.which("git") as string;
-    const wrapperDir = path.join(path.dirname(originDir), "git-tracking-wrapper");
-    fs.mkdirSync(wrapperDir, { recursive: true });
-    const wrapper = path.join(wrapperDir, "git");
-    const trigger =
-      phase === "staging" ? '*".akm-update-stage-"*"fetch --prune --tags"*' : `*"-C ${root} fetch --no-tags"*`;
-    fs.writeFileSync(
-      wrapper,
-      `#!/bin/sh
-case "$*" in
-  ${trigger}) ${JSON.stringify(realGit)} -C ${JSON.stringify(root)} update-ref refs/remotes/origin/main ${concurrentTip} ;;
-esac
-exec ${JSON.stringify(realGit)} "$@"
-`,
-    );
-    fs.chmodSync(wrapper, 0o755);
-    const previousPath = process.env.PATH;
-    process.env.PATH = `${wrapperDir}${path.delimiter}${previousPath ?? ""}`;
-    let result: Awaited<ReturnType<typeof update>>;
-    try {
-      result = await update();
-    } finally {
-      process.env.PATH = previousPath;
-    }
-    expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("update-ref failed");
-    expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(head);
-    expect(git(["-C", root, "rev-parse", "@{upstream}"]).trim()).toBe(concurrentTip);
-    expect(installed().lock?.resolvedRevision).toBe(lockedBefore);
-  }, 60_000);
-
-  test("bundle update refuses safely when a live edit overlapping the update lands between staging and publication", async () => {
+  test("bundle update refuses safely when a live edit overlapping the update lands just before the fast-forward", async () => {
     await promote();
     const root = installed().lock?.localRoot as string;
     const lockedBefore = installed().lock?.resolvedRevision;
@@ -317,7 +263,7 @@ exec ${JSON.stringify(realGit)} "$@"
     const head = git(["-C", root, "rev-parse", "HEAD"]).trim();
     const note = path.join(root, "knowledge", "note.md");
 
-    // The publish step is the only `git fetch --no-tags` into the live checkout; edit just before it runs.
+    // Edit just before git's fast-forward runs.
     const realGit = Bun.which("git") as string;
     const wrapperDir = path.join(path.dirname(originDir), "git-wrapper");
     fs.mkdirSync(wrapperDir, { recursive: true });
@@ -326,7 +272,7 @@ exec ${JSON.stringify(realGit)} "$@"
       wrapper,
       `#!/bin/sh
 case "$*" in
-  *"-C ${root} fetch --no-tags"*) printf '%s\\n' 'RACED LOCAL EDIT' > ${JSON.stringify(note)} ;;
+  *"-C ${root} merge --ff-only"*) printf '%s\\n' 'RACED LOCAL EDIT' > ${JSON.stringify(note)} ;;
 esac
 exec ${JSON.stringify(realGit)} "$@"
 `,
@@ -341,11 +287,10 @@ exec ${JSON.stringify(realGit)} "$@"
       process.env.PATH = previousPath;
     }
     expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("cannot fast-forward without overwriting local work");
+    expect(result.stderr).toContain("fast-forwarding to the upstream failed");
     expect(result.stderr).toContain(root);
     expect(fs.readFileSync(note, "utf8")).toBe("RACED LOCAL EDIT\n");
     expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(head);
-    expect(git(["-C", root, "rev-parse", "@{upstream}"]).trim()).toBe(head);
     expect(installed().lock?.resolvedRevision).toBe(lockedBefore);
   }, 60_000);
 
@@ -370,7 +315,7 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(installed().lock?.resolvedRevision).toBe(lockedBefore);
   }, 60_000);
 
-  test("bundle update reports an interrupted publication merge without claiming nothing changed", async () => {
+  test("bundle update reports an interrupted fast-forward without claiming nothing changed", async () => {
     await promote();
     const root = installed().lock?.localRoot as string;
     const lockedBefore = installed().lock?.resolvedRevision;
@@ -384,7 +329,7 @@ exec ${JSON.stringify(realGit)} "$@"
       wrapper,
       `#!/bin/sh
 case "$*" in
-  *"-C ${root} merge"*) kill -9 $$ ;;
+  *"-C ${root} merge --ff-only"*) kill -9 $$ ;;
 esac
 exec ${JSON.stringify(realGit)} "$@"
 `,
@@ -399,7 +344,7 @@ exec ${JSON.stringify(realGit)} "$@"
       process.env.PATH = previousPath;
     }
     expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("did not finish");
+    expect(result.stderr).toContain("killed by SIGKILL");
     expect(result.stderr).not.toContain("nothing was changed");
     expect(installed().lock?.resolvedRevision).toBe(lockedBefore);
   }, 60_000);

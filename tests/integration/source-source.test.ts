@@ -755,6 +755,7 @@ describe("ensureSourceCaches", () => {
         requireRepoDir: true,
         writable: false,
         force: true,
+        name: "git-source",
       });
 
       const website = createWebsiteProvider({

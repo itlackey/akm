@@ -17,7 +17,6 @@ export {
   cloneRepo,
   type GitUpstreamState,
   inspectGitUpstream,
-  localWorkError,
   syncExistingWritableCheckout,
 } from "./git-install";
 export {

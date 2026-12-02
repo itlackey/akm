@@ -305,6 +305,9 @@ describe("a stored git value", () => {
     expect(installedSourceDescriptor("github", "github:o/r#v1", "")).toEqual({ git: "https://github.com/o/r/tree/v1" });
     expect(installedSourceDescriptor("github", "o/r#v1", "")).toEqual({ git: "https://github.com/o/r/tree/v1" });
     expect(installedSourceDescriptor("github", "o/r", "")).toEqual({ git: "https://github.com/o/r" });
+    expect(installedSourceDescriptor("github", "github:o/r.git#feature/x", "")).toEqual({
+      git: "https://github.com/o/r/tree/feature/x",
+    });
     expect(installedSourceDescriptor("github", "https://github.com/o/r#v1", "")).toEqual({
       git: "https://github.com/o/r#v1",
     });

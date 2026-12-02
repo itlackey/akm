@@ -63,9 +63,8 @@ export async function syncNpmRef(ref: string, options?: SyncOptions): Promise<So
 async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<SourceLockData> {
   const resolved = await resolveRegistryArtifact(parsed);
   const syncedAt = new Date().toISOString();
-  const cacheRootDir = options?.cacheRootDir ?? getRegistryCacheDir();
   const cacheDir = buildInstallCacheDir(
-    cacheRootDir,
+    getRegistryCacheDir(),
     resolved.source,
     resolved.id,
     resolved.resolvedVersion ?? resolved.resolvedRevision,

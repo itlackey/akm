@@ -8,18 +8,13 @@ import path from "node:path";
 import { akmOwnedDirNames } from "../../core/assets/gate";
 import { resolveSecret, type SourceConfigEntry } from "../../core/config/config";
 import { ConfigError, UsageError } from "../../core/errors";
-import { runGit } from "../../core/git-run";
 import { getRegistryIndexCacheDir } from "../../core/paths";
-import { validateGitUrl } from "../../registry/resolve";
+import { gitCredentialEnvironment, validateGitUrl } from "../../registry/resolve";
 import { withFreshnessCache } from "../freshness";
 import type { SyncOptions as ProviderSyncOptions, SourceProvider } from "../provider";
-import {
-  assertCheckoutHasNoLocalWork,
-  assertNoLocalWork,
-  clearIgnoredFiles,
-  cloneRepo,
-  inspectGitUpstream,
-} from "./git-install";
+import { gitBundleCheckout } from "./git-checkout";
+import { assertCheckoutHasNoLocalWork, cloneRepo } from "./git-install";
+import { pullBundle } from "./git-pull";
 import type { SourceLockData, SyncOptions } from "./install-types";
 import { sanitizeString } from "./provider-utils";
 
@@ -41,7 +36,6 @@ export class GitSourceProvider implements SourceProvider {
   readonly kind = "git" as const;
   readonly name: string;
   readonly #config: SourceConfigEntry;
-  #path: string | null = null;
 
   constructor(config: SourceConfigEntry) {
     this.#config = config;
@@ -49,10 +43,9 @@ export class GitSourceProvider implements SourceProvider {
   }
 
   path(): string {
-    if (this.#path == null) {
-      this.#path = resolveGitContentDir(this.#config);
-    }
-    return this.#path;
+    const checkout = gitBundleCheckout(this.#config);
+    if (!checkout) throw new ConfigError("git bundle has no URL");
+    return checkout.contentRoot;
   }
 
   async sync(options?: ProviderSyncOptions): Promise<void> {
@@ -65,29 +58,15 @@ export class GitSourceProvider implements SourceProvider {
   }
 }
 
-/** Resolve the on-disk content directory for a configured git source. */
-function resolveGitContentDir(config: SourceConfigEntry): string {
-  if (config.path) return config.path;
-  if (config.url) {
-    const repo = parseGitRepoUrl(config.url);
-    return getCachePaths(repo.canonicalUrl).repoDir;
-  }
-  throw new ConfigError("git source entry must have either `path` or `url`");
-}
-
 // ── Cache management ────────────────────────────────────────────────────────
 
-export function getCachePaths(
-  repoUrl: string,
-  cacheRootOverride?: string,
-): {
+export function getCachePaths(repoUrl: string): {
   rootDir: string;
   repoDir: string;
   indexPath: string;
 } {
   const key = createHash("sha256").update(repoUrl).digest("hex").slice(0, 16);
-  const cacheRoot = cacheRootOverride ?? getRegistryIndexCacheDir();
-  const rootDir = path.join(cacheRoot, `git-${key}`);
+  const rootDir = path.join(getRegistryIndexCacheDir(), `git-${key}`);
 
   return {
     rootDir,
@@ -104,8 +83,8 @@ export async function ensureGitMirror(
     writable?: boolean;
     force?: boolean;
     credential?: string;
-    /** The live checkout, named in messages when `cachePaths` is a staging copy of it. */
-    displayRepoDir?: string;
+    /** The bundle's name, for messages. */
+    name?: string;
   },
 ): Promise<void> {
   const requireRepoDir = options?.requireRepoDir === true;
@@ -119,13 +98,16 @@ export async function ensureGitMirror(
       fs.mkdirSync(cachePaths.rootDir, { recursive: true });
       if (writable && fs.existsSync(path.join(cachePaths.repoDir, ".git"))) {
         // Writable repo already cloned — pull instead of re-clone to preserve local changes
-        pullRepo(cachePaths.repoDir, options?.credential, options?.displayRepoDir);
+        pullBundle({
+          name: options?.name ?? repo.canonicalUrl,
+          repoDir: cachePaths.repoDir,
+          writable: true,
+          ...(repo.ref ? { ref: repo.ref } : {}),
+          env: gitCredentialEnvironment(options?.credential),
+        });
       } else {
         // A checkout is replaced by the clone: only one without local work may be.
-        assertCheckoutHasNoLocalWork(
-          cachePaths.repoDir,
-          `Git source checkout at ${options?.displayRepoDir ?? cachePaths.repoDir}`,
-        );
+        assertCheckoutHasNoLocalWork(cachePaths.repoDir, `Git source checkout at ${cachePaths.repoDir}`);
         cloneRepo(repo.cloneUrl, repo.ref, cachePaths.repoDir, writable, options?.credential);
       }
       // Touch index file to track freshness
@@ -144,13 +126,13 @@ export async function syncMirroredRepo(config: SourceConfigEntry, options?: Sync
     throw new ConfigError("git stash entry requires a URL when no install ref is supplied");
   }
   const repo = parseGitRepoUrl(config.url);
-  const cachePaths = getCachePaths(repo.canonicalUrl, options?.cacheRootDir);
+  const cachePaths = getCachePaths(repo.canonicalUrl);
   await ensureGitMirror(repo, cachePaths, {
     requireRepoDir: true,
     writable: options?.writable ?? config.writable === true,
     force: options?.force,
     credential: options?.credential,
-    displayRepoDir: options?.displayRoot,
+    ...(config.name ? { name: config.name } : {}),
   });
 
   const syncedAt = new Date().toISOString();
@@ -166,23 +148,6 @@ export async function syncMirroredRepo(config: SourceConfigEntry, options?: Sync
     writable: options?.writable ?? config.writable === true,
     syncedAt,
   };
-}
-
-function pullRepo(repoDir: string, credential?: string, displayDir = repoDir): void {
-  const subject = `Writable Git source at ${displayDir}`;
-  assertNoLocalWork(repoDir, subject, false);
-  const relation = inspectGitUpstream(repoDir, credential);
-  if (relation.behind > 0 && relation.upstream) {
-    // ahead > 0 guarantees commits the upstream does not hold, so this names them and refuses.
-    assertNoLocalWork(repoDir, subject, relation.ahead > 0 ? relation.upstream : false);
-    clearIgnoredFiles(repoDir, relation.upstream, displayDir);
-    const merge = runGit(["-C", repoDir, "merge", "--ff-only", "--no-overwrite-ignore", relation.upstream], {
-      timeout: 120_000,
-    });
-    if (merge.status !== 0) {
-      throw new Error(`Failed to fast-forward ${displayDir}: ${merge.stderr?.trim() || "unknown error"}`);
-    }
-  }
 }
 
 function hasExtractedRepo(repoDir: string): boolean {

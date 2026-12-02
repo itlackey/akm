@@ -40,7 +40,8 @@ export function findGitRepoRoot(startDir: string): string | undefined {
 
 /**
  * The state files git keeps while a person's operation is unfinished, and the operation each one means. Not
- * REBASE_HEAD: git leaves it behind after a rebase that stopped on a conflict has finished.
+ * REBASE_HEAD: git leaves it behind after a rebase that stopped on a conflict has finished. A bisect can stop on the
+ * branch's tip, where HEAD reads as attachable, so its log counts too.
  */
 const UNFINISHED_OPERATIONS = {
   MERGE_HEAD: "merge",
@@ -48,15 +49,23 @@ const UNFINISHED_OPERATIONS = {
   REVERT_HEAD: "revert",
   "rebase-merge": "rebase",
   "rebase-apply": "rebase",
+  BISECT_LOG: "bisect",
 };
 
 /**
- * Why akm must not merge into the working tree of `repoDir`: HEAD is detached, or a merge, rebase, cherry-pick or
- * revert is unfinished, so the index and working tree hold a person's work in progress. Undefined when neither holds.
- * State paths come from `git rev-parse --git-path`, so a linked worktree is read correctly.
+ * Why akm must not merge into the working tree of `repoDir`: HEAD is detached, or a merge, rebase, cherry-pick, revert
+ * or bisect is unfinished, so the index and working tree hold a person's work in progress. Undefined when neither holds.
  */
 export function unfinishedOperation(repoDir: string): string | undefined {
   if (runGit(["-C", repoDir, "symbolic-ref", "--quiet", "HEAD"]).status !== 0) return "HEAD is detached from a branch";
+  return operationInProgress(repoDir);
+}
+
+/**
+ * The person's unfinished merge, rebase, cherry-pick, revert or bisect in `repoDir`, as the reason akm leaves it alone.
+ * State paths come from `git rev-parse --git-path`, so a linked worktree is read correctly.
+ */
+export function operationInProgress(repoDir: string): string | undefined {
   for (const [file, operation] of Object.entries(UNFINISHED_OPERATIONS)) {
     const statePath = runGit(["-C", repoDir, "rev-parse", "--git-path", file]).stdout.trim();
     // asset-io: bundle-root git operation state probe

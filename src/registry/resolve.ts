@@ -258,22 +258,11 @@ function parseRemoteUrl(rawUrl: string): ParsedGithubRef | ParsedGitRef {
 }
 
 function parseGithubUrl(url: URL, rawUrl: string): ParsedGithubRef {
-  const segments = url.pathname.split("/").filter(Boolean);
-  if (segments.length < 2) {
-    throw new UsageError("Invalid GitHub URL. Expected https://github.com/owner/repo.");
-  }
-  const owner = segments[0]!;
-  const repo = segments[1]!.replace(/\.git$/i, "");
-  const requestedRef = url.hash ? decodeURIComponent(url.hash.slice(1)) : undefined;
-
-  return {
-    source: "github",
-    ref: rawUrl,
-    id: `github:${owner}/${repo}`,
-    owner,
-    repo,
-    requestedRef,
-  };
+  const [owner, repo, tree, ...ref] = url.pathname.split("/").filter(Boolean);
+  if (!repo) throw new UsageError("Invalid GitHub URL. Expected https://github.com/owner/repo.");
+  // GitHub's web URL names a branch, tag or commit as /tree/<ref>, and everything after /tree/ is the ref.
+  const requestedRef = url.hash ? decodeURIComponent(url.hash.slice(1)) : tree === "tree" ? ref.join("/") : "";
+  return parseGithubShorthand(`${owner}/${repo}#${requestedRef}`, rawUrl);
 }
 
 function parseGitUrl(input: string, originalRef: string): ParsedGitRef {

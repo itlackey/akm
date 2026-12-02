@@ -245,6 +245,8 @@ export const NOT_FOUND_ERROR_CODES = [
   "JUDGE_UNPARSEABLE",
   // `akm lint --fail-on-flagged` flagged something.
   "LINT_FLAGGED",
+  // `akm bundle update --all`: a bundle could not be updated (its item is `status: "failed"`).
+  "BUNDLE_UPDATE_FAILED",
   // `akm migrate`: a migration step is blocked.
   "MIGRATION_BLOCKED",
   // `akm improve extract`: the harness is not installed, has no session data, or lacks the named session.

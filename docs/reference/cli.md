@@ -1767,10 +1767,12 @@ discard them, then remove again; there is no flag that bypasses the refusal.
 
 ### bundle update
 
-Update one bundle, or refresh every configured bundle with `--all`. Git, npm,
-and website candidates are staged before they replace the active
-generation. Filesystem bundles require no hydration; update reconciles their
-current files into the index immediately.
+Update one bundle, or refresh every configured bundle with `--all`. A git
+bundle's checkout is pulled in place: a git bundle, a registry-installed git
+bundle and a path bundle whose directory is a git checkout are all brought up to
+date the same way, described below. A read-only install without a checkout is
+fetched into the directory of its resolved revision. Filesystem bundles require
+no hydration; update reconciles their current files into the index immediately.
 
 ```sh
 akm bundle update npm:@scope/pkg
@@ -1788,11 +1790,38 @@ akm bundle update --all --force   # Force fresh download even if version is unch
 A read-only git or npm bundle whose upstream revision still matches its lock
 is left exactly as it is: nothing is fetched or replaced, and the update
 reports it as unchanged, with the `installedAt` of the install that is there.
-An update never deletes unpushed commits or uncommitted files in a git checkout:
-a read-only refresh that would replace a checkout holding local work, a writable
-checkout that has diverged or whose fast-forward would overwrite local work, and
-a re-add of such a bundle are refused with exit 78 (`SOURCE_HAS_LOCAL_WORK`),
-naming the commits and paths and the live checkout (not the staging folder). An
+Pulling a git checkout fetches its branch's upstream, then, under akm's
+asset-mutation lease, integrates it and reindexes once:
+
+- A bundle pinned to a tag or a full commit hash is reported `pinned at <pin>`
+  with no fetch when HEAD is at the pin, and a writable one with the pin in its
+  history as `pinned at <pin> (+N local commits)`. A writable checkout whose
+  HEAD does not contain its pin is refused; a read-only one is moved to the pin
+  once nothing of yours would be lost.
+- A merge, rebase, cherry-pick, revert or bisect you have in progress is refused
+  and left alone, and so is a checkout on another branch than the configured
+  one. A HEAD detached at the branch's tip is put back on the branch; a
+  read-only one detached elsewhere is switched to the branch when it holds no
+  local work, and a writable one is refused.
+- A writable checkout is fast-forwarded, or merged when it has commits of its
+  own; when the upstream was rewritten (force-pushed), only its own commits are
+  rebased onto it, as `akm sync` does. A read-only checkout is only
+  fast-forwarded: commits of its own refuse.
+- An uncommitted change the upstream does not touch is kept and does not stop
+  the update. A dirty tracked file that already holds exactly the bytes and mode
+  the upstream brings is staged, so git takes it as merged. Any other local
+  change in the way is refused, and git leaves it as it was.
+- A branch with no upstream, or no remote at all, fails a git or registry bundle
+  (`... has no upstream; nothing to pull from.`) and so does an upstream branch
+  that is gone after the fetch; a path bundle is the person's own repository, so
+  it is skipped instead, with the reason (`local-only` or
+  `branch <name> has no upstream`), and the update exits 0.
+
+The item says what the pull did in `outcome` (`up to date`,
+`fast-forwarded to upstream`, `merged upstream`, `pinned at v1`, ...); text
+output prints it after the bundle. An update never deletes unpushed commits or
+uncommitted files in a git checkout: a refusal is exit 78
+(`SOURCE_HAS_LOCAL_WORK`), naming the commits and paths and the checkout. An
 ignored local file in the way of an incoming file (one `.gitignore` matches, such
 as an `.env`) is not refused: it is moved to
 `$GIT_DIR/akm/displaced/<path>.<UTC time>`, or deleted when its bytes equal the
@@ -1816,11 +1845,9 @@ original error; `akm index` or the next scheduled build indexes it.
 
 An update reindexes incrementally: only directories whose files changed are
 re-read, and `akm index --full` is the explicit full pass. A writable Git
-install whose live checkout is already at the fetched commit, and whose lock
-already records that revision and the fetched upstream tip is unchanged,
-publishes nothing and builds no index (the
-result reports `changed.any: false`); `--force` skips that shortcut, but never a
-refusal over local work. Local edits
+install whose checkout is at the revision its lock records after the pull
+writes nothing and builds no index (the result reports `changed.any: false`);
+`--force` skips that shortcut, but never a refusal over local work. Local edits
 in a writable checkout are not part of an update: they reach the index with the
 next `akm index` or scheduled build.
 
@@ -1829,22 +1856,15 @@ recorded at its last embedding pass (the one `akm doctor info` reports), read fr
 the index when this update ran none; `semanticReason` says why when it is `unknown`
 because the index could not be read.
 
-A publication or index failure preserves the prior active bytes, lock/config
-generation, and searchable index for that bundle.
-
-A writable Git update is fetched into a staged copy of the checkout beside the
-live one, so a failed fetch leaves the live checkout, the lock and the index
-untouched. Publication refreshes the configured origin tracking ref to the tip
-Git fetched in staging, independently of any local-ahead HEAD. A concurrent
-change to that live tracking ref is reported rather than overwritten, and a
-refused fast-forward puts the tracking ref back.
-The live checkout is then fast-forwarded to exactly the staged
-commit (`git merge --ff-only`), which refuses, preserving local work, when local
-commits have diverged or the merge would overwrite local work. AKM holds its
-source/index writer lease through that fast-forward and the index pass; all AKM
+A failed fetch leaves the checkout, the lock and the index untouched. A read-only
+install's new revision is fetched into a directory of its own and the previous
+one stays until the lock names the new one. A `--force` re-download of an npm
+bundle at the version it already has writes into its current directory, and a
+failed one removes it; the next update fetches it again. AKM holds its
+asset-mutation lease through a pull's fast-forward, merge or rebase; all AKM
 writers cooperate with this lease, but a non-cooperating local process is not
-excluded. Do not edit a writable checkout from another process while its update
-is running.
+excluded. Do not edit a git checkout from another process while its update is
+running.
 
 The index and its update-owned state maintenance share one deferred SQLite
 transaction. WAL readers continue to see the last committed generation while a
@@ -1868,7 +1888,8 @@ Reports per-entry change flags: `changed.version`, `changed.revision`, and
 `changed.any`. With `--all`, each bundle is isolated: successful entries appear
 in `processed`/`plainSynced`; provider or transaction errors report
 `status: "failed"` and a code. The command continues with later bundles without
-half-publishing a failed one.
+half-publishing a failed one, and exits 1 (`BUNDLE_UPDATE_FAILED`) when any
+bundle failed, after reporting them all.
 
 ### bundle rename
 

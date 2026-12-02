@@ -424,6 +424,11 @@ export interface UpdateResultItem {
   keptCheckout?: string;
   /** Ignored local files that were in the way of the update: moved under `$GIT_DIR/akm/displaced/`, or deleted when identical. */
   displaced?: DisplacedFile[];
+  /**
+   * What pulling the bundle's git checkout did: `up to date`, `fast-forwarded to upstream`, `merged upstream`,
+   * `pinned at v1 (+2 local commits)`, ... Absent when the update did not pull a checkout.
+   */
+  outcome?: string;
 }
 
 /**
@@ -438,6 +443,8 @@ export interface UpdatePlainSyncedItem {
   ref: string;
   /** As {@link UpdateResultItem.displaced}. */
   displaced?: DisplacedFile[];
+  /** As {@link UpdateResultItem.outcome}. */
+  outcome?: string;
 }
 
 /**

@@ -18,12 +18,14 @@ function makeRepo(): string {
   fs.writeFileSync(path.join(dir, "tracked.md"), "a\n");
   run(["add", "."]);
   run(["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init"]);
+  // The commit is on a remote, so only the working tree is in question.
+  run(["update-ref", "refs/remotes/origin/main", "HEAD"]);
   return dir;
 }
 
 function message(dir: string): string {
   try {
-    assertNoLocalWork(dir, "Subject", false);
+    assertNoLocalWork(dir, "Subject");
   } catch (err) {
     return (err as Error).message;
   }
@@ -68,8 +70,6 @@ describe("assertNoLocalWork", () => {
     expect(error?.message).toContain("commits not on origin/");
     expect(error?.message).toContain("add mine.md");
     expect((error as { code?: string }).code).toBe("SOURCE_HAS_LOCAL_WORK");
-    // A fast-forward keeps commits, so the commit check can be skipped.
-    expect(() => assertNoLocalWork(clone, "Subject", false)).not.toThrow();
   });
 
   test("passes on a clean repo", () => {
@@ -110,7 +110,7 @@ describe("assertNoLocalWork", () => {
   test("reports a missing git binary", () => {
     const dir = makeRepo();
     const script = `import { assertNoLocalWork } from ${JSON.stringify(path.resolve("src/sources/providers/git-install.ts"))};
-try { assertNoLocalWork(process.argv[1], "S", false); } catch (e) { console.log(e.message); }`;
+try { assertNoLocalWork(process.argv[1], "S"); } catch (e) { console.log(e.message); }`;
     const result = spawnSync(process.execPath, ["-e", script, dir], {
       encoding: "utf8",
       env: { PATH: path.join(os.tmpdir(), "akm-no-such-bin") },

@@ -110,11 +110,10 @@ function liveContentDir(): string {
   return path.join(installDir(), "1.3.0", "content");
 }
 
-/** Mock `syncFromRef` to fetch left-pad into the update's staging cache root, as the npm provider does. */
+/** Mock `syncFromRef` to fetch left-pad into the registry cache, as the npm provider does. */
 function mockStagedSync(opts: { ref?: string; version?: string } = {}): ReturnType<typeof spyOn> {
-  return spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
-    if (!options?.cacheRootDir) throw new Error("update did not provide a staging cache root");
-    const cacheDir = path.join(options.cacheRootDir, "npm-left-pad", "1.3.0");
+  return spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async () => {
+    const cacheDir = path.join(installDir(), "1.3.0");
     const contentDir = path.join(cacheDir, "content");
     fs.mkdirSync(contentDir, { recursive: true });
     fs.writeFileSync(path.join(contentDir, "marker.txt"), "new content");
