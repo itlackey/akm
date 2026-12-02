@@ -480,8 +480,6 @@ export interface UpdateResponse {
          * failed.
          */
         semanticStatus?: SemanticSearchStatus;
-        /** When no embedding pass ran and the index could not be read: why `semanticStatus` is `unknown`. */
-        semanticReason?: string;
       }
     | { skipped: SkippedIndexReport };
 }

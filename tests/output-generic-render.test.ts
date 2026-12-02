@@ -50,6 +50,17 @@ describe("renderGenericMarkdown", () => {
     expect(md).toContain("memories/b");
   });
 
+  test("leaves out a field set to undefined, as JSON does: no section and no table column", () => {
+    const md = renderGenericMarkdown("list", {
+      sources: [{ name: "a", ref: undefined }],
+      removed: { id: "t", keptCheckout: undefined },
+    });
+
+    expect(md).toContain("| name |");
+    expect(md).not.toContain("ref");
+    expect(md).not.toContain("keptCheckout");
+  });
+
   test("renders an array of scalars as a list", () => {
     const md = renderGenericMarkdown("config-list", { keys: ["engines", "bundles"] });
 

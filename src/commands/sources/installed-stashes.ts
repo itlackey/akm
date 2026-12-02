@@ -8,44 +8,35 @@
  * Provides unified operations across all configured bundle source providers.
  * The CLI's `akm bundle list`, `akm bundle remove`, and `akm bundle update` commands are wired here.
  *
- * A registry-managed source is a `bundles.<slug>` entry (the desired locator)
- * paired with a lock entry (the resolved `localRoot`/version). A bundle that has
- * a lock entry is "managed" (installed from a registry and refreshed by
- * `akm bundle update`); a bundle with no lock is a plain filesystem/git/website source.
+ * A registry-managed source is an npm `bundles.<slug>` entry (the desired locator)
+ * paired with a lock entry (the resolved `localRoot`/version). Every other bundle
+ * is a plain filesystem, git or website source.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { bundleStorageExists, detectBundleAdapter } from "../../core/assets/gate";
-import { isWithin, resolveStashDir, toErrorMessage } from "../../core/common";
+import { resolveStashDir, toErrorMessage } from "../../core/common";
 import type { AkmConfig, BundleConfigEntry } from "../../core/config/config";
-import { bundleEntryToSourceEntry, getSources, loadConfig, mutateConfig } from "../../core/config/config";
+import { getSources, loadConfig, mutateConfig } from "../../core/config/config";
 import { retiredBundleComponents } from "../../core/config/config-file-forms";
 import { AkmError, NotFoundError, UsageError } from "../../core/errors";
 import { findGitRepoRoot, isGitBackedStash } from "../../core/git-path-safety";
 import { withAssetMutationLease } from "../../core/index-writer-lock";
-import { isPathAbsent } from "../../core/path-access";
 import { getCacheDir, getDbPath, getRegistryCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
 import { resolveWritable } from "../../core/write-source";
-import {
-  buildIndex,
-  indexSummary,
-  isSkippedIndexBuild,
-  type SkippedIndexBuild,
-  withIndexBuildLock,
-} from "../../indexer/index-build";
-import type { SemanticSearchStatus } from "../../indexer/index-context";
-import type { IndexOptions, IndexResponse } from "../../indexer/indexer";
+import { buildIndex, indexSummary, isSkippedIndexBuild, withIndexBuildLock } from "../../indexer/index-build";
 import { listedBundleRoot } from "../../indexer/search/search-source";
 import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
-import type { InstalledBundle, InstallKind, ParsedNpmRef } from "../../registry/types";
+import type { ParsedNpmRef } from "../../registry/types";
 import { gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
 import { pullBundle } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
+import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { createWebsiteProvider } from "../../sources/providers/website";
@@ -66,51 +57,25 @@ import type {
 import type { Database } from "../../storage/database";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../storage/repositories/index-connection";
 import { getAllEntries } from "../../storage/repositories/index-entries-repository";
-import { readSemanticSearchState, semanticSearchStatus } from "../health/semantic-search-check";
 import { removeBundleFromConfig } from "./bundle-config-ops";
-import { removeStash, resolveBundleTarget } from "./source-manage";
+import { resolveBundleTarget } from "./source-manage";
+
+/** A registry-managed npm bundle's lock row, with its preserved `registryId`, else its key, as `installId`. */
+type ManagedInstall = LockfileEntry & { installId: string };
 
 /**
- * A registry-managed source: its `bundles` entry (desired locator) joined with
- * its lock entry (resolved cache state). `installId` is the original registry id
- * — the bundle's preserved `registryId`, else the slug-legal bundle key used
- * verbatim.
+ * The npm bundles that have a lock row, by key: only an npm install writes one. A row under any other bundle is one an
+ * older akm wrote, and that bundle is what its config says it is.
  */
-interface ManagedInstall {
-  bundleKey: string;
-  installId: string;
-  source: InstallKind;
-  ref: string;
-  localRoot: string;
-  installedAt: string;
-  resolvedVersion?: string;
-  resolvedRevision?: string;
-  writable: boolean;
-}
-
-/** Enumerate the registry-managed installs (lock-backed bundles) in a config. */
-function listManagedInstalls(config: AkmConfig): ManagedInstall[] {
-  const bundles = config.bundles ?? {};
-  const locks = new Map(readLockfile().map((entry) => [entry.id, entry]));
-  const out: ManagedInstall[] = [];
-  for (const [key, bundle] of Object.entries(bundles)) {
-    const lock = locks.get(key);
-    // Only lock-backed bundles are registry-managed. A git bundle's checkout is where config says
-    // (`gitBundleCheckout`); a git lock row an older akm wrote is read there.
-    if (!lock || bundle.git !== undefined) continue;
-    out.push({
-      bundleKey: key,
-      installId: bundle.registryId ?? key,
-      source: lock.source,
-      ref: lock.ref,
-      localRoot: lock.localRoot ?? "",
-      installedAt: lock.installedAt ?? "",
-      resolvedVersion: lock.resolvedVersion,
-      resolvedRevision: lock.resolvedRevision,
-      writable: bundle.writable === true,
-    });
-  }
-  return out;
+function managedInstalls(config: AkmConfig): Map<string, ManagedInstall> {
+  return new Map(
+    readLockfile().flatMap((lock) => {
+      const bundle = config.bundles?.[lock.id];
+      return bundle?.npm === undefined
+        ? []
+        : [[lock.id, { ...lock, installId: bundle.registryId ?? lock.id }] as const];
+    }),
+  );
 }
 
 function describeBundleSource(entry: BundleConfigEntry): SourceDescriptor {
@@ -119,11 +84,7 @@ function describeBundleSource(entry: BundleConfigEntry): SourceDescriptor {
   // asset-io: config the config entry's kind, described
   if (entry.location !== undefined) return { kind: "location", locator: entry.location };
   if (entry.website) {
-    return {
-      kind: "website",
-      locator: entry.website.url,
-      ...(entry.website.maxPages !== undefined ? { maxPages: entry.website.maxPages } : {}),
-    };
+    return { kind: "website", locator: entry.website.url, maxPages: entry.website.maxPages };
   }
   return { kind: "npm", locator: entry.npm ?? "" };
 }
@@ -144,8 +105,8 @@ function describeAdapter(
   bundleRoot: string | undefined,
 ): { adapter: string; detected: boolean } {
   if (entry.adapter !== undefined) return { adapter: entry.adapter, detected: false };
-  const contentRoot = bundleRoot !== undefined ? path.resolve(bundleRoot, entry.root ?? ".") : undefined;
-  return { adapter: contentRoot !== undefined ? detectBundleAdapter(contentRoot) : "akm", detected: true };
+  const adapter = bundleRoot === undefined ? "akm" : detectBundleAdapter(path.resolve(bundleRoot, entry.root ?? "."));
+  return { adapter, detected: true };
 }
 
 /**
@@ -159,27 +120,13 @@ function describeComponents(
   written: { name: string; root?: string; writable?: boolean } | undefined,
 ): SourceEntry["components"] {
   const root = written === undefined ? entry.root : written.root;
-  return [
-    {
-      name: written?.name ?? "main",
-      ...(root !== undefined ? { root } : {}),
-      ...described,
-      ...(written?.writable !== undefined ? { writable: written.writable } : {}),
-    },
-  ];
+  return [{ name: written?.name ?? "main", root, ...described, writable: written?.writable }];
 }
 
 function describeLock(entry: LockfileEntry | undefined): SourceLock | null {
   if (!entry) return null;
-  return {
-    source: entry.source,
-    ref: entry.ref,
-    ...(entry.resolvedVersion !== undefined ? { resolvedVersion: entry.resolvedVersion } : {}),
-    ...(entry.resolvedRevision !== undefined ? { resolvedRevision: entry.resolvedRevision } : {}),
-    ...(entry.integrity !== undefined ? { integrity: entry.integrity } : {}),
-    ...(entry.localRoot !== undefined ? { localRoot: entry.localRoot } : {}),
-    ...(entry.installedAt !== undefined ? { installedAt: entry.installedAt } : {}),
-  };
+  const { source, ref, resolvedVersion, resolvedRevision, integrity, localRoot, installedAt } = entry;
+  return { source, ref, resolvedVersion, resolvedRevision, integrity, localRoot, installedAt };
 }
 
 interface BundleCounts {
@@ -190,14 +137,9 @@ interface BundleCounts {
 function readBundleCounts(): Map<string, BundleCounts> {
   const counts = new Map<string, BundleCounts>();
   const dbPath = getDbPath();
-  // An empty map renders as `itemCount: 0` for every bundle — indistinguishable
-  // from "these bundles really are empty". Only a never-built index gets to say
-  // that silently; an unreadable one falls through to the opener and is
-  // reported by the `warn` in the catch below (#791).
-  if (isPathAbsent(dbPath)) return counts;
-
   let db: Database | undefined;
   try {
+    // Undefined only for a never-built index; an unreadable one throws, and the catch reports it (#791).
     db = openReadonlyExistingDatabase(dbPath);
     if (!db) return counts;
     for (const row of getAllEntries(db)) {
@@ -210,13 +152,7 @@ function readBundleCounts(): Map<string, BundleCounts> {
   } catch (error) {
     warn(`[akm bundle list] failed to read bundle counts from ${dbPath}: ${String(error)}`);
   } finally {
-    if (db) {
-      try {
-        closeDatabase(db);
-      } catch {
-        // The inventory read is already complete; a close failure is non-fatal.
-      }
-    }
+    if (db) closeDatabase(db);
   }
   return counts;
 }
@@ -232,9 +168,9 @@ export async function akmListSources(input?: { stashDir?: string; kind?: SourceK
   const sources: SourceEntry[] = [];
 
   for (const bundle of getSources(config)) {
-    const key = bundle.name ?? bundle.path ?? bundle.url ?? "unknown";
-    const configured = config.bundles?.[key];
-    if (!configured) continue;
+    const key = bundle.name;
+    // getSources reads the bundles map, so every key is in it.
+    const configured = config.bundles?.[key] as BundleConfigEntry;
     const lock = locks.get(key);
     const kind = bundle.type as SourceKind;
     if (kindFilter && !kindFilter.includes(kind)) continue;
@@ -246,12 +182,12 @@ export async function akmListSources(input?: { stashDir?: string; kind?: SourceK
       kind,
       default: key === config.defaultBundle,
       source: describeBundleSource(configured),
-      ...(root ? { path: root } : {}),
-      ...(lock ? { ref: lock.ref } : {}),
+      path: root || undefined,
+      ref: lock?.ref,
       provider: bundle.url != null ? bundle.type : undefined,
-      ...(lock?.resolvedVersion !== undefined ? { version: lock.resolvedVersion } : {}),
+      version: lock?.resolvedVersion,
       writable: resolveWritable(bundle),
-      ...(configured.registryId !== undefined ? { registryId: configured.registryId } : {}),
+      registryId: configured.registryId,
       ...described,
       components: describeComponents(configured, described, retired.get(key)),
       lock: describeLock(lock),
@@ -293,70 +229,38 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   const stashDir = input.stashDir ?? resolveStashDir();
   const config = loadConfig();
   const key = resolveBundleTarget(config, target);
-  if (!key) throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
-
-  // Registry-managed installs (lock-backed bundles) lose their lock entry too.
-  const managed = listManagedInstalls(config).find((install) => install.bundleKey === key);
-  if (managed) {
-    // `dir` is what this removal deletes: the npm install inside akm's cache.
-    const dir = deletableSnapshotDir(managed.localRoot);
-    const updatedConfig = mutateConfig((current) => removeBundleFromConfig(current, key)).config;
-    await removeLockEntry(key);
-    if (dir) cleanupDirectoryBestEffort(dir, "remove");
-    const index = await buildIndex({ stashDir });
-
-    return {
-      schemaVersion: 1,
-      bundleDir: stashDir,
-      target,
-      removed: {
-        id: managed.installId,
-        source: managed.source,
-        ref: managed.ref,
-        cacheDir: managed.localRoot,
-        stashRoot: managed.localRoot,
-      },
-      config: {
-        sourceCount: getSources(updatedConfig).length,
-      },
-      index: indexSummary(index),
-    };
-  }
-
-  // Plain sources (filesystem/git/website bundles) via the bundle-map remover.
-  const bundle = config.bundles?.[key];
-  const plainGit = bundle?.git ? bundleEntryToSourceEntry(key, bundle) : undefined;
-  const checkout = plainGit && gitBundleCheckout(plainGit);
-  // A read-only bundle's clone akm made ({@link deletableSnapshotDir}) is deleted with it, ignored files included:
-  // refused while it holds uncommitted changes or unpushed commits. Any other checkout, a writable bundle's always,
-  // stays on disk and is named.
-  const deleted = checkout && !resolveWritable(plainGit) ? deletableSnapshotDir(checkout.repoDir) : undefined;
-  if (deleted) assertCheckoutHasNoLocalWork(deleted, `Git bundle checkout at ${deleted}`);
+  const source = getSources(config).find((candidate) => candidate.name === key);
+  if (!source) throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
+  const managed = managedInstalls(config).get(source.name);
+  const checkout = source.type === "git" ? gitBundleCheckout(source) : undefined;
+  // What this removal deletes: an npm install inside akm's cache, or a read-only git bundle's clone akm made, ignored
+  // files included, refused while it holds uncommitted changes or unpushed commits. Any other checkout, a writable
+  // bundle's always, stays on disk and is named.
+  const deleted = managed
+    ? deletableSnapshotDir(managed.localRoot ?? "")
+    : checkout && !resolveWritable(source)
+      ? deletableSnapshotDir(checkout.repoDir)
+      : undefined;
+  if (checkout && deleted) assertCheckoutHasNoLocalWork(deleted, `Git bundle checkout at ${deleted}`);
   const kept = checkout && !deleted ? findGitRepoRoot(checkout.repoDir, getCacheDir()) : undefined;
-  const stashResult = removeStash(key);
-  if (!stashResult.removed || !stashResult.entry) {
-    throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
-  }
-  // TODO(0.11:reader-conversions): the lock row an older akm wrote for a git bundle.
-  if (plainGit) await removeLockEntry(key);
+  const updatedConfig = mutateConfig((current) => removeBundleFromConfig(current, source.name)).config;
+  // A no-op for a bundle with no lock row.
+  await removeLockEntry(source.name);
   if (deleted) cleanupDirectoryBestEffort(deleted, "remove");
-  const keptCheckout = kept ? leaveCheckout(key, kept) : undefined;
-
-  const removedEntry = stashResult.entry;
+  const keptCheckout = kept ? leaveCheckout(source.name, kept) : undefined;
   const index = await buildIndex({ stashDir });
-  const updatedConfig = loadConfig();
 
   return {
     schemaVersion: 1,
     bundleDir: stashDir,
     target,
     removed: {
-      id: removedEntry.name ?? removedEntry.path ?? removedEntry.url ?? target,
-      source: removedEntry.type,
-      ref: removedEntry.path ?? removedEntry.url ?? target,
-      cacheDir: "",
-      stashRoot: removedEntry.path ?? "",
-      ...(keptCheckout ? { keptCheckout } : {}),
+      id: managed?.installId ?? source.name,
+      source: source.type,
+      ref: managed?.ref ?? source.path ?? source.url ?? target,
+      cacheDir: managed?.localRoot ?? "",
+      stashRoot: managed?.localRoot ?? source.path ?? "",
+      keptCheckout,
     },
     config: {
       sourceCount: getSources(updatedConfig).length,
@@ -365,438 +269,90 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   };
 }
 
-// ── akmUpdate helpers ────────────────────────────────────────────────────────
+// ── akmUpdate ────────────────────────────────────────────────────────────────
 
-type IndexResult = IndexResponse | SkippedIndexBuild;
-type ConfiguredSource = ReturnType<typeof getSources>[number];
-
-type UpdateIndexSummary =
-  | (Pick<IndexResponse, "mode" | "totalEntries" | "directoriesScanned" | "directoriesSkipped"> & {
-      scanComplete?: boolean;
-      verification?: IndexResponse["verification"];
-    })
-  | SkippedIndexBuild;
-
-/**
- * Read the current index generation without creating or hydrating anything.
- * This path never ran an embedding pass (#954, field-report follow-up), so it has no
- * `verification` to report — {@link buildUpdateResponse} falls back to the
- * two facts it can actually know (whether semantic search is configured on
- * at all) rather than fabricating verification numbers (`entryCount: 0`,
- * `ok: true`) for a run that never verified anything.
- */
-function readCurrentIndexSummary(): UpdateIndexSummary {
-  const db = openReadonlyExistingDatabase(getDbPath());
-  if (!db) {
-    return { mode: "incremental", totalEntries: 0, directoriesScanned: 0, directoriesSkipped: 0 };
-  }
-  try {
-    return {
-      mode: "incremental",
-      totalEntries: getAllEntries(db).length,
-      directoriesScanned: 0,
-      directoriesSkipped: 0,
-    };
-  } finally {
-    closeDatabase(db);
-  }
-}
-
-/** A pass that ran reports its own verified status; otherwise the index's recorded state is the answer. */
-function semanticFields(
-  verification: IndexResponse["verification"] | undefined,
-  config: AkmConfig,
-): { semanticStatus: SemanticSearchStatus; semanticReason?: string } {
-  if (verification) return { semanticStatus: verification.semanticStatus };
-  const recorded = semanticSearchStatus(readSemanticSearchState(config.semanticSearchMode));
-  return { semanticStatus: recorded.status, ...(recorded.reason ? { semanticReason: recorded.reason } : {}) };
-}
-
-/** Build a standard UpdateResponse summary block from a committed or unchanged index generation. */
-function buildUpdateResponse(
-  stashDir: string,
-  target: string | undefined,
-  all: boolean,
-  processed: UpdateResponse["processed"],
-  opts: {
-    plainSynced?: UpdatePlainSyncedItem[];
-    skipped?: UpdateSkippedItem[];
-    index: UpdateIndexSummary;
-  },
-): UpdateResponse {
-  const index = opts.index;
-  const finalConfig = loadConfig();
-  return {
-    schemaVersion: 1,
-    bundleDir: stashDir,
-    target,
-    all,
-    processed,
-    ...(opts?.plainSynced?.length ? { plainSynced: opts.plainSynced } : {}),
-    ...(opts?.skipped?.length ? { skipped: opts.skipped } : {}),
-    config: {
-      sourceCount: getSources(finalConfig).length,
-    },
-    index: isSkippedIndexBuild(index)
-      ? indexSummary(index)
-      : {
-          ...indexSummary(index),
-          ...(index.scanComplete !== undefined ? { scanComplete: index.scanComplete } : {}),
-          ...semanticFields(index.verification, finalConfig),
-        },
-  };
-}
-
-function skippedFilesystemOutcome(id: string): UpdateSkippedItem {
-  return {
-    id,
-    kind: "filesystem",
-    status: "skipped",
-    reason: `Another akm process is building the index; filesystem source "${id}" is reconciled by the next build.`,
-  };
-}
-
-function incompleteFilesystemOutcome(id: string): UpdateSkippedItem {
-  return {
-    id,
-    kind: "filesystem",
-    status: "skipped",
-    code: "SOURCE_SCAN_INCOMPLETE",
-    reason: `Filesystem source "${id}" was not scanned completely; preserving its last-known-good index rows.`,
-  };
-}
-
-/**
- * Reindex after an update. Sources are not re-fetched (the update just did
- * that) and detected adapters are not written to config.json — an update
- * leaves config alone; the next `akm index` records them.
- */
-function reindexAfterUpdate(stashDir: string): Promise<IndexResult> {
-  return withIndexBuildLock((build) => build(updateIndexOptions(stashDir)));
-}
-
-function updateIndexOptions(stashDir: string): IndexOptions {
-  return { stashDir, hydrateSources: false, persistDetectedAdapters: false };
-}
-
-/**
- * Publish, then reindex, holding the rebuild lock across both and the asset-mutation lease around them so no other
- * writer interleaves. When another build holds the rebuild lock the publish still happens and the build is skipped.
- * When the index step is skipped or fails after the publish, the bundle is updated and only its index is stale: say
- * so (a failure is then rethrown).
- */
 const INDEX_NOT_REFRESHED =
   "The bundle was updated but its search index was not refreshed; `akm index` (or the next scheduled build) will index it.";
 
-function publishAndIndex(stashDir: string, publish: () => Promise<void> | void): Promise<IndexResult> {
-  return withIndexBuildLock((build) =>
-    withAssetMutationLease("source-update", async () => {
-      await publish();
-      try {
-        const index = await build(updateIndexOptions(stashDir));
-        if (isSkippedIndexBuild(index)) warn(INDEX_NOT_REFRESHED);
-        return index;
-      } catch (error) {
-        warn(INDEX_NOT_REFRESHED);
-        throw error;
-      }
-    }),
-  );
-}
-
 /**
- * The unchanged result for an npm install whose upstream still
- * resolves to the locked revision while its `<rev>` directory is in place, so
- * there is nothing to fetch, publish or replace. Undefined when the install
- * must be updated: `--force`, a lockless install, a missing
+ * The locked `<rev>` directory of an npm install whose upstream still resolves to the locked revision, so there is
+ * nothing to fetch or publish. Undefined when the install must be fetched: `--force`, a lockless install, a missing
  * directory, or a new upstream revision.
  */
-async function unchangedManagedItem(managed: ManagedInstall, force: boolean): Promise<UpdateResultItem | undefined> {
-  if (force || managed.source !== "npm" || !managed.resolvedRevision || !managed.localRoot) return undefined;
+async function lockedRevision(managed: ManagedInstall, force: boolean): Promise<SourceLockData | undefined> {
+  if (force || !managed.resolvedRevision || !managed.localRoot) return undefined;
   const revisionDir = installRevisionDir(getRegistryCacheDir(), managed.localRoot);
-  // An npm install's ref, so it parses as one.
-  const parsed = parseRegistryRef(managed.ref) as ParsedNpmRef;
   if (!revisionDir || !isDirectory(managed.localRoot)) return undefined;
-  const resolved = await resolveRegistryArtifact(parsed);
+  // An npm install's ref, so it parses as one.
+  const resolved = await resolveRegistryArtifact(parseRegistryRef(managed.ref) as ParsedNpmRef);
   if (resolved.resolvedRevision !== managed.resolvedRevision) return undefined;
   return {
     id: managed.installId,
-    source: managed.source,
+    source: "npm",
+    ref: managed.ref,
+    artifactUrl: resolved.artifactUrl,
+    resolvedVersion: managed.resolvedVersion,
+    resolvedRevision: managed.resolvedRevision,
+    contentDir: managed.localRoot,
+    cacheDir: revisionDir,
+    extractedDir: path.join(revisionDir, "extracted"),
+    syncedAt: managed.installedAt ?? "",
+  };
+}
+
+function updatedItem(managed: ManagedInstall, synced: SourceLockData): UpdateResultItem {
+  const version = (managed.resolvedVersion ?? "") !== (synced.resolvedVersion ?? "");
+  const revision = (managed.resolvedRevision ?? "") !== (synced.resolvedRevision ?? "");
+  return {
+    id: managed.installId,
+    source: "npm",
     ref: managed.ref,
     previous: {
       resolvedVersion: managed.resolvedVersion,
       resolvedRevision: managed.resolvedRevision,
-      cacheDir: managed.localRoot,
+      cacheDir: managed.localRoot ?? "",
     },
     installed: {
       id: managed.installId,
-      source: managed.source,
-      ref: managed.ref,
-      artifactUrl: resolved.artifactUrl,
-      resolvedVersion: managed.resolvedVersion,
-      resolvedRevision: managed.resolvedRevision,
-      stashRoot: managed.localRoot,
-      cacheDir: revisionDir,
-      installedAt: managed.installedAt,
-      writable: false,
-      extractedDir: path.join(revisionDir, "extracted"),
-    },
-    changed: { version: false, revision: false, any: false },
-  };
-}
-
-/** Update a git bundle's checkout ({@link updateBundleCheckout}), then reindex. */
-async function syncGitPlainSource(
-  gitSource: ConfiguredSource,
-  stashDir: string,
-): Promise<{ item: UpdatePlainSyncedItem; index: IndexResult }> {
-  const id = gitSource.name ?? gitSource.url ?? "";
-  updateBundleCheckout(gitSource, resolveWritable(gitSource));
-  return { item: { id, kind: "git", ref: gitSource.url ?? "" }, index: await reindexAfterUpdate(stashDir) };
-}
-
-/**
- * Re-crawl a website source and reindex. The website provider already builds
- * its snapshot in a staging directory and swaps it in, so a killed refresh
- * keeps the previous mirror; a snapshot holds only knowledge pages, so there
- * is no env file in it.
- */
-async function syncWebsitePlainSource(
-  websiteSource: ConfiguredSource,
-  stashDir: string,
-): Promise<{ item: UpdatePlainSyncedItem; index: IndexResult }> {
-  const id = websiteSource.name ?? websiteSource.url ?? "";
-  await createWebsiteProvider(websiteSource).sync({
-    force: true,
-    secrets: storeSecretResolver,
-    ensureWebsiteMirror,
-  });
-  const index = await reindexAfterUpdate(stashDir);
-  return { item: { id, kind: "website", ref: websiteSource.url ?? "" }, index };
-}
-
-/** A plain (lockless) source an update re-fetches; any other plain source is reconciled in place as a filesystem one. */
-function isFetchedPlainSource(source: ConfiguredSource): boolean {
-  return source.type === "git" || source.type === "website" || source.type === "npm";
-}
-
-/** Re-fetch a plain git or website source, or promote a plain npm one to a managed install, and reindex. */
-async function updatePlainSource(
-  source: ConfiguredSource,
-  force: boolean,
-  stashDir: string,
-): Promise<{ processed: UpdateResultItem[]; plainSynced: UpdatePlainSyncedItem[]; index?: IndexResult }> {
-  if (source.type === "npm") {
-    // managedInstallViewOfPlainNpm says why npm cannot stay plain the way git and website do.
-    const updated = await updateManagedInstall(managedInstallViewOfPlainNpm(source), force, stashDir);
-    return { processed: [updated.item], plainSynced: [], index: updated.index };
-  }
-  const synced =
-    source.type === "git" ? await syncGitPlainSource(source, stashDir) : await syncWebsitePlainSource(source, stashDir);
-  return { processed: [], plainSynced: [synced.item], index: synced.index };
-}
-
-/**
- * Pull each filesystem source whose directory is a git checkout ({@link pullBundle}), then reconcile their current
- * bytes without provider hydration. One with nowhere to pull from is skipped; one that cannot be pulled fails, and
- * with `isolate` (`--all`) the others still go on. A build from earlier in this run counts only when nothing was pulled
- * and it scanned completely: a remote source may have reconciled before a later one finished hydrating, so an
- * incomplete or skipped one is retried once. A filesystem root that is really missing stays incomplete and is
- * reported without claiming reconciliation.
- */
-async function reconcileFilesystemSources(
-  sources: ConfiguredSource[],
-  stashDir: string,
-  latest: IndexResult | undefined,
-  isolate = false,
-): Promise<{ plainSynced: UpdatePlainSyncedItem[]; skipped: UpdateSkippedItem[]; index: IndexResult }> {
-  const pulled = new Set<string>();
-  const notPulled: UpdateSkippedItem[] = [];
-  for (const source of sources) {
-    const id = source.name ?? source.path ?? "";
-    if (!source.path || !isGitBackedStash(source.path)) continue;
-    try {
-      const skipped = pullBundle({ name: id, repoDir: source.path, writable: resolveWritable(source), path: true });
-      if (skipped) notPulled.push({ id, kind: "filesystem", status: "skipped", reason: skipped });
-      else pulled.add(id);
-    } catch (error) {
-      if (!isolate) throw error;
-      notPulled.push(updateFailureOutcome(id, "filesystem", error));
-    }
-  }
-  const index =
-    latest && pulled.size === 0 && !isSkippedIndexBuild(latest) && latest.scanComplete
-      ? latest
-      : await withIndexBuildLock((build) => build({ stashDir, hydrateSources: false }));
-  const ids = sources
-    .map((source) => source.name ?? source.path ?? "")
-    .filter((id) => !notPulled.some((item) => item.id === id));
-  if (isSkippedIndexBuild(index))
-    return { plainSynced: [], skipped: [...notPulled, ...ids.map(skippedFilesystemOutcome)], index };
-  if (!index.scanComplete)
-    return { plainSynced: [], skipped: [...notPulled, ...ids.map(incompleteFilesystemOutcome)], index };
-  const plainSynced = sources
-    .filter((source) => ids.includes(source.name ?? source.path ?? ""))
-    .map((source) => ({
-      id: source.name ?? source.path ?? "",
-      kind: "filesystem" as const,
-      ref: source.path ?? source.name ?? "",
-    }));
-  return { plainSynced, skipped: notPulled, index };
-}
-
-/**
- * A plain (lockless) npm bundle has no deterministic content path — unlike
- * git/website, resolving an npm package requires a registry round-trip to
- * pick a concrete version/tarball, which is exactly what the lock records.
- * So a plain npm source is synced via the same registry-install pipeline as
- * `akm bundle add <package>` and PROMOTED to a registry-managed (lock-backed)
- * install as a side effect of its first successful sync; it is reported via
- * `processed` like any other managed install from then on. Building a
- * {@link ManagedInstall} view onto the plain entry lets this reuse
- * {@link updateManagedInstall} verbatim rather than duplicating its lock/config
- * bookkeeping.
- */
-function managedInstallViewOfPlainNpm(npmSource: ConfiguredSource): ManagedInstall {
-  const id = npmSource.name ?? npmSource.path ?? "";
-  const spec = npmSource.path ?? "";
-  return {
-    bundleKey: id,
-    installId: id,
-    source: "npm",
-    ref: spec.startsWith("npm:") ? spec : `npm:${spec}`,
-    localRoot: "",
-    installedAt: "",
-    writable: false,
-  };
-}
-
-/**
- * Sync a single registry-managed install and return the processed record:
- * fetch it, write its lock entry, reindex.
- *
- * Read-only installs are keyed by resolved revision. An unchanged revision
- * returns early: nothing is fetched or published. After a real change the new
- * <rev> directory is published, the previous <rev> directory is kept, and older
- * ones are pruned, unless another bundle or lock entry still references them.
- * Those directories are a re-fetchable cache (local and writable installs never
- * take this path), so none of this prompts.
- */
-async function updateManagedInstall(
-  managed: ManagedInstall,
-  force: boolean,
-  stashDir: string,
-): Promise<{ item: UpdateResultItem; index?: IndexResult }> {
-  const unchanged = await unchangedManagedItem(managed, force);
-  if (unchanged) return { item: unchanged };
-
-  const synced = await syncFromRef(managed.ref, { force, writable: managed.writable && managed.source === "local" });
-  const versionChanged = (managed.resolvedVersion ?? "") !== (synced.resolvedVersion ?? "");
-  const revisionChanged = (managed.resolvedRevision ?? "") !== (synced.resolvedRevision ?? "");
-  const installedEntry: InstalledBundle = {
-    id: managed.installId,
-    // Preserve the original source classification. syncFromRef() re-derives the
-    // source type from the ref scheme (e.g. "github:" → source: "github"), but
-    // an update should not reclassify an existing entry.
-    source: managed.source,
-    ref: synced.ref,
-    artifactUrl: synced.artifactUrl,
-    resolvedVersion: synced.resolvedVersion,
-    resolvedRevision: synced.resolvedRevision,
-    stashRoot: synced.contentDir,
-    cacheDir: synced.cacheDir,
-    installedAt: synced.syncedAt,
-    writable: synced.writable ?? managed.writable,
-  };
-  const movedRoot =
-    managed.localRoot !== "" &&
-    path.resolve(managed.localRoot) !== path.resolve(synced.contentDir) &&
-    managed.source !== "local" &&
-    !managed.writable;
-
-  const index = await publishAndIndex(stashDir, () =>
-    upsertLockEntry({
-      id: managed.bundleKey,
-      source: managed.source,
+      source: "npm",
       ref: synced.ref,
+      artifactUrl: synced.artifactUrl,
       resolvedVersion: synced.resolvedVersion,
       resolvedRevision: synced.resolvedRevision,
-      integrity: synced.integrity ?? (synced.source === "local" ? "local" : undefined),
-      localRoot: synced.contentDir,
+      stashRoot: synced.contentDir,
+      cacheDir: synced.cacheDir,
       installedAt: synced.syncedAt,
-    }),
-  );
-
-  if (movedRoot) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
-
-  return {
-    index,
-    item: {
-      id: managed.installId,
-      source: managed.source,
-      ref: managed.ref,
-      previous: {
-        resolvedVersion: managed.resolvedVersion,
-        resolvedRevision: managed.resolvedRevision,
-        cacheDir: managed.localRoot,
-      },
-      installed: { ...installedEntry, extractedDir: synced.extractedDir },
-      changed: {
-        version: versionChanged,
-        revision: revisionChanged,
-        any: versionChanged || revisionChanged,
-      },
+      writable: false,
+      extractedDir: synced.extractedDir,
     },
+    changed: { version, revision, any: version || revision },
   };
 }
 
 /**
- * After a real revision change, keep the previous `<rev>` directory (a process
- * may still be running from it) and remove every older sibling in the install's
- * directory, unless another configured or locked bundle still uses it.
+ * After a real revision change, keep the previous `<rev>` directory (a process may still be running from it) and
+ * the current one, and remove every other one in the install's directory: they are akm's re-fetchable cache.
  */
-function pruneOlderRevisions(previousRoot: string, currentCacheDir: string): void {
-  const previousDir = installRevisionDir(getRegistryCacheDir(), previousRoot);
-  const installDir = path.dirname(path.resolve(currentCacheDir));
-  if (!previousDir || path.dirname(previousDir) !== installDir) return;
-  const keep = new Set([previousDir, path.resolve(currentCacheDir)]);
-  const config = loadConfig();
-  const locks = readLockfile();
+function pruneOlderRevisions(previousRoot: string | undefined, currentCacheDir: string): void {
+  const previousDir = previousRoot && installRevisionDir(getRegistryCacheDir(), previousRoot);
+  const currentDir = path.resolve(currentCacheDir);
+  const installDir = path.dirname(currentDir);
+  if (!previousDir || previousDir === currentDir || path.dirname(previousDir) !== installDir) return;
   // asset-io: install
   for (const entry of fs.readdirSync(installDir, { withFileTypes: true })) {
     const dir = path.join(installDir, entry.name);
-    if (!entry.isDirectory() || keep.has(dir)) continue;
-    if (referencesRoot(dir, config, locks)) {
-      warn(
-        `[akm bundle update] kept older install directory at ${dir} because another configured or locked bundle still references it.`,
-      );
-    } else {
-      cleanupDirectoryBestEffort(dir, "update");
-    }
+    if (entry.isDirectory() && dir !== previousDir && dir !== currentDir) cleanupDirectoryBestEffort(dir, "update");
   }
 }
 
-function referencesRoot(target: string, config: AkmConfig, locks: LockfileEntry[]): boolean {
-  const resolvedTarget = path.resolve(target);
-  const locksById = new Map(locks.map((entry) => [entry.id, entry]));
-  for (const [bundleId, bundle] of Object.entries(config.bundles ?? {})) {
-    const root = bundle.path ?? locksById.get(bundleId)?.localRoot;
-    if (!root) continue;
-    if (isRootAtOrBelow(root, resolvedTarget)) return true;
-    if (bundle.root !== undefined && isRootAtOrBelow(path.resolve(root, bundle.root), resolvedTarget)) return true;
-  }
-  return locks.some((entry) => entry.localRoot && isRootAtOrBelow(entry.localRoot, resolvedTarget));
-}
-
-function isRootAtOrBelow(candidate: string, root: string): boolean {
-  const relative = path.relative(path.resolve(root), path.resolve(candidate));
-  const lexicallyWithin =
-    relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-  return lexicallyWithin || isWithin(candidate, root);
-}
-
-// ── akmUpdate dispatcher ─────────────────────────────────────────────────────
-
+/**
+ * `akm bundle update <target>` or `--all`. Every source is fetched first: an npm install into a new `<rev>` directory,
+ * a git checkout pulled in place, a website re-crawled, a filesystem source that is a git checkout pulled. Then, under
+ * the rebuild lock and the asset-mutation lease, each new npm install is published (its lock row) and the index is
+ * built once, without hydrating sources and leaving detected adapters out of config.json (the next `akm index` records
+ * them). A filesystem source is reconciled by that build only when it scanned completely. With `--all` a source that
+ * fails is reported and the others go on.
+ */
 export async function akmUpdate(input?: {
   target?: string;
   all?: boolean;
@@ -807,118 +363,129 @@ export async function akmUpdate(input?: {
   const target = input?.target?.trim();
   const all = input?.all === true;
   const force = input?.force === true;
+  if (all === Boolean(target)) {
+    const message = all ? "Specify either <target> or --all, not both." : "Either <target> or --all is required.";
+    throw new UsageError(message, "MISSING_OR_AMBIGUOUS_TARGET");
+  }
   const config = loadConfig();
-  const managedInstalls = listManagedInstalls(config);
-  if (all && target) {
-    throw new UsageError("Specify either <target> or --all, not both.", "MISSING_OR_AMBIGUOUS_TARGET");
+  const configured = getSources(config);
+  let sources = configured.filter((source) => source.enabled !== false);
+  if (target) {
+    const key = resolveBundleTarget(config, target);
+    sources = configured.filter((source) => source.name === key && source.type !== "location");
+    if (sources.length === 0) throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
   }
-  if (!all) {
-    if (!target) throw new UsageError("Either <target> or --all is required.", "MISSING_OR_AMBIGUOUS_TARGET");
-    return updateTarget(config, managedInstalls, target, force, stashDir);
-  }
+  const managedByKey = managedInstalls(config);
 
-  const processed: UpdateResponse["processed"] = [];
+  const processed: UpdateResultItem[] = [];
   const plainSynced: UpdatePlainSyncedItem[] = [];
   const skipped: UpdateSkippedItem[] = [];
-  let latestIndex: IndexResult | undefined;
-  for (const managed of managedInstalls) {
-    if (config.bundles?.[managed.bundleKey]?.enabled === false) continue;
-    try {
-      const updated = await updateManagedInstall(managed, force, stashDir);
-      processed.push(updated.item);
-      latestIndex = updated.index ?? latestIndex;
-    } catch (error) {
-      skipped.push(updateFailureOutcome(managed.installId, sourceKindForInstall(managed.source), error));
-    }
-  }
+  const fetched: { managed: ManagedInstall; synced: SourceLockData }[] = [];
+  const filesystem: typeof sources = [];
 
-  // `--all` accounts for every configured source, not only the registry-managed (lock-backed) ones: plain git,
-  // website and npm sources are fetched as a single target is, and the rest are reconciled as filesystem sources.
-  const managedKeys = new Set(managedInstalls.map((m) => m.bundleKey));
-  const plainSources = getSources(config).filter(
-    (source) => source.enabled !== false && !managedKeys.has(source.name ?? ""),
-  );
-  for (const plain of plainSources.filter(isFetchedPlainSource)) {
+  // Registry-managed installs first, then the rest, each in config order.
+  const ordered = [
+    ...sources.filter((source) => managedByKey.has(source.name)),
+    ...sources.filter((source) => !managedByKey.has(source.name)),
+  ];
+  for (const source of ordered) {
     try {
-      const updated = await updatePlainSource(plain, force, stashDir);
-      processed.push(...updated.processed);
-      plainSynced.push(...updated.plainSynced);
-      latestIndex = updated.index ?? latestIndex;
-    } catch (error) {
-      skipped.push(updateFailureOutcome(plain.name ?? plain.path ?? plain.url ?? "", plain.type as SourceKind, error));
-    }
-  }
-  const filesystemSources = plainSources.filter((source) => !isFetchedPlainSource(source));
-  if (filesystemSources.length > 0) {
-    try {
-      const reconciled = await reconcileFilesystemSources(filesystemSources, stashDir, latestIndex, true);
-      plainSynced.push(...reconciled.plainSynced);
-      skipped.push(...reconciled.skipped);
-      latestIndex = reconciled.index;
-    } catch (error) {
-      for (const source of filesystemSources) {
-        skipped.push(updateFailureOutcome(source.name ?? source.path ?? "", "filesystem", error));
+      if (source.type === "git") {
+        updateBundleCheckout(source, resolveWritable(source));
+        plainSynced.push({ id: source.name, kind: "git", ref: source.url ?? "" });
+      } else if (source.type === "website") {
+        // The provider builds its snapshot in a staging directory and swaps it in, so a killed refresh keeps the mirror.
+        await createWebsiteProvider(source).sync({
+          force: true,
+          secrets: storeSecretResolver,
+          ensureWebsiteMirror,
+        });
+        plainSynced.push({ id: source.name, kind: "website", ref: source.url ?? "" });
+      } else if (source.type === "npm") {
+        // A lockless npm bundle has no content until a registry round-trip picks a version, so it is installed as
+        // `akm bundle add` installs one and is a managed install from then on.
+        const spec = source.path ?? "";
+        const managed = managedByKey.get(source.name) ?? {
+          id: source.name,
+          source: "npm",
+          ref: spec.startsWith("npm:") ? spec : `npm:${spec}`,
+          installId: source.name,
+        };
+        const locked = await lockedRevision(managed, force);
+        const synced = locked ?? (await syncFromRef(managed.ref, { force }));
+        if (!locked) fetched.push({ managed, synced });
+        processed.push(updatedItem(managed, synced));
+      } else if (source.path && isGitBackedStash(source.path)) {
+        // A filesystem source that is a git checkout is pulled; one with nowhere to pull from is skipped with the reason.
+        const reason = pullBundle({
+          name: source.name,
+          repoDir: source.path,
+          writable: resolveWritable(source),
+          path: true,
+        });
+        if (reason) skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason });
+        else filesystem.push(source);
+      } else {
+        filesystem.push(source);
       }
+    } catch (error) {
+      if (!all) throw error;
+      const code = error instanceof AkmError ? error.code : undefined;
+      const reason = `failed: ${toErrorMessage(error)}`;
+      const id = managedByKey.get(source.name)?.installId ?? source.name;
+      skipped.push({ id, kind: source.type as SourceKind, status: "failed", code, reason });
     }
   }
 
-  return buildUpdateResponse(stashDir, target, all, processed, {
-    plainSynced,
-    skipped,
-    index: latestIndex ?? readCurrentIndexSummary(),
-  });
-}
+  const index = await withIndexBuildLock((build) =>
+    withAssetMutationLease("source-update", async () => {
+      for (const { managed, synced } of fetched) {
+        await upsertLockEntry({
+          id: managed.id,
+          source: "npm",
+          ref: synced.ref,
+          resolvedVersion: synced.resolvedVersion,
+          resolvedRevision: synced.resolvedRevision,
+          integrity: synced.integrity,
+          localRoot: synced.contentDir,
+          installedAt: synced.syncedAt,
+        });
+      }
+      try {
+        const built = await build({ stashDir, hydrateSources: false, persistDetectedAdapters: false });
+        if (isSkippedIndexBuild(built)) warn(INDEX_NOT_REFRESHED);
+        return built;
+      } catch (error) {
+        warn(INDEX_NOT_REFRESHED);
+        throw error;
+      }
+    }),
+  );
+  for (const { managed, synced } of fetched) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
 
-/** `akm bundle update <target>`: the one bundle the target names, re-fetched or reconciled as its kind is. */
-async function updateTarget(
-  config: AkmConfig,
-  managedInstalls: ManagedInstall[],
-  target: string,
-  force: boolean,
-  stashDir: string,
-): Promise<UpdateResponse> {
-  const key = resolveBundleTarget(config, target);
-  const managed = managedInstalls.find((install) => install.bundleKey === key);
-  if (managed) {
-    const updated = await updateManagedInstall(managed, force, stashDir);
-    return buildUpdateResponse(stashDir, target, false, [updated.item], {
-      index: updated.index ?? readCurrentIndexSummary(),
-    });
+  for (const { name: id, path: root } of filesystem) {
+    if (isSkippedIndexBuild(index)) {
+      const reason = `Another akm process is building the index; filesystem source "${id}" is reconciled by the next build.`;
+      skipped.push({ id, kind: "filesystem", status: "skipped", reason });
+    } else if (!index.scanComplete) {
+      const reason = `Filesystem source "${id}" was not scanned completely; preserving its last-known-good index rows.`;
+      skipped.push({ id, kind: "filesystem", status: "skipped", code: "SOURCE_SCAN_INCOMPLETE", reason });
+    } else {
+      plainSynced.push({ id, kind: "filesystem", ref: root ?? id });
+    }
   }
-  const source = getSources(config).find((candidate) => candidate.name === key);
-  if (source?.type === "filesystem") {
-    return buildUpdateResponse(
-      stashDir,
-      target,
-      false,
-      [],
-      await reconcileFilesystemSources([source], stashDir, undefined),
-    );
-  }
-  if (!source || !isFetchedPlainSource(source)) {
-    throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
-  }
-  const updated = await updatePlainSource(source, force, stashDir);
-  return buildUpdateResponse(stashDir, target, false, updated.processed, {
-    plainSynced: updated.plainSynced,
-    index: updated.index ?? readCurrentIndexSummary(),
-  });
-}
 
-function sourceKindForInstall(source: InstallKind): SourceKind {
-  if (source === "local") return "filesystem";
-  if (source === "github") return "git";
-  return source;
-}
-
-function updateFailureOutcome(id: string, kind: SourceKind, error: unknown): UpdateSkippedItem {
-  const code = error instanceof AkmError ? error.code : undefined;
-  const message = toErrorMessage(error);
   return {
-    id,
-    kind,
-    status: "failed",
-    ...(code ? { code } : {}),
-    reason: `failed: ${message}`,
+    schemaVersion: 1,
+    bundleDir: stashDir,
+    target,
+    all,
+    processed,
+    ...(plainSynced.length ? { plainSynced } : {}),
+    ...(skipped.length ? { skipped } : {}),
+    config: { sourceCount: configured.length },
+    index: isSkippedIndexBuild(index)
+      ? indexSummary(index)
+      : { ...indexSummary(index), scanComplete: index.scanComplete, semanticStatus: index.verification.semanticStatus },
   };
 }

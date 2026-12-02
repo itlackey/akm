@@ -372,7 +372,6 @@ async function addRegistryStash({
       stashRoot: synced.contentDir,
       cacheDir: synced.cacheDir,
       installedAt: synced.syncedAt,
-      writable: synced.writable,
     },
     position,
     credentialRef,

@@ -19,7 +19,7 @@ import { detectStashRoot } from "./provider-utils";
 export async function syncFromRef(ref: string, options?: SyncOptions): Promise<SourceLockData> {
   const parsed = parseRegistryRef(ref);
   if (parsed.source === "local") {
-    return syncLocalRef(parsed, options);
+    return syncLocalRef(parsed);
   }
   if (parsed.source === "npm") {
     const { syncNpmRef } = await import("./npm");
@@ -58,7 +58,7 @@ function cloneToTemp(parsed: ParsedGitRef | ParsedGithubRef): SourceLockData {
   };
 }
 
-function syncLocalRef(parsed: ParsedLocalRef, options?: SyncOptions): SourceLockData {
+function syncLocalRef(parsed: ParsedLocalRef): SourceLockData {
   const stashRoot = detectStashRoot(parsed.sourcePath);
   const syncedAt = new Date().toISOString();
   return {
@@ -69,7 +69,6 @@ function syncLocalRef(parsed: ParsedLocalRef, options?: SyncOptions): SourceLock
     contentDir: stashRoot,
     cacheDir: parsed.sourcePath,
     extractedDir: parsed.sourcePath,
-    writable: options?.writable,
     syncedAt,
   };
 }

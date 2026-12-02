@@ -1833,12 +1833,13 @@ re-add with `akm bundle add` pulls the checkout the same way, with or without
 bundle's clone and clones the new ref; for a writable bundle it is refused,
 naming both refs, and the config is left as it was. For an npm bundle, a real revision change installs the new revision
 beside the old one, keeps the immediately previous revision directory (a task
-or workflow may still be running from it) and removes older ones. A revision
-directory another bundle still references is kept.
+or workflow may still be running from it) and removes older ones.
 
-An update takes the index rebuild lock before it publishes and holds it across
-the publish and the reindex. When another process already holds it, the update
-still publishes and skips the reindex, reporting `index.skipped`. If the reindex fails after the bundle was published, the update warns
+An update fetches, pulls and re-crawls every bundle it updates first, then takes
+the index rebuild lock, publishes each new npm install (its `akm.lock` row) and
+builds the index once, for one bundle or for `--all`, holding the lock and akm's
+asset-mutation lease across the publish and the build. When another process already holds it, the update
+still publishes and skips the build, reporting `index.skipped`. If the build fails after the bundles were published, the update warns
 that the bundle was updated but its index was not refreshed, then fails with the
 original error; `akm index` or the next scheduled build indexes it.
 
@@ -1846,10 +1847,8 @@ An update reindexes incrementally: only directories whose files changed are
 re-read, and `akm index --full` is the explicit full pass. `--force` never skips
 a refusal over local work.
 
-The `index` block of an update reports `semanticStatus`, the state the index
-recorded at its last embedding pass (the one `akm doctor info` reports), read from
-the index when this update ran none; `semanticReason` says why when it is `unknown`
-because the index could not be read.
+The `index` block of an update reports `semanticStatus`, the state its build's
+embedding pass verified.
 
 A failed fetch leaves the checkout, the lock and the index untouched. A read-only
 install's new revision is fetched into a directory of its own and the previous

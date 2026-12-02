@@ -3,19 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * `updateManagedInstall` (installed-stashes.ts) prunes the install's older
- * `<rev>` directories when the resolved content directory (`synced.contentDir`)
- * differs from the locked one, the source isn't "local", and the install isn't
- * writable. Read-only git and npm installs are keyed per resolved revision, so
- * that happens on every upstream change. The immediately previous revision is
- * kept (#1235).
+ * `akm bundle update` prunes an npm install's older `<rev>` directories when
+ * the resolved revision directory differs from the locked one. npm installs are
+ * keyed per resolved revision, so that happens on every upstream change. The
+ * immediately previous revision is kept (#1235).
  *
  * F1/R-058 once put a `confirmDestructive` gate on that branch, which made
  * every real non-interactive update fail with NON_INTERACTIVE_REQUIRES_YES
- * (#1096). The directories are a re-fetchable cache, and one still referenced
- * by another bundle or lock entry is kept, so the gate was removed. These tests
- * pin that the pruning never prompts, that it runs, and that a referenced
- * directory survives.
+ * (#1096). The directories are akm's re-fetchable cache, so the gate was
+ * removed. These tests pin that the pruning never prompts and that it runs.
  */
 
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -81,7 +77,7 @@ afterEach(() => {
   envCleanup = () => {};
 });
 
-/** Configure a non-local, non-writable managed bundle whose lock localRoot is `oldRoot`. */
+/** Configure a managed npm bundle whose lock localRoot is `oldRoot`. */
 function configureManagedBundle(id: string, oldRoot: string): void {
   saveConfig({
     semanticSearchMode: "off",
@@ -128,7 +124,6 @@ function mockStagedSync(opts: { ref?: string; version?: string } = {}): ReturnTy
       extractedDir: contentDir,
       integrity: "sha512-fake",
       syncedAt: new Date().toISOString(),
-      writable: false,
     };
   });
 }
@@ -191,6 +186,8 @@ describe("akm bundle update — a moved content directory never prompts (#1096)"
         totalEntries: 0,
         directoriesScanned: 0,
         directoriesSkipped: 0,
+        scanComplete: true,
+        verification: { semanticStatus: "disabled" },
       } as never;
     });
 
@@ -202,25 +199,12 @@ describe("akm bundle update — a moved content directory never prompts (#1096)"
     expect(leaseState).toBe("held");
   });
 
-  /**
-   * Lay out three revisions of left-pad (the lock names 1.0.0, the previous
-   * one), let `referenceOlder` make another bundle use the oldest, update, and
-   * return the install's surviving `<rev>` directories plus the oldest's marker.
-   */
-  async function updateWithReferencedOlderRevision(
-    referenceOlder: (olderDir: string) => Record<string, unknown>,
-  ): Promise<{ revisions: string[]; olderMarker: string }> {
-    const olderDir = path.join(installDir(), "0.8.0");
+  test("prunes older revisions but keeps the previous and current ones", async () => {
     const previousRoot = path.join(installDir(), "1.0.0", "content");
-    fs.mkdirSync(olderDir, { recursive: true });
+    fs.mkdirSync(path.join(installDir(), "0.8.0"), { recursive: true });
     fs.mkdirSync(path.join(installDir(), "0.9.0"), { recursive: true });
     fs.mkdirSync(previousRoot, { recursive: true });
-    const olderMarker = path.join(olderDir, "marker.txt");
-    fs.writeFileSync(olderMarker, "user content");
-    saveConfig({
-      semanticSearchMode: "off",
-      bundles: { "left-pad": { npm: "left-pad" }, shared: referenceOlder(olderDir) },
-    });
+    saveConfig({ semanticSearchMode: "off", bundles: { "left-pad": { npm: "left-pad" } } });
     seedLockEntries([{ id: "left-pad", source: "npm", ref: "npm:left-pad", localRoot: previousRoot }]);
     const syncSpy = mockStagedSync();
     try {
@@ -228,40 +212,8 @@ describe("akm bundle update — a moved content directory never prompts (#1096)"
     } finally {
       syncSpy.mockRestore();
     }
-    return { revisions: fs.readdirSync(installDir()).sort(), olderMarker };
-  }
-
-  test("prunes older revisions but keeps the previous one and any another configured bundle references", async () => {
-    const { revisions, olderMarker } = await updateWithReferencedOlderRevision((olderDir) => ({
-      path: olderDir,
-      adapter: "akm",
-    }));
-    expect(revisions).toEqual(["0.8.0", "1.0.0", "1.3.0"]);
-    expect(fs.readFileSync(olderMarker, "utf8")).toBe("user content");
+    expect(fs.readdirSync(installDir()).sort()).toEqual(["1.0.0", "1.3.0"]);
   });
-
-  test("keeps an older revision when another configured bundle is nested beneath it", async () => {
-    const { revisions, olderMarker } = await updateWithReferencedOlderRevision((olderDir) => {
-      const nestedRoot = path.join(olderDir, "..notes");
-      fs.mkdirSync(nestedRoot);
-      return { path: nestedRoot };
-    });
-    expect(revisions).toEqual(["0.8.0", "1.0.0", "1.3.0"]);
-    expect(fs.readFileSync(olderMarker, "utf8")).toBe("user content");
-  });
-
-  test.skipIf(process.platform === "win32")(
-    "keeps an older revision when a configured source is a nested symlink",
-    async () => {
-      const externalRoot = createTmpDir("akm-update-symlink-external-");
-      const { revisions } = await updateWithReferencedOlderRevision((olderDir) => {
-        fs.symlinkSync(externalRoot, path.join(olderDir, "linked-notes"), "dir");
-        return { path: path.join(olderDir, "linked-notes") };
-      });
-      expect(revisions).toEqual(["0.8.0", "1.0.0", "1.3.0"]);
-      expect(fs.readdirSync(externalRoot)).toEqual([]);
-    },
-  );
 
   test("explicit disabled managed update preserves enabled and passthrough policy fields", async () => {
     saveConfig({

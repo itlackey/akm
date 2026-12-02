@@ -19,8 +19,6 @@ import type { InstallKind } from "../../registry/types";
 export interface SyncOptions {
   /** Force a fresh fetch even when cached content is still valid. */
   force?: boolean;
-  /** Record the install as writable (a local directory). */
-  writable?: boolean;
 }
 
 export interface SourceLockData {
@@ -44,8 +42,6 @@ export interface SourceLockData {
   cacheDir: string;
   /** The directory the artifact was extracted or cloned into; `contentDir` is at or below it. */
   extractedDir: string;
-  /** Whether the synced cache should be treated as writable. */
-  writable?: boolean;
   /** ISO timestamp at which the sync resolved. */
   syncedAt: string;
 }

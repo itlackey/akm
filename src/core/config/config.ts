@@ -323,7 +323,7 @@ export function parseAndValidateConfigText(text: string, sourcePath?: string): A
  * source list from `bundles` (defaultBundle first, then map order). Returns
  * `[]` when no bundles are configured.
  */
-export function getSources(config: AkmConfig): SourceConfigEntry[] {
+export function getSources(config: AkmConfig): (SourceConfigEntry & { name: string })[] {
   return bundlesToSourceEntries(config) ?? [];
 }
 

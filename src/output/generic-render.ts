@@ -28,6 +28,11 @@
 /** A row of an array-of-uniform-objects table: every entry shares these keys. */
 type TableRow = Record<string, unknown>;
 
+/** An object's fields that have a value: Markdown leaves out a field set to `undefined`, as JSON and YAML do. */
+function definedEntries(value: object): [string, unknown][] {
+  return Object.entries(value).filter(([, nested]) => nested !== undefined);
+}
+
 /**
  * True when `value` is a non-empty array of plain objects — the shape worth
  * rendering as a table rather than as a nested list. Uniformity is judged on
@@ -43,7 +48,7 @@ function isTabular(value: unknown): value is TableRow[] {
 function tableColumns(rows: readonly TableRow[]): string[] {
   const columns: string[] = [];
   for (const row of rows) {
-    for (const key of Object.keys(row)) {
+    for (const [key] of definedEntries(row)) {
       if (!columns.includes(key)) columns.push(key);
     }
   }
@@ -104,7 +109,7 @@ function markdownValue(value: unknown, depth: number): string[] {
   }
   if (value !== null && typeof value === "object") {
     const lines: string[] = [];
-    for (const [key, nested] of Object.entries(value)) {
+    for (const [key, nested] of definedEntries(value)) {
       // Headings stop at h6; deeper nesting continues as bolded labels.
       const heading = "#".repeat(Math.min(depth, 6));
       lines.push(depth <= 6 ? `${heading} ${key}` : `**${key}**`, "", ...markdownValue(nested, depth + 1), "");
@@ -139,7 +144,7 @@ export function markdownSection(key: string, value: unknown): string[] {
 export function renderGenericMarkdown(command: string, value: unknown): string {
   const body =
     value !== null && typeof value === "object" && !Array.isArray(value)
-      ? Object.entries(value)
+      ? definedEntries(value)
           .filter(([key]) => !ENVELOPE_META_KEYS.has(key)) // transport metadata, not a result
           .flatMap(([key, nested]) => markdownSection(key, nested))
       : markdownValue(value, 2);

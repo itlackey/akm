@@ -91,7 +91,6 @@ async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<S
           cacheDir,
           extractedDir,
           integrity,
-          writable: options?.writable,
           syncedAt,
         };
       }
@@ -139,7 +138,6 @@ async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<S
     cacheDir,
     extractedDir,
     integrity,
-    writable: options?.writable,
     syncedAt,
   };
 }

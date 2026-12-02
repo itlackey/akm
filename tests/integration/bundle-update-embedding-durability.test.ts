@@ -93,7 +93,6 @@ describe("akm bundle update: embedding durability (#954)", () => {
         cacheDir,
         extractedDir: contentDir,
         syncedAt: "2026-08-19T00:00:00.000Z",
-        writable: false,
       };
     });
   }
