@@ -9,13 +9,12 @@
  * the local commit stays, and only the push is skipped.
  */
 
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import * as gitRun from "../../../src/core/git-run";
-import { GitStashPushError, saveGitStash } from "../../../src/sources/providers/git";
+import { GitStashPushError, inspectGitUpstream, saveGitStash } from "../../../src/sources/providers/git";
 
 const tempDirs: string[] = [];
 
@@ -279,7 +278,7 @@ describe("saveGitStash across two hosts", () => {
 });
 
 describe("saveGitStash never loses work it did not write", () => {
-  test("a branch reset right after akm's ancestry check does not rewrite the remote", () => {
+  test("a branch reset after akm checked it, while akm pushes, does not rewrite the remote", () => {
     const { remote, a, b } = setup();
     const seed = git(a, "rev-parse", "HEAD");
     commitFile(b, "b1.md", "b1\n", "host B first");
@@ -287,19 +286,15 @@ describe("saveGitStash never loses work it did not write", () => {
     git(b, "push", "origin", "main");
     const published = git(remote, "rev-parse", "main");
     expect(saveGitStash(undefined, "host A catches up", true, { repoDir: a }).output).toContain("fast-forward");
-    // A person resets host A to the seed, behind the upstream, just after akm has checked that HEAD descends from the
-    // upstream. With nothing to integrate, the first ancestry check finds HEAD up to date and the second clears the push.
-    const realRunGit = gitRun.runGit;
-    let ancestryChecks = 0;
-    spyOn(gitRun, "runGit").mockImplementation((args, options) => {
-      const result = realRunGit(args, options);
-      if (args.includes("merge-base") && ++ancestryChecks === 2) realRunGit(["-C", a, "reset", "--hard", seed]);
-      return result;
+    // A person resets host A to the seed, behind the upstream, once akm has checked the commit it pushes: git runs the
+    // pre-push hook inside akm's push.
+    fs.writeFileSync(path.join(a, ".git", "hooks", "pre-push"), `#!/bin/sh\ngit reset -q --hard ${seed}\n`, {
+      mode: 0o755,
     });
 
     const result = syncA(a, "from-a.md", "a\n");
 
-    expect(ancestryChecks).toBeGreaterThanOrEqual(2);
+    expect(git(a, "rev-parse", "HEAD")).toBe(seed);
     // The remote keeps B's commits: akm pushed the commit it checked, a fast-forward of them.
     expect(spawnSync("git", ["-C", remote, "merge-base", "--is-ancestor", published, "main"]).status).toBe(0);
     expect(result).toMatchObject({ committed: true, pushed: true });
@@ -521,6 +516,101 @@ describe("saveGitStash never loses work it did not write", () => {
       expect(contains(remote, dropped, "main")).toBe(false);
       expect(fs.readFileSync(path.join(b, "shared.md"), "utf8")).toBe("one\nTWO UNCOMMITTED\nthree\n");
     });
+
+    /** B's sync after the rewrite has already been fetched: B's commit is on the rewritten head, the dropped one is not. */
+    function expectReplayedOnly(remote: string, b: string, dropped: string, rewritten: string) {
+      const result = syncB(b);
+      expect(result).toMatchObject({ committed: false, pushed: true, skipped: false });
+      expect(result.reason).toBeUndefined();
+      expect(git(remote, "log", "--format=%s", "main").split("\n")).toEqual([
+        "host B local commit",
+        "replacement without the leak",
+        "seed",
+      ]);
+      expect(git(remote, "rev-parse", "main~1")).toBe(rewritten);
+      expect(contains(remote, dropped, "main")).toBe(false);
+      expect(fs.existsSync(path.join(b, "leak.env"))).toBe(false);
+    }
+
+    test("a person's git fetch after the rewrite does not hide it from B's sync", () => {
+      const { remote, a, b } = setup();
+      const { dropped, rewritten } = leakAndScrub(remote, a, b);
+      commitFile(b, "b-local.md", "b\n", "host B local commit");
+      git(b, "fetch", "origin");
+
+      expectReplayedOnly(remote, b, dropped, rewritten);
+    });
+
+    test("the fetch akm's own write path runs after the rewrite does not hide it from B's sync", () => {
+      const { remote, a, b } = setup();
+      const { dropped, rewritten } = leakAndScrub(remote, a, b);
+      commitFile(b, "b-local.md", "b\n", "host B local commit");
+      expect(inspectGitUpstream(b)).toMatchObject({ hasRemote: true, ahead: 2, behind: 1 });
+
+      expectReplayedOnly(remote, b, dropped, rewritten);
+    });
+
+    test("with reflogs disabled, a branch with commits the rewritten upstream lacks is refused, never merged", () => {
+      const { remote, a, b } = setup();
+      git(b, "config", "core.logAllRefUpdates", "false");
+      fs.rmSync(path.join(b, ".git", "logs", "refs", "remotes"), { recursive: true, force: true });
+      const { dropped, rewritten } = leakAndScrub(remote, a, b);
+      commitFile(b, "b-local.md", "b\n", "host B local commit");
+      git(b, "fetch", "origin");
+      const before = snapshot(b);
+
+      const result = syncB(b);
+
+      expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+      expect(result.reason).toContain("not pushed:");
+      expect(result.reason).toContain("reflog");
+      expect(snapshot(b)).toEqual(before);
+      expect(git(remote, "rev-parse", "main")).toBe(rewritten);
+      expect(contains(remote, dropped, "main")).toBe(false);
+    });
+
+    test("the replay keeps B's committer, leaves B's other branches alone and replays no merge commits", () => {
+      const { remote, a, b } = setup();
+      const { rewritten } = leakAndScrub(remote, a, b);
+      git(b, "checkout", "-q", "-b", "side");
+      commitFile(b, "side.md", "side\n", "host B side commit");
+      const side = git(b, "rev-parse", "HEAD");
+      git(b, "checkout", "-q", "main");
+      commitFile(b, "b-local.md", "b\n", "host B local commit");
+      git(b, "merge", "--no-ff", "--no-edit", "side");
+      git(b, "config", "rebase.updateRefs", "true");
+      git(b, "config", "rebase.rebaseMerges", "true");
+
+      expect(syncB(b)).toMatchObject({ pushed: true });
+      expect(git(remote, "log", "--merges", "--format=%H", "main")).toBe("");
+      expect(git(remote, "log", "--format=%s", `${rewritten}..main`).split("\n").sort()).toEqual([
+        "host B local commit",
+        "host B side commit",
+      ]);
+      expect(git(remote, "log", "--format=%cn <%ce>", `${rewritten}..main`).split("\n")).toEqual([
+        "akm test <test@akm.local>",
+        "akm test <test@akm.local>",
+      ]);
+      expect(git(b, "rev-parse", "side")).toBe(side);
+    });
+
+    test("a commit signature that fails refuses the replay; nothing is replayed unsigned", () => {
+      const { remote, a, b } = setup();
+      const { rewritten } = leakAndScrub(remote, a, b);
+      commitFile(b, "b-local.md", "b\n", "host B local commit");
+      git(b, "config", "commit.gpgSign", "true");
+      git(b, "config", "gpg.program", "false");
+      const before = snapshot(b);
+
+      const result = syncB(b);
+
+      expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+      expect(result.reason).toContain("not pushed:");
+      expect(result.reason).toContain("sign");
+      expect(snapshot(b)).toEqual(before);
+      expect(rebaseInProgress(b)).toBe(false);
+      expect(git(remote, "rev-parse", "main")).toBe(rewritten);
+    });
   });
 
   test("a fast-forward does not overwrite an ignored local file", () => {
@@ -543,5 +633,89 @@ describe("saveGitStash never loses work it did not write", () => {
     expect(result.reason).toContain("not pushed:");
     expect(fs.readFileSync(path.join(a, "media", "r.png"), "utf8")).toBe("local only\n");
     expect(git(a, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  test("a merge does not overwrite an ignored local file the upstream adds", () => {
+    const { remote, a, b } = setup();
+    fs.appendFileSync(path.join(a, ".git", "info", "exclude"), "media/\n");
+    fs.mkdirSync(path.join(a, "media"));
+    const local = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x0a]);
+    fs.writeFileSync(path.join(a, "media", "r.png"), local);
+    commitFile(a, "a-local.md", "a\n", "host A local commit");
+    commitFile(b, "media/r.png", "from upstream\n", "host B adds media/r.png");
+    git(b, "push", "origin", "main");
+    const before = git(a, "rev-parse", "HEAD");
+    const remoteBefore = git(remote, "rev-parse", "main");
+
+    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+
+    expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+    expect(result.reason).toContain("not pushed:");
+    expect(result.reason).toContain("ignored");
+    expect(result.reason).toContain("media/r.png");
+    expect(fs.readFileSync(path.join(a, "media", "r.png")).equals(local)).toBe(true);
+    expect(git(a, "rev-parse", "HEAD")).toBe(before);
+    expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
+  });
+
+  test("merge.autoStash does not leave conflict markers: the merge is refused and nothing is pushed", () => {
+    const { remote, a, b } = setup();
+    git(a, "config", "merge.autoStash", "true");
+    commitFile(b, "shared.md", "one\nTWO FROM B\nthree\n", "host B edits shared");
+    git(b, "push", "origin", "main");
+    commitFile(a, "a-local.md", "a\n", "host A local commit");
+    fs.writeFileSync(path.join(a, "shared.md"), "one\nTWO UNCOMMITTED\nthree\n");
+    const before = git(a, "rev-parse", "HEAD");
+    const remoteBefore = git(remote, "rev-parse", "main");
+
+    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a, paths: ["nothing-changed.md"] });
+
+    expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+    expect(result.reason).toContain("not pushed:");
+    expect(fs.readFileSync(path.join(a, "shared.md"), "utf8")).toBe("one\nTWO UNCOMMITTED\nthree\n");
+    expect(git(a, "rev-parse", "HEAD")).toBe(before);
+    expect(git(a, "stash", "list")).toBe("");
+    expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
+  });
+
+  test("a commit signature that fails refuses akm's merge and leaves the working tree as it was", () => {
+    const { remote, a, b } = setup();
+    commitFile(b, "from-b.md", "b\n", "host B change");
+    git(b, "push", "origin", "main");
+    commitFile(a, "a-local.md", "a\n", "host A local commit");
+    git(a, "config", "commit.gpgSign", "true");
+    git(a, "config", "gpg.program", "false");
+    const before = git(a, "rev-parse", "HEAD");
+    const remoteBefore = git(remote, "rev-parse", "main");
+
+    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+
+    expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+    expect(result.reason).toContain("sign");
+    expect(git(a, "rev-parse", "HEAD")).toBe(before);
+    expect(git(a, "status", "--porcelain")).toBe("");
+    expect(fs.existsSync(path.join(a, ".git", "MERGE_HEAD"))).toBe(false);
+    expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
+  });
+
+  test("a failed check for ignored local files blocks the merge; it never counts as nothing ignored", () => {
+    const { remote, a, b } = setup();
+    // An untracked symlink where the upstream adds a folder: git check-ignore fails on a path beyond it.
+    const elsewhere = tempDir("akm-two-host-elsewhere-");
+    fs.symlinkSync(elsewhere, path.join(a, "data"));
+    commitFile(a, "a-local.md", "a\n", "host A local commit");
+    commitFile(b, "data/x.md", "x\n", "host B adds data/x.md");
+    git(b, "push", "origin", "main");
+    const before = git(a, "rev-parse", "HEAD");
+    const remoteBefore = git(remote, "rev-parse", "main");
+
+    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a, paths: ["nothing-changed.md"] });
+
+    expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
+    expect(result.reason).toContain("could not check");
+    expect(result.reason).toContain("ignored local files");
+    expect(fs.readdirSync(elsewhere)).toEqual([]);
+    expect(git(a, "rev-parse", "HEAD")).toBe(before);
+    expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
   });
 });
