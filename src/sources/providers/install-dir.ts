@@ -3,27 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import fs from "node:fs";
-import path from "node:path";
 import { isWithin, toErrorMessage } from "../../core/common";
 import { getRegistryCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
+import { checkoutHolding } from "./git-checkout";
 import { isDirectory } from "./provider-utils";
-
-/**
- * The git checkout holding an install root: the nearest directory, from `localRoot` up, with a `.git` of its own.
- * Under akm's registry cache the search ends at the cache, which can sit inside a repository of the person's own (a
- * git-tracked home) that holds no install.
- */
-function checkoutHolding(localRoot: string): string | undefined {
-  if (!localRoot || !isDirectory(localRoot)) return undefined;
-  const cache = getRegistryCacheDir();
-  const bound = isWithin(localRoot, cache) ? cache : undefined;
-  for (let dir = path.resolve(localRoot); !bound || isWithin(dir, bound); dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, ".git"))) return dir;
-    if (path.dirname(dir) === dir) return undefined;
-  }
-  return undefined;
-}
 
 /**
  * The checkout a bundle's install root `from` was in, when `bundle remove`, a re-add or an update moves the bundle off

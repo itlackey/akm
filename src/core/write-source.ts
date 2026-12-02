@@ -28,16 +28,14 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { lockContentRootFor } from "../integrations/lockfile";
 import {
   GitStashPushError,
-  getCachePaths,
   inspectGitUpstream,
   isGitBackedStash,
-  parseGitRepoUrl,
   runGit,
   saveGitStash,
 } from "../sources/providers/git";
+import { gitBundleCheckout } from "../sources/providers/git-checkout";
 import { listIgnoredExactPaths } from "../sources/providers/git-stash";
 import type { AssetRef } from "./asset/resolve-ref";
 import { conceptIdFromTypeName } from "./asset/resolve-ref";
@@ -47,7 +45,7 @@ import { bundleIdForDir } from "./bundle-id";
 import { existingFileMode, isWithin, resolveStashDir, writeFileAtomic } from "./common";
 import type { AkmConfig, ConfiguredSource, SourceConfigEntry } from "./config/config";
 import { bundleAtDir, loadConfig, resolveActiveConfiguredSources, resolveConfiguredSources } from "./config/config";
-import { ConfigError, UsageError } from "./errors";
+import { ConfigError, rethrowIfTestIsolationError, UsageError } from "./errors";
 import { sanitizeCommitMessage } from "./git-message";
 import { warn, warnOnce } from "./warn";
 import { recordWrittenPath } from "./write-provenance";
@@ -233,11 +231,9 @@ export function writeTargetAt(dir: string, config: AkmConfig = loadConfig()): Re
 }
 
 /**
- * Map a runtime {@link ConfiguredSource} onto a write target. A managed git
- * bundle's content root comes from the lock (`localRoot`) first — the same
- * resolver the indexer's read path uses, so a write lands exactly where a read
- * walks. Before the first lock row it falls back to the cache checkout and its
- * `content/` convention.
+ * Map a runtime {@link ConfiguredSource} onto a write target. A git bundle's
+ * content root is its checkout's ({@link gitBundleCheckout}), the same one the
+ * indexer's read path walks, so a write lands exactly where a read walks.
  */
 function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
   if (runtime.source.type === "location") {
@@ -268,15 +264,14 @@ function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
     );
   }
   const kind: "filesystem" | "git" = runtime.type;
-  const lockRoot = kind === "git" ? lockContentRootFor(runtime.name, runtime.type) : undefined;
-  const repoPath = lockRoot ?? pathFromConfiguredSource(runtime);
-  if (!repoPath) {
+  const checkout = checkoutOf(runtime);
+  if (!checkout) {
     throw new ConfigError(
       `Source "${runtime.name}" has no resolvable on-disk path; writes are unsupported for this entry.`,
       "INVALID_CONFIG_FILE",
     );
   }
-  const contentRoot = kind === "git" ? (lockRoot ?? resolveGitContentRoot(repoPath)) : repoPath;
+  const { repoDir: repoPath, contentRoot } = checkout;
   const root = path.resolve(contentRoot, runtime.root ?? ".");
   if (!isWithin(root, contentRoot)) {
     throw new ConfigError(`Root "${runtime.root}" escapes bundle "${runtime.name}".`, "INVALID_CONFIG_FILE");
@@ -296,24 +291,18 @@ function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
   };
 }
 
-/** Resolve the asset root inside a git checkout while preserving root-layout repos. */
-export function resolveGitContentRoot(repoPath: string): string {
-  const contentPath = path.join(repoPath, "content");
-  // asset-io: bundle-root git checkout layout
-  return fs.existsSync(contentPath) && fs.statSync(contentPath).isDirectory() ? contentPath : repoPath;
-}
-
-function pathFromConfiguredSource(runtime: ConfiguredSource): string | undefined {
+/** A filesystem bundle's directory, or a git bundle's checkout; undefined when it has none. */
+function checkoutOf(runtime: ConfiguredSource): { repoDir: string; contentRoot: string } | undefined {
   const spec = runtime.source;
-  if (spec.type === "filesystem") return spec.path;
-  if (spec.type === "git") {
-    try {
-      return getCachePaths(parseGitRepoUrl(spec.url).canonicalUrl).repoDir;
-    } catch {
-      return undefined;
-    }
+  if (spec.type === "filesystem") return { repoDir: spec.path, contentRoot: spec.path };
+  if (spec.type !== "git") return undefined;
+  try {
+    return gitBundleCheckout({ name: runtime.name, url: spec.url });
+  } catch (error) {
+    // A URL git cannot use names no checkout.
+    rethrowIfTestIsolationError(error);
+    return undefined;
   }
-  return undefined;
 }
 
 // ── Preparing a target for mutation ─────────────────────────────────────────

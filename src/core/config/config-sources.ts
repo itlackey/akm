@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { lockContentRootFor } from "../../integrations/lockfile";
+import { formatGitLocator, parseGitLocator } from "../../sources/providers/git-locator";
 import { ConfigError } from "../errors";
 import type { AkmConfig, BundleConfigEntry, ConfiguredSource, SourceConfigEntry, SourceSpec } from "./config-types";
 
@@ -315,15 +316,9 @@ export function installedSourceDescriptor(
 
 function normalizeInstalledGitRef(source: string, ref: string): string {
   if (ref.startsWith("git+")) return ref.slice(4);
-  const isGithubShorthand = ref.startsWith("github:") || (source === "github" && /^[^/:#]+\/[^/#]+(?:#.+)?$/.test(ref));
-  if (!isGithubShorthand) return ref;
-
-  const body = ref.startsWith("github:") ? ref.slice("github:".length) : ref;
-  const fragmentAt = body.indexOf("#");
-  const repository = fragmentAt >= 0 ? body.slice(0, fragmentAt) : body;
-  const requestedRef = fragmentAt >= 0 ? body.slice(fragmentAt + 1) : "";
-  const cloneUrl = `https://github.com/${repository.replace(/\.git$/i, "")}`;
-  return requestedRef ? `${cloneUrl}/tree/${requestedRef}` : cloneUrl;
+  if (ref.startsWith("github:")) return formatGitLocator(parseGitLocator(ref));
+  const bareShorthand = source === "github" && /^[^/:#]+\/[^/#]+(?:#.+)?$/.test(ref);
+  return bareShorthand ? formatGitLocator(parseGitLocator(`github:${ref}`)) : ref;
 }
 
 /**

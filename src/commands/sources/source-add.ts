@@ -15,7 +15,6 @@ import {
   installedSourceDescriptor,
   loadConfig,
   mutateConfig,
-  resolveSecret,
 } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { warn } from "../../core/warn";
@@ -25,6 +24,7 @@ import { deriveBundleId } from "../../indexer/installations";
 import { readLockfile, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, toReadableLocalId } from "../../registry/resolve";
 import type { InstalledBundle } from "../../registry/types";
+import { gitCredentialFor } from "../../sources/providers/git-checkout";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import { detectStashRoot } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
@@ -339,17 +339,14 @@ async function addRegistryStash({
   const priorDir = priorLock?.localRoot ? deletableSnapshotDir(priorLock.localRoot) : undefined;
   const requiredRoots =
     priorLock?.localRoot && existingBundle ? [path.resolve(priorLock.localRoot, existingBundle.root ?? ".")] : [];
+  const credential = gitCredentialFor({ credential: credentialRef || existingBundle?.credential });
   const synced = await syncFromRef(ref, {
     writable: effectiveWritable,
     // Reuse a checkout only when the install is already writable; promoting a
     // read-only snapshot (#1296) materializes a fresh checkout instead.
     ...(existingWritable && priorLock?.localRoot ? { writableRoot: priorLock.localRoot } : {}),
     ...(requiredRoots.length > 0 ? { writableRequiredRoots: requiredRoots } : {}),
-    ...(credentialRef
-      ? { credential: resolveSecret(credentialRef, storeSecretResolver.resolveSecret) }
-      : existingBundle?.credential
-        ? { credential: resolveSecret(existingBundle.credential, storeSecretResolver.resolveSecret) }
-        : {}),
+    ...(credential ? { credential } : {}),
   });
 
   const { config: updatedConfig, bundleId } = upsertInstalledRegistryEntry(

@@ -11,9 +11,10 @@ import type { AkmConfig, SourceConfigEntry } from "../../core/config/config";
 import { bundleAtDir, bundlesToSourceEntries, getSources, isBundleEnabled, loadConfig } from "../../core/config/config";
 import { ConfigError } from "../../core/errors";
 import { warn } from "../../core/warn";
-import { resolveGitContentRoot, resolveWritable } from "../../core/write-source";
+import { resolveWritable } from "../../core/write-source";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { resolveSourceProviderFactory } from "../../sources/provider-factory";
+import { gitBundleCheckout } from "../../sources/providers/git-checkout";
 import { ensureWebsiteMirror } from "../../sources/snapshot-fetchers/website-ingest";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -212,50 +213,25 @@ export function resolveSourceEntries(overrideStashDir?: string | null, existingC
  * The content directory the indexer should walk for a config entry: `{ dir }`, or `{ error }` with the
  * provider's own reason there is none, so the caller can skip the entry and say why.
  *
- * Single source of truth: each provider owns its own path. We instantiate the
- * registered {@link import("../../sources/provider").SourceProvider} for the entry
- * and call `provider.path()`.
- *
- * The git case still does one extra step: the provider returns the cloned
- * repo dir, but the indexer walks the `content/` subdirectory inside it.
- * That convention is part of the akm content layout, not a provider concern,
- * so it stays here.
+ * A git bundle's is its checkout's ({@link gitBundleCheckout}, which writes use too). Otherwise each provider owns its
+ * own path: an npm bundle's lock row records it, and for any other entry we instantiate the registered
+ * {@link import("../../sources/provider").SourceProvider} and call `provider.path()`.
  */
 export function resolveEntryContent(entry: SourceConfigEntry): { dir: string } | { error: string } {
-  // §10.2 desired/resolved split: a git/npm bundle's desired config
-  // carries only the source LOCATOR, not the materialized cache root — the
-  // resolved root lives in the lock (`localRoot`). Resolve from there first via
-  // the SHARED lock-first resolver (the same one write-source consults, so reads
-  // and writes agree on where content is); the localRoot is the already-walkable
-  // content root (installed sources are extracted to their content dir), so no
-  // content/-subdir step is applied. Fall back to the provider path logic when no
-  // lock entry exists (for example while a configured source is being
-  // materialized for the first time).
-  const localRoot = lockContentRootFor(entry.name, entry.type);
+  // A git bundle's lock row is one step of gitBundleCheckout's order, below.
+  const localRoot = entry.type === "git" ? undefined : lockContentRootFor(entry.name, entry.type);
   if (localRoot != null) return { dir: localRoot };
 
   const factory = resolveSourceProviderFactory(entry.type);
   if (!factory) return { error: `no source provider is registered for type "${entry.type}"` };
 
-  let provider: import("../../sources/provider").SourceProvider;
   try {
-    provider = factory(entry);
+    if (entry.type !== "git") return { dir: factory(entry).path() };
+    const checkout = gitBundleCheckout(entry);
+    return checkout ? { dir: checkout.contentRoot } : { error: "git bundle has no URL" };
   } catch (err) {
     return { error: toErrorMessage(err) };
   }
-
-  let dir: string;
-  try {
-    dir = provider.path();
-  } catch (err) {
-    return { error: toErrorMessage(err) };
-  }
-
-  // Git providers expose the cloned repo root as their path. The akm content
-  // layout puts indexable files under `<repo>/content/`, so the walker needs
-  // that subdirectory. This is a content-layout convention, not a provider
-  // capability — keep it here.
-  return { dir: entry.type === "git" ? resolveGitContentRoot(dir) : dir };
 }
 
 /**
@@ -401,8 +377,8 @@ export async function ensureSourceCaches(
   // Polymorphic refresh: walk every enabled source through its registered
   // provider and call `sync()`. Every cache-backed kind (git, website, npm)
   // refreshes the same way — a bad source warns and is skipped without
-  // aborting the others. The git content/-subdir layout convention stays in
-  // resolveEntryContent. Provider projection comes only from `bundles`.
+  // aborting the others. Where a git bundle's content is read from is
+  // gitBundleCheckout's. Provider projection comes only from `bundles`.
   //
   // DISTINCTION (deliberately NOT lock-first): refresh derives the PROVIDER's
   // own cache path to git-pull/re-materialize INTO — that derived path is where
