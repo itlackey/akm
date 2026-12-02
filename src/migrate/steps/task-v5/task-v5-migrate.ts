@@ -18,7 +18,7 @@ import { withConfigLock } from "../../../core/config/config-io";
 import { ConfigError } from "../../../core/errors";
 import { getDataDir } from "../../../core/paths";
 import { parseTaskSourceV4 } from "../../../tasks/source/task-source-v4";
-import { type BundleRoot, bundleRoots } from "../../bundle-roots";
+import { type BundleRoot, bundleRoots, commitRewrittenFiles } from "../../bundle-roots";
 import { createFiles, migrationError, replaceFilesWithBackups, type TaskFileRoot, walkRootFiles } from "../../files";
 // task-v5 depends on engine-keys: a retired `engine:` key is resolved as that step resolves it.
 import type { ResolveEngineKey } from "../engine-keys/engine-key-planner";
@@ -378,6 +378,7 @@ export async function applyTaskFilesV5Migration(
       conflicts: [...replacing.conflicts, ...making.conflicts],
     };
   });
+  commitRewrittenFiles([...replaced, ...made], "taskFilesV5");
   return {
     ...v5Status(outcomes, false, unnamed, conflicts),
     ...(converted.length > 0 ? { backupPath } : {}),

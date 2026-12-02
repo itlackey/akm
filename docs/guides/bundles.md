@@ -254,10 +254,11 @@ akm sync my-skills -m "Update"   # Named writable git bundle
 ```
 
 Push behavior depends on configuration: if the bundle is a git repo with a
-remote and `writable: true`, sync first fetches and merges what another host
-pushed, then pushes. A conflicting merge is aborted and the push skipped (your
-commit stays). Otherwise it commits only. If the bundle has a configured
-`credential`, sync passes it to both the fetch and the push.
+remote and `writable: true`, sync first pulls it as `akm bundle update` does
+(fetching and merging what another host pushed), then pushes its branch to the
+branch of the same name on origin. A conflicting merge is aborted and the push
+skipped (your commit stays). Otherwise it commits only. If the bundle has a
+configured `credential`, sync passes it to both the fetch and the push.
 
 Sync commits every unignored change inside the bundle (root files, custom
 directories and attachments included, not only asset directories). A bundle in
@@ -265,9 +266,12 @@ a subdirectory of the repository never includes changes outside it, and work
 already staged in the index is not swept in.
 
 Writes akm makes to a writable git bundle (for example
-`akm remember --bundle my-skills`, `akm proposal accept`, or an improve run)
-are committed as one commit at the end of the operation, and pushed when the
-bundle has an upstream.
+`akm remember --bundle my-skills`, `akm proposal accept`, or `akm migrate apply`)
+are committed as one local commit at the end of the operation. `akm sync` with no
+name publishes them: besides the primary bundle, it pulls every other writable git
+bundle and pushes its branch, committing nothing in it, so your uncommitted edits
+there stay yours. A bundle it cannot pull or push is listed with the error, the
+others still go, and sync exits 1.
 
 **Example: publish your own bundle**
 

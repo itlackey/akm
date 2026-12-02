@@ -13,12 +13,13 @@ import os from "node:os";
 import path from "node:path";
 import { detectAdapterId } from "../core/adapter/detect-adapter";
 import { deriveBundleId } from "../core/bundle-id";
-import type { AkmConfig } from "../core/config/config";
+import { type AkmConfig, loadConfig } from "../core/config/config";
 import { bundleAtDir, bundlesToSourceEntries } from "../core/config/config-sources";
 import { ConfigError } from "../core/errors";
 import { warn } from "../core/warn";
-import { resolveWritable } from "../core/write-source";
+import { commitWriteTargetBoundary, resolveWritable, resolveWriteTarget, writeTargetAt } from "../core/write-source";
 import { implicitStashDir, resolveEntryContent } from "../indexer/search/search-source";
+import { contained } from "./files";
 
 export interface BundleRoot {
   readonly bundleId: string;
@@ -135,4 +136,20 @@ export function bundleRoots(config: AkmConfig): BundleRoot[] {
     });
   }
   return [...rootsByPath.values()];
+}
+
+/**
+ * Commit the files a step rewrote in each bundle that holds them and is a git repository: the step's write boundary
+ * ({@link commitWriteTargetBoundary}), local only. `akm sync` publishes it.
+ */
+export function commitRewrittenFiles(files: readonly string[], step: string): void {
+  const config = loadConfig();
+  for (const root of bundleRoots(config)) {
+    const paths = files.filter((file) => contained(root.bundleRoot, file));
+    if (paths.length === 0) continue;
+    const target = config.bundles?.[root.bundleId]
+      ? resolveWriteTarget(config, root.bundleId, { requireWritable: false })
+      : writeTargetAt(root.bundleRoot, config);
+    commitWriteTargetBoundary(target, `akm migrate apply: ${step}`, { paths, filesystem: true });
+  }
 }

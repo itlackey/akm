@@ -21,9 +21,8 @@ import { adapterForId } from "../../../core/adapter/registry";
 import type { Bundle } from "../../../core/adapter/types";
 import { loadConfig, resetConfigCache } from "../../../core/config/config";
 import { withConfigLock } from "../../../core/config/config-io";
-import { runGit } from "../../../core/git-run";
 import { getDataDir } from "../../../core/paths";
-import { type BundleRoot, bundleRoots } from "../../bundle-roots";
+import { type BundleRoot, bundleRoots, commitRewrittenFiles } from "../../bundle-roots";
 import { type FileReplacement, replaceFilesWithBackups } from "../../files";
 import { type ContentRefRewriter, contentRefRewriter, type ShadowedRef } from "./content-ref-planner";
 
@@ -49,8 +48,6 @@ export interface ContentRefsSummary {
   backupPath?: string;
   /** Present with `backupPath`: how many files were rewritten. */
   applied?: number;
-  /** Present when the rewrite left uncommitted edits in a git bundle: what to do about each. */
-  reconcile?: string[];
 }
 
 export interface ContentRefsMigrationStatus {
@@ -117,28 +114,6 @@ function isStructuralFile(root: string, adapterId: string, filePath: string, ass
   const atWikiRoot = segments.length >= 3 && segments[segments.length - 3] === "wikis";
   if (name === "schema.md") return atWikiRoot || (adapterId === "llm-wiki" && segments.length === 1);
   return name === "index.md" && (atWikiRoot || assetDirs.has(path.dirname(filePath)));
-}
-
-/** The git checkout each file belongs to, when it has one (a bundle root may be a subdirectory of a checkout). */
-function gitReconcile(filePaths: readonly string[], backupPath: string): string[] {
-  // An undefined value leaves the variable out of git's environment: each file's own checkout answers.
-  const env = { GIT_DIR: undefined, GIT_WORK_TREE: undefined };
-  const topOf = new Map<string, string | undefined>();
-  const byRoot = new Map<string, string[]>();
-  for (const filePath of filePaths) {
-    const real = fs.realpathSync(filePath);
-    const dir = path.dirname(real);
-    if (!topOf.has(dir)) {
-      const top = runGit(["-C", dir, "rev-parse", "--show-toplevel"], { env });
-      topOf.set(dir, top.status === 0 ? top.stdout.trim() : undefined);
-    }
-    const gitRoot = topOf.get(dir);
-    if (gitRoot !== undefined) byRoot.set(gitRoot, [...(byRoot.get(gitRoot) ?? []), path.relative(gitRoot, real)]);
-  }
-  return [...byRoot].map(([gitRoot, paths]) => {
-    const quoted = paths.map((file) => JSON.stringify(file)).join(" ");
-    return `${gitRoot} is a git checkout with uncommitted migration edits (${paths.join(", ")}); review them with \`git -C ${gitRoot} status\` and \`git -C ${gitRoot} diff\` (a rewritten untracked file does not show in diff), then commit them or restore the originals with \`git -C ${gitRoot} restore ${quoted}\` (for an untracked file, copy it back from ${backupPath}); \`akm bundle update\` refuses an update that would overwrite them.`;
-  });
 }
 
 interface PlannedFile {
@@ -232,7 +207,7 @@ export function applyContentRefsMigration(): ContentRefsMigrationStatus {
             }
           : file,
     );
-    const reconcile = gitReconcile(replaced, backupPath);
+    commitRewrittenFiles(replaced, "assetContentRefs");
     return {
       schemaVersion: 1,
       status: conflicts.length > 0 ? "ready" : "current",
@@ -243,7 +218,6 @@ export function applyContentRefsMigration(): ContentRefsMigrationStatus {
         skipped: conflicts.length,
         applied: replaced.length,
         backupPath,
-        ...(reconcile.length > 0 ? { reconcile } : {}),
       },
     };
   });

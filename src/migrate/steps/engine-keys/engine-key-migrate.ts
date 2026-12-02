@@ -23,7 +23,7 @@ import { type AkmConfig, loadConfig, resetConfigCache } from "../../../core/conf
 import { retiredEngineTargets } from "../../../core/config/config-file-forms";
 import { withConfigLock } from "../../../core/config/config-io";
 import { getDataDir } from "../../../core/paths";
-import { bundleRoots } from "../../bundle-roots";
+import { bundleRoots, commitRewrittenFiles } from "../../bundle-roots";
 // engine-keys depends on config-file: it reads, then removes, the old engine names the config step remembers.
 import { type EngineTargets, forgetEngineTargets } from "../config-file/retired-engines";
 import { applyEngineKeysPlan, type EngineKeyRoot, inspectEngineKeyFiles } from "./engine-key-files";
@@ -171,6 +171,7 @@ export function applyEngineKeysMigration(targets?: EngineTargets): EngineKeysMig
     }
     const backupPath = path.join(getDataDir(), "backups", "asset-engine-keys", `${Date.now()}-${randomUUID()}`);
     const { rewritten, conflicts } = applyEngineKeysPlan(before, { backupRoot: backupPath });
+    commitRewrittenFiles(rewritten, "assetEngineKeys");
     // A file that changed since it was planned was left as it is; the report says so, and a run again plans it afresh.
     const files = summary.files.map(
       (file): EngineKeyFileSummary =>

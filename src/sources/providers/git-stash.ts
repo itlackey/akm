@@ -10,18 +10,13 @@ import type { SourceConfigEntry } from "../../core/config/config";
 import { getSources, loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
-import {
-  findGitRepoRoot,
-  isGitBackedStash,
-  tryListGitChangedPaths,
-  unfinishedOperation,
-} from "../../core/git-path-safety";
-import { integrateFetchedUpstream, isAncestor, readOptionalHead, runGit } from "../../core/git-run";
+import { findGitRepoRoot, isGitBackedStash, tryListGitChangedPaths } from "../../core/git-path-safety";
+import { readOptionalHead, runGit } from "../../core/git-run";
 import { getCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
 import { gitCredentialEnvironment } from "../../registry/resolve";
 import { gitBundleCheckout, gitCredentialFor } from "./git-checkout";
-import { branchUpstream, currentBranch } from "./git-pull";
+import { currentBranch, type PullTarget, pullBundle } from "./git-pull";
 
 export interface SaveGitStashResult {
   committed: boolean;
@@ -103,9 +98,8 @@ function gitExactCommitHook(point: GitExactCommitPoint): void {
  *   - Not a git repo → skipped (no-op)
  *   - Git repo, no remote → commit only
  *   - Git repo, has remote, but stash is not writable → commit only
- *   - Git repo, has remote, stash is writable → commit + push, unless the
- *     branch has no upstream or is behind or diverged from it: then commit
- *     only, and `reason` says why
+ *   - Git repo, has remote, stash is writable → commit, then {@link publishBundle}: a pull that cannot be made keeps
+ *     the commit and skips the push, and `reason` says why
  *
  * `bundle` is the configured bundle the caller resolved; when it is omitted
  * the primary stash directory is used. `writable` is the bundle's writability,
@@ -176,15 +170,6 @@ export function saveGitStash(
       syncWithRemote = false;
     }
   }
-  let partiallyStaged: string[] = [];
-  const report = (result: SaveGitStashResult): SaveGitStashResult => ({
-    ...result,
-    ...(credentialFailure && !result.reason ? { reason: credentialFailure } : {}),
-    ...(partiallyStaged.length > 0 ? { partiallyStaged } : {}),
-  });
-  if (!statusResult.stdout.trim() && options?.paths === undefined) {
-    return report(nothingToCommit(repoDir, "nothing to commit, working tree clean", syncWithRemote, remoteEnv));
-  }
 
   // Selection (#476, #1502): an explicit sync commits every unignored change inside the bundle, so a
   // file outside the asset directories is never left behind. What it never does is reach beyond the
@@ -195,68 +180,54 @@ export function saveGitStash(
   //   2. A lock-backed or filesystem content root below the repo — its changed paths only.
   //   3. Otherwise (the bundle is the repo root) — every changed path.
   //   Ignored paths and nested repositories are dropped from 2 and 3.
-  const managedRelativeRoot = managedContentRoot
-    ? path.relative(repoDir, managedContentRoot).replaceAll(path.sep, "/")
-    : "";
-  const requestedPaths = normalizeExactPaths(
-    repoDir,
-    options?.paths ?? pathsSyncWouldCommit(repoDir, managedRelativeRoot).paths,
-  );
-  if (requestedPaths.length === 0) {
-    return report(nothingToCommit(repoDir, "nothing to commit", syncWithRemote, remoteEnv));
-  }
-  assertNoIgnoredExactPaths(repoDir, requestedPaths);
-
-  const baseHead = readOptionalHead(repoDir);
-
-  const exact = createExactPathCommit(repoDir, {
-    baseHead,
-    commitMessage,
-    paths: requestedPaths,
-  });
-  const exactCommit = exact.commit;
-  partiallyStaged = exact.partiallyStaged;
-  if (partiallyStaged.length > 0) {
-    warn(
-      `warning: Git bundle ${bundle ? `"${bundle.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
+  let output = "nothing to commit, working tree clean";
+  let commit: string | null = null;
+  let partiallyStaged: string[] = [];
+  if (statusResult.stdout.trim() || options?.paths !== undefined) {
+    output = "nothing to commit";
+    const managedRelativeRoot = managedContentRoot
+      ? path.relative(repoDir, managedContentRoot).replaceAll(path.sep, "/")
+      : "";
+    const requestedPaths = normalizeExactPaths(
+      repoDir,
+      options?.paths ?? pathsSyncWouldCommit(repoDir, managedRelativeRoot).paths,
     );
+    if (requestedPaths.length > 0) {
+      assertNoIgnoredExactPaths(repoDir, requestedPaths);
+      ({ commit, partiallyStaged } = createExactPathCommit(repoDir, {
+        baseHead: readOptionalHead(repoDir),
+        commitMessage,
+        paths: requestedPaths,
+      }));
+      if (partiallyStaged.length > 0) {
+        warn(
+          `warning: Git bundle ${bundle ? `"${bundle.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
+        );
+      }
+      if (commit) output = `commit ${commit}`;
+    }
   }
-  if (!exactCommit) {
-    return report(nothingToCommit(repoDir, "nothing to commit", syncWithRemote, remoteEnv));
-  }
-
-  // Bring in whatever another host pushed, then push. A branch that cannot be pushed still keeps its
-  // commit: only the push is skipped, and the result says why.
-  const integration = syncWithRemote ? integrateUpstream(repoDir, remoteEnv) : undefined;
-  // The head is read once: the push publishes the commit whose ancestry was checked, never a later HEAD.
-  const head = readOptionalHead(repoDir);
-  const upstream =
-    integration && "blocked" in integration
-      ? integration.blocked
-      : syncWithRemote
-        ? readActualUpstream(repoDir, head)
-        : undefined;
-  const pushTarget = typeof upstream === "object" ? upstream : undefined;
-  if (!pushTarget) {
-    return report({
-      committed: true,
-      pushed: false,
-      skipped: false,
-      ...(typeof upstream === "string" ? { reason: `not pushed: ${upstream}` } : {}),
-      output: `commit ${exactCommit}`,
-      commit: exactCommit,
-    });
-  }
-
-  const pushOutput = pushToUpstream(repoDir, pushTarget, head ?? exactCommit, exactCommit, true, remoteEnv);
-
-  return report({
-    committed: true,
-    pushed: true,
+  const result: SaveGitStashResult = {
+    committed: commit !== null,
+    pushed: false,
     skipped: false,
-    output: pushOutput || "changes committed and pushed",
-    commit: exactCommit,
-  });
+    output,
+    ...(commit ? { commit } : {}),
+    ...(credentialFailure ? { reason: credentialFailure } : {}),
+    ...(partiallyStaged.length > 0 ? { partiallyStaged } : {}),
+  };
+  if (!syncWithRemote) return result;
+
+  // A branch that cannot be pulled still keeps its commit: only the push is skipped, and the result says why.
+  const name = bundle?.name ?? path.basename(repoDir);
+  try {
+    const published = publishBundle({ name, repoDir, writable: true, path: bundle?.type !== "git", env: remoteEnv });
+    if ("skipped" in published) return { ...result, reason: `not pushed: ${published.skipped}` };
+    return { ...result, pushed: published.pushed, output: published.output ?? output };
+  } catch (error) {
+    if (error instanceof GitStashPushError) throw new GitStashPushError(error.message, error.commit, result.committed);
+    return { ...result, reason: `not pushed: ${error instanceof Error ? error.message : String(error)}` };
+  }
 }
 
 function readHasRemote(repoDir: string): boolean {
@@ -268,90 +239,30 @@ function readHasRemote(repoDir: string): boolean {
 }
 
 /**
- * Push `head` to the upstream, never forced: git refuses it when the remote has moved or the push is not a
- * fast-forward, so published commits are never rewritten. Throws {@link GitStashPushError} (carrying `commit`)
- * when git refuses. Returns git's stdout.
+ * Publish a writable git bundle's checkout: pull it ({@link pullBundle}), then push the commit HEAD is on to the same
+ * branch on origin when origin does not have it yet. The push is never forced: git refuses it when the remote has moved
+ * since, so published commits are never rewritten. Throws when the pull fails, and {@link GitStashPushError} when git
+ * refuses the push.
  */
-function pushToUpstream(
-  repoDir: string,
-  target: { remote: string; mergeRef: string },
-  head: string,
-  commit: string,
-  committedNow = true,
-  env?: NodeJS.ProcessEnv,
-): string {
-  const pushResult = runGit(["-C", repoDir, "push", target.remote, `${head}:${target.mergeRef}`], {
+export function publishBundle(target: PullTarget): { skipped: string } | { pushed: boolean; output?: string } {
+  const { repoDir } = target;
+  const before = readOptionalHead(repoDir);
+  const skipped = pullBundle(target);
+  if (skipped) return { skipped };
+  // The head is read once: the push publishes the commit whose ancestry was checked, never a later HEAD.
+  const head = readOptionalHead(repoDir) as string;
+  const branch = currentBranch(repoDir) as string;
+  const upstream = readOptionalHead(repoDir, `refs/remotes/origin/${branch}`);
+  // At origin's branch there is nothing to push; a HEAD that moved there was fast-forwarded.
+  if (head === upstream) return { pushed: false, ...(head !== before ? { output: "fast-forwarded to upstream" } : {}) };
+  const push = runGit(["-C", repoDir, "push", "origin", `${head}:refs/heads/${branch}`], {
     timeout: GIT_PUSH_TIMEOUT_MS,
-    env,
+    env: target.env,
   });
-  if (pushResult.status !== 0) {
-    throw new GitStashPushError(
-      `git push failed: ${pushResult.stderr?.trim() || "unknown error"}`,
-      commit,
-      committedNow,
-    );
+  if (push.status !== 0) {
+    throw new GitStashPushError(`git push failed: ${push.stderr?.trim() || "unknown error"}`, head, false);
   }
-  return pushResult.stdout.trim();
-}
-
-/**
- * Nothing to commit still brings in the upstream, so a host with no changes of its own keeps up. Commits
- * made earlier and never pushed (a proposal accept, a killed improve run) are pushed here, once the
- * branch is up to date with its upstream and ahead of it.
- */
-function nothingToCommit(
-  repoDir: string,
-  output: string,
-  syncWithRemote: boolean,
-  env?: NodeJS.ProcessEnv,
-): SaveGitStashResult {
-  const integration = syncWithRemote ? integrateUpstream(repoDir, env) : undefined;
-  if (integration && "blocked" in integration) {
-    return { committed: false, pushed: false, skipped: false, reason: `not pushed: ${integration.blocked}`, output };
-  }
-  // A detached HEAD or a branch with no upstream has no push target (readActualUpstream says why): nothing to push.
-  const head = syncWithRemote ? readOptionalHead(repoDir) : undefined;
-  const upstream = head ? readActualUpstream(repoDir, head) : undefined;
-  if (head && typeof upstream === "object" && upstream.upstreamHead !== head) {
-    const pushOutput = pushToUpstream(repoDir, upstream, head, head, false, env);
-    return {
-      committed: false,
-      pushed: true,
-      skipped: false,
-      output: pushOutput || `pushed ${upstream.upstreamHead.slice(0, 7)}..${head.slice(0, 7)}`,
-    };
-  }
-  return {
-    committed: false,
-    pushed: false,
-    skipped: false,
-    ...(typeof upstream === "string" ? { reason: `not pushed: ${upstream}` } : {}),
-    output: integration?.integrated ?? output,
-  };
-}
-
-function readUpstreamConfig(repoDir: string): { remote: string; mergeRef: string } | undefined {
-  const branch = currentBranch(repoDir);
-  return branch ? branchUpstream(repoDir, branch) : undefined;
-}
-
-/**
- * Fetch the branch's remote and bring its upstream into HEAD ({@link integrateFetchedUpstream}). A detached HEAD or a
- * person's unfinished merge, rebase, cherry-pick or revert is not integrated into at all. `blocked` says why the branch
- * could not be brought up to date (and therefore must not be pushed); `integrated` describes what moved.
- */
-function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrated?: string } | { blocked: string } {
-  const blocked = unfinishedOperation(repoDir);
-  if (blocked) return { blocked };
-  const config = readUpstreamConfig(repoDir);
-  if (!config) return {};
-  const fetch = runGit(["-C", repoDir, "fetch", config.remote], { timeout: GIT_PUSH_TIMEOUT_MS, env });
-  if (fetch.status !== 0) {
-    return { blocked: `could not fetch ${config.remote}: ${fetch.stderr?.trim() || "unknown error"}` };
-  }
-  const upstreamHead = readOptionalHead(repoDir, "@{u}");
-  const head = readOptionalHead(repoDir);
-  return upstreamHead && head ? integrateFetchedUpstream(repoDir, config.remote, head, upstreamHead) : {};
+  return { pushed: true, output: push.stdout.trim() || `pushed ${upstream?.slice(0, 7)}..${head.slice(0, 7)}` };
 }
 
 /**
@@ -480,24 +391,6 @@ function readBranchRef(repoDir: string): string {
     throw new UsageError(`Writable Git target at ${repoDir} is detached from a branch.`);
   }
   return result.stdout.trim();
-}
-
-/**
- * Where a commit on top of `baseHead` can be pushed: the branch's upstream, as
- * long as it is an ancestor of `baseHead` (ahead is fine, the push fast-forwards
- * it). Otherwise why not: no upstream, or behind or diverged from it.
- */
-function readActualUpstream(
-  repoDir: string,
-  baseHead: string | undefined,
-): { remote: string; mergeRef: string; upstreamHead: string } | string {
-  const config = readUpstreamConfig(repoDir);
-  const upstreamHead = readOptionalHead(repoDir, "@{u}");
-  if (!config || !upstreamHead) return "no upstream branch is configured";
-  if (!baseHead || !isAncestor(repoDir, upstreamHead, baseHead)) {
-    return "the branch is behind its upstream or has diverged from it";
-  }
-  return { ...config, upstreamHead };
 }
 
 interface IndexEntry {

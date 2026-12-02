@@ -101,7 +101,9 @@ async function runSyncBody(args: { name?: string; message?: string; push?: boole
     // The optional `name` positional is safe to trust: the global output flags
     // are declared on the command (GLOBAL_OUTPUT_ARGS), so `akm sync --format
     // json` parses `json` as the flag's value, never as a stash name.
-    output("sync", akmSync(args));
+    const result = akmSync(args);
+    const failed = "bundles" in result && result.bundles.some((entry) => "error" in entry);
+    outputWithExitCode("sync", result, failed ? EXIT_CODES.GENERAL : undefined);
   });
 }
 

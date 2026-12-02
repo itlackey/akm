@@ -432,3 +432,80 @@ describe("akm sync", () => {
     expect(files.stdout.trim()).toBe("sub/notes/knowledge/a.md");
   });
 });
+
+describe("bare `akm sync` publishes every writable git bundle", () => {
+  function git(dir: string, ...args: string[]): string {
+    const result = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+    expect(result.status).toBe(0);
+    return result.stdout.trim();
+  }
+
+  /** A writable git bundle's checkout in `$DATA/bundles/<name>`, cloned from a bare remote, with a commit not pushed. */
+  function bundleWithLocalCommit(dataHome: string, name: string): { remote: string; checkout: string } {
+    const remote = makeTempDir(`akm-sync-${name}-remote-`);
+    git(remote, "init", "-q", "--bare", "--initial-branch=main");
+    const checkout = path.join(dataHome, "akm", "bundles", name);
+    expect(spawnSync("git", ["clone", "-q", remote, checkout]).status).toBe(0);
+    git(checkout, "checkout", "-q", "-b", "main");
+    fs.writeFileSync(path.join(checkout, "seed.md"), "seed\n");
+    git(checkout, "add", "seed.md");
+    git(checkout, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "seed");
+    git(checkout, "push", "-q", "-u", "origin", "main");
+    fs.writeFileSync(path.join(checkout, "boundary.md"), "written by akm\n");
+    git(checkout, "add", "boundary.md");
+    git(checkout, "-c", "user.name=akm", "-c", "user.email=akm@local", "commit", "-qm", "Update boundary");
+    return { remote, checkout };
+  }
+
+  async function bareSync(bundles: Record<string, unknown>, dataHome: string): Promise<CliResult> {
+    const primary = makeTempDir("akm-sync-primary-");
+    initGitRepo(primary);
+    const configHome = makeTempDir("akm-sync-config-");
+    writeJson(path.join(configHome, "akm", "config.json"), {
+      configVersion: "0.9.0",
+      semanticSearchMode: "off",
+      bundles,
+    });
+    return runCliWithEnv(["sync", "--format", "json"], primary, {
+      XDG_CONFIG_HOME: configHome,
+      XDG_DATA_HOME: dataHome,
+    });
+  }
+
+  test("pushes the commits akm made in a non-primary bundle, and leaves a person's uncommitted edit alone", async () => {
+    const dataHome = makeTempDir("akm-sync-data-");
+    const team = bundleWithLocalCommit(dataHome, "team");
+    fs.writeFileSync(path.join(team.checkout, "draft.md"), "a person's draft\n");
+
+    const result = await bareSync({ team: { git: "https://example.invalid/acme/team.git", writable: true } }, dataHome);
+
+    expect(result.code).toBe(0);
+    expect(parseSaveOutput(result.stdout).bundles).toEqual([expect.objectContaining({ name: "team", pushed: true })]);
+    expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
+    expect(git(team.remote, "log", "-1", "--format=%s", "main")).toBe("Update boundary");
+    expect(git(team.checkout, "status", "--porcelain")).toBe("?? draft.md");
+  });
+
+  test("a bundle that fails is reported, the others are still published, and sync exits non-zero", async () => {
+    const dataHome = makeTempDir("akm-sync-data-");
+    const broken = bundleWithLocalCommit(dataHome, "broken");
+    git(broken.checkout, "remote", "set-url", "origin", path.join(broken.remote, "missing"));
+    const team = bundleWithLocalCommit(dataHome, "team");
+
+    const result = await bareSync(
+      {
+        broken: { git: "https://example.invalid/acme/broken.git", writable: true },
+        team: { git: "https://example.invalid/acme/team.git", writable: true },
+      },
+      dataHome,
+    );
+
+    expect(result.code).toBe(1);
+    const json = parseSaveOutput(result.stdout);
+    expect(json.bundles).toEqual([
+      { name: "broken", error: expect.stringContaining("could not fetch origin") },
+      expect.objectContaining({ name: "team", pushed: true }),
+    ]);
+    expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
+  });
+});

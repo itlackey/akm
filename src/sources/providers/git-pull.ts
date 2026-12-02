@@ -95,14 +95,6 @@ export function currentBranch(repoDir: string): string | undefined {
   return ref.status === 0 && ref.stdout.trim() ? ref.stdout.trim() : undefined;
 }
 
-/** The remote and remote branch `branch` tracks (`branch.<name>.remote` and `.merge`); undefined when it tracks none. */
-export function branchUpstream(repoDir: string, branch: string): { remote: string; mergeRef: string } | undefined {
-  const remote = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.remote`]);
-  const merge = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.merge`]);
-  if (remote.status !== 0 || merge.status !== 0) return undefined;
-  return { remote: remote.stdout.trim(), mergeRef: merge.stdout.trim() };
-}
-
 /**
  * Stage each dirty tracked path that already holds, in bytes and mode, what `upstream` brings: git's fast-forward or
  * merge then takes it as done. The working tree is not touched, so a step that fails after this reverts nothing. A path

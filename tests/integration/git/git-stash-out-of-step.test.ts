@@ -4,8 +4,8 @@
 
 /**
  * `saveGitStash` (the end-of-run sync and `akm sync`) always commits the paths it
- * is given. A branch it cannot push — no upstream — only skips the push, and the result says
- * why. A branch that is ahead of its upstream (an accept commits locally) is pushed along with
+ * is given. A branch it cannot push — one origin does not have — only skips the push, and the result
+ * says why. A branch that is ahead of its upstream (an accept commits locally) is pushed along with
  * the new commit. Behind or diverged branches fetch and merge first (git-sync-two-host.test.ts).
  */
 
@@ -81,13 +81,13 @@ afterEach(() => {
 });
 
 describe("saveGitStash with a branch it cannot push", () => {
-  test("no upstream: commits and skips the push, saying so", () => {
+  test("a branch origin does not have: commits and skips the push, saying so", () => {
     setup(false);
 
     const result = save();
 
     expect(result).toMatchObject({ committed: true, pushed: false, skipped: false });
-    expect(result.reason).toContain("no upstream");
+    expect(result.reason).toBe("not pushed: main is not on origin");
     expect(git(workDir, "log", "-1", "--format=%s")).toBe("end of run");
   });
 

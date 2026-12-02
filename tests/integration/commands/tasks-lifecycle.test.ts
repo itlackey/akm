@@ -161,6 +161,7 @@ describe("task lifecycle failure handling", () => {
         commitBoundary() {
           commits += 1;
           expect(isSchedulerRefEnabled(loadConfig(), "stash//tasks/quiet-force")).toBe(false);
+          return { committed: false, reason: "not-git" };
         },
       },
     );

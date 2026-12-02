@@ -32,7 +32,7 @@ import { warn } from "../../core/warn";
 import { beginWriteProvenance } from "../../core/write-provenance";
 import {
   type CommitOutcome,
-  commitAcceptedPaths,
+  commitWriteTargetBoundary,
   prepareWriteTargetForMutation,
   type ResolvedWriteTarget,
   repoDirFor,
@@ -477,7 +477,7 @@ function commitAccept(
     collector.push({ target, proposal, paths });
     return undefined;
   }
-  return commitAcceptedPaths(target, acceptCommitMessage(proposal), paths);
+  return commitWriteTargetBoundary(target, acceptCommitMessage(proposal), { paths, filesystem: true });
 }
 
 /**
@@ -492,22 +492,17 @@ export function commitCollectedAccepts(collector: AcceptCommitCollector, label: 
   const byRepo = groupBy(collector.splice(0), (entry) => repoDirFor(entry.target.source));
   for (const entries of byRepo.values()) {
     const first = entries[0] as AcceptCommitCollector[number];
-    if (entries.length === 1) {
-      outcomes.set(
-        first.proposal.id,
-        commitAcceptedPaths(first.target, acceptCommitMessage(first.proposal), first.paths),
-      );
-      continue;
-    }
+    const options = { paths: entries.flatMap((entry) => entry.paths), filesystem: true };
     const counts = new Map<string, number>();
     for (const { proposal } of entries) counts.set(proposal.source, (counts.get(proposal.source) ?? 0) + 1);
     const bySource = [...counts].sort((a, b) => b[1] - a[1]).map(([source, count]) => `${source} ${count}`);
-    const outcome = commitAcceptedPaths(
-      first.target,
-      `${label}: ${entries.length} accepted (${bySource.join(", ")})`,
-      entries.flatMap((entry) => entry.paths),
-      entries.map(({ proposal }) => `${proposal.id.slice(0, 8)} ${proposal.source} ${proposal.ref}`),
-    );
+    const outcome =
+      entries.length === 1
+        ? commitWriteTargetBoundary(first.target, acceptCommitMessage(first.proposal), options)
+        : commitWriteTargetBoundary(first.target, `${label}: ${entries.length} accepted (${bySource.join(", ")})`, {
+            ...options,
+            body: entries.map(({ proposal }) => `${proposal.id.slice(0, 8)} ${proposal.source} ${proposal.ref}`),
+          });
     for (const { proposal } of entries) outcomes.set(proposal.id, outcome);
   }
   return outcomes;

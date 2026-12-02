@@ -62,15 +62,6 @@ const UNFINISHED_OPERATIONS = {
 };
 
 /**
- * Why akm must not merge into the working tree of `repoDir`: HEAD is detached, or a merge, rebase, cherry-pick, revert
- * or bisect is unfinished, so the index and working tree hold a person's work in progress. Undefined when neither holds.
- */
-export function unfinishedOperation(repoDir: string): string | undefined {
-  if (runGit(["-C", repoDir, "symbolic-ref", "--quiet", "HEAD"]).status !== 0) return "HEAD is detached from a branch";
-  return operationInProgress(repoDir);
-}
-
-/**
  * The person's unfinished merge, rebase, cherry-pick, revert or bisect in `repoDir`, as the reason akm leaves it alone.
  * State paths come from `git rev-parse --git-path`, so a linked worktree is read correctly.
  */

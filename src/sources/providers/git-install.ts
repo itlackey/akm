@@ -84,32 +84,6 @@ function unpushedCommits(repoDir: string): { against: string; commits: string[] 
   };
 }
 
-export interface GitUpstreamState {
-  hasRemote: boolean;
-  upstream?: string;
-  ahead: number;
-  behind: number;
-}
-
-/** Fetch and classify the current branch against its upstream without changing the worktree. */
-export function inspectGitUpstream(repoDir: string, credential?: string): GitUpstreamState {
-  const remotes = runGit(["-C", repoDir, "remote"]);
-  if (remotes.status !== 0) throw new UsageError(`Cannot inspect Git remotes at ${repoDir}: ${remotes.stderr.trim()}`);
-  if (!remotes.stdout.trim()) return { hasRemote: false, ahead: 0, behind: 0 };
-
-  const fetch = runGit(["-C", repoDir, "fetch", "--prune"], {
-    timeout: 120_000,
-    env: gitCredentialEnvironment(credential),
-  });
-  if (fetch.status !== 0) throw new UsageError(`Cannot refresh Git target at ${repoDir}: ${fetch.stderr.trim()}`);
-  const upstream = runGit(["-C", repoDir, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
-  if (upstream.status !== 0 || !upstream.stdout.trim()) {
-    throw new UsageError(`Git target at ${repoDir} has a remote but no upstream branch; configure one before writing.`);
-  }
-  const relation = gitRelation(repoDir, upstream.stdout.trim());
-  return { hasRemote: true, upstream: upstream.stdout.trim(), ...relation };
-}
-
 /**
  * Verify the actually-cloned HEAD matches the revision resolved before the
  * clone ran. This is a presence/identity check only — full
@@ -139,15 +113,6 @@ export function verifyClonedRevision(cloneDir: string, url: string, expectedRevi
       `Cloned HEAD ${actual} at ${cloneDir} does not match the revision resolved from ${url} (${expectedRevision}); refusing to install a mismatched checkout.`,
     );
   }
-}
-
-function gitRelation(repoDir: string, target: string): { ahead: number; behind: number } {
-  const result = runGit(["-C", repoDir, "rev-list", "--left-right", "--count", `HEAD...${target}`]);
-  const match = result.stdout.trim().match(/^(\d+)\s+(\d+)$/);
-  if (result.status !== 0 || !match) {
-    throw new UsageError(`Cannot compare Git history at ${repoDir}: ${result.stderr.trim() || "unknown relation"}`);
-  }
-  return { ahead: Number(match[1]), behind: Number(match[2]) };
 }
 
 /**

@@ -15,8 +15,6 @@ export { runGit } from "../../core/git-run";
 export {
   classifyCloneFailure,
   cloneRepo,
-  type GitUpstreamState,
-  inspectGitUpstream,
   syncExistingWritableCheckout,
 } from "./git-install";
 export {
@@ -32,6 +30,7 @@ export {
   type GitExactCommitPoint,
   GitStashPushError,
   listIgnoredExactPaths,
+  publishBundle,
   type SaveGitStashResult,
   saveGitStash,
 } from "./git-stash";
