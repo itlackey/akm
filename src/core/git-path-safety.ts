@@ -28,17 +28,20 @@ export function isGitBackedStash(stashDir: string): boolean {
 }
 
 /**
- * The nearest directory at or above `startDir` that holds a `.git` entry; undefined when none does or `startDir` is no
- * directory. From inside `bound` the search ends at `bound`: akm's cache can sit inside a repository of the person's
- * own (a git-tracked home) that holds no install.
+ * The nearest directory at or above `startDir` that holds a `.git` git can use (a directory with a `HEAD`, or a
+ * `gitdir:` file); undefined when none does or `startDir` is no directory. From inside `bound` the search ends at
+ * `bound`: akm's cache can sit inside a repository of the person's own (a git-tracked home) that holds no install.
  */
 export function findGitRepoRoot(startDir: string, bound?: string): string | undefined {
   // asset-io: host git root of a directory
   if (!startDir || !fs.statSync(startDir, { throwIfNoEntry: false })?.isDirectory()) return undefined;
   const limit = bound && isWithin(startDir, bound) ? bound : undefined;
   for (let dir = path.resolve(startDir); !limit || isWithin(dir, limit); dir = path.dirname(dir)) {
+    const marker = path.join(dir, ".git");
     // asset-io: host git root of a directory
-    if (fs.existsSync(path.join(dir, ".git"))) return dir;
+    if (fs.existsSync(path.join(marker, "HEAD")) || fs.statSync(marker, { throwIfNoEntry: false })?.isFile()) {
+      return dir;
+    }
     if (path.dirname(dir) === dir) return undefined;
   }
   return undefined;
