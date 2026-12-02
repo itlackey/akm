@@ -268,9 +268,8 @@ already staged in the index is not swept in.
 Writes akm makes to a writable git bundle (for example
 `akm remember --bundle my-skills`, `akm proposal accept`, or `akm migrate apply`)
 are committed as one local commit at the end of the operation. `akm sync` with no
-name publishes them: besides the primary bundle, it pulls every other writable git
-bundle and pushes its branch, committing nothing in it, so your uncommitted edits
-there stay yours. A bundle it cannot sync, the primary included, is listed with the
+name publishes them: besides the primary bundle, it syncs every other writable bundle
+the same way, committing its changes, pulling and pushing. A bundle it cannot sync, the primary included, is listed with the
 error, the others still go, and sync exits non-zero.
 
 **Example: publish your own bundle**
