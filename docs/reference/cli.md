@@ -1799,8 +1799,8 @@ asset-mutation lease, integrates it and reindexes once:
   HEAD does not contain its pin is refused; a read-only one is moved to the pin
   once nothing of yours would be lost.
 - A merge, rebase, cherry-pick, revert or bisect you have in progress is refused
-  and left alone, and so is a checkout on another branch than the configured
-  one. A HEAD detached at the branch's tip is put back on the branch; a
+  and left alone. The branch the checkout is on is pulled from its upstream. A
+  HEAD detached at the configured branch's tip is put back on the branch; a
   read-only one detached elsewhere is switched to the branch when it holds no
   local work, and a writable one is refused.
 - A writable checkout is fast-forwarded, or merged when it has commits of its
@@ -1826,8 +1826,7 @@ ignored local file in the way of an incoming file (one `.gitignore` matches, suc
 as an `.env`) is not refused: it is moved to
 `$GIT_DIR/akm/displaced/<path>.<UTC time>`, or deleted when its bytes equal the
 incoming file's, and the update goes on. A warning names each file and where it
-went, and so does the item's `displaced` (`[{path, movedTo?}]`, `movedTo` absent
-for a deleted file). A move that fails refuses the update with its reason
+went. A move that fails refuses the update with its reason
 (`SOURCE_HAS_LOCAL_WORK`) and leaves the file where it was. An
 update of a bundle set `writable: false` moves it off its checkout to a read-only
 snapshot and leaves the checkout on disk, as it is; the item's `keptCheckout` and
@@ -1858,9 +1857,10 @@ because the index could not be read.
 
 A failed fetch leaves the checkout, the lock and the index untouched. A read-only
 install's new revision is fetched into a directory of its own and the previous
-one stays until the lock names the new one. A `--force` re-download of an npm
-bundle at the version it already has writes into its current directory, and a
-failed one removes it; the next update fetches it again. AKM holds its
+one stays until the lock names the new one; a `--force` re-download of an npm
+bundle at the version it already has replaces its directory only once the
+download succeeds. `akm index` never fetches into a writable git checkout; only
+`akm bundle update` pulls it. AKM holds its
 asset-mutation lease through a pull's fast-forward, merge or rebase; all AKM
 writers cooperate with this lease, but a non-cooperating local process is not
 excluded. Do not edit a git checkout from another process while its update is

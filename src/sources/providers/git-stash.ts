@@ -513,7 +513,8 @@ function assertNoIgnoredExactPaths(repoDir: string, paths: string[]): void {
   }
 }
 
-function readOptionalHead(repoDir: string, revision = "HEAD"): string | undefined {
+/** The commit `revision` names in `repoDir`; undefined when it names none. */
+export function readOptionalHead(repoDir: string, revision = "HEAD"): string | undefined {
   const result = runGit(["-C", repoDir, "rev-parse", "--verify", revision]);
   return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : undefined;
 }

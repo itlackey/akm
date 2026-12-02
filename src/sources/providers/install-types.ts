@@ -28,6 +28,8 @@ export interface SyncOptions {
   writableRequiredRoots?: readonly string[];
   /** Resolved HTTPS bearer credential. Never persisted or included in diagnostics. */
   credential?: string;
+  /** The bundle's name, for messages about its checkout. */
+  name?: string;
 }
 
 export interface SourceLockData {

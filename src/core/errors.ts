@@ -198,6 +198,8 @@ export const TRANSIENT_ERROR_CODES = [
   // A website bundle's page could not be fetched for a reason a retry can fix: the connection, DNS lookup or TLS
   // handshake failed, the request timed out, or the server answered 429/5xx (`src/sources/snapshot-fetchers/`).
   "WEBSITE_UNREACHABLE",
+  // A git bundle's remote could not be fetched from (`akm bundle update`): the network, the host or the credential.
+  "GIT_REMOTE_UNREACHABLE",
 ] as const;
 export type TransientErrorCode = (typeof TRANSIENT_ERROR_CODES)[number];
 
@@ -391,6 +393,7 @@ const TRANSIENT_HINTS: Partial<Record<TransientErrorCode, string>> = {
     "The registry did not answer in time. Check the network and the registry URL (`akm registry list`), then retry.",
   WEBSITE_UNREACHABLE:
     "The website could not be reached or answered with a server error. Check the network, then retry.",
+  GIT_REMOTE_UNREACHABLE: "The git remote could not be fetched from. Check the network and the credential, then retry.",
 };
 
 /** Default hint for each NotFoundError code. */

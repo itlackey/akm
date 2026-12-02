@@ -344,7 +344,7 @@ async function addRegistryStash({
     writable: effectiveWritable,
     // Reuse a checkout only when the install is already writable; promoting a
     // read-only snapshot (#1296) materializes a fresh checkout instead.
-    ...(existingWritable && priorLock?.localRoot ? { writableRoot: priorLock.localRoot } : {}),
+    ...(existingWritable && priorLock?.localRoot ? { writableRoot: priorLock.localRoot, name: existingBundleKey } : {}),
     ...(requiredRoots.length > 0 ? { writableRequiredRoots: requiredRoots } : {}),
     ...(credential ? { credential } : {}),
   });

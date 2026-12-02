@@ -70,7 +70,7 @@ export function operationInProgress(repoDir: string): string | undefined {
     const statePath = runGit(["-C", repoDir, "rev-parse", "--git-path", file]).stdout.trim();
     // asset-io: bundle-root git operation state probe
     if (statePath && fs.existsSync(path.resolve(repoDir, statePath))) {
-      return `a ${operation} is in progress; finish it, then sync again`;
+      return `a ${operation} is in progress; finish it, then run the command again`;
     }
   }
   return undefined;

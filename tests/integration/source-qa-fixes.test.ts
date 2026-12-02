@@ -597,6 +597,7 @@ describe("update preserves entry.source for writable installed entries", () => {
       expect(syncSpy).toHaveBeenCalledWith("github:dimm-city/agent-stash", {
         writable: true,
         writableRoot: stashRoot,
+        name: "dimm-city-agent-stash",
         writableRequiredRoots: [stashRoot],
       });
     } finally {

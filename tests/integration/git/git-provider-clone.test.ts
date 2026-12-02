@@ -174,7 +174,7 @@ describe("writable Git checkout safety", () => {
       { ...resolvedRef(fixture.remote, revision), ref: tagRef.ref, resolvedVersion: "v1" },
       fixture.contentRoot,
       "2026-01-01T00:00:00.000Z",
-      [fixture.contentRoot],
+      { writableRequiredRoots: [fixture.contentRoot] },
     );
     expect(result.pulled?.outcome).toBe("pinned at v1");
     expect(result.resolvedRevision).toBe(revision);
@@ -193,7 +193,7 @@ describe("writable Git checkout safety", () => {
       resolvedRef(fixture.remote, revision),
       fixture.contentRoot,
       "2026-01-01T00:00:00.000Z",
-      [fixture.contentRoot],
+      { writableRequiredRoots: [fixture.contentRoot] },
     );
 
     expect(result.contentDir).toBe(fixture.contentRoot);
@@ -220,8 +220,6 @@ describe("writable Git checkout safety", () => {
       resolvedRef(fixture.remote, revision),
       fixture.contentRoot,
       "2026-01-01T00:00:00.000Z",
-      [],
-      undefined,
     );
   }
 
@@ -382,8 +380,6 @@ describe("writable Git checkout safety", () => {
         resolvedRef(url, "0".repeat(40)),
         fixture.contentRoot,
         "2026-01-01T00:00:00.000Z",
-        [],
-        undefined,
       );
 
     // Past the origin check: the fetch from the unreachable address is what fails, and its message has no credential.
@@ -402,8 +398,6 @@ describe("writable Git checkout safety", () => {
         resolvedRef(url, "0".repeat(40)),
         fixture.contentRoot,
         "2026-01-01T00:00:00.000Z",
-        [],
-        undefined,
       );
 
     // Past the origin check: the fetch from the unreachable address is what fails.
@@ -476,7 +470,7 @@ describe("writable Git checkout safety", () => {
         resolvedRef(fixture.remote, revision),
         fixture.contentRoot,
         "2026-01-01T00:00:00.000Z",
-        [fixture.contentRoot],
+        { writableRequiredRoots: [fixture.contentRoot] },
       ),
     ).toThrow(/removes the configured content root/);
     expect(fs.readFileSync(path.join(fixture.contentRoot, "lessons", "seed.md"), "utf8")).toBe("seed\n");

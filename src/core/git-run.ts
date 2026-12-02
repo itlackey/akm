@@ -41,7 +41,12 @@ export function isAncestor(repoDir: string, ancestor: string, descendant: string
   return runGit(["-C", repoDir, "merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
 }
 
-type Integration = { integrated?: string; displaced?: DisplacedFile[] } | { blocked: string };
+type Integration = { integrated?: string } | { blocked: string };
+
+/** The commit the branch at `head` left `upstream` (such as `@{u}`) at, as git's reflog of the upstream records it. */
+export function forkPoint(repoDir: string, upstream: string, head: string): string {
+  return runGit(["-C", repoDir, "merge-base", "--fork-point", upstream, head]).stdout.trim();
+}
 
 /**
  * Bring the branch at `head` onto `upstream`, the commit its upstream (`@{u}`) names after a fetch: nothing to do, a
@@ -58,7 +63,7 @@ type Integration = { integrated?: string; displaced?: DisplacedFile[] } | { bloc
  * `blocked` says why the branch must not be pushed; the branch is then where it was.
  */
 export function integrateFetchedUpstream(repoDir: string, remote: string, head: string, upstream: string): Integration {
-  const fork = runGit(["-C", repoDir, "merge-base", "--fork-point", "@{u}", head]).stdout.trim();
+  const fork = forkPoint(repoDir, "@{u}", head);
   const behind = isAncestor(repoDir, head, upstream);
   if (!fork && !behind) {
     return {
@@ -135,9 +140,7 @@ function integrateBy(
   if ("blocked" in cleared) return { blocked: `${step.doing} ${cleared.blocked}; the branch was left where it was` };
   warnDisplaced(repoDir, cleared.displaced);
   const cause = whyFailed(repoDir, upstream, runGit(["-C", repoDir, ...step.args]));
-  return cause
-    ? { blocked: `${step.doing} ${cause}; the branch was left where it was` }
-    : { integrated: step.done, displaced: cleared.displaced };
+  return cause ? { blocked: `${step.doing} ${cause}; the branch was left where it was` } : { integrated: step.done };
 }
 
 /** An ignored local file that was in the way of a step that writes the working tree. */

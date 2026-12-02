@@ -10,6 +10,7 @@
  * stash root inside the package. Cache hits short-circuit the fetch.
  */
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { SourceConfigEntry } from "../../core/config/config";
@@ -18,6 +19,7 @@ import { getRegistryCacheDir } from "../../core/paths";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { ParsedNpmRef } from "../../registry/types";
 import type { SourceProvider } from "../provider";
+import { replaceDirectory } from "./git-install";
 import type { SourceLockData, SyncOptions } from "./install-types";
 import { buildInstallCacheDir, computeFileHash, detectStashRoot, downloadArchive, isDirectory } from "./provider-utils";
 import { extractTarGzSecure, verifyArchiveIntegrity } from "./tar-utils";
@@ -98,25 +100,28 @@ async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<S
     }
   }
 
-  fs.mkdirSync(cacheDir, { recursive: true });
+  // Downloaded into a sibling and swapped in whole: a failed (re-)download leaves the cache as it was.
+  const fetchDir = `${cacheDir}.fetch-${randomBytes(4).toString("hex")}`;
+  fs.mkdirSync(fetchDir, { recursive: true });
 
   let integrity: string;
   let stashRoot: string;
   try {
-    await downloadArchive(resolved.artifactUrl, archivePath);
-    verifyArchiveIntegrity(archivePath, resolved.resolvedRevision, resolved.source);
-    integrity = await computeFileHash(archivePath);
-    extractTarGzSecure(archivePath, extractedDir);
+    const fetchedArchive = path.join(fetchDir, "artifact.tar.gz");
+    await downloadArchive(resolved.artifactUrl, fetchedArchive);
+    verifyArchiveIntegrity(fetchedArchive, resolved.resolvedRevision, resolved.source);
+    integrity = await computeFileHash(fetchedArchive);
+    extractTarGzSecure(fetchedArchive, path.join(fetchDir, "extracted"));
 
-    const detectedStashRoot = detectStashRoot(extractedDir);
+    const detectedStashRoot = detectStashRoot(path.join(fetchDir, "extracted"));
     if (!detectedStashRoot) {
       throw new UsageError(`Unable to detect a stash root in extracted npm package: ${resolved.ref}`);
     }
-    stashRoot = detectedStashRoot;
+    replaceDirectory(fetchDir, cacheDir);
+    stashRoot = path.join(cacheDir, path.relative(fetchDir, detectedStashRoot));
   } catch (err) {
-    // Clean up so stale or partial extractions don't cause false cache hits.
     try {
-      fs.rmSync(cacheDir, { recursive: true, force: true });
+      fs.rmSync(fetchDir, { recursive: true, force: true });
     } catch {
       /* best-effort */
     }

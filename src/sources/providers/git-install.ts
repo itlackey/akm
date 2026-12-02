@@ -166,7 +166,7 @@ export function isCommitSha(ref: string): boolean {
  * non-empty directory, so the old one is renamed aside first and restored if
  * the second rename fails; the destination is missing for one syscall at most.
  */
-function replaceDirectory(stagedDir: string, destination: string): void {
+export function replaceDirectory(stagedDir: string, destination: string): void {
   const backup = `${destination}.backup-${randomBytes(4).toString("hex")}`;
   fs.mkdirSync(path.dirname(destination), { recursive: true });
   const hadDestination = fs.existsSync(destination);
@@ -216,14 +216,7 @@ async function doSyncGit(parsed: ParsedGitRef, options?: SyncOptions): Promise<S
   const resolved = await resolveRegistryArtifact(parsed, { gitCredential: options?.credential });
   const syncedAt = new Date().toISOString();
   if (options?.writable && options.writableRoot) {
-    return syncExistingWritableCheckout(
-      parsed,
-      resolved,
-      options.writableRoot,
-      syncedAt,
-      options.writableRequiredRoots,
-      options.credential,
-    );
+    return syncExistingWritableCheckout(parsed, resolved, options.writableRoot, syncedAt, options);
   }
   const cacheDir = buildInstallCacheDir(
     getRegistryCacheDir(),
@@ -238,14 +231,7 @@ async function doSyncGit(parsed: ParsedGitRef, options?: SyncOptions): Promise<S
   // can be committed; an older extracted snapshot is not eligible.
   if (isDirectory(extractedDir) && (!options?.writable || isDirectory(path.join(extractedDir, ".git")))) {
     if (options?.writable) {
-      return syncExistingWritableCheckout(
-        parsed,
-        resolved,
-        detectStashRoot(extractedDir),
-        syncedAt,
-        options.writableRequiredRoots,
-        options.credential,
-      );
+      return syncExistingWritableCheckout(parsed, resolved, detectStashRoot(extractedDir), syncedAt, options);
     }
     try {
       if (options?.force) {
@@ -363,8 +349,7 @@ export function syncExistingWritableCheckout(
   resolved: Awaited<ReturnType<typeof resolveRegistryArtifact>>,
   contentRoot: string,
   syncedAt: string,
-  requiredRoots: readonly string[] = [],
-  credential?: string,
+  options: SyncOptions = {},
 ): SourceLockData {
   const root = path.resolve(contentRoot);
   const repoResult = runGit(["-C", root, "rev-parse", "--show-toplevel"]);
@@ -385,6 +370,7 @@ export function syncExistingWritableCheckout(
     );
   }
 
+  const requiredRoots = options.writableRequiredRoots ?? [];
   const rootsToPreserve = [...new Set([root, ...requiredRoots.map((candidate) => path.resolve(candidate))])];
   for (const requiredRoot of rootsToPreserve) {
     if (!isWithin(requiredRoot, repoDir)) {
@@ -392,11 +378,11 @@ export function syncExistingWritableCheckout(
     }
   }
   const pulled = pullBundle({
-    name: parsed.id,
+    name: options.name ?? parsed.id,
     repoDir,
     writable: true,
     ref: parsed.requestedRef,
-    env: gitCredentialEnvironment(credential),
+    env: gitCredentialEnvironment(options.credential),
     contentRoots: rootsToPreserve,
   });
   const head = runGit(["-C", repoDir, "rev-parse", "HEAD"]);

@@ -58,7 +58,7 @@ describe("syncMirroredRepo: ahead with nothing to fast-forward is a no-op", () =
     expect(git(["log", "-1", "--format=%s"], repoDir)).toBe("local only, never pushed");
   });
 
-  test("merges when ahead AND behind, keeping the local commit", async () => {
+  test("the index leaves a diverged writable mirror as it is: no fetch, no merge, no refusal", async () => {
     const root = makeTempDir();
     const remote = path.join(root, "remote.git");
     git(["init", "--bare", remote]);
@@ -80,48 +80,23 @@ describe("syncMirroredRepo: ahead with nothing to fast-forward is a no-op", () =
     const { repoDir } = cachePaths;
     git(["config", "user.name", "AKM Test"], repoDir);
     git(["config", "user.email", "akm@example.test"], repoDir);
-
     fs.writeFileSync(path.join(repoDir, "local-only.md"), "local commit\n", "utf8");
     git(["add", "."], repoDir);
     git(["commit", "-m", "local only"], repoDir);
+    const localHead = git(["rev-parse", "HEAD"], repoDir);
+    const trackingBefore = git(["rev-parse", "origin/main"], repoDir);
 
     fs.writeFileSync(path.join(seed, "upstream-only.md"), "upstream\n", "utf8");
     git(["add", "."], seed);
     git(["commit", "-m", "upstream commit"], seed);
     git(["push", "origin", "main"], seed);
 
-    await ensureGitMirror(repo, cachePaths, { writable: true, force: true });
+    // The refresh `akm index` runs for a configured writable git bundle (GitSourceProvider.sync → syncMirroredRepo).
+    await expect(ensureGitMirror(repo, cachePaths, { writable: true, force: true })).resolves.toBeUndefined();
 
-    expect(fs.existsSync(path.join(repoDir, "local-only.md"))).toBe(true);
-    expect(fs.existsSync(path.join(repoDir, "upstream-only.md"))).toBe(true);
-    expect(git(["merge-base", "--is-ancestor", "origin/main", "HEAD"], repoDir)).toBe("");
-  });
-
-  test("fast-forwards past an uncommitted edit the upstream does not touch, and keeps it", async () => {
-    const root = makeTempDir();
-    const remote = path.join(root, "remote.git");
-    git(["init", "--bare", "-b", "main", remote]);
-    const seed = path.join(root, "seed");
-    git(["clone", remote, seed]);
-    git(["config", "user.name", "AKM Test"], seed);
-    git(["config", "user.email", "akm@example.test"], seed);
-    fs.writeFileSync(path.join(seed, "seed.md"), "seed\n", "utf8");
-    git(["add", "."], seed);
-    git(["commit", "-m", "seed"], seed);
-    git(["push", "-u", "origin", "main"], seed);
-    const repo: ParsedRepoUrl = { cloneUrl: remote, ref: null, canonicalUrl: remote };
-    const cachePaths = getCachePaths(repo.canonicalUrl);
-    await ensureGitMirror(repo, cachePaths, { writable: true, force: true });
-    fs.writeFileSync(path.join(cachePaths.repoDir, "seed.md"), "my edit\n", "utf8");
-    fs.writeFileSync(path.join(seed, "upstream-only.md"), "upstream\n", "utf8");
-    git(["add", "."], seed);
-    git(["commit", "-m", "upstream commit"], seed);
-    git(["push", "origin", "main"], seed);
-
-    await ensureGitMirror(repo, cachePaths, { writable: true, force: true });
-
-    expect(fs.readFileSync(path.join(cachePaths.repoDir, "seed.md"), "utf8")).toBe("my edit\n");
-    expect(fs.existsSync(path.join(cachePaths.repoDir, "upstream-only.md"))).toBe(true);
+    expect(git(["rev-parse", "HEAD"], repoDir)).toBe(localHead);
+    expect(git(["rev-parse", "origin/main"], repoDir)).toBe(trackingBefore);
+    expect(fs.existsSync(path.join(repoDir, "upstream-only.md"))).toBe(false);
   });
 
   test("a read-only refresh refuses to clone over a checkout holding a local commit, and keeps it", async () => {

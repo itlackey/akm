@@ -149,6 +149,34 @@ describe("pullBundle", () => {
 
     expect(() => pullBundle({ name: "b", repoDir, writable: true, ref: "v2" })).toThrow(/does not contain its pin v2/);
   });
+
+  test("a checkout on another branch than its locator names pulls the branch it is on", () => {
+    // A writable install from `https://github.com/<owner>/<repo>/tree/dev` made before /tree/<ref> was read is on main.
+    const repoDir = clone("checkout");
+    const dev = clone("dev");
+    git(["-C", dev, "checkout", "-q", "-b", "dev"]);
+    commit(dev, "dev.md", "dev\n");
+    git(["-C", dev, "push", "-q", "origin", "dev"]);
+    const upstream = pushUpstream("b.md", "b\n");
+
+    expect(pullBundle({ name: "b", repoDir, writable: true, ref: "dev" }).outcome).toBe("fast-forwarded to upstream");
+    expect(git(["-C", repoDir, "symbolic-ref", "--short", "HEAD"])).toBe("main");
+    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(upstream);
+  });
+
+  test("a branch with no upstream is the checkout's configuration, and an unreachable remote can be retried", () => {
+    const repoDir = clone("checkout");
+    git(["-C", repoDir, "checkout", "-q", "-b", "solo"]);
+    expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(
+      expect.objectContaining({ kind: "config", message: expect.stringMatching(/branch solo has no upstream/) }),
+    );
+
+    git(["-C", repoDir, "checkout", "-q", "main"]);
+    fs.renameSync(bare, `${bare}.gone`);
+    expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(
+      expect.objectContaining({ kind: "transient", code: "GIT_REMOTE_UNREACHABLE" }),
+    );
+  });
 });
 
 describe("akm bundle update", () => {

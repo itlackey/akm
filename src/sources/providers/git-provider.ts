@@ -9,12 +9,11 @@ import { akmOwnedDirNames } from "../../core/assets/gate";
 import { resolveSecret, type SourceConfigEntry } from "../../core/config/config";
 import { ConfigError, UsageError } from "../../core/errors";
 import { getRegistryIndexCacheDir } from "../../core/paths";
-import { gitCredentialEnvironment, validateGitUrl } from "../../registry/resolve";
+import { validateGitUrl } from "../../registry/resolve";
 import { withFreshnessCache } from "../freshness";
 import type { SyncOptions as ProviderSyncOptions, SourceProvider } from "../provider";
 import { gitBundleCheckout } from "./git-checkout";
 import { assertCheckoutHasNoLocalWork, cloneRepo } from "./git-install";
-import { pullBundle } from "./git-pull";
 import type { SourceLockData, SyncOptions } from "./install-types";
 import { sanitizeString } from "./provider-utils";
 
@@ -83,8 +82,6 @@ export async function ensureGitMirror(
     writable?: boolean;
     force?: boolean;
     credential?: string;
-    /** The bundle's name, for messages. */
-    name?: string;
   },
 ): Promise<void> {
   const requireRepoDir = options?.requireRepoDir === true;
@@ -95,21 +92,12 @@ export async function ensureGitMirror(
     force: options?.force === true,
     isUsable: () => !requireRepoDir || hasExtractedRepo(cachePaths.repoDir),
     refresh: async () => {
+      // A writable checkout is the person's: the index never fetches into it; `akm bundle update` pulls it.
+      if (writable && fs.existsSync(path.join(cachePaths.repoDir, ".git"))) return;
       fs.mkdirSync(cachePaths.rootDir, { recursive: true });
-      if (writable && fs.existsSync(path.join(cachePaths.repoDir, ".git"))) {
-        // Writable repo already cloned — pull instead of re-clone to preserve local changes
-        pullBundle({
-          name: options?.name ?? repo.canonicalUrl,
-          repoDir: cachePaths.repoDir,
-          writable: true,
-          ...(repo.ref ? { ref: repo.ref } : {}),
-          env: gitCredentialEnvironment(options?.credential),
-        });
-      } else {
-        // A checkout is replaced by the clone: only one without local work may be.
-        assertCheckoutHasNoLocalWork(cachePaths.repoDir, `Git source checkout at ${cachePaths.repoDir}`);
-        cloneRepo(repo.cloneUrl, repo.ref, cachePaths.repoDir, writable, options?.credential);
-      }
+      // A checkout is replaced by the clone: only one without local work may be.
+      assertCheckoutHasNoLocalWork(cachePaths.repoDir, `Git source checkout at ${cachePaths.repoDir}`);
+      cloneRepo(repo.cloneUrl, repo.ref, cachePaths.repoDir, writable, options?.credential);
       // Touch index file to track freshness
       fs.writeFileSync(cachePaths.indexPath, "[]", { encoding: "utf8", mode: 0o600 });
     },
@@ -132,7 +120,6 @@ export async function syncMirroredRepo(config: SourceConfigEntry, options?: Sync
     writable: options?.writable ?? config.writable === true,
     force: options?.force,
     credential: options?.credential,
-    ...(config.name ? { name: config.name } : {}),
   });
 
   const syncedAt = new Date().toISOString();

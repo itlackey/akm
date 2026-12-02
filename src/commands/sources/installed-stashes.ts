@@ -559,7 +559,9 @@ function syncManagedInstall(managed: ManagedInstall, force: boolean): Promise<So
   return syncFromRef(managed.ref, {
     force,
     writable: pull || (managed.writable && managed.source === "local"),
-    ...(pull ? { writableRoot: managed.localRoot, writableRequiredRoots: managed.requiredRoots } : {}),
+    ...(pull
+      ? { writableRoot: managed.localRoot, writableRequiredRoots: managed.requiredRoots, name: managed.bundleKey }
+      : {}),
     ...(credential ? { credential } : {}),
   });
 }
