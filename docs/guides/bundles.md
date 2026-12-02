@@ -57,7 +57,7 @@ akm bundle add github:owner/team-bundle --name team --before community
 | Bundle kind | Input shape | Behavior |
 | --- | --- | --- |
 | `filesystem` | local path | Indexed in place, writable by default |
-| `git` | `github:`, known git-host URL, or URL ending in `.git` | Cloned into the akm cache, read-only by default |
+| `git` | `github:`, known git-host URL, or URL ending in `.git` | Cloned into `<data dir>/bundles/<name>`, read-only by default |
 | `npm` | `@scope/pkg` | Installed into the akm cache, read-only |
 | `website` | Other HTTP/HTTPS URL | Crawled into the akm cache and converted to markdown, read-only |
 
@@ -139,12 +139,14 @@ bundle that sets `PATH` in an env file installs and refreshes unattended with no
 flag. `akm bundle remove` disconnects a bundle and re-indexes without it.
 
 Nothing refreshes on a timer. A bundle is fetched when you add it and when you
-run `akm bundle update`. `akm index` fetches a bundle only if it has never been
-materialized on this host, such as a website or a `--provider git` bundle in a
-config you copied to a new machine; it does not re-fetch a bundle that is
-already there, however old. For a git, GitHub or npm install whose files are
-missing, `akm index` warns and names `akm bundle update` instead of fetching. An
-npm bundle in config with no lock entry (for example a config copied to a new
+run `akm bundle update`. `akm index` fetches a website only if it has never
+been crawled on this host, such as one in a config you copied to a new machine;
+it does not re-fetch a bundle that is already there, however old. It never
+clones a git bundle: one with no checkout (in a config copied to a new machine,
+say) is skipped with a warning naming `akm bundle update <name>`, which clones
+it; `akm setup` clones every git bundle in the config it writes. For an npm
+install whose files are missing, `akm index` warns and names `akm bundle update`
+instead of fetching. An npm bundle in config with no lock entry (for example a config copied to a new
 machine) is skipped with the same warning; `akm bundle update` installs it.
 To refresh on a schedule, schedule `akm bundle update --all --skip-if-locked`.
 A running index build never blocks an update: the update keeps its own change,
@@ -166,10 +168,18 @@ akm bundle remove ~/.claude/skills      # By path
 akm bundle remove my-provider           # By name
 ```
 
-A read-only git or npm bundle whose upstream revision is unchanged is not
-fetched or replaced again (`--force` fetches it anyway), so a task or workflow
-running from it keeps its directory. When the revision does change, the
-previous revision directory is kept and older ones are removed.
+A read-only npm bundle whose upstream revision is unchanged is not fetched or
+replaced again (`--force` fetches it anyway), so a task or workflow running from
+it keeps its directory. When the revision does change, the previous revision
+directory is kept and older ones are removed.
+
+Every git bundle, writable or read-only, is a full clone at
+`<data dir>/bundles/<name>`, pulled in place by `akm bundle update`. Removing a
+writable bundle leaves its clone on disk and names it; removing a read-only one
+deletes its clone, ignored files included, unless it holds uncommitted or
+unpushed work. A git bundle
+an older akm kept in its cache keeps working until `akm migrate apply` moves it
+to `<data dir>/bundles/<name>`.
 
 `--allow-dangerous-env-keys` and `--yes` are deprecated no-ops on update,
 accepted through 0.10 so existing scripts keep working.

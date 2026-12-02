@@ -160,8 +160,8 @@ describe("an unresolved source", () => {
     const byBundle = Object.fromEntries(result.incompleteSources.map((source) => [source.bundle, source]));
     expect(byBundle.escaping?.path).toBe(path.resolve(dir, "../team-notes-sibling"));
     expect(byBundle.escaping?.reason).toContain("escapes bundle");
-    expect(byBundle.unmaterialized?.path).toContain("repo");
-    expect(byBundle.unmaterialized?.reason).toContain("ENOENT");
+    expect(byBundle.unmaterialized?.path).toBe("unknown");
+    expect(byBundle.unmaterialized?.reason).toContain("run `akm bundle update unmaterialized`");
     for (const source of result.incompleteSources) expect(source.path).not.toContain("unresolved");
   }, 60_000);
 });

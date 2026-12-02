@@ -59,7 +59,7 @@ import { taskSourceErrorDetail } from "../../asset/bounded-task-document";
 import { type RuleScope, ruleApplies } from "../../asset/lint-text";
 import { conceptIdForStashFile } from "../../asset/resolve-ref";
 import { KNOWN_CATEGORIES } from "../../asset/type-keys";
-import { isAkmRegistryCachePath, scanEnvKeyNames } from "../../common";
+import { scanEnvKeyNames } from "../../common";
 import { isDangerousEnvKey } from "../../lint/env-key-rules";
 import { backendNameForPlatform } from "../../platform";
 import type { Bundle } from "../types";
@@ -446,8 +446,7 @@ export interface WorkflowFrontendDiagnostics {
  * ONE parse+compile of a workflow through the unified frontend, returning both
  * halves of what it produces: fatal `invalid-workflow-structure` findings, and
  * `compileWorkflowPlan`'s non-fatal `workflow-warning` advisories (a step with
- * no `output:` schema, a reference to an undeclared param). The read-only
- * `/.cache/` + `/registry/` cached copies are skipped, and nothing is written.
+ * no `output:` schema, a reference to an undeclared param). Nothing is written.
  *
  * `parsePath` is the source identity handed to `compileWorkflowSource` (the
  * adapter passes the change relPath; the CLI passes the absolute filePath).
@@ -462,8 +461,6 @@ export function workflowFrontendDiagnostics(
   raw: string,
   parsePath: string,
 ): WorkflowFrontendDiagnostics {
-  const none: WorkflowFrontendDiagnostics = { errors: [], warnings: [] };
-  if (isAkmRegistryCachePath(parsePath)) return none;
   const errors: WorkflowFrontendDiagnostic[] = [];
   const warnings: WorkflowFrontendDiagnostic[] = [];
   try {

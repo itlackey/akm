@@ -15,12 +15,9 @@
  * normal XDG `~/.cache/...` layout, many CI sandboxes) got zero workflow-lint
  * findings, silently.
  *
- * The fix (`isAkmRegistryCachePath` in `src/core/common.ts`) anchors the
- * exclusion to `getRegistryCacheDir()`/`getRegistryIndexCacheDir()` via
- * `isWithin` (realpath + containment), not a string search. These tests
- * pin both halves: a user path that merely CONTAINS `.cache`/`registry`
- * must lint normally, and a file genuinely inside the resolved registry
- * cache must still be skipped.
+ * No path is skipped by where it is: a bundle's config says whether `--fix` may
+ * write to it. These tests pin that a user path that merely CONTAINS
+ * `.cache`/`registry`, and a bundle inside akm's own cache, lint normally.
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
@@ -28,7 +25,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { akmLint } from "../../src/commands/lint/index";
-import { workflowFrontendDiagnostics } from "../../src/core/adapter/adapters/akm-lint";
 import { detectAdapterId } from "../../src/core/adapter/detect-adapter";
 import { makeSandboxDir, sandboxEnvDir } from "../_helpers/sandbox";
 
@@ -82,32 +78,16 @@ describe("lint cache-path anchoring (issue: unanchored /.cache/ /registry/ subst
     expect(structural[0]?.file).toContain("broken.md");
   });
 
-  test("a file genuinely inside the resolved registry cache dir is still skipped by workflowFrontendDiagnostics", () => {
+  test("a bundle inside akm's own cache, as an older akm kept a git bundle, is linted like any other", async () => {
     const { dir: cacheDir, cleanup } = sandboxEnvDir("akm-real-cache-", "AKM_CACHE_DIR");
     cleanups.push(cleanup);
+    const stashDir = path.join(cacheDir, "registry-index", "git-abc123", "repo");
+    fs.mkdirSync(stashDir, { recursive: true });
+    writeWorkflowFile(stashDir, "broken.md", BROKEN_WORKFLOW);
 
-    const registryFile = path.join(cacheDir, "registry", "git-some-source", "workflows", "broken.md");
-    fs.mkdirSync(path.dirname(registryFile), { recursive: true });
-    fs.writeFileSync(registryFile, BROKEN_WORKFLOW, "utf8");
+    const result = await akmLint({ dir: stashDir, typeFilter: "workflows" });
 
-    const result = workflowFrontendDiagnostics("workflows/broken.md", BROKEN_WORKFLOW, registryFile);
-
-    expect(result.errors).toHaveLength(0);
-    expect(result.warnings).toHaveLength(0);
-  });
-
-  test("a file genuinely inside the resolved registry-index cache dir is still skipped", () => {
-    const { dir: cacheDir, cleanup } = sandboxEnvDir("akm-real-cache-idx-", "AKM_CACHE_DIR");
-    cleanups.push(cleanup);
-
-    const registryIndexFile = path.join(cacheDir, "registry-index", "git-abc123", "workflows", "broken.md");
-    fs.mkdirSync(path.dirname(registryIndexFile), { recursive: true });
-    fs.writeFileSync(registryIndexFile, BROKEN_WORKFLOW, "utf8");
-
-    const result = workflowFrontendDiagnostics("workflows/broken.md", BROKEN_WORKFLOW, registryIndexFile);
-
-    expect(result.errors).toHaveLength(0);
-    expect(result.warnings).toHaveLength(0);
+    expect(result.flagged.filter((i) => i.issue === "invalid-workflow-structure")).toHaveLength(1);
   });
 
   test("a real path under the OS temp dir's own '.cache'-shaped TMPDIR still lints (sanity, mirrors os.tmpdir())", async () => {

@@ -30,6 +30,7 @@ import {
 } from "../../core/write-source";
 import { findSourceForPath, resolveSourceEntries, type SearchSource } from "../../indexer/search/search-source";
 import { isRemoteOrigin, resolveSourcesForLocator, resolveSourcesForOrigin } from "../../registry/origin-resolve";
+import { cleanupDirectoryBestEffort } from "../../sources/providers/install-dir";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { inferAssetName } from "../read/knowledge";
 
@@ -73,6 +74,16 @@ function destinationRef(
 }
 
 export async function akmClone(options: CloneOptions): Promise<CloneResponse> {
+  // A git origin is cloned into a temporary directory for this import only; it is removed however the import ends.
+  const tempDirs: string[] = [];
+  try {
+    return await cloneAsset(options, tempDirs);
+  } finally {
+    for (const dir of tempDirs) cleanupDirectoryBestEffort(dir, "import");
+  }
+}
+
+async function cloneAsset(options: CloneOptions, tempDirs: string[]): Promise<CloneResponse> {
   const unmanagedDest = options.dest;
   const hasUnmanagedDest = unmanagedDest !== undefined;
   if (hasUnmanagedDest && options.target !== undefined) {
@@ -124,6 +135,7 @@ export async function akmClone(options: CloneOptions): Promise<CloneResponse> {
   let remoteFetched: CloneResponse["remoteFetched"] | undefined;
   if (searchSources.length === 0 && parsed.origin && isRemoteOrigin(parsed.origin, allSources)) {
     const installResult = await syncFromRef(parsed.origin);
+    if (installResult.source === "git" || installResult.source === "github") tempDirs.push(installResult.cacheDir);
     const syntheticSource: SearchSource = {
       bundleId: installResult.id,
       path: installResult.contentDir,

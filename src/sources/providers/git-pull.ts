@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import path from "node:path";
 import { ConfigError, TransientError } from "../../core/errors";
 import { operationInProgress } from "../../core/git-path-safety";
 import { integrateFetchedUpstream, isAncestor, readOptionalHead, runGit } from "../../core/git-run";
@@ -20,15 +19,12 @@ export interface PullTarget {
   path?: boolean;
   /** The environment git reaches the remote with: the bundle's credential. */
   env?: NodeJS.ProcessEnv;
-  /** Directories below `repoDir` the bundle reads its content from, which the upstream must still have. */
-  contentRoots?: readonly string[];
 }
 
 const FETCH_TIMEOUT_MS = 120_000;
 
 /**
- * Bring a git bundle's checkout up to date in place: the one way akm pulls (`akm bundle update`, a re-add, the index's
- * refresh of a writable mirror). It fetches outside the asset-mutation lease and writes the checkout under it.
+ * Bring a git bundle's checkout up to date in place: the one way akm pulls (`akm bundle update`, a re-add). It fetches outside the asset-mutation lease and writes the checkout under it.
  *
  * - A person's merge, rebase, cherry-pick, revert or bisect is never touched, and a detached HEAD is refused.
  * - It fetches the branch HEAD is on from origin into `refs/remotes/origin/<branch>` and integrates that; neither
@@ -71,7 +67,6 @@ export function pullBundle(target: PullTarget): string | undefined {
     const error = new ConfigError(`${subject}: ${branch} is not on origin; nothing pulled.`);
     return notFollowed(`${branch} is not on origin`, error);
   }
-  assertContentRootsKept(target, subject, upstream);
   if (isAncestor(repoDir, upstream, head)) return undefined;
   if (!target.writable && !isAncestor(repoDir, head, upstream)) {
     const own = runGit(["-C", repoDir, "log", "--oneline", `${upstream}..${head}`])
@@ -113,18 +108,6 @@ function stageAlreadyUpstream(repoDir: string, subject: string, upstream: string
     input: `${same.join("\0")}\0`,
   });
   if (add.status !== 0) throw localWorkError(`${subject}: could not stage ${same.join(", ")} (${add.stderr.trim()})`);
-}
-
-/** Refuse an upstream that no longer has a directory the bundle reads its content from. */
-function assertContentRootsKept(target: PullTarget, subject: string, upstream: string): void {
-  for (const root of target.contentRoots ?? []) {
-    const relative = path.relative(target.repoDir, root).replaceAll(path.sep, "/");
-    if (!relative) continue;
-    const tree = runGit(["-C", target.repoDir, "ls-tree", "-d", "-z", "--name-only", upstream, "--", relative]);
-    if (tree.status !== 0 || !tree.stdout.split("\0").includes(relative)) {
-      throw new ConfigError(`${subject}: the upstream removes the configured content root ${root}; nothing pulled.`);
-    }
-  }
 }
 
 function namesOf(repoDir: string, args: string[]): string[] {

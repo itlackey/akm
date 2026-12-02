@@ -28,6 +28,10 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
       throw new UsageError(`Bundle "${args.name}" is disabled and cannot be synced.`, "INVALID_FLAG_VALUE");
     }
   }
+  // A commit in a read-only clone would make every later `bundle update` of it refuse (commits of its own).
+  if (bundle?.type === "git" && !resolveWritable(bundle)) {
+    throw new UsageError(`Git bundle "${bundle.name}" is read-only; only writable bundles are synced.`);
+  }
   const target = args.name === undefined ? undefined : bundle;
   const result = saveGitStash(target, args.message, bundle && resolveWritable(bundle), { push: args.push !== false });
   appendEvent({

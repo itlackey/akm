@@ -16,18 +16,20 @@ import {
   loadConfig,
   mutateConfig,
 } from "../../core/config/config";
-import { UsageError } from "../../core/errors";
+import { ConfigError, UsageError } from "../../core/errors";
 import { isGitBackedStash } from "../../core/git-path-safety";
+import { readOptionalHead } from "../../core/git-run";
 import { warn } from "../../core/warn";
 import { buildIndex, indexSummary, isSkippedIndexBuild, type SkippedIndexBuild } from "../../indexer/index-build";
 import type { IndexResponse } from "../../indexer/indexer";
 import { deriveBundleId } from "../../indexer/installations";
 import { readLockfile, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, toReadableLocalId } from "../../registry/resolve";
-import type { InstalledBundle } from "../../registry/types";
-import { gitCredentialFor } from "../../sources/providers/git-checkout";
+import type { InstalledBundle, ParsedGithubRef, ParsedGitRef } from "../../registry/types";
+import { dropCheckoutForRef, gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
+import { parseGitRepoUrl } from "../../sources/providers/git-provider";
 import { currentBranch } from "../../sources/providers/git-pull";
-import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
+import { cleanupDirectoryBestEffort, deletableSnapshotDir } from "../../sources/providers/install-dir";
 import { detectStashRoot } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { storeSecretResolver } from "../../sources/snapshot-fetchers/secret-seam";
@@ -306,8 +308,8 @@ async function addWebsiteSource(
 }
 
 /**
- * Install a stash from a registry (npm, github, git) by dispatching to the
- * matching syncable provider and persisting the lock entry.
+ * Install a stash from a registry (npm, github, git): a git bundle is cloned into `$DATA/bundles/<name>`
+ * ({@link addGitBundle}); anything else is fetched by the matching syncable provider and recorded in the lock.
  */
 async function addRegistryStash({
   ref,
@@ -339,22 +341,25 @@ async function addRegistryStash({
     validateExplicitBundleName(currentConfig.bundles ?? {}, explicitName, existingBundleKey);
   }
   const existingBundle = existingBundleKey ? currentConfig.bundles?.[existingBundleKey] : undefined;
+  if (parsedRef.source === "git" || parsedRef.source === "github") {
+    return addGitBundle({
+      ref,
+      parsedRef,
+      bundleId:
+        existingBundleKey ??
+        explicitName ??
+        deriveBundleId(slugForRegistryId(parsedRef.id), ref, new Set(Object.keys(currentConfig.bundles ?? {}))),
+      stashDir,
+      credential: credentialRef || existingBundle?.credential,
+      writable: writable === true || existingBundle?.writable === true,
+      position,
+      previous: existingBundle,
+    });
+  }
   const priorLock = existingBundleKey ? readLockfile().find((entry) => entry.id === existingBundleKey) : undefined;
-  const existingWritable = existingBundle?.writable === true;
-  const effectiveWritable = writable === true || existingWritable;
-  // The snapshot this re-add moves off is deleted below; a checkout it moves off is left on disk.
+  // The install directory this re-add moves off is deleted below.
   const priorDir = priorLock?.localRoot ? deletableSnapshotDir(priorLock.localRoot) : undefined;
-  const requiredRoots =
-    priorLock?.localRoot && existingBundle ? [path.resolve(priorLock.localRoot, existingBundle.root ?? ".")] : [];
-  const credential = gitCredentialFor({ credential: credentialRef || existingBundle?.credential });
-  const synced = await syncFromRef(ref, {
-    writable: effectiveWritable,
-    // Reuse a checkout only when the install is already writable; promoting a
-    // read-only snapshot (#1296) materializes a fresh checkout instead.
-    ...(existingWritable && priorLock?.localRoot ? { writableRoot: priorLock.localRoot, name: existingBundleKey } : {}),
-    ...(requiredRoots.length > 0 ? { writableRequiredRoots: requiredRoots } : {}),
-    ...(credential ? { credential } : {}),
-  });
+  const synced = await syncFromRef(ref);
 
   const { config: updatedConfig, bundleId } = upsertInstalledRegistryEntry(
     {
@@ -386,12 +391,8 @@ async function addRegistryStash({
     installedAt: synced.syncedAt,
   });
 
-  // Clean up the old read-only install on re-install (moved cache), including one just promoted to writable (#1296),
-  // unless the new root is inside it.
+  // Clean up the old install on re-install (moved cache), unless the new root is inside it.
   if (priorDir && !isWithin(synced.contentDir, priorDir)) cleanupDirectoryBestEffort(priorDir, "bundle add");
-  const keptCheckout = priorLock?.localRoot
-    ? leaveCheckout(bundleId, priorLock.source, priorLock.localRoot, synced.contentDir)
-    : undefined;
 
   const index = await buildIndex({ stashDir });
 
@@ -413,10 +414,62 @@ async function addRegistryStash({
       extractedDir: synced.extractedDir,
       installedAt: synced.syncedAt,
     },
-    keptCheckout,
     config: {
       sourceCount: getSources(updatedConfig).length,
     },
+    index: addedIndexSummary(index),
+  };
+}
+
+/**
+ * Add a git bundle: clone it into `$DATA/bundles/<name>`, or bring the checkout it already has up to date
+ * ({@link updateBundleCheckout}), then write its config entry, with the content root found in it as `root`. No lock
+ * row: config alone says where the checkout is.
+ */
+async function addGitBundle(input: {
+  ref: string;
+  parsedRef: ParsedGitRef | ParsedGithubRef;
+  bundleId: string;
+  stashDir: string;
+  credential?: string;
+  writable: boolean;
+  position: BundleInsertPosition;
+  /** The bundle's config entry before this re-add. */
+  previous?: BundleConfigEntry;
+}): Promise<AddResponse> {
+  const { ref, parsedRef, bundleId } = input;
+  const entry = bundleEntryToSourceEntry(bundleId, {
+    ...installedSourceDescriptor(parsedRef.source, parsedRef.ref, ""),
+    ...(input.credential ? { credential: input.credential } : {}),
+  }) as SourceConfigEntry;
+  if (input.previous)
+    dropCheckoutForRef(entry, bundleEntryToSourceEntry(bundleId, input.previous) as SourceConfigEntry);
+  updateBundleCheckout(entry, input.writable);
+  const checkout = gitBundleCheckout(entry);
+  if (!checkout) throw new ConfigError(`Git bundle "${bundleId}" has no checkout after the clone.`);
+  const installed: InstalledBundle = {
+    id: parsedRef.id,
+    source: parsedRef.source,
+    ref: parsedRef.ref,
+    artifactUrl: parseGitRepoUrl(entry.url ?? "").cloneUrl,
+    resolvedVersion: parsedRef.requestedRef,
+    resolvedRevision: readOptionalHead(checkout.repoDir),
+    stashRoot: detectStashRoot(checkout.contentRoot),
+    cacheDir: checkout.repoDir,
+    installedAt: new Date().toISOString(),
+    writable: input.writable,
+  };
+  const root = path.relative(checkout.contentRoot, installed.stashRoot);
+  const { config } = upsertInstalledRegistryEntry(installed, input.position, input.credential, bundleId, root);
+  const index = await buildIndex({ stashDir: input.stashDir });
+  return {
+    schemaVersion: 1,
+    bundleDir: input.stashDir,
+    ref,
+    bundleId,
+    registryId: parsedRef.id,
+    installed: { ...installed, extractedDir: checkout.repoDir },
+    config: { sourceCount: getSources(config).length },
     index: addedIndexSummary(index),
   };
 }
@@ -435,6 +488,7 @@ function upsertInstalledRegistryEntry(
   position: BundleInsertPosition = {},
   credential?: string,
   explicitName?: string,
+  root?: string,
 ): { config: AkmConfig; bundleId: string } {
   let bundleId = entry.id;
   const config = mutateConfig((current) => {
@@ -449,7 +503,7 @@ function upsertInstalledRegistryEntry(
       ...(entry.writable === true ? { writable: true } : {}),
       ...(entry.id !== bundleId ? { registryId: entry.id } : {}),
       adapter: existing?.adapter ?? detectBundleAdapter(path.resolve(entry.stashRoot)),
-      ...(existing?.root !== undefined ? { root: existing.root } : {}),
+      ...(existing?.root !== undefined ? { root: existing.root } : root ? { root } : {}),
     };
     return { ...current, bundles: placeBundle(bundles, bundleId, nextEntry, position) };
   }).config;

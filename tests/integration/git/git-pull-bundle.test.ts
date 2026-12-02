@@ -180,13 +180,13 @@ describe("akm bundle update", () => {
 
   test("a writable git bundle whose branch has no upstream is pulled", async () => {
     expect((await bundleCli("add", gitUrl, "--provider", "git", "--name", "gb", "--writable")).code).toBe(0);
-    const mirror = getCachePaths(parseGitRepoUrl(gitUrl).canonicalUrl).repoDir;
-    git(["-C", mirror, "branch", "--unset-upstream"]);
+    const own = path.join(getDataDir(), "bundles", "gb");
+    git(["-C", own, "branch", "--unset-upstream"]);
     const upstream = pushUpstream("knowledge/new.md", "# New\n");
 
     const result = await bundleCli("update", "gb");
     expect(result.code, result.stderr).toBe(0);
-    expect(git(["-C", mirror, "rev-parse", "HEAD"])).toBe(upstream);
+    expect(git(["-C", own, "rev-parse", "HEAD"])).toBe(upstream);
   }, 60_000);
 
   test("--all fails a git bundle whose branch is not on origin, names why, still updates the others, and exits 1", async () => {

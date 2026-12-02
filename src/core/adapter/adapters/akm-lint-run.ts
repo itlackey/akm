@@ -15,7 +15,7 @@ import path from "node:path";
 import { stashDirFor } from "../../asset/asset-placement";
 import { conceptIdForStashFile, displayRefForConceptId } from "../../asset/resolve-ref";
 import { validateBundleAssets } from "../../assets/validate";
-import { isAkmRegistryCachePath, safeRealpath } from "../../common";
+import { safeRealpath } from "../../common";
 import { diagnosticToLintIssue, lintIssueDedupeKey } from "../../lint/diagnostics";
 import { checkEnvForDangerousKeys } from "../../lint/env-key-rules";
 import { readRecordedMoves } from "../../lint/moved-refs";
@@ -30,9 +30,7 @@ import { heldFilesBelow, heldText } from "../directory/held-files";
 export async function validateFindings(run: LintRun, keep?: (key: string) => boolean): Promise<LintIssue[]> {
   const { bundle, cfg, options } = run;
   const found = await validateBundleAssets(bundle, {
-    // akm's own resolved registry-cache copies are not the bundle's content.
-    keep: (entry) =>
-      !isAkmRegistryCachePath(path.join(bundle.path, entry.key)) && (keep === undefined || keep(entry.key)),
+    keep: (entry) => keep === undefined || keep(entry.key),
     ctx: { config: cfg, readMoves: options.readMoves ?? readRecordedMoves },
   });
   return found.map(diagnosticToLintIssue);

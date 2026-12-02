@@ -8,7 +8,7 @@ import path from "node:path";
 import { convertBundleComponents } from "../migrate/steps/config-file/convert-bundle-components";
 import { ConfigError } from "./errors";
 import { stripJsonComments } from "./jsonc";
-import { getConfigPath, getDefaultStashDir, getRegistryCacheDir, getRegistryIndexCacheDir } from "./paths";
+import { getConfigPath, getDefaultStashDir } from "./paths";
 import { isTerminal } from "./stdio";
 
 export { stripJsonComments } from "./jsonc";
@@ -335,25 +335,6 @@ export function isChmodUnsupported(error: unknown): boolean {
 
 export function isWithin(candidate: string, root: string): boolean {
   return isContainedResolvedPath(safeRealpath(candidate), safeRealpath(root));
-}
-
-/**
- * True when `filePath` sits inside akm's OWN resolved registry-cache
- * directories (`<cache>/registry`, `<cache>/registry-index` —
- * {@link getRegistryCacheDir}/{@link getRegistryIndexCacheDir}), the
- * read-only installed-source/registry-index copies that lint (and `--fix`)
- * must never touch.
- *
- * This is the single source of truth for that exclusion — it is anchored,
- * unlike an unanchored substring check, which would match ANY path merely
- * containing the literal text `.cache` or `registry` — a normal XDG
- * `~/.cache/...` user bundle, or a CI workspace checked out under a
- * `.cache`-named directory, would silently get zero lint findings. It uses
- * {@link isWithin} (realpath + containment, not a string search), which still
- * excludes the real cache content.
- */
-export function isAkmRegistryCachePath(filePath: string): boolean {
-  return isWithin(filePath, getRegistryCacheDir()) || isWithin(filePath, getRegistryIndexCacheDir());
 }
 
 /**

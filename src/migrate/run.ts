@@ -12,6 +12,7 @@ import type { WorkflowFilesOfBundle } from "../commands/health/workflow-files";
 import type { ConfigFileNormalization } from "../core/config/config";
 import { belowFloor } from "./floor";
 import { MIGRATION_STEPS, type MigrationContext, type MigrationStatus } from "./steps";
+import type { BundleCheckoutsMigrationStatus } from "./steps/bundle-checkouts/bundle-checkouts-migrate";
 import type { BundlePolicyMigrationStatus } from "./steps/bundle-policy/bundle-policy-migrate";
 import type { ContentRefsMigrationStatus } from "./steps/content-refs/content-ref-migrate";
 import type { EngineKeysMigrationStatus } from "./steps/engine-keys/engine-key-migrate";
@@ -43,6 +44,8 @@ export interface MigrationPlanSections {
   bundlePolicy?: BundlePolicyMigrationStatus["bundlePolicy"];
   /** Proposals in state.db written by an older akm (they name files, not refs), and their rewrite. */
   proposalRecords?: ProposalRecordsMigrationStatus["proposalRecords"];
+  /** Git bundles an older akm kept in its cache, and their move or clone to `$DATA/bundles/<name>`. */
+  bundleCheckouts?: BundleCheckoutsMigrationStatus["bundleCheckouts"];
   /** Present when task files were named for conversion to version 5: each file's outcome, and what to change by hand. */
   taskFilesV5?: TaskFilesV5MigrationStatus["files"];
   taskFilesV5BackupPath?: string;

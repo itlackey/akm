@@ -21,11 +21,11 @@ import { isWithin, resolveStashDir, toErrorMessage } from "../../core/common";
 import type { AkmConfig, BundleConfigEntry } from "../../core/config/config";
 import { bundleEntryToSourceEntry, getSources, loadConfig, mutateConfig } from "../../core/config/config";
 import { retiredBundleComponents } from "../../core/config/config-file-forms";
-import { AkmError, ConfigError, NotFoundError, UsageError } from "../../core/errors";
-import { isGitBackedStash } from "../../core/git-path-safety";
+import { AkmError, NotFoundError, UsageError } from "../../core/errors";
+import { findGitRepoRoot, isGitBackedStash } from "../../core/git-path-safety";
 import { withAssetMutationLease } from "../../core/index-writer-lock";
 import { isPathAbsent } from "../../core/path-access";
-import { getDbPath, getRegistryCacheDir } from "../../core/paths";
+import { getCacheDir, getDbPath, getRegistryCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
 import { resolveWritable } from "../../core/write-source";
 import {
@@ -40,14 +40,12 @@ import type { IndexOptions, IndexResponse } from "../../indexer/indexer";
 import { listedBundleRoot } from "../../indexer/search/search-source";
 import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
-import { gitCredentialEnvironment, parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
-import type { InstalledBundle, InstallKind } from "../../registry/types";
-import { syncMirroredRepo } from "../../sources/providers/git";
-import { gitBundleCheckout, gitCredentialFor } from "../../sources/providers/git-checkout";
+import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
+import type { InstalledBundle, InstallKind, ParsedNpmRef } from "../../registry/types";
+import { gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
 import { pullBundle } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
-import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { createWebsiteProvider } from "../../sources/providers/website";
@@ -88,8 +86,6 @@ interface ManagedInstall {
   resolvedVersion?: string;
   resolvedRevision?: string;
   writable: boolean;
-  requiredRoots: string[];
-  credential?: string;
 }
 
 /** Enumerate the registry-managed installs (lock-backed bundles) in a config. */
@@ -99,7 +95,9 @@ function listManagedInstalls(config: AkmConfig): ManagedInstall[] {
   const out: ManagedInstall[] = [];
   for (const [key, bundle] of Object.entries(bundles)) {
     const lock = locks.get(key);
-    if (!lock) continue; // only lock-backed bundles are registry-managed
+    // Only lock-backed bundles are registry-managed. A git bundle's checkout is where config says
+    // (`gitBundleCheckout`); a git lock row an older akm wrote is read there.
+    if (!lock || bundle.git !== undefined) continue;
     out.push({
       bundleKey: key,
       installId: bundle.registryId ?? key,
@@ -110,8 +108,6 @@ function listManagedInstalls(config: AkmConfig): ManagedInstall[] {
       resolvedVersion: lock.resolvedVersion,
       resolvedRevision: lock.resolvedRevision,
       writable: bundle.writable === true,
-      requiredRoots: lock.localRoot ? [path.resolve(lock.localRoot, bundle.root ?? ".")] : [],
-      ...(bundle.credential !== undefined ? { credential: bundle.credential } : {}),
     });
   }
   return out;
@@ -287,14 +283,6 @@ export async function akmListSources(input?: { stashDir?: string; kind?: SourceK
   };
 }
 
-/**
- * Removing a git bundle deletes or abandons its checkout: refuse while the checkout holds work that exists
- * nowhere else. The person pushes, moves or discards it, then removes again.
- */
-function assertRemovableCheckout(repoDir: string | undefined): void {
-  if (repoDir) assertCheckoutHasNoLocalWork(repoDir, `Git bundle checkout at ${repoDir}`);
-}
-
 export async function akmRemove(input: { target: string; stashDir?: string }): Promise<RemoveResponse> {
   const target = input.target.trim();
   if (!target)
@@ -310,12 +298,11 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   // Registry-managed installs (lock-backed bundles) lose their lock entry too.
   const managed = listManagedInstalls(config).find((install) => install.bundleKey === key);
   if (managed) {
-    // `dir` is what this removal deletes: a snapshot inside akm's cache. A checkout stays on disk, writable or not.
+    // `dir` is what this removal deletes: the npm install inside akm's cache.
     const dir = deletableSnapshotDir(managed.localRoot);
     const updatedConfig = mutateConfig((current) => removeBundleFromConfig(current, key)).config;
     await removeLockEntry(key);
     if (dir) cleanupDirectoryBestEffort(dir, "remove");
-    const keptCheckout = leaveCheckout(key, managed.source, managed.localRoot);
     const index = await buildIndex({ stashDir });
 
     return {
@@ -328,7 +315,6 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
         ref: managed.ref,
         cacheDir: managed.localRoot,
         stashRoot: managed.localRoot,
-        keptCheckout,
       },
       config: {
         sourceCount: getSources(updatedConfig).length,
@@ -340,11 +326,21 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   // Plain sources (filesystem/git/website bundles) via the bundle-map remover.
   const bundle = config.bundles?.[key];
   const plainGit = bundle?.git ? bundleEntryToSourceEntry(key, bundle) : undefined;
-  if (plainGit) assertRemovableCheckout(gitBundleCheckout(plainGit)?.repoDir);
+  const checkout = plainGit && gitBundleCheckout(plainGit);
+  // A read-only bundle's clone akm made ({@link deletableSnapshotDir}) is deleted with it, ignored files included:
+  // refused while it holds uncommitted changes or unpushed commits. Any other checkout, a writable bundle's always,
+  // stays on disk and is named.
+  const deleted = checkout && !resolveWritable(plainGit) ? deletableSnapshotDir(checkout.repoDir) : undefined;
+  if (deleted) assertCheckoutHasNoLocalWork(deleted, `Git bundle checkout at ${deleted}`);
+  const kept = checkout && !deleted ? findGitRepoRoot(checkout.repoDir, getCacheDir()) : undefined;
   const stashResult = removeStash(key);
   if (!stashResult.removed || !stashResult.entry) {
     throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
   }
+  // TODO(0.11:reader-conversions): the lock row an older akm wrote for a git bundle.
+  if (plainGit) await removeLockEntry(key);
+  if (deleted) cleanupDirectoryBestEffort(deleted, "remove");
+  const keptCheckout = kept ? leaveCheckout(key, kept) : undefined;
 
   const removedEntry = stashResult.entry;
   const index = await buildIndex({ stashDir });
@@ -360,6 +356,7 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
       ref: removedEntry.path ?? removedEntry.url ?? target,
       cacheDir: "",
       stashRoot: removedEntry.path ?? "",
+      ...(keptCheckout ? { keptCheckout } : {}),
     },
     config: {
       sourceCount: getSources(updatedConfig).length,
@@ -508,20 +505,19 @@ function publishAndIndex(stashDir: string, publish: () => Promise<void> | void):
 }
 
 /**
- * The unchanged result for a read-only git or npm install whose upstream still
+ * The unchanged result for an npm install whose upstream still
  * resolves to the locked revision while its `<rev>` directory is in place, so
  * there is nothing to fetch, publish or replace. Undefined when the install
- * must be updated: `--force`, a writable or lockless install, a missing
+ * must be updated: `--force`, a lockless install, a missing
  * directory, or a new upstream revision.
  */
 async function unchangedManagedItem(managed: ManagedInstall, force: boolean): Promise<UpdateResultItem | undefined> {
-  if (force || managed.writable || !managed.resolvedRevision || !managed.localRoot) return undefined;
-  if (managed.source !== "git" && managed.source !== "github" && managed.source !== "npm") return undefined;
+  if (force || managed.source !== "npm" || !managed.resolvedRevision || !managed.localRoot) return undefined;
   const revisionDir = installRevisionDir(getRegistryCacheDir(), managed.localRoot);
+  // An npm install's ref, so it parses as one.
+  const parsed = parseRegistryRef(managed.ref) as ParsedNpmRef;
   if (!revisionDir || !isDirectory(managed.localRoot)) return undefined;
-  const resolved = await resolveRegistryArtifact(parseRegistryRef(managed.ref), {
-    gitCredential: gitCredentialFor(managed),
-  });
+  const resolved = await resolveRegistryArtifact(parsed);
   if (resolved.resolvedRevision !== managed.resolvedRevision) return undefined;
   return {
     id: managed.installId,
@@ -549,47 +545,14 @@ async function unchangedManagedItem(managed: ManagedInstall, force: boolean): Pr
   };
 }
 
-/**
- * Fetch a registry-managed install: a writable checkout is pulled in place, anything else is fetched into its cache
- * (a read-only one into the directory of its resolved revision).
- */
-function syncManagedInstall(managed: ManagedInstall, force: boolean): Promise<SourceLockData> {
-  const credential = gitCredentialFor(managed);
-  const pull = managed.writable && managed.localRoot !== "";
-  return syncFromRef(managed.ref, {
-    force,
-    writable: pull || (managed.writable && managed.source === "local"),
-    ...(pull
-      ? { writableRoot: managed.localRoot, writableRequiredRoots: managed.requiredRoots, name: managed.bundleKey }
-      : {}),
-    ...(credential ? { credential } : {}),
-  });
-}
-
-/**
- * Update a plain git source: its checkout is pulled in place; without one (not cloned yet, or a read-only snapshot,
- * which keeps no `.git`) it is cloned afresh. Then reindex.
- */
+/** Update a git bundle's checkout ({@link updateBundleCheckout}), then reindex. */
 async function syncGitPlainSource(
   gitSource: ConfiguredSource,
   stashDir: string,
 ): Promise<{ item: UpdatePlainSyncedItem; index: IndexResult }> {
   const id = gitSource.name ?? gitSource.url ?? "";
-  const ref = gitSource.url ?? "";
-  if (!gitSource.url) throw new ConfigError(`Git source "${id}" has no URL.`);
-  const writable = resolveWritable(gitSource);
-  const checkout = gitBundleCheckout(gitSource);
-  const credential = gitCredentialFor(gitSource);
-  if (checkout && isGitBackedStash(checkout.repoDir)) {
-    pullBundle({ name: id, repoDir: checkout.repoDir, writable, env: gitCredentialEnvironment(credential) });
-  } else {
-    await syncMirroredRepo(gitSource, {
-      force: true,
-      writable,
-      ...(credential ? { credential } : {}),
-    });
-  }
-  return { item: { id, kind: "git", ref }, index: await reindexAfterUpdate(stashDir) };
+  updateBundleCheckout(gitSource, resolveWritable(gitSource));
+  return { item: { id, kind: "git", ref: gitSource.url ?? "" }, index: await reindexAfterUpdate(stashDir) };
 }
 
 /**
@@ -705,7 +668,6 @@ function managedInstallViewOfPlainNpm(npmSource: ConfiguredSource): ManagedInsta
     localRoot: "",
     installedAt: "",
     writable: false,
-    requiredRoots: [],
   };
 }
 
@@ -728,12 +690,9 @@ async function updateManagedInstall(
   const unchanged = await unchangedManagedItem(managed, force);
   if (unchanged) return { item: unchanged };
 
-  const synced = await syncManagedInstall(managed, force);
+  const synced = await syncFromRef(managed.ref, { force, writable: managed.writable && managed.source === "local" });
   const versionChanged = (managed.resolvedVersion ?? "") !== (synced.resolvedVersion ?? "");
   const revisionChanged = (managed.resolvedRevision ?? "") !== (synced.resolvedRevision ?? "");
-  // A pull that left the checkout at its locked commit is not an install: the last real install time stays.
-  const pulledNothing = synced.pulled !== undefined && !versionChanged && !revisionChanged;
-  const installedAt = pulledNothing && managed.installedAt ? managed.installedAt : synced.syncedAt;
   const installedEntry: InstalledBundle = {
     id: managed.installId,
     // Preserve the original source classification. syncFromRef() re-derives the
@@ -746,7 +705,7 @@ async function updateManagedInstall(
     resolvedRevision: synced.resolvedRevision,
     stashRoot: synced.contentDir,
     cacheDir: synced.cacheDir,
-    installedAt,
+    installedAt: synced.syncedAt,
     writable: synced.writable ?? managed.writable,
   };
   const movedRoot =
@@ -755,28 +714,20 @@ async function updateManagedInstall(
     managed.source !== "local" &&
     !managed.writable;
 
-  // The lock write would change nothing, so there is nothing to index. Local edits are not part of an update; the
-  // next build sees them.
-  const index =
-    !force && pulledNothing
-      ? undefined
-      : await publishAndIndex(stashDir, () =>
-          upsertLockEntry({
-            id: managed.bundleKey,
-            // Preserve the STORED install kind: a `github:`-ref entry recorded as
-            // source "git" must not be reclassified by the sync flow's re-derivation.
-            source: managed.source,
-            ref: synced.ref,
-            resolvedVersion: synced.resolvedVersion,
-            resolvedRevision: synced.resolvedRevision,
-            integrity: synced.integrity ?? (synced.source === "local" ? "local" : undefined),
-            localRoot: synced.contentDir,
-            installedAt,
-          }),
-        );
+  const index = await publishAndIndex(stashDir, () =>
+    upsertLockEntry({
+      id: managed.bundleKey,
+      source: managed.source,
+      ref: synced.ref,
+      resolvedVersion: synced.resolvedVersion,
+      resolvedRevision: synced.resolvedRevision,
+      integrity: synced.integrity ?? (synced.source === "local" ? "local" : undefined),
+      localRoot: synced.contentDir,
+      installedAt: synced.syncedAt,
+    }),
+  );
 
   if (movedRoot) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
-  const keptCheckout = leaveCheckout(managed.bundleKey, managed.source, managed.localRoot, synced.contentDir);
 
   return {
     index,
@@ -795,7 +746,6 @@ async function updateManagedInstall(
         revision: revisionChanged,
         any: versionChanged || revisionChanged,
       },
-      keptCheckout,
     },
   };
 }
