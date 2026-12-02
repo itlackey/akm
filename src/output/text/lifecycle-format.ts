@@ -246,8 +246,6 @@ export function formatUpdatePlain(r: Record<string, unknown>): string {
   const plainSynced = r.plainSynced as Array<Record<string, unknown>> | undefined;
   const skipped = r.skipped as Array<Record<string, unknown>> | undefined;
   const lines: string[] = [];
-  // What pulling a git checkout in place did, when one was pulled.
-  const pulled = (item: Record<string, unknown>) => (item.outcome ? ` — ${item.outcome}` : "");
   for (const item of processed ?? []) {
     const changed = item.changed as Record<string, unknown> | undefined;
     const installed = item.installed as Record<string, unknown> | undefined;
@@ -255,11 +253,11 @@ export function formatUpdatePlain(r: Record<string, unknown>): string {
     const status = changed?.any
       ? `v${previous?.resolvedVersion ?? "unknown"} → v${installed?.resolvedVersion ?? "unknown"}`
       : "(unchanged)";
-    lines.push(`update: ${item.id} ${status}${pulled(item)}`);
+    lines.push(`update: ${item.id} ${status}`);
   }
   for (const item of plainSynced ?? []) {
     const status = item.kind === "filesystem" ? "reconciled (filesystem)" : `synced (${item.kind})`;
-    lines.push(`update: ${item.id} ${status}${pulled(item)}`);
+    lines.push(`update: ${item.id} ${status}`);
   }
   for (const item of skipped ?? []) {
     lines.push(`update: ${item.id} skipped — ${item.reason}`);

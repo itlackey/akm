@@ -91,16 +91,6 @@ describe("formatUpdatePlain", () => {
     expect(text).toBe("update: local reconciled (filesystem)");
   });
 
-  it("says what pulling a git checkout did", () => {
-    const text = formatUpdatePlain({
-      processed: [{ id: "mine", changed: { any: false }, outcome: "pinned at v1 (+2 local commits)" }],
-      plainSynced: [{ id: "local", kind: "filesystem", ref: "/tmp/local", outcome: "fast-forwarded to upstream" }],
-    });
-    expect(text).toBe(
-      "update: mine (unchanged) — pinned at v1 (+2 local commits)\nupdate: local reconciled (filesystem) — fast-forwarded to upstream",
-    );
-  });
-
   it("reports skipped plain sources instead of omitting them (R-015)", () => {
     // R-015 repro: `akm bundle update --all` against a stash with only plain sources
     // returned processed: [] and rendered "nothing to update", never

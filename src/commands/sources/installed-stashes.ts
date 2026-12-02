@@ -45,7 +45,7 @@ import type { InstalledBundle, InstallKind } from "../../registry/types";
 import { parseGitRepoUrl, syncMirroredRepo } from "../../sources/providers/git";
 import { gitBundleCheckout, gitCredentialFor } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
-import { type Pulled, pullBundle } from "../../sources/providers/git-pull";
+import { pullBundle } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
@@ -580,11 +580,10 @@ async function syncGitPlainSource(
   const writable = resolveWritable(gitSource);
   const checkout = gitBundleCheckout(gitSource);
   const credential = gitCredentialFor(gitSource);
-  let pulled: Pulled | undefined;
   if (checkout && isGitBackedStash(checkout.repoDir)) {
-    const { cloneUrl: url, ref: locatorRef } = parseGitRepoUrl(gitSource.url);
+    const locatorRef = parseGitRepoUrl(gitSource.url).ref ?? undefined;
     const env = gitCredentialEnvironment(credential);
-    pulled = pullBundle({ name: id, repoDir: checkout.repoDir, writable, url, ref: locatorRef ?? undefined, env });
+    pullBundle({ name: id, repoDir: checkout.repoDir, writable, ref: locatorRef, env });
   } else {
     await syncMirroredRepo(gitSource, {
       force: true,
@@ -592,7 +591,7 @@ async function syncGitPlainSource(
       ...(credential ? { credential } : {}),
     });
   }
-  return { item: { id, kind: "git", ref, ...pulled }, index: await reindexAfterUpdate(stashDir) };
+  return { item: { id, kind: "git", ref }, index: await reindexAfterUpdate(stashDir) };
 }
 
 /**
@@ -650,15 +649,15 @@ async function reconcileFilesystemSources(
   latest: IndexResult | undefined,
   isolate = false,
 ): Promise<{ plainSynced: UpdatePlainSyncedItem[]; skipped: UpdateSkippedItem[]; index: IndexResult }> {
-  const pulled = new Map<string, Pulled>();
+  const pulled = new Set<string>();
   const notPulled: UpdateSkippedItem[] = [];
   for (const source of sources) {
     const id = source.name ?? source.path ?? "";
     if (!source.path || !isGitBackedStash(source.path)) continue;
     try {
-      const pull = pullBundle({ name: id, repoDir: source.path, writable: resolveWritable(source) });
-      if (pull.skipped) notPulled.push({ id, kind: "filesystem", status: "skipped", reason: pull.outcome });
-      else pulled.set(id, pull);
+      const skipped = pullBundle({ name: id, repoDir: source.path, writable: resolveWritable(source), path: true });
+      if (skipped) notPulled.push({ id, kind: "filesystem", status: "skipped", reason: skipped });
+      else pulled.add(id);
     } catch (error) {
       if (!isolate) throw error;
       notPulled.push(updateFailureOutcome(id, "filesystem", error));
@@ -681,7 +680,6 @@ async function reconcileFilesystemSources(
       id: source.name ?? source.path ?? "",
       kind: "filesystem" as const,
       ref: source.path ?? source.name ?? "",
-      ...pulled.get(source.name ?? source.path ?? ""),
     }));
   return { plainSynced, skipped: notPulled, index };
 }
@@ -800,7 +798,6 @@ async function updateManagedInstall(
         any: versionChanged || revisionChanged,
       },
       keptCheckout,
-      ...synced.pulled,
     },
   };
 }

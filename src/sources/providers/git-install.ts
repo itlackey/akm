@@ -157,7 +157,7 @@ function gitRelation(repoDir: string, target: string): { ahead: number; behind: 
  * abbreviated hash is indistinguishable from a legal branch name, so it stays
  * on the `--branch` path where git itself reports the mismatch.
  */
-export function isCommitSha(ref: string): boolean {
+function isCommitSha(ref: string): boolean {
   return /^[0-9a-f]{40}$/i.test(ref) || /^[0-9a-f]{64}$/i.test(ref);
 }
 
@@ -341,8 +341,8 @@ async function doSyncGit(parsed: ParsedGitRef, options?: SyncOptions): Promise<S
 }
 
 /**
- * Bring an existing writable install's checkout up to date in place ({@link pullBundle}), its origin pointed at the
- * requested repository. The configured content roots must survive the update.
+ * Bring an existing writable install's checkout up to date in place ({@link pullBundle}). The configured content roots
+ * must survive the update.
  */
 export function syncExistingWritableCheckout(
   parsed: ParsedGitRef,
@@ -370,11 +370,10 @@ export function syncExistingWritableCheckout(
       throw new UsageError(`Configured Git root ${requiredRoot} resolves outside ${repoDir}.`);
     }
   }
-  const pulled = pullBundle({
+  pullBundle({
     name: options.name ?? parsed.id,
     repoDir,
     writable: true,
-    url: parsed.url,
     ref: parsed.requestedRef,
     env: gitCredentialEnvironment(options.credential),
     contentRoots: rootsToPreserve,
@@ -392,7 +391,7 @@ export function syncExistingWritableCheckout(
     extractedDir: repoDir,
     writable: true,
     syncedAt,
-    pulled,
+    pulled: true,
   };
 }
 

@@ -15,7 +15,6 @@
  */
 
 import type { InstallKind } from "../../registry/types";
-import type { Pulled } from "./git-pull";
 
 export interface SyncOptions {
   /** Force a fresh fetch even when cached content is still valid. */
@@ -57,6 +56,6 @@ export interface SourceLockData {
   writable?: boolean;
   /** ISO timestamp at which the sync resolved. */
   syncedAt: string;
-  /** What pulling an existing writable checkout in place did. */
-  pulled?: Pulled;
+  /** Set when an existing writable checkout was pulled in place. */
+  pulled?: true;
 }

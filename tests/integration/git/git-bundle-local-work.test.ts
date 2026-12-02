@@ -207,7 +207,6 @@ describe("a git bundle checkout with local work", () => {
 
     const result = await bundleCli("update", BUNDLE);
     expect(result.code, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout).processed[0].outcome).toBe("merged upstream");
     expect(fs.existsSync(path.join(root, "upstream.md"))).toBe(true);
     expect(fs.existsSync(path.join(root, "knowledge", "committed.md"))).toBe(true);
     expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");

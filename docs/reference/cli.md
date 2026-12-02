@@ -1790,53 +1790,31 @@ akm bundle update --all --force   # Force fresh download even if version is unch
 A read-only git or npm bundle whose upstream revision still matches its lock
 is left exactly as it is: nothing is fetched or replaced, and the update
 reports it as unchanged, with the `installedAt` of the install that is there.
-Pulling a git checkout fetches its branch's upstream, then, under akm's
-asset-mutation lease, integrates it and reindexes once:
+Pulling a git checkout fetches one branch from origin
+(`git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>`), then,
+under akm's asset-mutation lease, integrates it into the branch the checkout is
+on and reindexes once. The branch is the one the bundle's URL names
+(`/tree/<ref>`), else origin's default branch; for a path bundle, the branch it
+is on. Neither origin's nor the branch's config is read or written, so a
+checkout on another branch, or one with no upstream, has that branch integrated
+into it, and origin is fetched however its URL is spelled.
 
-- A bundle pinned to a tag or a full commit hash is reported `pinned at <pin>`
-  with no fetch when HEAD is at the pin, and a writable one with the pin in its
-  history as `pinned at <pin> (+N local commits)`. A writable checkout whose
-  HEAD does not contain its pin is refused; a read-only one is moved to the pin
-  once nothing of yours would be lost.
-- A git or registry bundle's checkout is first pointed at its config: origin's
-  URL is set to the bundle's, a shallow or single-branch clone's fetch refspec
-  gains the configured branch (the ref the bundle's URL names, else the remote's
-  default branch), and the branch the checkout is on tracks the configured
-  branch on origin, keeping its own name. Nothing is checked out or renamed, and
-  origin's `pushurl` is left as it is. An origin that names the bundle's URL
-  apart from a credential in it, a trailing `.git` or a `/` is kept. A path
-  bundle, and a linked worktree (whose `.git` is a file), are left as they are.
-- A merge, rebase, cherry-pick, revert or bisect you have in progress is refused
-  and left alone. The branch the checkout is on is pulled from its upstream. A
-  HEAD detached at the configured branch's tip is put back on the branch; a
-  read-only one detached elsewhere is switched to the branch when it holds no
-  local work, and a writable one is refused.
+- A merge, rebase, cherry-pick, revert or bisect you have in progress, or a
+  detached HEAD, is refused and left alone.
 - A writable checkout is fast-forwarded, or merged when it has commits of its
-  own; when the upstream was rewritten (force-pushed), only its own commits are
-  rebased onto it, as `akm sync` does. A read-only checkout is only
-  fast-forwarded: commits of its own refuse.
+  own. A read-only checkout is only fast-forwarded: commits of its own refuse.
 - An uncommitted change the upstream does not touch is kept and does not stop
   the update. A dirty tracked file that already holds exactly the bytes and mode
   the upstream brings is staged, so git takes it as merged. Any other local
   change in the way is refused, and git leaves it as it was.
-- A branch with no upstream that akm could not point at its config (a linked
-  worktree's), or no remote at all, fails a git or registry bundle
-  (`... has no upstream; nothing to pull from.`) and so does an upstream branch
-  that is gone after the fetch; a path bundle is the person's own repository, so
-  it is skipped instead, with the reason (`local-only` or
-  `branch <name> has no upstream`), and the update exits 0.
+- A branch origin does not have fails (`... <branch> is not on origin; nothing
+  pulled.`), and so does a git or registry bundle with no origin; a path bundle
+  with no origin is your own repository, so it is skipped instead, with the
+  reason `local-only`, and the update exits 0.
 
-The item says what the pull did in `outcome` (`up to date`,
-`fast-forwarded to upstream`, `merged upstream`, `pinned at v1`, ...); text
-output prints it after the bundle. An update never deletes unpushed commits or
+An update never deletes unpushed commits or
 uncommitted files in a git checkout: a refusal is exit 78
 (`SOURCE_HAS_LOCAL_WORK`), naming the commits and paths and the checkout. An
-ignored local file in the way of an incoming file (one `.gitignore` matches, such
-as an `.env`) is not refused: it is moved to
-`$GIT_DIR/akm/displaced/<path>.<UTC time>`, or deleted when its bytes equal the
-incoming file's, and the update goes on. A warning names each file and where it
-went. A move that fails refuses the update with its reason
-(`SOURCE_HAS_LOCAL_WORK`) and leaves the file where it was. An
 update of a bundle set `writable: false` moves it off its checkout to a read-only
 snapshot and leaves the checkout on disk, as it is; the item's `keptCheckout` and
 the same warning as `bundle remove` name it. A re-add with `akm bundle add` does
@@ -1870,7 +1848,7 @@ one stays until the lock names the new one; a `--force` re-download of an npm
 bundle at the version it already has replaces its directory only once the
 download succeeds. `akm index` never fetches into a writable git checkout; only
 `akm bundle update` pulls it. AKM holds its
-asset-mutation lease through a pull's fast-forward, merge or rebase; all AKM
+asset-mutation lease through a pull's fast-forward or merge; all AKM
 writers cooperate with this lease, but a non-cooperating local process is not
 excluded. Do not edit a git checkout from another process while its update is
 running.
@@ -2262,10 +2240,6 @@ remote configured and is marked `writable: true`, `akm sync` first fetches the
 remote, brings in what another host pushed (a fast-forward when it can, otherwise
 git's default merge), and then pushes. A merge that conflicts is aborted: your
 commit stays, the push is skipped, and `reason` names the conflicting files.
-An ignored local file the fast-forward, merge or rebase would overwrite is first
-moved to `$GIT_DIR/akm/displaced/<path>.<UTC time>` (or deleted when its bytes
-equal the incoming file's), with a warning naming each file and where it went; a
-move that fails skips the push, and `reason` says why.
 
 An explicit `akm sync` commits every unignored change inside the bundle: additions,
 edits and deletions, in any directory (root `README.md`, `notes/`, attachments), not

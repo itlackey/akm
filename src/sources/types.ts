@@ -421,11 +421,6 @@ export interface UpdateResultItem {
   };
   /** The checkout this update moved the bundle off (it was set `writable: false`), left on disk for the person. */
   keptCheckout?: string;
-  /**
-   * What pulling the bundle's git checkout did: `up to date`, `fast-forwarded to upstream`, `merged upstream`,
-   * `pinned at v1 (+2 local commits)`, ... Absent when the update did not pull a checkout.
-   */
-  outcome?: string;
 }
 
 /**
@@ -438,8 +433,6 @@ export interface UpdatePlainSyncedItem {
   id: string;
   kind: "filesystem" | "git" | "website";
   ref: string;
-  /** As {@link UpdateResultItem.outcome}. */
-  outcome?: string;
 }
 
 /**
