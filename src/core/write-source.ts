@@ -292,7 +292,7 @@ function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
 }
 
 /** A filesystem bundle's directory, or a git bundle's checkout; undefined when it has none. */
-function checkoutOf(runtime: ConfiguredSource): { repoDir: string; contentRoot: string } | undefined {
+function checkoutOf(runtime: ConfiguredSource) {
   const spec = runtime.source;
   if (spec.type === "filesystem") return { repoDir: spec.path, contentRoot: spec.path };
   if (spec.type !== "git") return undefined;

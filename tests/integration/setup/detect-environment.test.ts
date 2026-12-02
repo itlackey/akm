@@ -37,6 +37,7 @@ describe("detectStashDir", () => {
   test("suggests akm/ inside a CWD git repo", () => {
     const repo = path.join(workDir, "repo");
     fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
     fs.mkdirSync(path.join(repo, "akm"), { recursive: true });
     const nested = path.join(repo, "src", "deep");
     fs.mkdirSync(nested, { recursive: true });

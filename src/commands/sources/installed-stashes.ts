@@ -40,10 +40,10 @@ import type { IndexOptions, IndexResponse } from "../../indexer/indexer";
 import { listedBundleRoot } from "../../indexer/search/search-source";
 import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
-import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
+import { gitCredentialEnvironment, parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { InstalledBundle, InstallKind } from "../../registry/types";
 import { parseGitRepoUrl, syncMirroredRepo } from "../../sources/providers/git";
-import { gitBundleCheckout, gitCredentialFor, gitEnvFor } from "../../sources/providers/git-checkout";
+import { gitBundleCheckout, gitCredentialFor } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
 import { type Pulled, pullBundle } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
@@ -571,25 +571,25 @@ function syncManagedInstall(managed: ManagedInstall, force: boolean): Promise<So
  * which keeps no `.git`) it is cloned afresh. Then reindex.
  */
 async function syncGitPlainSource(
-  config: AkmConfig,
   gitSource: ConfiguredSource,
   stashDir: string,
 ): Promise<{ item: UpdatePlainSyncedItem; index: IndexResult }> {
   const id = gitSource.name ?? gitSource.url ?? "";
   const ref = gitSource.url ?? "";
   if (!gitSource.url) throw new ConfigError(`Git source "${id}" has no URL.`);
-  const writable = config.bundles?.[id]?.writable === true;
+  const writable = resolveWritable(gitSource);
   const checkout = gitBundleCheckout(gitSource);
+  const credential = gitCredentialFor(gitSource);
   let pulled: Pulled | undefined;
   if (checkout && isGitBackedStash(checkout.repoDir)) {
     const locatorRef = parseGitRepoUrl(gitSource.url).ref;
-    const target = { name: id, repoDir: checkout.repoDir, writable, env: gitEnvFor(gitSource) };
+    const target = { name: id, repoDir: checkout.repoDir, writable, env: gitCredentialEnvironment(credential) };
     pulled = pullBundle(locatorRef ? { ...target, ref: locatorRef } : target);
   } else {
     await syncMirroredRepo(gitSource, {
       force: true,
       writable,
-      ...(gitSource.credential ? { credential: gitCredentialFor(gitSource) } : {}),
+      ...(credential ? { credential } : {}),
     });
   }
   return { item: { id, kind: "git", ref, ...pulled }, index: await reindexAfterUpdate(stashDir) };
@@ -622,7 +622,6 @@ function isFetchedPlainSource(source: ConfiguredSource): boolean {
 
 /** Re-fetch a plain git or website source, or promote a plain npm one to a managed install, and reindex. */
 async function updatePlainSource(
-  config: AkmConfig,
   source: ConfiguredSource,
   force: boolean,
   stashDir: string,
@@ -633,9 +632,7 @@ async function updatePlainSource(
     return { processed: [updated.item], plainSynced: [], index: updated.index };
   }
   const synced =
-    source.type === "git"
-      ? await syncGitPlainSource(config, source, stashDir)
-      : await syncWebsitePlainSource(source, stashDir);
+    source.type === "git" ? await syncGitPlainSource(source, stashDir) : await syncWebsitePlainSource(source, stashDir);
   return { processed: [], plainSynced: [synced.item], index: synced.index };
 }
 
@@ -898,7 +895,7 @@ export async function akmUpdate(input?: {
   );
   for (const plain of plainSources.filter(isFetchedPlainSource)) {
     try {
-      const updated = await updatePlainSource(config, plain, force, stashDir);
+      const updated = await updatePlainSource(plain, force, stashDir);
       processed.push(...updated.processed);
       plainSynced.push(...updated.plainSynced);
       latestIndex = updated.index ?? latestIndex;
@@ -956,7 +953,7 @@ async function updateTarget(
   if (!source || !isFetchedPlainSource(source)) {
     throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
   }
-  const updated = await updatePlainSource(config, source, force, stashDir);
+  const updated = await updatePlainSource(source, force, stashDir);
   return buildUpdateResponse(stashDir, target, false, updated.processed, {
     plainSynced: updated.plainSynced,
     index: updated.index ?? readCurrentIndexSummary(),

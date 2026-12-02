@@ -95,7 +95,7 @@ describe("committing a bundle", () => {
   });
 
   test("a bundle that is not a git repository is refused with the reason", async () => {
-    await expect(bundles.commit({ bundle: "plain" })).rejects.toThrow("not a Git working tree");
+    await expect(bundles.commit({ bundle: "plain" })).rejects.toThrow(`Bundle "plain" is not a checkout at ${plain}`);
   });
 
   test("a bundle that is not configured is refused", async () => {

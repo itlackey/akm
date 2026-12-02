@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { akmRemove } from "../../../src/commands/sources/installed-stashes";
+import { akmSync } from "../../../src/commands/sources/sync";
 import {
   type AkmConfig,
   type BundleConfigEntry,
@@ -22,7 +23,6 @@ import { resolveWriteTarget } from "../../../src/core/write-source";
 import { resolveSourceEntries } from "../../../src/indexer/search/search-source";
 import type { LockfileEntry } from "../../../src/integrations/lockfile";
 import { getCachePaths } from "../../../src/sources/providers/git-provider";
-import { saveGitStash } from "../../../src/sources/providers/git-stash";
 import { seedLockEntries } from "../../_helpers/lockfile";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
@@ -215,7 +215,7 @@ describe("a bundle's checkout, for every layout", () => {
     ];
     for (const { name, repo: dir, changed, committed } of cases) {
       for (const file of changed) write(path.join(dir, file), `${name} changed\n`);
-      const result = saveGitStash(name, `sync ${name}`);
+      const result = akmSync({ name, message: `sync ${name}` });
       expect({ name, committed: result.committed }).toEqual({ name, committed: true });
       expect({
         name,
@@ -230,7 +230,7 @@ describe("a bundle's checkout, for every layout", () => {
   test("akm sync refuses a registry snapshot, which is no checkout", () => {
     const { layouts: all, locks } = layouts();
     configure(all, locks);
-    expect(() => saveGitStash("a2")).toThrow(/is not a checkout at/);
+    expect(() => akmSync({ name: "a2" })).toThrow(/is not a checkout at/);
   });
 
   // Changed: a snapshot in a cache inside a repository of the person's own was committed into that repository.
@@ -239,7 +239,7 @@ describe("a bundle's checkout, for every layout", () => {
     const { layouts: all, locks } = layouts();
     configure(all, locks);
     const head = git(home, "rev-parse", "HEAD");
-    expect(() => saveGitStash("a2")).toThrow(/is not a checkout at/);
+    expect(() => akmSync({ name: "a2" })).toThrow(/is not a checkout at/);
     expect(git(home, "rev-parse", "HEAD")).toBe(head);
   });
 
@@ -250,8 +250,8 @@ describe("a bundle's checkout, for every layout", () => {
       [...all, { name: "never", bundle: { git: "https://example.test/never.git" }, read: "", write: { path: "" } }],
       locks,
     );
-    expect(() => saveGitStash("flat")).toThrow(/is not a checkout at/);
-    expect(() => saveGitStash("never")).toThrow(/is not a checkout at/);
+    expect(() => akmSync({ name: "flat" })).toThrow(/is not a checkout at/);
+    expect(() => akmSync({ name: "never" })).toThrow(/is not a checkout at/);
   });
 
   test("a checkout at $DATA/bundles/<name> comes before the mirror of its URL", () => {
@@ -265,7 +265,7 @@ describe("a bundle's checkout, for every layout", () => {
     );
     expect(resolveWriteTarget(config, "own").source.repoPath).toBe(own);
     write(path.join(own, "knowledge", "a.md"), "changed\n");
-    expect(saveGitStash("own").committed).toBe(true);
+    expect(akmSync({ name: "own" }).committed).toBe(true);
     expect(git(own, "status", "--porcelain")).toBe("");
   });
 });

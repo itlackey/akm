@@ -396,4 +396,39 @@ describe("akm sync", () => {
     expect(gitHeadSubject(installedStashDir)).toMatch(/^akm save /);
     expect(spawnSync("git", ["-C", installedStashDir, "status", "--porcelain"], { encoding: "utf8" }).stdout).toBe("");
   });
+
+  test("named save of a path bundle below an empty .git commits into the repository around it", async () => {
+    const primaryStashDir = makeTempDir("akm-save-primary-nested-");
+    initGitRepo(primaryStashDir);
+
+    const outer = makeTempDir("akm-save-outer-");
+    initGitRepo(outer);
+    fs.mkdirSync(path.join(outer, "sub", ".git"), { recursive: true });
+    const notes = path.join(outer, "sub", "notes");
+    fs.mkdirSync(path.join(notes, "knowledge"), { recursive: true });
+    fs.writeFileSync(path.join(notes, "knowledge", "a.md"), "# a\n");
+
+    const configRoot = makeTempDir("akm-save-config-nested-");
+    writeJson(path.join(configRoot, "akm", "config.json"), {
+      configVersion: "0.9.0",
+      semanticSearchMode: "off",
+      bundles: { notes: { path: notes } },
+    });
+
+    const result = await withEnv(
+      {
+        AKM_BUNDLE_DIR: primaryStashDir,
+        XDG_CONFIG_HOME: configRoot,
+        XDG_CACHE_HOME: makeTempDir("akm-save-cache-nested-"),
+        XDG_DATA_HOME: makeTempDir("akm-save-data-nested-"),
+        XDG_STATE_HOME: makeTempDir("akm-save-state-nested-"),
+      },
+      () => runCliCapture(["sync", "notes"]),
+    );
+
+    expect(result.code).toBe(0);
+    expect(parseSaveOutput(result.stdout).committed).toBe(true);
+    const files = spawnSync("git", ["-C", outer, "show", "--name-only", "--format=", "HEAD"], { encoding: "utf8" });
+    expect(files.stdout.trim()).toBe("sub/notes/knowledge/a.md");
+  });
 });

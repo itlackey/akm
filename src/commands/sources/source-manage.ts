@@ -185,10 +185,10 @@ export function assertSourceOptionsSupported(opts: {
 }
 
 /**
- * The configured bundle an `akm bundle update` or `akm bundle remove` target names, or undefined. The first tier any
- * bundle matches wins: its name (bundle key or registry id); its lock ref; the registry id the target parses to, or its
- * configured git, website or npm locator (a git URL also as normalized and canonical); its path (filesystem path or
- * lock root).
+ * The configured bundle an `akm bundle update`, `akm bundle remove` or `akm sync` target names, or undefined. The first
+ * tier any bundle matches wins: its name (bundle key or registry id); its lock ref; the registry id the target parses
+ * to, or its configured git, website or npm locator (a git URL also as normalized and canonical, or as GitHub
+ * shorthand); its path (filesystem path or lock root).
  */
 export function resolveBundleTarget(config: AkmConfig, target: string): string | undefined {
   const bundles = Object.entries(config.bundles ?? {});
@@ -222,7 +222,11 @@ function locatorMatches(key: string, bundle: BundleConfigEntry, target: string):
   const url = bundle.git ? bundleEntryToSourceEntry(key, bundle)?.url : undefined;
   if (!url) return false;
   try {
-    return url === target || parseGitRepoUrl(url).canonicalUrl === target;
+    const { cloneUrl, canonicalUrl, ref } = parseGitRepoUrl(url);
+    // GitHub shorthand `[github:]owner/repo`, alone or with the bundle's own `#ref`.
+    const shorthand = `https://github.com/${target.replace(/^github:/, "")}`;
+    const aliases = [cloneUrl, ref ? `${cloneUrl}#${ref}` : cloneUrl];
+    return url === target || canonicalUrl === target || aliases.includes(shorthand);
   } catch {
     // A malformed URL names nothing; the provider reports it when the bundle syncs.
     return false;

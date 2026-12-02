@@ -32,7 +32,6 @@ export {
   type GitExactCommitPoint,
   GitStashPushError,
   listIgnoredExactPaths,
-  resolveWritableOverride,
   type SaveGitStashResult,
   saveGitStash,
 } from "./git-stash";

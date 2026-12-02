@@ -2288,7 +2288,7 @@ akm sync my-skills -m "Update"     # Sync named bundle with message
 
 | Argument / Flag | Description |
 | --- | --- |
-| `[name]` | Optional git-backed bundle selector. Matches the configured source name exactly and also accepts canonical GitHub aliases such as `owner/repo`, `github:owner/repo`, and branch-ref forms like `github:owner/repo#branch`. Forward slashes are allowed. Defaults to the primary bundle |
+| `[name]` | Optional git-backed bundle selector, resolved as [`bundle update`](#bundle-update) and [`bundle remove`](#bundle-remove) resolve theirs: the bundle's name or registry id, its lock ref, its locator (including GitHub aliases such as `owner/repo`, `github:owner/repo`, and branch-ref forms like `github:owner/repo#branch`), or its path. Forward slashes are allowed. Defaults to the primary bundle |
 | `-m`, `--message` | Commit message. Defaults to `akm save <timestamp>` |
 | `--no-push` | Commit only; never push even when the bundle is writable with a remote configured |
 | `--format` | Output format (any of the six global values). Both `--format json` and `--format=json` are accepted |
