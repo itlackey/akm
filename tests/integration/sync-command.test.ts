@@ -514,6 +514,19 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     expect(git(notes.checkout, "status", "--porcelain")).toBe("");
   });
 
+  test("leaves out a path bundle that is writable only by default", async () => {
+    const notes = bundleWithLocalCommit(makeTempDir("akm-sync-notes-data-"), "notes");
+    fs.writeFileSync(path.join(notes.checkout, "note.md"), "a note\n");
+    const remoteHead = git(notes.remote, "rev-parse", "main");
+
+    const result = await bareSync({ bundles: { notes: { path: notes.checkout } } }, makeTempDir("akm-sync-data-"));
+
+    expect(result.code).toBe(0);
+    expect(parseSaveOutput(result.stdout).bundles).toBeUndefined();
+    expect(git(notes.remote, "rev-parse", "main")).toBe(remoteHead);
+    expect(git(notes.checkout, "status", "--porcelain")).toBe("?? note.md");
+  });
+
   test("a bundle that fails is reported, the others are still published, and sync exits non-zero", async () => {
     const dataHome = makeTempDir("akm-sync-data-");
     const broken = bundleWithLocalCommit(dataHome, "broken");

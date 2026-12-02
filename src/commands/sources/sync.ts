@@ -42,7 +42,7 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
 }
 
 /**
- * Bare `akm sync`: {@link akmSync} for the primary bundle, then for every other enabled writable bundle, each on its
+ * Bare `akm sync`: {@link akmSync} for the primary bundle, then for every other enabled bundle marked `writable: true`, each on its
  * own: one that throws is listed under `bundles` with its `error`, and the rest still go. With no other bundle, it is
  * {@link akmSync}.
  */
@@ -70,14 +70,14 @@ function attempt<T>(
   }
 }
 
-/** The names of every enabled writable git or path bundle but the primary one. */
+/** The names of every enabled git or path bundle marked `writable: true` but the primary one; a path bundle's default does not count. */
 function otherWritableBundles(config: AkmConfig): string[] {
   return getSources(config)
     .filter(
       (entry) =>
         (entry.type === "git" || entry.type === "filesystem") &&
         entry.enabled !== false &&
-        resolveWritable(entry) &&
+        entry.writable === true &&
         entry.name !== config.defaultBundle,
     )
     .map((entry) => entry.name ?? "");
