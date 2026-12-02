@@ -2,15 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { type AkmConfig, getSources, loadConfig, type SourceConfigEntry } from "../../core/config/config";
+import { type AkmConfig, getSources, loadConfig } from "../../core/config/config";
 import { NotFoundError, UsageError } from "../../core/errors";
 import { appendEvent } from "../../core/events";
-import { findGitRepoRoot } from "../../core/git-path-safety";
-import { getCacheDir } from "../../core/paths";
 import { resolveWritable } from "../../core/write-source";
-import { gitCredentialEnvironment } from "../../registry/resolve";
-import { publishBundle, saveGitStash } from "../../sources/providers/git";
-import { gitBundleCheckout, gitCredentialFor } from "../../sources/providers/git-checkout";
+import { saveGitStash } from "../../sources/providers/git";
 import { resolveBundleTarget } from "./source-manage";
 
 /**
@@ -42,17 +38,17 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
 }
 
 /**
- * Bare `akm sync`: {@link akmSync} for the primary bundle, then publish every other enabled writable git bundle
- * ({@link publishBundle}), each on its own: one that throws is listed under `bundles` with its `error`, and the rest
- * still go. With no other bundle, it is {@link akmSync}.
+ * Bare `akm sync`: {@link akmSync} for the primary bundle, then for every other enabled writable bundle, each on its
+ * own: one that throws is listed under `bundles` with its `error`, and the rest still go. With no other bundle, it is
+ * {@link akmSync}.
  */
 export function akmSyncAll(args: { message?: string }) {
   const config = loadConfig();
-  const others = otherWritableGitBundles(config);
+  const others = otherWritableBundles(config);
   if (others.length === 0) return akmSync(args);
   const [primary, ...rest] = [
     attempt(config.defaultBundle, () => akmSync(args)),
-    ...others.map((other) => attempt(other.name, () => publishOther(other))),
+    ...others.map((name) => attempt(name, () => akmSync({ name, message: args.message }))),
   ];
   const bundles = [primary, ...rest].map((entry) => ("error" in entry ? entry : { name: entry.name, ...entry.result }));
   return { ...("result" in primary ? primary.result : {}), bundles };
@@ -70,21 +66,15 @@ function attempt<T>(
   }
 }
 
-/** Every enabled writable git bundle but the primary one. */
-function otherWritableGitBundles(config: AkmConfig): SourceConfigEntry[] {
-  return getSources(config).filter(
-    (entry) =>
-      entry.type === "git" && entry.enabled !== false && resolveWritable(entry) && entry.name !== config.defaultBundle,
-  );
-}
-
-/**
- * Publish a bundle other than the primary: what akm's write boundaries committed there, and people's commits on its
- * branch. Nothing is committed in it.
- */
-function publishOther(bundle: SourceConfigEntry) {
-  const name = bundle.name ?? "";
-  const repoDir = findGitRepoRoot(gitBundleCheckout(bundle)?.repoDir ?? "", getCacheDir());
-  if (!repoDir) throw new UsageError(`Git bundle "${name}" has no checkout; run \`akm bundle update ${name}\`.`);
-  return publishBundle({ name, repoDir, writable: true, env: gitCredentialEnvironment(gitCredentialFor(bundle)) });
+/** The names of every enabled writable git or path bundle but the primary one. */
+function otherWritableBundles(config: AkmConfig): string[] {
+  return getSources(config)
+    .filter(
+      (entry) =>
+        (entry.type === "git" || entry.type === "filesystem") &&
+        entry.enabled !== false &&
+        resolveWritable(entry) &&
+        entry.name !== config.defaultBundle,
+    )
+    .map((entry) => entry.name ?? "");
 }

@@ -24,7 +24,6 @@ export {
   type GitExactCommitPoint,
   GitStashPushError,
   listIgnoredExactPaths,
-  publishBundle,
   type SaveGitStashResult,
   saveGitStash,
 } from "./git-stash";

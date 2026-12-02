@@ -244,7 +244,7 @@ function readHasRemote(repoDir: string): boolean {
  * since, so published commits are never rewritten. Throws when the pull fails, and {@link GitStashPushError} when git
  * refuses the push.
  */
-export function publishBundle(target: PullTarget): { skipped: string } | { pushed: boolean; output?: string } {
+function publishBundle(target: PullTarget): { skipped: string } | { pushed: boolean; output?: string } {
   const { repoDir } = target;
   const before = readOptionalHead(repoDir);
   const skipped = pullBundle(target);
