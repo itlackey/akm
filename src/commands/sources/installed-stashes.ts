@@ -432,7 +432,8 @@ export async function akmUpdate(input?: {
       if (!all) throw error;
       const code = error instanceof AkmError ? error.code : undefined;
       const reason = `failed: ${toErrorMessage(error)}`;
-      skipped.push({ id: source.name, kind: source.type as SourceKind, status: "failed", code, reason });
+      const id = managedByKey.get(source.name)?.installId ?? source.name;
+      skipped.push({ id, kind: source.type as SourceKind, status: "failed", code, reason });
     }
   }
 

@@ -1837,8 +1837,8 @@ or workflow may still be running from it) and removes older ones.
 
 An update fetches, pulls and re-crawls every bundle it updates first, then takes
 the index rebuild lock, publishes each new npm install (its `akm.lock` row) and
-builds the index once, for one bundle or for `--all`, holding the lock across the
-publish and the build. When another process already holds it, the update
+builds the index once, for one bundle or for `--all`, holding the lock and akm's
+asset-mutation lease across the publish and the build. When another process already holds it, the update
 still publishes and skips the build, reporting `index.skipped`. If the build fails after the bundles were published, the update warns
 that the bundle was updated but its index was not refreshed, then fails with the
 original error; `akm index` or the next scheduled build indexes it.

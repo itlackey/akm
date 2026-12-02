@@ -691,6 +691,22 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
     }
   });
 
+  test("--all reports a failed npm install under its registry id, as a successful one is", async () => {
+    saveConfig({
+      semanticSearchMode: "off",
+      bundles: { "left-pad": { npm: "left-pad", registryId: "npm:left-pad" } },
+    });
+    seedLockEntries([{ id: "left-pad", source: "npm", ref: "npm:left-pad", localRoot: createTmpDir("akm-r015-id-") }]);
+    const npmSync = spyOn(syncFromRefModule, "syncFromRef").mockRejectedValue(new Error("registry down"));
+
+    try {
+      const result = await akmUpdate({ all: true, stashDir });
+      expect(result.skipped?.[0]).toMatchObject({ id: "npm:left-pad", kind: "npm", status: "failed" });
+    } finally {
+      npmSync.mockRestore();
+    }
+  });
+
   test("a path bundle with a lock row an older akm wrote is a filesystem bundle, and remove drops the row", async () => {
     const fsDir = createTmpDir("akm-r015-local-lock-");
     makeStashDir(fsDir);
