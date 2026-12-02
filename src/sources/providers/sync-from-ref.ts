@@ -6,9 +6,13 @@
  * Materialize an install ref through the matching source implementation.
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { UsageError } from "../../core/errors";
 import { parseRegistryRef } from "../../registry/resolve";
-import type { ParsedLocalRef } from "../../registry/types";
+import type { ParsedGithubRef, ParsedGitRef, ParsedLocalRef } from "../../registry/types";
+import { cloneRepository } from "./git-checkout";
 import type { SourceLockData, SyncOptions } from "./install-types";
 import { detectStashRoot } from "./provider-utils";
 
@@ -22,10 +26,29 @@ export async function syncFromRef(ref: string, options?: SyncOptions): Promise<S
     return syncNpmRef(ref, options);
   }
   if (parsed.source === "git" || parsed.source === "github") {
-    const { syncGitRef } = await import("./git-install");
-    return syncGitRef(ref, options);
+    return cloneToTemp(parsed);
   }
   throw new UsageError(`No syncable provider for ref: ${ref}`);
+}
+
+/**
+ * A git ref that is no configured bundle (`akm import <repo>//<asset>`): cloned into a new temporary directory, which
+ * the OS clears. A git bundle lives in `$DATA/bundles` (`cloneBundle`).
+ */
+function cloneToTemp(parsed: ParsedGitRef | ParsedGithubRef): SourceLockData {
+  const url = parsed.source === "git" ? parsed.url : `https://github.com/${parsed.owner}/${parsed.repo}.git`;
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "akm-import-")), "repo");
+  cloneRepository(url, parsed.requestedRef ?? null, dir);
+  return {
+    id: parsed.id,
+    source: parsed.source,
+    ref: parsed.ref,
+    artifactUrl: url,
+    contentDir: detectStashRoot(dir),
+    cacheDir: dir,
+    extractedDir: dir,
+    syncedAt: new Date().toISOString(),
+  };
 }
 
 function syncLocalRef(parsed: ParsedLocalRef, options?: SyncOptions): SourceLockData {

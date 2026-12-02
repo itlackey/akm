@@ -5,6 +5,7 @@ import path from "node:path";
 import { slugForPath } from "../../src/core/bundle-id";
 import type { AkmConfig, BundleConfigEntry } from "../../src/core/config/config";
 import { saveConfig } from "../../src/core/config/config";
+import { getDataDir } from "../../src/core/paths";
 import { _setWarnSinkForTests } from "../../src/core/warn";
 import { resolveWritable } from "../../src/core/write-source";
 import { buildDbHit } from "../../src/indexer/search/db-search";
@@ -32,9 +33,6 @@ function seedManagedBundle(
   seedLockEntries([{ id: key, source: lock.source, ref: lock.ref, localRoot: lock.localRoot }]);
 }
 
-import { resolveSourceProviderFactory } from "../../src/sources/provider-factory";
-import * as gitProvider from "../../src/sources/providers/git";
-import * as gitInstall from "../../src/sources/providers/git-install";
 import { createWebsiteProvider } from "../../src/sources/providers/website";
 import * as websiteIngest from "../../src/sources/snapshot-fetchers/website-ingest";
 
@@ -563,20 +561,23 @@ describe("ensureSourceCaches", () => {
     await expect(ensureSourceCaches(config)).resolves.toBeUndefined();
   });
 
-  test("git bundles are processed via the provider sync loop", async () => {
-    // We can't run a real git mirror in unit tests, but we verify that the
-    // function does NOT throw even when the git URL is unreachable (it warns).
+  test("a git bundle with no checkout is skipped with one warning naming `akm bundle update`, and not cloned", async () => {
     const config: AkmConfig = {
       semanticSearchMode: "off",
       bundles: { "test-git": { git: "https://github.com/example/nonexistent-repo.git" } },
     };
-    const gitSpy = spyOn(gitProvider, "ensureGitMirror").mockResolvedValue(undefined);
-    try {
-      await expect(ensureSourceCaches(config)).resolves.toBeUndefined();
-      expect(gitSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      gitSpy.mockRestore();
-    }
+    const warnings: string[] = [];
+    await withSeam(
+      _setWarnSinkForTests,
+      (level: string, args: unknown[]) => {
+        if (level === "warn") warnings.push(args.map(String).join(" "));
+      },
+      () => ensureSourceCaches(config),
+    );
+    expect(warnings).toEqual([
+      'Warning: git bundle "test-git" has no checkout; skipping it. Run `akm bundle update test-git` to clone it.',
+    ]);
+    expect(fs.existsSync(path.join(getDataDir(), "bundles", "test-git"))).toBe(false);
   });
 
   test("processes website bundles through the provider sync loop", async () => {
@@ -661,19 +662,17 @@ describe("ensureSourceCaches", () => {
       await delayed();
       return { rootDir: "/tmp/root", stashDir: "/tmp/stash", manifestPath: "/tmp/manifest.json" };
     });
-    const gitSpy = spyOn(gitProvider, "ensureGitMirror").mockImplementation(delayed);
     const config: AkmConfig = {
       semanticSearchMode: "off",
       bundles: {
         "website-source": { website: { url: "https://example.test/docs" } },
-        "git-source": { git: "https://github.com/example/repo.git" },
+        "website-two": { website: { url: "https://example.test/two" } },
       },
     };
     const messages: string[] = [];
     try {
       await ensureSourceCaches(config, { onProgress: (message) => messages.push(message) });
-      expect(websiteSpy).toHaveBeenCalledTimes(1);
-      expect(gitSpy).toHaveBeenCalledTimes(1);
+      expect(websiteSpy).toHaveBeenCalledTimes(2);
       // One "Hydrating source i/2: <name>" event per source, fired BEFORE
       // that source's sync resolves — proving the caller sees progress
       // while a slow sync is still in flight, not only after the whole call
@@ -681,36 +680,10 @@ describe("ensureSourceCaches", () => {
       expect(messages.filter((m) => /^Hydrating source \d+\/2: /.test(m))).toHaveLength(2);
     } finally {
       websiteSpy.mockRestore();
-      gitSpy.mockRestore();
-    }
-  });
-
-  test("git and website sources are still refreshed via the consolidated loop (characterization)", async () => {
-    const gitSpy = spyOn(gitProvider, "ensureGitMirror").mockResolvedValue(undefined);
-    const websiteSpy = spyOn(websiteIngest, "ensureWebsiteMirror").mockResolvedValue({
-      rootDir: "/tmp/root",
-      stashDir: "/tmp/stash",
-      manifestPath: "/tmp/manifest.json",
-    });
-    const config: AkmConfig = {
-      semanticSearchMode: "off",
-      bundles: {
-        "git-source": { git: "https://github.com/example/repo" },
-        "website-source": { website: { url: "https://example.com/docs" } },
-      },
-    };
-    try {
-      await ensureSourceCaches(config);
-      expect(gitSpy).toHaveBeenCalledTimes(1);
-      expect(websiteSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      gitSpy.mockRestore();
-      websiteSpy.mockRestore();
     }
   });
 
   test("the index path never forces a sync", async () => {
-    const gitSpy = spyOn(gitProvider, "ensureGitMirror").mockResolvedValue(undefined);
     const websiteSpy = spyOn(websiteIngest, "ensureWebsiteMirror").mockResolvedValue({
       rootDir: "/tmp/root",
       stashDir: "/tmp/stash",
@@ -718,45 +691,26 @@ describe("ensureSourceCaches", () => {
     });
     const config: AkmConfig = {
       semanticSearchMode: "off",
-      bundles: {
-        "git-source": { git: "https://github.com/example/repo" },
-        "website-source": { website: { url: "https://example.com/docs" } },
-      },
+      bundles: { "website-source": { website: { url: "https://example.com/docs" } } },
     };
 
     try {
       await ensureSourceCaches(config);
 
-      expect(gitSpy).toHaveBeenCalledTimes(1);
-      expect(gitSpy.mock.calls[0]?.[2]?.force).not.toBe(true);
       expect(websiteSpy).toHaveBeenCalledTimes(1);
       expect(websiteSpy.mock.calls[0]?.[1]?.force).not.toBe(true);
     } finally {
-      gitSpy.mockRestore();
       websiteSpy.mockRestore();
     }
   });
 
-  test("provider sync({ force: true }) (the `akm bundle update` path) forces the mirrors", async () => {
-    const gitSpy = spyOn(gitProvider, "ensureGitMirror").mockResolvedValue(undefined);
+  test("provider sync({ force: true }) (the `akm bundle update` path) forces the mirror", async () => {
     const websiteSpy = spyOn(websiteIngest, "ensureWebsiteMirror").mockResolvedValue({
       rootDir: "/tmp/root",
       stashDir: "/tmp/stash",
       manifestPath: "/tmp/manifest.json",
     });
     try {
-      const git = resolveSourceProviderFactory("git")?.({
-        type: "git",
-        url: "https://github.com/example/repo",
-        name: "git-source",
-      });
-      await git?.sync?.({ force: true });
-      expect(gitSpy).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
-        requireRepoDir: true,
-        writable: false,
-        force: true,
-      });
-
       const website = createWebsiteProvider({
         type: "website",
         url: "https://example.com/docs",
@@ -768,45 +722,7 @@ describe("ensureSourceCaches", () => {
         force: true,
       });
     } finally {
-      gitSpy.mockRestore();
       websiteSpy.mockRestore();
     }
-  });
-
-  describe("git source materialization", () => {
-    const url = "https://github.com/example/aged-repo";
-    const config: AkmConfig = { semanticSearchMode: "off", bundles: { aged: { git: url } } };
-
-    function materialize(): ReturnType<typeof gitProvider.getCachePaths> {
-      const cachePaths = gitProvider.getCachePaths(gitProvider.parseGitRepoUrl(url).canonicalUrl);
-      fs.mkdirSync(path.join(cachePaths.repoDir, "content"), { recursive: true });
-      fs.writeFileSync(cachePaths.indexPath, "[]", "utf8");
-      return cachePaths;
-    }
-
-    test("a materialized source is not fetched on index, however old its marker is", async () => {
-      const cachePaths = materialize();
-      const longAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-      fs.utimesSync(cachePaths.indexPath, longAgo, longAgo);
-      const cloneSpy = spyOn(gitInstall, "cloneRepo").mockImplementation(() => {});
-      try {
-        await ensureSourceCaches(config);
-        expect(cloneSpy).not.toHaveBeenCalled();
-      } finally {
-        cloneSpy.mockRestore();
-      }
-    });
-
-    test("a source that was never materialized is fetched on index", async () => {
-      const cachePaths = materialize();
-      fs.rmSync(cachePaths.rootDir, { recursive: true, force: true });
-      const cloneSpy = spyOn(gitInstall, "cloneRepo").mockImplementation(() => {});
-      try {
-        await ensureSourceCaches(config);
-        expect(cloneSpy).toHaveBeenCalledTimes(1);
-      } finally {
-        cloneSpy.mockRestore();
-      }
-    });
   });
 });

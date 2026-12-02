@@ -19,16 +19,8 @@ import type { InstallKind } from "../../registry/types";
 export interface SyncOptions {
   /** Force a fresh fetch even when cached content is still valid. */
   force?: boolean;
-  /** Treat the cloned repo as writable (keeps `.git` and pulls instead of re-cloning). */
+  /** Record the install as writable (a local directory). */
   writable?: boolean;
-  /** Existing writable content root to update in place without changing its durable path. */
-  writableRoot?: string;
-  /** Configured roots that must still exist in the fetched revision. */
-  writableRequiredRoots?: readonly string[];
-  /** Resolved HTTPS bearer credential. Never persisted or included in diagnostics. */
-  credential?: string;
-  /** The bundle's name, for messages about its checkout. */
-  name?: string;
 }
 
 export interface SourceLockData {
@@ -56,6 +48,4 @@ export interface SourceLockData {
   writable?: boolean;
   /** ISO timestamp at which the sync resolved. */
   syncedAt: string;
-  /** Set when an existing writable checkout was pulled in place. */
-  pulled?: true;
 }

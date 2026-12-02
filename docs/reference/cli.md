@@ -1602,7 +1602,7 @@ See [Workflows](workflows.md) for the complete authoring contract.
 | Input | What happens |
 | --- | --- |
 | `akm bundle add ~/.claude/skills` | Registers a local directory as a `filesystem` source |
-| `akm bundle add github:owner/repo` | Clones the repo into akm's cache as a `git` source |
+| `akm bundle add github:owner/repo` | Clones the repo into `<data dir>/bundles/<name>` as a `git` source |
 | `akm bundle add @scope/pkg` | Installs the npm package as an `npm` source |
 | `akm bundle add https://docs.example.com` | Crawls and caches a website as a `website` source |
 | `akm bundle add akm --adapter secret-tool` | Adds the keyring `akm` as a `location` bundle (`--adapter azure-key-vault`: a vault); the ref is the store's name |
@@ -1659,6 +1659,12 @@ akm bundle update <name>
 
 `root` is relative to the detected stash root of the checkout, not always the
 repo root, and takes effect on the next `bundle update` or `akm index`.
+
+Every git bundle, writable or read-only, is a full clone at
+`<data dir>/bundles/<name>`, made by `akm bundle add` or `akm setup`; `akm
+bundle update` clones a git bundle that has none. No `akm.lock` row is written
+for a git bundle. A checkout an older akm kept in its cache is still read until
+`akm migrate apply` moves it there (see [migrate](#migrate)).
 
 A detached checkout cannot be a bundle: `akm bundle add` refuses a local
 directory that is a git checkout with a detached HEAD, naming it. Check out a
@@ -1755,28 +1761,32 @@ akm bundle remove my-provider --yes        # Skip the confirmation prompt
 | --- | --- |
 | `-y`, `--yes` | Skip the confirmation prompt |
 
-A git bundle whose content is a checkout, writable or not, is unregistered and its
-checkout is left on disk, since it can hold work akm cannot see (ignored files such
-as `env/` and `secrets/`, stashes, other branches). The result names it in
+A writable git bundle is unregistered and its checkout is left on disk, since it
+can hold work akm cannot see (ignored files such as `env/` and `secrets/`, stashes,
+other branches). So is a checkout an older akm kept anywhere but
+`<data dir>/bundles/<name>`, writable or not. The result names it in
 `removed.keptCheckout` and a warning names it: `Git bundle "<name>": the checkout
 at <dir> was left on disk; delete it when you no longer need it, or re-add with
 --writable to use it again`.
 
-akm deletes only what it created: a read-only snapshot inside akm's cache, which
-holds no `.git`. A lockless git source (`--provider git`) keeps its mirror, and its
-removal is refused (exit 78, `SOURCE_HAS_LOCAL_WORK`) while the mirror holds local
+akm deletes only what it created: a read-only bundle's clone in
+`<data dir>/bundles`, or a read-only snapshot inside akm's cache. Removing a
+read-only clone is refused (exit 78, `SOURCE_HAS_LOCAL_WORK`) while it holds local
 work: uncommitted files (up to five are named) or commits that are not on its
 upstream. The error names the checkout, the paths and the commits. Push, move or
 discard them, then remove again; there is no flag that bypasses the refusal.
+Ignored files are not local work: they are deleted with the clone.
 
 ### bundle update
 
 Update one bundle, or refresh every configured bundle with `--all`. A git
-bundle's checkout is pulled in place: a git bundle, a registry-installed git
-bundle and a path bundle whose directory is a git checkout are all brought up to
-date the same way, described below. A read-only install without a checkout is
-fetched into the directory of its resolved revision. Filesystem bundles require
-no hydration; update reconciles their current files into the index immediately.
+bundle's checkout is pulled in place: a git bundle and a path bundle whose
+directory is a git checkout are brought up to date the same way, described
+below. A git bundle with no checkout is cloned into `<data dir>/bundles/<name>`.
+A read-only git snapshot an older akm extracted, with no `.git`, is skipped,
+with a reason naming `akm migrate apply`, which clones it. Filesystem bundles
+require no hydration; update reconciles their current files into the index
+immediately.
 
 ```sh
 akm bundle update npm:@scope/pkg
@@ -1791,7 +1801,7 @@ akm bundle update --all --force   # Force fresh download even if version is unch
 | `--allow-dangerous-env-keys` | Deprecated, no effect. An update no longer scans env files for process-hijacking keys. Accepted through 0.10 so existing scripts keep working. |
 | `-y`, `--yes` | Deprecated, no effect. An update never asks before pruning old install directories of a read-only bundle; they are a re-fetchable cache. Accepted through 0.10 so existing scripts keep working. |
 
-A read-only git or npm bundle whose upstream revision still matches its lock
+A read-only npm bundle whose upstream revision still matches its lock
 is left exactly as it is: nothing is fetched or replaced, and the update
 reports it as unchanged, with the `installedAt` of the install that is there.
 Pulling a git checkout fetches the branch it is on from origin
@@ -1811,17 +1821,15 @@ upstream is pulled too, and origin is fetched however its URL is spelled.
   the upstream brings is staged, so git takes it as merged. Any other local
   change in the way is refused, and git leaves it as it was.
 - No origin, or a branch origin does not have (`... <branch> is not on origin;
-  nothing pulled.`), fails a git or registry bundle. A path bundle is your own
+  nothing pulled.`), fails a git bundle. A path bundle is your own
   repository, so it is skipped instead, with the reason (`local-only` or
   `<branch> is not on origin`), and the update exits 0.
 
 An update never deletes unpushed commits or
 uncommitted files in a git checkout: a refusal is exit 78
-(`SOURCE_HAS_LOCAL_WORK`), naming the commits and paths and the checkout. An
-update of a bundle set `writable: false` moves it off its checkout to a read-only
-snapshot and leaves the checkout on disk, as it is; the item's `keptCheckout` and
-the same warning as `bundle remove` name it. A re-add with `akm bundle add` does
-the same, with `keptCheckout` in its result. A real revision change installs the new revision
+(`SOURCE_HAS_LOCAL_WORK`), naming the commits and paths and the checkout. A
+re-add with `akm bundle add` pulls the checkout the same way, with or without
+`--writable`. For an npm bundle, a real revision change installs the new revision
 beside the old one, keeps the immediately previous revision directory (a task
 or workflow may still be running from it) and removes older ones. A revision
 directory another bundle still references is kept.
@@ -1833,12 +1841,8 @@ that the bundle was updated but its index was not refreshed, then fails with the
 original error; `akm index` or the next scheduled build indexes it.
 
 An update reindexes incrementally: only directories whose files changed are
-re-read, and `akm index --full` is the explicit full pass. A writable Git
-install whose checkout is at the revision its lock records after the pull
-writes nothing and builds no index (the result reports `changed.any: false`);
-`--force` skips that shortcut, but never a refusal over local work. Local edits
-in a writable checkout are not part of an update: they reach the index with the
-next `akm index` or scheduled build.
+re-read, and `akm index --full` is the explicit full pass. `--force` never skips
+a refusal over local work.
 
 The `index` block of an update reports `semanticStatus`, the state the index
 recorded at its last embedding pass (the one `akm doctor info` reports), read from
@@ -1849,8 +1853,9 @@ A failed fetch leaves the checkout, the lock and the index untouched. A read-onl
 install's new revision is fetched into a directory of its own and the previous
 one stays until the lock names the new one; a `--force` re-download of an npm
 bundle at the version it already has replaces its directory only once the
-download succeeds. `akm index` never fetches into a writable git checkout; only
-`akm bundle update` pulls it. AKM holds its
+download succeeds. `akm index` never clones or fetches a git bundle: it skips one
+with no checkout and warns, naming `akm bundle update <name>`; only `akm bundle
+update` pulls a checkout. AKM holds its
 asset-mutation lease through a pull's fast-forward or merge; all AKM
 writers cooperate with this lease, but a non-cooperating local process is not
 excluded. Do not edit a git checkout from another process while its update is
@@ -1902,7 +1907,9 @@ akm bundle rename old-name new-name --dry-run   # Show the plan; write nothing
 bundle add` enforces) or the rename fails before any write. Rewritten: the
 config `bundles` key; `defaultBundle`/`defaultWriteTarget` when they name the
 old id; every `scheduler.enabled[].ref` with the old `<old>//` prefix; the
-lockfile entry id; every indexed entry's `bundle_id`/ref; and this tool's own
+lockfile entry id; a git bundle's checkout at `<data dir>/bundles/<old>`, moved
+to `<data dir>/bundles/<new>` (refused when that directory exists) and
+reindexed; every indexed entry's `bundle_id`/ref; and this tool's own
 state rows that name the old bundle (the `bundle_id` of every proposal, improve
 run and improve-ledger row, which follow a bundle by its name; `proposals.ref`,
 a pending proposal's write target, workflow `task_history.target_ref`, `workflow_runs.workflow_ref`,
@@ -2924,10 +2931,22 @@ The steps, in the order they run. Each one's plan section has the step's name:
    names assets by ref, in one transaction after a copy of `state.db`
    (`state.db.pre-proposal-records.bak`). Until then every command reads them as
    converted and warns once; `status` says `proposal records: <n> to rewrite`;
-8. `workflowFiles`: report only. The workflow files that remain in writable
+8. `bundleCheckouts`: each git bundle's checkout an older akm kept in its cache,
+   brought to `<data dir>/bundles/<name>` under the asset-mutation lease. A
+   registry install or lockless mirror is renamed into place; a failed rename
+   fails that bundle with the OS error. A read-only snapshot, which has no
+   `.git`, is cloned into `.<name>.akm-tmp` and renamed into place; a clone that
+   fails (offline, say) fails that bundle, and the next apply tries again. An
+   existing `<data dir>/bundles/<name>` is never replaced. When the content was a
+   subdirectory of the checkout, the bundle's `root` is set to it. The bundle's
+   git row in `akm.lock` is then deleted, and the library reindexed; rows of
+   bundles not in config are left alone. `status` says
+   `git bundle checkouts: <n> to bring to $DATA/bundles`; a failed bundle is a
+   blocker naming it and the reason;
+9. `workflowFiles`: report only. The workflow files that remain in writable
    bundles, counted by bundle as `akm doctor` counts them. A workflow file is
    converted only when it is named (step 3); workflows are removed in 0.11;
-9. `scheduler`: this installation's per-task rows in the OS scheduler, in every
+10. `scheduler`: this installation's per-task rows in the OS scheduler, in every
    shape an earlier akm wrote (`--scheduler-context` rows included), moved to
    the one row that runs [`akm task dispatch`](#task-dispatch) every minute
    (`rows`, the rows that move, and `enabled`, the refs dispatch starts). It is

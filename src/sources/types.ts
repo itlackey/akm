@@ -287,8 +287,6 @@ export interface AddResponse {
     extractedDir: string;
     installedAt: string;
   };
-  /** The checkout a re-add moved the bundle off (it was set `writable: false`), left on disk for the person. */
-  keptCheckout?: string;
   /** Present for local directory adds (routed to stashes config) */
   sourceAdded?:
     | {
@@ -387,7 +385,7 @@ export interface RemoveResponse {
     ref: string;
     cacheDir: string;
     stashRoot: string;
-    /** The bundle's git checkout, writable or not, which remove leaves on disk for the person to delete. */
+    /** A writable git bundle's checkout, which remove leaves on disk for the person to delete. */
     keptCheckout?: string;
   };
   config: {
@@ -419,8 +417,6 @@ export interface UpdateResultItem {
     revision: boolean;
     any: boolean;
   };
-  /** The checkout this update moved the bundle off (it was set `writable: false`), left on disk for the person. */
-  keptCheckout?: string;
 }
 
 /**

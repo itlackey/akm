@@ -9,6 +9,7 @@
  */
 
 import type { MigrationPlanSections } from "./run";
+import { bundleCheckoutsStep } from "./steps/bundle-checkouts/step";
 import { bundlePolicyStep } from "./steps/bundle-policy/step";
 import { configFileStep } from "./steps/config-file/step";
 import { contentRefsStep } from "./steps/content-refs/step";
@@ -58,6 +59,9 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
   // After the state migrations (the proposals table is as current as this akm reads) and the config (the bundles an
   // old record named).
   proposalRecordsStep,
+  // After the config: it moves each git bundle's checkout to `$DATA/bundles/<name>` and may set its `root`.
+  // FLOOR(0.11.0).
+  bundleCheckoutsStep,
   // Report only, last: after the named conversions, so a workflow file removed since is not counted.
   workflowFilesStep,
   // Last: it reads the config and the task files the steps above settle, and moves the OS scheduler's per-task rows to

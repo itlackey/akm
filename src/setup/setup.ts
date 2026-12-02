@@ -43,9 +43,9 @@ import { ConfigError, UsageError } from "../core/errors";
 import { getConfigPath, getDefaultStashDir, isTransientStashPath } from "../core/paths";
 import { warn, warnOnce } from "../core/warn";
 import { buildIndex, isSkippedIndexBuild } from "../indexer/index-build";
-import { readLockfile } from "../integrations/lockfile";
 import { checkEmbeddingAvailability } from "../llm/embedder";
 import { effectiveEmbedding } from "../llm/embedders/connection";
+import { cloneMissingBundles } from "../sources/providers/git-checkout";
 import { type DetectedEnvironment, detectEnvironment, renderDetectionSummary } from "./detect";
 import { bail, prompt } from "./prompt";
 import { prepareSemanticSearchAssets } from "./semantic-assets";
@@ -58,7 +58,7 @@ import { type SemanticSearchChoice, stepEmbeddings } from "./steps/embeddings";
 import { type HarnessStepResult, stepHarnesses } from "./steps/harnesses";
 import { stepOutputConfig } from "./steps/output";
 import { stepAgentPlatforms } from "./steps/platforms";
-import { stepAdditionalSources, stepAddSources, stepRegistries } from "./steps/sources";
+import { managedBundleIds, stepAdditionalSources, stepAddSources, stepRegistries } from "./steps/sources";
 import { stepStashDir } from "./steps/stashdir";
 import { stepScheduledTasks } from "./steps/tasks";
 import { describeRuns, type SetupRuns } from "./summary";
@@ -257,6 +257,7 @@ async function saveSetupConfig<T>(
     precommit,
     options,
   );
+  cloneMissingBundles(result.config);
   return { config: result.config, precommit: result.precommit };
 }
 
@@ -265,11 +266,6 @@ function removedBundles(before: AkmConfig, saved: AkmConfig): RemovedBundle[] {
   return Object.entries(before.bundles ?? {})
     .filter(([id]) => !(id in (saved.bundles ?? {})))
     .map(([id, entry]) => ({ id, path: entry.path ?? entry.git ?? entry.website?.url ?? entry.npm ?? null }));
-}
-
-/** Registry-managed bundles are not editable through setup's source picker. */
-function managedBundleIds(): Set<string> {
-  return new Set(readLockfile().map((entry) => entry.id));
 }
 
 function setupSourceDescriptor(source: SourceConfigEntry): BundleConfigEntry | undefined {

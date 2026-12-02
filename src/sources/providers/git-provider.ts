@@ -3,18 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { createHash } from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
-import { akmOwnedDirNames } from "../../core/assets/gate";
-import { resolveSecret, type SourceConfigEntry } from "../../core/config/config";
+import type { SourceConfigEntry } from "../../core/config/config";
 import { ConfigError, UsageError } from "../../core/errors";
 import { getRegistryIndexCacheDir } from "../../core/paths";
 import { validateGitUrl } from "../../registry/resolve";
-import { withFreshnessCache } from "../freshness";
-import type { SyncOptions as ProviderSyncOptions, SourceProvider } from "../provider";
+import type { SourceProvider } from "../provider";
 import { gitBundleCheckout } from "./git-checkout";
-import { assertCheckoutHasNoLocalWork, cloneRepo } from "./git-install";
-import type { SourceLockData, SyncOptions } from "./install-types";
 import { sanitizeString } from "./provider-utils";
 
 export interface ParsedRepoUrl {
@@ -24,12 +19,8 @@ export interface ParsedRepoUrl {
 }
 
 /**
- * Git source provider — clones (and re-pulls) a remote repo into a local
- * cache directory. Implements the {@link SourceProvider} interface.
- *
- * Reading is the indexer's job — this class doesn't implement `search` or
- * `show`. Install refs are materialized by `syncFromRef`; this provider only
- * refreshes configured Git sources.
+ * Git source provider: where a configured git bundle's checkout is ({@link gitBundleCheckout}). It never clones or
+ * fetches: `akm bundle add`, `akm bundle update` and `akm setup` do.
  */
 export class GitSourceProvider implements SourceProvider {
   readonly kind = "git" as const;
@@ -43,116 +34,18 @@ export class GitSourceProvider implements SourceProvider {
 
   path(): string {
     const checkout = gitBundleCheckout(this.#config);
-    if (!checkout) throw new ConfigError("git bundle has no URL");
+    if (!checkout) {
+      throw new ConfigError(`Git bundle "${this.name}" has no checkout; run \`akm bundle update ${this.name}\`.`);
+    }
     return checkout.contentRoot;
   }
-
-  async sync(options?: ProviderSyncOptions): Promise<void> {
-    await syncMirroredRepo(this.#config, {
-      force: options?.force,
-      ...(this.#config.credential
-        ? { credential: resolveSecret(this.#config.credential, options?.secrets?.resolveSecret) }
-        : {}),
-    });
-  }
 }
 
-// ── Cache management ────────────────────────────────────────────────────────
-
-export function getCachePaths(repoUrl: string): {
-  rootDir: string;
-  repoDir: string;
-  indexPath: string;
-} {
+/** TODO(0.11:reader-conversions): the mirror an older akm cloned a lockless git bundle into, keyed by its URL. */
+export function getCachePaths(repoUrl: string): { rootDir: string; repoDir: string } {
   const key = createHash("sha256").update(repoUrl).digest("hex").slice(0, 16);
   const rootDir = path.join(getRegistryIndexCacheDir(), `git-${key}`);
-
-  return {
-    rootDir,
-    repoDir: path.join(rootDir, "repo"),
-    indexPath: path.join(rootDir, "index.json"),
-  };
-}
-
-export async function ensureGitMirror(
-  repo: ParsedRepoUrl,
-  cachePaths: ReturnType<typeof getCachePaths>,
-  options?: {
-    requireRepoDir?: boolean;
-    writable?: boolean;
-    force?: boolean;
-    credential?: string;
-  },
-): Promise<void> {
-  const requireRepoDir = options?.requireRepoDir === true;
-  const writable = options?.writable === true;
-
-  await withFreshnessCache({
-    markerPath: cachePaths.indexPath,
-    force: options?.force === true,
-    isUsable: () => !requireRepoDir || hasExtractedRepo(cachePaths.repoDir),
-    refresh: async () => {
-      // A writable checkout is the person's: the index never fetches into it; `akm bundle update` pulls it.
-      if (writable && fs.existsSync(path.join(cachePaths.repoDir, ".git"))) return;
-      fs.mkdirSync(cachePaths.rootDir, { recursive: true });
-      // A checkout is replaced by the clone: only one without local work may be.
-      assertCheckoutHasNoLocalWork(cachePaths.repoDir, `Git source checkout at ${cachePaths.repoDir}`);
-      cloneRepo(repo.cloneUrl, repo.ref, cachePaths.repoDir, writable, options?.credential);
-      // Touch index file to track freshness
-      fs.writeFileSync(cachePaths.indexPath, "[]", { encoding: "utf8", mode: 0o600 });
-    },
-  });
-}
-
-/**
- * Sync mode for a long-lived configured git stash. Mirrors the repo into the
- * shared registry-index cache and exposes the working tree as the stash
- * content directory. A mirror that already exists is reused unless `force`.
- */
-export async function syncMirroredRepo(config: SourceConfigEntry, options?: SyncOptions): Promise<SourceLockData> {
-  if (!config.url) {
-    throw new ConfigError("git stash entry requires a URL when no install ref is supplied");
-  }
-  const repo = parseGitRepoUrl(config.url);
-  const cachePaths = getCachePaths(repo.canonicalUrl);
-  await ensureGitMirror(repo, cachePaths, {
-    requireRepoDir: true,
-    writable: options?.writable ?? config.writable === true,
-    force: options?.force,
-    credential: options?.credential,
-  });
-
-  const syncedAt = new Date().toISOString();
-  const contentDir = cachePaths.repoDir;
-  return {
-    id: repo.canonicalUrl,
-    source: "git",
-    ref: repo.canonicalUrl,
-    artifactUrl: repo.canonicalUrl,
-    contentDir,
-    cacheDir: cachePaths.rootDir,
-    extractedDir: contentDir,
-    writable: options?.writable ?? config.writable === true,
-    syncedAt,
-  };
-}
-
-function hasExtractedRepo(repoDir: string): boolean {
-  try {
-    if (!fs.statSync(repoDir).isDirectory()) return false;
-    if (fs.statSync(path.join(repoDir, "content")).isDirectory()) return true;
-  } catch {
-    /* fall through to root-layout detection */
-  }
-
-  try {
-    if (!fs.statSync(repoDir).isDirectory()) return false;
-    // The "any type dir present" test is sourced from the `akm` adapter's directories.
-    const ownedDirs = akmOwnedDirNames(repoDir);
-    return ownedDirs.some((dirName) => fs.existsSync(path.join(repoDir, dirName)));
-  } catch {
-    return false;
-  }
+  return { rootDir, repoDir: path.join(rootDir, "repo") };
 }
 
 export function parseGitRepoUrl(rawUrl: string): ParsedRepoUrl {
@@ -162,7 +55,7 @@ export function parseGitRepoUrl(rawUrl: string): ParsedRepoUrl {
 
   // SSH shorthand: git@host:path — valid as-is, delegated to system git credentials
   if (/^git@[^:]+:.+$/.test(rawUrl)) {
-    return { cloneUrl: rawUrl, ref: null, canonicalUrl: rawUrl };
+    return { ...withRef(rawUrl), canonicalUrl: rawUrl };
   }
 
   // Validate URL scheme is safe before parsing
@@ -220,5 +113,12 @@ export function parseGitRepoUrl(rawUrl: string): ParsedRepoUrl {
   } catch {
     // URL failed to parse — fall back to raw (validateGitUrl already accepted it)
   }
-  return { cloneUrl: rawUrl, ref: null, canonicalUrl };
+  return { ...withRef(rawUrl), canonicalUrl };
+}
+
+/** A non-GitHub locator's `#<ref>` suffix (`akm bundle add git+<url>#<ref>` stores it so): git cannot clone it as part of the URL. */
+function withRef(rawUrl: string): { cloneUrl: string; ref: string | null } {
+  const hash = rawUrl.indexOf("#");
+  if (hash < 0) return { cloneUrl: rawUrl, ref: null };
+  return { cloneUrl: rawUrl.slice(0, hash), ref: rawUrl.slice(hash + 1) || null };
 }

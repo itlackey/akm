@@ -372,13 +372,13 @@ export async function ensureSourceCaches(
   const materialize = options?.materialize !== false;
   const onProgress = options?.onProgress ?? (() => {});
   // Polymorphic refresh: walk every enabled source through its registered
-  // provider and call `sync()`. Every cache-backed kind (git, website, npm)
-  // refreshes the same way — a bad source warns and is skipped without
-  // aborting the others. Where a git bundle's content is read from is
-  // gitBundleCheckout's. Provider projection comes only from `bundles`.
+  // provider and call `sync()` — a bad source warns and is skipped without
+  // aborting the others. A git bundle is never cloned or fetched here: one with
+  // no checkout is skipped with a warning naming
+  // `akm bundle update`. Provider projection comes only from `bundles`.
   //
   // DISTINCTION (deliberately NOT lock-first): refresh derives the PROVIDER's
-  // own cache path to git-pull/re-materialize INTO — that derived path is where
+  // own cache path to re-materialize INTO — that derived path is where
   // content ENDS UP; the lock's `localRoot` merely records the result. So this
   // path correctly uses the provider, not the shared `lockContentRootFor`
   // resolver that reads/writes use to agree on where content already IS.
@@ -390,6 +390,16 @@ export async function ensureSourceCaches(
   const toSync: import("../../sources/provider").SourceProvider[] = [];
   for (const entry of getSources(cfg)) {
     if (entry.enabled === false) continue;
+    if (entry.type === "git") {
+      const content = resolveEntryContent(entry);
+      if (!("dir" in content && isMaterializedDir(content.dir))) {
+        warn(
+          `Warning: git bundle "${entry.name}" has no checkout; skipping it. ` +
+            `Run \`akm bundle update ${entry.name}\` to clone it.`,
+        );
+      }
+      continue;
+    }
     const lockedRoot = lockContentRootFor(entry.name, entry.type);
     if (lockedRoot) {
       if (!isMaterializedDir(lockedRoot)) {

@@ -310,6 +310,11 @@ export function getLockfileLockPath(): string {
   return path.join(getDataDir(), "akm.lock.lck");
 }
 
+/** Where every git bundle akm clones lives: `$DATA/bundles/<name>`. */
+export function getBundlesDir(): string {
+  return path.join(getDataDir(), "bundles");
+}
+
 export function getRegistryCacheDir(): string {
   return path.join(getCacheDir(), "registry");
 }

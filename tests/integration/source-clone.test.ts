@@ -7,7 +7,7 @@ import { akmClone } from "../../src/commands/sources/source-clone";
 import { writeAssets } from "../../src/core/assets/write";
 import { saveConfig } from "../../src/core/config/config";
 import { ConfigError, UsageError } from "../../src/core/errors";
-import { getDbPath } from "../../src/core/paths";
+import { getDataDir, getDbPath } from "../../src/core/paths";
 import { _setWarnSinkForTests } from "../../src/core/warn";
 import { akmIndex } from "../../src/indexer/indexer";
 import { writeLockfile } from "../../src/integrations/lockfile";
@@ -272,9 +272,9 @@ describe("akmClone", () => {
     expect(warnings.some((message) => message.includes("will not appear in search until that is fixed"))).toBe(true);
   });
 
-  test("rejects an unmaterialized writable Git target before copying", async () => {
+  test("rejects a writable Git target with no checkout before copying", async () => {
     const url = "https://example.invalid/akm/unmaterialized-clone-target.git";
-    const repo = getCachePaths(parseGitRepoUrl(url).canonicalUrl).repoDir;
+    const repo = path.join(getDataDir(), "bundles", "team");
     writeFile(path.join(searchPathDir, "scripts", "deploy.sh"), "echo deploy\n");
     saveConfig({
       semanticSearchMode: "off",
@@ -289,7 +289,7 @@ describe("akmClone", () => {
     );
 
     expect(error).toBeInstanceOf(ConfigError);
-    expect((error as Error).message).toContain("refusing to write without a commit boundary");
+    expect((error as Error).message).toContain('Source "team" has no resolvable on-disk path');
     expect(fs.existsSync(path.join(repo, "scripts", "deploy.sh"))).toBe(false);
   });
 

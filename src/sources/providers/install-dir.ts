@@ -5,19 +5,15 @@
 import fs from "node:fs";
 import { isWithin, toErrorMessage } from "../../core/common";
 import { findGitRepoRoot } from "../../core/git-path-safety";
-import { getCacheDir, getRegistryCacheDir } from "../../core/paths";
+import { getBundlesDir, getCacheDir, getRegistryCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
 import { isDirectory } from "./provider-utils";
 
 /**
- * The checkout a bundle's install root `from` was in, when `bundle remove`, a re-add or an update moves the bundle off
- * it (to `to`, or nowhere): akm leaves it on disk and says so, naming it for the person to delete. A local install's
- * directory is the person's own, so it is never named.
+ * A writable git bundle's checkout, when `bundle remove` unregisters the bundle: akm leaves it on disk and says so,
+ * naming it for the person to delete.
  */
-export function leaveCheckout(bundle: string, source: string, from: string, to?: string): string | undefined {
-  if (source === "local") return undefined;
-  const dir = findGitRepoRoot(from, getCacheDir());
-  if (!dir || (to !== undefined && isWithin(to, dir))) return undefined;
+export function leaveCheckout(bundle: string, dir: string): string {
   warn(
     `Git bundle "${bundle}": the checkout at ${dir} was left on disk; delete it when you no longer need it, ` +
       "or re-add with --writable to use it again",
@@ -26,14 +22,16 @@ export function leaveCheckout(bundle: string, source: string, from: string, to?:
 }
 
 /**
- * The directory akm deletes for an install root it stops using: the root itself, when it is a snapshot inside akm's
- * registry cache, which akm created. Undefined for anything else. akm never deletes a git checkout: it can hold work
- * no check sees (ignored files such as `env/` and `secrets/`, stashes, other branches). A read-only install keeps no
- * `.git`, so a checkout in the cache is one that was writable.
+ * The directory akm deletes for a read-only install root it stops using: a snapshot akm extracted into its registry
+ * cache, or the clone akm made in `$DATA/bundles`. Undefined for anything else, any other git checkout included: one
+ * can hold work no check sees (ignored files such as `env/` and `secrets/`, stashes, other branches). A writable
+ * bundle's checkout is never passed here.
  */
 export function deletableSnapshotDir(localRoot: string): string | undefined {
-  if (!localRoot || !isDirectory(localRoot) || !isWithin(localRoot, getRegistryCacheDir())) return undefined;
-  return findGitRepoRoot(localRoot, getCacheDir()) ? undefined : localRoot;
+  if (!localRoot || !isDirectory(localRoot)) return undefined;
+  const checkout = findGitRepoRoot(localRoot, getCacheDir());
+  if (checkout) return isWithin(checkout, getBundlesDir()) ? checkout : undefined;
+  return isWithin(localRoot, getRegistryCacheDir()) ? localRoot : undefined;
 }
 
 /**

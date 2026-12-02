@@ -23,6 +23,7 @@ import { getRegistryCacheDir } from "../../src/core/paths";
 import { akmIndex } from "../../src/indexer/indexer";
 import { readLockfile } from "../../src/integrations/lockfile";
 import * as gitProvider from "../../src/sources/providers/git";
+import * as gitCheckout from "../../src/sources/providers/git-checkout";
 import * as syncFromRefModule from "../../src/sources/providers/sync-from-ref";
 import { seedLockEntries } from "../_helpers/lockfile";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, withMockedFetch } from "../_helpers/sandbox";
@@ -41,7 +42,7 @@ function makeStashDir(base: string): void {
   }
 }
 
-function git(repoDir: string, args: string[]): string {
+function _git(repoDir: string, args: string[]): string {
   const result = gitProvider.runGit(["-C", repoDir, ...args]);
   if (result.status !== 0) throw new Error(result.stderr.trim() || `git ${args.join(" ")} failed`);
   return result.stdout.trim();
@@ -70,23 +71,11 @@ afterEach(() => {
   stashDir = "";
 });
 
-/** Mock `syncMirroredRepo` to mirror a repo into its cache, as the git provider does. */
-function mockGitMirror(): ReturnType<typeof spyOn> {
-  return spyOn(gitProvider, "syncMirroredRepo").mockImplementation(async (source) => {
-    const url = gitProvider.parseGitRepoUrl(source.url ?? "").canonicalUrl;
-    const paths = gitProvider.getCachePaths(url);
-    makeStashDir(paths.repoDir);
-    return {
-      id: url,
-      source: "git",
-      ref: url,
-      artifactUrl: url,
-      contentDir: paths.repoDir,
-      cacheDir: paths.rootDir,
-      extractedDir: paths.repoDir,
-      syncedAt: new Date().toISOString(),
-      writable: false,
-    };
+/** Mock `updateBundleCheckout` to clone a git bundle into its checkout, as `akm bundle update` does. */
+function mockGitClone(): ReturnType<typeof spyOn> {
+  return spyOn(gitCheckout, "updateBundleCheckout").mockImplementation((bundle) => {
+    makeStashDir(gitCheckout.bundleCheckoutDir(bundle.name ?? ""));
+    return undefined;
   });
 }
 
@@ -420,8 +409,8 @@ describe("issue #19: akm bundle update website sources", () => {
     expect(authenticatedApiRequests).toEqual(apiRequests);
   });
 
-  test("git source update refreshes configured git mirrors instead of treating them as local paths", async () => {
-    const syncSpy = mockGitMirror();
+  test("git source update brings the configured bundle's checkout up to date instead of treating it as a local path", async () => {
+    const syncSpy = mockGitClone();
 
     saveConfig({
       semanticSearchMode: "off",
@@ -435,40 +424,17 @@ describe("issue #19: akm bundle update website sources", () => {
     // `plainSynced` rather than vanishing into an empty `processed: []` that
     // renders identically to a true no-op.
     expect(result.plainSynced).toEqual([{ id: "test-git", kind: "git", ref: "https://github.com/example/repo" }]);
-    // updateGitSource refreshes the mirror once. The indexer is deliberately
-    // told not to hydrate again, otherwise a second fetch could bypass the
-    // audit boundary.
     expect(syncSpy).toHaveBeenCalledTimes(1);
-    expect(syncSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "test-git" }),
-      expect.objectContaining({ force: true, writable: false }),
-    );
-    // The mirror is at the live cache path.
-    const livePaths = gitProvider.getCachePaths("https://github.com/example/repo");
-    expect(fs.existsSync(path.join(livePaths.repoDir, "knowledge"))).toBe(true);
+    expect(syncSpy).toHaveBeenCalledWith(expect.objectContaining({ name: "test-git" }), false);
+    expect(fs.existsSync(path.join(gitCheckout.bundleCheckoutDir("test-git"), "knowledge"))).toBe(true);
     syncSpy.mockRestore();
   });
 });
 
 // ── Regression: update preserves source classification for writable github: entries ──
 
-describe("update preserves entry.source for writable installed entries", () => {
-  test("updating a github: entry stored as source:git preserves source:git and writable:true", async () => {
-    const stashRoot = createTmpDir("akm-qa-writable-stash-");
-    makeStashDir(stashRoot);
-    fs.writeFileSync(path.join(stashRoot, "knowledge", "revision.md"), "writable old\n");
-    const init = gitProvider.runGit(["init", stashRoot]);
-    if (init.status !== 0) throw new Error(init.stderr.trim() || "git init failed");
-    git(stashRoot, ["config", "user.name", "AKM QA"]);
-    git(stashRoot, ["config", "user.email", "qa@example.invalid"]);
-    git(stashRoot, ["remote", "add", "origin", "https://github.com/dimm-city/agent-stash.git"]);
-    git(stashRoot, ["add", "-A"]);
-    git(stashRoot, ["commit", "-m", "old revision"]);
-    const oldHead = git(stashRoot, ["rev-parse", "HEAD"]);
-    const oldBranch = git(stashRoot, ["symbolic-ref", "--short", "HEAD"]);
-    const oldOrigin = git(stashRoot, ["remote", "get-url", "origin"]);
-    const cacheDir = createTmpDir("akm-qa-writable-cache-");
-
+describe("re-adding a writable git bundle", () => {
+  test("without --writable keeps it writable and brings its checkout up to date as writable", async () => {
     saveConfig({
       semanticSearchMode: "off",
       bundles: {
@@ -480,132 +446,18 @@ describe("update preserves entry.source for writable installed entries", () => {
         },
       },
     });
-    seedLockEntries([
-      {
-        id: "dimm-city-agent-stash",
-        source: "git",
-        ref: "github:dimm-city/agent-stash",
-        localRoot: stashRoot,
-        installedAt: "2026-04-22T16:39:07.564Z",
-        resolvedRevision: oldHead,
-      },
-    ]);
-
-    // syncFromRef for a github: ref returns source: "github" — this is what
-    // triggered the bug: updateRegistryEntry was using synced.source ("github")
-    // instead of entry.source ("git"), causing the validator to reject writable:true.
-    let auditedHead = "";
-    const syncSpy = spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
-      const stagedRoot = options?.writableRoot;
-      if (!stagedRoot) throw new Error("writable update did not pass its checkout");
-      fs.writeFileSync(path.join(stagedRoot, "knowledge", "revision.md"), "writable audited new\n");
-      git(stagedRoot, ["add", "-A"]);
-      git(stagedRoot, ["commit", "-m", "audited revision"]);
-      auditedHead = git(stagedRoot, ["rev-parse", "HEAD"]);
-      return {
-        id: "github:dimm-city/agent-stash",
-        source: "github",
-        ref: "github:dimm-city/agent-stash",
-        artifactUrl: "https://github.com/dimm-city/agent-stash.git",
-        contentDir: stagedRoot,
-        cacheDir,
-        extractedDir: stagedRoot,
-        syncedAt: new Date().toISOString(),
-        resolvedRevision: auditedHead,
-      };
-    });
-    const mirrorSpy = spyOn(gitProvider, "syncMirroredRepo").mockResolvedValue({
-      id: "github:dimm-city/agent-stash",
-      source: "git",
-      ref: "github:dimm-city/agent-stash",
-      artifactUrl: "https://github.com/dimm-city/agent-stash.git",
-      contentDir: stashRoot,
-      cacheDir,
-      extractedDir: stashRoot,
-      syncedAt: new Date().toISOString(),
-      writable: true,
-    });
-
-    let result: Awaited<ReturnType<typeof akmUpdate>>;
-    try {
-      result = await akmUpdate({ target: "github:dimm-city/agent-stash", stashDir });
-      expect(syncSpy).toHaveBeenCalledTimes(1);
-      const updateOptions = syncSpy.mock.calls[0]?.[1];
-      // The live checkout is pulled in place: no staging copy.
-      expect(updateOptions).toEqual(expect.objectContaining({ force: false, writable: true, writableRoot: stashRoot }));
-      expect(updateOptions?.writableRequiredRoots).toEqual([stashRoot]);
-    } finally {
-      syncSpy.mockRestore();
-      mirrorSpy.mockRestore();
-    }
-
-    expect(result).toBeDefined();
-
-    const config = loadConfig();
-    const bundle = Object.values(config.bundles ?? {}).find((b) => b.registryId === "github:dimm-city/agent-stash");
-    expect(bundle).toBeDefined();
-    // Desired descriptor stays byte-for-byte policy-equivalent; only resolved lock state advances.
-    expect(bundle?.git).toBe("https://github.com/dimm-city/agent-stash.git");
-    expect(bundle?.writable).toBe(true);
-    expect(bundle?.adapter).toBe("okf");
-    // resolved revision lives in the lock and should be updated
-    const lock = readLockfile().find((e) => e.ref === "github:dimm-city/agent-stash");
-    expect(lock?.source).toBe("git");
-    expect(lock?.resolvedRevision).toBe(auditedHead);
-    expect(git(stashRoot, ["rev-parse", "HEAD"])).toBe(auditedHead);
-    expect(git(stashRoot, ["symbolic-ref", "--short", "HEAD"])).toBe(oldBranch);
-    expect(git(stashRoot, ["remote", "get-url", "origin"])).toBe(oldOrigin);
-  });
-
-  test("re-adding a writable install without --writable preserves and updates its checkout in place", async () => {
-    const stashRoot = createTmpDir("akm-qa-readd-writable-");
-    makeStashDir(stashRoot);
-    const cacheDir = createTmpDir("akm-qa-readd-cache-");
-    saveConfig({
-      semanticSearchMode: "off",
-      bundles: {
-        "dimm-city-agent-stash": {
-          git: "https://github.com/dimm-city/agent-stash.git",
-          registryId: "github:dimm-city/agent-stash",
-          adapter: "okf",
-          writable: true,
-        },
-      },
-    });
-    seedLockEntries([
-      {
-        id: "dimm-city-agent-stash",
-        source: "github",
-        ref: "github:dimm-city/agent-stash",
-        localRoot: stashRoot,
-        installedAt: "2026-04-22T16:39:07.564Z",
-      },
-    ]);
-    const syncSpy = spyOn(syncFromRefModule, "syncFromRef").mockResolvedValue({
-      id: "github:dimm-city/agent-stash",
-      source: "github",
-      ref: "github:dimm-city/agent-stash",
-      artifactUrl: "https://github.com/dimm-city/agent-stash.git",
-      contentDir: stashRoot,
-      cacheDir,
-      extractedDir: stashRoot,
-      syncedAt: new Date().toISOString(),
-      writable: true,
-    });
+    const update = mockGitClone();
     try {
       await akmAdd({ ref: "github:dimm-city/agent-stash" });
-      expect(syncSpy).toHaveBeenCalledWith("github:dimm-city/agent-stash", {
-        writable: true,
-        writableRoot: stashRoot,
-        name: "dimm-city-agent-stash",
-        writableRequiredRoots: [stashRoot],
-      });
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ name: "dimm-city-agent-stash" }), true);
     } finally {
-      syncSpy.mockRestore();
+      update.mockRestore();
     }
 
-    expect(readLockfile().find((entry) => entry.id === "dimm-city-agent-stash")?.localRoot).toBe(stashRoot);
-    expect(loadConfig().bundles?.["dimm-city-agent-stash"]?.writable).toBe(true);
+    const bundle = loadConfig().bundles?.["dimm-city-agent-stash"];
+    expect(bundle?.writable).toBe(true);
+    expect(bundle?.adapter).toBe("okf");
+    expect(readLockfile()).toEqual([]);
   });
 });
 
@@ -719,7 +571,9 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
     });
     seedLockEntries([{ id: "managed", source: "npm", ref: "npm:managed", localRoot: disabledManagedRoot }]);
     const managedSync = spyOn(syncFromRefModule, "syncFromRef").mockRejectedValue(new Error("disabled managed synced"));
-    const plainSync = spyOn(gitProvider, "syncMirroredRepo").mockRejectedValue(new Error("disabled plain synced"));
+    const plainSync = spyOn(gitCheckout, "updateBundleCheckout").mockImplementation(() => {
+      throw new Error("disabled plain synced");
+    });
 
     try {
       const result = await akmUpdate({ all: true, stashDir });
@@ -739,7 +593,7 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
       semanticSearchMode: "off",
       bundles: { plain: { git: "https://github.com/example/plain.git", enabled: false } },
     });
-    const plainSync = mockGitMirror();
+    const plainSync = mockGitClone();
 
     try {
       await akmUpdate({ target: "plain", stashDir });
@@ -765,7 +619,7 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
       },
     });
 
-    const gitSyncSpy = mockGitMirror();
+    const gitSyncSpy = mockGitClone();
     const npmSyncSpy = mockNpmFetch();
 
     let result: Awaited<ReturnType<typeof akmUpdate>>;

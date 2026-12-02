@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { ConfigError } from "../errors";
+import { getBundlesDir } from "../paths";
 import type { AkmConfig, BundleConfigEntry, ConfiguredSource, SourceConfigEntry, SourceSpec } from "./config-types";
 
 /**
@@ -194,19 +195,22 @@ export function bundleOverlaps(config: AkmConfig): BundleOverlap[] {
 
 /**
  * The configured bundle at the directory `dir`: the one whose content root is `dir` (a directory bundle's `path` and
- * `root`, a git or npm checkout's lock root), compared by real path, the default bundle first and then in configured
- * order. A location bundle has no directory, so none is at `dir`. The one root-to-bundle lookup (§4.3); it asks no
- * adapter.
+ * `root`, a git bundle's clone at `$DATA/bundles/<name>` and `root`, else a git or npm install's lock root), compared
+ * by real path, the default bundle first and then in configured order. A location bundle has no directory, so none is
+ * at `dir`. The one root-to-bundle lookup (§4.3); it asks no adapter.
  */
 export function bundleAtDir(config: AkmConfig, dir: string): string | undefined {
   const physical = physicalPath(dir);
   for (const entry of bundlesToSourceEntries(config) ?? []) {
     const bundle = config.bundles?.[entry.name ?? ""];
+    const clone = entry.type === "git" ? path.join(getBundlesDir(), entry.name) : undefined;
     const root =
-      lockContentRootFor(entry.name, entry.type) ??
-      (bundle?.path !== undefined && bundle.path.length > 0
-        ? bundlePhysicalContentRoot(bundle.path, bundle.root)
-        : undefined);
+      clone && fs.existsSync(clone)
+        ? bundlePhysicalContentRoot(clone, bundle?.root)
+        : (lockContentRootFor(entry.name, entry.type) ??
+          (bundle?.path !== undefined && bundle.path.length > 0
+            ? bundlePhysicalContentRoot(bundle.path, bundle.root)
+            : undefined));
     if (root !== undefined && physicalPath(root) === physical) return entry.name;
   }
   return undefined;

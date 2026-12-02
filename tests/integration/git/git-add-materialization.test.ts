@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadConfig, saveConfig } from "../../../src/core/config/config";
-import { getCachePaths } from "../../../src/sources/providers/git";
+import { getDataDir } from "../../../src/core/paths";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
@@ -84,7 +84,7 @@ describe("akm bundle add --provider git", () => {
     const bundle = loadConfig().bundles?.["private-team"];
     expect(bundle?.writable).toBe(true);
     expect(bundle?.credential).toBe("$AKM_TEST_GIT_TOKEN");
-    const checkout = getCachePaths(remoteUrl).repoDir;
+    const checkout = path.join(getDataDir(), "bundles", "private-team");
     expect(fs.existsSync(path.join(checkout, ".git"))).toBe(true);
     expect(fs.existsSync(path.join(checkout, "skills", "private-demo", "SKILL.md"))).toBe(true);
   });
