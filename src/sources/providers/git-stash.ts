@@ -11,7 +11,7 @@ import { getSources, loadConfig, resolveConfiguredSources } from "../../core/con
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { isGitBackedStash, tryListGitChangedPaths, unfinishedOperation } from "../../core/git-path-safety";
-import { integrateFetchedUpstream, isAncestor, runGit } from "../../core/git-run";
+import { integrateFetchedUpstream, isAncestor, readOptionalHead, runGit } from "../../core/git-run";
 import { warn } from "../../core/warn";
 import { checkoutHolding, gitBundleCheckout, gitEnvFor } from "./git-checkout";
 import { parseGitRepoUrl } from "./git-provider";
@@ -511,12 +511,6 @@ function assertNoIgnoredExactPaths(repoDir: string, paths: string[]): void {
       `Exact Git publication path is ignored: ${ignored[0]}. Update .gitignore or choose a tracked destination before writing.`,
     );
   }
-}
-
-/** The commit `revision` names in `repoDir`; undefined when it names none. */
-export function readOptionalHead(repoDir: string, revision = "HEAD"): string | undefined {
-  const result = runGit(["-C", repoDir, "rev-parse", "--verify", revision]);
-  return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : undefined;
 }
 
 function readBranchRef(repoDir: string): string {

@@ -60,7 +60,7 @@ export function assertCheckoutHasNoLocalWork(dir: string, subject: string): void
   if (fs.existsSync(path.join(dir, ".git"))) assertNoLocalWork(dir, subject);
 }
 
-function listShown(items: string[]): string {
+export function listShown(items: string[]): string {
   const more = items.length > DIRTY_PATHS_SHOWN ? ` (and ${items.length - DIRTY_PATHS_SHOWN} more)` : "";
   return `${items.slice(0, DIRTY_PATHS_SHOWN).join(", ")}${more}`;
 }

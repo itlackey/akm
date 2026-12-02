@@ -36,6 +36,12 @@ export function comparableRemoteUrl(repoDir: string, remote: string): string | u
   return url.status === 0 ? redactUrlCredentials(url.stdout.trim()).replace(/(\.git)?\/*$/i, "") : undefined;
 }
 
+/** The commit `revision` names in `repoDir`; undefined when it names none. */
+export function readOptionalHead(repoDir: string, revision = "HEAD"): string | undefined {
+  const result = runGit(["-C", repoDir, "rev-parse", "--verify", revision]);
+  return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : undefined;
+}
+
 /** Whether `descendant` contains `ancestor` (a commit contains itself). */
 export function isAncestor(repoDir: string, ancestor: string, descendant: string): boolean {
   return runGit(["-C", repoDir, "merge-base", "--is-ancestor", ancestor, descendant]).status === 0;

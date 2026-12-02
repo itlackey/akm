@@ -10,12 +10,12 @@ import {
   integrateFetchedUpstream,
   isAncestor,
   moveIgnoredFilesAside,
+  readOptionalHead,
   runGit,
   warnDisplaced,
 } from "../../core/git-run";
 import { withAssetMutationLeaseSync } from "../../core/index-writer-lock";
-import { assertNoLocalWork, isCommitSha, localWorkError } from "./git-install";
-import { readOptionalHead } from "./git-stash";
+import { assertNoLocalWork, isCommitSha, listShown, localWorkError } from "./git-install";
 
 /** A git bundle's checkout to pull, and what its config says about it. */
 export interface PullTarget {
@@ -86,14 +86,18 @@ export function pullBundle(target: PullTarget): Pulled {
   assertContentRootsKept(target, subject, upstream);
   const from = reattach?.head ?? head;
   const behind = !isAncestor(repoDir, upstream, from);
-  // A read-only bundle is only fast-forwarded: commits of its own refuse, named.
   if (
     behind &&
     !target.writable &&
     !isAncestor(repoDir, from, upstream) &&
     forkPoint(repoDir, `${branch}@{upstream}`, from) !== from
   ) {
-    assertNoLocalWork(repoDir, subject);
+    const own = runGit(["-C", repoDir, "log", "--oneline", `${upstream}..${from}`])
+      .stdout.trim()
+      .split("\n");
+    throw localWorkError(
+      `${subject}: ${branch} has commits its upstream does not (${listShown(own)}), and a read-only bundle is only fast-forwarded`,
+    );
   }
   if (!behind && !reattach) return { outcome: "up to date" };
   return withAssetMutationLeaseSync("source-update", () => {

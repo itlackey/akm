@@ -117,6 +117,35 @@ describe("pullBundle", () => {
     expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(upstream);
   });
 
+  test("a read-only HEAD detached below its branch's own commit is refused, not merged", () => {
+    const repoDir = clone("checkout");
+    const own = commit(repoDir, "mine.md", "mine\n");
+    git(["-C", repoDir, "checkout", "-q", "--detach", "HEAD~1"]);
+    const detached = git(["-C", repoDir, "rev-parse", "HEAD"]);
+    pushUpstream("b.md", "b\n");
+
+    expect(() => pullBundle({ name: "b", repoDir, writable: false })).toThrow(
+      /a read-only bundle is only fast-forwarded/,
+    );
+    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(detached);
+    expect(git(["-C", repoDir, "rev-parse", "main"])).toBe(own);
+  });
+
+  test("the same holds when the branch's own commit is on another remote branch", () => {
+    const repoDir = clone("checkout");
+    const own = commit(repoDir, "mine.md", "mine\n");
+    git(["-C", repoDir, "push", "-q", "origin", "HEAD:side"]);
+    git(["-C", repoDir, "checkout", "-q", "--detach", "HEAD~1"]);
+    const detached = git(["-C", repoDir, "rev-parse", "HEAD"]);
+    pushUpstream("b.md", "b\n");
+
+    expect(() => pullBundle({ name: "b", repoDir, writable: false })).toThrow(
+      /a read-only bundle is only fast-forwarded/,
+    );
+    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(detached);
+    expect(git(["-C", repoDir, "rev-parse", "main"])).toBe(own);
+  });
+
   test("a writable HEAD detached elsewhere is refused", () => {
     const repoDir = clone("checkout");
     const detached = commit(repoDir, "a.md", "a\n");

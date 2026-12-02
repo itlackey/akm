@@ -181,7 +181,16 @@ describe("a git bundle checkout with local work", () => {
     const root = await plainSourceWithLocalWork();
     pushUpstream();
     makeReadOnly();
-    expectRefusedWithWork(await bundleCli("update", BUNDLE), root);
+    const result = await bundleCli("update", BUNDLE);
+    const text = `${result.stdout}${result.stderr}`;
+    expect(result.code, text).toBe(78);
+    expect(text).toContain("SOURCE_HAS_LOCAL_WORK");
+    // The commit is why: a read-only bundle is only fast-forwarded.
+    expect(text).toContain("unpushed work");
+    expect(text).toContain("a read-only bundle is only fast-forwarded");
+    expect(text).toContain(root);
+    expect(fs.readFileSync(path.join(root, "knowledge", "uncommitted.md"), "utf8")).toBe("# Uncommitted\n");
+    expect(git(["-C", root, "log", "-1", "--format=%s"])).toBe("unpushed work");
   }, 90_000);
 
   test("removing a git source is refused with local work, and allowed once the work is discarded", async () => {
