@@ -19,7 +19,7 @@ import { akmAdd } from "../../src/commands/sources/source-add";
 import { addStash } from "../../src/commands/sources/source-manage";
 import { loadConfig, saveConfig } from "../../src/core/config/config";
 import { ConfigError } from "../../src/core/errors";
-import { getRegistryCacheDir } from "../../src/core/paths";
+import { bundleCheckoutDir, getRegistryCacheDir } from "../../src/core/paths";
 import { akmIndex } from "../../src/indexer/indexer";
 import { readLockfile } from "../../src/integrations/lockfile";
 import * as gitProvider from "../../src/sources/providers/git";
@@ -74,7 +74,7 @@ afterEach(() => {
 /** Mock `updateBundleCheckout` to clone a git bundle into its checkout, as `akm bundle update` does. */
 function mockGitClone(): ReturnType<typeof spyOn> {
   return spyOn(gitCheckout, "updateBundleCheckout").mockImplementation((bundle) => {
-    makeStashDir(gitCheckout.bundleCheckoutDir(bundle.name ?? ""));
+    makeStashDir(bundleCheckoutDir(bundle.name ?? ""));
     return undefined;
   });
 }
@@ -426,7 +426,7 @@ describe("issue #19: akm bundle update website sources", () => {
     expect(result.plainSynced).toEqual([{ id: "test-git", kind: "git", ref: "https://github.com/example/repo" }]);
     expect(syncSpy).toHaveBeenCalledTimes(1);
     expect(syncSpy).toHaveBeenCalledWith(expect.objectContaining({ name: "test-git" }), false);
-    expect(fs.existsSync(path.join(gitCheckout.bundleCheckoutDir("test-git"), "knowledge"))).toBe(true);
+    expect(fs.existsSync(path.join(bundleCheckoutDir("test-git"), "knowledge"))).toBe(true);
     syncSpy.mockRestore();
   });
 });

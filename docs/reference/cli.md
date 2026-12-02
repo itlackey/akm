@@ -1783,8 +1783,8 @@ Update one bundle, or refresh every configured bundle with `--all`. A git
 bundle's checkout is pulled in place: a git bundle and a path bundle whose
 directory is a git checkout are brought up to date the same way, described
 below. A git bundle with no checkout is cloned into `<data dir>/bundles/<name>`.
-A read-only git snapshot an older akm extracted, with no `.git`, is skipped,
-with a reason naming `akm migrate apply`, which clones it. Filesystem bundles
+Updating a read-only git snapshot an older akm extracted, with no `.git`,
+fails, naming `akm migrate apply`, which clones it. Filesystem bundles
 require no hydration; update reconciles their current files into the index
 immediately.
 
@@ -1829,7 +1829,9 @@ An update never deletes unpushed commits or
 uncommitted files in a git checkout: a refusal is exit 78
 (`SOURCE_HAS_LOCAL_WORK`), naming the commits and paths and the checkout. A
 re-add with `akm bundle add` pulls the checkout the same way, with or without
-`--writable`. For an npm bundle, a real revision change installs the new revision
+`--writable`. A re-add at another ref (`#v1`, then `#v2`) deletes a read-only
+bundle's clone and clones the new ref; for a writable bundle it is refused,
+naming both refs, and the config is left as it was. For an npm bundle, a real revision change installs the new revision
 beside the old one, keeps the immediately previous revision directory (a task
 or workflow may still be running from it) and removes older ones. A revision
 directory another bundle still references is kept.
@@ -1881,8 +1883,8 @@ durable usage state.
 
 Reports per-entry change flags for an npm bundle in `processed`:
 `changed.version`, `changed.revision`, and `changed.any`. A git bundle has no
-lock to compare, so it is listed in `plainSynced` (`{ id, kind: "git", ref }`),
-or in `skipped` with its `reason`. With `--all`, each bundle is isolated: successful entries appear
+lock to compare, so it is listed in `plainSynced` (`{ id, kind: "git", ref }`).
+With `--all`, each bundle is isolated: successful entries appear
 in `processed`/`plainSynced`; provider or transaction errors report
 `status: "failed"` and a code. The command continues with later bundles without
 half-publishing a failed one, and exits 1 (`BUNDLE_UPDATE_FAILED`) when any

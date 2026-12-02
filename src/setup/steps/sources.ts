@@ -206,14 +206,14 @@ export async function stepRegistries(current: AkmConfig): Promise<RegistryConfig
   return result;
 }
 
-/**
- * @internal Exported for testing only.
- */
 /** Registry-managed bundles, those with an `akm.lock` row, are not editable through setup's source picker. */
 export function managedBundleIds(): Set<string> {
   return new Set(readLockfile().map((entry) => entry.id));
 }
 
+/**
+ * @internal Exported for testing only.
+ */
 export async function stepAddSources(
   current: AkmConfig,
   options?: { promptForAdditional?: boolean },

@@ -128,7 +128,7 @@ describe("a git bundle's checkout is $DATA/bundles/<name>", () => {
     expect(fs.existsSync(getCachePaths(parseGitRepoUrl(url).canonicalUrl).repoDir)).toBe(false);
   }, 60_000);
 
-  test("bundle update leaves a snapshot an older akm extracted, naming `akm migrate apply`", async () => {
+  test("bundle update fails on a snapshot an older akm extracted, naming `akm migrate apply`", async () => {
     const snapshot = path.join(getCacheDir(), "registry", "team", "rev", "extracted");
     fs.mkdirSync(path.join(snapshot, "knowledge"), { recursive: true });
     fs.writeFileSync(path.join(snapshot, "knowledge", "note.md"), NOTE);
@@ -138,10 +138,53 @@ describe("a git bundle's checkout is $DATA/bundles/<name>", () => {
     ]);
 
     const result = await cli("bundle", "update", "team");
-    expect(result.code, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout).skipped).toEqual([
-      expect.objectContaining({ id: "team", status: "skipped", reason: expect.stringContaining("akm migrate apply") }),
+    expect(result.code).not.toBe(0);
+    expect(JSON.parse(result.stderr).error).toContain("akm migrate apply");
+
+    const all = await cli("bundle", "update", "--all");
+    expect(JSON.parse(all.stdout).skipped).toEqual([
+      expect.objectContaining({ id: "team", status: "failed", reason: expect.stringContaining("akm migrate apply") }),
     ]);
+  }, 60_000);
+
+  test("bundle add clones over a temporary directory a killed clone left behind", async () => {
+    fs.mkdirSync(path.join(getDataDir(), "bundles", ".team.akm-tmp"), { recursive: true });
+    fs.writeFileSync(path.join(getDataDir(), "bundles", ".team.akm-tmp", "partial"), "");
+
+    const result = await cli("bundle", "add", url, "--name", "team");
+    expect(result.code, result.stderr).toBe(0);
+    expect(fs.existsSync(path.join(own("team"), "knowledge", "note.md"))).toBe(true);
+    expect(fs.existsSync(path.join(getDataDir(), "bundles", ".team.akm-tmp"))).toBe(false);
+  }, 60_000);
+
+  /** Tag origin's main `v1`, then push a commit adding `knowledge/v2.md` as tag `v2` and branch `dev`. */
+  function pushV1V2(): void {
+    const upstream = path.join(storage.root, "upstream");
+    git(["clone", "-q", path.join(storage.root, "remote.git"), upstream]);
+    git(["-C", upstream, "tag", "v1"]);
+    commit(upstream, { "knowledge/v2.md": NOTE });
+    git(["-C", upstream, "tag", "v2"]);
+    git(["-C", upstream, "push", "-q", "origin", "HEAD:dev", "v1", "v2"]);
+  }
+
+  test("re-adding a read-only bundle at another ref clones that ref", async () => {
+    pushV1V2();
+    expect((await cli("bundle", "add", `${url}#v1`, "--name", "ro")).code).toBe(0);
+    const readd = await cli("bundle", "add", `${url}#v2`, "--name", "ro");
+    expect(readd.code, readd.stderr).toBe(0);
+    expect(loadConfig().bundles?.ro).toEqual(expect.objectContaining({ git: `${url}#v2` }));
+    expect(fs.existsSync(path.join(own("ro"), "knowledge", "v2.md"))).toBe(true);
+  }, 60_000);
+
+  test("re-adding a writable bundle at another ref is refused, naming both refs", async () => {
+    pushV1V2();
+    const rwAdd = await cli("bundle", "add", `${url}#main`, "--name", "rw", "--writable");
+    expect(rwAdd.code, rwAdd.stderr).toBe(0);
+    const refused = await cli("bundle", "add", `${url}#dev`, "--name", "rw");
+    expect(refused.code).not.toBe(0);
+    expect(JSON.parse(refused.stderr).error).toContain("is at main; not switching it to dev");
+    expect(loadConfig().bundles?.rw).toEqual(expect.objectContaining({ git: `${url}#main` }));
+    expect(fs.existsSync(path.join(own("rw"), "knowledge", "v2.md"))).toBe(false);
   }, 60_000);
 
   test("bundle remove deletes a read-only clone and keeps a writable one", async () => {

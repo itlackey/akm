@@ -23,9 +23,9 @@ export function leaveCheckout(bundle: string, dir: string): string {
 
 /**
  * The directory akm deletes for a read-only install root it stops using: a snapshot akm extracted into its registry
- * cache, or the clone akm made in `$DATA/bundles`. Undefined for anything else, any other git checkout included: one
- * can hold work no check sees (ignored files such as `env/` and `secrets/`, stashes, other branches). A writable
- * bundle's checkout is never passed here.
+ * cache, or a read-only bundle's clone in `$DATA/bundles`, ignored files and all, since it is akm's own copy of
+ * upstream. Undefined for anything else, such as a checkout an older akm kept elsewhere. A writable bundle's checkout
+ * is never passed here.
  */
 export function deletableSnapshotDir(localRoot: string): string | undefined {
   if (!localRoot || !isDirectory(localRoot)) return undefined;

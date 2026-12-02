@@ -16,10 +16,10 @@ import { resolveStashDir } from "../../../core/common";
 import { bundlesToSourceEntries, loadConfig, mutateConfig, resetConfigCache } from "../../../core/config/config";
 import { findGitRepoRoot } from "../../../core/git-path-safety";
 import { withAssetMutationLease } from "../../../core/index-writer-lock";
-import { getCacheDir } from "../../../core/paths";
+import { bundleCheckoutDir, getCacheDir } from "../../../core/paths";
 import { buildIndex } from "../../../indexer/index-build";
 import { removeLockEntry } from "../../../integrations/lockfile";
-import { bundleCheckoutDir, cloneBundle, gitBundleCheckout } from "../../../sources/providers/git-checkout";
+import { cloneBundle, gitBundleCheckout } from "../../../sources/providers/git-checkout";
 import { detectStashRoot } from "../../../sources/providers/provider-utils";
 
 export interface BundleCheckoutMove {

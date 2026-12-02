@@ -41,7 +41,7 @@ import { listedBundleRoot } from "../../indexer/search/search-source";
 import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
-import type { InstalledBundle, InstallKind } from "../../registry/types";
+import type { InstalledBundle, InstallKind, ParsedNpmRef } from "../../registry/types";
 import { gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
 import { pullBundle } from "../../sources/providers/git-pull";
@@ -298,7 +298,7 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   // Registry-managed installs (lock-backed bundles) lose their lock entry too.
   const managed = listManagedInstalls(config).find((install) => install.bundleKey === key);
   if (managed) {
-    // `dir` is what this removal deletes: a snapshot inside akm's cache. A checkout stays on disk, writable or not.
+    // `dir` is what this removal deletes: the npm install inside akm's cache.
     const dir = deletableSnapshotDir(managed.localRoot);
     const updatedConfig = mutateConfig((current) => removeBundleFromConfig(current, key)).config;
     await removeLockEntry(key);
@@ -327,8 +327,9 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
   const bundle = config.bundles?.[key];
   const plainGit = bundle?.git ? bundleEntryToSourceEntry(key, bundle) : undefined;
   const checkout = plainGit && gitBundleCheckout(plainGit);
-  // A read-only bundle's clone akm made ({@link deletableSnapshotDir}) is deleted with it: refused while it holds work
-  // that exists nowhere else. Any other checkout, a writable bundle's always, stays on disk and is named.
+  // A read-only bundle's clone akm made ({@link deletableSnapshotDir}) is deleted with it, ignored files included:
+  // refused while it holds uncommitted changes or unpushed commits. Any other checkout, a writable bundle's always,
+  // stays on disk and is named.
   const deleted = checkout && !resolveWritable(plainGit) ? deletableSnapshotDir(checkout.repoDir) : undefined;
   if (deleted) assertCheckoutHasNoLocalWork(deleted, `Git bundle checkout at ${deleted}`);
   const kept = checkout && !deleted ? findGitRepoRoot(checkout.repoDir, getCacheDir()) : undefined;
@@ -513,8 +514,9 @@ function publishAndIndex(stashDir: string, publish: () => Promise<void> | void):
 async function unchangedManagedItem(managed: ManagedInstall, force: boolean): Promise<UpdateResultItem | undefined> {
   if (force || managed.source !== "npm" || !managed.resolvedRevision || !managed.localRoot) return undefined;
   const revisionDir = installRevisionDir(getRegistryCacheDir(), managed.localRoot);
-  const parsed = parseRegistryRef(managed.ref);
-  if (!revisionDir || !isDirectory(managed.localRoot) || parsed.source !== "npm") return undefined;
+  // An npm install's ref, so it parses as one.
+  const parsed = parseRegistryRef(managed.ref) as ParsedNpmRef;
+  if (!revisionDir || !isDirectory(managed.localRoot)) return undefined;
   const resolved = await resolveRegistryArtifact(parsed);
   if (resolved.resolvedRevision !== managed.resolvedRevision) return undefined;
   return {
@@ -547,10 +549,9 @@ async function unchangedManagedItem(managed: ManagedInstall, force: boolean): Pr
 async function syncGitPlainSource(
   gitSource: ConfiguredSource,
   stashDir: string,
-): Promise<{ item: UpdatePlainSyncedItem | UpdateSkippedItem; index?: IndexResult }> {
+): Promise<{ item: UpdatePlainSyncedItem; index: IndexResult }> {
   const id = gitSource.name ?? gitSource.url ?? "";
-  const left = updateBundleCheckout(gitSource, resolveWritable(gitSource));
-  if (left) return { item: { id, kind: "git", status: "skipped", reason: left } };
+  updateBundleCheckout(gitSource, resolveWritable(gitSource));
   return { item: { id, kind: "git", ref: gitSource.url ?? "" }, index: await reindexAfterUpdate(stashDir) };
 }
 
@@ -584,22 +585,15 @@ async function updatePlainSource(
   source: ConfiguredSource,
   force: boolean,
   stashDir: string,
-): Promise<{
-  processed: UpdateResultItem[];
-  plainSynced: UpdatePlainSyncedItem[];
-  skipped: UpdateSkippedItem[];
-  index?: IndexResult;
-}> {
+): Promise<{ processed: UpdateResultItem[]; plainSynced: UpdatePlainSyncedItem[]; index?: IndexResult }> {
   if (source.type === "npm") {
     // managedInstallViewOfPlainNpm says why npm cannot stay plain the way git and website do.
     const updated = await updateManagedInstall(managedInstallViewOfPlainNpm(source), force, stashDir);
-    return { processed: [updated.item], plainSynced: [], skipped: [], index: updated.index };
+    return { processed: [updated.item], plainSynced: [], index: updated.index };
   }
-  const { item, index } =
+  const synced =
     source.type === "git" ? await syncGitPlainSource(source, stashDir) : await syncWebsitePlainSource(source, stashDir);
-  return "reason" in item
-    ? { processed: [], plainSynced: [], skipped: [item], index }
-    : { processed: [], plainSynced: [item], skipped: [], index };
+  return { processed: [], plainSynced: [synced.item], index: synced.index };
 }
 
 /**
@@ -849,7 +843,6 @@ export async function akmUpdate(input?: {
       const updated = await updatePlainSource(plain, force, stashDir);
       processed.push(...updated.processed);
       plainSynced.push(...updated.plainSynced);
-      skipped.push(...updated.skipped);
       latestIndex = updated.index ?? latestIndex;
     } catch (error) {
       skipped.push(updateFailureOutcome(plain.name ?? plain.path ?? plain.url ?? "", plain.type as SourceKind, error));
@@ -908,7 +901,6 @@ async function updateTarget(
   const updated = await updatePlainSource(source, force, stashDir);
   return buildUpdateResponse(stashDir, target, false, updated.processed, {
     plainSynced: updated.plainSynced,
-    skipped: updated.skipped,
     index: updated.index ?? readCurrentIndexSummary(),
   });
 }

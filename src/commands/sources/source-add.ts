@@ -26,7 +26,7 @@ import { deriveBundleId } from "../../indexer/installations";
 import { readLockfile, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, toReadableLocalId } from "../../registry/resolve";
 import type { InstalledBundle, ParsedGithubRef, ParsedGitRef } from "../../registry/types";
-import { gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
+import { dropCheckoutForRef, gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { parseGitRepoUrl } from "../../sources/providers/git-provider";
 import { currentBranch } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir } from "../../sources/providers/install-dir";
@@ -353,6 +353,7 @@ async function addRegistryStash({
       credential: credentialRef || existingBundle?.credential,
       writable: writable === true || existingBundle?.writable === true,
       position,
+      previous: existingBundle,
     });
   }
   const priorLock = existingBundleKey ? readLockfile().find((entry) => entry.id === existingBundleKey) : undefined;
@@ -433,14 +434,17 @@ async function addGitBundle(input: {
   credential?: string;
   writable: boolean;
   position: BundleInsertPosition;
+  /** The bundle's config entry before this re-add. */
+  previous?: BundleConfigEntry;
 }): Promise<AddResponse> {
   const { ref, parsedRef, bundleId } = input;
   const entry = bundleEntryToSourceEntry(bundleId, {
     ...installedSourceDescriptor(parsedRef.source, parsedRef.ref, ""),
     ...(input.credential ? { credential: input.credential } : {}),
   }) as SourceConfigEntry;
-  const left = updateBundleCheckout(entry, input.writable);
-  if (left) throw new ConfigError(`Git bundle "${bundleId}": ${left}.`);
+  if (input.previous)
+    dropCheckoutForRef(entry, bundleEntryToSourceEntry(bundleId, input.previous) as SourceConfigEntry);
+  updateBundleCheckout(entry, input.writable);
   const checkout = gitBundleCheckout(entry);
   if (!checkout) throw new ConfigError(`Git bundle "${bundleId}" has no checkout after the clone.`);
   const installed: InstalledBundle = {

@@ -10,14 +10,15 @@ import { type AkmConfig, getSources, resolveSecret, type SourceConfigEntry } fro
 import { ConfigError, UsageError } from "../../core/errors";
 import { findGitRepoRoot } from "../../core/git-path-safety";
 import { runGit } from "../../core/git-run";
-import { getBundlesDir, getCacheDir } from "../../core/paths";
+import { bundleCheckoutDir, getCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { gitCredentialEnvironment } from "../../registry/resolve";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
-import { classifyCloneFailure } from "./git-install";
+import { assertCheckoutHasNoLocalWork, classifyCloneFailure } from "./git-install";
 import { getCachePaths, parseGitRepoUrl } from "./git-provider";
 import { currentBranch, pullBundle } from "./git-pull";
+import { deletableSnapshotDir } from "./install-dir";
 
 /** Where a git bundle's checkout is on disk. */
 interface GitBundleCheckout {
@@ -31,11 +32,6 @@ interface GitBundleCheckout {
 }
 
 const CLONE_TIMEOUT_MS = 120_000;
-
-/** The one place a git bundle akm clones lives: `$DATA/bundles/<name>`. */
-export function bundleCheckoutDir(name: string): string {
-  return path.join(getBundlesDir(), name);
-}
 
 /**
  * The one place that finds a git bundle's checkout: `$DATA/bundles/<name>` when it exists, else the install root its
@@ -80,23 +76,43 @@ export function gitCredentialFor(bundle: Pick<SourceConfigEntry, "credential">):
 
 /**
  * Bring a configured git bundle's checkout up to date where it is ({@link pullBundle}), or clone it when it has none.
- * A checkout HEAD keeps detached at the tag or commit its locator names is left as it is. Returns why it was not
- * updated: a snapshot an older akm extracted, which `akm migrate apply` replaces with a clone.
+ * A checkout HEAD keeps detached at the tag or commit its locator names is left as it is.
  */
-export function updateBundleCheckout(bundle: SourceConfigEntry, writable: boolean): string | undefined {
+export function updateBundleCheckout(bundle: SourceConfigEntry, writable: boolean): void {
   const name = bundle.name ?? "";
   const checkout = gitBundleCheckout(bundle);
   if (!checkout) {
     cloneBundle(bundle);
-    return undefined;
+    return;
   }
   const repoDir = findGitRepoRoot(checkout.repoDir, getCacheDir());
   // TODO(0.11:reader-conversions): a read-only install an older akm extracted, with no `.git`.
   if (!repoDir)
-    return `${checkout.repoDir} is a snapshot an older akm extracted; run \`akm migrate apply\` to clone it`;
-  if (parseGitRepoUrl(bundle.url ?? "").ref && !currentBranch(repoDir)) return undefined;
+    throw new ConfigError(
+      `Git bundle "${name}": ${checkout.repoDir} is a snapshot an older akm extracted; run \`akm migrate apply\` to clone it.`,
+    );
+  if (parseGitRepoUrl(bundle.url ?? "").ref && !currentBranch(repoDir)) return;
   pullBundle({ name, repoDir, writable, env: gitCredentialEnvironment(gitCredentialFor(bundle)) });
-  return undefined;
+}
+
+/**
+ * Re-adding a git bundle at another ref (`#v1` to `#v2`, `#main` to `#dev`): a read-only clone is deleted, as `bundle
+ * remove` deletes one, so the clone that follows checks the new ref out. A writable checkout is never replaced, so
+ * that re-add is refused.
+ */
+export function dropCheckoutForRef(bundle: SourceConfigEntry, previous: SourceConfigEntry): void {
+  const from = parseGitRepoUrl(previous.url ?? "").ref ?? "the default branch";
+  const to = parseGitRepoUrl(bundle.url ?? "").ref ?? "the default branch";
+  const checkout = from === to ? undefined : gitBundleCheckout(bundle);
+  if (!checkout) return;
+  const dir = previous.writable === true ? undefined : deletableSnapshotDir(checkout.repoDir);
+  if (!dir)
+    throw new ConfigError(
+      `Git bundle "${bundle.name}": the checkout at ${checkout.repoDir} is at ${from}; not switching it to ${to}. ` +
+        "Check the ref out there yourself, or remove the bundle and add it again.",
+    );
+  assertCheckoutHasNoLocalWork(dir, `Git bundle checkout at ${dir}`);
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 /**
@@ -110,6 +126,8 @@ export function cloneBundle(bundle: Pick<SourceConfigEntry, "name" | "url" | "cr
   if (fs.existsSync(target))
     throw new ConfigError(`Git bundle "${name}": ${target} already exists; not cloning over it.`);
   const tmp = path.join(path.dirname(target), `.${name}.akm-tmp`);
+  // A clone killed before its rename leaves this behind.
+  fs.rmSync(tmp, { recursive: true, force: true });
   const { cloneUrl, ref } = parseGitRepoUrl(bundle.url);
   cloneRepository(cloneUrl, ref, tmp, gitCredentialFor(bundle));
   fs.renameSync(tmp, target);

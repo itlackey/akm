@@ -176,7 +176,8 @@ directory is kept and older ones are removed.
 Every git bundle, writable or read-only, is a full clone at
 `<data dir>/bundles/<name>`, pulled in place by `akm bundle update`. Removing a
 writable bundle leaves its clone on disk and names it; removing a read-only one
-deletes its clone, unless it holds uncommitted or unpushed work. A git bundle
+deletes its clone, ignored files included, unless it holds uncommitted or
+unpushed work. A git bundle
 an older akm kept in its cache keeps working until `akm migrate apply` moves it
 to `<data dir>/bundles/<name>`.
 

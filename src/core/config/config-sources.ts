@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { ConfigError } from "../errors";
-import { getBundlesDir } from "../paths";
+import { bundleCheckoutDir } from "../paths";
 import type { AkmConfig, BundleConfigEntry, ConfiguredSource, SourceConfigEntry, SourceSpec } from "./config-types";
 
 /**
@@ -203,7 +203,7 @@ export function bundleAtDir(config: AkmConfig, dir: string): string | undefined 
   const physical = physicalPath(dir);
   for (const entry of bundlesToSourceEntries(config) ?? []) {
     const bundle = config.bundles?.[entry.name ?? ""];
-    const clone = entry.type === "git" ? path.join(getBundlesDir(), entry.name) : undefined;
+    const clone = entry.type === "git" ? bundleCheckoutDir(entry.name) : undefined;
     const root =
       clone && fs.existsSync(clone)
         ? bundlePhysicalContentRoot(clone, bundle?.root)
