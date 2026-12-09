@@ -18,18 +18,18 @@ import distillKnowledgeSystemPrompt from "../../assets/prompts/distill-knowledge
 import distillLessonSystemPrompt from "../../assets/prompts/distill-lesson-system.md" with { type: "text" };
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { assembleAsset, assembleAssetFromString, serializeFrontmatterQuoted } from "../../core/asset/asset-serialize";
-import { parseFrontmatter, writeSalienceToFrontmatter } from "../../core/asset/frontmatter";
+import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { stripMarkdownFences } from "../../core/asset/markdown";
 import { type AssetRef, conceptIdFromTypeName, parsePlacementRef } from "../../core/asset/resolve-ref";
 import { type Asset, findAsset, lookupAsset, readAsset } from "../../core/assets/read";
 import { assetType, indexedPathOf } from "../../core/assets/type";
-import { addressOf, conceptIdAtFile, writeAssets } from "../../core/assets/write";
+import { addressOf } from "../../core/assets/write";
 import { authoringRulesForType } from "../../core/authoring-rules";
 import { bundleAt } from "../../core/bundle-at-dir";
 import { isWithin, resolveStashDir } from "../../core/common";
 import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
 import { getImproveProcessConfig, loadConfig } from "../../core/config/config";
-import { assetNotFound, UsageError } from "../../core/errors";
+import { UsageError } from "../../core/errors";
 import { appendEvent, type EventsContext, readEvents } from "../../core/events";
 import type { AkmDistillResult, DistillOutcome } from "../../core/improve-types";
 import { lintLessonContent } from "../../core/lesson-lint";
@@ -38,7 +38,6 @@ import { getDbPath } from "../../core/paths";
 import { resolveStandardsContext } from "../../core/standards/resolve-standards-context";
 import { withStateDb } from "../../core/state-db";
 import { warn, warnVerbose } from "../../core/warn";
-import { resolveWriteTarget, writeTargetAt } from "../../core/write-source";
 import { type NoticeSet, noticeSet } from "../../execution/notices";
 import type { ConfiguredExecutionSettings } from "../../execution/source";
 import {
@@ -544,7 +543,7 @@ async function distill(
   const promotion = targetKind === "lesson" ? null : await planPromotion(run, feedbackEvents);
   if (promotion) {
     const promoted = await promoteToKnowledge(run, promotion);
-    stampInputSalience(run);
+    persistInputEncodingSalience(run);
     return promoted;
   }
 
@@ -584,7 +583,7 @@ async function distill(
       })
     : ({ ok: false, reason: "error" } as const);
   // Durable input salience waits until the credential-bearing dispatch returned.
-  stampInputSalience(run);
+  persistInputEncodingSalience(run);
   if (!call.ok || call.raw.trim() === "") {
     if (!call.ok) warnVerbose(`[akm] LLM fallback for distill: ${call.reason}`);
     emitDistill(run, {
@@ -1281,13 +1280,10 @@ function loadRefVocabulary(): Set<string> {
   }
 }
 
-/**
- * Score the input's encoding salience and mirror it to the asset frontmatter
- * and `asset_salience` (keyed by the ledger ref). Best-effort throughout.
- */
-function stampInputSalience(run: DistillRun): void {
-  const { content, path: filePath } = run.asset;
-  if (!content || !filePath) return;
+/** Score the input's encoding salience into `asset_salience` (keyed by the ledger ref). Best-effort throughout. */
+function persistInputEncodingSalience(run: DistillRun): void {
+  const { content } = run.asset;
+  if (!content) return;
   try {
     const type = run.inputType;
     let revisionCount = 0;
@@ -1298,41 +1294,18 @@ function stampInputSalience(run: DistillRun): void {
       // Unknown history scores as a first encounter.
     }
     const scored = scoreEncodingSalience({ body: content, type, existingRefVocabulary: run.vocabulary, revisionCount });
-    const updated = writeSalienceToFrontmatter(content, scored.score, scored);
-    if (updated !== content) {
-      try {
-        // The mirror is written to the asset the input names, in the bundle that holds it (the journal records it, #652).
-        const stash = writeTargetAt(run.stash);
-        // The asset the input names, looked for first in the stash it was loaded from, then in every other bundle.
-        const owned = lookupAsset(run.inputRef, { bundle: stash.source });
-        const target =
-          owned === undefined || owned.bundle === stash.source.name
-            ? stash
-            : resolveWriteTarget(run.config, owned.bundle, { requireWritable: false });
-        const conceptId = owned?.conceptId ?? conceptIdAtFile(stash.source, filePath);
-        if (conceptId === undefined) throw assetNotFound(run.inputRef);
-        writeAssets(target, { purpose: "distill-salience" }, (w) => w.update(conceptId, updated));
-        run.asset.content = updated;
-      } catch {
-        // The salience row below is then the only persistence.
-      }
-    }
-    try {
-      withStateDb((stateDb) =>
-        upsertAssetSalience(
-          stateDb,
-          run.ledgerRef,
-          computeSalience({
-            ref: run.inputRef,
-            type,
-            retrievalFreq: 0,
-            encodingSalience: scored.score,
-          }),
-        ),
-      );
-    } catch {
-      // The frontmatter mirror is the only persistence then.
-    }
+    withStateDb((stateDb) =>
+      upsertAssetSalience(
+        stateDb,
+        run.ledgerRef,
+        computeSalience({
+          ref: run.inputRef,
+          type,
+          retrievalFreq: 0,
+          encodingSalience: scored.score,
+        }),
+      ),
+    );
   } catch {
     // Scoring never blocks distillation.
   }

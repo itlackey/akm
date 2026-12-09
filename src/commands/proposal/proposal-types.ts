@@ -302,9 +302,9 @@ export interface Proposal {
   /** SHA-256 of the target as of mint (absent for a create). */
   beforeHash?: string;
   /**
-   * The same, with akm's bookkeeping frontmatter removed (STALE, R20): the
-   * freshness check prefers it, so a same-run bookkeeping rewrite of the target
-   * does not stale out the proposal while a real edit still does.
+   * The same, with akm's bookkeeping frontmatter and `updated` removed (STALE,
+   * R20), so a same-run bookkeeping rewrite of the target does not stale out the
+   * proposal while a real edit still does.
    */
   beforeHashNormalized?: string;
   review?: ProposalReview;

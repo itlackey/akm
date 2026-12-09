@@ -929,34 +929,25 @@ describe("akmReflect — content budget is context-aware on the direct-LLM path"
 // ── 3. Parser compatibility ─────────────────────────────────────────────────
 
 describe("agent proposal parser compatibility", () => {
-  test("a minimal schema-conforming payload (ref + content) parses successfully", () => {
+  test("a minimal payload (content) parses successfully", () => {
     const sample = {
-      ref: "lessons/demo",
       content: "Some markdown body.",
     };
     const out = parseAgentProposalPayload(JSON.stringify(sample));
-    expect(out.ref).toBe("lessons/demo");
     expect(out.content).toBe("Some markdown body.");
     expect(out.frontmatter).toBeUndefined();
     expect(out.confidence).toBeUndefined();
   });
 
-  test("a full schema-conforming payload (ref + content + frontmatter + confidence) parses successfully", () => {
+  test("a full payload (content + frontmatter + confidence) parses successfully", () => {
     const sample = {
-      ref: "lessons/demo",
       content: "---\ndescription: ok\nwhen_to_use: when relevant\n---\n\nBody.\n",
       frontmatter: { description: "ok", when_to_use: "when relevant" },
       confidence: 0.85,
     };
     const out = parseAgentProposalPayload(JSON.stringify(sample));
-    expect(out.ref).toBe("lessons/demo");
     expect(out.frontmatter?.description).toBe("ok");
     expect(out.confidence).toBe(0.85);
-  });
-
-  test("parser rejects a legacy agent payload missing ref", () => {
-    const sample = { content: "Body without a ref." };
-    expect(() => parseAgentProposalPayload(JSON.stringify(sample))).toThrow(/ref/);
   });
 
   test("parser rejects a legacy agent payload missing content", () => {

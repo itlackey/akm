@@ -532,24 +532,25 @@ describe("akm propose", () => {
     expect(listProposals(stash).length).toBe(0);
   });
 
-  test("parse_error: rejects agent refs whose type does not match the requested type", async () => {
+  test.each([
+    ["no ref", undefined],
+    ["the type's name for its folder", "instruction/use-rg"],
+    ["another type and name", "lessons/other"],
+    ["text that is not a ref", "not a ref"],
+  ])("the proposal is for the type and name asked for when the reply carries %s", async (_label, ref) => {
     const stash = makeStashDir();
-    const mismatchedPayload = JSON.stringify({
-      ref: "lessons/hello",
-      content: "---\ndescription: Say hi\nwhen_to_use: When greeting\n---\n\nSay hi politely.\n",
-    });
+    const payload = JSON.stringify({ ...(ref ? { ref } : {}), content: "---\ndescription: Use rg\n---\n\nUse rg.\n" });
     const result = await akmPropose({
-      type: "skill",
-      name: "hello",
-      task: "Say hi",
+      type: "instruction",
+      name: "use-rg",
+      task: "Use rg",
       stashDir: stash,
-      agentConfig: quietQualityGateConfig(agent([mismatchedPayload])),
+      agentConfig: quietQualityGateConfig(agent([payload])),
     });
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected failure");
-    expect(result.reason).toBe("parse_error");
-    expect(result.error).toContain("expected skill");
-    expect(listProposals(stash).length).toBe(0);
+    expect(result).toMatchObject({ ok: true, ref: durableItemRef(stash, "instruction", "use-rg") });
+    expect(listProposals(stash).map((proposal) => proposal.ref)).toEqual([
+      durableItemRef(stash, "instruction", "use-rg"),
+    ]);
   });
 
   test("spawn_failed: structured failure, no proposal", async () => {

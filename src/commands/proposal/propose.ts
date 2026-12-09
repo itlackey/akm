@@ -20,7 +20,6 @@ import type { StashEntryScope } from "../../core/adapter/types";
 import { placementTypes, stashDirFor } from "../../core/asset/asset-placement";
 import { assembleAsset } from "../../core/asset/asset-serialize";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
-import { parsePlacementRef } from "../../core/asset/resolve-ref";
 import { resolveStashDir } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
@@ -194,7 +193,7 @@ async function dispatchProposalPrompt(
  * yet exist on disk still keys onto its final spelling; the bundle is the
  * write-target stash's installation id (same derivation the index write path
  * uses). Matches `createProposal`'s durable `proposals.ref` mint, so the entry
- * event, the fallback ref, and the stored proposal all carry one spelling.
+ * event and the stored proposal carry one spelling.
  */
 function proposeItemRef(bundleId: string, type: string, name: string): string {
   return deriveEntryProvenance({ bundleId, adapterId: "akm" }, type, name).itemRef;
@@ -311,47 +310,8 @@ export async function akmPropose(options: AkmProposeOptions): Promise<AkmPropose
     };
   }
 
-  // 6. Insert the proposal. Note: we allow the agent's `ref` to normalise the
-  // asset name (e.g. path-cleanup), but only after validating that the ref is
-  // well-formed and the type still matches the requested type.
-  const expectedRef = proposeItemRef(target.source, options.type, options.name);
-  let ref = expectedRef;
-  if (payload.ref) {
-    let parsedRef: ReturnType<typeof parsePlacementRef>;
-    try {
-      parsedRef = parsePlacementRef(payload.ref);
-    } catch (err) {
-      return {
-        schemaVersion: 2,
-        ok: false,
-        reason: "parse_error",
-        error: err instanceof Error ? err.message : String(err),
-        type: options.type,
-        name: options.name,
-        engine: engineName,
-        exitCode: result.exitCode,
-        stdout: result.stdout,
-        ...(result.stderr ? { stderr: result.stderr } : {}),
-        ...noticeFields(notices),
-      };
-    }
-    if (parsedRef.type !== options.type) {
-      return {
-        schemaVersion: 2,
-        ok: false,
-        reason: "parse_error",
-        error: `Agent returned ref type ${parsedRef.type} but expected ${options.type}`,
-        type: options.type,
-        name: options.name,
-        engine: engineName,
-        exitCode: result.exitCode,
-        stdout: result.stdout,
-        ...(result.stderr ? { stderr: result.stderr } : {}),
-        ...noticeFields(notices),
-      };
-    }
-    ref = proposeItemRef(target.source, parsedRef.type, parsedRef.name);
-  }
+  // 6. Insert the proposal, for the type and name asked for.
+  const ref = proposeItemRef(target.source, options.type, options.name);
 
   // Scope is the host's to set, never the model's: the flags' scope replaces what the model wrote.
   const scope = options.scope ?? {};

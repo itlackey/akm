@@ -16,7 +16,6 @@
  *
  * ```json
  * {
- *   "ref": "lessons/my-lesson",
  *   "content": "---\ndescription: ...\nwhen_to_use: ...\n---\n\nbody",
  *   "frontmatter": { "description": "...", "when_to_use": "..." }
  * }
@@ -44,7 +43,6 @@ import type { ExecutionJsonObject } from "../../execution/json";
 
 /** Agent-returned proposal payload (after JSON parse). */
 export interface AgentProposalPayload {
-  ref: string;
   content: string;
   frontmatter?: Record<string, unknown>;
   /**
@@ -115,10 +113,7 @@ export const REFLECT_TRUNCATION_MARKER = "... [truncated — focus on the visibl
  */
 const RESPONSE_CONTRACT_JSON = [
   "Respond ONLY with a single JSON object. No prose before or after.",
-  // Slash conceptId, not the retired `<type>:<name>` colon grammar (Q-02/Q-08).
-  // This contract is the schema an agent copies from, so a stale spelling here
-  // teaches every proposal to use a ref form the CLI now rejects outright.
-  'Shape: {"ref": "<type>/<name>", "content": "<full file contents>", "frontmatter": {...}, "confidence": <number 0..1>}',
+  'Shape: {"content": "<full file contents>", "frontmatter": {...}, "confidence": <number 0..1>}',
   "`content` is the full file body that will be written if accepted.",
   "`frontmatter` is optional — include it if `content` starts with `---` so reviewers can sanity-check the keys.",
   "`confidence` is REQUIRED. Self-rate this proposal on [0, 1] by how certain you are it materially improves the source asset. Calibrate honestly:",
@@ -140,10 +135,9 @@ const RESPONSE_CONTRACT_JSON = [
  */
 export const PROPOSAL_JSON_SCHEMA: ExecutionJsonObject = {
   type: "object",
-  required: ["ref", "content", "confidence"],
+  required: ["content", "confidence"],
   additionalProperties: false,
   properties: {
-    ref: { type: "string", description: "The new asset's ref as a subdir-qualified conceptId." },
     content: { type: "string", description: "The full file contents that will be written if accepted." },
     confidence: { type: "number", minimum: 0, maximum: 1, description: "Self-rated confidence in [0, 1]." },
   },
@@ -545,22 +539,16 @@ export function parseAgentProposalPayload(stdout: string): AgentProposalPayload 
 }
 
 /**
- * The proposal in a parsed reply, or why the reply is not one: `ref` and
- * `content` must be non-empty strings. A malformed optional field is dropped,
+ * The proposal in a parsed reply, or why the reply is not one: `content` must
+ * be a non-empty string. A malformed optional field is dropped,
  * never refused.
  */
 export function validateProposalPayload(parsed: unknown): Parsed<AgentProposalPayload> {
   if (!isRecord(parsed)) return { ok: false, errors: ["agent response is not a JSON object"] };
-  if (typeof parsed.ref !== "string" || !parsed.ref.trim()) {
-    return { ok: false, errors: ['agent response missing required string field "ref"'] };
-  }
   if (typeof parsed.content !== "string" || !parsed.content.trim()) {
     return { ok: false, errors: ['agent response missing required string field "content"'] };
   }
-  const out: AgentProposalPayload = {
-    ref: parsed.ref.trim(),
-    content: parsed.content,
-  };
+  const out: AgentProposalPayload = { content: parsed.content };
   if (isRecord(parsed.frontmatter)) out.frontmatter = parsed.frontmatter;
   // Phase 6A: extract optional `confidence` (number in [0, 1]). Clamp gently
   // rather than reject — a model that returns 1.0 or 0 with extra precision

@@ -15,7 +15,6 @@ import {
   computeNormalizedContentHash,
   parseFrontmatter,
   parseFrontmatterBlock,
-  writeSalienceToFrontmatter,
 } from "../../../src/core/asset/frontmatter";
 
 describe("computeNormalizedContentHash", () => {
@@ -30,6 +29,14 @@ describe("computeNormalizedContentHash", () => {
     const before = "---\ntype: memory\nname: test\n---\nBody content here.\n";
     const after = "---\ntype: memory\nname: test\ninferenceProcessed: true\n---\nBody content here.\n";
     expect(computeNormalizedContentHash(before)).toBe(computeNormalizedContentHash(after));
+  });
+
+  test("is insensitive to the `updated` date akm stamps on every write", () => {
+    const undated = "---\ntype: memory\nname: test\n---\nBody content here.\n";
+    const before = "---\ntype: memory\nname: test\nupdated: 2026-10-30\n---\nBody content here.\n";
+    const after = "---\ntype: memory\nname: test\nupdated: 2026-12-08\n---\nBody content here.\n";
+    expect(computeNormalizedContentHash(after)).toBe(computeNormalizedContentHash(before));
+    expect(computeNormalizedContentHash(after)).toBe(computeNormalizedContentHash(undated));
   });
 
   test("is insensitive to incidental frontmatter key-order churn", () => {
@@ -71,9 +78,7 @@ describe("computeNormalizedContentHash", () => {
   });
 });
 
-describe("computeNormalizedContentHash — invariant under the real bookkeeping writers", () => {
-  const salienceInputs = { novelty: 0.85, magnitude: 0.75, predictionError: 1 };
-
+describe("computeNormalizedContentHash — invariant under the real bookkeeping writer", () => {
   const fixtures: Array<[string, string]> = [
     ["body directly after the fence", "---\ntype: memory\nname: test\n---\nBody content here.\n"],
     ["body after a blank line", "---\ntype: memory\nname: test\n---\n\nBody content here.\n"],
@@ -82,12 +87,6 @@ describe("computeNormalizedContentHash — invariant under the real bookkeeping 
   ];
 
   for (const [label, raw] of fixtures) {
-    test(`${label}: unchanged after writeSalienceToFrontmatter`, () => {
-      const before = computeNormalizedContentHash(raw);
-      const after = writeSalienceToFrontmatter(raw, 0.8, salienceInputs);
-      expect(computeNormalizedContentHash(after)).toBe(before);
-    });
-
     test(`${label}: unchanged after the assembleAsset inference rewrite`, () => {
       const before = computeNormalizedContentHash(raw);
       const after = assembleAsset(

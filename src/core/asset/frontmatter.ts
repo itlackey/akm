@@ -16,17 +16,6 @@ import { asNonEmptyString } from "../common";
 import { assembleAsset, assembleAssetFromString, serializeFrontmatter } from "./asset-serialize";
 
 /**
- * Sub-signal breakdown produced by `scoreEncodingSalience` in encoding-salience.ts.
- * Mirrored here to avoid a core → commands import. Keep in sync with
- * `EncodingSalienceResult` in `src/commands/improve/encoding-salience.ts`.
- */
-export interface SalienceSubSignals {
-  novelty: number;
-  magnitude: number;
-  predictionError: number;
-}
-
-/**
  * Parse YAML frontmatter from a Markdown (or similar) string.
  *
  * Returns the parsed key-value data and the remaining body content.
@@ -538,9 +527,9 @@ export function parseYamlScalar(value: string): unknown {
 /**
  * Frontmatter keys akm's own improve/index passes write into an EXISTING
  * asset as pipeline bookkeeping — never a change to the asset's authored
- * meaning. `salience`/`salienceInputs` come from {@link writeSalienceToFrontmatter}
- * (distill); `inferenceProcessed` comes from memory inference
- * (`indexer/passes/memory-inference.ts`). A pending proposal's mint-time
+ * meaning. `inferenceProcessed` comes from memory inference
+ * (`indexer/passes/memory-inference.ts`); `salience`/`salienceInputs` are in
+ * assets an older akm's distill scored. A pending proposal's mint-time
  * before-hash is sensitive to these rewrites even though nothing a reviewer
  * or the proposal's own diff cares about actually changed, which stales out
  * proposals that a same-run bookkeeping pass touches after mint. See
@@ -558,15 +547,15 @@ function sha256Hex(content: string): string {
 }
 
 /**
- * Hash of `raw` with {@link BOOKKEEPING_FRONTMATTER_KEYS} removed from its
- * frontmatter and the remaining frontmatter re-serialized with sorted keys,
- * so pipeline-only bookkeeping rewrites (and incidental key-order churn)
- * cannot change the result. The body's boundary is normalized the same way
+ * Hash of `raw` with {@link BOOKKEEPING_FRONTMATTER_KEYS} and `updated` (which
+ * the asset writer stamps on every write) removed from its frontmatter and the
+ * remaining frontmatter re-serialized with sorted keys, so pipeline-only
+ * bookkeeping rewrites (and incidental key-order churn) cannot change the
+ * result. The body's boundary is normalized the same way
  * {@link assembleAssetFromString} normalizes it (leading newlines stripped,
  * exactly one trailing newline) before hashing, so the body-boundary shift
- * that `writeSalienceToFrontmatter` and the `assembleAsset` bookkeeping
- * rewrite both introduce cannot change the result either; the body's
- * interior is still hashed verbatim.
+ * that the `assembleAsset` bookkeeping rewrite introduces cannot change the
+ * result either; the body's interior is still hashed verbatim.
  *
  * An empty frontmatter block (`---\n---\n…`) is treated as `{}` rather than
  * falling back to the raw hash, so adding bookkeeping keys to a memory with
@@ -587,7 +576,7 @@ export function computeNormalizedContentHash(raw: string): string {
   }
   if (data === null || typeof data !== "object" || Array.isArray(data)) return sha256Hex(raw);
   const normalized = { ...(data as Record<string, unknown>) };
-  for (const key of BOOKKEEPING_FRONTMATTER_KEYS) delete normalized[key];
+  for (const key of [...BOOKKEEPING_FRONTMATTER_KEYS, "updated"]) delete normalized[key];
   const canonicalFrontmatter = yamlStringify(normalized, { sortMapEntries: true }).trimEnd();
   return sha256Hex(assembleAssetFromString(canonicalFrontmatter, block.content));
 }
@@ -635,62 +624,4 @@ export function carryForwardBookkeepingFrontmatter(proposedRaw: string, liveRaw:
   const newFrontmatter = yamlStringify(merged).trimEnd();
   const separator = proposedBlock.content.startsWith("\n") ? "" : "\n";
   return `---\n${newFrontmatter}\n---\n${separator}${proposedBlock.content}`;
-}
-
-// ── Minimum score delta to trigger a frontmatter salience rewrite ─────────────
-const SALIENCE_WRITE_DELTA_THRESHOLD = 0.05;
-
-/**
- * Idempotently write `salience` and `salienceInputs` fields into the YAML
- * frontmatter of a raw asset string.
- *
- * Skips the write when the existing `salience` field differs from `score` by
- * less than {@link SALIENCE_WRITE_DELTA_THRESHOLD}, to avoid churn for minor
- * floating-point drift. Returns the raw string unchanged when no write is needed
- * or when no frontmatter block is present.
- *
- * The `salienceInputs` field is written for auditability only; no pipeline code
- * reads it back. `state.db :: asset_salience` is the canonical store.
- */
-export function writeSalienceToFrontmatter(raw: string, score: number, inputs: SalienceSubSignals): string {
-  const parsed = parseFrontmatterBlock(raw);
-  if (!parsed) return raw;
-
-  const existingData = parseFrontmatter(raw).data;
-  const existingSalience = typeof existingData.salience === "number" ? existingData.salience : undefined;
-
-  if (existingSalience !== undefined && Math.abs(existingSalience - score) < SALIENCE_WRITE_DELTA_THRESHOLD) {
-    return raw;
-  }
-
-  // Parse existing frontmatter into an object, then set/overwrite salience fields.
-  let fm: Record<string, unknown> = {};
-  if (parsed.frontmatter.trim()) {
-    try {
-      const p = yamlParse(parsed.frontmatter) as unknown;
-      if (p !== null && typeof p === "object" && !Array.isArray(p)) {
-        fm = p as Record<string, unknown>;
-      }
-    } catch {
-      // Malformed YAML — rebuild from best-effort parse
-      fm = parseFrontmatterLenient(parsed.frontmatter);
-    }
-  }
-
-  fm.salience = roundTo2dp(score);
-  fm.salienceInputs = {
-    novelty: roundTo2dp(inputs.novelty),
-    magnitude: roundTo2dp(inputs.magnitude),
-    predictionError: roundTo2dp(inputs.predictionError),
-  };
-
-  const newFrontmatter = yamlStringify(fm).trimEnd();
-  const body = parsed.content;
-  // Preserve original line ending style between frontmatter and body
-  const separator = body.startsWith("\n") ? "" : "\n";
-  return `---\n${newFrontmatter}\n---\n${separator}${body}`;
-}
-
-function roundTo2dp(n: number): number {
-  return Math.round(n * 100) / 100;
 }
