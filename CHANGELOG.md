@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261201] - 2026-12-09
+
 ### Changed
 
 - `akm doctor`'s `data-dir-usage` advisory leaves `<data dir>/bundles/` out of its size walk. Git bundle checkouts live there now and are your content, not akm's own data, so a large bundle no longer makes doctor warn on every run.
