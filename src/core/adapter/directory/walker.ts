@@ -264,7 +264,7 @@ function walkStashGit(stashRoot: string, options: WalkStashFlatOptions): WalkSta
   return walkResult(results, failures);
 }
 
-/** Manual walk for non-git directories. */
+/** Manual walk for non-git directories, in path order. */
 function walkStashManual(stashRoot: string, options: WalkStashFlatOptions): WalkStashFlatResult {
   const results: FileContext[] = [];
   const failures: WalkFailure[] = [];
@@ -298,6 +298,8 @@ function walkStashManual(stashRoot: string, options: WalkStashFlatOptions): Walk
     }
   }
 
+  // Path order, as `git ls-files` lists a Git walk's files: the filesystem's own order varies by machine.
+  results.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
   return walkResult(results, failures);
 }
 

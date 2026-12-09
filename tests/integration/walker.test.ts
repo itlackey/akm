@@ -401,6 +401,44 @@ describe("walkStashFlat — symlink escape", () => {
 // and `bin/`, never `.git` or `node_modules`, and does not force-list ignored
 // `env/`/`secrets/` files.
 
+describe("walkStashFlat — order", () => {
+  function layout(root: string): void {
+    for (const file of ["knowledge/refs.md", "knowledge/colon.md", "skills/a/SKILL.md", "agents/b.md", "README.md"]) {
+      writeFile(path.join(root, file), "# x\n");
+    }
+  }
+  const relPaths = (root: string) => walkStashFlat(root).map((f) => f.relPath);
+
+  test("non-git: files come in path order, whatever order the filesystem lists them", () => {
+    const root = tmpDir();
+    layout(root);
+    const readdir = fs.readdirSync;
+    const reversed = spyOn(fs, "readdirSync").mockImplementation(((dir: fs.PathLike, options?: unknown) =>
+      // biome-ignore lint/suspicious/noExplicitAny: forwarding readdirSync's overloads
+      (readdir as any)(dir, options).reverse()) as typeof fs.readdirSync);
+    try {
+      expect(relPaths(root)).toEqual([
+        "README.md",
+        "agents/b.md",
+        "knowledge/colon.md",
+        "knowledge/refs.md",
+        "skills/a/SKILL.md",
+      ]);
+    } finally {
+      reversed.mockRestore();
+    }
+  });
+
+  test("non-git and git walks list the same files in the same order", () => {
+    const plain = tmpDir();
+    const repo = tmpDir();
+    layout(plain);
+    layout(repo);
+    spawnSync("git", ["init", "-q"], { cwd: repo });
+    expect(relPaths(plain)).toEqual(relPaths(repo));
+  });
+});
+
 describe("walkStashFlat — includeAllDirectories", () => {
   function layout(root: string) {
     writeFile(path.join(root, "docs", "guide.md"), "# Guide\n");
