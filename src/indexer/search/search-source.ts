@@ -11,7 +11,7 @@ import type { AkmConfig, SourceConfigEntry } from "../../core/config/config";
 import { bundleAtDir, bundlesToSourceEntries, getSources, isBundleEnabled, loadConfig } from "../../core/config/config";
 import { ConfigError } from "../../core/errors";
 import { warn } from "../../core/warn";
-import { resolveGitContentRoot, resolveWritable } from "../../core/write-source";
+import { resolveWritable } from "../../core/write-source";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { resolveSourceProviderFactory } from "../../sources/provider-factory";
 import { ensureWebsiteMirror } from "../../sources/snapshot-fetchers/website-ingest";
@@ -58,6 +58,8 @@ export function sourceAtPath(sources: readonly SearchSource[], root: string): Se
 export function implicitStashDir(config: AkmConfig, overrideStashDir?: string | null): string | undefined {
   if (overrideStashDir === null) return undefined;
   if (overrideStashDir !== undefined) return path.resolve(overrideStashDir);
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   if (process.env.AKM_BUNDLE_DIR?.trim()) return resolveStashDir();
   return config.defaultBundle ? undefined : resolveStashDir();
 }
@@ -102,16 +104,25 @@ export function resolveSourceEntries(overrideStashDir?: string | null, existingC
         },
       ]
     : [];
-  const addSource = (
-    dir: string | undefined,
-    registryId: string,
-    writable: boolean,
-    type: SourceConfigEntry["type"],
-    adapterId?: string,
-    unresolved?: { reason: string; path?: string },
-    isDefault = false,
-    location?: string,
-  ) => {
+  const addSource = ({
+    dir,
+    registryId,
+    writable,
+    type,
+    adapterId,
+    unresolved,
+    isDefault,
+    location,
+  }: {
+    dir?: string;
+    registryId: string;
+    writable: boolean;
+    type: SourceConfigEntry["type"];
+    adapterId?: string;
+    unresolved?: { reason: string; path?: string };
+    isDefault: boolean;
+    location?: string;
+  }) => {
     const root = dir === undefined ? undefined : safeRealpath(dir);
     const existing = sources.find(
       (source) => source.path === root && (root !== undefined || source.bundleId === registryId),
@@ -157,56 +168,33 @@ export function resolveSourceEntries(overrideStashDir?: string | null, existingC
   for (const entry of configuredEntries) {
     if (entry.enabled === false || entry.name === undefined) continue;
     const bundle = config.bundles?.[entry.name];
+    const identity = {
+      registryId: entry.name,
+      writable: resolveWritable(entry),
+      type: entry.type,
+      adapterId: bundle?.adapter,
+      isDefault: entry.name === config.defaultBundle,
+    };
     if (entry.type === "location") {
-      addSource(
-        undefined,
-        entry.name,
-        resolveWritable(entry),
-        entry.type,
-        bundle?.adapter,
-        undefined,
-        entry.name === config.defaultBundle,
-        entry.location,
-      );
+      addSource({ ...identity, location: entry.location });
       continue;
     }
     const resolvedContent = resolveEntryContent(entry);
     if ("error" in resolvedContent) {
-      addSource(
-        undefined,
-        entry.name,
-        resolveWritable(entry),
-        entry.type,
-        bundle?.adapter,
-        { reason: resolvedContent.error },
-        entry.name === config.defaultBundle,
-      );
+      addSource({ ...identity, unresolved: { reason: resolvedContent.error } });
       continue;
     }
     const contentRoot = resolvedContent.dir;
     const dir = path.resolve(contentRoot, bundle?.root ?? ".");
     if (!isWithin(dir, contentRoot)) {
       warn(`Warning: root "${bundle?.root}" escapes bundle "${entry.name}"; skipping source.`);
-      addSource(
-        undefined,
-        entry.name,
-        resolveWritable(entry),
-        entry.type,
-        bundle?.adapter,
-        { reason: `root "${bundle?.root}" escapes bundle "${entry.name}"`, path: dir },
-        entry.name === config.defaultBundle,
-      );
+      addSource({
+        ...identity,
+        unresolved: { reason: `root "${bundle?.root}" escapes bundle "${entry.name}"`, path: dir },
+      });
       continue;
     }
-    addSource(
-      dir,
-      entry.name,
-      resolveWritable(entry),
-      entry.type,
-      bundle?.adapter,
-      undefined,
-      entry.name === config.defaultBundle,
-    );
+    addSource({ ...identity, dir });
   }
 
   const working = sources[0];
@@ -224,50 +212,23 @@ export function resolveSourceEntries(overrideStashDir?: string | null, existingC
  * The content directory the indexer should walk for a config entry: `{ dir }`, or `{ error }` with the
  * provider's own reason there is none, so the caller can skip the entry and say why.
  *
- * Single source of truth: each provider owns its own path. We instantiate the
- * registered {@link import("../../sources/provider").SourceProvider} for the entry
- * and call `provider.path()`.
- *
- * The git case still does one extra step: the provider returns the cloned
- * repo dir, but the indexer walks the `content/` subdirectory inside it.
- * That convention is part of the akm content layout, not a provider concern,
- * so it stays here.
+ * Each provider owns its own path: an npm bundle's lock row records it, and for any other entry we instantiate the
+ * registered {@link import("../../sources/provider").SourceProvider} and call `provider.path()` (a git bundle's is its
+ * checkout's, which writes use too).
  */
 export function resolveEntryContent(entry: SourceConfigEntry): { dir: string } | { error: string } {
-  // §10.2 desired/resolved split: a git/npm bundle's desired config
-  // carries only the source LOCATOR, not the materialized cache root — the
-  // resolved root lives in the lock (`localRoot`). Resolve from there first via
-  // the SHARED lock-first resolver (the same one write-source consults, so reads
-  // and writes agree on where content is); the localRoot is the already-walkable
-  // content root (installed sources are extracted to their content dir), so no
-  // content/-subdir step is applied. Fall back to the provider path logic when no
-  // lock entry exists (for example while a configured source is being
-  // materialized for the first time).
-  const localRoot = lockContentRootFor(entry.name, entry.type);
+  // A git bundle's lock row is one step of gitBundleCheckout's order, below.
+  const localRoot = entry.type === "git" ? undefined : lockContentRootFor(entry.name, entry.type);
   if (localRoot != null) return { dir: localRoot };
 
   const factory = resolveSourceProviderFactory(entry.type);
   if (!factory) return { error: `no source provider is registered for type "${entry.type}"` };
 
-  let provider: import("../../sources/provider").SourceProvider;
   try {
-    provider = factory(entry);
+    return { dir: factory(entry).path() };
   } catch (err) {
     return { error: toErrorMessage(err) };
   }
-
-  let dir: string;
-  try {
-    dir = provider.path();
-  } catch (err) {
-    return { error: toErrorMessage(err) };
-  }
-
-  // Git providers expose the cloned repo root as their path. The akm content
-  // layout puts indexable files under `<repo>/content/`, so the walker needs
-  // that subdirectory. This is a content-layout convention, not a provider
-  // capability — keep it here.
-  return { dir: entry.type === "git" ? resolveGitContentRoot(dir) : dir };
 }
 
 /**
@@ -305,7 +266,7 @@ export function findSourceForPath(filePath: string, sources: SearchSource[]): Se
  * {@link findSourceForPath} for a path read from the index. The index and the sources both store the library's real
  * path, so the spelling is compared and nothing is read from disk: filtering every index row stays fast.
  */
-export function findSourceForIndexedPath(filePath: string, sources: SearchSource[]): SearchSource | undefined {
+function findSourceForIndexedPath(filePath: string, sources: SearchSource[]): SearchSource | undefined {
   const resolved = path.resolve(filePath);
   return longestSource(sources, (base) => resolved.startsWith(base + path.sep));
 }
@@ -411,13 +372,13 @@ export async function ensureSourceCaches(
   const materialize = options?.materialize !== false;
   const onProgress = options?.onProgress ?? (() => {});
   // Polymorphic refresh: walk every enabled source through its registered
-  // provider and call `sync()`. Every cache-backed kind (git, website, npm)
-  // refreshes the same way — a bad source warns and is skipped without
-  // aborting the others. The git content/-subdir layout convention stays in
-  // resolveEntryContent. Provider projection comes only from `bundles`.
+  // provider and call `sync()` — a bad source warns and is skipped without
+  // aborting the others. A git bundle is never cloned or fetched here: one with
+  // no checkout is skipped with a warning naming
+  // `akm bundle update`. Provider projection comes only from `bundles`.
   //
   // DISTINCTION (deliberately NOT lock-first): refresh derives the PROVIDER's
-  // own cache path to git-pull/re-materialize INTO — that derived path is where
+  // own cache path to re-materialize INTO — that derived path is where
   // content ENDS UP; the lock's `localRoot` merely records the result. So this
   // path correctly uses the provider, not the shared `lockContentRootFor`
   // resolver that reads/writes use to agree on where content already IS.
@@ -429,6 +390,16 @@ export async function ensureSourceCaches(
   const toSync: import("../../sources/provider").SourceProvider[] = [];
   for (const entry of getSources(cfg)) {
     if (entry.enabled === false) continue;
+    if (entry.type === "git") {
+      const content = resolveEntryContent(entry);
+      if (!("dir" in content && isMaterializedDir(content.dir))) {
+        warn(
+          `Warning: git bundle "${entry.name}" has no checkout; skipping it. ` +
+            `Run \`akm bundle update ${entry.name}\` to clone it.`,
+        );
+      }
+      continue;
+    }
     const lockedRoot = lockContentRootFor(entry.name, entry.type);
     if (lockedRoot) {
       if (!isMaterializedDir(lockedRoot)) {

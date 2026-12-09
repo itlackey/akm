@@ -95,6 +95,22 @@ export const APPROVED_ROWS: ReadonlySet<string> = new Set([
   // R2: the asset writer sets `updated` to the write date on every create and update of a Markdown asset (owner ruling,
   // 2026-11-26), so a written asset gains an `updated` line, or has its value replaced.
   "R2",
+  // R3: the migration floor is 0.9.32 (owner decision, 2026-12-01), which deletes the taskFiles step, so the plan of
+  // `akm migrate` has no `taskFiles` section.
+  "R3",
+  // R4: `akm migrate` drops the indexRows and deadResidue steps (owner decision D5, 2026-12-01), so its plan has no
+  // `deadResidue` section.
+  "R4",
+  // R5: `akm migrate apply` converts every v4 task file to v5 and lists the ones it leaves at v4 (owner principle,
+  // 2026-12-01: 0.10.x migrates installs off old forms), so the plan of `akm migrate` has a `taskFilesV5` section when
+  // a v4 task file is found. Pending the owner's confirmation of the plan output on its pull request.
+  "R5",
+  // R6: `akm migrate apply`'s last step, `scheduler`, moves this installation's per-task scheduler rows to the one
+  // `akm task dispatch` row (owner approved, #1882), so its plan has a `scheduler` section when such rows exist.
+  "R6",
+  // R7 (#1844): scheduler rows run `akm run <bundle//concept-id> --scheduled`, not the Deprecated `akm task run`, so
+  // the row a sync writes or plans has the `run` form. Pending the owner's confirmation.
+  "R7",
 ]);
 
 /** True when `row` names only approved §0.2 rows (`A3`, or `A3+A5`). */

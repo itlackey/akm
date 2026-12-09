@@ -9,28 +9,38 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { parse as parseSemver } from "semver";
+import { parse as parseSemver, gt as semverGt } from "semver";
 import { type CommandRunner, parsePackedTarball, runCommand } from "../../../scripts/package-install";
+import { MIGRATION_FLOOR } from "../../../src/migrate/floor";
 import { withNpmNetworkRetry } from "../../_helpers/npm-network-retry";
 
 const PACKAGE_NAME = "akm-cli";
 
 /**
- * Every upgrade origin the rehearsal gate drives against the candidate.
- * `"previous"` resolves dynamically (the highest stable release below the
- * candidate). `"0.9.32"` preserves the full 0.9 engines-to-connections migration
- * when `previous` advances into 0.10. `"0.9.15"` is fixed: the last release before source-bound
- * scheduler grants (0.9.16) — a 0.9.15-built home has crontab rows
- * installed by `task add`'s own direct activation, with no host-local
- * `scheduler.enabled` grant recorded at all, the exact 2026-09-24 scenario
- * the scheduler-grant carry-forward exists to rescue.
+ * Releases kept as origins while the migration floor is below them, each for an on-disk shape no later origin writes.
+ * Scheduler rows by release: 0.9.15 and older name a `--scheduler-context` descriptor; 0.9.17-alpha.7 to 0.10.261130
+ * run `task run <id> --bundle <bundle> --scheduled`; 0.10.261131 to 0.10.261134 run `task run <ref> --scheduled`;
+ * 0.10.261135 on run `run <ref> --scheduled`. Per-task rows stay the default through 0.10.
  */
-export const KNOWN_UPGRADE_ORIGINS = ["previous", "0.9.32", "0.9.15"] as const;
-export type UpgradeOrigin = (typeof KNOWN_UPGRADE_ORIGINS)[number];
+const MILESTONES = [
+  {
+    version: "0.10.261134",
+    why: "the last release whose per-task rows run `task run <ref> --scheduled`, the argv 0.11 removes",
+  },
+] as const;
 
-/** `AKM_UPGRADE_FROM` still overrides ONLY the `"previous"` origin — the numbered origins are fixed. */
+/**
+ * Every upgrade origin the rehearsal drives against the candidate: the migration floor (`src/migrate/floor.ts`), the
+ * milestones above it, then `"previous"`, the highest stable release below the candidate. Raising the floor drops the
+ * origins below it; the Release workflow's matrix and the required checks (`scripts/github-settings.ts`) follow.
+ */
+export function upgradeOrigins(floor: string = MIGRATION_FLOOR.version): string[] {
+  return [floor, ...MILESTONES.map((milestone) => milestone.version).filter((v) => semverGt(v, floor)), "previous"];
+}
+
+/** `AKM_UPGRADE_FROM` overrides ONLY the `"previous"` origin; the numbered origins are fixed. */
 export async function resolveUpgradeOriginVersion(
-  origin: UpgradeOrigin,
+  origin: string,
   candidateVersion: string,
   runner: CommandRunner = runCommand,
 ): Promise<string> {

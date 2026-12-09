@@ -47,8 +47,8 @@ beforeEach(async () => {
     },
   ]);
   await akmIndex({ stashDir: storage.stashDir, hydrateSources: false, persistDetectedAdapters: false });
-  spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
-    const cacheDir = path.join(options?.cacheRootDir as string, `${ID}-cache`);
+  spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async () => {
+    const cacheDir = path.join(getRegistryCacheDir(), `${ID}-cache-2`);
     const staged = path.join(cacheDir, "content");
     writeMarkdownFiles(staged, 2, "updated");
     return {
@@ -61,7 +61,6 @@ beforeEach(async () => {
       cacheDir,
       extractedDir: staged,
       syncedAt: "2026-08-19T00:00:00.000Z",
-      writable: false,
     };
   });
 });

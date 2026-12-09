@@ -25,7 +25,6 @@ const PACKAGE_NAME = "akm-cli";
 export interface InstalledAkm {
   readonly prefix: string;
   readonly launcher: string;
-  readonly migrateLauncher: string;
   readonly version: string;
 }
 
@@ -46,8 +45,33 @@ export async function installAkmTarball(
   const verified = await verifyGlobalInstall(prefix, { name: PACKAGE_NAME, version: expectedVersion }, runner);
   return {
     prefix,
-    launcher: verified.launchers.akm,
-    migrateLauncher: verified.launchers["akm-migrate"],
+    launcher: verified.launcher,
+    version: verified.version,
+  };
+}
+
+/**
+ * Install `akm-cli@latest` from `registry` into the existing prefix `<prefixRoot>/<label>`, as the old `akm upgrade`
+ * does (`npm install -g akm-cli@latest`: `getPackageManagerUpgradeCommand` in `src/commands/sources/self-update.ts`,
+ * v0.9.15:665-690 and v0.10.261138:724-750), with `--prefix` so it never reaches the real global prefix, and verify it
+ * reports `expectedVersion`.
+ */
+export async function installAkmFromRegistry(
+  registry: string,
+  prefixRoot: string,
+  label: string,
+  expectedVersion: string,
+  runner: CommandRunner = runCommand,
+): Promise<InstalledAkm> {
+  const prefix = path.join(prefixRoot, label);
+  await withNpmNetworkRetry(runner)(["npm", "install", "-g", "--prefix", prefix, `${PACKAGE_NAME}@latest`], {
+    cwd: prefixRoot,
+    env: { ...process.env, npm_config_registry: registry },
+  });
+  const verified = await verifyGlobalInstall(prefix, { name: PACKAGE_NAME, version: expectedVersion }, runner);
+  return {
+    prefix,
+    launcher: verified.launcher,
     version: verified.version,
   };
 }

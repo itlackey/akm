@@ -14,16 +14,16 @@
  *   |------------------------|-----------------------------------------------------------------|
  *   | `4`                    | `parseTaskSourceV4Document` — the current grammar               |
  *   | a string `5-beta.<n>`   | `parseTaskSourceV5Document` — task source version 5; a build reads only its own beta (`TASK_SOURCE_V5_VERSION`), any other `5-beta.*` is `TASK_SCHEMA_VERSION_UNSUPPORTED` naming the one it reads |
- *   | `4`, some `schedule[]` entry carries `enabled` (the 0.9.15 grammar) | `TASK_SOURCE_INVALID` naming `akm migrate apply`, which removes the key |
- *   | `2` or `3`             | `TASK_SCHEMA_VERSION_UNSUPPORTED` naming `akm migrate apply`, which converts the file |
- *   | any other number       | `TASK_SCHEMA_VERSION_UNSUPPORTED`, naming the migrator          |
+ *   | `4`, some `schedule[]` entry carries `enabled` (the 0.9.15 grammar) | `TASK_SOURCE_INVALID` with the migration floor's remedy (`belowFloorRemedy`) |
+ *   | `2` or `3`             | `TASK_SCHEMA_VERSION_UNSUPPORTED` with the migration floor's remedy |
+ *   | any other number       | `TASK_SCHEMA_VERSION_UNSUPPORTED`                               |
  *   | absent / not a number  | `parseTaskSourceV4Document` — its own `TASK_SOURCE_INVALID` "version is required and must be 4" / "must be exactly 4" wording |
  *
- * `akm migrate apply` (`scripts/akm-migrate/`) is the one place a v2/v3
- * document, or a v4 document carrying the retired `schedule[].enabled`, is
- * converted: it rewrites the file once, under a backup. Nothing here converts
- * in memory. Every caller reports the refusal for that one file — `akm task
- * sync` keeps reconciling every other task.
+ * A v2/v3 document, or a v4 document carrying the retired
+ * `schedule[].enabled`, is older than the migration floor: akm 0.9.32's
+ * `akm migrate apply` converts it, this release does not. Nothing here
+ * converts in memory. Every caller reports the refusal for that one file —
+ * `akm task sync` keeps reconciling every other task.
  *
  * A missing or non-numeric `version:` is a MALFORMED v4 document, not a
  * legacy one — it routes into the v4 parser so the field error names the
@@ -35,6 +35,7 @@
 import { readBoundedTaskSourceYaml } from "../../core/asset/bounded-task-document";
 import { UsageError } from "../../core/errors";
 import { valueInputNames } from "../../execution/input-contract";
+import { belowFloorRemedy } from "../../migrate/floor";
 import {
   parseTaskSourceV5Document,
   TASK_SOURCE_V5_VERSION,
@@ -75,15 +76,11 @@ export function peekTaskSourceVersion(root: unknown): number | undefined {
   return typeof value === "number" ? value : undefined;
 }
 
-const TASK_MIGRATE_HINT =
-  "Run `akm migrate status` to preview the task-v3 to task-source-v4 conversion, then run `akm migrate apply`.";
-
-/** A v2/v3 document: `akm migrate apply` converts it; this release reads only v4. */
+/** A v2/v3 document, older than the migration floor; this release reads only v4. */
 function legacyVersionError(filePath: string, version: number): UsageError {
   return new UsageError(
-    `TASK_SCHEMA_VERSION_UNSUPPORTED: Task at ${filePath} uses task schema version ${version}; this release reads only version 4. Run \`akm migrate apply\` to convert it.`,
+    `TASK_SCHEMA_VERSION_UNSUPPORTED: Task at ${filePath} uses task schema version ${version}; this release reads only version 4. ${belowFloorRemedy("This task file")}`,
     "TASK_SCHEMA_VERSION_UNSUPPORTED",
-    TASK_MIGRATE_HINT,
   );
 }
 
@@ -91,7 +88,6 @@ function unsupportedVersionError(filePath: string, version: number): UsageError 
   return new UsageError(
     `TASK_SCHEMA_VERSION_UNSUPPORTED: Task at ${filePath} uses task schema version ${version}, which this release does not accept.`,
     "TASK_SCHEMA_VERSION_UNSUPPORTED",
-    TASK_MIGRATE_HINT,
   );
 }
 
@@ -100,7 +96,7 @@ function unsupportedVersionError(filePath: string, version: number): UsageError 
  * entry that carries an `enabled` key, regardless of that key's value or
  * type — the shape 0.9.15's v4 grammar accepted and this release's does
  * not (`schedule[].enabled`). Activation is host-local `scheduler.enabled`,
- * so the value is never read; `akm migrate apply` removes the key.
+ * so the value is never read.
  */
 export function v4ScheduleHasRetiredEnabledKey(root: unknown): boolean {
   if (root === null || typeof root !== "object" || Array.isArray(root)) return false;
@@ -139,11 +135,12 @@ export function parseTaskSource(input: ParseTaskSourceInput): ParsedTaskSource {
   }
   if (version === TASK_SOURCE_V4_VERSION && v4ScheduleHasRetiredEnabledKey(root)) {
     throw new UsageError(
-      `Invalid task source v4 at ${input.filePath}: schedule[].enabled was removed (scheduler activation is host-local config). Run \`akm migrate apply\` to rewrite it.`,
+      `Invalid task source v4 at ${input.filePath}: schedule[].enabled was removed (scheduler activation is host-local config). ${belowFloorRemedy("This task file")}`,
       "TASK_SOURCE_INVALID",
-      TASK_MIGRATE_HINT,
     );
   }
+  // TODO(0.11:task-v4): version 4 is still read here. `akm migrate apply` converts every v4 file that has a v5 form
+  // (the taskFilesV5 step); 0.11 refuses version 4, naming `akm migrate apply`, once 0.10.x installs have migrated.
   const v4 = parseTaskSourceV4Document(root, documentOptions);
   return Object.freeze({ version: 4 as const, v4, schedule: v4.schedule, description: v4.description });
 }

@@ -3,24 +3,26 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * `akm migrate apply <task-file>...`: a version 4 task file named on the command line becomes version 5 by the
- * design's "Names" table, after the check a start makes of it. A file that is not named, or cannot convert, stays as
- * it is. The pure planner is `scripts/akm-migrate/migrate/task-to-v5.ts`; the step is `task-migrate.ts`.
+ * `akm migrate apply`: every version 4 task file becomes version 5 by the design's "Names" table, after the check a
+ * start makes of it, and so does a file named on the command line. A named file that cannot convert blocks the plan;
+ * one that was not named is left as it is, which 0.10 still runs, and listed as skipped with why. The pure planner is
+ * `src/migrate/steps/task-v5/task-to-v5.ts`; the step is `task-v5-migrate.ts`.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { main } from "../../../scripts/akm-migrate";
-import { planTaskToV5File } from "../../../scripts/akm-migrate/migrate/task-to-v5";
-import { runMigration } from "../../../scripts/akm-migrate/run-migrate";
+import { resetConfigCache } from "../../../src/core/config/config";
+import { getDataDir } from "../../../src/core/paths";
+import { runMigration } from "../../../src/migrate/run";
+import { planTaskToV5File } from "../../../src/migrate/steps/task-v5/task-to-v5";
 import {
-  applyTaskFilesMigration,
   applyTaskFilesV5Migration,
   inspectTaskFilesV5Migration,
-} from "../../../scripts/akm-migrate/task-migrate";
-import { resetConfigCache } from "../../../src/core/config/config";
+} from "../../../src/migrate/steps/task-v5/task-v5-migrate";
+import { formatMigratePlain } from "../../../src/output/text/migrate";
 import { parseTaskSource } from "../../../src/tasks/source/parse-task-source";
 import { checkTaskV5 } from "../../../src/tasks/v5/check";
 import { TASK_SOURCE_V5_VERSION } from "../../../src/tasks/v5/source";
@@ -474,16 +476,14 @@ describe("the check a start makes", () => {
     expect(status.files[0]).toMatchObject({ status: "blocked", reason: "version-5-check-failed" });
   });
 
-  test("a task that runs a version 4 task is refused until that task is named too", async () => {
+  test("a task that runs a version 4 task converts with it, named or not", async () => {
     const parent = task("parent", "version: 4\nsteps:\n  - name: a\n    task: tasks/child\n");
     const child = task("child", "version: 4\nrun: ls\n");
-    const alone = await applyTaskFilesV5Migration([parent]);
-    expect(alone.files[0]).toMatchObject({ status: "blocked", reason: "version-5-check-failed" });
-    expect(alone.files[0]?.detail).toContain("version 4 task");
-    expect(read(parent)).toContain("version: 4");
-
-    const both = await applyTaskFilesV5Migration([parent, child]);
-    expect(both.files.map((file) => file.status)).toEqual(["converted", "converted"]);
+    const status = await applyTaskFilesV5Migration([parent]);
+    expect(status.files.map((file) => [file.filePath, file.status])).toEqual([
+      [child, "converted"],
+      [parent, "converted"],
+    ]);
     await checkTaskV5({ ref: "tasks/parent", bundle: { name: "stash", dir: storage.stashDir } });
   });
 
@@ -496,25 +496,181 @@ describe("the check a start makes", () => {
   });
 });
 
-describe("only named files change", () => {
-  test("`apply` with no files leaves every version 4 file as it is and reports no version 5 section", async () => {
-    const text = "version: 4\nrun: ls\n";
-    const file = task("quiet", text);
+/** Every file under the stash, with its bytes. */
+function snapshot(): Record<string, string> {
+  return Object.fromEntries(
+    (fs.readdirSync(storage.stashDir, { recursive: true }) as string[])
+      .map((relative) => path.join(storage.stashDir, relative))
+      .filter((file) => fs.lstatSync(file).isFile())
+      .map((file) => [file, read(file)]),
+  );
+}
+
+describe("every version 4 file converts", () => {
+  test("`apply` with no files converts every version 4 file in every bundle, each backed up", async () => {
+    const team = path.join(storage.root, "team");
+    writeSandboxConfig({ bundles: { team: { path: team, writable: true, adapter: "akm" } } });
+    resetConfigCache();
+    const texts = ["version: 4\nrun: ls\n", "version: 4\nuses: commands/report\n", "version: 4\nrun: pwd\n"];
+    put("commands/report.md", "Report.\n");
+    const files = [task("a", texts[0] as string), task("nested/b", texts[1] as string)];
+    fs.mkdirSync(path.join(team, "tasks"), { recursive: true });
+    files.push(path.join(team, "tasks", "c.yml"));
+    fs.writeFileSync(files[2] as string, texts[2] as string);
+
+    const preview = await runMigration({ apply: false });
+    expect(preview.status).toBe("ready");
+    expect(snapshot()[files[0] as string]).toBe(texts[0] as string);
+
     const plan = await runMigration({ apply: true });
-    expect(read(file)).toBe(text);
-    expect(plan.taskFilesV5).toBeUndefined();
-    expect(plan.taskFiles?.changed).toBe(0);
+    expect(plan.status).toBe("current");
+    expect(plan.taskFilesV5?.map((file) => [file.filePath, file.status]).sort()).toEqual(
+      files.map((file) => [file, "converted"]).sort(),
+    );
+    for (const file of files) expect(versionOf(file)).toBe(TASK_SOURCE_V5_VERSION);
+    const backups = path.join(plan.taskFilesV5BackupPath as string, "files");
+    expect(
+      fs
+        .readdirSync(backups)
+        .map((name) => read(path.join(backups, name)))
+        .sort(),
+    ).toEqual([...texts].sort());
   });
 
-  test("a named file converts and an unnamed one beside it does not", async () => {
+  test("a file with no version 5 form is left as it is and listed, and the others convert", async () => {
+    const stuck = "version: 4\nuses: commands/x\noutput: { type: object }\n";
+    const left = task("left", stuck);
+    const first = task("first", "version: 4\nrun: ls\n");
+    const second = task("second", "version: 4\nrun: pwd\n");
+
+    const preview = await runMigration({ apply: false });
+    expect(preview.status).toBe("ready");
+    expect(preview.blockers).toEqual([]);
+    const plan = await runMigration({ apply: true });
+    expect(plan.status).toBe("current");
+    expect(plan.blockers).toEqual([]);
+    expect(versionOf(first)).toBe(TASK_SOURCE_V5_VERSION);
+    expect(versionOf(second)).toBe(TASK_SOURCE_V5_VERSION);
+    expect(read(left)).toBe(stuck);
+    expect(formatMigratePlain(plan)).toContain(
+      `left at version 4 (0.10 still runs these; 0.11 does not):\n  - ${left}: no-version-5-form (version 5 has no form for output`,
+    );
+    const entry = plan.taskFilesV5?.find((file) => file.filePath === left);
+    expect(entry).toMatchObject({ status: "skipped", reason: "no-version-5-form" });
+    expect(entry?.detail).toContain("output");
+    // The runtime still reads it.
+    expect(parseTaskSource({ yaml: read(left), filePath: left }).version).toBe(4);
+  });
+
+  test("a second apply changes nothing, and still lists the file it cannot convert", async () => {
+    task("left", "version: 4\nuses: commands/x\nagent: agents/a\n");
+    task("done", "version: 4\nrun: ls\n");
+    await runMigration({ apply: true });
+    const before = snapshot();
+
+    const again = await runMigration({ apply: true });
+    expect(snapshot()).toEqual(before);
+    expect(again.status).toBe("current");
+    expect(again.taskFilesV5BackupPath).toBeUndefined();
+    expect(again.taskFilesV5).toEqual([expect.objectContaining({ status: "skipped", reason: "no-version-5-form" })]);
+  });
+
+  test("a home with nothing at version 4 has no version 5 section", async () => {
+    task("done", `version: ${TASK_SOURCE_V5_VERSION}\nexec: ls\n`);
+    const plan = await runMigration({ apply: true });
+    expect(plan.taskFilesV5).toBeUndefined();
+    expect(plan.status).toBe("current");
+  });
+
+  test("a task a version 4 task runs stays at version 4 with it, since a version 4 task does not run a version 5 one", async () => {
+    const caller = task("caller", "version: 4\nagent: agents/a\nsteps:\n  - name: a\n    task: tasks/callee\n");
+    const calleeText = "version: 4\nrun: ls\n";
+    const callee = task("callee", calleeText);
+    const free = task("free", "version: 4\nrun: pwd\n");
+
+    const plan = await runMigration({ apply: true });
+    expect(plan.status).toBe("current");
+    expect(read(callee)).toBe(calleeText);
+    expect(versionOf(free)).toBe(TASK_SOURCE_V5_VERSION);
+    expect(plan.taskFilesV5?.find((file) => file.filePath === callee)).toMatchObject({
+      status: "skipped",
+      reason: "run-by-version-4-task",
+      detail: expect.stringContaining(caller),
+    });
+  });
+
+  test("a retired engine: key becomes the connection or harness it names, in the same run", async () => {
+    writeSandboxConfig({ connections: { lab: { endpoint: "http://lab:8080/v1", models: { fast: "m" } } } });
+    resetConfigCache();
+    const file = task("engine", "version: 4\nuses: commands/report\n# the lab box\nengine: lab\n");
+    put("commands/report.md", "Report.\n");
+
+    const plan = await runMigration({ apply: true });
+    expect(plan.status).toBe("current");
+    expect(versionOf(file)).toBe(TASK_SOURCE_V5_VERSION);
+    expect(parseYaml(read(file))).toMatchObject({ connection: "lab", run: "commands/report" });
+    expect(read(file)).toContain("# the lab box\nconnection: lab");
+    expect(read(file)).not.toContain("engine:");
+    const before = snapshot();
+    await runMigration({ apply: true });
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("a failed write leaves every file as it was", async () => {
+    const texts = { a: "version: 4\nrun: ls\n", b: "version: 4\nrun: pwd\n" };
+    const a = task("a", texts.a);
+    const b = task("b", texts.b);
+    const rename = fs.renameSync.bind(fs);
+    spyOn(fs, "renameSync").mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+      if (String(to) === b) throw new Error("disk full");
+      return rename(from, to);
+    }) as typeof fs.renameSync);
+    let plan: Awaited<ReturnType<typeof runMigration>>;
+    try {
+      plan = await runMigration({ apply: true });
+    } finally {
+      mock.restore();
+    }
+    expect(plan.failedSteps?.map((step) => step.step)).toEqual(["taskFilesV5"]);
+    expect(read(a)).toBe(texts.a);
+    expect(read(b)).toBe(texts.b);
+  });
+
+  test("a named file converts and an unnamed one beside it does too", async () => {
     const named = task("named", "version: 4\nrun: ls\n");
-    const other = "version: 4\nrun: pwd\n";
-    const unnamed = task("unnamed", other);
+    const unnamed = task("unnamed", "version: 4\nrun: pwd\n");
     const plan = await runMigration({ apply: true, taskFiles: [named] });
     expect(versionOf(named)).toBe(TASK_SOURCE_V5_VERSION);
-    expect(read(unnamed)).toBe(other);
-    expect(plan.taskFilesV5).toEqual([expect.objectContaining({ filePath: named, status: "converted" })]);
+    expect(versionOf(unnamed)).toBe(TASK_SOURCE_V5_VERSION);
+    expect(plan.taskFilesV5).toEqual([
+      expect.objectContaining({ filePath: named, status: "converted" }),
+      expect.objectContaining({ filePath: unnamed, status: "converted" }),
+    ]);
     expect(plan.taskFilesV5BackupPath).toBeDefined();
+  });
+
+  test("a file converted in a writable git bundle is committed there; a person's other edit is left alone", async () => {
+    const checkout = path.join(getDataDir(), "bundles", "team");
+    const git = (...args: string[]) =>
+      Bun.spawnSync(["git", "-C", checkout, ...args])
+        .stdout.toString()
+        .trim();
+    fs.mkdirSync(path.join(checkout, "tasks"), { recursive: true });
+    expect(Bun.spawnSync(["git", "init", "-q", "--initial-branch=main", checkout]).exitCode).toBe(0);
+    fs.writeFileSync(path.join(checkout, "tasks", "a.yml"), "version: 4\nrun: ls\n");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "seed");
+    fs.writeFileSync(path.join(checkout, "notes.md"), "a person's edit\n");
+    writeSandboxConfig({ bundles: { team: { git: "https://example.invalid/acme/team.git", writable: true } } });
+    resetConfigCache();
+
+    const plan = await runMigration({ apply: true });
+
+    expect(plan.taskFilesV5).toEqual([expect.objectContaining({ status: "converted" })]);
+    expect(versionOf(path.join(checkout, "tasks", "a.yml"))).toBe(TASK_SOURCE_V5_VERSION);
+    expect(git("log", "-1", "--format=%s")).toBe("akm migrate apply: taskFilesV5");
+    expect(git("show", "--name-only", "--format=", "HEAD")).toBe("tasks/a.yml");
+    expect(git("status", "--porcelain")).toBe("?? notes.md");
   });
 
   test("the converted file's original is backed up", async () => {
@@ -526,16 +682,15 @@ describe("only named files change", () => {
     expect(read(path.join(status.backupPath as string, "files", backups[0] as string))).toBe(text);
   });
 
-  test("a named version 3 file is converted to version 5 in the one run, as the preview says", async () => {
-    const file = task("old", "version: 3\nuses: commands/report\nakm:\n  schedule: '@daily'\n");
+  test("a named version 3 file, older than the migration floor, is reported and left as it is", async () => {
+    const text = "version: 3\nuses: commands/report\nakm:\n  schedule: '@daily'\n";
+    const file = task("old", text);
     put("commands/report.md", "Report.\n");
-    const preview = await runMigration({ apply: false, taskFiles: [file] });
-    expect(preview.taskFilesV5).toEqual([expect.objectContaining({ status: "converted" })]);
-    expect(read(file)).toContain("version: 3");
-
     const applied = await runMigration({ apply: true, taskFiles: [file] });
-    expect(applied.taskFilesV5).toEqual(preview.taskFilesV5);
-    expect(versionOf(file)).toBe(TASK_SOURCE_V5_VERSION);
+    expect(applied.taskFilesV5).toEqual([
+      expect.objectContaining({ filePath: file, status: "blocked", reason: "unsupported-task-version" }),
+    ]);
+    expect(read(file)).toBe(text);
   });
 });
 
@@ -554,6 +709,48 @@ describe("the preview is the apply", () => {
     expect(preview.status).toBe("ready");
   });
 
+  test("the check copies to the temporary folder only the files of the folders it reads assets from, and links nothing", async () => {
+    put("commands/r.md", "R.\n");
+    put("scripts/ok.sh", "#!/bin/sh\ntrue\n");
+    put("tasks/other.yml", `version: ${TASK_SOURCE_V5_VERSION}\nrun: scripts/ok.sh\n`);
+    put("workspaces/clips/clip.mp4", "media the check never reads\n");
+    // The `cwd:` names a folder under one the check makes empty: it is checked without reading the bundle's.
+    const file = task(
+      "media",
+      "version: 4\nworking-directory: workspaces/clips\nsteps:\n  - name: a\n    prompt: commands/r\n  - name: b\n    task: tasks/other\n",
+    );
+    // What each temporary folder holds when the check removes it: its files, and any link (to the bundle's folders).
+    const written: string[] = [];
+    const filesIn = (dir: string, under = ""): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const relative = path.posix.join(under, entry.name);
+        if (entry.isSymbolicLink()) return [`link: ${relative}`];
+        if (entry.isDirectory()) return [`${relative}/`, ...filesIn(path.join(dir, entry.name), relative)];
+        return entry.isFile() ? [relative] : [];
+      });
+    const rmSync = fs.rmSync;
+    const removal = spyOn(fs, "rmSync").mockImplementation((target, options) => {
+      if (path.basename(String(target)).startsWith("akm-migrate-v5-")) written.push(...filesIn(String(target)));
+      return rmSync(target, options);
+    });
+    try {
+      const applied = await applyTaskFilesV5Migration([file]);
+      expect(applied.files).toContainEqual(expect.objectContaining({ filePath: file, status: "converted" }));
+    } finally {
+      removal.mockRestore();
+    }
+    const folders = written.filter((entry) => entry.endsWith("/"));
+    expect(written.filter((entry) => !folders.includes(entry)).sort()).toEqual([
+      "commands/r.md",
+      "scripts/ok.sh",
+      "tasks/media.yml",
+      "tasks/other.yml",
+    ]);
+    expect(folders).toContain("workspaces/");
+    expect(folders).not.toContain("workspaces/clips/");
+    expect(read(path.join(storage.stashDir, "workspaces/clips/clip.mp4"))).toBe("media the check never reads\n");
+  });
+
   test("it reports what apply does, writes nothing, and calls the same conversion", async () => {
     put("commands/r.md", "R.\n");
     const text = "version: 4\nsteps:\n  - name: a\n    run: ls\n  - name: b\n    prompt: commands/r\n";
@@ -567,17 +764,11 @@ describe("the preview is the apply", () => {
     expect(applied.files).toEqual(preview.files);
     expect(applied.files[0]?.notes?.length).toBeGreaterThan(0);
   });
-
-  test("an unnamed run of the version 4 step still plans version 4 only", async () => {
-    const file = task("plain", "version: 3\nuses: commands/report\nakm:\n  schedule: '@daily'\n");
-    const status = await applyTaskFilesMigration();
-    expect(status.applied).toBe(1);
-    expect(read(file)).toContain("version: 4");
-  });
 });
 
 describe("the command line", () => {
-  test("`apply` takes task files and --dry-run, and no other flag", async () => {
+  test("`apply` takes task files and no flag", async () => {
     await expect(main(["apply", "--force", "x.yml"])).rejects.toThrow(/`apply` does not accept --force/);
+    await expect(main(["apply", "--dry-run", "x.yml"])).rejects.toThrow(/`apply` does not accept --dry-run/);
   });
 });

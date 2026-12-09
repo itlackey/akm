@@ -10,8 +10,8 @@
  * have an explicit upgrade path backed by real-shaped fixtures. Persisted
  * state normally remains read-compatible. Task source is the deliberate
  * exception (#987): the runtime reads only task source v4, and refuses each
- * older file on its own, naming `akm migrate apply`, which owns the
- * deterministic v2/v3 -> v4 rewrite and removal of v4 source enablement.
+ * older file on its own with the migration floor's remedy (akm 0.9.32's
+ * `akm migrate apply` rewrites v2/v3 to v4 and removes v4 source enablement).
  *
  * Its fixtures are per-format. The cross-cutting guard, that every ref spelling users write in their assets, config
  * and stored state keeps resolving to the same asset, is `tests/integration/reference-compat.test.ts`.
@@ -25,17 +25,12 @@
  * spelled out in the commit message.
  *
  * Current coverage:
- *   - task source v2 (`fixtures/task-v2.yml`) — refused at runtime naming
- *     `akm migrate apply`, and convertible on disk through that command's
- *     v2->v3->v4 migrator.
- *   - task source v3 (`fixtures/task-v3.yml`) — refused at runtime naming
- *     `akm migrate apply`, and convertible on disk through its v3->v4
- *     migrator.
+ *   - task source v2 (`fixtures/task-v2.yml`) and v3 (`fixtures/task-v3.yml`)
+ *     — refused at runtime with the migration floor's remedy.
  *   - task source v4 with a retired `schedule[].enabled`
  *     (`fixtures/task-v4-schedule-enabled.yml`, exactly as 0.9.15's `akm
- *     task add --disabled` wrote it) — refused at runtime naming
- *     `akm migrate apply`, and converted through the explicit
- *     `akm-migrate` v4->v4 pass.
+ *     task add --disabled` wrote it) — refused at runtime with the
+ *     migration floor's remedy.
  *   - pre-envelope proposal rows (`metadata_json` missing `changes`,
  *     `proposedTarget`, `beforeHash`, `eligibilitySource`, `backupContent` —
  *     the REAL shape pulled from a live 24,358-row archive during the #859
@@ -54,13 +49,13 @@
  *     (`src/storage/repositories/task-history-repository.ts`'s
  *     `decodeTaskHistoryMetadata`).
  *   - the `AKM_BUNDLE_DIR`-synthesized duplicate `stash` bundle entry
- *     (#870) — read via `scripts/akm-migrate/bundle-roots.ts`'s `bundleRoots`,
+ *     (#870) — read via `src/migrate/bundle-roots.ts`'s `bundleRoots`,
  *     which reconciles two bundle ids resolving to the same content root
  *     instead of double-enumerating and throwing `duplicate task migration
  *     file path`.
  *   - a real-shaped 0.8 config carrying the retired `stashDir`/`sources[]`/
  *     `installed[]` trio together (#863) — below the 0.9.15 floor (#1091):
- *     refused with a message naming `akm migrate apply` under akm 0.9.x.
+ *     refused with the floor's remedy, which names the bridge release.
  *   - downstream-consumer fixtures for OpenPalm (a real, if unofficial,
  *     integration point, #880): a `config.json` `bundles` shape and four
  *     task source v4 files exercising its grammar (`run:`/`shell:`,
@@ -100,9 +95,6 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { planTaskToV4File } from "../../scripts/akm-migrate/migrate/task-to-v4";
-import { runMigration } from "../../scripts/akm-migrate/run-migrate";
-import { inspectTaskFilesMigration } from "../../scripts/akm-migrate/task-migrate";
 import { akmHealth } from "../../src/commands/health";
 import { createProposal as createProposalImpl } from "../../src/commands/proposal/repository";
 import { akmTasksSync, akmTasksSyncPlan } from "../../src/commands/tasks/tasks";
@@ -124,6 +116,9 @@ import { openUsableIndex } from "../../src/indexer/index-readiness";
 import { deriveEntryProvenance } from "../../src/indexer/installations";
 import { generateEmbeddingsForDb } from "../../src/indexer/materialize-embeddings";
 import { _setEmbedderForTests } from "../../src/llm/embedder";
+import { belowFloorRemedy } from "../../src/migrate/floor";
+import { runMigration } from "../../src/migrate/run";
+import { taskRoots } from "../../src/migrate/steps/task-v5/task-v5-migrate";
 import {
   closeDatabase,
   openIndexDatabase,
@@ -142,6 +137,7 @@ import { setSchedulerRefEnabled } from "../../src/tasks/activation-config";
 import { CRON_BACKEND, type CronExec, type CronExecResult } from "../../src/tasks/backends/cron";
 import { readTaskHistory } from "../../src/tasks/run/task-history";
 import { parseTaskSource } from "../../src/tasks/source/parse-task-source";
+import { TASK_SOURCE_V5_VERSION } from "../../src/tasks/v5/source";
 import { withFakeSecretStores } from "../_helpers/fake-secret-stores";
 import {
   type IsolatedAkmStorage,
@@ -158,14 +154,6 @@ const FIXTURES_DIR = path.join(import.meta.dir, "..", "fixtures", "previous-rele
 
 function readFixture(name: string): string {
   return fs.readFileSync(path.join(FIXTURES_DIR, name), "utf8");
-}
-
-function migrateLegacyTask(filePath: string, yaml: string) {
-  const input = { filePath, bytes: Buffer.from(yaml), mode: 0o640, writable: true };
-  const v4 = planTaskToV4File(input);
-  expect(v4.status).toBe("changed");
-  if (v4.status !== "changed") throw new Error(`expected migration to v4: ${v4.reason}`);
-  return parseV4TaskSource({ yaml: v4.after.toString("utf8"), filePath });
 }
 
 describe("previous-release corpus — upgrade must not break reads", () => {
@@ -492,9 +480,9 @@ describe("previous-release corpus — upgrade must not break reads", () => {
     }
   });
 
-  // The runtime reads only task source v4 (#987): each older shape is refused
-  // on its own, naming `akm migrate apply`, and that command converts it.
-  function expectRefusedNamingMigrate(yaml: string, filePath: string): void {
+  // The runtime reads only task source v4 (#987): each older shape is older
+  // than the migration floor and is refused on its own with the floor's remedy.
+  function expectRefusedBelowFloor(yaml: string, filePath: string): void {
     let error: unknown;
     try {
       parseTaskSource({ yaml, filePath });
@@ -502,55 +490,25 @@ describe("previous-release corpus — upgrade must not break reads", () => {
       error = cause;
     }
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toContain("akm migrate apply");
+    expect((error as Error).message).toContain(belowFloorRemedy("This task file"));
   }
 
-  describe("task source v2/v3 (refused at runtime, and explicitly migrated to v4)", () => {
-    test("a real-shaped task v2 file is refused naming `akm migrate apply` and converts via akm-migrate", () => {
-      const filePath = path.join(FIXTURES_DIR, "task-v2.yml");
-      const yaml = readFixture("task-v2.yml");
-      expectRefusedNamingMigrate(yaml, filePath);
-
-      const result = migrateLegacyTask(filePath, yaml);
-      expect(result.version).toBe(4);
-      expect(result.v4.schedule.length).toBeGreaterThan(0);
-      expect(result.v4.target.kind).toBe("run");
-      expect(Object.hasOwn(result.v4, "enabled")).toBe(false);
+  describe("task source v2/v3 (refused at runtime, below the migration floor)", () => {
+    test("a real-shaped task v2 file is refused with the floor's remedy", () => {
+      expectRefusedBelowFloor(readFixture("task-v2.yml"), path.join(FIXTURES_DIR, "task-v2.yml"));
     });
 
-    test("a real-shaped task v3 file is refused naming `akm migrate apply` and converts via akm-migrate", () => {
-      const filePath = path.join(FIXTURES_DIR, "task-v3.yml");
-      const yaml = readFixture("task-v3.yml");
-      expectRefusedNamingMigrate(yaml, filePath);
-
-      const result = migrateLegacyTask(filePath, yaml);
-      expect(result.version).toBe(4);
-      expect(result.v4.schedule.length).toBeGreaterThan(0);
-      expect(result.v4.target.kind).toBe("uses");
-      expect(Object.hasOwn(result.v4, "enabled")).toBe(false);
+    test("a real-shaped task v3 file is refused with the floor's remedy", () => {
+      expectRefusedBelowFloor(readFixture("task-v3.yml"), path.join(FIXTURES_DIR, "task-v3.yml"));
     });
   });
 
   describe("task source v4 with a retired schedule[].enabled (0.9.15's own grammar)", () => {
-    test("a real-shaped 0.9.15 `task add --disabled` file is refused naming `akm migrate apply` and converts via akm-migrate", () => {
-      const filePath = path.join(FIXTURES_DIR, "task-v4-schedule-enabled.yml");
-      const yaml = readFixture("task-v4-schedule-enabled.yml");
-      expectRefusedNamingMigrate(yaml, filePath);
-
-      // `akm-migrate`'s second generation (task v3 -> task source v4) reaches
-      // a declared `version: 4` file directly through `planTaskToV4File` —
-      // there is no v3 hop for a file already declaring version 4, unlike
-      // `migrateLegacyTask` above.
-      const input = { filePath, bytes: Buffer.from(yaml), mode: 0o640, writable: true };
-      const v4 = planTaskToV4File(input);
-      expect(v4.status).toBe("changed");
-      if (v4.status !== "changed") throw new Error(`expected migration to v4: ${v4.reason}`);
-      expect(v4.reason).toBe("source-enablement-removed");
-      const migrated = parseV4TaskSource({ yaml: v4.after.toString("utf8"), filePath });
-      expect(migrated.version).toBe(4);
-      expect(migrated.v4.schedule.length).toBeGreaterThan(0);
-      expect(migrated.v4.target.kind).toBe("run");
-      for (const entry of migrated.v4.schedule) expect(Object.hasOwn(entry, "enabled")).toBe(false);
+    test("a real-shaped 0.9.15 `task add --disabled` file is refused with the floor's remedy", () => {
+      expectRefusedBelowFloor(
+        readFixture("task-v4-schedule-enabled.yml"),
+        path.join(FIXTURES_DIR, "task-v4-schedule-enabled.yml"),
+      );
     });
   });
 
@@ -766,17 +724,13 @@ describe("previous-release corpus — upgrade must not break reads", () => {
   // v2 task whose `command:` started with `env NAME=value... cmd args...`
   // (a common, ordinary way to write a cron command) hit
   // TASK_SCHEMA_VERSION_UNSUPPORTED instead of being migratable — this is
-  // exactly the gap that shipped in 0.9.4. `akm migrate apply` converts it.
+  // exactly the gap that shipped in 0.9.4. It is below the migration floor now.
   describe("task source v2 — env-prefixed command (#867)", () => {
-    test("a real-shaped env-prefixed task is refused naming `akm migrate apply` and converts via akm-migrate", () => {
-      const filePath = path.join(FIXTURES_DIR, "task-v2-env-prefixed.yml");
-      const yaml = readFixture("task-v2-env-prefixed.yml");
-      expectRefusedNamingMigrate(yaml, filePath);
-
-      const result = migrateLegacyTask(filePath, yaml);
-      expect(result.version).toBe(4);
-      expect(result.v4.schedule.length).toBeGreaterThan(0);
-      expect(result.v4.target.kind).toBe("run");
+    test("a real-shaped env-prefixed task is refused with the floor's remedy", () => {
+      expectRefusedBelowFloor(
+        readFixture("task-v2-env-prefixed.yml"),
+        path.join(FIXTURES_DIR, "task-v2-env-prefixed.yml"),
+      );
     });
   });
 });
@@ -821,21 +775,21 @@ describe("previous-release corpus — AKM_BUNDLE_DIR duplicate 'stash' bundle (#
       },
     });
 
-    expect(() => inspectTaskFilesMigration()).toThrow(/openpalm.*stash.*same physical content root/i);
+    expect(() => taskRoots(loadConfig())).toThrow(/openpalm.*stash.*same physical content root/i);
   });
 });
 
 // ── Retired 0.8 source-config keys (`stashDir`/`sources[]`/`installed[]`) ──
 //
 // These fully predate the 0.9.0 `bundles` + `defaultBundle` shape. They are
-// older than the 0.9.15 floor (#1091): 0.10 converts nothing, and a real
-// 0.8-era config.json is refused with one message naming `akm migrate apply`
-// under akm 0.9.x rather than being silently misread.
-describe("previous-release corpus — retired 0.8 source-config keys (below the 0.9.15 floor, #1091)", () => {
+// older than the migration floor (#1091): 0.10 converts nothing, and a real
+// 0.8-era config.json is refused with the floor's one remedy, which names the
+// bridge release, rather than being silently misread.
+describe("previous-release corpus — retired 0.8 source-config keys (below the migration floor, #1091)", () => {
   beforeEach(() => resetConfigCache());
   afterEach(() => resetConfigCache());
 
-  test("a real-shaped 0.8 config (stashDir + sources[] + installed[] together) is refused, naming akm migrate apply under akm 0.9.x", () => {
+  test("a real-shaped 0.8 config (stashDir + sources[] + installed[] together) is refused, naming the bridge release", () => {
     const configPath = getConfigPath();
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(
@@ -856,7 +810,7 @@ describe("previous-release corpus — retired 0.8 source-config keys (below the 
       }),
     );
 
-    expect(() => loadConfig()).toThrow(/predates akm 0\.9\.15.*akm migrate apply.* with akm 0\.9\.x/);
+    expect(() => loadConfig()).toThrow(belowFloorRemedy("This config"));
   });
 });
 
@@ -1553,7 +1507,10 @@ describe("previous-release corpus — a 0.9 `engines` config converts end to end
     expect(read("commands/review.md")).toBe("---\nname: review\nakm:\n  connection: default\n---\nReview it.\n");
     expect(read("workflows/nightly.md")).toContain("defaults:\n  connection: cloud");
     expect(read("workflows/nightly.md")).toContain("unit: { harness: claude }");
-    expect(read("tasks/daily.yml")).toBe("version: 4\nrun: echo hi\nconnection: default\n");
+    // The v4 task is converted to version 5 in the same run, under the name its engine has now.
+    expect(read("tasks/daily.yml")).toBe(
+      `version: ${TASK_SOURCE_V5_VERSION}\ncwd: .\nconnection: default\nexec: echo hi\n`,
+    );
 
     // Nothing is left to do, and the converted file reads with no warning.
     resetConfigCache();

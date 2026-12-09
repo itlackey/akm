@@ -22,8 +22,9 @@
  *      `<DURATION>`;
  *   4. an id the run minted (a UUID other than the fixture's `00000000-...` proposal ids, a `run-<hex>` /
  *      `wf-<hex>` run id) becomes `<ID>`;
- *   5. a task run's temporary script directory (`/tmp/akm-task-script-<random>`) and the timestamp in a task log's file
- *      name become `<TMP>/akm-task-script` and `<TIME>`;
+ *   5. a task run's temporary script directory (`/tmp/akm-task-script-<random>`), the timestamp in a task log's file
+ *      name and the millisecond time a migration backup directory is named by (`backups/<step>/<ms>-<id>`) become
+ *      `<TMP>/akm-task-script` and `<TIME>`;
  *   6. the CLI's version (`0.10.<n>`) becomes `<VERSION>`;
  *   7. a frozen workflow plan's `planHash` / `childPlanHash` (a hash of the plan, which holds the sandbox's paths) and
  *      the `"contentHash":"<hex>"` a stored proposal records for content akm stamped with the run's time become
@@ -534,6 +535,7 @@ function normaliser(sandbox: Sandbox, port?: number) {
   const durationRe = /(?<![\w.])\d+(?:\.\d+)?(?:ms|s)\b(?!\w)/g;
   const tmpRe = /\/tmp\/akm-task-script-[A-Za-z0-9]+/g;
   const fileStampRe = /\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z/g;
+  const backupStampRe = /(\/backups\/[\w-]+\/)\d{13}-/g;
   const storedHashRe = /"contentHash":"[0-9a-f]{64}"/g;
   const versionRe = /\b0\.10\.\d{6}(?:-[0-9a-z.]+)?\b/g;
 
@@ -547,6 +549,7 @@ function normaliser(sandbox: Sandbox, port?: number) {
     s = s.replace(runIdRe, "<ID>");
     s = s.replace(tmpRe, "<TMP>/akm-task-script");
     s = s.replace(fileStampRe, "<TIME>");
+    s = s.replace(backupStampRe, "$1<TIME>-");
     s = s.replace(durationRe, "<DURATION>");
     s = s.replace(storedHashRe, '"contentHash":"<HASH>"');
     s = s.replace(versionRe, "<VERSION>");

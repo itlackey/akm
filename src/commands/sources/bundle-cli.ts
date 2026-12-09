@@ -14,7 +14,7 @@
  * `UpdateResponse` shapes.
  */
 
-import { defineGroupCommand, defineJsonCommand, output } from "../../cli/shared";
+import { defineGroupCommand, defineJsonCommand, failResult, output } from "../../cli/shared";
 import { renameBundle } from "../../core/bundle-rename";
 import { NotFoundError, TransientError, UsageError } from "../../core/errors";
 import { appendEvent } from "../../core/events";
@@ -179,6 +179,8 @@ const updateCommand = defineJsonCommand({
       },
     });
     output("update", result);
+    // A bundle `--all` could not update fails the command, after the others were updated and reported.
+    if (result.skipped?.some((item) => item.status === "failed")) failResult("BUNDLE_UPDATE_FAILED");
   },
 });
 

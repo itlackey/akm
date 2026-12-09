@@ -12,32 +12,23 @@
  *     stash (`defaultBundle`). `writable` defaults to true on `filesystem` and
  *     `location`, and false on `git`; `website` / `npm` are never writable (the
  *     config loader rejects `writable: true` on them).
- *  2. Publish: write the file atomically inside the bundle root, and for a
- *     git-backed target commit exactly the operation's paths once at the
- *     boundary ({@link commitWriteTargetBoundary} → `saveGitStash`), pushing
- *     with `--force-with-lease` when the target is writable and has an
- *     upstream.
+ *  2. Commit: write the file atomically inside the bundle root, and for a
+ *     git-backed target commit exactly the operation's paths once, locally, at
+ *     the boundary ({@link commitWriteTargetBoundary} → `saveGitStash`).
+ *     `akm sync` publishes the commits.
  *
  * Nothing commits per asset (issue #507). Callers write assets through
  * `writeAssets` (`src/core/assets/write.ts`) and plain files through
  * {@link writeSourceFile}, then fire {@link commitWriteTargetBoundary} once. An
- * accepted proposal commits its own paths ({@link commitAcceptedPaths}), on a
- * filesystem stash that is a git repository too. A process that accepts many
- * proposals collects them and commits once at its boundary (#1185).
+ * accepted proposal or a migration step commits its own paths through the same
+ * boundary, on a filesystem bundle that is a git repository too. A process that
+ * accepts many proposals collects them and commits once at its boundary (#1185).
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { lockContentRootFor } from "../integrations/lockfile";
-import {
-  GitStashPushError,
-  getCachePaths,
-  inspectGitUpstream,
-  isGitBackedStash,
-  parseGitRepoUrl,
-  runGit,
-  saveGitStash,
-} from "../sources/providers/git";
+import { isGitBackedStash, runGit, saveGitStash } from "../sources/providers/git";
+import { gitBundleCheckout } from "../sources/providers/git-checkout";
 import { listIgnoredExactPaths } from "../sources/providers/git-stash";
 import type { AssetRef } from "./asset/resolve-ref";
 import { conceptIdFromTypeName } from "./asset/resolve-ref";
@@ -47,9 +38,9 @@ import { bundleIdForDir } from "./bundle-id";
 import { existingFileMode, isWithin, resolveStashDir, writeFileAtomic } from "./common";
 import type { AkmConfig, ConfiguredSource, SourceConfigEntry } from "./config/config";
 import { bundleAtDir, loadConfig, resolveActiveConfiguredSources, resolveConfiguredSources } from "./config/config";
-import { ConfigError, UsageError } from "./errors";
+import { ConfigError, rethrowIfTestIsolationError, UsageError } from "./errors";
 import { sanitizeCommitMessage } from "./git-message";
-import { warn, warnOnce } from "./warn";
+import { warn } from "./warn";
 import { recordWrittenPath } from "./write-provenance";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -233,11 +224,9 @@ export function writeTargetAt(dir: string, config: AkmConfig = loadConfig()): Re
 }
 
 /**
- * Map a runtime {@link ConfiguredSource} onto a write target. A managed git
- * bundle's content root comes from the lock (`localRoot`) first — the same
- * resolver the indexer's read path uses, so a write lands exactly where a read
- * walks. Before the first lock row it falls back to the cache checkout and its
- * `content/` convention.
+ * Map a runtime {@link ConfiguredSource} onto a write target. A git bundle's
+ * content root is its checkout's ({@link gitBundleCheckout}), the same one the
+ * indexer's read path walks, so a write lands exactly where a read walks.
  */
 function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
   if (runtime.source.type === "location") {
@@ -268,15 +257,14 @@ function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
     );
   }
   const kind: "filesystem" | "git" = runtime.type;
-  const lockRoot = kind === "git" ? lockContentRootFor(runtime.name, runtime.type) : undefined;
-  const repoPath = lockRoot ?? pathFromConfiguredSource(runtime);
-  if (!repoPath) {
+  const checkout = checkoutOf(runtime);
+  if (!checkout) {
     throw new ConfigError(
       `Source "${runtime.name}" has no resolvable on-disk path; writes are unsupported for this entry.`,
       "INVALID_CONFIG_FILE",
     );
   }
-  const contentRoot = kind === "git" ? (lockRoot ?? resolveGitContentRoot(repoPath)) : repoPath;
+  const { repoDir: repoPath, contentRoot } = checkout;
   const root = path.resolve(contentRoot, runtime.root ?? ".");
   if (!isWithin(root, contentRoot)) {
     throw new ConfigError(`Root "${runtime.root}" escapes bundle "${runtime.name}".`, "INVALID_CONFIG_FILE");
@@ -296,24 +284,18 @@ function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
   };
 }
 
-/** Resolve the asset root inside a git checkout while preserving root-layout repos. */
-export function resolveGitContentRoot(repoPath: string): string {
-  const contentPath = path.join(repoPath, "content");
-  // asset-io: bundle-root git checkout layout
-  return fs.existsSync(contentPath) && fs.statSync(contentPath).isDirectory() ? contentPath : repoPath;
-}
-
-function pathFromConfiguredSource(runtime: ConfiguredSource): string | undefined {
+/** A filesystem bundle's directory, or a git bundle's checkout; undefined when it has none. */
+function checkoutOf(runtime: ConfiguredSource) {
   const spec = runtime.source;
-  if (spec.type === "filesystem") return spec.path;
-  if (spec.type === "git") {
-    try {
-      return getCachePaths(parseGitRepoUrl(spec.url).canonicalUrl).repoDir;
-    } catch {
-      return undefined;
-    }
+  if (spec.type === "filesystem") return { repoDir: spec.path, contentRoot: spec.path };
+  if (spec.type !== "git") return undefined;
+  try {
+    return gitBundleCheckout({ name: runtime.name, url: spec.url });
+  } catch (error) {
+    // A URL git cannot use names no checkout.
+    rethrowIfTestIsolationError(error);
+    return undefined;
   }
-  return undefined;
 }
 
 // ── Preparing a target for mutation ─────────────────────────────────────────
@@ -382,33 +364,11 @@ export function inspectWriteTarget(
   }
 }
 
-/** Validate a write target before a command mutates it: the read-only checks, then an advisory upstream check. */
+/** Validate a write target before a command mutates it: the read-only checks. Nothing is fetched. */
 export function prepareWriteTargetForMutation(target: ResolvedWriteTarget, kind: WriteKind = {}): ResolvedWriteTarget {
   const { repoPath } = checkWriteTarget(target, kind);
   if (repoPath === undefined) return target;
   const contentRoot = path.resolve(requireWriteTargetPath(target.source));
-  try {
-    const upstream = inspectGitUpstream(repoPath);
-    if (upstream.behind > 0) {
-      warnOnce(
-        `write-source:git-behind:${repoPath}`,
-        `Writable Git target "${target.source.name}" is ${upstream.behind} commit(s) behind ${upstream.upstream}; writing anyway. Run \`akm bundle update ${target.source.name}\` to catch up.`,
-      );
-    }
-    if (upstream.ahead > 0) {
-      warnOnce(
-        `write-source:git-ahead:${repoPath}`,
-        `Writable Git target "${target.source.name}" has ${upstream.ahead} unpushed commit(s); writing another on top. Push or reconcile them when convenient.`,
-      );
-    }
-  } catch (error) {
-    // The upstream check is advisory (it fetches). Being offline must not stop
-    // a local write; the push reports its own failure at the boundary.
-    warnOnce(
-      `write-source:git-upstream:${repoPath}`,
-      `Could not check upstream for Git target "${target.source.name}" (${error instanceof Error ? error.message : String(error)}); writing anyway.`,
-    );
-  }
   return { ...target, source: { ...target.source, path: contentRoot, repoPath } };
 }
 
@@ -512,26 +472,15 @@ export type CommitOutcome =
   | { committed: false; reason: "not-git" | "ignored" | "nothing-to-commit" | "failed"; error?: string };
 
 /**
- * Commit a git target's recorded paths plus `options.paths` (absolute or
- * repository-relative) as one commit, and push it with `--force-with-lease`
- * when the target is writable, has an upstream, and `push !== false`. A no-op
- * for filesystem targets unless `filesystem` is set. Ignored paths stay local:
- * they are dropped from the commit with a warning rather than failing a write
- * that already landed.
+ * Commit a target's recorded paths plus `options.paths` (absolute or repository-relative) as one local commit: the
+ * write boundary. It never fetches or pushes; `akm sync` publishes. A git target commits; a filesystem one only with
+ * `filesystem` (a path bundle that is a git repository). Ignored paths stay local, with a warning. A commit that fails
+ * throws. Returns what the commit came to.
  */
 export function commitWriteTargetBoundary(
   target: ResolvedWriteTarget,
   message: string,
-  options?: { push?: boolean; paths?: string[]; filesystem?: boolean; body?: string[] },
-): void {
-  commitBoundary(target, message, options);
-}
-
-/** {@link commitWriteTargetBoundary}, reporting what the commit came to. */
-function commitBoundary(
-  target: ResolvedWriteTarget,
-  message: string,
-  options?: { push?: boolean; paths?: string[]; filesystem?: boolean; body?: string[] },
+  options?: { paths?: string[]; filesystem?: boolean; body?: string[] },
 ): CommitOutcome {
   if (target.source.path === undefined || (target.source.kind !== "git" && !options?.filesystem)) {
     return { committed: false, reason: "not-git" };
@@ -554,49 +503,29 @@ function commitBoundary(
   }
   const committable = paths.filter((filePath) => !ignored.has(filePath));
   if (committable.length === 0) return { committed: false, reason: "ignored" };
-
-  try {
-    const saved = saveGitStash(undefined, message, resolveWritable(target.config), {
-      repoDir,
-      paths: committable,
-      ...(options?.body ? { body: options.body } : {}),
-      ...(options?.push === undefined ? {} : { push: options.push }),
-    });
-    if (saved.reason) warn(`warning: "${target.source.name}" ${saved.reason}`);
-    return saved.commit ? { committed: true, sha: saved.commit } : { committed: false, reason: "nothing-to-commit" };
-  } catch (error) {
-    if (error instanceof GitStashPushError) {
-      const what = error.committedNow
-        ? `Changes were committed as ${error.commit}`
-        : `Nothing new to commit; earlier commits up to ${error.commit} are unpushed`;
-      throw new Error(`${what}, but publication failed: ${error.message}`, { cause: error });
-    }
-    throw error;
-  }
+  const saved = saveGitStash(undefined, message, undefined, {
+    repoDir,
+    paths: committable,
+    ...(options?.body ? { body: options.body } : {}),
+  });
+  return saved.commit ? { committed: true, sha: saved.commit } : { committed: false, reason: "nothing-to-commit" };
 }
 
 /**
- * Commit exactly the paths an accepted proposal wrote or removed, when the
- * target is a git repository: a filesystem stash with a `.git` too, which the
- * boundary commit skips, locally (the end-of-run sync pushes). A failed commit
- * only warns, since the accept already landed. Returns what the commit came to.
+ * {@link commitWriteTargetBoundary} for `paths` whose write already landed as part of a batch (an accept, a migration
+ * step), in any git repository: a commit that fails only warns, since the rest of the batch has landed too.
  */
-export function commitAcceptedPaths(
+export function commitLandedPaths(
   target: ResolvedWriteTarget,
   message: string,
   paths: string[],
   body?: string[],
 ): CommitOutcome {
   try {
-    return commitBoundary(target, message, {
-      paths,
-      ...(body ? { body } : {}),
-      filesystem: true,
-      ...(target.source.kind === "git" ? {} : { push: false }),
-    });
+    return commitWriteTargetBoundary(target, message, { paths, filesystem: true, ...(body ? { body } : {}) });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    warn(`warning: could not commit the accept (${message}): ${detail}`);
+    warn(`warning: could not commit "${message}": ${detail}`);
     return { committed: false, reason: "failed", error: detail };
   }
 }

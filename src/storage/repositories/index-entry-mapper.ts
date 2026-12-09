@@ -44,13 +44,15 @@ export type EntryRow = {
   document_json: string;
 };
 
+// TODO(0.11:reader-conversions): a `fileless` row is read as a row with no file; `akm index` rewrites it. Removed in
+// 0.11.
 /**
  * The path a row stores for an asset no file holds: none. A row written before 4f.2 keyed such an asset under a path
- * inside its bundle's root and marked its document `fileless`; until `akm migrate apply` re-keys it, that row is read
- * as the row with no file it stands for, so no command notices the difference. Removed in 0.11 with the migration step.
+ * inside its bundle's root and marked its document `fileless`; until `akm index` rewrites it, that row is read as the
+ * row with no file it stands for, so no command notices the difference. Removed in 0.11.
  */
 export function storedFilePath(filePath: string, document: unknown): string {
-  // asset-io: deprecated a layout-26 row from before 4f.2, read until `akm migrate apply` re-keys it
+  // asset-io: deprecated a layout-26 row from before 4f.2, read until `akm index` rewrites it
   return (document as { fileless?: unknown } | null)?.fileless === true ? "" : filePath;
 }
 

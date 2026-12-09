@@ -258,7 +258,7 @@ describe("adapter-owned execution source loading", () => {
           ...config,
           bundles: {
             fixture: {
-              git: "https://example.invalid/fixture-never-cloned.git",
+              website: { url: "https://example.test/fixture-never-crawled" },
               adapter: "akm",
             },
           },

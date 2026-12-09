@@ -1,117 +1,16 @@
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { akmSync } from "../../../src/commands/sources/sync";
 import { resetConfigCache, saveConfig } from "../../../src/core/config/config";
 import { resolveSourceProviderFactory } from "../../../src/sources/provider-factory";
-import { ensureGitMirror, getCachePaths, parseGitRepoUrl, saveGitStash } from "../../../src/sources/providers/git";
+import { getCachePaths, parseGitRepoUrl, saveGitStash } from "../../../src/sources/providers/git";
 import { type Cleanup, sandboxStashDir, sandboxXdgCacheHome, sandboxXdgConfigHome } from "../../_helpers/sandbox";
-
-const createdTmpDirs: string[] = [];
-
-function createTmpDir(prefix = "akm-git-"): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  createdTmpDirs.push(dir);
-  return dir;
-}
 
 function writeFile(filePath: string, content: string): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, content, "utf8");
-}
-
-/** Create a local git repo with akm-style content for use as a clone source in tests. */
-function createLocalGitRepo(): string {
-  const repoDir = createTmpDir("akm-git-repo-");
-
-  writeFile(
-    path.join(repoDir, "content", "openai", "docs", "chat-api", "python", "DOC.md"),
-    `---
-name: chat-api
-description: "Python chat completions reference"
-metadata:
-  languages: "python"
-  versions: "1.1.0"
-  tags: "openai,chat,python"
----
-# Chat API
-
-Use this document to call chat completions safely.
-`,
-  );
-
-  writeFile(
-    path.join(repoDir, "content", "openai", "skills", "prompt-chaining", "SKILL.md"),
-    `---
-name: prompt-chaining
-description: "Build multi-step prompt flows"
-metadata:
-  revision: 1
-  updated-on: "2026-03-10"
-  tags: "automation,prompts"
----
-# Prompt Chaining
-
-Chain multiple prompts together.
-`,
-  );
-
-  // Initialise a real git repo so git clone works from local path
-  for (const args of [
-    ["init"],
-    ["checkout", "-b", "main"],
-    ["config", "user.email", "test@test.com"],
-    ["config", "user.name", "Test"],
-    ["config", "commit.gpgsign", "false"],
-    ["add", "."],
-    ["commit", "-m", "init"],
-  ] as string[][]) {
-    const result = spawnSync("git", args, { cwd: repoDir, encoding: "utf8", timeout: 30_000 });
-    if (result.status !== 0) {
-      throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-    }
-  }
-
-  return repoDir;
-}
-
-function createRootLayoutGitRepo(): string {
-  const repoDir = createTmpDir("akm-git-root-repo-");
-
-  writeFile(
-    path.join(repoDir, "README.md"),
-    `---
-description: Root readme
----
-# Root Repo
-`,
-  );
-  writeFile(
-    path.join(repoDir, "skills", "demo", "SKILL.md"),
-    `---
-description: Demo skill
----
-# Demo
-`,
-  );
-
-  for (const args of [
-    ["init"],
-    ["checkout", "-b", "main"],
-    ["config", "user.email", "test@test.com"],
-    ["config", "user.name", "Test"],
-    ["config", "commit.gpgsign", "false"],
-    ["add", "."],
-    ["commit", "-m", "init"],
-  ] as string[][]) {
-    const result = spawnSync("git", args, { cwd: repoDir, encoding: "utf8", timeout: 30_000 });
-    if (result.status !== 0) {
-      throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-    }
-  }
-
-  return repoDir;
 }
 
 function initRepo(dir: string): void {
@@ -141,12 +40,6 @@ afterEach(() => {
   envCleanup = () => {};
 });
 
-afterAll(() => {
-  for (const dir of createdTmpDirs) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 describe("GitSourceProvider", () => {
   test("resolves 'git' only (legacy aliases removed)", () => {
     expect(resolveSourceProviderFactory("git")).toBeTruthy();
@@ -166,125 +59,27 @@ describe("GitSourceProvider", () => {
     expect(provider.kind).toBe("git");
     expect(provider.name).toBe("context-hub");
     expect(typeof provider.path).toBe("function");
-    expect(typeof provider.sync).toBe("function");
+    // It never clones or fetches: `akm bundle add`, `akm bundle update` and `akm setup` do.
+    expect(provider.sync).toBeUndefined();
     // The v1 interface intentionally drops these stubs.
     expect((provider as unknown as { search?: unknown }).search).toBeUndefined();
     expect((provider as unknown as { show?: unknown }).show).toBeUndefined();
     expect((provider as unknown as { canShow?: unknown }).canShow).toBeUndefined();
   });
 
-  test("path() returns the same value across calls (lifetime stability)", () => {
-    const factory = resolveSourceProviderFactory("git");
-    expect(factory).toBeTruthy();
-    const provider = factory!({
+  test("path() of a bundle with no checkout names the command that clones it", () => {
+    const provider = resolveSourceProviderFactory("git")!({
       type: "git",
       url: "https://github.com/andrewyng/context-hub",
       name: "test",
     });
-    const first = provider.path();
-    const second = provider.path();
-    expect(second).toBe(first);
+    expect(() => provider.path()).toThrow("run `akm bundle update test`");
   });
 
   test("getCachePaths uses 'git-' prefix (not legacy 'context-hub-')", () => {
     const cachePaths = getCachePaths("https://github.com/example/repo");
     expect(path.basename(cachePaths.rootDir).startsWith("git-")).toBe(true);
     expect(path.basename(cachePaths.rootDir).startsWith("context-hub-")).toBe(false);
-  });
-
-  test("cache mirror clones content to disk via git", async () => {
-    const localRepoPath = createLocalGitRepo();
-    // Construct ParsedRepoUrl directly to point at the local repo
-    const repo = { cloneUrl: localRepoPath, ref: null as string | null, canonicalUrl: localRepoPath };
-    const cachePaths = getCachePaths(repo.canonicalUrl);
-
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true });
-
-    // Verify cloned content exists at the expected path
-    const docPath = path.join(cachePaths.repoDir, "content", "openai", "docs", "chat-api", "python", "DOC.md");
-    expect(fs.existsSync(docPath)).toBe(true);
-    const content = fs.readFileSync(docPath, "utf8");
-    expect(content).toContain("# Chat API");
-  });
-
-  test("a materialized mirror is not re-cloned however old it is; force re-clones it", async () => {
-    const localRepoPath = createLocalGitRepo();
-    const repo = { cloneUrl: localRepoPath, ref: null as string | null, canonicalUrl: localRepoPath };
-    const cachePaths = getCachePaths(repo.canonicalUrl);
-
-    // Prime the cache
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true });
-
-    // Age the freshness marker far past any former refresh interval.
-    const longAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    fs.utimesSync(cachePaths.indexPath, longAgo, longAgo);
-
-    // Remove the content to verify it is NOT re-cloned: age never triggers a fetch.
-    const docPath = path.join(cachePaths.repoDir, "content", "openai", "docs", "chat-api", "python", "DOC.md");
-    fs.rmSync(docPath);
-
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true });
-    expect(fs.existsSync(docPath)).toBe(false);
-
-    // `akm bundle update` forces a sync regardless of age.
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true, force: true });
-    expect(fs.existsSync(docPath)).toBe(true);
-  });
-
-  test("a mirror that was never materialized is cloned", async () => {
-    const localRepoPath = createLocalGitRepo();
-    const repo = { cloneUrl: localRepoPath, ref: null as string | null, canonicalUrl: localRepoPath };
-    const cachePaths = getCachePaths(repo.canonicalUrl);
-    const docPath = path.join(cachePaths.repoDir, "content", "openai", "docs", "chat-api", "python", "DOC.md");
-
-    // No marker, no repo directory: first sync clones.
-    expect(fs.existsSync(cachePaths.indexPath)).toBe(false);
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true });
-    expect(fs.existsSync(docPath)).toBe(true);
-
-    // A marker whose repo directory is gone is not a materialization: clone again.
-    fs.rmSync(cachePaths.repoDir, { recursive: true, force: true });
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true });
-    expect(fs.existsSync(docPath)).toBe(true);
-  });
-
-  test("a failed forced refresh reports the failure and keeps the previous copy, however recent the marker", async () => {
-    const localRepoPath = createLocalGitRepo();
-    const repo = { cloneUrl: localRepoPath, ref: null as string | null, canonicalUrl: localRepoPath };
-    const cachePaths = getCachePaths(repo.canonicalUrl);
-    const docPath = path.join(cachePaths.repoDir, "content", "openai", "docs", "chat-api", "python", "DOC.md");
-
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true });
-    expect(fs.existsSync(docPath)).toBe(true);
-    const markerBefore = fs.statSync(cachePaths.indexPath).mtimeMs;
-
-    // The upstream disappears; the marker is seconds old, well inside the
-    // former seven-day window that used to turn this failure into a success.
-    fs.rmSync(localRepoPath, { recursive: true, force: true });
-
-    await expect(ensureGitMirror(repo, cachePaths, { requireRepoDir: true, force: true })).rejects.toThrow();
-
-    // The previous copy is still on disk and the marker was not advanced.
-    expect(fs.existsSync(docPath)).toBe(true);
-    expect(fs.statSync(cachePaths.indexPath).mtimeMs).toBe(markerBefore);
-
-    // A plain (non-forced) sync keeps serving that copy without touching upstream.
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true });
-  });
-
-  test("cache mirror treats repo-root stash layouts as fresh extracted repos", async () => {
-    const localRepoPath = createRootLayoutGitRepo();
-    const repo = { cloneUrl: localRepoPath, ref: null as string | null, canonicalUrl: localRepoPath };
-    const cachePaths = getCachePaths(repo.canonicalUrl);
-
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true });
-
-    const skillPath = path.join(cachePaths.repoDir, "skills", "demo", "SKILL.md");
-    fs.rmSync(skillPath);
-
-    await ensureGitMirror(repo, cachePaths, { requireRepoDir: true });
-
-    expect(fs.existsSync(skillPath)).toBe(false);
   });
 });
 
@@ -360,13 +155,13 @@ describe("saveGitStash named stash resolution", () => {
 
     saveConfig({
       semanticSearchMode: "off",
-      bundles: { "akm-stash": { git: stashUrl, registryId: "itlackey/akm-stash" } },
+      bundles: { "akm-stash": { git: stashUrl, registryId: "itlackey/akm-stash", writable: true } },
     });
     resetConfigCache();
 
     writeFile(path.join(cachePaths.repoDir, "skills", "named", "SKILL.md"), "# named\n");
 
-    const result = saveGitStash("itlackey/akm-stash", "slash name");
+    const result = akmSync({ name: "itlackey/akm-stash", message: "slash name" });
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", cachePaths.repoDir, "log", "--format=%s", "-1"], { encoding: "utf8" });
@@ -381,13 +176,13 @@ describe("saveGitStash named stash resolution", () => {
 
     saveConfig({
       semanticSearchMode: "off",
-      bundles: { "akm-stash": { git: stashUrl } },
+      bundles: { "akm-stash": { git: stashUrl, writable: true } },
     });
     resetConfigCache();
 
     writeFile(path.join(cachePaths.repoDir, "skills", "owner-repo", "SKILL.md"), "# owner-repo\n");
 
-    const result = saveGitStash("itlackey/akm-stash", "owner repo");
+    const result = akmSync({ name: "itlackey/akm-stash", message: "owner repo" });
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", cachePaths.repoDir, "log", "--format=%s", "-1"], { encoding: "utf8" });
@@ -402,13 +197,13 @@ describe("saveGitStash named stash resolution", () => {
 
     saveConfig({
       semanticSearchMode: "off",
-      bundles: { "akm-stash": { git: stashUrl } },
+      bundles: { "akm-stash": { git: stashUrl, writable: true } },
     });
     resetConfigCache();
 
     writeFile(path.join(cachePaths.repoDir, "skills", "branch-ref", "SKILL.md"), "# branch-ref\n");
 
-    const result = saveGitStash("github:itlackey/akm-stash#feature/save-fix", "branch ref");
+    const result = akmSync({ name: "github:itlackey/akm-stash#feature/save-fix", message: "branch ref" });
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", cachePaths.repoDir, "log", "--format=%s", "-1"], { encoding: "utf8" });

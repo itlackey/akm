@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { ConfigError, NotFoundError, UsageError } from "../core/errors";
-import { asRecord, asString, GITHUB_API_BASE, githubHeaders } from "../integrations/github";
+import { findGitRepoRoot } from "../core/git-path-safety";
+import { asRecord, asString } from "../integrations/github";
 import { fetchRegistryJson } from "./network";
 import { isExactSemver, isSemverRange, maxSatisfying } from "./semver";
 import type {
@@ -188,22 +188,6 @@ function detectRegistrySearchId(ref: string): string | undefined {
   return lines.join("\n");
 }
 
-export async function resolveRegistryArtifact(
-  parsed: ParsedRegistryRef,
-  options?: { gitCredential?: string },
-): Promise<ResolvedRegistryArtifact> {
-  switch (parsed.source) {
-    case "npm":
-      return resolveNpmArtifact(parsed);
-    case "local":
-      return resolveLocalArtifact(parsed);
-    case "git":
-      return resolveGitArtifact(parsed, options?.gitCredential);
-    case "github":
-      return resolveGithubArtifact(parsed, options?.gitCredential);
-  }
-}
-
 function parseNpmRef(input: string, originalRef: string): ParsedNpmRef {
   const trimmed = input.trim();
   if (!trimmed) throw new UsageError("Invalid npm ref.");
@@ -257,22 +241,11 @@ function parseRemoteUrl(rawUrl: string): ParsedGithubRef | ParsedGitRef {
 }
 
 function parseGithubUrl(url: URL, rawUrl: string): ParsedGithubRef {
-  const segments = url.pathname.split("/").filter(Boolean);
-  if (segments.length < 2) {
-    throw new UsageError("Invalid GitHub URL. Expected https://github.com/owner/repo.");
-  }
-  const owner = segments[0]!;
-  const repo = segments[1]!.replace(/\.git$/i, "");
-  const requestedRef = url.hash ? decodeURIComponent(url.hash.slice(1)) : undefined;
-
-  return {
-    source: "github",
-    ref: rawUrl,
-    id: `github:${owner}/${repo}`,
-    owner,
-    repo,
-    requestedRef,
-  };
+  const [owner, repo, tree, ...ref] = url.pathname.split("/").filter(Boolean);
+  if (!repo) throw new UsageError("Invalid GitHub URL. Expected https://github.com/owner/repo.");
+  // GitHub's web URL names a branch, tag or commit as /tree/<ref>, and everything after /tree/ is the ref.
+  const requestedRef = url.hash ? decodeURIComponent(url.hash.slice(1)) : tree === "tree" ? ref.join("/") : "";
+  return parseGithubShorthand(`${owner}/${repo}#${requestedRef}`, rawUrl);
 }
 
 function parseGitUrl(input: string, originalRef: string): ParsedGitRef {
@@ -412,7 +385,7 @@ function npmMetadataRegistry(): string {
   return `https://${DEFAULT_NPM_REGISTRY_HOST}`;
 }
 
-async function resolveNpmArtifact(parsed: ParsedNpmRef): Promise<ResolvedRegistryArtifact> {
+export async function resolveRegistryArtifact(parsed: ParsedNpmRef): Promise<ResolvedRegistryArtifact> {
   const encodedName = encodeURIComponent(parsed.packageName);
   const registryBase = npmMetadataRegistry();
   const metadata = await fetchJson<Record<string, unknown>>(`${registryBase}/${encodedName}`, undefined);
@@ -461,128 +434,6 @@ async function resolveNpmArtifact(parsed: ParsedNpmRef): Promise<ResolvedRegistr
     artifactUrl: tarballUrl,
     resolvedVersion,
     resolvedRevision,
-  };
-}
-
-async function resolveGithubArtifact(parsed: ParsedGithubRef, credential?: string): Promise<ResolvedRegistryArtifact> {
-  const gitUrl = `https://github.com/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}.git`;
-  const repoBase = `${GITHUB_API_BASE}/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`;
-
-  // Prefer git-backed installs so private GitHub repos work with the user's
-  // normal git credential helper rather than requiring API-specific auth.
-  const gitResolvedRevision = resolveGitRevisionFromRemote(gitUrl, parsed.requestedRef, credential);
-  if (gitResolvedRevision) {
-    return {
-      id: parsed.id,
-      source: parsed.source,
-      ref: parsed.ref,
-      artifactUrl: gitUrl,
-      resolvedVersion: parsed.requestedRef,
-      resolvedRevision: gitResolvedRevision,
-    };
-  }
-
-  const headers = { ...githubHeaders(), ...(credential ? { Authorization: `Bearer ${credential}` } : {}) };
-
-  if (parsed.requestedRef) {
-    const commit = await tryFetchJson<Record<string, unknown>>(
-      `${repoBase}/commits/${encodeURIComponent(parsed.requestedRef)}`,
-      headers,
-    );
-    const resolvedRevision = asString(commit?.sha) ?? parsed.requestedRef;
-    return {
-      id: parsed.id,
-      source: parsed.source,
-      ref: parsed.ref,
-      artifactUrl: `${repoBase}/tarball/${encodeURIComponent(parsed.requestedRef)}`,
-      resolvedRevision,
-      resolvedVersion: parsed.requestedRef,
-    };
-  }
-
-  const latestRelease = await tryFetchJson<Record<string, unknown>>(`${repoBase}/releases/latest`, headers);
-  if (latestRelease) {
-    const tarballUrl = asString(latestRelease.tarball_url);
-    if (tarballUrl) {
-      return {
-        id: parsed.id,
-        source: parsed.source,
-        ref: parsed.ref,
-        artifactUrl: tarballUrl,
-        resolvedVersion: asString(latestRelease.tag_name),
-        resolvedRevision: asString(latestRelease.target_commitish),
-      };
-    }
-  }
-
-  const repoMeta = await fetchJson<Record<string, unknown>>(repoBase, headers);
-  const defaultBranch = asString(repoMeta.default_branch);
-  if (!defaultBranch) {
-    throw new NotFoundError(
-      `Unable to resolve default branch for ${parsed.owner}/${parsed.repo}.`,
-      "REGISTRY_RESPONSE_INVALID",
-    );
-  }
-
-  const commit = await tryFetchJson<Record<string, unknown>>(
-    `${repoBase}/commits/${encodeURIComponent(defaultBranch)}`,
-    headers,
-  );
-
-  return {
-    id: parsed.id,
-    source: parsed.source,
-    ref: parsed.ref,
-    artifactUrl: `${repoBase}/tarball/${encodeURIComponent(defaultBranch)}`,
-    resolvedVersion: defaultBranch,
-    resolvedRevision: asString(commit?.sha) ?? defaultBranch,
-  };
-}
-
-function resolveGitRevisionFromRemote(url: string, requestedRef?: string, credential?: string): string | undefined {
-  validateGitUrl(url);
-  const ref = requestedRef ?? "HEAD";
-  if (requestedRef) validateGitRef(requestedRef);
-  const result = spawnSync("git", ["ls-remote", url, ref], {
-    encoding: "utf8",
-    timeout: 30_000,
-    env: gitCredentialEnvironment(credential),
-  });
-  if (result.status !== 0) return undefined;
-  const firstLine = result.stdout.trim().split(/\r?\n/)[0];
-  return firstLine?.split(/\s/)[0] || undefined;
-}
-
-async function resolveGitArtifact(parsed: ParsedGitRef, credential?: string): Promise<ResolvedRegistryArtifact> {
-  const resolvedRevision = resolveGitRevisionFromRemote(parsed.url, parsed.requestedRef, credential);
-  if (!resolvedRevision) {
-    // Unlike the GitHub path (which falls back to the REST API on a failed
-    // `git ls-remote`), a plain git source has no fallback resolver — an
-    // unresolved revision here would silently disable the post-clone
-    // revision-integrity check in `verifyClonedRevision`.
-    throw new NotFoundError(
-      `Unable to resolve ${parsed.requestedRef ?? "HEAD"} for ${parsed.url} via 'git ls-remote'; refusing to install without a verifiable revision.`,
-      "REGISTRY_NOT_FOUND",
-    );
-  }
-  return {
-    id: parsed.id,
-    source: parsed.source,
-    ref: parsed.ref,
-    artifactUrl: parsed.url,
-    resolvedVersion: parsed.requestedRef,
-    resolvedRevision,
-  };
-}
-
-async function resolveLocalArtifact(parsed: ParsedLocalRef): Promise<ResolvedRegistryArtifact> {
-  return {
-    id: parsed.id,
-    source: parsed.source,
-    ref: parsed.ref,
-    artifactUrl: pathToFileURL(parsed.sourcePath).toString(),
-    resolvedRevision: parsed.repoRoot ? readGitValue(parsed.repoRoot, "rev-parse", "HEAD") : undefined,
-    resolvedVersion: parsed.repoRoot ? readGitValue(parsed.repoRoot, "rev-parse", "--abbrev-ref", "HEAD") : undefined,
   };
 }
 
@@ -674,7 +525,7 @@ function fileUriToPath(ref: string): string {
  *   /home/user/akm/skills     → ~/akm/skills
  *   /tmp/my-stash               → /tmp/my-stash
  */
-function toReadableLocalId(absolutePath: string): string {
+export function toReadableLocalId(absolutePath: string): string {
   const home = os.homedir();
   if (absolutePath === home) return "~";
   if (absolutePath.startsWith(home + path.sep)) {
@@ -683,40 +534,10 @@ function toReadableLocalId(absolutePath: string): string {
   return absolutePath;
 }
 
-function findGitRepoRoot(startDir: string): string | undefined {
-  let current = path.resolve(startDir);
-  while (true) {
-    // asset-io: host git root of the working directory
-    if (fs.existsSync(path.join(current, ".git"))) {
-      return current;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) return undefined;
-    current = parent;
-  }
-}
-
-function readGitValue(repoRoot: string, ...args: string[]): string | undefined {
-  const result = spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" });
-  if (result.status !== 0) return undefined;
-  const value = result.stdout.trim();
-  return value || undefined;
-}
-
 // npm package manifests and GitHub API responses are typically a few KB; 10 MB
 // is the cap on what one is allowed to send.
 const REGISTRY_JSON_BYTE_CAP = 10 * 1024 * 1024;
 
 async function fetchJson<T>(url: string, headers: HeadersInit | undefined): Promise<T> {
   return fetchRegistryJson<T>(url, { headers, timeoutMs: 30_000, maxBytes: REGISTRY_JSON_BYTE_CAP });
-}
-
-/** `fetchJson` for optional GitHub lookups: a not-found / unusable answer is `null`, a transient failure still throws. */
-async function tryFetchJson<T>(url: string, headers: HeadersInit | undefined): Promise<T | null> {
-  try {
-    return await fetchJson<T>(url, headers);
-  } catch (error) {
-    if (error instanceof NotFoundError) return null;
-    throw error;
-  }
 }

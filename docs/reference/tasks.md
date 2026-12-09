@@ -25,8 +25,8 @@ and a build reads only the beta it ships with (`5-beta.<n>`; `n` goes up only
 when the syntax changes). Any other `5-beta.*` is refused before anything runs,
 naming the one the build reads. 0.11 releases it as `version: 5` and refuses
 `version: 4`. A file with `version: 4` keeps the v4 syntax and behaviour
-described below until then. `akm migrate apply <task-file>...` converts named
-files; see [Converting v4 to v5](#converting-v4-to-v5).
+described below until then. `akm migrate apply` converts every v4 file; see
+[Converting v4 to v5](#converting-v4-to-v5).
 
 **A task is a list of akm commands, written down and run in order.** A step is
 one command: `run:` is `akm run`, `exec:` is `akm exec`, `prompt:` is
@@ -282,13 +282,14 @@ bundle.
 
 ### Converting v4 to v5
 
-`akm migrate apply <task-file>...` converts the named v4 files to
-`version: 5-beta.1` after the same check a start makes of the result, keeping
-each file's comments with the key they were on. In 0.10 a file not named on the
-command line is not converted; 0.11 converts every v4 task file. The
+`akm migrate apply` converts every v4 task file to `version: 5-beta.1` after the
+same check a start makes of the result, keeping each file's comments with the key
+they were on; `akm migrate apply <task-file>...` converts the named ones too. A
+file it cannot convert is left as it is and listed with why: 0.10 still runs it,
+0.11 does not. The
 [migration guide](../migration/v0.10-to-v0.11.md#task-source-v5) has the
 conversion table and lists what does not convert. `akm migrate status
-<file>...` reports what apply would do with the named files and changes nothing.
+[<file>...]` reports what apply would do and changes nothing.
 
 `akm migrate apply workflows/<name>.md` makes `tasks/<name>.yml` from a named
 workflow file, which stays in place, after the same check; each prose step becomes
@@ -302,20 +303,18 @@ remain, by bundle. See
 
 **Task source v4 (`version: 4`) is the task source grammar akm reads for every file that is not `version: 5-beta.1`.**
 A document with `version: 3` or `version: 2` fails to load with `UsageError`
-code `TASK_SCHEMA_VERSION_UNSUPPORTED`, naming `akm migrate apply`, which
-converts it. A `version: 4` document whose `schedule[]` carries a
-per-entry `enabled` key fails with `TASK_SOURCE_INVALID` (activation is
-host-local, below). Each such file fails on its own:
+code `TASK_SCHEMA_VERSION_UNSUPPORTED`. A `version: 4` document whose
+`schedule[]` carries a per-entry `enabled` key fails with `TASK_SOURCE_INVALID`
+(activation is host-local, below). Both are older than the migration floor, and
+both messages give its remedy (see
+[Task files older than version 4](#task-files-older-than-version-4)). Each such
+file fails on its own:
 `akm doctor scheduler sync` reports it and keeps reconciling every other task. Task
 source v4 adds typed `inputs:` and a single bounded `output:` schema
 (command targets only), and makes scheduling OPTIONAL rather than
 mandatory. `akm import <file> --type task` imports a task source v4 file.
 
-If you have `version: 3` or `version: 2` files on disk (from an earlier
-akm release), see [Migrating to task source v4](#migrating-to-task-source-v4)
-below — `akm migrate apply` converts both generations in one pass and
-rewrites the file on disk (`akm upgrade` runs it after an install). The
-retired v3 grammar itself is documented at the bottom of this page
+The retired v3 grammar is documented at the bottom of this page
 ([Task v3 (retired): grammar reference for migration](#task-v3-retired-grammar-reference-for-migration))
 purely so you can read an old file while migrating it; it is no longer
 accepted as a standing grammar by any command in this release.
@@ -328,8 +327,7 @@ document with no `version:` key, or a `version:` that is not a number,
 fails with `TASK_SOURCE_INVALID` (`must be exactly 4.` / `is required and
 must be exactly 4.`) — a genuinely malformed v4 document, not a legacy one.
 `version: 3` and `version: 2` fail with `TASK_SCHEMA_VERSION_UNSUPPORTED`
-naming `akm migrate apply` (see
-[Migrating to task source v4](#migrating-to-task-source-v4)).
+(see [Task files older than version 4](#task-files-older-than-version-4)).
 The published [task schema](../../schemas/akm-task.json) describes the
 hand-authored contract; `src/tasks/source/task-source-v4.ts` is the
 authoritative bounded parser.
@@ -719,78 +717,19 @@ value in its error envelope, whether it fails typed-flag coercion or the
 declared schema (an `enum`/`minimum`/`maximum` mismatch included); both paths
 report only the violated constraint.
 
-## Migrating to task source v4
+## Task files older than version 4
 
-`akm migrate status` and `akm migrate apply` run **both**
-migration generations against your task tree in one pass: task-v2 → task-v3
-first, then task-v3 → task source v4 against the resulting files. Each
-generation keeps its own lock, backup, prevalidation, and rollback — a file
-blocked in the first generation does not stop the second generation from
-converting files that are already `version: 3`.
-
-```sh
-akm migrate status
-akm migrate apply
-```
-
-The planner reports every input file as `changed`, `skipped`, or `blocked`,
-for both generations combined. Resolve every blocked file manually, then
-preview again. Apply validates a complete replacement before writing and
-backs up each original immediately before replacement.
-
-Common v2 → v3 blocked reasons and what to do about each — these need a
-hand-authored replacement, not a re-run; see [the 0.9.1 to 0.9.2 migration
-guide](../migration/v0.9.1-to-v0.9.2.md#v2--v3-blocked-cases) for the full v2
-to v4 field mapping (`command:` array → `run:` + `shell:`, `timeoutMs:` →
-`timeout:`). Source-owned `enabled` fields are removed; native bindings that
-are provably enabled seed the host-local activation list:
-
-| Reason | Meaning | Fix |
-|---|---|---|
-| `argv-array-has-no-portable-shell-string` | The task's `command:` is an argv array; no single shell string is provably equivalent. | Rewrite the file by hand — a `run:` string plus `shell:` — using the field mapping above. |
-| `shell-quoting-changes-v2-whitespace-split-semantics`, `shell-operators-change-v2-literal-argv-semantics`, `shell-command-resolution-changes-v2-literal-argv-semantics` | The `command:` string contains quoting, shell operators, or a bare executable name whose v2 argv-exec behavior a v3 `run:` (host-shell) invocation cannot reproduce unambiguously. | Review the command's intended shell semantics and author the v3/v4 `run:`/`shell:` fields by hand. |
-
-Common v3 → v4 blocked reasons and what to do about each:
-
-| Reason | Meaning | Fix |
-|---|---|---|
-| `github-action-target-removed` | The task's `uses:` is a GitHub Action locator (`owner/repo[/path]@ref`); that spelling has no task source v4 equivalent. | Rewrite the target as `commands/`, `scripts/`, `workflows/`, or `akm/command` by hand. |
-| `with-on-non-command-target` | A `with:` block is authored on a target other than `uses: akm/command`. | Task-call inputs are declared and bound separately in v4 — author `inputs:` on the task and, if it is a workflow step's own composition, bind them with the step's `with:` instead. |
-| `ambiguous-scheduling-source` | The document declares both `akm.schedule` and `on:`. | Pick one; the migrator will not guess which one wins. |
-| `read-only-source` | The owning source or file is not writable. | Move or re-source the file somewhere writable, or edit it by hand. |
-| `invalid-v3-task` | The v3 document itself is structurally invalid (unknown fields, missing selector, malformed trigger, etc). | Fix the underlying v3 document first — the migrator translates structure, it does not repair it. |
-| `generated-v4-validation-failed` | The converted bytes fail the real task source v4 parser; the detail carries the parse error. | Read the detail — it names the offending field and why v4 refuses it — then fix that field in the v3 file and preview again. |
-
-The migrator translates structure, never intent: it never invents an
-`inputs:` declaration on a file's behalf, regardless of how inferable a
-`with:` value's shape looks — declaring `inputs:` (and rewriting a step to
-bind it) is left to the person editing the migrated file by hand.
-
-A `changed` file can still carry an informational **notice** alongside its
-converted bytes, for a translation that is faithful but not one-to-one. Each
-notice is reported on that file's own plan entry, and it is the only record of
-a field the migrator resolved by dropping rather than rewriting — read them.
-Two cases produce one today:
-
-- **`akm.outputSchema` on a `run:`, `uses: scripts/`, or `uses: workflows/`
-  target is dropped, not hoisted to `output:`.** v4 accepts `output:` only on
-  a command target (`uses: commands/<ref>` or `uses: akm/command`) — the only
-  kinds whose runtime enforces it — and on the other three v3 never enforced
-  it either, so nothing enforceable is lost. The file migrates as `changed`
-  with a notice naming the dropped field; it is not blocked, and there is
-  nothing to edit by hand first. If you *wanted* that schema enforced, move
-  the work behind a command target and author `output:` there.
-- **`on.workflow_dispatch` with no `on.schedule` drops silently**, since every
-  v4 task is runnable manually with `akm run` whether or not it has a
-  `schedule:`. The migrated document simply has no `schedule:` key.
-
-The migrator is also installed as its own executable, `akm-migrate`, with the
-same `status` / `apply` surface; `akm migrate` wraps it, and
-`akm upgrade` runs `apply` after installing a release. A tree that is already
-all `version: 3` simply reports the first generation as current.
-
-See the [0.9.1 to 0.9.2 migration guide](../migration/v0.9.1-to-v0.9.2.md#migrating-task-v3-to-task-source-v4)
-for full before/after examples and recovery guidance.
+akm 0.10 does not convert a task file at version 2 or 3, or a version 4 file
+whose `schedule[]` still carries `enabled`: they are older than the
+[migration floor](cli.md#migrate), 0.9.32. A command that reads one refuses it
+with the floor's remedy: install akm 0.9.32 (`npm i -g akm-cli@0.9.32`), run
+`akm migrate apply` under it, then upgrade again. 0.9.32's migrator converts
+v2 to v3 and v3 to task source v4 in one pass, and removes `schedule[].enabled`;
+the reasons it reports a file `blocked`, and what to do about each, are in the
+[0.9.1 to 0.9.2 migration guide](../migration/v0.9.1-to-v0.9.2.md#v2--v3-blocked-cases)
+([v3 to v4](../migration/v0.9.1-to-v0.9.2.md#migrating-task-v3-to-task-source-v4)).
+Once a file is at version 4, this release's `akm migrate apply` converts it to
+version 5 (see [Converting v4 to v5](#converting-v4-to-v5)).
 
 ## Operations
 
@@ -806,7 +745,7 @@ for full before/after examples and recovery guidance.
 - `akm lint <file> --type tasks` checks one draft task file, inside a bundle or not, without installing it; `akm lint --type tasks` checks every task in a bundle. Both report what `akm doctor scheduler sync` would refuse for a task
   file: a document that does not parse as task source v4, a version 2/3 file or
   a `version: 4` file still carrying a retired `schedule[].enabled` (the finding
-  names `akm migrate apply`, which converts them), a cron the local scheduler
+  gives the [migration floor's remedy](#task-files-older-than-version-4)), a cron the local scheduler
   backend cannot parse, and a schedule entry whose `inputs` leave a required
   input unsatisfied. It is read-only and needs no configured connection or harness.
   For a version 5 file it reports what the file alone decides (its keys, steps,
@@ -966,11 +905,11 @@ on:
 refs consumed it as run params; command/script refs rejected it outright).
 A GitHub Action locator (`owner/repo[/path]@ref`) was a recognized `uses:`
 shape that was always rejected before dispatch. `akm.enabled` was source-owned
-scheduling state. `akm migrate apply` removes it; migration preserves actual
-host activation only when the native scheduler proves that the corresponding
-binding is enabled.
+scheduling state. akm 0.9.32's `akm migrate apply` removes it; that migration
+preserves actual host activation only when the native scheduler proves that the
+corresponding binding is enabled.
 
-See [Migrating to task source v4](#migrating-to-task-source-v4) above to
+See [Task files older than version 4](#task-files-older-than-version-4) above to
 convert a file out of this grammar.
 
 ## See also

@@ -4,7 +4,6 @@
 
 import { Database as BunSqliteDatabase } from "bun:sqlite";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -212,69 +211,67 @@ describe("state.db automatic migration boundary", () => {
     db.close();
   });
 
-  test("applying 018 creates a sibling pre-018 safety copy first, and a second run is a no-op", () => {
+  test("applying 031 creates a sibling pre-031 safety copy first, and a second run is a no-op", () => {
     const file = statePath();
-    const before018 = STATE_MIGRATIONS.slice(0, migrationIndex("018-drop-dead-lane-schema"));
+    const before031 = STATE_MIGRATIONS.slice(0, migrationIndex("031-bundle-id-columns"));
     const seeded = openDatabase(file);
     seeded.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
-    runMigrations(seeded, before018);
+    runMigrations(seeded, before031);
     seeded
-      .prepare("INSERT INTO consolidation_judged (entry_key, content_hash, judged_at, outcome) VALUES (?, ?, ?, ?)")
-      .run("memories/recoverable", "recover-me", "2026-08-24T01:00:00.000Z", "actioned");
+      .prepare(
+        `INSERT INTO proposals (id, stash_dir, ref, status, source, created_at, updated_at, content, metadata_json)
+         VALUES ('p1', '/recoverable', 'memories/recoverable', 'pending', 'reflect', 't', 't', 'body', '{}')`,
+      )
+      .run();
     expect(fs.existsSync(`${file}-wal`)).toBe(true);
 
     const result = upgradeHistoricalStateDatabase(file);
     seeded.close();
 
     expect(result.upgraded).toBe(true);
-    expect(result.safetyCopyPath).toBe(`${file}.pre-018-drop-dead-lane-schema.bak`);
+    expect(result.safetyCopyPath).toBe(`${file}.pre-031-bundle-id-columns.bak`);
 
     const current = openDatabase(file, { readonly: true });
     expect((current.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(
       STATE_MIGRATIONS.length,
     );
     expect(
-      (
-        current
-          .prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'consolidation_judged'")
-          .get() as { count: number }
-      ).count,
-    ).toBe(0);
+      (current.prepare("PRAGMA table_info(proposals)").all() as Array<{ name: string }>).map((column) => column.name),
+    ).not.toContain("stash_dir");
     current.close();
 
+    // The copy holds the row that was still only in the WAL when it was taken.
     const safetyCopy = openDatabase(result.safetyCopyPath as string, { readonly: true });
     expect(safetyCopy.prepare("PRAGMA quick_check").get()).toEqual({ quick_check: "ok" });
-    expect(
-      safetyCopy.prepare("SELECT entry_key, content_hash FROM consolidation_judged").get() as {
-        entry_key: string;
-        content_hash: string;
-      },
-    ).toEqual({ entry_key: "memories/recoverable", content_hash: "recover-me" });
+    expect(safetyCopy.prepare("SELECT stash_dir, ref FROM proposals").get()).toEqual({
+      stash_dir: "/recoverable",
+      ref: "memories/recoverable",
+    });
     expect(
       (safetyCopy.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count,
-    ).toBe(before018.length);
+    ).toBe(before031.length);
     safetyCopy.close();
 
     expect(upgradeHistoricalStateDatabase(file)).toEqual({ upgraded: false, applied: [] });
   });
 
-  test("a failed 018 migration leaves the ledger and rows unchanged, with its pre-migration copy on disk", () => {
+  test("a failed 031 migration leaves the ledger and rows unchanged, with its pre-migration copy on disk", () => {
     const file = statePath();
-    const before018 = STATE_MIGRATIONS.slice(0, migrationIndex("018-drop-dead-lane-schema"));
+    const before031 = STATE_MIGRATIONS.slice(0, migrationIndex("031-bundle-id-columns"));
     const seeded = openDatabase(file);
-    runMigrations(seeded, before018);
+    runMigrations(seeded, before031);
     seeded
-      .prepare("INSERT INTO consolidation_judged (entry_key, content_hash, judged_at, outcome) VALUES (?, ?, ?, ?)")
-      .run("memories/recoverable", "recover-after-failure", "2026-08-24T02:00:00.000Z", "actioned");
-    // Exact ledger, deliberately divergent physical schema: 018 will fail at
-    // its final DROP COLUMN, after the pre-migration copy was already made.
-    seeded.exec(`
-      DROP INDEX idx_asset_outcome_review_pressure;
-      ALTER TABLE asset_outcome DROP COLUMN review_pressure;
-    `);
+      .prepare(
+        `INSERT INTO proposals (id, stash_dir, ref, status, source, created_at, updated_at, content, metadata_json)
+         VALUES ('p1', '/recoverable', 'memories/recoverable', 'pending', 'reflect', 't', 't', 'body', '{}')`,
+      )
+      .run();
+    // Exact ledger, deliberately divergent physical schema: 031 fails renaming a column that is already renamed,
+    // after the pre-migration copy was made.
+    seeded.exec("ALTER TABLE proposals RENAME COLUMN stash_dir TO bundle_id");
     seeded.close();
 
-    const backupPath = `${file}.pre-018-drop-dead-lane-schema.bak`;
+    const backupPath = `${file}.pre-031-bundle-id-columns.bak`;
     let error: unknown;
     try {
       openStateDatabase(file).close();
@@ -284,50 +281,29 @@ describe("state.db automatic migration boundary", () => {
 
     // The raw driver failure propagates as-is — no wrapping, no fd aliases.
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toMatch(/review_pressure/i);
+    expect((error as Error).message).toMatch(/stash_dir/i);
 
     // The copy was made (VACUUM INTO, same connection) before the migration
     // transaction opened, so it survives the failure untouched.
     expect(fs.existsSync(backupPath)).toBe(true);
     const safetyCopy = openDatabase(backupPath, { readonly: true });
     expect(safetyCopy.prepare("PRAGMA quick_check").get()).toEqual({ quick_check: "ok" });
-    expect(
-      safetyCopy.prepare("SELECT content_hash FROM consolidation_judged").get() as { content_hash: string },
-    ).toEqual({ content_hash: "recover-after-failure" });
+    expect(safetyCopy.prepare("SELECT bundle_id FROM proposals").get()).toEqual({ bundle_id: "/recoverable" });
     safetyCopy.close();
 
     // The original database is untouched: the failed migration transaction rolled back.
     const current = openDatabase(file, { readonly: true });
     expect((current.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(
-      before018.length,
+      before031.length,
     );
-    expect(current.prepare("SELECT content_hash FROM consolidation_judged").get() as { content_hash: string }).toEqual({
-      content_hash: "recover-after-failure",
-    });
+    expect(current.prepare("SELECT bundle_id FROM proposals").get()).toEqual({ bundle_id: "/recoverable" });
     current.close();
-  });
-
-  test("released 002 and 018 migration SQL remains byte-for-byte immutable", () => {
-    const expected = new Map([
-      ["002-task-history-per-run", "58aa34d3cd8726180de7b8691f14d40ee6729bf1541a9b81305c3ab66346cecc"],
-      ["018-drop-dead-lane-schema", "e7123d4efe86f66768fd15d905aefa95a7011961de9de8e806702e1fe70cc7c5"],
-    ]);
-
-    for (const [id, sha256] of expected) {
-      const migration = STATE_MIGRATIONS.find((candidate) => candidate.id === id);
-      expect(migration).toBeDefined();
-      expect(
-        createHash("sha256")
-          .update(migration?.up ?? "")
-          .digest("hex"),
-      ).toBe(sha256);
-    }
   });
 
   test("every ordered migration ID has an explicit safety classification", () => {
     expect(Object.keys(STATE_MIGRATION_SAFETY_BY_ID)).toEqual(STATE_MIGRATIONS.map((migration) => migration.id));
-    expect(getStateMigrationSafety("002-task-history-per-run")).toBe("data-preserving-rebuild");
-    expect(getStateMigrationSafety("018-drop-dead-lane-schema")).toBe("historical-destructive");
+    expect(getStateMigrationSafety("001-initial-schema")).toBe("additive");
+    expect(getStateMigrationSafety("031-bundle-id-columns")).toBe("historical-destructive");
 
     for (const migration of STATE_MIGRATIONS) {
       const executableSql = migration.up.replaceAll(/--.*$/gm, "");

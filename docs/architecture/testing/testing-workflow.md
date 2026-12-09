@@ -480,25 +480,34 @@ orchestration, checksum, and failure paths.
 ### Upgrade rehearsal gate
 
 `tests/integration/upgrade-rehearsal/` runs once per origin in
-`KNOWN_UPGRADE_ORIGINS` (`previous-release.ts`): `previous`, the highest stable
-release below the candidate's `package.json` version; `0.9.32`, which keeps the
-full engines migration covered after `previous` advances to 0.10; and `0.9.15`,
-which covers scheduler rows installed before host-local activation was recorded.
+`upgradeOrigins()` (`previous-release.ts`): the migration floor
+(`MIGRATION_FLOOR.version` in `src/migrate/floor.ts`, 0.9.32 today), the
+milestone releases above it (`MILESTONES`, each with the shape only it still
+writes: `0.10.261134`, the last release whose scheduler rows run
+`task run <ref> --scheduled`), and
+`previous`, the highest stable release below the candidate's `package.json`
+version. Raising the floor drops the origins below it with no other edit.
 Each origin installs that release as a real global npm
 package (a real `npm pack` / `npm install --global` into a throwaway prefix, see
-`scripts/package-install.ts`). The `previous` and `0.9.32` origins build a full
-home — filesystem,
+`scripts/package-install.ts`) and builds a full home with it, as far as that
+release supports — filesystem,
 git (with an in-bundle symlink at its root), website, and npm bundles, scheduled
 tasks, a synced native (fake) crontab, and model configuration the release
 itself writes: native connections/harnesses on 0.10+, or the full 0.9 `engines`
 form (an llm engine with an `apiKeyFile`, agent engines, a `models.json`, and a
-command and task that name an engine). The `0.9.15` origin uses a smaller home
-with one directly installed scheduled task. Each then installs
-the CANDIDATE build OVER it in the SAME prefix: an in-place swap, the same thing
-a real `npm i -g akm-cli@…` or `bun add -g` upgrade does. It then runs the
-candidate against that home (`migrate status` / `apply`, which converts the
-`engines` form, files its key and rewrites the `engine:` keys, or preserves
-native connections/harnesses, `bundle list`,
+command and task that name an engine). A release before 0.9.16 has no
+`task enable`: its own `task add` installs the scheduled tasks directly, with
+no host-local activation recorded. Each then installs
+the CANDIDATE OVER it in the SAME prefix as the origin's own `akm upgrade` does:
+`npm install -g akm-cli@latest`, from a local registry that publishes the
+candidate as the latest release and forwards its dependencies to npm. It then
+migrates the home the way that old `akm upgrade` does after its install, by
+spawning the candidate's `dist/scripts/akm-migrate.js apply` (and, once more,
+`akm-migrate-node.js` under Node), checks that a second `migrate apply`
+changes no file and that an apply stopped after the config step resumes, and
+runs the candidate against that home (`migrate status`, which then reports
+`current`, the converted `engines` form, its filed key and the rewritten
+`engine:` keys, or preserved native connections/harnesses, `bundle list`,
 `search` / `show`, `task sync` dry-run and real — plain, no `--rebind`, as an
 upgrading user runs it — executing the generated cron command and confirming it
 ran the candidate, `task run`, `health`, `improve --dry-run`), and finally runs a
@@ -535,7 +544,8 @@ Fetched previous-release tarballs are cached under
 `${TMPDIR:-/tmp}/akm-upgrade-rehearsal/previous-release/<version>/` so repeat
 runs do not re-hit the network. It runs as the Release workflow's
 `upgrade-rehearsal` job (`.github/workflows/release.yml`), one job per origin,
-on the commit that ships: a prerelease and a stable alike.
+on the commit that ships: a prerelease and a stable alike. The job's matrix is
+the JSON list its `upgrade-origins` job prints from `upgradeOrigins()`.
 
 ## Quality Measures
 

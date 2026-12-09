@@ -85,7 +85,8 @@ export function nodeFs(): NodeFs {
  */
 export function spawnCommand(args: string[]): ExecResult {
   const [bin, ...rest] = args;
-  const r = spawnSync(bin!, rest);
+  // `env` explicitly, so the binary resolves against the current PATH on every Bun (see cron.ts).
+  const r = spawnSync(bin!, rest, { env: process.env });
   return {
     status: r.status ?? 1,
     stdout: decodeCommandOutput(r.stdout),

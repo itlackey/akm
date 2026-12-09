@@ -301,7 +301,7 @@ describe("akm sync", () => {
     writeJson(path.join(xdgConfigHome, "akm", "config.json"), {
       configVersion: "0.9.0",
       semanticSearchMode: "off",
-      bundles: { "named-stash": { git: namedRepoUrl } },
+      bundles: { "named-stash": { git: namedRepoUrl, writable: true } },
     });
 
     const result = await runCliWithEnv(["sync", "named-stash", "-m", "named target commit"], primaryStashDir, {
@@ -338,7 +338,7 @@ describe("akm sync", () => {
     writeJson(path.join(configRoot, "akm", "config.json"), {
       configVersion: "0.9.0",
       semanticSearchMode: "off",
-      bundles: { "akm-stash": { git: namedRepoUrl, registryId: namedRepoName } },
+      bundles: { "akm-stash": { git: namedRepoUrl, registryId: namedRepoName, writable: true } },
     });
 
     const result = await withEnv(
@@ -395,5 +395,188 @@ describe("akm sync", () => {
     expect(json.committed).toBe(true);
     expect(gitHeadSubject(installedStashDir)).toMatch(/^akm save /);
     expect(spawnSync("git", ["-C", installedStashDir, "status", "--porcelain"], { encoding: "utf8" }).stdout).toBe("");
+  });
+
+  test("named save of a path bundle below an empty .git commits into the repository around it", async () => {
+    const primaryStashDir = makeTempDir("akm-save-primary-nested-");
+    initGitRepo(primaryStashDir);
+
+    const outer = makeTempDir("akm-save-outer-");
+    initGitRepo(outer);
+    fs.mkdirSync(path.join(outer, "sub", ".git"), { recursive: true });
+    const notes = path.join(outer, "sub", "notes");
+    fs.mkdirSync(path.join(notes, "knowledge"), { recursive: true });
+    fs.writeFileSync(path.join(notes, "knowledge", "a.md"), "# a\n");
+
+    const configRoot = makeTempDir("akm-save-config-nested-");
+    writeJson(path.join(configRoot, "akm", "config.json"), {
+      configVersion: "0.9.0",
+      semanticSearchMode: "off",
+      bundles: { notes: { path: notes } },
+    });
+
+    const result = await withEnv(
+      {
+        AKM_BUNDLE_DIR: primaryStashDir,
+        XDG_CONFIG_HOME: configRoot,
+        XDG_CACHE_HOME: makeTempDir("akm-save-cache-nested-"),
+        XDG_DATA_HOME: makeTempDir("akm-save-data-nested-"),
+        XDG_STATE_HOME: makeTempDir("akm-save-state-nested-"),
+      },
+      () => runCliCapture(["sync", "notes"]),
+    );
+
+    expect(result.code).toBe(0);
+    expect(parseSaveOutput(result.stdout).committed).toBe(true);
+    const files = spawnSync("git", ["-C", outer, "show", "--name-only", "--format=", "HEAD"], { encoding: "utf8" });
+    expect(files.stdout.trim()).toBe("sub/notes/knowledge/a.md");
+  });
+});
+
+describe("bare `akm sync` publishes every writable git bundle", () => {
+  function git(dir: string, ...args: string[]): string {
+    const result = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+    expect(result.status).toBe(0);
+    return result.stdout.trim();
+  }
+
+  /** A writable git bundle's checkout in `$DATA/bundles/<name>`, cloned from a bare remote, with a commit not pushed. */
+  function bundleWithLocalCommit(dataHome: string, name: string): { remote: string; checkout: string } {
+    const remote = makeTempDir(`akm-sync-${name}-remote-`);
+    git(remote, "init", "-q", "--bare", "--initial-branch=main");
+    const checkout = path.join(dataHome, "akm", "bundles", name);
+    expect(spawnSync("git", ["clone", "-q", remote, checkout]).status).toBe(0);
+    git(checkout, "checkout", "-q", "-b", "main");
+    fs.writeFileSync(path.join(checkout, "seed.md"), "seed\n");
+    git(checkout, "add", "seed.md");
+    git(checkout, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "seed");
+    git(checkout, "push", "-q", "-u", "origin", "main");
+    fs.writeFileSync(path.join(checkout, "boundary.md"), "written by akm\n");
+    git(checkout, "add", "boundary.md");
+    git(checkout, "-c", "user.name=akm", "-c", "user.email=akm@local", "commit", "-qm", "Update boundary");
+    return { remote, checkout };
+  }
+
+  async function bareSync(
+    config: Record<string, unknown>,
+    dataHome: string,
+    primary = makeTempDir("akm-sync-primary-"),
+  ): Promise<CliResult> {
+    if (!fs.existsSync(path.join(primary, ".git"))) initGitRepo(primary);
+    const configHome = makeTempDir("akm-sync-config-");
+    writeJson(path.join(configHome, "akm", "config.json"), {
+      configVersion: "0.9.0",
+      semanticSearchMode: "off",
+      ...config,
+    });
+    return runCliWithEnv(["sync", "--format", "json"], primary, {
+      XDG_CONFIG_HOME: configHome,
+      XDG_DATA_HOME: dataHome,
+    });
+  }
+
+  test("commits and pushes every change in a non-primary writable git bundle, akm's commits included", async () => {
+    const dataHome = makeTempDir("akm-sync-data-");
+    const team = bundleWithLocalCommit(dataHome, "team");
+    fs.writeFileSync(path.join(team.checkout, "draft.md"), "a person's draft\n");
+
+    const result = await bareSync(
+      { bundles: { team: { git: "https://example.invalid/acme/team.git", writable: true } } },
+      dataHome,
+    );
+
+    expect(result.code).toBe(0);
+    expect(parseSaveOutput(result.stdout).bundles).toEqual([
+      expect.objectContaining({ committed: false }),
+      expect.objectContaining({ name: "team", committed: true, pushed: true }),
+    ]);
+    expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
+    expect(git(team.remote, "show", "main:draft.md")).toBe("a person's draft");
+    expect(git(team.remote, "show", "main:boundary.md")).toBe("written by akm");
+    expect(git(team.checkout, "status", "--porcelain")).toBe("");
+  });
+
+  test("commits and pushes a non-primary writable path bundle", async () => {
+    const notes = bundleWithLocalCommit(makeTempDir("akm-sync-notes-data-"), "notes");
+    fs.writeFileSync(path.join(notes.checkout, "note.md"), "a note\n");
+
+    const result = await bareSync(
+      { bundles: { notes: { path: notes.checkout, writable: true } } },
+      makeTempDir("akm-sync-data-"),
+    );
+
+    expect(result.code).toBe(0);
+    expect(parseSaveOutput(result.stdout).bundles).toEqual([
+      expect.objectContaining({ committed: false }),
+      expect.objectContaining({ name: "notes", committed: true, pushed: true }),
+    ]);
+    expect(git(notes.remote, "show", "main:note.md")).toBe("a note");
+    expect(git(notes.checkout, "status", "--porcelain")).toBe("");
+  });
+
+  test("leaves out a path bundle that is writable only by default", async () => {
+    const notes = bundleWithLocalCommit(makeTempDir("akm-sync-notes-data-"), "notes");
+    fs.writeFileSync(path.join(notes.checkout, "note.md"), "a note\n");
+    const remoteHead = git(notes.remote, "rev-parse", "main");
+
+    const result = await bareSync({ bundles: { notes: { path: notes.checkout } } }, makeTempDir("akm-sync-data-"));
+
+    expect(result.code).toBe(0);
+    expect(parseSaveOutput(result.stdout).bundles).toBeUndefined();
+    expect(git(notes.remote, "rev-parse", "main")).toBe(remoteHead);
+    expect(git(notes.checkout, "status", "--porcelain")).toBe("?? note.md");
+  });
+
+  test("a bundle that fails is reported, the others are still published, and sync exits non-zero", async () => {
+    const dataHome = makeTempDir("akm-sync-data-");
+    const broken = bundleWithLocalCommit(dataHome, "broken");
+    fs.writeFileSync(path.join(broken.checkout, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const team = bundleWithLocalCommit(dataHome, "team");
+
+    const result = await bareSync(
+      {
+        bundles: {
+          broken: { git: "https://example.invalid/acme/broken.git", writable: true },
+          team: { git: "https://example.invalid/acme/team.git", writable: true },
+        },
+      },
+      dataHome,
+    );
+
+    expect(result.code).toBe(1);
+    const json = parseSaveOutput(result.stdout);
+    expect(json.bundles).toEqual([
+      expect.objectContaining({ committed: false }),
+      { name: "broken", error: expect.stringContaining("git push failed") },
+      expect.objectContaining({ name: "team", pushed: true }),
+    ]);
+    expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
+  });
+
+  test("a primary bundle that fails to push is reported with its error and exit code; the others are still published", async () => {
+    const dataHome = makeTempDir("akm-sync-data-");
+    const team = bundleWithLocalCommit(dataHome, "team");
+    const primary = bundleWithLocalCommit(makeTempDir("akm-sync-primary-data-"), "primary").checkout;
+    fs.writeFileSync(path.join(primary, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+
+    const result = await bareSync(
+      {
+        bundles: {
+          stash: { path: primary, writable: true },
+          team: { git: "https://example.invalid/acme/team.git", writable: true },
+        },
+        defaultBundle: "stash",
+      },
+      dataHome,
+      primary,
+    );
+
+    expect(result.code).toBe(70);
+    expect(JSON.parse(result.stderr).error).toContain("git push failed");
+    expect(parseSaveOutput(result.stdout).bundles).toEqual([
+      { name: "stash", error: expect.stringContaining("git push failed") },
+      expect.objectContaining({ name: "team", pushed: true }),
+    ]);
+    expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
   });
 });

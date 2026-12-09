@@ -104,7 +104,7 @@ shapes. A reader uses the converter and keeps no tolerance of its own. A user's
 file (`config.json`, a task source, bundle content) is rewritten only by
 `akm migrate apply`, with a backup, running that same converter; akm's own
 stores (`state.db`, `index.db`) migrate forward when opened, with a backup
-before any destructive step. Reads reach back to the 0.9.15 floor: above it a
+before any destructive step. Reads reach back to the 0.9.32 floor: above it a
 reader converts in memory, warns once and names `akm migrate apply`; below it,
 and for an older task source (the one named exception), the command stops and
 names the migrator. What happens to data from a newer release differs by

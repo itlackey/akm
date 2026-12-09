@@ -9,13 +9,16 @@ import { isRemoteUrl } from "../../core/common";
 import type { AkmConfig, BundleConfigEntry, SourceConfigEntry } from "../../core/config/config";
 import { bundleEntryToSourceEntry, bundlesToSourceEntries, getSources, mutateConfig } from "../../core/config/config";
 import { ConfigError, UsageError } from "../../core/errors";
-import { revokeSchedulerActivationsForBundle } from "../../tasks/activation-config";
+import { readLockfile } from "../../integrations/lockfile";
+import { parseRegistryRef } from "../../registry/resolve";
+import { parseGitRepoUrl } from "../../sources/providers/git-provider";
 import {
   type BundleInsertPosition,
   bundleKeyForPath,
   bundleKeyForUrl,
   nextBundleKey,
   placeBundle,
+  removeBundleFromConfig,
 } from "./bundle-config-ops";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -57,12 +60,12 @@ export function addStash(
   if (providerType === "openviking") {
     throw new ConfigError("openviking is not supported in akm v1.", "INVALID_CONFIG_FILE");
   }
-  if (writable === true && providerType && providerType !== "filesystem" && providerType !== "git") {
-    throw new ConfigError("writable: true is only supported on filesystem and git sources", "INVALID_CONFIG_FILE");
-  }
-  if (credential && providerType !== "git") {
-    throw new ConfigError("credential is only supported on git sources", "INVALID_CONFIG_FILE");
-  }
+  assertSourceOptionsSupported({
+    writable,
+    credential,
+    git: providerType === "git",
+    filesystem: !providerType || providerType === "filesystem",
+  });
   let result: SourceAddResult | undefined;
 
   const targetIsUrl = isRemoteUrl(target);
@@ -166,39 +169,81 @@ function urlBundleDescriptor(
   );
 }
 
-/**
- * The configured bundle a remove target names, or undefined.
- * Match priority: URL > path > bundle key (name), most specific first.
- */
-export function resolveBundleKey(config: AkmConfig, target: string): string | undefined {
-  const isUrlTarget = isRemoteUrl(target);
-  let key = isUrlTarget ? bundleKeyForUrl(config, target) : undefined;
-  if (!key && !isUrlTarget) key = bundleKeyForPath(config, path.resolve(target));
-  if (!key && target in (config.bundles ?? {})) key = target;
-  return key;
+/** `writable` needs a filesystem or git source and `credential` a git one; anything else is refused. */
+export function assertSourceOptionsSupported(opts: {
+  writable?: boolean;
+  credential?: string;
+  git: boolean;
+  filesystem: boolean;
+}): void {
+  if (opts.writable === true && !opts.git && !opts.filesystem) {
+    throw new ConfigError("writable: true is only supported on filesystem and git sources", "INVALID_CONFIG_FILE");
+  }
+  if (opts.credential && !opts.git) {
+    throw new ConfigError("credential is only supported on git sources", "INVALID_CONFIG_FILE");
+  }
 }
 
-/** Remove a stash source by URL, path, or name ({@link resolveBundleKey}). */
+/**
+ * The configured bundle an `akm bundle update`, `akm bundle remove` or `akm sync` target names, or undefined. The first
+ * tier any bundle matches wins: its name (bundle key or registry id); its lock ref; the registry id the target parses
+ * to, or its configured git, website or npm locator (a git URL also as normalized and canonical, or as GitHub
+ * shorthand); its path (filesystem path or lock root).
+ */
+export function resolveBundleTarget(config: AkmConfig, target: string): string | undefined {
+  const bundles = Object.entries(config.bundles ?? {});
+  const locks = new Map(readLockfile().map((entry) => [entry.id, entry]));
+  const parsedId = parsedRegistryId(target);
+  const resolvedPath = isRemoteUrl(target) ? undefined : path.resolve(target);
+  const tiers: ((key: string, bundle: BundleConfigEntry) => boolean)[] = [
+    (key, bundle) => key === target || bundle.registryId === target,
+    (key) => locks.get(key)?.ref === target,
+    (key, bundle) => (locks.has(key) && (bundle.registryId ?? key) === parsedId) || locatorMatches(key, bundle, target),
+    (key, bundle) =>
+      [bundle.path, locks.get(key)?.localRoot].some((root) => root && path.resolve(root) === resolvedPath),
+  ];
+  for (const matches of tiers) {
+    const hit = bundles.find(([key, bundle]) => matches(key, bundle));
+    if (hit) return hit[0];
+  }
+  return undefined;
+}
+
+function parsedRegistryId(target: string): string | undefined {
+  try {
+    return parseRegistryRef(target).id;
+  } catch {
+    return undefined;
+  }
+}
+
+function locatorMatches(key: string, bundle: BundleConfigEntry, target: string): boolean {
+  if (bundle.git === target || bundle.website?.url === target || bundle.npm === target) return true;
+  const url = bundle.git ? bundleEntryToSourceEntry(key, bundle)?.url : undefined;
+  if (!url) return false;
+  try {
+    const { cloneUrl, canonicalUrl, ref } = parseGitRepoUrl(url);
+    // GitHub shorthand `[github:]owner/repo`, alone or with the bundle's own `#ref`.
+    const shorthand = `https://github.com/${target.replace(/^github:/, "")}`;
+    const aliases = [cloneUrl, ref ? `${cloneUrl}#${ref}` : cloneUrl];
+    return url === target || canonicalUrl === target || aliases.includes(shorthand);
+  } catch {
+    // A malformed URL names nothing; the provider reports it when the bundle syncs.
+    return false;
+  }
+}
+
+/** Remove a configured bundle by any target {@link resolveBundleTarget} accepts. */
 export function removeStash(target: string): SourceRemoveResult {
   let result: SourceRemoveResult | undefined;
   mutateConfig((config) => {
-    const bundles: Record<string, BundleConfigEntry> = { ...(config.bundles ?? {}) };
-    const key = resolveBundleKey(config, target);
+    const key = resolveBundleTarget(config, target);
     if (!key) {
       result = { sources: getSources(config), removed: false, message: "No matching source found" };
       return config;
     }
-    const removed = bundleEntryToSourceEntry(key, bundles[key]!) as SourceConfigEntry;
-    delete bundles[key];
-    const next = revokeSchedulerActivationsForBundle(
-      {
-        ...config,
-        bundles: Object.keys(bundles).length > 0 ? bundles : undefined,
-        ...(config.defaultBundle === key ? { defaultBundle: undefined } : {}),
-        ...(config.defaultWriteTarget === key ? { defaultWriteTarget: undefined } : {}),
-      },
-      key,
-    );
+    const removed = bundleEntryToSourceEntry(key, config.bundles?.[key] ?? {}) as SourceConfigEntry;
+    const next = removeBundleFromConfig(config, key);
     result = { sources: bundlesToSourceEntries(next) ?? [], removed: true, entry: removed };
     return next;
   });

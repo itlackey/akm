@@ -27,6 +27,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
+import { upgradeOrigins } from "../tests/integration/upgrade-rehearsal/previous-release";
 
 const dryRun = process.argv.includes("--dry-run");
 const STALE_BRANCHES = ["release/0.9.25", "release/0.9.26", "release/0.9.27", "release/0.10.261020"];
@@ -35,6 +36,7 @@ const STALE_BRANCHES = ["release/0.9.25", "release/0.9.26", "release/0.9.27", "r
 export const RELEASE_GATES = [
   "integration",
   "node-smoke",
+  "upgrade-origins",
   "upgrade-rehearsal",
   "desktop-tests",
   "desktop-e2e",
@@ -48,6 +50,9 @@ type Job = {
   strategy?: { matrix?: Record<string, unknown> };
 };
 type Workflow = { jobs: Record<string, Job> };
+
+/** The matrices a workflow reads from an earlier job's output (`fromJSON`), by job id: the values that job prints. */
+const COMPUTED_MATRICES: Record<string, () => unknown[]> = { "upgrade-rehearsal": upgradeOrigins };
 
 /**
  * The check names GitHub reports for a workflow's jobs: `name` or the job id, one per matrix entry. A job that calls
@@ -67,9 +72,12 @@ function checkNames(workflow: Workflow, only?: string[]): string[] {
       continue;
     }
     // One-dimensional matrices, as this repository's are: `include` entries, or one key with a list of values.
+    const [key, values] = Object.entries(matrix)[0] as [string, unknown];
+    const list = Array.isArray(values) ? values : COMPUTED_MATRICES[id]?.();
+    if (!list) throw new Error(`${id}: its matrix is not a list, and COMPUTED_MATRICES has no entry for it`);
     const entries: Record<string, unknown>[] = Array.isArray(matrix.include)
       ? (matrix.include as Record<string, unknown>[])
-      : (Object.values(matrix)[0] as unknown[]).map((value) => ({ [Object.keys(matrix)[0] as string]: value }));
+      : list.map((value) => ({ [key]: value }));
     for (const entry of entries) {
       const name = job.name
         ? job.name.replace(/\$\{\{\s*matrix\.(\w+)\s*\}\}/g, (_, key: string) => String(entry[key]))

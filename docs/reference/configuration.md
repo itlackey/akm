@@ -22,10 +22,12 @@ configVersion "X"; this release reads it as 0.9.0.`) and read as the
 current shape anyway — nothing is rewritten on disk. The next config write
 (`akm config set`, etc.) and `akm migrate apply`'s config step both persist
 `"0.9.0"`, which silences the note. When a newer akm wrote the shared
-config, `akm doctor`'s `binary-config-skew` advisory is what says so. Pre-0.9
-config and database layouts are not runtime inputs. Historical task sources
-are handled by the standalone `akm-migrate` executable, also invoked by `akm
-migrate` / `akm upgrade`; ordinary runtime code reads only the current shape.
+config, `akm doctor`'s `binary-config-skew` advisory is what says so. Nothing
+older than the migration floor, 0.9.32, is a runtime input: a config in the
+`stashDir`/`sources[]`/`installed` layout is refused, naming akm 0.9.32 as the
+release to migrate through (see [`akm migrate`](cli.md#migrate)). The older
+forms 0.9.32 and later wrote are read until 0.11, and `akm migrate apply`
+converts them on disk.
 
 ```jsonc
 {
@@ -62,8 +64,8 @@ each process runs](#where-each-process-runs) say how models are added.
 `scheduler.enabled` is this host's list of scheduled refs, such as
 `stash//tasks/nightly`, held and written as plain refs. A ref that is not
 listed is disabled, and removing a bundle drops its refs. The older
-`{kind, ref, sourceId}` entries are read as their `ref` and written back
-plain.
+`{kind, ref, sourceId}` entries are read as their `ref` until 0.11, and
+`akm migrate apply` writes them back plain.
 A config without the list (written before 0.9.17) means "keep what is
 installed": the first `akm doctor scheduler sync`, `akm setup`, `akm task enable` or `akm task
 disable` fills it from the akm-written native scheduler rows.
@@ -1256,7 +1258,8 @@ that sets it, or `"default"` when neither does. It is opt-in — plain
 
 > **Deprecated (0.10.261120), removed in 0.11:** `extends` still works, and
 > akm prints one stderr line per process when a config sets it (`--quiet`
-> silences it). Copy the shared settings into each host's own config file;
+> silences it). `akm migrate apply` copies the inherited settings into each
+> host's own config file and removes the key; to do it by hand,
 > `akm config get <key> --show-source` shows which keys come from the base
 > (`source` is `extends:<ref>`).
 
@@ -1355,7 +1358,7 @@ akm config diff fleet//config/shared.json
 | --- | --- |
 | `AKM_CONFIG_FILE` | Select a config file; `--config` wins. Children inherit its absolute path, including native rows written by `task sync`. Credentials and `models.json` stay in the default config directory. An empty value is warned about once and ignored. Does not change data, state, cache, or bundle locations. |
 | `AKM_CONFIG_DIR` | Override the user config directory (or set `XDG_CONFIG_HOME`); used when no file selector is set |
-| `AKM_BUNDLE_DIR` | Deprecated, stays retired in 0.11: register the bundle and select `defaultBundle`. Overrides the bundle directory |
+| `AKM_BUNDLE_DIR` | Deprecated, stays retired in 0.11: register the bundle and select `defaultBundle` (`akm migrate apply` run with it set does both), then unset it. Overrides the bundle directory |
 | `AKM_DATA_DIR` | Override the data directory — `index.db`, durable `state.db`, and `akm.lock` (or set `XDG_DATA_HOME`) |
 | `AKM_CACHE_DIR` | Override the cache directory — regenerable caches (or set `XDG_CACHE_HOME`) |
 | `AKM_STATE_DIR` | Override the state directory — the scheduler lock and, per bundle, `akm improve`'s whole-run lock (or set `XDG_STATE_HOME`) |

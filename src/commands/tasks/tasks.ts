@@ -163,7 +163,7 @@ export interface PreparedSchedulerRuntime {
   via?: ResolvedAkmInvocation["via"];
 }
 
-type SchedulerDeps = Pick<TaskMutationDeps, "backend" | "schedulerRuntime">;
+export type SchedulerDeps = Pick<TaskMutationDeps, "backend" | "schedulerRuntime">;
 
 export async function akmTasksAdd(input: TasksAddInput, deps: TaskMutationDeps = {}): Promise<TasksAddResult> {
   const id = normaliseTaskId(input.id);
@@ -640,10 +640,11 @@ export interface SchedulerSyncOptions {
   dispatch?: boolean;
 }
 
-async function buildSchedulerSyncPlan(
+/** The plan a sync applies; `akm migrate apply` applies it with `dispatch: true` and `checkTargets: false`. */
+export async function buildSchedulerSyncPlan(
   deps: SchedulerDeps,
   bundleTarget: string | undefined,
-  options: SchedulerSyncOptions & { dryRun?: boolean },
+  options: SchedulerSyncOptions & { dryRun?: boolean; checkTargets?: boolean },
 ): Promise<{ sched: SchedulerBackend; plan: SchedulerSyncPlan; warnings: string[]; guarded: boolean }> {
   let config = loadConfig();
   const sched = deps.backend ?? selectBackend();
@@ -685,7 +686,6 @@ async function buildSchedulerSyncPlan(
   );
   const selected: string[] = bundleTarget ? [bundleTarget] : schedulable;
 
-  const enabledRefSet = new Set(enabledRefs);
   const desired: SchedulerBinding[] = [];
   const failures: SchedulerSourceFailure[] = [];
   const keepRefs = new Set<string>();
@@ -704,7 +704,8 @@ async function buildSchedulerSyncPlan(
         backend: sched.name,
         config,
         resolveAsset: taskProjectionAssetResolver(config, resolved.source.name, stashDir),
-        enabledRefs: enabledRefSet,
+        enabledRefs: new Set(enabledRefs),
+        checkTargets: options.checkTargets,
       });
       desired.push(...compiled.desired);
       failures.push(...compiled.failures);

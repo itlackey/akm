@@ -19,20 +19,20 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { runMigration } from "../../../scripts/akm-migrate/run-migrate";
 import { EXIT_CODES } from "../../../src/cli/shared";
 import { akmHealth } from "../../../src/commands/health";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
 import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
+import { runMigration } from "../../../src/migrate/run";
 import { openDatabase } from "../../../src/storage/database";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
-const BEFORE_018 = STATE_MIGRATIONS.slice(
+const BEFORE_031 = STATE_MIGRATIONS.slice(
   0,
-  STATE_MIGRATIONS.findIndex((migration) => migration.id === "018-drop-dead-lane-schema"),
+  STATE_MIGRATIONS.findIndex((migration) => migration.id === "031-bundle-id-columns"),
 );
 
 let storage: IsolatedAkmStorage;
@@ -47,11 +47,11 @@ afterEach(() => {
   storage.cleanup();
 });
 
-/** A state.db whose ledger stops exactly before 018 (mirrors migrate-state-migrations.test.ts). */
-function seedBefore018(file: string): void {
+/** A state.db whose ledger stops exactly before 031 (mirrors migrate-state-migrations.test.ts). */
+function seedBefore031(file: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const seeded = openDatabase(file);
-  runMigrations(seeded, BEFORE_018);
+  runMigrations(seeded, BEFORE_031);
   seeded.close();
 }
 
@@ -63,23 +63,23 @@ function findHardCheck(result: Awaited<ReturnType<typeof akmHealth>>, name: stri
 
 test("health's own open applies a pending historical-destructive migration and reports it", async () => {
   const file = getStateDbPath();
-  seedBefore018(file);
+  seedBefore031(file);
 
   const result = await akmHealth();
 
   const check = findHardCheck(result, "state-db-migrations");
   expect(check.status).toBe("pass");
   const applied = check.evidence?.applied as string[];
-  expect(applied[0]).toBe("018-drop-dead-lane-schema");
+  expect(applied[0]).toBe("031-bundle-id-columns");
   expect(applied.at(-1)).toBe(STATE_MIGRATIONS.at(-1)?.id);
   expect(check.evidence?.pending).toEqual([]);
-  expect(check.evidence?.backupPath).toBe(`${file}.pre-018-drop-dead-lane-schema.bak`);
-  expect(fs.existsSync(`${file}.pre-018-drop-dead-lane-schema.bak`)).toBe(true);
+  expect(check.evidence?.backupPath).toBe(`${file}.pre-031-bundle-id-columns.bak`);
+  expect(fs.existsSync(`${file}.pre-031-bundle-id-columns.bak`)).toBe(true);
 });
 
 test("the CLI migrates a pending state.db and never exits 78", async () => {
   const file = getStateDbPath();
-  seedBefore018(file);
+  seedBefore031(file);
 
   const { code, stdout } = await runCliCapture(["health", "--format", "json"]);
   expect(code).not.toBe(EXIT_CODES.CONFIG);
@@ -89,12 +89,12 @@ test("the CLI migrates a pending state.db and never exits 78", async () => {
   };
   const check = parsed.hardChecks?.find((c) => c.name === "state-db-migrations");
   expect(check?.status).toBe("pass");
-  expect(check?.evidence?.applied?.[0]).toBe("018-drop-dead-lane-schema");
+  expect(check?.evidence?.applied?.[0]).toBe("031-bundle-id-columns");
 });
 
 test("applying the pending migration flips the check back to pass", async () => {
   const file = getStateDbPath();
-  seedBefore018(file);
+  seedBefore031(file);
 
   await runMigration({ apply: true });
 

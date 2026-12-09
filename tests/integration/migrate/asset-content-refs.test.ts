@@ -11,8 +11,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { runMigration } from "../../../scripts/akm-migrate/run-migrate";
 import { resetConfigCache } from "../../../src/core/config/config";
+import { runMigration } from "../../../src/migrate/run";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 describe("the step", () => {
@@ -221,19 +221,26 @@ describe("the step", () => {
     expect(fs.readFileSync(schema, "utf8")).toBe("See pages/target.\n");
   });
 
-  test("a rewrite in a git bundle names the bundle and the next steps", async () => {
+  test("a rewrite in a bundle that is a git repository is committed there, and only the rewritten file", async () => {
     configure();
     write("wikis/articles/schema.md", "---\ntitle: schema\n---\nSchema.\n");
     write("wikis/articles/raw/example.md", "---\ntitle: example\n---\nRaw.\n");
-    write("wikis/articles/pages/a.md", "---\ntitle: a\n---\nSee wiki:articles/raw/example.\n");
+    const page = write("wikis/articles/pages/a.md", "---\ntitle: a\n---\nSee wiki:articles/raw/example.\n");
+    const git = (...args: string[]) =>
+      Bun.spawnSync(["git", "-C", stash(), ...args])
+        .stdout.toString()
+        .trim();
     expect(Bun.spawnSync(["git", "init", "-q", stash()]).exitCode).toBe(0);
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "seed");
+    write("notes.md", "a person's edit\n");
 
     const plan = await runMigration({ apply: true });
 
-    expect(plan.assetContentRefs?.reconcile).toHaveLength(1);
-    expect(plan.assetContentRefs?.reconcile?.[0]).toContain(stash());
-    expect(plan.assetContentRefs?.reconcile?.[0]).toContain("git -C");
-    expect(plan.assetContentRefs?.reconcile?.[0]).toContain("akm bundle update");
+    expect(plan.assetContentRefs?.applied).toBe(1);
+    expect(git("log", "-1", "--format=%s")).toBe("akm migrate apply: assetContentRefs");
+    expect(git("show", "--name-only", "--format=", "HEAD")).toBe(path.relative(stash(), page));
+    expect(git("status", "--porcelain")).toBe("?? notes.md");
   });
 
   test("a bundle akm may not write is left as written", async () => {

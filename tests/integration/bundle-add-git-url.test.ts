@@ -5,7 +5,10 @@
 /** A URL is never a registry id: `akm bundle add git://host:port/repo.git` adds a git bundle. */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
 import { loadConfig } from "../../src/core/config/config";
+import { getDataDir } from "../../src/core/paths";
 import { readLockfile } from "../../src/integrations/lockfile";
 import { runCliCapture } from "../_helpers/cli";
 import { type GitDaemon, seedServedRepo } from "../_helpers/git-daemon";
@@ -31,6 +34,7 @@ describe("akm bundle add <git:// URL>", () => {
     expect(result.code, `${result.stdout}${result.stderr}`).toBe(0);
     expect(result.stderr).not.toContain("registry search result");
     expect(loadConfig().bundles?.gb).toBeDefined();
-    expect(readLockfile().find((entry) => entry.id === "gb")?.source).toBe("git");
+    expect(fs.existsSync(path.join(getDataDir(), "bundles", "gb", ".git"))).toBe(true);
+    expect(readLockfile()).toEqual([]);
   }, 60_000);
 });

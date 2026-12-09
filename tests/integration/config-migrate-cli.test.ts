@@ -48,36 +48,3 @@ test("config set refuses an unknown key and leaves the file as it was; config un
   expect(removed.status, removed.stderr).toBe(0);
   expect(JSON.parse(fs.readFileSync(getConfigPath(), "utf8")).fooBar).toBeUndefined();
 });
-
-test("migrate apply names the task file it rewrote and the backup, in JSON and in text", () => {
-  const storage = withIsolatedAkmStorage();
-  cleanup = storage.cleanup;
-  writeConfig({
-    configVersion: "0.9.0",
-    semanticSearchMode: "off",
-    defaultBundle: "local",
-    bundles: {
-      local: {
-        path: storage.stashDir,
-        adapter: "akm",
-        writable: true,
-      },
-    },
-  });
-  const taskPath = path.join(storage.stashDir, "tasks", "legacy.yml");
-  fs.mkdirSync(path.dirname(taskPath), { recursive: true });
-  const original = 'version: 2\nschedule: "@daily"\nprompt: Say hello\n';
-  fs.writeFileSync(taskPath, original);
-  const applied = cli(["migrate", "apply"]);
-  expect(applied.status, applied.stderr).toBe(0);
-  const result = JSON.parse(applied.stdout);
-  expect(result.taskFiles.changed).toBe(1);
-  expect(result.taskFiles.files).toMatchObject([{ filePath: taskPath, status: "changed" }]);
-  expect(fs.existsSync(result.backupPath)).toBe(true);
-
-  fs.writeFileSync(taskPath, original);
-  const text = cli(["migrate", "apply", "--format", "text"]);
-  expect(text.status, text.stderr).toBe(0);
-  expect(text.stdout).toContain(taskPath);
-  expect(text.stdout).toContain("backup:");
-});

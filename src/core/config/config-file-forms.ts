@@ -4,6 +4,9 @@
 
 /** How a config file is read: its retired forms lifted to the current shape, and its unknown keys named. */
 
+import { convertBundleComponents } from "../../migrate/steps/config-file/convert-bundle-components";
+import { convertEngineConfig } from "../../migrate/steps/config-file/convert-engines";
+import { type EngineTargets, rememberedEngineTargets } from "../../migrate/steps/config-file/retired-engines";
 import { isRecord } from "../common";
 import { getConfigPath } from "../paths";
 import { isRefToken } from "../ref-token";
@@ -11,11 +14,8 @@ import { warnOnce } from "../warn";
 import { parseConfigText, readConfigText } from "./config-io";
 import { AkmConfigSchema, CURRENT_CONFIG_VERSION } from "./config-schema";
 import { isOpaqueSchema, resolveSchemaAt } from "./config-walker";
-import { convertBundleComponents } from "./convert-bundle-components";
-import { convertEngineConfig } from "./convert-engines";
 import { isPlainObject } from "./deep-merge";
 import { readModelsFile } from "./models-file";
-import { type EngineTargets, rememberedEngineTargets } from "./retired-engines";
 
 /**
  * Run the per-file config pipeline every raw config object goes through
@@ -23,9 +23,9 @@ import { type EngineTargets, rememberedEngineTargets } from "./retired-engines";
  * an `extends` base: JSONC parse already done by the caller, then the retired
  * `engines` form read as `connections`/`harnesses` ({@link readRetiredEngines})
  * and the `configVersion` read ({@link readConfigVersion}). Unknown keys are not an
- * error: the schema drops them in memory. A shape older than 0.9.15 is not
- * converted here; it fails validation with a message naming `akm migrate
- * apply` under akm 0.9.x. Shared by {@link parseAndValidateConfigText} (the
+ * error: the schema drops them in memory. A shape older than the migration
+ * floor is not converted here; it fails validation with the floor's remedy
+ * (`belowFloorRemedy`). Shared by {@link parseAndValidateConfigText} (the
  * local file) and {@link resolveExtendsChain} (each base in the chain) so a
  * fleet-shared base config can carry its own `configVersion` independently of
  * the file that extends it.
@@ -59,6 +59,8 @@ export function withoutModelsOverlay<T>(fn: () => T): T {
   }
 }
 
+// TODO(0.11:reader-conversions): the models.json overlay is read on every config read; `akm migrate apply` folds it
+// in and moves it aside (configFile). Remove the overlay read in 0.11.
 function convertEngines(raw: Record<string, unknown>) {
   const overlay = modelsOverlayOverride ? modelsOverlayOverride.overlay : readModelsFile();
   return convertEngineConfig(raw, { modelsOverlay: overlay, env: process.env });
@@ -142,6 +144,8 @@ export function retiredBundleComponents(): Map<string, { name: string; root?: st
   return found;
 }
 
+// TODO(0.11:reader-conversions): the `engines` form and `bundles.<name>.components` are converted in memory here;
+// `akm migrate apply` converts them on disk (configFile). In 0.11 the reader refuses them, naming `akm migrate apply`.
 /** Every retired form of the file the reader still takes, read as the current one. */
 export function readRetiredForms(raw: Record<string, unknown>, sourcePath?: string): Record<string, unknown> {
   return readRetiredBundleComponents(readRetiredEngines(raw, sourcePath), sourcePath);
@@ -167,6 +171,8 @@ export function liftRetiredSecretRef(value: string): string | undefined {
  * ordinary config write and `akm migrate apply`'s `configFile` step then
  * persist the new form.
  */
+// TODO(0.11:reader-conversions): `secret://` is read as its `${ref}` here; `akm migrate apply` rewrites it on disk
+// (configFile). 0.11 stops reading it once migrate has converted installs.
 function readRetiredSecretRefs(node: unknown, keyPath: readonly string[], sourcePath?: string): unknown {
   if (typeof node === "string") {
     const lifted = liftRetiredSecretRef(node);

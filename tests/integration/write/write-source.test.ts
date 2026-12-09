@@ -7,7 +7,7 @@
  *   - plain filesystem write
  *   - git write/delete leaves the file on disk with NO per-write commit (0.9.0)
  *   - the single batch-at-boundary commit (issue #507) produces exactly one
- *     complete commit + clean tree, pushes per the writable+remote+push gate,
+ *     complete commit + clean tree, local only (`akm sync` publishes it),
  *     and is a no-op for filesystem targets
  *   - rejection of unsupported `kind` reaching the helper
  *   - resolveWriteTarget precedence (explicit → defaultWriteTarget → defaultBundle)
@@ -253,34 +253,27 @@ describe("writeAssetToSource — git (no per-write commit)", () => {
     expect(status.stdout.trim()).toBe("");
   });
 
-  test("boundary commit pushes when target is writable with a remote", async () => {
+  test("the boundary commit in a writable bundle with a remote is local: it never fetches or pushes", async () => {
     const { remoteDir, workDir } = initBareGitRepo();
+    const other = makeTempDir("akm-write-other-");
+    expect(spawnSync("git", ["clone", "-q", remoteDir, other]).status).toBe(0);
+    fs.writeFileSync(path.join(other, "other.md"), "other\n");
+    spawnSync("git", ["-C", other, "add", "other.md"]);
+    spawnSync("git", ["-C", other, "-c", "user.name=o", "-c", "user.email=o@o", "commit", "-qm", "other host"]);
+    expect(spawnSync("git", ["-C", other, "push", "-q", "origin", "main"]).status).toBe(0);
+    const tracking = spawnSync("git", ["-C", workDir, "rev-parse", "origin/main"], { encoding: "utf8" }).stdout;
     const target = gitTarget(workDir, { writable: true });
 
-    await writeAssetToSource(target.source, target.config, { type: "memory", name: "pushed" }, "body");
-    commitWriteTargetBoundary(target, "Update memory:pushed");
+    await writeAssetToSource(target.source, target.config, { type: "memory", name: "local" }, "body");
+    commitWriteTargetBoundary(target, "Update memory:local");
 
+    const log = spawnSync("git", ["-C", workDir, "log", "--format=%s", "main"], { encoding: "utf8" });
+    expect(log.stdout.trim().split("\n")).toEqual(["Update memory:local", "seed"]);
+    expect(spawnSync("git", ["-C", workDir, "rev-parse", "origin/main"], { encoding: "utf8" }).stdout).toBe(tracking);
     const remoteLog = spawnSync("git", ["--git-dir", remoteDir, "log", "--format=%s", "-1", "main"], {
       encoding: "utf8",
     });
-    expect(remoteLog.stdout.trim()).toBe("Update memory:pushed");
-  });
-
-  test("boundary commit does not push when push is disabled", async () => {
-    const { remoteDir, workDir } = initBareGitRepo();
-    const target = gitTarget(workDir, { writable: true });
-
-    await writeAssetToSource(target.source, target.config, { type: "memory", name: "local-only" }, "body");
-    commitWriteTargetBoundary(target, "Update memory:local-only", { push: false });
-
-    // Commit landed locally...
-    const localLog = spawnSync("git", ["-C", workDir, "log", "--format=%s", "-1"], { encoding: "utf8" });
-    expect(localLog.stdout.trim()).toBe("Update memory:local-only");
-    // ...but the remote still only has the seed commit.
-    const remoteLog = spawnSync("git", ["--git-dir", remoteDir, "log", "--format=%s", "-1", "main"], {
-      encoding: "utf8",
-    });
-    expect(remoteLog.stdout.trim()).toBe("seed");
+    expect(remoteLog.stdout.trim()).toBe("other host");
   });
 
   test("commitWriteTargetBoundary is a no-op for filesystem targets", async () => {

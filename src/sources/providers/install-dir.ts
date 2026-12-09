@@ -1,0 +1,57 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import fs from "node:fs";
+import { isWithin, toErrorMessage } from "../../core/common";
+import { findGitRepoRoot } from "../../core/git-path-safety";
+import { getBundlesDir, getCacheDir, getRegistryCacheDir } from "../../core/paths";
+import { warn } from "../../core/warn";
+import { isDirectory } from "./provider-utils";
+
+/**
+ * A writable git bundle's checkout, when `bundle remove` unregisters the bundle: akm leaves it on disk and says so,
+ * naming it for the person to delete.
+ */
+export function leaveCheckout(bundle: string, dir: string): string {
+  warn(
+    `Git bundle "${bundle}": the checkout at ${dir} was left on disk; delete it when you no longer need it, ` +
+      "or re-add with --writable to use it again",
+  );
+  return dir;
+}
+
+/**
+ * The directory akm deletes for a read-only install root it stops using: a snapshot akm extracted into its registry
+ * cache, or a read-only bundle's clone in `$DATA/bundles`, ignored files and all, since it is akm's own copy of
+ * upstream. Undefined for anything else, such as a checkout an older akm kept elsewhere. A writable bundle's checkout
+ * is never passed here.
+ */
+export function deletableSnapshotDir(localRoot: string): string | undefined {
+  if (!localRoot || !isDirectory(localRoot)) return undefined;
+  const checkout = findGitRepoRoot(localRoot, getCacheDir());
+  if (checkout) return isWithin(checkout, getBundlesDir()) ? checkout : undefined;
+  return isWithin(localRoot, getRegistryCacheDir()) ? localRoot : undefined;
+}
+
+/**
+ * Best-effort removal of a directory that is no longer referenced by config
+ * or the lockfile. `context` labels the call site (e.g. "remove", "update")
+ * in the warning so an operator can tell which command left the directory
+ * behind. Failure does not throw — callers already committed the config/lock
+ * change that made `target` orphaned — but it must not be silent either:
+ * a swallowed `rmSync` error would leave no trace anywhere the
+ * caller could inspect, so a confirmed deletion that then failed (permission
+ * error, file in use, …) looked identical to a successful one.
+ */
+export function cleanupDirectoryBestEffort(target: string, context: string): void {
+  try {
+    // asset-io: install
+    fs.rmSync(target, { recursive: true, force: true });
+  } catch (err) {
+    warn(
+      `[akm ${context}] failed to remove directory ${target}: ${toErrorMessage(err)}. ` +
+        "Remove it manually if it is no longer needed.",
+    );
+  }
+}

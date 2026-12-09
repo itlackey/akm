@@ -12,7 +12,6 @@ test("the plain plan names the keys filed in credentials.json, the config notes 
       credentials: ["default", "embedding"],
       notes: ['engines.lab.apiKeyFile: its key moves to credentials.json as "default".'],
     },
-    taskFiles: { changed: 0, skipped: 2, blocked: 0 },
     assetEngineKeys: { changed: 3, skipped: 1 },
   });
 
@@ -59,4 +58,18 @@ test("the plain plan says how many proposal records a run rewrites, and nothing 
       proposalRecords: { changed: 0, message: "proposal records: 0 to rewrite" },
     }),
   ).not.toContain("proposal records");
+});
+
+test("the plain plan says how many scheduler rows move to the dispatch row, with the sync's notes", () => {
+  const text = formatMigratePlain({
+    status: "ready",
+    scheduler: {
+      rows: ["a", "b"],
+      enabled: ["stash//tasks/a"],
+      message: "scheduler: 2 per-task row(s) to move to the `akm task dispatch` row",
+      warnings: ['Row "x" runs team//tasks/x from /other and was left.'],
+    },
+  });
+  expect(text).toContain("    scheduler: 2 per-task row(s) to move to the `akm task dispatch` row");
+  expect(text).toContain('scheduler notes:\n  - Row "x" runs team//tasks/x from /other and was left.');
 });

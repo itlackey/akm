@@ -128,7 +128,7 @@ describe("an accept into a stash that is a git repository", () => {
 
     expect(result.proposal.status).toBe("accepted");
     expect(fs.existsSync(path.join(storage.stashDir, "lessons", "rg.md"))).toBe(true);
-    expect(warnings.join("\n")).toContain("could not commit the accept");
+    expect(warnings.join("\n")).toContain(`could not commit "akm accept: reflect ${proposal.id.slice(0, 8)}`);
     expect(git("log", "-1", "--format=%s")).toBe("seed");
   });
 });

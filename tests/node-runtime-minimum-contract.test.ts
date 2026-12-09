@@ -84,6 +84,7 @@ describe("Node 22 runtime minimum contract", () => {
       "release.yml#integration",
       "release.yml#node-smoke",
       "release.yml#release",
+      "release.yml#upgrade-origins",
       "release.yml#upgrade-rehearsal",
     ]);
   });

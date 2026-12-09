@@ -19,7 +19,9 @@
  * `//` prefix, the lockfile entry id, and the index/state rows above. State
  * rows follow a bundle by its name (§0.2 P8), so the proposals, improve runs
  * and improve ledger rows filed under the old id are re-filed under the new
- * one (`src/storage/bundle-id-columns.ts` lists the columns).
+ * one (`src/storage/bundle-id-columns.ts` lists the columns). A git bundle's
+ * checkout at `$DATA/bundles/<old>` moves to `$DATA/bundles/<new>`, and the
+ * index is rebuilt so its rows name the files where they now are.
  *
  * Reported, never rewritten: refs inside bundle CONTENT (xrefs,
  * `supersededBy`, task `uses:`) — rewriting a bundle's own files is
@@ -30,8 +32,10 @@
 
 import fs from "node:fs";
 import type { TasksSyncResult } from "../commands/tasks/tasks";
+import { buildIndex } from "../indexer/index-build";
 import { renameUsageEventRefs } from "../indexer/usage/usage-events";
 import { readLockfile, renameLockEntry } from "../integrations/lockfile";
+import { moveBundleCheckout } from "../sources/providers/git-checkout";
 import { renameStateBundleId } from "../storage/bundle-id-columns";
 import { renameEventRefs } from "../storage/repositories/events-repository";
 import { renameImproveLedgerRefs } from "../storage/repositories/improve-ledger-repository";
@@ -54,6 +58,7 @@ import type { InstalledSchedulerBinding, SchedulerBackend } from "../tasks/backe
 import { bundleRefToString, parseBundleRef } from "./asset/asset-ref";
 import { findAsset } from "./assets/read";
 import { validateExplicitBundleName } from "./bundle-id";
+import { resolveStashDir } from "./common";
 import type { AkmConfig, BundleConfigEntry } from "./config/config";
 import { loadConfig, mutateConfig } from "./config/config";
 import { NotFoundError, UsageError } from "./errors";
@@ -331,6 +336,9 @@ export async function renameBundle(
   const plan = await buildPlan(config, oldId, newId, sched);
   if (options.dryRun) return { ...plan, applied: false };
 
+  // A git bundle's checkout is named for the bundle: move it first, so a refused move leaves everything as it was.
+  const moved = config.bundles?.[oldId]?.git !== undefined && moveBundleCheckout(oldId, newId);
+
   // Config: the bundles key, defaultBundle/defaultWriteTarget, and every
   // scheduler.enabled[].ref with the old `//` prefix — all under one write
   // (validated again inside the config lock).
@@ -373,6 +381,9 @@ export async function renameBundle(
       renameAssetOutcomeRefs(db, oldId, newId);
     });
   }
+
+  // The moved checkout's index rows still name the files at the old directory.
+  if (moved) await buildIndex({ stashDir: resolveStashDir() });
 
   // Scheduler: remove native rows still naming `<old>//` (see
   // removeStaleNativeSchedulerRows for why a plain sync alone can't do

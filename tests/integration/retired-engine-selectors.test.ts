@@ -15,10 +15,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadUserConfig, normalizeConfigFile, resetConfigCache } from "../../src/core/config/config";
 import { retiredEngineTargets } from "../../src/core/config/config-file-forms";
-import { forgetEngineTargets } from "../../src/core/config/retired-engines";
 import { getConfigPath, getDataDir } from "../../src/core/paths";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
 import { resolveTarget } from "../../src/integrations/agent/resolution";
+import { forgetEngineTargets } from "../../src/migrate/steps/config-file/retired-engines";
 
 const A = "http://a.example.test/v1";
 const B = "http://b.example.test/v1";

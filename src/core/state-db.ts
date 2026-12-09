@@ -30,18 +30,18 @@
  * read the `schema_migrations` ledger on that connection, and run every
  * migration not yet applied inside one `BEGIN IMMEDIATE` transaction. A
  * missing, empty or table-less file is simply a fresh database and gets the
- * whole registry. A ledger carrying ids this akm does not know was written by
- * a newer akm: the open continues with the schema this version knows and warns
- * once ({@link warnNewerStateLedger}). Before a released migration that drops
- * schema (`018-drop-dead-lane-schema`, `028-improve-ledger`, and
- * `031-bundle-id-columns`, which an older akm cannot read past; see
+ * whole registry (the baseline schema, then the migrations after it). A ledger
+ * shorter than the baseline was written by an akm below the migration floor and
+ * is refused with the floor's remedy before anything is changed
+ * ({@link assertStateLedger}). A ledger carrying ids this akm does not know was
+ * written by a newer akm: the open continues with the schema this version knows
+ * and warns once ({@link warnNewerStateLedger}). Before a migration that drops
+ * schema (`031-bundle-id-columns`, which an older akm cannot read past; see
  * `STATE_MIGRATION_SAFETY_BY_ID`) runs against an existing database, the
  * database is copied beside itself to `state.db.pre-<id of the first such
  * pending migration>.bak` with `VACUUM INTO` — a plain sibling copy the
- * operator can open, nothing more. A database this open created from scratch is
- * compacted once after its migrations, since the registry creates tables that
- * later migrations drop. Only a ledger that DIVERGES from this akm's registry
- * is refused (`assertMigrationLedger`). Every open then rewrites a row that
+ * operator can open, nothing more. A ledger that DIVERGES from this akm's
+ * registry is refused (`assertMigrationLedger`). Every open then rewrites a row that
  * still names its bundle by root (rows migration 031 carried over) to the
  * bundle's id, once a config can be read (`convertPathBundleIds`).
  *
@@ -64,6 +64,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { belowFloorRemedy, MIGRATION_FLOOR } from "../migrate/floor";
 import { type Database, openDatabase, type SqlValue } from "../storage/database";
 import { openManagedDatabase, withManagedDb } from "../storage/managed-db";
 import {
@@ -147,9 +148,22 @@ export interface StateDatabaseMigrationReport {
   backupPath?: string;
 }
 
-/** Read the ledger, warn on a newer one, back up before destructive DDL, then run what is pending. */
-function migrateStateDatabase(db: Database, dbPath: string): StateDatabaseMigrationReport {
+/**
+ * {@link assertMigrationLedger}, and refuse a ledger below the migration floor: the migrations it lacks are part of
+ * the baseline now, which only a fresh database runs.
+ */
+function assertStateLedger(db: Database, dbPath: string): MigrationLedgerState {
   const ledger = assertMigrationLedger(db, STATE_MIGRATIONS);
+  const applied = ledger.migrationIds.length;
+  if (applied > 0 && applied < MIGRATION_FLOOR.stateLedgerLength) {
+    throw new ConfigError(belowFloorRemedy(`The state database ${dbPath}`), "INVALID_CONFIG_FILE");
+  }
+  return ledger;
+}
+
+/** Read the ledger, refuse one below the floor, warn on a newer one, back up before destructive DDL, then run what is pending. */
+function migrateStateDatabase(db: Database, dbPath: string): StateDatabaseMigrationReport {
+  const ledger = assertStateLedger(db, dbPath);
   warnNewerStateLedger(ledger);
   const pending = STATE_MIGRATIONS.slice(ledger.migrationIds.length);
   if (pending.length === 0) {
@@ -162,9 +176,6 @@ function migrateStateDatabase(db: Database, dbPath: string): StateDatabaseMigrat
   const backupPath = fresh ? undefined : backupBeforeDestructiveMigration(db, dbPath, pending);
   const applied = runMigrations(db, STATE_MIGRATIONS);
   convertPathBundleIds(db);
-  // The registry creates tables that later migrations drop (018, 028), which
-  // leaves free pages behind; a database created by this open starts compact.
-  if (fresh && applied.length > 0) db.exec("VACUUM");
   return backupPath ? { applied, backupPath } : { applied };
 }
 
@@ -240,7 +251,7 @@ export function openStateReadSnapshot(dbPath: string = getStateDbPath()): Databa
   return openSqliteReadSnapshot(dbPath, {
     prepare: (copy) => {
       try {
-        const ledger = assertMigrationLedger(copy, STATE_MIGRATIONS);
+        const ledger = assertStateLedger(copy, dbPath);
         if (ledger.migrationIds.length < STATE_MIGRATIONS.length) runMigrations(copy, STATE_MIGRATIONS);
         convertPathBundleIds(copy);
       } catch (error) {
@@ -255,14 +266,14 @@ export function openStateReadSnapshot(dbPath: string = getStateDbPath()): Databa
  * Read-only: the state migration IDs the running akm would apply to `dbPath`,
  * in ledger order. Empty when the database is missing, current, or was
  * migrated by a newer akm. Never applies anything. A ledger that diverges from
- * this akm's registry throws the same refusal the open does.
+ * this akm's registry, or is below the migration floor, throws the same refusal the open does.
  */
 export function listPendingStateMigrations(dbPath: string = getStateDbPath()): string[] {
   if (!fs.existsSync(dbPath)) return [];
   const db = openDatabase(dbPath, { readonly: true, create: false });
   try {
     applyReadonlyPragmas(db);
-    const ledger = assertMigrationLedger(db, STATE_MIGRATIONS);
+    const ledger = assertStateLedger(db, dbPath);
     return STATE_MIGRATIONS.slice(ledger.migrationIds.length).map((migration) => migration.id);
   } finally {
     db.close();

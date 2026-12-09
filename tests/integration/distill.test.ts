@@ -195,7 +195,7 @@ describe("deriveLessonRef", () => {
 });
 
 describe("akmDistill — selected-root lookup", () => {
-  test("never writes salience to another source", async () => {
+  test("an input's salience is its state.db row: no source's file is written", async () => {
     const selected = makeStashDir();
     const other = makeStashDir();
     const selectedFile = path.join(selected, "knowledge", "duplicate.md");
@@ -219,11 +219,17 @@ describe("akmDistill — selected-root lookup", () => {
     });
 
     expect(lookedUp[0]).toBe("knowledge/duplicate");
-    expect(fs.readFileSync(selectedFile, "utf8")).toContain("salience:");
+    expect(fs.readFileSync(selectedFile, "utf8")).toBe(selectedContent);
     expect(fs.readFileSync(otherFile, "utf8")).toBe(otherContent);
+    const db = openStateDatabase(getStateDbPath());
+    try {
+      expect(getAssetSalience(db, "knowledge/duplicate")?.encoding_salience).toBeGreaterThan(0);
+    } finally {
+      db.close();
+    }
   });
 
-  test("an input held in another bundle gets its salience mirror and its salience row", async () => {
+  test("an input held in another bundle keeps its file and gets its salience row", async () => {
     const stash = makeStashDir();
     const team = makeStashDir();
     const config = {
@@ -232,7 +238,8 @@ describe("akmDistill — selected-root lookup", () => {
     } as AkmConfig;
     saveConfig(config);
     const teamFile = path.join(team, "knowledge", "team-only.md");
-    fs.writeFileSync(teamFile, "---\ndescription: Team only\n---\n\nTeam only body.\n", "utf8");
+    const bytes = "---\ndescription: Team only\n---\n\nTeam only body.\n";
+    fs.writeFileSync(teamFile, bytes, "utf8");
 
     await akmDistill({
       ref: "knowledge/team-only",
@@ -243,7 +250,7 @@ describe("akmDistill — selected-root lookup", () => {
       chat: async () => VALID_LESSON,
     });
 
-    expect(fs.readFileSync(teamFile, "utf8")).toContain("salience:");
+    expect(fs.readFileSync(teamFile, "utf8")).toBe(bytes);
     const db = openStateDatabase(getStateDbPath());
     try {
       expect(getAssetSalience(db, "knowledge/team-only")?.encoding_salience).toBeGreaterThan(0);
@@ -281,12 +288,10 @@ describe("akmDistill — selected-root lookup", () => {
         }),
     );
 
-    // The skipped mirror is no error and no failed outcome.
     expect(result.ok).toBe(true);
     expect(result.outcome).toBe("queued");
     expect(warnings.filter((warning) => /vendor|salience|writable/i.test(warning))).toEqual([]);
     expect(fs.readFileSync(vendorFile, "utf8")).toBe(bytes);
-    // Salience is read from state.db (the frontmatter copy is for audit only): the row is there without the mirror.
     const db = openStateDatabase(getStateDbPath());
     try {
       const row = getAssetSalience(db, "knowledge/vendor-only");

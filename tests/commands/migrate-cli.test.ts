@@ -3,17 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * `akm migrate` is a pass-through over the standalone `akm-migrate`
- * executable: it re-emits the child's one JSON plan through the output
- * pipeline, forwards its stderr, and mirrors its exit code. The runner is a
- * parameter, so this proves the wrapper with a stand-in and no subprocess.
+ * `akm migrate` runs the migrator in process: it hands the migrator the
+ * subcommand's mode and named files, emits the plan through the output
+ * pipeline, and exits 1 for a blocked plan. The migrator is a parameter, so
+ * this proves the command with a stand-in.
  */
 
 import { afterEach, expect, spyOn, test } from "bun:test";
+import path from "node:path";
 import { EXIT_CODES } from "../../src/cli/shared";
 import { takeUsageOutcome } from "../../src/cli/usage-kinds";
-import { type RunMigrationTool, runMigrateSubcommand } from "../../src/commands/migrate-cli";
-import { type MigrationToolOutcome, takeMigrationOutcome } from "../../src/commands/migration-tool";
+import { type RunMigration, runMigrateSubcommand } from "../../src/commands/migrate-cli";
+import { ConfigError, UsageError } from "../../src/core/errors";
+import type { CombinedMigrationPlan } from "../../src/migrate/run";
 import { initOutputMode, resetOutputMode } from "../../src/output/context";
 
 const priorExitCode = process.exitCode;
@@ -23,16 +25,17 @@ afterEach(() => {
   resetOutputMode();
 });
 
-function fakeTool(result: { status: number; stdout: string; stderr?: string; outcome?: MigrationToolOutcome }): {
-  runTool: RunMigrationTool;
-  calls: string[][];
+function fakeMigration(plan: CombinedMigrationPlan | Error): {
+  run: RunMigration;
+  calls: Parameters<RunMigration>[0][];
 } {
-  const calls: string[][] = [];
+  const calls: Parameters<RunMigration>[0][] = [];
   return {
     calls,
-    runTool: async (args: readonly string[]) => {
-      calls.push([...args]);
-      return { status: result.status, stdout: result.stdout, stderr: result.stderr ?? "", outcome: result.outcome };
+    run: async (options) => {
+      calls.push(options);
+      if (plan instanceof Error) throw plan;
+      return plan;
     },
   };
 }
@@ -63,95 +66,66 @@ function capture(): { logs: string[]; errs: string[]; restore: () => void } {
   };
 }
 
-test("status forwards the child's argv and re-emits its plan at exit 0", async () => {
-  const plan = { schemaVersion: 1, status: "current", blockers: [], stateMigrations: { pending: [] } };
-  const { runTool, calls } = fakeTool({ status: EXIT_CODES.SUCCESS, stdout: JSON.stringify(plan) });
+test("status runs the migrator read-only and emits its plan at exit 0", async () => {
+  const plan: CombinedMigrationPlan = {
+    schemaVersion: 1,
+    status: "current",
+    blockers: [],
+    stateMigrations: { pending: [] },
+  };
+  const { run, calls } = fakeMigration(plan);
   const out = capture();
   try {
-    await runMigrateSubcommand("migrate-status", ["status"], runTool);
+    await runMigrateSubcommand("migrate-status", { apply: false, files: [] }, run);
   } finally {
     out.restore();
   }
-  expect(calls).toEqual([["status"]]);
-  expect(JSON.parse(out.logs.join("\n"))).toMatchObject(plan);
+  expect(calls).toEqual([{ apply: false, taskFiles: [] }]);
+  expect(JSON.parse(out.logs.join("\n"))).toEqual({ ...plan, ok: true });
   expect(process.exitCode).toBe(priorExitCode);
 });
 
-test("apply --dry-run reaches the child verbatim", async () => {
-  const { runTool, calls } = fakeTool({ status: EXIT_CODES.SUCCESS, stdout: JSON.stringify({ status: "current" }) });
+test("apply hands the migrator the named files as absolute paths", async () => {
+  const { run, calls } = fakeMigration({ schemaVersion: 1, status: "current", blockers: [] });
   const out = capture();
   try {
-    await runMigrateSubcommand("migrate-apply", ["apply", "--dry-run"], runTool);
+    await runMigrateSubcommand("migrate-apply", { apply: true, files: ["tasks/nightly.yml"] }, run);
   } finally {
     out.restore();
   }
-  expect(calls).toEqual([["apply", "--dry-run"]]);
+  expect(calls).toEqual([{ apply: true, taskFiles: [path.resolve("tasks/nightly.yml")] }]);
 });
 
-test("a blocked plan is re-emitted, the child's exit code is mirrored, and usage records MIGRATION_BLOCKED", async () => {
-  const plan = {
+test("a blocked plan is emitted, exits 1, and usage records MIGRATION_BLOCKED", async () => {
+  const plan: CombinedMigrationPlan = {
     schemaVersion: 1,
     status: "blocked",
     blockers: ["tasks/bad.yml: argv-array-has-no-portable-shell-string"],
   };
-  const { runTool } = fakeTool({ status: EXIT_CODES.GENERAL, stdout: JSON.stringify(plan) });
+  const { run } = fakeMigration(plan);
   takeUsageOutcome();
   const out = capture();
   try {
-    await runMigrateSubcommand("migrate-apply", ["apply"], runTool);
+    await runMigrateSubcommand("migrate-apply", { apply: true, files: [] }, run);
   } finally {
     out.restore();
   }
-  expect(JSON.parse(out.logs.join("\n"))).toMatchObject(plan);
+  expect(JSON.parse(out.logs.join("\n"))).toEqual({ ...plan, ok: false });
   expect(process.exitCode).toBe(EXIT_CODES.GENERAL);
   expect(takeUsageOutcome(EXIT_CODES.GENERAL).code).toBe("MIGRATION_BLOCKED");
 });
 
-test("a child that died with an error envelope has its stderr forwarded and its exit code mirrored", async () => {
-  const envelope = `${JSON.stringify({ ok: false, error: "Invalid config", code: "INVALID_CONFIG_FILE" })}\n`;
-  const { runTool } = fakeTool({ status: EXIT_CODES.CONFIG, stdout: "", stderr: envelope });
-  const out = capture();
-  try {
-    await runMigrateSubcommand("migrate-status", ["status"], runTool);
-  } finally {
-    out.restore();
-  }
-  expect(out.errs.join("")).toBe(envelope);
-  expect(out.logs).toEqual([]);
-  expect(process.exitCode).toBe(EXIT_CODES.CONFIG);
+test("a named file that looks like a flag is a usage error, and the migrator does not run", async () => {
+  const { run, calls } = fakeMigration({ schemaVersion: 1, status: "current", blockers: [] });
+  await expect(runMigrateSubcommand("migrate-status", { apply: false, files: ["-x"] }, run)).rejects.toThrow(
+    new UsageError("`status` does not accept -x.", "INVALID_FLAG_VALUE"),
+  );
+  expect(calls).toEqual([]);
 });
 
-test("a child that crashed has its cause recorded for usage, and one that failed with an akm error its code", async () => {
-  takeUsageOutcome();
-  const crashed = fakeTool({ status: EXIT_CODES.INTERNAL, stdout: "", outcome: { notes: ["cause_TypeError"] } });
-  const out = capture();
-  try {
-    await runMigrateSubcommand("migrate-apply", ["apply"], crashed.runTool);
-    expect(takeUsageOutcome(EXIT_CODES.INTERNAL)).toEqual({
-      category: "internal",
-      code: undefined,
-      notes: ["cause_TypeError"],
-    });
-    const failed = fakeTool({
-      status: EXIT_CODES.USAGE,
-      stdout: "",
-      outcome: { code: "INVALID_FLAG_VALUE", notes: [] },
-    });
-    await runMigrateSubcommand("migrate-apply", ["apply"], failed.runTool);
-    expect(takeUsageOutcome(EXIT_CODES.USAGE).code).toBe("INVALID_FLAG_VALUE");
-  } finally {
-    out.restore();
-  }
-});
-
-test("the child's outcome line is taken out of the stderr the user sees", () => {
-  const envelope = `${JSON.stringify({ ok: false, error: "boom" })}\n`;
-  expect(takeMigrationOutcome(`${envelope}akm-migrate-outcome: {"notes":["cause_TypeError"]}\n`)).toEqual({
-    stderr: envelope,
-    outcome: { code: undefined, notes: ["cause_TypeError"] },
-  });
-  expect(takeMigrationOutcome(envelope)).toEqual({ stderr: envelope });
-  // Only a line of its own counts, and a line akm cannot read is still not shown.
-  expect(takeMigrationOutcome("said akm-migrate-outcome: {}\n")).toEqual({ stderr: "said akm-migrate-outcome: {}\n" });
-  expect(takeMigrationOutcome("akm-migrate-outcome: {bad\n")).toEqual({ stderr: "" });
+test("a migrator that throws is not caught here: the error reaches the CLI's own handler, as for any command", async () => {
+  const { run } = fakeMigration(new ConfigError("Invalid config", "INVALID_CONFIG_FILE"));
+  await expect(runMigrateSubcommand("migrate-apply", { apply: true, files: [] }, run)).rejects.toThrow(
+    "Invalid config",
+  );
 });

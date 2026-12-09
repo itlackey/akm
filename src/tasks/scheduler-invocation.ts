@@ -192,6 +192,10 @@ export function buildScheduledInvocation(akmArgv: readonly string[], invocation:
  * wrote, or the bare shape before that. A row that carries
  * `--scheduler-context` but does not parse around it is never reread as
  * another shape.
+ *
+ * TODO(0.11:scheduler-rows): the `--scheduler-context` and bare shapes are still read here so an
+ * unmigrated host keeps firing; `akm migrate apply` (the scheduler step) moves those rows to the
+ * dispatch row, and 0.11 stops reading them.
  */
 export function parseScheduledInvocationArgv(argv: readonly string[]): ParsedScheduledInvocation | undefined {
   const contextIndex = argv.indexOf(SCHEDULER_CONTEXT_ARG);

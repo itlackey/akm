@@ -12,17 +12,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import {
-  applyProposalRecordsMigration,
-  inspectProposalRecordsMigration,
-} from "../../../scripts/akm-migrate/proposal-records-migrate";
-import { runMigration } from "../../../scripts/akm-migrate/run-migrate";
 import { LEGACY_PROPOSAL_RECORDS_WARNING } from "../../../src/commands/proposal/legacy-records";
 import { akmProposalAccept } from "../../../src/commands/proposal/proposal";
 import { getProposal, listProposals } from "../../../src/commands/proposal/repository";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
+import { runMigration } from "../../../src/migrate/run";
+import {
+  applyProposalRecordsMigration,
+  inspectProposalRecordsMigration,
+} from "../../../src/migrate/steps/proposal-records/proposal-records-migrate";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 import { withSeam } from "../../_helpers/seams";
 

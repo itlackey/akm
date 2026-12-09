@@ -8,6 +8,7 @@ import {
   validateGitUrl,
   validateNpmTarballUrl,
 } from "../src/registry/resolve";
+import type { ParsedNpmRef } from "../src/registry/types";
 import { withEnvSync, withMockedFetch } from "./_helpers/sandbox";
 
 // ── validateGitUrl ───────────────────────────────────────────────────────────
@@ -226,7 +227,7 @@ describe("validateNpmTarballUrl", () => {
 
   test("throws on unparseable AKM_NPM_REGISTRY override instead of silently falling back", async () => {
     process.env.AKM_NPM_REGISTRY = "this is not a url";
-    const parsed = parseRegistryRef("npm:pkg");
+    const parsed = parseRegistryRef("npm:pkg") as ParsedNpmRef;
     await expect(resolveRegistryArtifact(parsed)).rejects.toThrow(ConfigError);
     await expect(resolveRegistryArtifact(parsed)).rejects.toThrow(/AKM_NPM_REGISTRY/);
   });
@@ -333,6 +334,18 @@ describe("parseRegistryRef — a URL is never a registry id", () => {
     });
   });
 
+  test("a GitHub web URL's /tree/<ref> is the requested ref, slashes and all", () => {
+    expect(parseRegistryRef("https://github.com/o/r/tree/dev")).toMatchObject({
+      source: "github",
+      owner: "o",
+      repo: "r",
+      requestedRef: "dev",
+    });
+    expect(parseRegistryRef("https://github.com/o/r/tree/feature/x")).toMatchObject({ requestedRef: "feature/x" });
+    expect(parseRegistryRef("https://github.com/o/r#v1")).toMatchObject({ requestedRef: "v1" });
+    expect(parseRegistryRef("https://github.com/o/r")).not.toHaveProperty("requestedRef", expect.anything());
+  });
+
   test("a registry search result id is still refused", () => {
     expect(() => parseRegistryRef("skills-sh:org/skills/name")).toThrow(/registry search result ID/);
   });
@@ -353,7 +366,7 @@ describe("resolveRegistryArtifact — npm metadata honors AKM_NPM_REGISTRY (R-03
     process.env.AKM_NPM_REGISTRY = "https://npm.internal.example.com";
     const requestedUrls: string[] = [];
 
-    const parsed = parseRegistryRef("npm:private-pkg");
+    const parsed = parseRegistryRef("npm:private-pkg") as ParsedNpmRef;
     const result = await withMockedFetch(
       () => resolveRegistryArtifact(parsed),
       (url) => {
@@ -385,7 +398,7 @@ describe("resolveRegistryArtifact — npm metadata honors AKM_NPM_REGISTRY (R-03
     delete process.env.AKM_NPM_REGISTRY;
     const requestedUrls: string[] = [];
 
-    const parsed = parseRegistryRef("npm:public-pkg");
+    const parsed = parseRegistryRef("npm:public-pkg") as ParsedNpmRef;
     await withMockedFetch(
       () => resolveRegistryArtifact(parsed),
       (url) => {

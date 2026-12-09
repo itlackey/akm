@@ -72,8 +72,6 @@ async function configureInventory(): Promise<void> {
       resolvedRevision: "abc123",
       integrity: "sha256-deadbeef",
       localRoot: storage.cacheDir,
-      manifestDigest: "sha256-feedface",
-      adapterIds: ["akm"],
       installedAt: "2026-07-20T00:00:00.000Z",
     },
   ]);
@@ -127,8 +125,6 @@ describe("akm list bundle inventory", () => {
         resolvedRevision: "abc123",
         integrity: "sha256-deadbeef",
         localRoot: storage.cacheDir,
-        manifestDigest: "sha256-feedface",
-        adapterIds: ["akm"],
         installedAt: "2026-07-20T00:00:00.000Z",
       },
       itemCount: 2,

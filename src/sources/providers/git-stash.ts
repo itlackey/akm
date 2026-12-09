@@ -6,16 +6,17 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveStashDir } from "../../core/common";
-import type { AkmConfig, SourceConfigEntry } from "../../core/config/config";
-import { getSources, loadConfig, resolveConfiguredSources, resolveSecret } from "../../core/config/config";
-import { NotFoundError, UsageError } from "../../core/errors";
+import type { SourceConfigEntry } from "../../core/config/config";
+import { getSources, loadConfig } from "../../core/config/config";
+import { UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
-import { isGitBackedStash, tryListGitChangedPaths } from "../../core/git-path-safety";
-import { runGit } from "../../core/git-run";
-import { lockContentRootFor } from "../../integrations/lockfile";
+import { findGitRepoRoot, isGitBackedStash, tryListGitChangedPaths } from "../../core/git-path-safety";
+import { readOptionalHead, runGit } from "../../core/git-run";
+import { getCacheDir } from "../../core/paths";
+import { warn } from "../../core/warn";
 import { gitCredentialEnvironment } from "../../registry/resolve";
-import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
-import { getCachePaths, parseGitRepoUrl } from "./git-provider";
+import { gitBundleCheckout, gitCredentialFor } from "./git-checkout";
+import { currentBranch, type PullTarget, pullBundle } from "./git-pull";
 
 export interface SaveGitStashResult {
   committed: boolean;
@@ -25,6 +26,8 @@ export interface SaveGitStashResult {
   output: string;
   /** Exact commit created by this invocation. */
   commit?: string;
+  /** Paths left out of the commit because a person staged only part of their change; their index and file are untouched. */
+  partiallyStaged?: string[];
 }
 
 export class GitStashPushError extends Error {
@@ -40,20 +43,15 @@ export class GitStashPushError extends Error {
   }
 }
 
-export interface GitExactPathState {
+interface GitExactPathState {
   oid: string;
   mode: "100644" | "100755" | "120000";
 }
-
-export type GitExactPathSnapshots = Record<string, GitExactPathState | null>;
 
 export interface SaveGitStashOptions {
   push?: boolean;
   repoDir?: string;
   paths?: string[];
-  transactionId?: string;
-  /** Exact post-mutation blobs the commit must contain. */
-  expectedSnapshots?: GitExactPathSnapshots;
   /** Lines appended to the commit message after a blank line, each sanitized to one line. */
   body?: string[];
 }
@@ -67,9 +65,9 @@ const ZERO_OID = "0000000000000000000000000000000000000000";
  * Named points inside {@link createExactPathCommit}'s publication sequence.
  * TEST-ONLY.
  *
- *  - `before-update-ref` — the commit object exists, every pre-check has
- *    passed, and the branch ref is about to be compare-and-swapped from
- *    `baseHead` to it. A concurrent process that commits at exactly this
+ *  - `before-update-ref` — the commit object exists, the real index holds its
+ *    paths, every pre-check has passed, and the branch ref is about to be
+ *    compare-and-swapped from `baseHead` to it. A concurrent process that commits at exactly this
  *    instant is the race the `update-ref <ref> <new> <old>` CAS defends
  *    against, and it is the ONLY guard on the `akm sync` path.
  */
@@ -94,40 +92,31 @@ function gitExactCommitHook(point: GitExactCommitPoint): void {
 }
 
 /**
- * Resolve the writable flag for an end-of-run / `akm sync` commit from the
- * configured default bundle.
- */
-export function resolveWritableOverride(config: AkmConfig): true | undefined {
-  const source = resolveConfiguredSources(config).find((entry) => entry.name === config.defaultBundle);
-  if (!source) return undefined;
-  return (source.writable ?? source.type === "filesystem") ? true : undefined;
-}
-
-/**
  * Commit (and optionally push) local changes in a git-backed stash.
  *
  * Behaviour:
  *   - Not a git repo → skipped (no-op)
  *   - Git repo, no remote → commit only
  *   - Git repo, has remote, but stash is not writable → commit only
- *   - Git repo, has remote, stash is writable → commit + push, unless the
- *     branch has no upstream or is behind or diverged from it: then commit
- *     only, and `reason` says why
+ *   - Git repo, has remote, stash is writable → commit, then {@link publishBundle}: a pull that cannot be made keeps
+ *     the commit and skips the push, and `reason` says why
  *
- * When `name` is omitted the primary stash directory is used.
+ * `bundle` is the configured bundle the caller resolved; when it is omitted
+ * the primary stash directory is used. `writable` is the bundle's writability,
+ * which the caller resolves from config.
  * When `message` is omitted a timestamp is used.
  *
  * `options.repoDir` overrides the primary-stash directory the commit targets
- * (only honoured when `name` is omitted). Callers that already resolved the
+ * (only honoured when `bundle` is omitted). Callers that already resolved the
  * primary stash dir (e.g. `akm improve`'s end-of-run sync, whose pre-commit
  * gate validates that exact directory) pass it here so the gate and the commit
  * operate on the SAME directory instead of independently calling
  * `resolveStashDir()`. When absent, behaviour is unchanged.
  */
 export function saveGitStash(
-  name?: string,
+  bundle?: SourceConfigEntry,
   message?: string,
-  writableOverride?: boolean,
+  writable?: boolean,
   options?: SaveGitStashOptions,
 ): SaveGitStashResult {
   // `push: false` (from `akm sync --no-push`) commits but never pushes, even
@@ -144,61 +133,16 @@ export function saveGitStash(
     sanitized || `akm save ${timestamp}`,
     ...(bodyLines.length > 0 ? ["", ...bodyLines] : []),
   ].join("\n");
-  const transactionId = options?.transactionId;
-  if (transactionId !== undefined && !/^[A-Za-z0-9._-]{1,128}$/.test(transactionId)) {
-    throw new Error("Invalid Git transaction identifier.");
-  }
 
-  let repoDir: string;
-  let writable = false;
-  let managedContentRoot: string | undefined;
-  let namedCredential: string | undefined;
-
-  if (name) {
-    const config = loadConfig();
-    const stash = findSyncStashByTarget(getSources(config), name);
-    // NotFoundError (exit 1), not UsageError (exit 2): the argument is
-    // well-formed, the bundle just isn't configured.
-    if (!stash) throw new NotFoundError(`No git-backed bundle found with name "${name}"`, "SOURCE_NOT_FOUND");
-    namedCredential = stash.credential;
-    if (stash.enabled === false) {
-      throw new UsageError(`Bundle "${name}" is disabled and cannot be synced.`, "INVALID_FLAG_VALUE");
-    }
-    if (stash.type === "filesystem") {
-      if (!stash.path) throw new UsageError(`Filesystem bundle "${name}" has no path configured.`);
-      const contentRoot = path.resolve(stash.path);
-      const topLevel = runGit(["-C", contentRoot, "rev-parse", "--show-toplevel"]);
-      if (topLevel.status !== 0 || !topLevel.stdout.trim()) {
-        throw new UsageError(`Filesystem bundle "${name}" is not a Git working tree at ${contentRoot}.`);
-      }
-      repoDir = path.resolve(topLevel.stdout.trim());
-      managedContentRoot = contentRoot;
-      writable = stash.writable !== false;
-    } else {
-      const lockedRoot = lockContentRootFor(stash.name, stash.type);
-      if (lockedRoot) {
-        const topLevel = runGit(["-C", lockedRoot, "rev-parse", "--show-toplevel"]);
-        if (topLevel.status !== 0 || !topLevel.stdout.trim()) {
-          throw new UsageError(`Managed Git stash "${name}" is not a checkout at ${lockedRoot}`);
-        }
-        repoDir = path.resolve(topLevel.stdout.trim());
-        managedContentRoot = path.resolve(lockedRoot);
-      } else {
-        if (!stash.url) throw new UsageError(`Stash "${name}" has no URL configured`);
-        const repo = parseGitRepoUrl(stash.url);
-        repoDir = getCachePaths(repo.canonicalUrl).repoDir;
-      }
-      writable = stash.writable === true;
-    }
-  } else {
-    // Honour an explicit primary-stash dir override (keeps the improve gate and
-    // the commit on the same directory); otherwise resolve the default.
-    repoDir = options?.repoDir ?? resolveStashDir();
-    // Allow the caller to pass the configured default bundle's writability.
-    if (writableOverride !== undefined) {
-      writable = writableOverride;
-    }
-  }
+  // A filesystem bundle's directory, or a git bundle's checkout, whose repository can hold it below its top level (a
+  // legacy lock row's install root). Without a bundle: the caller's directory (keeping the improve gate and the commit
+  // on the same directory), else the primary stash.
+  const managedContentRoot =
+    bundle && (bundle.type === "filesystem" ? bundle.path : gitBundleCheckout(bundle)?.repoDir);
+  const repoDir = bundle
+    ? findGitRepoRoot(managedContentRoot ?? "", getCacheDir())
+    : (options?.repoDir ?? resolveStashDir());
+  if (!repoDir) throw new UsageError(`Bundle "${bundle?.name}" is not a checkout at ${managedContentRoot}`);
 
   // No-op: not a git repo
   if (!isGitBackedStash(repoDir)) {
@@ -213,26 +157,18 @@ export function saveGitStash(
   }
   const hasRemote = readHasRemote(repoDir);
   // `--no-push`, a read-only bundle and a bundle without a remote never touch the network.
-  let syncWithRemote = hasRemote && writable && allowPush;
+  let syncWithRemote = hasRemote && writable === true && allowPush;
   // The bundle's configured credential reaches fetch and push through the child environment only. One
   // that cannot be resolved only skips the network step: the local commit still happens.
   let remoteEnv: NodeJS.ProcessEnv | undefined;
   let credentialFailure: string | undefined;
   if (syncWithRemote) {
-    const credentialRef = name ? namedCredential : credentialForRepo(repoDir);
-    if (credentialRef) {
-      try {
-        remoteEnv = gitCredentialEnvironment(resolveSecret(credentialRef, storeSecretResolver.resolveSecret));
-      } catch (error) {
-        credentialFailure = `not pushed: ${error instanceof Error ? error.message : "credential could not be resolved"}`;
-        syncWithRemote = false;
-      }
+    try {
+      remoteEnv = gitCredentialEnvironment(gitCredentialFor(bundle ?? credentialedBundleAt(repoDir) ?? {}));
+    } catch (error) {
+      credentialFailure = `not pushed: ${error instanceof Error ? error.message : "credential could not be resolved"}`;
+      syncWithRemote = false;
     }
-  }
-  const report = (result: SaveGitStashResult): SaveGitStashResult =>
-    credentialFailure && !result.reason ? { ...result, reason: credentialFailure } : result;
-  if (!statusResult.stdout.trim() && options?.paths === undefined) {
-    return report(nothingToCommit(repoDir, "nothing to commit, working tree clean", syncWithRemote, remoteEnv));
   }
 
   // Selection (#476, #1502): an explicit sync commits every unignored change inside the bundle, so a
@@ -244,68 +180,54 @@ export function saveGitStash(
   //   2. A lock-backed or filesystem content root below the repo — its changed paths only.
   //   3. Otherwise (the bundle is the repo root) — every changed path.
   //   Ignored paths and nested repositories are dropped from 2 and 3.
-  const managedRelativeRoot = managedContentRoot
-    ? path.relative(repoDir, managedContentRoot).replaceAll(path.sep, "/")
-    : "";
-  const requestedPaths = normalizeExactPaths(
-    repoDir,
-    options?.paths ?? pathsSyncWouldCommit(repoDir, managedRelativeRoot).paths,
-  );
-  if (requestedPaths.length === 0) {
-    return report(nothingToCommit(repoDir, "nothing to commit", syncWithRemote, remoteEnv));
+  let output = "nothing to commit, working tree clean";
+  let commit: string | null = null;
+  let partiallyStaged: string[] = [];
+  if (statusResult.stdout.trim() || options?.paths !== undefined) {
+    output = "nothing to commit";
+    const managedRelativeRoot = managedContentRoot
+      ? path.relative(repoDir, managedContentRoot).replaceAll(path.sep, "/")
+      : "";
+    const requestedPaths = normalizeExactPaths(
+      repoDir,
+      options?.paths ?? pathsSyncWouldCommit(repoDir, managedRelativeRoot).paths,
+    );
+    if (requestedPaths.length > 0) {
+      assertNoIgnoredExactPaths(repoDir, requestedPaths);
+      ({ commit, partiallyStaged } = createExactPathCommit(repoDir, {
+        baseHead: readOptionalHead(repoDir),
+        commitMessage,
+        paths: requestedPaths,
+      }));
+      if (partiallyStaged.length > 0) {
+        warn(
+          `warning: Git bundle ${bundle ? `"${bundle.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
+        );
+      }
+      if (commit) output = `commit ${commit}`;
+    }
   }
-  assertNoIgnoredExactPaths(repoDir, requestedPaths);
-
-  const baseHead = readOptionalHead(repoDir);
-
-  const exactCommit = createExactPathCommit(repoDir, {
-    baseHead,
-    commitMessage,
-    paths: requestedPaths,
-    transactionId,
-    expectedSnapshots: options?.expectedSnapshots,
-  });
-  if (!exactCommit) {
-    return report(nothingToCommit(repoDir, "nothing to commit", syncWithRemote, remoteEnv));
-  }
-
-  // Bring in whatever another host pushed, then push. A branch that cannot be pushed still keeps its
-  // commit: only the push is skipped, and the result says why.
-  const integration = syncWithRemote ? integrateUpstream(repoDir, remoteEnv) : undefined;
-  const upstream =
-    integration && "blocked" in integration
-      ? integration.blocked
-      : syncWithRemote
-        ? readActualUpstream(repoDir, readOptionalHead(repoDir))
-        : undefined;
-  const pushTarget = typeof upstream === "object" ? upstream : undefined;
-  if (!pushTarget) {
-    return report({
-      committed: true,
-      pushed: false,
-      skipped: false,
-      ...(typeof upstream === "string" ? { reason: `not pushed: ${upstream}` } : {}),
-      output: `commit ${exactCommit}`,
-      commit: exactCommit,
-    });
-  }
-
-  const pushOutput = pushToUpstream(
-    repoDir,
-    pushTarget,
-    readOptionalHead(repoDir) ?? exactCommit,
-    exactCommit,
-    true,
-    remoteEnv,
-  );
-
-  return {
-    committed: true,
-    pushed: true,
+  const result: SaveGitStashResult = {
+    committed: commit !== null,
+    pushed: false,
     skipped: false,
-    output: pushOutput || "changes committed and pushed",
-    commit: exactCommit,
+    output,
+    ...(commit ? { commit } : {}),
+    ...(credentialFailure ? { reason: credentialFailure } : {}),
+    ...(partiallyStaged.length > 0 ? { partiallyStaged } : {}),
   };
+  if (!syncWithRemote) return result;
+
+  // A branch that cannot be pulled still keeps its commit: only the push is skipped, and the result says why.
+  const name = bundle?.name ?? path.basename(repoDir);
+  try {
+    const published = publishBundle({ name, repoDir, writable: true, path: bundle?.type !== "git", env: remoteEnv });
+    if ("skipped" in published) return { ...result, reason: `not pushed: ${published.skipped}` };
+    return { ...result, pushed: published.pushed, output: published.output ?? output };
+  } catch (error) {
+    if (error instanceof GitStashPushError) throw new GitStashPushError(error.message, error.commit, result.committed);
+    return { ...result, reason: `not pushed: ${error instanceof Error ? error.message : String(error)}` };
+  }
 }
 
 function readHasRemote(repoDir: string): boolean {
@@ -317,139 +239,32 @@ function readHasRemote(repoDir: string): boolean {
 }
 
 /**
- * Push `head` to the upstream, leased on the upstream head just read. Throws {@link GitStashPushError}
- * (carrying `commit`) when git refuses. Returns git's stdout.
+ * Publish a writable git bundle's checkout: pull it ({@link pullBundle}), then push the commit HEAD is on to the same
+ * branch on origin when origin does not have it yet. The push is never forced: git refuses it when the remote has moved
+ * since, so published commits are never rewritten. Throws when the pull fails, and {@link GitStashPushError} when git
+ * refuses the push.
  */
-function pushToUpstream(
-  repoDir: string,
-  target: { remote: string; mergeRef: string; upstreamHead: string },
-  head: string,
-  commit: string,
-  committedNow = true,
-  env?: NodeJS.ProcessEnv,
-): string {
-  const pushResult = runGit(
-    [
-      "-C",
-      repoDir,
-      "push",
-      `--force-with-lease=${target.mergeRef}:${target.upstreamHead}`,
-      target.remote,
-      `${head}:${target.mergeRef}`,
-    ],
-    { timeout: GIT_PUSH_TIMEOUT_MS, ...(env ? { env } : {}) },
-  );
-  if (pushResult.status !== 0) {
-    throw new GitStashPushError(
-      `git push failed: ${pushResult.stderr?.trim() || "unknown error"}`,
-      commit,
-      committedNow,
-    );
-  }
-  return pushResult.stdout.trim();
-}
-
-/**
- * Nothing to commit still brings in the upstream, so a host with no changes of its own keeps up. Commits
- * made earlier and never pushed (a proposal accept, a killed improve run) are pushed here, once the
- * branch is up to date with its upstream and ahead of it.
- */
-function nothingToCommit(
-  repoDir: string,
-  output: string,
-  syncWithRemote: boolean,
-  env?: NodeJS.ProcessEnv,
-): SaveGitStashResult {
-  const integration = syncWithRemote ? integrateUpstream(repoDir, env) : undefined;
-  if (integration && "blocked" in integration) {
-    return { committed: false, pushed: false, skipped: false, reason: `not pushed: ${integration.blocked}`, output };
-  }
-  // readUpstreamConfig is undefined on a detached HEAD or a branch with no upstream: nothing to push.
-  const head = syncWithRemote && readUpstreamConfig(repoDir) ? readOptionalHead(repoDir) : undefined;
-  const upstream = head ? readActualUpstream(repoDir, head) : undefined;
-  if (head && typeof upstream === "object" && upstream.upstreamHead !== head) {
-    const pushOutput = pushToUpstream(repoDir, upstream, head, head, false, env);
-    return {
-      committed: false,
-      pushed: true,
-      skipped: false,
-      output: pushOutput || `pushed ${upstream.upstreamHead.slice(0, 7)}..${head.slice(0, 7)}`,
-    };
-  }
-  return { committed: false, pushed: false, skipped: false, output: integration?.integrated ?? output };
-}
-
-interface UpstreamConfig {
-  remote: string;
-  mergeRef: string;
-}
-
-function readUpstreamConfig(repoDir: string): UpstreamConfig | undefined {
-  const branchRef = runGit(["-C", repoDir, "symbolic-ref", "--quiet", "HEAD"]);
-  if (branchRef.status !== 0 || !branchRef.stdout.trim()) return undefined;
-  const branch = branchRef.stdout.trim().replace(/^refs\/heads\//, "");
-  const remote = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.remote`]);
-  const merge = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.merge`]);
-  if (remote.status !== 0 || merge.status !== 0) return undefined;
-  return { remote: remote.stdout.trim(), mergeRef: merge.stdout.trim() };
-}
-
-function isAncestor(repoDir: string, ancestor: string, descendant: string): boolean {
-  return runGit(["-C", repoDir, "merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
-}
-
-/**
- * Fetch the branch's remote and bring its upstream into HEAD: nothing to do when HEAD already has it,
- * a fast-forward when HEAD is behind, otherwise git's default merge. A merge that conflicts is aborted
- * so the working tree and the local commits stay exactly as they were. `blocked` says why the branch
- * could not be brought up to date (and therefore must not be pushed); `integrated` describes what moved.
- */
-function integrateUpstream(repoDir: string, env?: NodeJS.ProcessEnv): { integrated?: string } | { blocked: string } {
-  const config = readUpstreamConfig(repoDir);
-  if (!config) return {};
-  const fetch = runGit(["-C", repoDir, "fetch", config.remote], {
+function publishBundle(target: PullTarget): { skipped: string } | { pushed: boolean; output?: string } {
+  const { repoDir } = target;
+  const before = readOptionalHead(repoDir);
+  const skipped = pullBundle(target);
+  if (skipped) return { skipped };
+  // The head is read once: the push publishes the commit whose ancestry was checked, never a later HEAD.
+  const head = readOptionalHead(repoDir) as string;
+  const branch = currentBranch(repoDir) as string;
+  const upstream = readOptionalHead(repoDir, `refs/remotes/origin/${branch}`);
+  // At origin's branch there is nothing to push; a HEAD that moved there was fast-forwarded.
+  if (head === upstream) return { pushed: false, ...(head !== before ? { output: "fast-forwarded to upstream" } : {}) };
+  const push = runGit(["-C", repoDir, "push", "origin", `${head}:refs/heads/${branch}`], {
     timeout: GIT_PUSH_TIMEOUT_MS,
-    ...(env ? { env } : {}),
+    env: target.env,
   });
-  if (fetch.status !== 0) {
-    return { blocked: `could not fetch ${config.remote}: ${fetch.stderr?.trim() || "unknown error"}` };
+  if (push.status !== 0) {
+    throw new GitStashPushError(`git push failed: ${push.stderr?.trim() || "unknown error"}`, head, false);
   }
-  const upstream = runGit(["-C", repoDir, "rev-parse", "--verify", "@{u}"]);
-  const head = readOptionalHead(repoDir);
-  if (upstream.status !== 0 || !head) return {};
-  const upstreamHead = upstream.stdout.trim();
-  if (isAncestor(repoDir, upstreamHead, head)) return {};
-
-  const fastForward = isAncestor(repoDir, head, upstreamHead);
-  const merge = runGit([
-    "-C",
-    repoDir,
-    "-c",
-    "user.name=akm",
-    "-c",
-    "user.email=akm@local",
-    "merge",
-    ...(fastForward ? ["--ff-only"] : ["--no-edit", "-m", `akm sync: merge ${config.remote} upstream`]),
-    upstreamHead,
-  ]);
-  if (merge.status === 0) return { integrated: fastForward ? "fast-forwarded to upstream" : "merged upstream" };
-
-  const conflicted = runGit(["-C", repoDir, "diff", "--name-only", "--diff-filter=U"])
-    .stdout.split("\n")
-    .filter(Boolean);
-  // Not every refusal leaves a merge in progress (e.g. local changes in the way); abort only if one is.
-  if (runGit(["-C", repoDir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).status === 0) {
-    runGit(["-C", repoDir, "merge", "--abort"]);
-  }
-  return {
-    blocked:
-      conflicted.length > 0
-        ? `merging upstream conflicts in ${conflicted.join(", ")}; the merge was aborted and the local commit kept`
-        : `could not merge upstream (${merge.stderr?.trim() || merge.stdout?.trim() || "unknown error"}); the local commit was kept`,
-  };
+  return { pushed: true, output: push.stdout.trim() || `pushed ${upstream?.slice(0, 7)}..${head.slice(0, 7)}` };
 }
 
-/** Git lists a nested repository as a bare directory; it is not a file sync can publish, so it is left out. */
 /**
  * The paths an explicit sync of the bundle at `managedRelativeRoot` of the repository would commit: every changed path inside
  * the bundle that is not a directory (a nested repository) or ignored. `ok` is false when git could not list the changes, and
@@ -466,6 +281,7 @@ export function pathsSyncWouldCommit(repoDir: string, managedRelativeRoot = ""):
   return { paths: withoutIgnoredPaths(repoDir, withoutDirectories(repoDir, inside)), ok: changed.ok };
 }
 
+/** Git lists a nested repository as a bare directory; it is not a file sync can publish, so it is left out. */
 function withoutDirectories(repoDir: string, paths: string[]): string[] {
   return paths.filter((candidate) => {
     try {
@@ -476,19 +292,16 @@ function withoutDirectories(repoDir: string, paths: string[]): string[] {
   });
 }
 
-/** The credential reference of the configured Git bundle whose working tree is `repoDir`. */
-function credentialForRepo(repoDir: string): string | undefined {
-  for (const stash of getSources(loadConfig())) {
-    if (!stash.credential || stash.enabled === false || stash.type === "filesystem") continue;
-    const root =
-      lockContentRootFor(stash.name, stash.type) ??
-      (stash.url ? getCachePaths(parseGitRepoUrl(stash.url).canonicalUrl).repoDir : undefined);
-    if (!root) continue;
-    const topLevel = runGit(["-C", path.resolve(root), "rev-parse", "--show-toplevel"]);
-    if (topLevel.status === 0 && path.resolve(topLevel.stdout.trim()) === path.resolve(repoDir))
-      return stash.credential;
-  }
-  return undefined;
+/** The enabled git bundle with a credential whose checkout is the repository at `repoDir`. */
+function credentialedBundleAt(repoDir: string): SourceConfigEntry | undefined {
+  const top = path.resolve(repoDir);
+  return getSources(loadConfig()).find(
+    (entry) =>
+      entry.type === "git" &&
+      entry.credential &&
+      entry.enabled !== false &&
+      findGitRepoRoot(gitBundleCheckout(entry)?.repoDir ?? "", getCacheDir()) === top,
+  );
 }
 
 /**
@@ -563,7 +376,7 @@ export function listIgnoredExactPaths(
   return result.stdout.split("\0").filter(Boolean);
 }
 
-export function assertNoIgnoredExactPaths(repoDir: string, paths: string[]): void {
+function assertNoIgnoredExactPaths(repoDir: string, paths: string[]): void {
   const ignored = listIgnoredExactPaths(repoDir, normalizeExactPaths(repoDir, paths));
   if (ignored.length > 0) {
     throw new UsageError(
@@ -572,39 +385,12 @@ export function assertNoIgnoredExactPaths(repoDir: string, paths: string[]): voi
   }
 }
 
-function readOptionalHead(repoDir: string): string | undefined {
-  const result = runGit(["-C", repoDir, "rev-parse", "--verify", "HEAD"]);
-  return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : undefined;
-}
-
 function readBranchRef(repoDir: string): string {
   const result = runGit(["-C", repoDir, "symbolic-ref", "--quiet", "HEAD"]);
   if (result.status !== 0 || !result.stdout.trim()) {
     throw new UsageError(`Writable Git target at ${repoDir} is detached from a branch.`);
   }
   return result.stdout.trim();
-}
-
-/**
- * Where a commit on top of `baseHead` can be pushed: the branch's upstream, as
- * long as it is an ancestor of `baseHead` (ahead is fine, the push fast-forwards
- * it). Otherwise why not: no upstream, or behind or diverged from it.
- */
-function readActualUpstream(
-  repoDir: string,
-  baseHead: string | undefined,
-): { remote: string; mergeRef: string; upstreamHead: string } | string {
-  const branchRef = readBranchRef(repoDir);
-  const branch = branchRef.replace(/^refs\/heads\//, "");
-  const remote = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.remote`]);
-  const merge = runGit(["-C", repoDir, "config", "--get", `branch.${branch}.merge`]);
-  const upstream = runGit(["-C", repoDir, "rev-parse", "--verify", "@{u}"]);
-  if (remote.status !== 0 || merge.status !== 0 || upstream.status !== 0) return "no upstream branch is configured";
-  const upstreamHead = upstream.stdout.trim();
-  if (!baseHead || runGit(["-C", repoDir, "merge-base", "--is-ancestor", upstreamHead, baseHead]).status !== 0) {
-    return "the branch is behind its upstream or has diverged from it";
-  }
-  return { remote: remote.stdout.trim(), mergeRef: merge.stdout.trim(), upstreamHead };
 }
 
 interface IndexEntry {
@@ -653,64 +439,14 @@ function readTreeStates(
   return states;
 }
 
-function assertIndexMatchesBase(
-  paths: string[],
-  indexEntries: Map<string, IndexEntry[]>,
-  baseStates: Map<string, GitExactPathState | null>,
-): void {
-  if (indexMatchesTree(paths, indexEntries, baseStates)) return;
-  const dirtyPath = paths.find((filePath) => {
-    const entries = indexEntries.get(filePath) ?? [];
-    const base = baseStates.get(filePath) ?? null;
-    return !(base === null
-      ? entries.length === 0
-      : entries.length === 1 &&
+/** Whether a path's index entries are exactly `state`: one stage-0 entry with its mode and blob, or none for null. */
+function indexHolds(entries: IndexEntry[] = [], state: GitExactPathState | null = null): boolean {
+  return state === null
+    ? entries.length === 0
+    : entries.length === 1 &&
         entries[0]?.stage === 0 &&
-        entries[0]?.mode === base.mode &&
-        entries[0]?.oid === base.oid);
-  });
-  throw new UsageError(
-    `Exact Git operation path has staged work: ${dirtyPath ?? paths[0]}. Commit, stash, or discard that path before retrying.`,
-  );
-}
-
-function indexMatchesTree(
-  paths: string[],
-  indexEntries: Map<string, IndexEntry[]>,
-  treeStates: Map<string, GitExactPathState | null>,
-): boolean {
-  for (const filePath of paths) {
-    const entries = indexEntries.get(filePath) ?? [];
-    const state = treeStates.get(filePath) ?? null;
-    if (
-      !(state === null
-        ? entries.length === 0
-        : entries.length === 1 &&
-          entries[0]?.stage === 0 &&
-          entries[0]?.mode === state.mode &&
-          entries[0]?.oid === state.oid)
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** Repair only the stale base index left by a crash after an exact commit CAS. */
-export function reconcileGitExactPathIndex(repoDir: string, baseCommit: string, commit: string, paths: string[]): void {
-  const normalized = normalizeExactPaths(repoDir, paths);
-  const current = readIndexEntries(repoDir, normalized);
-  const committedStates = readTreeStates(repoDir, commit, normalized);
-  if (indexMatchesTree(normalized, current, committedStates)) return;
-  const baseStates = readTreeStates(repoDir, baseCommit, normalized);
-  if (!indexMatchesTree(normalized, current, baseStates)) {
-    throw new UsageError(
-      `Exact Git operation path has staged work after transaction recovery. Commit, stash, or discard it before retrying.`,
-    );
-  }
-  for (const result of runExactPathChunks(repoDir, ["reset", "--quiet", commit], normalized)) {
-    if (result.status !== 0) throw new Error(`git index cleanup failed during exact transaction recovery`);
-  }
+        entries[0]?.mode === state.mode &&
+        entries[0]?.oid === state.oid;
 }
 
 /** Git's effective `core.filemode`: on unless the repository (or Git's probe at init) turned it off. */
@@ -755,17 +491,18 @@ function captureWorktreeState(
   return { oid: result.stdout.trim(), mode };
 }
 
-function samePathState(left: GitExactPathState | null, right: GitExactPathState | null): boolean {
+function samePathState(left: GitExactPathState | null = null, right: GitExactPathState | null = null): boolean {
   return left === null ? right === null : right !== null && left.oid === right.oid && left.mode === right.mode;
 }
 
-function assertWorktreeMatchesExpected(
+/** Throws when a path's state, as `readState` reads it (the worktree, or a tree just written), is not the expected one. */
+function assertPathStates(
   paths: string[],
   expected: Map<string, GitExactPathState | null>,
-  captureState: (filePath: string) => GitExactPathState | null,
+  readState: (filePath: string) => GitExactPathState | null | undefined,
 ): void {
   for (const filePath of paths) {
-    if (!samePathState(captureState(filePath), expected.get(filePath) ?? null)) {
+    if (!samePathState(readState(filePath), expected.get(filePath))) {
       throw new Error(`Exact Git publication path changed while committing: ${filePath}`);
     }
   }
@@ -775,16 +512,27 @@ function sameIndexEntries(left: Map<string, IndexEntry[]>, right: Map<string, In
   return JSON.stringify([...left]) === JSON.stringify([...right]);
 }
 
-function resetRealIndexPaths(
+/**
+ * Set the real index entries of `paths` to `states` in one `update-index`, which git applies under its own index.lock,
+ * unless they changed since `initial` was read. Throws otherwise, like a failed compare-and-swap: nothing is committed,
+ * the branch has not moved, and the next run retries.
+ */
+function stageInRealIndex(
   repoDir: string,
-  commit: string,
   paths: string[],
+  states: Map<string, GitExactPathState | null>,
   initial: Map<string, IndexEntry[]>,
 ): void {
-  const current = readIndexEntries(repoDir, paths);
-  if (!sameIndexEntries(initial, current)) return;
-  for (const result of runExactPathChunks(repoDir, ["reset", "--quiet", commit], paths)) {
-    if (result.status !== 0) throw new Error(`git index cleanup failed after exact commit`);
+  if (!sameIndexEntries(initial, readIndexEntries(repoDir, paths))) {
+    throw new Error(`The Git index changed while committing; nothing was committed.`);
+  }
+  // Mode 0 removes the entry: the commit deletes that path.
+  const input = paths
+    .map((filePath) => `${states.get(filePath)?.mode ?? "0"} ${states.get(filePath)?.oid ?? ZERO_OID}\t${filePath}\0`)
+    .join("");
+  const result = runGit(["-C", repoDir, "update-index", "-z", "--index-info"], { input });
+  if (result.status !== 0) {
+    throw new Error(`Cannot update the Git index (${result.stderr.trim()}); nothing was committed.`);
   }
 }
 
@@ -794,27 +542,28 @@ function createExactPathCommit(
     baseHead?: string;
     commitMessage: string;
     paths: string[];
-    transactionId?: string;
-    expectedSnapshots?: GitExactPathSnapshots;
   },
-): string | null {
+): { commit: string | null; partiallyStaged: string[] } {
   const branchRef = readBranchRef(repoDir);
   const baseStates = readTreeStates(repoDir, options.baseHead, options.paths);
-  const initialIndex = readIndexEntries(repoDir, options.paths);
-  assertIndexMatchesBase(options.paths, initialIndex, baseStates);
+  const index = readIndexEntries(repoDir, options.paths);
 
   const ignoreFileMode = !fileModeTracked(repoDir);
   const captureState = (filePath: string) =>
     captureWorktreeState(repoDir, filePath, ignoreFileMode ? { base: baseStates.get(filePath) ?? null } : undefined);
-  const expected = new Map<string, GitExactPathState | null>();
-  for (const filePath of options.paths) {
-    expected.set(
-      filePath,
-      options.expectedSnapshots && Object.hasOwn(options.expectedSnapshots, filePath)
-        ? (options.expectedSnapshots[filePath] ?? null)
-        : captureState(filePath),
-    );
+  const expected = new Map(options.paths.map((filePath) => [filePath, captureState(filePath)]));
+  // A path a person staged is committed when the index holds exactly its file, which is then what they staged. One
+  // staged only in part is left out, so their index and file stay as they are.
+  const partiallyStaged = options.paths.filter(
+    (filePath) =>
+      !indexHolds(index.get(filePath), baseStates.get(filePath)) &&
+      !indexHolds(index.get(filePath), expected.get(filePath)),
+  );
+  const paths = options.paths.filter((filePath) => !partiallyStaged.includes(filePath));
+  if (paths.every((filePath) => samePathState(expected.get(filePath), baseStates.get(filePath)))) {
+    return { commit: null, partiallyStaged };
   }
+  const initialIndex = new Map(paths.map((filePath) => [filePath, index.get(filePath) ?? []]));
 
   const gitIndex = runGit(["-C", repoDir, "rev-parse", "--git-path", "index"]);
   if (gitIndex.status !== 0 || !gitIndex.stdout.trim()) throw new Error(`Cannot resolve Git index path.`);
@@ -826,34 +575,18 @@ function createExactPathCommit(
       ? runGit(["-C", repoDir, "read-tree", options.baseHead], { env })
       : runGit(["-C", repoDir, "read-tree", "--empty"], { env });
     if (seeded.status !== 0) throw new Error(`Cannot seed temporary Git index: ${seeded.stderr.trim()}`);
-    const stagePaths = options.paths.filter(
-      (filePath) => (expected.get(filePath) ?? null) !== null || (baseStates.get(filePath) ?? null) !== null,
-    );
+    const stagePaths = paths.filter((filePath) => expected.get(filePath) || baseStates.get(filePath));
     for (const result of runExactPathChunks(repoDir, ["add", "-A"], stagePaths, { env })) {
       if (result.status !== 0) throw new Error(`Cannot stage exact Git paths: ${result.stderr.trim()}`);
     }
     const tree = runGit(["-C", repoDir, "write-tree"], { env });
     if (tree.status !== 0 || !tree.stdout.trim()) throw new Error(`Cannot write exact Git tree.`);
     const treeOid = tree.stdout.trim();
-    const committedStates = readTreeStates(repoDir, treeOid, options.paths);
-    for (const filePath of options.paths) {
-      if (!samePathState(committedStates.get(filePath) ?? null, expected.get(filePath) ?? null)) {
-        throw new Error(`Exact Git publication path changed while committing: ${filePath}`);
-      }
-    }
-    assertWorktreeMatchesExpected(options.paths, expected, captureState);
-    const baseTreeResult = options.baseHead
-      ? runGit(["-C", repoDir, "rev-parse", `${options.baseHead}^{tree}`])
-      : undefined;
-    if (baseTreeResult && (baseTreeResult.status !== 0 || !baseTreeResult.stdout.trim())) {
-      throw new Error(`Cannot inspect base Git tree.`);
-    }
-    const baseTree = baseTreeResult?.stdout.trim() ?? "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-    if (treeOid === baseTree) return null;
+    const committedStates = readTreeStates(repoDir, treeOid, paths);
+    assertPathStates(paths, expected, (filePath) => committedStates.get(filePath));
+    assertPathStates(paths, expected, captureState);
 
-    const body = options.transactionId
-      ? `${options.commitMessage}\n\nAKM-Transaction: ${options.transactionId}\n`
-      : `${options.commitMessage}\n`;
+    const body = `${options.commitMessage}\n`;
     const commit = runGit(
       [
         "-C",
@@ -877,7 +610,10 @@ function createExactPathCommit(
     if (currentBranch !== branchRef || currentHead !== options.baseHead) {
       throw new Error(`Git target changed before its exact commit could be attached.`);
     }
-    assertWorktreeMatchesExpected(options.paths, expected, captureState);
+    assertPathStates(paths, expected, captureState);
+    // The real index takes the committed paths before the branch moves, so a run stopped in between leaves only staged
+    // work equal to the working tree, which the next run commits as staged.
+    stageInRealIndex(repoDir, paths, committedStates, initialIndex);
     // Race window: everything below this line is defended only by the
     // update-ref compare-and-swap. See
     // tests/integration/sync-exact-commit-cas.test.ts.
@@ -886,57 +622,9 @@ function createExactPathCommit(
     if (update.status !== 0) {
       throw new Error(`Git target advanced before its exact commit could be attached.`);
     }
-    resetRealIndexPaths(repoDir, commitOid, options.paths, initialIndex);
-    return commitOid;
+    return { commit: commitOid, partiallyStaged };
   } finally {
     fs.rmSync(temporaryIndex, { force: true });
     fs.rmSync(`${temporaryIndex}.lock`, { force: true });
-  }
-}
-
-function findSyncStashByTarget(stashes: SourceConfigEntry[], target: string): SourceConfigEntry | undefined {
-  return stashes.find((stash) => {
-    if (stash.type === "git") return matchesGitStashTarget(stash, target);
-    if (stash.type !== "filesystem") return false;
-    if (stash.name === target || stash.path === target) return true;
-    return stash.path !== undefined && path.resolve(stash.path) === path.resolve(target);
-  });
-}
-
-function matchesGitStashTarget(stash: SourceConfigEntry, target: string): boolean {
-  if (stash.type !== "git") return false;
-  if (stash.name === target || stash.url === target) return true;
-  if (!stash.url) return false;
-
-  try {
-    const repo = parseGitRepoUrl(stash.url);
-    if (repo.canonicalUrl === target) return true;
-    return buildGithubTargetAliases(repo.canonicalUrl).has(target);
-  } catch {
-    return false;
-  }
-}
-
-function buildGithubTargetAliases(canonicalUrl: string): Set<string> {
-  try {
-    const parsed = new URL(canonicalUrl);
-    if (parsed.hostname !== "github.com") return new Set();
-
-    const segments = parsed.pathname.split("/").filter(Boolean);
-    if (segments.length < 2) return new Set();
-
-    const owner = segments[0];
-    const repo = segments[1];
-    const aliases = new Set<string>([`${owner}/${repo}`, `github:${owner}/${repo}`]);
-
-    if (segments[2] === "tree" && segments.length >= 4) {
-      const ref = segments.slice(3).join("/");
-      aliases.add(`${owner}/${repo}#${ref}`);
-      aliases.add(`github:${owner}/${repo}#${ref}`);
-    }
-
-    return aliases;
-  } catch {
-    return new Set();
   }
 }

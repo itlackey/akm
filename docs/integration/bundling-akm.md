@@ -34,21 +34,27 @@ In order, every run applies (or, under `status`, plans):
    this persists it under a backup. The API keys a config still holds in any
    form akm no longer reads move to `credentials.json` (`configFile.credentials`
    lists the entry names, never a value), and a leftover `models.json` is folded
-   into the `models` of the connections and harnesses it names. A config older
-   than 0.9.15 (the legacy `stashDir`/`sources[]`/`installed` layout) is not
-   converted by 0.10: it blocks with a message to run `akm migrate apply` under
-   akm 0.9.x first. What each retired key becomes is the table in
+   into the `models` of the connections and harnesses it names. `extends` is
+   inlined, `secret://` values become `${ref}`, a bundle's `components` map is
+   lifted onto the bundle, and an `AKM_BUNDLE_DIR` set in the environment is
+   carried into config: the bundle at that directory, registered if none is,
+   becomes `defaultBundle`, and the plan says to unset the variable. A config older
+   than 0.9.32 (the legacy `stashDir`/`sources[]`/`installed` layout) is not
+   converted by 0.10: `akm migrate` blocks before any step, with a message to
+   install akm 0.9.32, run `akm migrate apply` under it, then upgrade. What
+   each retired key becomes is the table in
    [Configuration](../reference/configuration.md#the-engines-form).
 2. **Pending `state.db` migrations** (`stateMigrations`). Any command that opens
    `state.db` applies them; this step does it up front and reports what ran. A
    migration that drops schema first copies the file to
    `state.db.pre-<migrationId>.bak`. See
    [One-way state.db](#one-way-note-statedb-migrations-are-one-way) below.
-3. **Task files**: every task file at version 2 or 3, and every version 4
-   file still carrying the retired `schedule[].enabled` key, rewritten as
-   task source v4 (`taskFiles`) under one backup directory per run. A file
-   the planner cannot convert unambiguously is reported `blocked` and left
-   alone; the rest still convert.
+3. **Task files** (`taskFilesV5`): every v4 task file, and a task or workflow
+   file named on the command line (`akm migrate apply <file>...`), converted to
+   task source v5 under one backup directory per run. A named file with no v5
+   form is reported `blocked` and left alone; one that was not named is left
+   alone and listed as `skipped` with its reason, since 0.10 still runs it. The
+   rest still convert.
 4. **Asset `engine:` keys** (`assetEngineKeys`): the retired `engine:` key on
    commands, agents, workflows and task sources rewritten to `connection:` or
    `harness:` by what the name is now, under one backup directory per run. A
@@ -73,21 +79,17 @@ In order, every run applies (or, under `status`, plans):
    in one transaction after a copy of the database
    (`state.db.pre-proposal-records.bak`). Until then every command reads them as
    converted and warns once. Dry run: `proposal records: <n> to rewrite`.
-8. **Index rows** (`indexRows`): rows of a bundle that is no directory (a
-   keyring, a vault) that an earlier akm indexed under a path inside the
-   bundle's root are re-keyed to hold no path, in one update that changes no
-   column and not the index layout. Until then every command reads them as
-   rows with no file. Present only when such rows exist. Dry run:
-   `index rows: <n> to re-key`.
-9. **Residue sweep**: superseded pre-0.9.0 `.akm` files in the stash and the
-   transaction-journal, maintenance-barrier, lock-mutex and version-stamp
-   files older releases kept under `$DATA`/`$STATE`/`$CONFIG` (`deadResidue`).
+8. **Scheduler rows** (`scheduler`): this installation's per-task rows in the
+   OS scheduler move to the one `akm task dispatch` row: they are removed, then
+   that row is written, and the descriptors `--scheduler-context` rows named go
+   to `<data dir>/backups/scheduler-context/`. An image with no `crontab` has no rows and is
+   current. Dry run: ``scheduler: <n> per-task row(s) to move to the `akm task dispatch` row``.
 
 ### The plan JSON
 
 One JSON object on stdout, always, with one field per step. A current
 install, nothing to do, as `akm migrate status` prints it (under `apply` the
-per-step objects carry results instead — `applied`, `removed` — with the
+per-step objects carry results instead — `applied` — with the
 same step names):
 
 ```json
@@ -97,46 +99,36 @@ same step names):
   "blockers": [],
   "configFile": { "keys": [], "changed": false, "applied": false },
   "stateMigrations": { "pending": [] },
-  "taskFiles": { "schemaVersion": 1, "changed": 0, "skipped": 0, "blocked": 0, "files": [] },
   "assetEngineKeys": { "schemaVersion": 1, "changed": 0, "skipped": 0, "files": [] },
   "assetContentRefs": { "schemaVersion": 1, "changed": 0, "skipped": 0, "refs": 0, "files": [], "shadowed": [] },
   "bundlePolicy": { "schemaVersion": 1, "changed": 0, "bundles": [], "notes": [] },
-  "proposalRecords": { "schemaVersion": 1, "changed": 0, "message": "proposal records: 0 to rewrite" },
-  "deadResidue": { "pending": [] }
+  "proposalRecords": { "schemaVersion": 1, "changed": 0, "message": "proposal records: 0 to rewrite" }
 }
 ```
 
-`akm migrate status` against a tree with one blocked task file:
+`akm migrate status tasks/nightly.yml` against a task file with no v5 form:
 
 ```json
 {
   "schemaVersion": 1,
   "status": "blocked",
-  "blockers": ["tasks/nightly.yml: with-on-non-command-target"],
+  "blockers": ["tasks/nightly.yml: invalid-v4-task (…)"],
   "stateMigrations": { "pending": [] },
-  "taskFiles": {
-    "schemaVersion": 1,
-    "changed": 3,
-    "skipped": 1,
-    "blocked": 1,
-    "files": [
-      {
-        "filePath": "tasks/nightly.yml",
-        "status": "blocked",
-        "reason": "with-on-non-command-target",
-        "beforeHash": "…"
-      }
-    ]
-  }
+  "taskFilesV5": [
+    {
+      "filePath": "tasks/nightly.yml",
+      "status": "blocked",
+      "reason": "invalid-v4-task",
+      "detail": "…"
+    }
+  ]
 }
 ```
 
 `status` is one of:
 
-- **`current`** — no task-source file needs converting, and no config
-  rewrite is pending. A no-op boot.
-- **`ready`** — task sources have eligible changes and no config-lift
-  conflict; a real `apply` will clear them.
+- **`current`** — no step has anything to do. A no-op boot.
+- **`ready`** — under `status`, a step has something `apply` will do.
 - **`blocked`** — at least one item cannot be applied automatically (a
   genuine authoring problem, e.g. a task file the migrator can't rewrite
   unambiguously, or a config that fails validation). `blockers` names each one. `apply` still applies
@@ -152,16 +144,13 @@ Key fields:
 | Field | Meaning |
 | --- | --- |
 | `stateMigrations` | `{ pending: string[] }` under `status`; `{ applied: string[], safetyCopyPath?: string }` after a real `apply`. `safetyCopyPath` is present only when a historical-destructive migration ran — see below. |
-| `taskFiles` | `changed`/`skipped`/`blocked` counts and a `files[]` array with each file's `status` and `reason`. |
-| `taskFilesV5` | Present when files were named (`status <file>...`, `apply <file>...`): one entry per named task or workflow file with `filePath`, `status` (`converted`, `skipped`, `blocked`), `reason`, `notes[]` (what version 5 does not keep, to change by hand), `taskFile` (the task a workflow file becomes) and, when blocked, `detail` and `guidance`. `taskFilesV5BackupPath` is the backup directory after a real apply. |
+| `taskFilesV5` | Present when a v4 task file was found or files were named (`status <file>...`, `apply <file>...`): one entry per v4 task file and per named task or workflow file with `filePath`, `status` (`converted`, `skipped`, `blocked`), `reason`, `notes[]` (what version 5 does not keep, to change by hand), `taskFile` (the task a workflow file becomes) and, when blocked, `detail` and `guidance`. A v4 file that was not named and cannot convert is `skipped`, with its `reason` and `detail`, and does not change `status`. `taskFilesV5BackupPath` is the backup directory after a real apply. |
 | `workflowFiles` | Present when workflow files remain in enabled, writable bundles: `bundles[]` (`bundle`: the bundle's root, `files[]`) and `message`, the files part of the line `akm doctor` prints for its `workflow-files` advisory. Reported only: a workflow file is converted when it is named, and it does not change `status`. |
 | `assetEngineKeys` | `changed`/`skipped` counts and a `files[]` array with each rewritten file's `rewrites` (`at`, `from`, `to`). |
 | `assetContentRefs` | `changed`/`skipped` file counts, `refs` (old-spelling refs found), a `files[]` array with each file's `refs`, and `shadowed[]` (`bundleId`, `from`, `to`): old spellings another file holds as its ref, not rewritten; and `reconcile[]`, present after an apply that rewrote files inside a git checkout: the checkout path and how to review, commit or restore the edits. Only asset files, `index.md` and wiki `schema.md` are rewritten. |
 | `bundlePolicy` | `changed` (files to rewrite plus bundles whose config gains the skip), `bundles[]` (`bundleId`, `stripped`: assets whose `lint_skip` is removed, `skipTrackedSecrets`), and `notes[]`: a bundle with the marker and no config entry. After a real apply: `applied`, and `backupPath` when files were rewritten. |
 | `proposalRecords` | `changed` (records of an older shape to rewrite; after a real apply, how many were rewritten) and `message` (`proposal records: <n> to rewrite`). After a real apply that rewrote records: `applied`, and `backupPath` (the copy of `state.db` taken first). |
-| `indexRows` | Present only when the index holds rows of the form before it was keyed by ref: `changed` (rows to re-key; after a real apply, how many were) and `message` (`index rows: <n> to re-key`). After a real apply: `applied`. |
-| `backupPath` / `applied` | Present after a real apply that rewrote at least one task file: the run's backup directory and how many files it rewrote. |
-| `deadResidue` | `{ pending: [...] }` under a read-only run, `{ removed: [...] }` after apply. Each entry carries `relativePath` and `sizeBytes`; a removal entry adds `removed` (a boolean) and an `error` when the delete failed. A failed delete does not set `status` to `blocked`. |
+| `scheduler` | Present only when this installation has per-task rows in the OS scheduler: `rows` (their ids: to move, or after a real apply, moved), `enabled` (the refs `akm task dispatch` starts, `scheduler.enabled`), `message`, `backupPath` after a real apply that moved descriptors, and `warnings[]` when the sync has any. A failure the sync reports (an enabled `@reboot` entry, a task source it cannot read, an enabled ref whose task is gone) is a blocker, and nothing is changed. |
 
 **Backups and their retention:**
 
@@ -256,37 +245,18 @@ after an upgrade the check passes and names what health's own open applied:
 {
   "name": "state-db-migrations",
   "status": "pass",
-  "message": "Applied 11 pending state.db migration(s) on open (018-drop-dead-lane-schema … 028-improve-ledger); the pre-migration copy is /data/akm/state.db.pre-018-drop-dead-lane-schema.bak.",
+  "message": "Applied 2 pending state.db migration(s) on open (030-usage-events-created-at-index … 031-bundle-id-columns); the pre-migration copy is /data/akm/state.db.pre-031-bundle-id-columns.bak.",
   "evidence": {
     "path": "/data/akm/state.db",
     "pending": [],
-    "applied": ["018-drop-dead-lane-schema", "…", "028-improve-ledger"],
-    "backupPath": "/data/akm/state.db.pre-018-drop-dead-lane-schema.bak"
+    "applied": ["030-usage-events-created-at-index", "031-bundle-id-columns"],
+    "backupPath": "/data/akm/state.db.pre-031-bundle-id-columns.bak"
   }
 }
 ```
 
 It is `fail` only when a pending migration could not be applied; `evidence.pending`
 then names what is still pending. Watch this row's `status`, not error text.
-
-## The `akm-migrate` executable
-
-`akm-migrate` is the second `bin` entry the `akm-cli` npm package installs
-(`akm` and `akm-migrate` side by side), and it is also embedded directly in
-the compiled standalone binary — a release binary re-execs itself internally
-to reach it, so it needs no separate download. Same surface either way:
-
-```sh
-akm-migrate status
-akm-migrate apply --dry-run
-akm-migrate apply
-```
-
-`akm migrate status`/`apply` (under the `akm` CLI) are a thin wrapper over
-this same executable — same plan, same exit codes. Reach for `akm-migrate`
-directly when you don't want `akm`'s `--format`/`--detail` output
-handling in the way, e.g. a shell script that just wants the raw JSON line
-on stdout and a plain exit code.
 
 ## Container entrypoint sketch
 
@@ -306,13 +276,13 @@ rather than rely on `$HOME`-derived defaults:
 
 | Variable | What it points at |
 | --- | --- |
-| `AKM_BUNDLE_DIR` | The content bundle (`$STASH`) — assets akm indexes and serves. |
+| `AKM_BUNDLE_DIR` | Deprecated, read until 0.11: the content bundle (`$STASH`). Instead register the bundle in config and make it `defaultBundle`; `akm migrate apply` run with the variable set does both, after which the image can drop it. |
 | `AKM_CONFIG_DIR` | `config.json`'s directory. |
 | `AKM_DATA_DIR` | Durable, non-regenerable data: **`index.db` and `state.db` live here.** This is the directory a migration snapshot's safety copy sits beside. |
 | `AKM_CACHE_DIR` | Regenerable cache: installed git, npm and website bundles, config backups, task logs. If it is discarded, `akm bundle update --all` restores the bundles. |
 | `AKM_STATE_DIR` | **Not** where `state.db` lives, despite the name — this is the XDG "state" directory. Holds the scheduler lock and, per bundle, `akm improve`'s whole-run lock (`locks/`) — see [Storage locations](../architecture/internals/storage-locations.md). Set it too, so those locks sit on the same persistent volume as the rest of akm's state rather than under `$HOME/.local/state/akm`. |
 
-Set all five to paths that persist across container restarts (a mounted
+Set these to paths that persist across container restarts (a mounted
 volume), or `akm migrate apply` will see an empty `state.db` on every boot
 and never actually converge.
 

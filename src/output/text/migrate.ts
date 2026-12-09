@@ -4,8 +4,8 @@
 
 /**
  * Plain-text rendering of the combined migration plan: the config file's moved
- * keys and notes, the task-file section and the
- * assets' `engine:` keys and old-spelling refs in content.
+ * keys and notes, and the assets' `engine:` keys and old-spelling refs in
+ * content.
  */
 
 import type { TextFormatterEntry } from "./registry";
@@ -14,22 +14,26 @@ interface MigrationPlanResult {
   status: string;
   blockers?: string[];
   configFile?: { credentials?: string[]; notes?: string[] };
-  taskFiles?: { changed: number; skipped: number; blocked: number; files?: { filePath: string; status: string }[] };
   assetEngineKeys?: { changed: number; skipped: number; notes?: string[] };
   assetContentRefs?: {
     changed: number;
     skipped: number;
     refs: number;
     shadowed?: { bundleId: string; from: string; to: string }[];
-    reconcile?: string[];
   };
   bundlePolicy?: { changed: number; notes?: string[] };
   proposalRecords?: { changed: number; message: string };
-  indexRows?: { changed: number; message: string };
-  taskFilesV5?: { filePath: string; notes?: readonly string[]; guidance?: string }[];
+  bundleCheckouts?: { changed: number; message: string };
+  scheduler?: { message: string; backupPath?: string; warnings?: string[] };
+  taskFilesV5?: {
+    filePath: string;
+    status?: string;
+    reason?: string;
+    detail?: string;
+    notes?: readonly string[];
+    guidance?: string;
+  }[];
   workflowFiles?: { message: string };
-  backupPath?: string;
-  applied?: number;
 }
 
 function planGlyph(status: string): string {
@@ -54,11 +58,6 @@ export function formatMigratePlain(result: unknown): string | null {
       `    credentials.json: ${plan.configFile.credentials.length} key(s) (${plan.configFile.credentials.join(", ")})`,
     );
   }
-  if (plan.taskFiles) {
-    const tasks = plan.taskFiles;
-    lines.push(`    task files: ${tasks.changed} change, ${tasks.skipped} current, ${tasks.blocked} blocked`);
-    for (const file of tasks.files ?? []) if (file.status === "changed") lines.push(`      ${file.filePath}`);
-  }
   if (plan.assetEngineKeys) {
     lines.push(
       `    asset engine keys: ${plan.assetEngineKeys.changed} change, ${plan.assetEngineKeys.skipped} skipped`,
@@ -72,7 +71,9 @@ export function formatMigratePlain(result: unknown): string | null {
   }
   if (plan.bundlePolicy) lines.push(`    bundle policy: ${plan.bundlePolicy.changed} change(s)`);
   if (plan.proposalRecords && plan.proposalRecords.changed > 0) lines.push(`    ${plan.proposalRecords.message}`);
-  if (plan.indexRows && plan.indexRows.changed > 0) lines.push(`    ${plan.indexRows.message}`);
+  if (plan.bundleCheckouts && plan.bundleCheckouts.changed > 0) lines.push(`    ${plan.bundleCheckouts.message}`);
+  if (plan.scheduler) lines.push(`    ${plan.scheduler.message}`);
+  if (plan.scheduler?.backupPath) lines.push(`      descriptors moved to ${plan.scheduler.backupPath}`);
 
   if (plan.blockers?.length) {
     lines.push("", "blockers:", ...plan.blockers.map((blocker) => `  - ${blocker}`));
@@ -97,8 +98,20 @@ export function formatMigratePlain(result: unknown): string | null {
     file.guidance ? [`  - ${file.filePath}: ${file.guidance}`] : [],
   );
   if (v5Guidance?.length) lines.push("", "how to fix:", ...v5Guidance);
+  const leftAtV4 = plan.taskFilesV5?.flatMap((file) =>
+    file.status === "skipped" && file.reason !== "already-v5"
+      ? [`  - ${file.filePath}: ${file.reason}${file.detail ? ` (${file.detail})` : ""}`]
+      : [],
+  );
+  if (leftAtV4?.length) {
+    lines.push("", "left at version 4 (0.10 still runs these; 0.11 does not):", ...leftAtV4);
+  }
 
   if (plan.workflowFiles) lines.push("", `workflow files: ${plan.workflowFiles.message}`);
+
+  if (plan.scheduler?.warnings?.length) {
+    lines.push("", "scheduler notes:", ...plan.scheduler.warnings.map((warning) => `  - ${warning}`));
+  }
 
   if (plan.assetContentRefs?.shadowed?.length) {
     lines.push(
@@ -107,15 +120,6 @@ export function formatMigratePlain(result: unknown): string | null {
       ...plan.assetContentRefs.shadowed.map((ref) => `  - ${ref.bundleId}: ${ref.from} (now ${ref.to})`),
     );
   }
-
-  if (plan.assetContentRefs?.reconcile?.length) {
-    lines.push("", "git reconcile:", ...plan.assetContentRefs.reconcile.map((note) => `  - ${note}`));
-  }
-
-  if (plan.backupPath) {
-    lines.push("", `backup: ${plan.backupPath}`);
-  }
-  if (plan.applied !== undefined) lines.push(`applied: ${plan.applied}`);
 
   return lines.join("\n");
 }

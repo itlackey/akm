@@ -46,8 +46,8 @@ function writeFixturePackage(root: string, name = "akm-package-install-fixture",
         name,
         version,
         type: "module",
-        files: ["cli.js", "migrate.js"],
-        bin: { akm: "cli.js", "akm-migrate": "migrate.js" },
+        files: ["cli.js"],
+        bin: { akm: "cli.js" },
       },
       null,
       4,
@@ -66,9 +66,6 @@ function writeFixturePackage(root: string, name = "akm-package-install-fixture",
     ].join("\n"),
   );
   fs.chmodSync(launcher, 0o755);
-  const migrateLauncher = path.join(sourceDir, "migrate.js");
-  fs.writeFileSync(migrateLauncher, '#!/usr/bin/env node\nthrow new Error("migrate launcher must not execute");\n');
-  fs.chmodSync(migrateLauncher, 0o755);
   return sourceDir;
 }
 
@@ -76,7 +73,6 @@ function fakeVerifiedInstall(prefix: string, version: string): VerifiedInstall {
   const launcher = path.join(prefix, "bin", "akm");
   return {
     launcher,
-    launchers: { akm: launcher, "akm-migrate": path.join(prefix, "bin", "akm-migrate") },
     packageDir: globalPackageDir(prefix, "akm-cli"),
     version,
   };
@@ -95,24 +91,21 @@ function writePublishedPackage(packageDir: string, version: string): void {
     JSON.stringify({
       name: "akm-cli",
       version,
-      bin: { akm: "dist/akm", "akm-migrate": "dist/akm-migrate" },
+      bin: { akm: "dist/akm" },
     }),
   );
   fs.writeFileSync(path.join(packageDir, "dist", "akm"), "akm");
-  fs.writeFileSync(path.join(packageDir, "dist", "akm-migrate"), "migrate");
 }
 
-function writeOwnedLaunchers(prefix: string, packageDir: string): void {
-  for (const binName of ["akm", "akm-migrate"] as const) {
-    const launcher = globalLauncherPath(prefix, binName);
-    const target = path.join(packageDir, "dist", binName);
-    fs.mkdirSync(path.dirname(launcher), { recursive: true });
-    if (process.platform === "win32") {
-      const relativeTarget = path.win32.relative(prefix, target);
-      fs.writeFileSync(launcher, `@node "%~dp0\\${relativeTarget}" %*\r\n`);
-    } else {
-      fs.symlinkSync(target, launcher);
-    }
+function writeOwnedLauncher(prefix: string, packageDir: string): void {
+  const launcher = globalLauncherPath(prefix, "akm");
+  const target = path.join(packageDir, "dist", "akm");
+  fs.mkdirSync(path.dirname(launcher), { recursive: true });
+  if (process.platform === "win32") {
+    const relativeTarget = path.win32.relative(prefix, target);
+    fs.writeFileSync(launcher, `@node "%~dp0\\${relativeTarget}" %*\r\n`);
+  } else {
+    fs.symlinkSync(target, launcher);
   }
 }
 
@@ -290,7 +283,7 @@ describe("package install orchestration", () => {
       const root = tempRoot();
       const realPrefix = path.join(root, priorPackage ? "foreign" : "stray");
       const temporaryPrefix = path.join(root, "temporary");
-      const launcher = globalLauncherPath(realPrefix, priorPackage ? "akm-migrate" : "akm");
+      const launcher = globalLauncherPath(realPrefix, "akm");
       fs.mkdirSync(path.dirname(launcher), { recursive: true });
       if (priorPackage) {
         const packageDir = globalPackageDir(realPrefix, "akm-cli");
@@ -425,7 +418,7 @@ describe("package install orchestration", () => {
     const packageDir = globalPackageDir(realPrefix, "akm-cli");
     fs.mkdirSync(path.dirname(packageDir), { recursive: true });
     fs.symlinkSync(linkedSource, packageDir, process.platform === "win32" ? "junction" : undefined);
-    writeOwnedLaunchers(realPrefix, packageDir);
+    writeOwnedLauncher(realPrefix, packageDir);
     const originalLinkTarget = fs.readlinkSync(packageDir);
     let packed = false;
 
@@ -444,9 +437,8 @@ describe("package install orchestration", () => {
             if (prefix !== realPrefix) return;
             fs.unlinkSync(packageDir);
             writePublishedPackage(packageDir, "1.1.0-local.1");
-            for (const binName of ["akm", "akm-migrate"] as const)
-              fs.unlinkSync(globalLauncherPath(realPrefix, binName));
-            writeOwnedLaunchers(realPrefix, packageDir);
+            fs.unlinkSync(globalLauncherPath(realPrefix, "akm"));
+            writeOwnedLauncher(realPrefix, packageDir);
             throw new Error("candidate install failed after mutation");
           },
           pack: async () => {
@@ -459,14 +451,12 @@ describe("package install orchestration", () => {
               expect(allowLinkedPackage).toBe(true);
               expect(fs.lstatSync(packageDir).isSymbolicLink()).toBe(true);
               expect(fs.readlinkSync(packageDir)).toBe(originalLinkTarget);
-              for (const binName of ["akm", "akm-migrate"] as const) {
-                const launcher = globalLauncherPath(realPrefix, binName);
-                const target = path.join(packageDir, "dist", binName);
-                if (process.platform === "win32") {
-                  expect(windowsShimOwnsTarget(fs.readFileSync(launcher, "utf8"), realPrefix, target)).toBe(true);
-                } else {
-                  expect(fs.realpathSync(launcher)).toBe(fs.realpathSync(target));
-                }
+              const launcher = globalLauncherPath(realPrefix, "akm");
+              const target = path.join(packageDir, "dist", "akm");
+              if (process.platform === "win32") {
+                expect(windowsShimOwnsTarget(fs.readFileSync(launcher, "utf8"), realPrefix, target)).toBe(true);
+              } else {
+                expect(fs.realpathSync(launcher)).toBe(fs.realpathSync(target));
               }
             }
             return fakeVerifiedInstall(prefix, expected.version);

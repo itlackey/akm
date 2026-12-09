@@ -2,58 +2,55 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import path from "node:path";
 import { defineGroupCommand, defineJsonCommand, EXIT_CODES, outputWithExitCode } from "../cli/shared";
-import { noteUsage, setUsageErrorCode } from "../cli/usage-kinds";
-import { stderr } from "../core/stdio";
-import { runMigrationTool } from "./migration-tool";
+import { UsageError } from "../core/errors";
+import type { runMigration } from "../migrate/run";
 
-export type RunMigrationTool = typeof runMigrationTool;
+export type RunMigration = typeof runMigration;
 
 /**
- * `akm migrate` is a thin wrapper over the standalone `akm-migrate`
- * executable, which owns every migration step and every historical shape
- * (`scripts/akm-migrate/`). This module only spawns it, re-emits its one JSON
- * plan through the normal output pipeline so `--format` applies, and mirrors
- * its exit code. `akm upgrade` calls the same executable after an install.
- * Passed the runner as a parameter so a test can hand it a stand-in.
+ * `akm migrate` runs the migrator (`src/migrate/`) in this process and sends
+ * its plan through the normal output pipeline, so `--format` applies; a
+ * blocked plan exits 1. The migrator is imported on first use, so no other
+ * command loads it. A test passes its own `run`.
  */
 export async function runMigrateSubcommand(
   command: "migrate-status" | "migrate-apply",
-  args: readonly string[],
-  runTool: RunMigrationTool = runMigrationTool,
+  options: { apply: boolean; files: readonly string[] },
+  run?: RunMigration,
 ): Promise<void> {
-  const result = await runTool(args);
-  if (result.stderr) stderr().write(result.stderr);
-  const line = result.stdout.trim();
-  let plan: Record<string, unknown> | undefined;
-  try {
-    plan = line ? (JSON.parse(line) as Record<string, unknown>) : undefined;
-  } catch {
-    plan = undefined;
+  const unknown = options.files.find((file) => file.startsWith("-"));
+  if (unknown !== undefined) {
+    const name = command === "migrate-status" ? "status" : "apply";
+    throw new UsageError(`\`${name}\` does not accept ${unknown}.`, "INVALID_FLAG_VALUE");
   }
-  if (plan) {
-    outputWithExitCode(command, plan, result.status, plan.status === "blocked" ? "MIGRATION_BLOCKED" : undefined);
-    return;
-  }
-  if (line) console.log(line);
-  if (result.status !== EXIT_CODES.SUCCESS) process.exitCode = result.status;
-  // The child's own reason, for the usage report: what it printed is already on stderr above.
-  setUsageErrorCode(result.outcome?.code);
-  noteUsage(...(result.outcome?.notes ?? []));
+  const runMigrationNow = run ?? (await import("../migrate/run")).runMigration;
+  const plan = await runMigrationNow({
+    apply: options.apply,
+    taskFiles: options.files.map((file) => path.resolve(file)),
+  });
+  const blocked = plan.status === "blocked";
+  outputWithExitCode(
+    command,
+    plan,
+    blocked ? EXIT_CODES.GENERAL : EXIT_CODES.SUCCESS,
+    blocked ? "MIGRATION_BLOCKED" : undefined,
+  );
 }
 
 export const migrateCommand = defineGroupCommand({
   meta: {
     name: "migrate",
     description:
-      "Inspect or apply pending migrations: config, state.db, task files, and named task and workflow files to version 5",
+      "Inspect or apply pending migrations: config, state.db, every version 4 task file and named workflow files to version 5, and per-task scheduler rows",
   },
   subCommands: {
     status: defineJsonCommand({
       meta: {
         name: "status",
         description:
-          "Read-only check of every pending migration; for task and workflow files named after it, what apply would convert to version 5",
+          "Read-only check of every pending migration; including the version 4 task files apply would convert to version 5 and any workflow file named after it",
       },
       args: {
         files: {
@@ -68,14 +65,14 @@ export const migrateCommand = defineGroupCommand({
         },
       },
       run({ args }) {
-        return runMigrateSubcommand("migrate-status", ["status", ...args._.map(String)]);
+        return runMigrateSubcommand("migrate-status", { apply: false, files: args._.map(String) });
       },
     }),
     apply: defineJsonCommand({
       meta: {
         name: "apply",
         description:
-          "Back up and apply every pending migration (`akm upgrade` runs this after an install); task files named after it are converted to version 5, and a workflow file named after it (workflows/<name>.md) becomes a new task file",
+          "Back up and apply every pending migration (`akm upgrade` runs this after an install); every version 4 task file is converted to version 5, and a workflow file named after it (workflows/<name>.md) becomes a new task file",
       },
       args: {
         files: {
@@ -83,15 +80,9 @@ export const migrateCommand = defineGroupCommand({
           required: false,
           description: "Task files or workflow files (workflows/<name>.md) to convert to version 5",
         },
-        "dry-run": {
-          type: "boolean",
-          default: false,
-          description: "Deprecated: use `akm migrate status`. Run the same eligibility checks without mutation.",
-        },
       },
       run({ args }) {
-        const files = args._.map(String);
-        return runMigrateSubcommand("migrate-apply", ["apply", ...(args.dryRun ? ["--dry-run"] : []), ...files]);
+        return runMigrateSubcommand("migrate-apply", { apply: true, files: args._.map(String) });
       },
     }),
   },

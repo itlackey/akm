@@ -14,14 +14,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { akmSearch } from "../../src/commands/read/search";
-import { akmListSources, akmUpdate } from "../../src/commands/sources/installed-stashes";
+import { akmListSources, akmRemove, akmUpdate } from "../../src/commands/sources/installed-stashes";
 import { akmAdd } from "../../src/commands/sources/source-add";
 import { addStash } from "../../src/commands/sources/source-manage";
 import { loadConfig, saveConfig } from "../../src/core/config/config";
 import { ConfigError } from "../../src/core/errors";
+import { bundleCheckoutDir, getRegistryCacheDir } from "../../src/core/paths";
+import * as indexerModule from "../../src/indexer/indexer";
 import { akmIndex } from "../../src/indexer/indexer";
 import { readLockfile } from "../../src/integrations/lockfile";
 import * as gitProvider from "../../src/sources/providers/git";
+import * as gitCheckout from "../../src/sources/providers/git-checkout";
 import * as syncFromRefModule from "../../src/sources/providers/sync-from-ref";
 import { seedLockEntries } from "../_helpers/lockfile";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, withMockedFetch } from "../_helpers/sandbox";
@@ -40,7 +43,7 @@ function makeStashDir(base: string): void {
   }
 }
 
-function git(repoDir: string, args: string[]): string {
+function _git(repoDir: string, args: string[]): string {
   const result = gitProvider.runGit(["-C", repoDir, ...args]);
   if (result.status !== 0) throw new Error(result.stderr.trim() || `git ${args.join(" ")} failed`);
   return result.stdout.trim();
@@ -69,31 +72,18 @@ afterEach(() => {
   stashDir = "";
 });
 
-/** Mock `syncMirroredRepo` to mirror a repo into the update's staging cache root, as the git provider does. */
-function mockGitMirror(): ReturnType<typeof spyOn> {
-  return spyOn(gitProvider, "syncMirroredRepo").mockImplementation(async (source, options) => {
-    const url = gitProvider.parseGitRepoUrl(source.url ?? "").canonicalUrl;
-    const paths = gitProvider.getCachePaths(url, options?.cacheRootDir);
-    makeStashDir(paths.repoDir);
-    return {
-      id: url,
-      source: "git",
-      ref: url,
-      artifactUrl: url,
-      contentDir: paths.repoDir,
-      cacheDir: paths.rootDir,
-      extractedDir: paths.repoDir,
-      syncedAt: new Date().toISOString(),
-      writable: false,
-    };
+/** Mock `updateBundleCheckout` to clone a git bundle into its checkout, as `akm bundle update` does. */
+function mockGitClone(): ReturnType<typeof spyOn> {
+  return spyOn(gitCheckout, "updateBundleCheckout").mockImplementation((bundle) => {
+    makeStashDir(bundleCheckoutDir(bundle.name ?? ""));
+    return undefined;
   });
 }
 
-/** Mock `syncFromRef` to fetch left-pad into the update's staging cache root, as the npm provider does. */
+/** Mock `syncFromRef` to fetch left-pad into the registry cache, as the npm provider does. */
 function mockNpmFetch(): ReturnType<typeof spyOn> {
-  return spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
-    if (!options?.cacheRootDir) throw new Error("update did not provide a staging cache root");
-    const cacheDir = path.join(options.cacheRootDir, "left-pad-cache");
+  return spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async () => {
+    const cacheDir = path.join(getRegistryCacheDir(), "left-pad-cache");
     const contentDir = path.join(cacheDir, "content");
     makeStashDir(contentDir);
     return {
@@ -107,7 +97,6 @@ function mockNpmFetch(): ReturnType<typeof spyOn> {
       extractedDir: contentDir,
       integrity: "sha512-fake",
       syncedAt: new Date().toISOString(),
-      writable: false,
     };
   });
 }
@@ -420,8 +409,8 @@ describe("issue #19: akm bundle update website sources", () => {
     expect(authenticatedApiRequests).toEqual(apiRequests);
   });
 
-  test("git source update refreshes configured git mirrors instead of treating them as local paths", async () => {
-    const syncSpy = mockGitMirror();
+  test("git source update brings the configured bundle's checkout up to date instead of treating it as a local path", async () => {
+    const syncSpy = mockGitClone();
 
     saveConfig({
       semanticSearchMode: "off",
@@ -435,40 +424,17 @@ describe("issue #19: akm bundle update website sources", () => {
     // `plainSynced` rather than vanishing into an empty `processed: []` that
     // renders identically to a true no-op.
     expect(result.plainSynced).toEqual([{ id: "test-git", kind: "git", ref: "https://github.com/example/repo" }]);
-    // updateGitSource refreshes once into an isolated cache root. The indexer
-    // is deliberately told not to hydrate again, otherwise a second fetch
-    // could bypass the audit boundary.
     expect(syncSpy).toHaveBeenCalledTimes(1);
-    expect(syncSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "test-git" }),
-      expect.objectContaining({ force: true, writable: false, cacheRootDir: expect.any(String) }),
-    );
-    // The audited mirror was published to the live cache path.
-    const livePaths = gitProvider.getCachePaths("https://github.com/example/repo");
-    expect(fs.existsSync(path.join(livePaths.repoDir, "knowledge"))).toBe(true);
+    expect(syncSpy).toHaveBeenCalledWith(expect.objectContaining({ name: "test-git" }), false);
+    expect(fs.existsSync(path.join(bundleCheckoutDir("test-git"), "knowledge"))).toBe(true);
     syncSpy.mockRestore();
   });
 });
 
 // ── Regression: update preserves source classification for writable github: entries ──
 
-describe("update preserves entry.source for writable installed entries", () => {
-  test("updating a github: entry stored as source:git preserves source:git and writable:true", async () => {
-    const stashRoot = createTmpDir("akm-qa-writable-stash-");
-    makeStashDir(stashRoot);
-    fs.writeFileSync(path.join(stashRoot, "knowledge", "revision.md"), "writable old\n");
-    const init = gitProvider.runGit(["init", stashRoot]);
-    if (init.status !== 0) throw new Error(init.stderr.trim() || "git init failed");
-    git(stashRoot, ["config", "user.name", "AKM QA"]);
-    git(stashRoot, ["config", "user.email", "qa@example.invalid"]);
-    git(stashRoot, ["remote", "add", "origin", "https://github.com/dimm-city/agent-stash.git"]);
-    git(stashRoot, ["add", "-A"]);
-    git(stashRoot, ["commit", "-m", "old revision"]);
-    const oldHead = git(stashRoot, ["rev-parse", "HEAD"]);
-    const oldBranch = git(stashRoot, ["symbolic-ref", "--short", "HEAD"]);
-    const oldOrigin = git(stashRoot, ["remote", "get-url", "origin"]);
-    const cacheDir = createTmpDir("akm-qa-writable-cache-");
-
+describe("re-adding a writable git bundle", () => {
+  test("without --writable keeps it writable and brings its checkout up to date as writable", async () => {
     saveConfig({
       semanticSearchMode: "off",
       bundles: {
@@ -480,139 +446,18 @@ describe("update preserves entry.source for writable installed entries", () => {
         },
       },
     });
-    seedLockEntries([
-      {
-        id: "dimm-city-agent-stash",
-        source: "git",
-        ref: "github:dimm-city/agent-stash",
-        localRoot: stashRoot,
-        installedAt: "2026-04-22T16:39:07.564Z",
-        resolvedRevision: oldHead,
-      },
-    ]);
-
-    // syncFromRef for a github: ref returns source: "github" — this is what
-    // triggered the bug: updateRegistryEntry was using synced.source ("github")
-    // instead of entry.source ("git"), causing the validator to reject writable:true.
-    let auditedHead = "";
-    const syncSpy = spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
-      const stagedRoot = options?.writableRoot;
-      if (!stagedRoot) throw new Error("writable update did not pass a staged root");
-      fs.writeFileSync(path.join(stagedRoot, "knowledge", "revision.md"), "writable audited new\n");
-      git(stagedRoot, ["add", "-A"]);
-      git(stagedRoot, ["commit", "-m", "audited revision"]);
-      auditedHead = git(stagedRoot, ["rev-parse", "HEAD"]);
-      return {
-        id: "github:dimm-city/agent-stash",
-        source: "github",
-        ref: "github:dimm-city/agent-stash",
-        artifactUrl: "https://github.com/dimm-city/agent-stash.git",
-        contentDir: stagedRoot,
-        cacheDir,
-        extractedDir: stagedRoot,
-        syncedAt: new Date().toISOString(),
-        resolvedRevision: auditedHead,
-      };
-    });
-    const mirrorSpy = spyOn(gitProvider, "syncMirroredRepo").mockResolvedValue({
-      id: "github:dimm-city/agent-stash",
-      source: "git",
-      ref: "github:dimm-city/agent-stash",
-      artifactUrl: "https://github.com/dimm-city/agent-stash.git",
-      contentDir: stashRoot,
-      cacheDir,
-      extractedDir: stashRoot,
-      syncedAt: new Date().toISOString(),
-      writable: true,
-    });
-
-    let result: Awaited<ReturnType<typeof akmUpdate>>;
-    try {
-      result = await akmUpdate({ target: "github:dimm-city/agent-stash", stashDir });
-      expect(syncSpy).toHaveBeenCalledTimes(1);
-      const updateOptions = syncSpy.mock.calls[0]?.[1];
-      expect(updateOptions).toEqual(
-        expect.objectContaining({
-          force: false,
-          writable: true,
-          writableRoot: expect.stringContaining(".akm-update-stage-"),
-        }),
-      );
-      expect(updateOptions?.writableRoot).not.toBe(stashRoot);
-      const stagedWritableRoot = updateOptions?.writableRoot;
-      if (!stagedWritableRoot) throw new Error("update did not pass a staged writable root");
-      expect(updateOptions?.writableRequiredRoots).toEqual([stagedWritableRoot]);
-    } finally {
-      syncSpy.mockRestore();
-      mirrorSpy.mockRestore();
-    }
-
-    expect(result).toBeDefined();
-
-    const config = loadConfig();
-    const bundle = Object.values(config.bundles ?? {}).find((b) => b.registryId === "github:dimm-city/agent-stash");
-    expect(bundle).toBeDefined();
-    // Desired descriptor stays byte-for-byte policy-equivalent; only resolved lock state advances.
-    expect(bundle?.git).toBe("https://github.com/dimm-city/agent-stash.git");
-    expect(bundle?.writable).toBe(true);
-    expect(bundle?.adapter).toBe("okf");
-    // resolved revision lives in the lock and should be updated
-    const lock = readLockfile().find((e) => e.ref === "github:dimm-city/agent-stash");
-    expect(lock?.source).toBe("git");
-    expect(lock?.resolvedRevision).toBe(auditedHead);
-    expect(git(stashRoot, ["rev-parse", "HEAD"])).toBe(auditedHead);
-    expect(git(stashRoot, ["symbolic-ref", "--short", "HEAD"])).toBe(oldBranch);
-    expect(git(stashRoot, ["remote", "get-url", "origin"])).toBe(oldOrigin);
-  });
-
-  test("re-adding a writable install without --writable preserves and updates its checkout in place", async () => {
-    const stashRoot = createTmpDir("akm-qa-readd-writable-");
-    makeStashDir(stashRoot);
-    const cacheDir = createTmpDir("akm-qa-readd-cache-");
-    saveConfig({
-      semanticSearchMode: "off",
-      bundles: {
-        "dimm-city-agent-stash": {
-          git: "https://github.com/dimm-city/agent-stash.git",
-          registryId: "github:dimm-city/agent-stash",
-          adapter: "okf",
-          writable: true,
-        },
-      },
-    });
-    seedLockEntries([
-      {
-        id: "dimm-city-agent-stash",
-        source: "github",
-        ref: "github:dimm-city/agent-stash",
-        localRoot: stashRoot,
-        installedAt: "2026-04-22T16:39:07.564Z",
-      },
-    ]);
-    const syncSpy = spyOn(syncFromRefModule, "syncFromRef").mockResolvedValue({
-      id: "github:dimm-city/agent-stash",
-      source: "github",
-      ref: "github:dimm-city/agent-stash",
-      artifactUrl: "https://github.com/dimm-city/agent-stash.git",
-      contentDir: stashRoot,
-      cacheDir,
-      extractedDir: stashRoot,
-      syncedAt: new Date().toISOString(),
-      writable: true,
-    });
+    const update = mockGitClone();
     try {
       await akmAdd({ ref: "github:dimm-city/agent-stash" });
-      expect(syncSpy).toHaveBeenCalledWith("github:dimm-city/agent-stash", {
-        writable: true,
-        writableRoot: stashRoot,
-        writableRequiredRoots: [stashRoot],
-      });
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ name: "dimm-city-agent-stash" }), true);
     } finally {
-      syncSpy.mockRestore();
+      update.mockRestore();
     }
 
-    expect(readLockfile().find((entry) => entry.id === "dimm-city-agent-stash")?.localRoot).toBe(stashRoot);
-    expect(loadConfig().bundles?.["dimm-city-agent-stash"]?.writable).toBe(true);
+    const bundle = loadConfig().bundles?.["dimm-city-agent-stash"];
+    expect(bundle?.writable).toBe(true);
+    expect(bundle?.adapter).toBe("okf");
+    expect(readLockfile()).toEqual([]);
   });
 });
 
@@ -726,7 +571,9 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
     });
     seedLockEntries([{ id: "managed", source: "npm", ref: "npm:managed", localRoot: disabledManagedRoot }]);
     const managedSync = spyOn(syncFromRefModule, "syncFromRef").mockRejectedValue(new Error("disabled managed synced"));
-    const plainSync = spyOn(gitProvider, "syncMirroredRepo").mockRejectedValue(new Error("disabled plain synced"));
+    const plainSync = spyOn(gitCheckout, "updateBundleCheckout").mockImplementation(() => {
+      throw new Error("disabled plain synced");
+    });
 
     try {
       const result = await akmUpdate({ all: true, stashDir });
@@ -746,7 +593,7 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
       semanticSearchMode: "off",
       bundles: { plain: { git: "https://github.com/example/plain.git", enabled: false } },
     });
-    const plainSync = mockGitMirror();
+    const plainSync = mockGitClone();
 
     try {
       await akmUpdate({ target: "plain", stashDir });
@@ -772,7 +619,7 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
       },
     });
 
-    const gitSyncSpy = mockGitMirror();
+    const gitSyncSpy = mockGitClone();
     const npmSyncSpy = mockNpmFetch();
 
     let result: Awaited<ReturnType<typeof akmUpdate>>;
@@ -815,6 +662,67 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
     // The npm source must now be a genuine managed install (lock-backed).
     const npmLock = readLockfile().find((entry) => entry.id === "left-pad");
     expect(npmLock?.resolvedVersion).toBe("1.3.0");
+  });
+
+  test("fetches every source first, then builds the index once", async () => {
+    const fsDir = createTmpDir("akm-r015-one-build-");
+    makeStashDir(fsDir);
+    saveConfig({
+      semanticSearchMode: "off",
+      bundles: {
+        "local-fs": { path: fsDir, adapter: "akm", writable: true },
+        "mirror-git": { git: "https://github.com/example/mirror-git.git" },
+        "left-pad": { npm: "left-pad" },
+      },
+    });
+    const gitSyncSpy = mockGitClone();
+    const npmSyncSpy = mockNpmFetch();
+    const indexSpy = spyOn(indexerModule, "akmIndex");
+
+    try {
+      const result = await akmUpdate({ all: true, stashDir });
+      expect(result.processed.map((item) => item.id)).toEqual(["left-pad"]);
+      expect(result.plainSynced).toContainEqual({ id: "local-fs", kind: "filesystem", ref: fsDir });
+      expect(indexSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      gitSyncSpy.mockRestore();
+      npmSyncSpy.mockRestore();
+      indexSpy.mockRestore();
+    }
+  });
+
+  test("--all reports a failed npm install under its registry id, as a successful one is", async () => {
+    saveConfig({
+      semanticSearchMode: "off",
+      bundles: { "left-pad": { npm: "left-pad", registryId: "npm:left-pad" } },
+    });
+    seedLockEntries([{ id: "left-pad", source: "npm", ref: "npm:left-pad", localRoot: createTmpDir("akm-r015-id-") }]);
+    const npmSync = spyOn(syncFromRefModule, "syncFromRef").mockRejectedValue(new Error("registry down"));
+
+    try {
+      const result = await akmUpdate({ all: true, stashDir });
+      expect(result.skipped?.[0]).toMatchObject({ id: "npm:left-pad", kind: "npm", status: "failed" });
+    } finally {
+      npmSync.mockRestore();
+    }
+  });
+
+  test("a path bundle with a lock row an older akm wrote is a filesystem bundle, and remove drops the row", async () => {
+    const fsDir = createTmpDir("akm-r015-local-lock-");
+    makeStashDir(fsDir);
+    saveConfig({ semanticSearchMode: "off", bundles: { notes: { path: fsDir, adapter: "akm", writable: true } } });
+    seedLockEntries([{ id: "notes", source: "local", ref: fsDir, localRoot: fsDir }]);
+
+    for (const input of [{ target: "notes" }, { all: true }]) {
+      const result = await akmUpdate({ ...input, stashDir });
+      expect(result.processed).toEqual([]);
+      expect(result.plainSynced).toEqual([{ id: "notes", kind: "filesystem", ref: fsDir }]);
+    }
+
+    const removed = await akmRemove({ target: "notes", stashDir });
+    expect(removed.removed).toMatchObject({ id: "notes", source: "filesystem", stashRoot: fsDir });
+    expect(readLockfile()).toEqual([]);
+    expect(fs.existsSync(fsDir)).toBe(true);
   });
 
   test("akm bundle update <plain-npm-name> promotes it to a managed install instead of the wrong 'local directory' error", async () => {

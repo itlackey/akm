@@ -50,11 +50,11 @@ function disposableBinaryPath(name: string): string {
   return binaryPath;
 }
 
-/** A stand-in `akm-migrate` whose plan says everything is current. */
+/** A stand-in installed akm whose `akm migrate apply` plan says everything is current. */
 const currentMigrator = {
-  runMigrationTool: async (_args: readonly string[]) => ({
+  runInstalledAkm: async (_args: readonly string[]) => ({
     status: 0,
-    stdout: JSON.stringify({ schemaVersion: 1, status: "current", blockers: [] }),
+    stdout: JSON.stringify({ schemaVersion: 1, status: "current", blockers: [], ok: true }),
     stderr: "",
   }),
 };
@@ -815,7 +815,7 @@ describe("performUpgrade", () => {
         const result = await performUpgrade(
           { currentVersion: "0.0.13", latestVersion: "0.0.14", updateAvailable: true, installMethod: "npm" },
           undefined,
-          { runMigrationTool: async () => ({ status: 0, stdout: JSON.stringify({ status: "current" }), stderr: "" }) },
+          { runInstalledAkm: async () => ({ status: 0, stdout: JSON.stringify({ status: "current" }), stderr: "" }) },
         );
         process.stdout.write(JSON.stringify(result.postUpgrade));
       `;
@@ -859,7 +859,7 @@ describe("performUpgrade", () => {
     expect(spawnSyncSpy).toHaveBeenCalledTimes(2);
   });
 
-  // ── `akm upgrade` ends with `akm-migrate apply`, install or no install ────
+  // ── `akm upgrade` ends with `akm migrate apply`, install or no install ────
   //
   // `--state-only` (0.9.8) made migration 018 reachable, but only for a human
   // who typed it; an image that ships akm has nothing to install and nobody in
@@ -871,7 +871,9 @@ describe("performUpgrade", () => {
     return mock(async (_args: readonly string[]) => {
       order?.push("migrate");
       if (plan instanceof Error) throw plan;
-      return { status: plan.status === "blocked" ? 1 : 0, stdout: JSON.stringify(plan), stderr: "" };
+      // What `akm migrate apply --format json` prints: the plan, plus the output pipeline's `ok`.
+      const ok = plan.status !== "blocked";
+      return { status: ok ? 0 : 1, stdout: `${JSON.stringify({ ...plan, ok }, null, 2)}\n`, stderr: "" };
     });
   }
 
@@ -881,7 +883,7 @@ describe("performUpgrade", () => {
       order.push("spawn");
       return { status: 0, stdout: "", stderr: "" } as never;
     }) as never);
-    const runMigrationTool = migrator(
+    const runInstalledAkm = migrator(
       { status: "current", stateMigrations: { applied: ["018-drop-dead-lane-schema"] } },
       order,
     );
@@ -889,14 +891,16 @@ describe("performUpgrade", () => {
     const result = await performUpgrade(
       { currentVersion: "0.0.13", latestVersion: "0.0.14", updateAvailable: true, installMethod: "npm" },
       { skipPostUpgrade: true },
-      { runMigrationTool },
+      { runInstalledAkm },
     );
 
     expect(result.upgraded).toBe(true);
-    expect(runMigrationTool).toHaveBeenCalledTimes(1);
-    expect(runMigrationTool.mock.calls[0]?.[0]).toEqual(["apply"]);
-    expect(result.migration?.status).toBe("current");
-    expect(result.migration?.stateMigrations).toEqual({ applied: ["018-drop-dead-lane-schema"] });
+    expect(runInstalledAkm).toHaveBeenCalledTimes(1);
+    expect(runInstalledAkm.mock.calls[0]?.[0]).toEqual(["migrate", "apply", "--format", "json"]);
+    expect(result.migration).toEqual({
+      status: "current",
+      stateMigrations: { applied: ["018-drop-dead-lane-schema"] },
+    });
     // Install and version check first, THEN the migrator: it is the one the install just put on disk.
     expect(order).toEqual(["spawn", "spawn", "migrate"]);
     expect(spawnSyncSpy).toHaveBeenCalledTimes(2);
@@ -908,7 +912,7 @@ describe("performUpgrade", () => {
       stdout: "",
       stderr: "",
     } as never);
-    const runMigrationTool = migrator({
+    const runInstalledAkm = migrator({
       status: "current",
       stateMigrations: { applied: ["018-drop-dead-lane-schema"] },
     });
@@ -916,10 +920,10 @@ describe("performUpgrade", () => {
     const result = await performUpgrade(
       { currentVersion: "0.9.8", latestVersion: "0.9.8", updateAvailable: false, installMethod: "npm" },
       undefined,
-      { runMigrationTool },
+      { runInstalledAkm },
     );
 
-    expect(runMigrationTool).toHaveBeenCalledTimes(1);
+    expect(runInstalledAkm).toHaveBeenCalledTimes(1);
     expect(result.upgraded).toBe(false);
     expect(result.message).toContain("already the latest");
     expect(result.migration?.status).toBe("current");
@@ -936,16 +940,16 @@ describe("performUpgrade", () => {
     const installMethod = detectInstallMethod(signals);
     expect(installMethod).toBe("package-local");
     expect(getPackageManagerUpgradeCommand(installMethod)).toBeUndefined();
-    const runMigrationTool = migrator({ status: "current" });
+    const runInstalledAkm = migrator({ status: "current" });
     const result = await performUpgrade(
       { currentVersion: "0.9.8", latestVersion: "0.10.0", updateAvailable: true, installMethod },
       { force: true },
-      { runMigrationTool },
+      { runInstalledAkm },
     );
     expect(result.upgraded).toBe(false);
     expect(result.installMethod).toBe("package-local");
     expect(result.message).toContain("upgrade that package");
-    expect(runMigrationTool).toHaveBeenCalledTimes(1);
+    expect(runInstalledAkm).toHaveBeenCalledTimes(1);
   });
 
   test("a package-local install never runs a package manager: the parent package owns the binary", async () => {
@@ -956,18 +960,18 @@ describe("performUpgrade", () => {
       stdout: "",
       stderr: "",
     } as never);
-    const runMigrationTool = migrator({ status: "current" });
+    const runInstalledAkm = migrator({ status: "current" });
 
     const result = await performUpgrade(
       { currentVersion: "0.8.14", latestVersion: "0.9.8", updateAvailable: true, installMethod: "package-local" },
       undefined,
-      { runMigrationTool },
+      { runInstalledAkm },
     );
 
     expect(spawnSyncSpy).not.toHaveBeenCalled();
     expect(result.upgraded).toBe(false);
     expect(result.message).toContain("dependency of the package at");
-    expect(runMigrationTool).toHaveBeenCalledTimes(1);
+    expect(runInstalledAkm).toHaveBeenCalledTimes(1);
     expect(result.migration?.status).toBe("current");
   });
 
@@ -981,41 +985,41 @@ describe("performUpgrade", () => {
       stdout: "",
       stderr: "npm error code EACCES\nnpm error path /usr/local/lib/node_modules/akm-cli",
     } as never);
-    const runMigrationTool = migrator({ status: "current" });
+    const runInstalledAkm = migrator({ status: "current" });
 
     await expect(
       performUpgrade(
         { currentVersion: "0.9.6", latestVersion: "0.9.8", updateAvailable: true, installMethod: "npm" },
         undefined,
-        { runMigrationTool },
+        { runInstalledAkm },
       ),
     ).rejects.toThrow(/EACCES[\s\S]*Pending migrations ran anyway \(status: current\)/);
-    expect(runMigrationTool).toHaveBeenCalledTimes(1);
+    expect(runInstalledAkm).toHaveBeenCalledTimes(1);
     expect(spawnSyncSpy).toHaveBeenCalledTimes(1);
   });
 
   test("a migrator that cannot run is reported as failed, never thrown, so the install outcome survives", async () => {
     spyOn(childProcess, "spawnSync").mockReturnValue({ status: 0, stdout: "", stderr: "" } as never);
-    const runMigrationTool = migrator(new Error("Cannot start the standalone akm-migrate tool: ENOENT"));
+    const runInstalledAkm = migrator(new Error("Cannot start the installed akm (akm): ENOENT"));
 
     const result = await performUpgrade(
       { currentVersion: "0.9.8", latestVersion: "0.9.8", updateAvailable: false, installMethod: "npm" },
       undefined,
-      { runMigrationTool },
+      { runInstalledAkm },
     );
 
     expect(result.migration?.status).toBe("failed");
-    expect(result.migration?.error).toContain("Cannot start the standalone akm-migrate tool");
+    expect(result.migration?.error).toContain("Cannot start the installed akm");
   });
 
   test("a blocked migration is reported verbatim", async () => {
     spyOn(childProcess, "spawnSync").mockReturnValue({ status: 0, stdout: "", stderr: "" } as never);
-    const runMigrationTool = migrator({ status: "blocked", blockers: ["tasks/nightly.yml: invalid-v2-task"] });
+    const runInstalledAkm = migrator({ status: "blocked", blockers: ["tasks/nightly.yml: invalid-v2-task"] });
 
     const result = await performUpgrade(
       { currentVersion: "0.9.8", latestVersion: "0.9.8", updateAvailable: false, installMethod: "npm" },
       undefined,
-      { runMigrationTool },
+      { runInstalledAkm },
     );
 
     expect(result.migration?.status).toBe("blocked");

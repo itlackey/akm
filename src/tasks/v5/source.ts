@@ -73,7 +73,8 @@ const TASK_KEYS = [
 ];
 const STEP_KEYS = ["name", ...COMMAND_KEYS, ...OPTION_KEYS];
 const SCHEDULE_ENTRY_KEYS = ["cron", "inputs", "env", "secret", "timeout"] as const;
-const FAMILY_KIND = { tasks: "tasks", commands: "commands", scripts: "scripts", agents: "agents" } as const;
+/** The kind of asset a step's ref names, by the family the ref starts with (in an `akm` bundle, the asset's folder). */
+export const FAMILY_KIND = { tasks: "tasks", commands: "commands", scripts: "scripts", agents: "agents" } as const;
 
 export type TaskV5RefKind = (typeof FAMILY_KIND)[keyof typeof FAMILY_KIND];
 export type TaskV5CommandKind = TaskV5RefKind | "exec" | "prompt";

@@ -21,17 +21,19 @@ import { defineCommand } from "citty";
 import {
   defineJsonCommand,
   EXIT_CODES,
+  emitJsonError,
   GLOBAL_OUTPUT_ARGS,
   output,
   outputWithExitCode,
   runWithJsonErrors,
 } from "../../cli/shared";
 import { noteUpgrade } from "../../cli/usage-kinds";
+import { toErrorMessage } from "../../core/common";
 import { pkgVersion } from "../../version";
 import { runUpgrade } from "./plugin-upgrade";
 import { checkForUpdate, performUpgrade } from "./self-update";
 import { akmClone } from "./source-clone";
-import { akmSync } from "./sync";
+import { akmSync, akmSyncAll } from "./sync";
 
 export const upgradeCommand = defineJsonCommand({
   meta: {
@@ -101,7 +103,16 @@ async function runSyncBody(args: { name?: string; message?: string; push?: boole
     // The optional `name` positional is safe to trust: the global output flags
     // are declared on the command (GLOBAL_OUTPUT_ARGS), so `akm sync --format
     // json` parses `json` as the flag's value, never as a stash name.
-    output("sync", akmSync(args));
+    const result = args.name === undefined && args.push !== false ? akmSyncAll(args) : akmSync(args);
+    if (!("bundles" in result)) return output("sync", result);
+    const failed = result.bundles.some((entry) => "error" in entry);
+    const bundles = result.bundles.map((entry) =>
+      "error" in entry ? { name: entry.name, error: toErrorMessage(entry.error) } : entry,
+    );
+    outputWithExitCode("sync", { ...result, bundles }, failed ? EXIT_CODES.GENERAL : undefined);
+    // A primary that failed also reads as it does alone: its error, with its exit code.
+    const [primary] = result.bundles;
+    if (primary && "error" in primary) emitJsonError(primary.error);
   });
 }
 

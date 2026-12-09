@@ -86,7 +86,6 @@ const DEPRECATIONS: readonly Deprecation[] = [
   { path: ["show"], flag: "--context", value: "lead", use: "`--lead`" },
   { path: ["show"], flag: "--max-chars", use: "`--max-tokens`" },
   { path: ["lint"], flag: "--auto-fix", use: "`--fix`" },
-  { path: ["migrate", "apply"], flag: "--dry-run", use: "`akm migrate status [<file>...]`" },
   {
     path: ["hints"],
     flag: "--detail",
@@ -152,6 +151,8 @@ const DEPRECATED_ENV: readonly {
       v.trim() !== "" && p[0] === "search" && ["registry", "all"].includes(i.getFlagValue("--from") ?? ""),
     use: "use config `registries` (`akm registry add`)",
   },
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   {
     name: "AKM_BUNDLE_DIR",
     // Every command that reads the config or a bundle resolves it; the text-only surfaces do not.

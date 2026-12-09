@@ -14,19 +14,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
-import { applyEngineKeysPlan, inspectEngineKeyFiles } from "../../../scripts/akm-migrate/migrate/engine-key-files";
+import { selectionFromArgs } from "../../../src/cli/selection";
+import { executionDefaultsFromFrontmatter } from "../../../src/core/adapter/execution-source";
+import { loadUserConfig, resetConfigCache } from "../../../src/core/config/config";
+import { executionDefaultsOf } from "../../../src/execution/source";
+import { resolveTarget } from "../../../src/integrations/agent/resolution";
+import { runMigration } from "../../../src/migrate/run";
+import { rememberEngineTargets, rememberedEngineTargets } from "../../../src/migrate/steps/config-file/retired-engines";
+import { applyEngineKeysPlan, inspectEngineKeyFiles } from "../../../src/migrate/steps/engine-keys/engine-key-files";
 import {
   planEngineKeyFile,
   planEngineKeys,
   type ResolveEngineKey,
-} from "../../../scripts/akm-migrate/migrate/engine-key-planner";
-import { runMigration } from "../../../scripts/akm-migrate/run-migrate";
-import { selectionFromArgs } from "../../../src/cli/selection";
-import { executionDefaultsFromFrontmatter } from "../../../src/core/adapter/execution-source";
-import { loadUserConfig, resetConfigCache } from "../../../src/core/config/config";
-import { rememberEngineTargets, rememberedEngineTargets } from "../../../src/core/config/retired-engines";
-import { executionDefaultsOf } from "../../../src/execution/source";
-import { resolveTarget } from "../../../src/integrations/agent/resolution";
+} from "../../../src/migrate/steps/engine-keys/engine-key-planner";
 import { freezeWorkflow } from "../../../src/workflows/freeze/freeze";
 import { loadWorkflowAsset } from "../../../src/workflows/runtime/workflow-asset-loader";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
@@ -241,7 +241,8 @@ describe("the step", () => {
       "workflows/nightly.md",
       "---\ntype: workflow\ndefaults:\n  engine: lab\nsteps:\n  - id: one\n    unit: { engine: claude }\n---\n",
     ],
-    task: ["tasks/daily.yml", "version: 4\nrun: echo hi\nengine: lab\n"],
+    // A task source the version 5 step leaves at version 4 (`shell: zsh` has no version 5 form), so this step rewrites it.
+    task: ["tasks/daily.yml", "version: 4\nshell: zsh\nrun: echo hi\nengine: lab\n"],
     untouched: ["knowledge/engine-notes.md", "---\ntitle: engines\nengine: postgres\n---\nBody.\n"],
   } as const;
 
@@ -264,7 +265,7 @@ describe("the step", () => {
       "---\ntype: workflow\ndefaults:\n  connection: lab\nsteps:\n  - id: one\n    unit: { harness: claude }\n---\n",
     );
     expect(fs.readFileSync(path.join(stash(), FILES.task[0]), "utf8")).toBe(
-      "version: 4\nrun: echo hi\nconnection: lab\n",
+      "version: 4\nshell: zsh\nrun: echo hi\nconnection: lab\n",
     );
     expect(fs.readFileSync(path.join(stash(), FILES.untouched[0]), "utf8")).toBe(FILES.untouched[1]);
 

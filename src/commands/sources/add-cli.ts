@@ -24,7 +24,7 @@ export function buildWebsiteOptions(args: Record<string, unknown>): { maxPages?:
 
 // ── HTTP safety check ─────────────────────────────────────────────────────────
 
-export function shouldWarnOnPlainHttp(ref: string): boolean {
+function shouldWarnOnPlainHttp(ref: string): boolean {
   if (!ref.startsWith("http://")) return false;
   try {
     const hostname = new URL(ref).hostname.toLowerCase();
@@ -39,6 +39,22 @@ export function shouldWarnOnPlainHttp(ref: string): boolean {
   } catch {
     return true;
   }
+}
+
+/** A plain-HTTP source URL is refused unless the person passed `--allow-insecure-transport`, and then warned about. */
+function assertTransportAllowed(ref: string, allowInsecureTransport: boolean): void {
+  if (!shouldWarnOnPlainHttp(ref)) return;
+  if (!allowInsecureTransport) {
+    throw new UsageError(
+      "Source URL uses plain HTTP (not HTTPS). An on-path attacker could substitute a malicious payload. " +
+        "Use https:// or pass --allow-insecure-transport if you have explicitly accepted the risk.",
+      "INVALID_FLAG_VALUE",
+      "Re-run with `--allow-insecure-transport` only after confirming the URL is trusted.",
+    );
+  }
+  warn(
+    "Warning: source URL uses plain HTTP (not HTTPS). --allow-insecure-transport was set; an on-path attacker could substitute a malicious payload.",
+  );
 }
 
 // ── Command definition ────────────────────────────────────────────────────────
@@ -97,19 +113,7 @@ export const addCommand = defineJsonCommand({
     // package spec for npm). Git is materialized below before success;
     // other providers remain declarative until bundle update.
     if (args.provider) {
-      if (shouldWarnOnPlainHttp(ref)) {
-        if (!allowInsecureTransport) {
-          throw new UsageError(
-            "Source URL uses plain HTTP (not HTTPS). An on-path attacker could substitute a malicious payload. " +
-              "Use https:// or pass --allow-insecure-transport if you have explicitly accepted the risk.",
-            "INVALID_FLAG_VALUE",
-            "Re-run with `--allow-insecure-transport` only after confirming the URL is trusted.",
-          );
-        }
-        warn(
-          "Warning: source URL uses plain HTTP (not HTTPS). --allow-insecure-transport was set; an on-path attacker could substitute a malicious payload.",
-        );
-      }
+      assertTransportAllowed(ref, allowInsecureTransport);
       let parsedOptions: Record<string, unknown> | undefined;
       if (args.options) {
         try {
@@ -164,19 +168,7 @@ export const addCommand = defineJsonCommand({
       return;
     }
 
-    if (shouldWarnOnPlainHttp(ref)) {
-      if (!allowInsecureTransport) {
-        throw new UsageError(
-          "Source URL uses plain HTTP (not HTTPS). An on-path attacker could substitute a malicious payload. " +
-            "Use https:// or pass --allow-insecure-transport if you have explicitly accepted the risk.",
-          "INVALID_FLAG_VALUE",
-          "Re-run with `--allow-insecure-transport` only after confirming the URL is trusted.",
-        );
-      }
-      warn(
-        "Warning: source URL uses plain HTTP (not HTTPS). --allow-insecure-transport was set; an on-path attacker could substitute a malicious payload.",
-      );
-    }
+    assertTransportAllowed(ref, allowInsecureTransport);
     const websiteOptions = buildWebsiteOptions(args);
 
     const result = await akmAdd({

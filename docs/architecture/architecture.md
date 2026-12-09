@@ -598,7 +598,7 @@ harness directly and starts it with the terminal inherited; a connection has
 nothing to start.
 
 A config in the older `engines` form is converted to `connections` and
-`harnesses` by one pure function (`src/core/config/convert-engines.ts`), in
+`harnesses` by one pure function (`src/migrate/steps/config-file/convert-engines.ts`), in
 memory on every load and permanently by `akm migrate apply`.
 
 Task execution and durable workflow dispatch use this runtime
@@ -613,9 +613,10 @@ or arbitrary remote action execution.
 
 Tasks are `tasks/<name>.yml` documents in task source v4 or the Experimental
 task source v5, `version: 5-beta.1` (`parseTaskSource`).
-Version 2 and 3 files are not read at runtime: they are refused with a message
-naming `akm migrate apply`, which converts them. Historical task-run metadata
-remains readable.
+Version 2 and 3 files are not read at runtime: they are older than the
+migration floor and are refused with its remedy (install akm 0.9.32, run its
+`akm migrate apply`, then upgrade). `akm migrate apply` converts version 4 files
+to version 5. Historical task-run metadata remains readable.
 
 ### In-tree LLM helpers (`src/llm/`)
 
@@ -752,7 +753,8 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/core/assets/` | the asset facade: the only way code outside `src/core/adapter/` finds, lists, types, validates, reads and writes assets, whichever adapter holds them (`read.ts`, `type.ts`, `write.ts`, `validate.ts`, `gate.ts`). `scripts/lint-asset-io.ts` fails `bun run lint` on asset I/O anywhere else (see [Adapters](adapters.md#the-facade-srccoreassets)) |
 | `src/core/config/config.ts` | config loading, validation, env resolution; the default connection and harness |
 | `src/core/config/credentials.ts` | `credentials.json` and the dispatch-time resolution of a connection's key (`$VAR`, else the stored entry) |
-| `src/core/config/convert-engines.ts` | the one conversion of the older `engines` / `defaults` form to `connections` / `harnesses`, called by the loader and by `akm migrate apply` |
+| `src/migrate/` | `akm migrate`: the migration floor (`floor.ts`), the ordered step list (`steps.ts`, `MIGRATION_STEPS`) and its runner (`run.ts`), one folder per step under `steps/`. `akm migrate` loads the runner on first use; the readers import the floor's remedy (`belowFloorRemedy`) and the config step's converters from here (see [Persisted-Data Compatibility](persisted-data-compat.md#what-akm-migrate-apply-converts)) |
+| `src/migrate/steps/config-file/convert-engines.ts` | the one conversion of the older `engines` / `defaults` form to `connections` / `harnesses`, called by the loader and by `akm migrate apply` |
 | `src/core/errors.ts` | error classes with stable codes and hints |
 | `src/core/parse.ts` | shared JSON parsing: think/fence stripping, balanced-brace extraction |
 | `src/core/concurrent.ts` | bounded concurrency pool (`concurrentMap`, default 1 worker) and keyed serialization |

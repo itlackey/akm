@@ -14,14 +14,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { main } from "../../../scripts/akm-migrate/main";
-import { applyTaskFilesV5Migration, inspectTaskFilesV5Migration } from "../../../scripts/akm-migrate/task-migrate";
 import { collectWorkflowFilesAdvisory } from "../../../src/commands/health/workflow-files";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { openStateDatabase } from "../../../src/core/state-db";
+import {
+  applyTaskFilesV5Migration,
+  inspectTaskFilesV5Migration,
+} from "../../../src/migrate/steps/task-v5/task-v5-migrate";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git-provider";
 import type { Database } from "../../../src/storage/database";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
 import { checkTaskV5 } from "../../../src/tasks/v5/check";
+import { TASK_SOURCE_V5_VERSION } from "../../../src/tasks/v5/source";
 import { harnessCalls, promptOf, writeFakeHarness } from "../../_helpers/engine-stubs";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
@@ -94,7 +98,9 @@ const withStep = (id: string, unit: string[], body: string): string =>
 
 async function convert(file: string) {
   const status = await applyTaskFilesV5Migration([file]);
-  return { status, file: status.files[0] as NonNullable<(typeof status.files)[number]> };
+  // The plan lists every version 4 task file too; the workflow's own entry is the one named.
+  const named = status.files.find((entry) => entry.filePath === fs.realpathSync(file));
+  return { status, file: named as NonNullable<typeof named> };
 }
 
 describe("a prose workflow", () => {
@@ -377,11 +383,12 @@ describe("a workflow that cannot convert", () => {
   });
 
   test("an existing task file is never overwritten", async () => {
-    const existing = put("tasks/weekly.yml", "version: 4\nrun: echo mine\n");
+    const mine = `version: ${TASK_SOURCE_V5_VERSION}\nexec: echo mine\n`;
+    const existing = put("tasks/weekly.yml", mine);
     const { file } = await convert(workflow("weekly", WEEKLY));
     expect(file).toMatchObject({ status: "blocked", reason: "task-file-exists" });
     expect(file.guidance).toContain("tasks/weekly.yml");
-    expect(read(existing)).toBe("version: 4\nrun: echo mine\n");
+    expect(read(existing)).toBe(mine);
   });
 
   test("a workflow the compiler refuses is reported with its errors", async () => {
@@ -426,6 +433,8 @@ describe("akm doctor", () => {
 
   test("`akm-migrate status` reports the same files and stays current, since apply converts only a named file", async () => {
     const file = workflow("weekly", WEEKLY);
+    // The sandbox's AKM_BUNDLE_DIR as the default bundle, so the config step has nothing to carry and only the workflow is left.
+    writeSandboxConfig({ defaultBundle: "stash", bundles: { stash: { path: storage.stashDir, writable: true } } });
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
       await main(["status"]);

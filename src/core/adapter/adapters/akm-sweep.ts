@@ -34,7 +34,7 @@ import type { Asset } from "../../assets/read";
 import { assetTypesByContent } from "../../assets/type";
 import { assetAtStoredKey, listBundleAssets } from "../../assets/validate";
 import { writeAssets } from "../../assets/write";
-import { compareCodePoints, isAkmRegistryCachePath } from "../../common";
+import { compareCodePoints } from "../../common";
 import type { AkmConfig } from "../../config/config";
 import { defaultExcludedTypes } from "../../config/schema/search";
 import { UsageError } from "../../errors";
@@ -569,7 +569,6 @@ function lintAkmSweep(run: LintRun): LintFindings {
           : (markdownAssets.get(subdir) ?? []).map((asset) => fileOfAsset(stashRoot, asset));
       let assetFiles = files;
       if (subdir === "workflows") {
-        assetFiles = assetFiles.filter((file) => !isAkmRegistryCachePath(file));
         const ownership = resolveWorkflowLintOwnership(stashRoot, assetFiles);
         assetFiles = ownership.files;
         flagged.push(...ownership.issues);
@@ -593,11 +592,6 @@ function lintAkmSweep(run: LintRun): LintFindings {
       }
 
       for (const filePath of assetFiles) {
-        // Skip registry-cached read-only files — --fix must not mutate them.
-        // Compare on a separator-normalized copy: on Windows these paths carry
-        // backslashes, so the forward-slash substring never matched and --fix
-        // rewrote files inside the registry cache.
-        if (isAkmRegistryCachePath(filePath)) continue;
         lintSweepFile(
           sweepFileOf(bundle, filePath, assetByFile.get(filePath), writer),
           subdir,

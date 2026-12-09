@@ -15,11 +15,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { runMigration } from "../../../scripts/akm-migrate/run-migrate";
 import { loadUserConfig, resetConfigCache } from "../../../src/core/config/config";
 import { getConfigDir, getConfigPath } from "../../../src/core/paths";
 import { resolveTarget, retiredEngineSelection } from "../../../src/integrations/agent/resolution";
 import { resolveIndexPassExecution } from "../../../src/llm/index-passes";
+import { runMigration } from "../../../src/migrate/run";
 import {
   type IsolatedAkmStorage,
   withEnvSync,
@@ -217,7 +217,10 @@ describe("a config that ran agent work on the user's own OpenCode", () => {
       "workflows/select.md",
       "---\ntype: workflow\ndefaults:\n  engine: opencode-workflow\nsteps:\n  - id: pick\n    unit: { engine: opencode-lab }\n  - id: judge\n    unit: { engine: opencode }\n---\n",
     );
-    write("tasks/daily.yml", "version: 4\nrun: echo hi\nengine: opencode-lab\n");
+    // Left at version 4 by the version 5 step (`shell: zsh` has no version 5 form), so the engine-key step rewrites it.
+    write("tasks/daily.yml", "version: 4\nshell: zsh\nrun: echo hi\nengine: opencode-lab\n");
+    // Converted to version 5 in the same run, under the name the engine has now.
+    write("tasks/judge.yml", "version: 4\nrun: echo hi\nengine: opencode\n");
 
     const plan = await runMigration({ apply: true });
 
@@ -226,6 +229,8 @@ describe("a config that ran agent work on the user's own OpenCode", () => {
     expect(read("commands/summarize.md")).toContain("harness: opencode-workflow");
     expect(read("agents/reviewer.md")).toContain("harness: opencode-lab");
     expect(read("tasks/daily.yml")).toContain("harness: opencode-lab");
+    expect(read("tasks/judge.yml")).toContain("version: 5-beta.");
+    expect(read("tasks/judge.yml")).toContain("\nharness: default\n");
     // `opencode` is the harness now called `default`.
     expect(read("workflows/select.md")).toBe(
       "---\ntype: workflow\ndefaults:\n  harness: opencode-workflow\nsteps:\n  - id: pick\n    unit: { harness: opencode-lab }\n  - id: judge\n    unit: { harness: default }\n---\n",
@@ -278,6 +283,9 @@ describe("an opencode-sdk engine that ran over an llmEngine", () => {
 describe("a config with only an agent engine and no defaults.llmEngine", () => {
   test("model work runs on the harness after the migration, as the note says; modelWork: false turns it off", async () => {
     writeSandboxConfig({
+      // The sandbox's AKM_BUNDLE_DIR, already the default bundle, so the step has no bundle to carry into config.
+      defaultBundle: "primary",
+      bundles: { primary: { path: storage.stashDir, writable: true } },
       engines: { opencode: { kind: "agent", platform: "opencode-sdk", model: "openai/gpt-x" } },
       defaults: { engine: "opencode" },
     });

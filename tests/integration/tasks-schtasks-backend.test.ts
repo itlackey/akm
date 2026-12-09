@@ -1,4 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  applySchedulerMigration,
+  inspectSchedulerMigration,
+} from "../../src/migrate/steps/scheduler/scheduler-migrate";
+import { setSchedulerRefEnabled } from "../../src/tasks/activation-config";
 import { decodeCommandOutput, escapeXml } from "../../src/tasks/backends/exec-utils";
 import type { SchtasksExec, SchtasksFs } from "../../src/tasks/backends/schtasks";
 import {
@@ -9,6 +16,8 @@ import {
 } from "../../src/tasks/backends/schtasks";
 import type { InstalledSchedulerBinding } from "../../src/tasks/backends/types";
 import type { SchedulerBinding } from "../../src/tasks/scheduler-binding";
+import { sandboxRowEnvironment } from "../_helpers/row-environment";
+import { sandboxStashDir } from "../_helpers/sandbox";
 import {
   type SchedulerBackendContractDriver,
   schedulerBackendConformance,
@@ -846,6 +855,36 @@ function schtasksContractDriver(): SchedulerBackendContractDriver {
 }
 
 schedulerBackendConformance({ name: "schtasks", create: schtasksContractDriver });
+
+describe("schtasks: akm migrate apply", () => {
+  test("moves an id-form row to the dispatch row, and then reports current", async () => {
+    const stash = sandboxStashDir();
+    try {
+      const tasksDir = path.join(stash.dir, "tasks");
+      fs.mkdirSync(tasksDir, { recursive: true });
+      fs.writeFileSync(path.join(tasksDir, "ping.yml"), 'version: 4\nrun: echo ping\nschedule: "0 9 * * *"\n', "utf8");
+      const bundleName = path.basename(stash.dir).toLowerCase();
+      setSchedulerRefEnabled(`${bundleName}//tasks/ping`, true);
+      const scheduler = fakeTaskScheduler();
+      const legacy: SchedulerBinding = {
+        ...makeTask("0 9 * * *"),
+        logicalSource: { kind: "task", ref: `${bundleName}//tasks/ping` },
+        invocation: ["task", "run", "ping", "--bundle", bundleName, "--scheduled"],
+      };
+      await scheduler.backend.install(legacy, { environment: sandboxRowEnvironment(stash.dir) });
+
+      expect((await inspectSchedulerMigration({ backend: scheduler.backend })).scheduler?.rows).toEqual(["ping"]);
+      expect((await applySchedulerMigration({ backend: scheduler.backend })).status).toBe("current");
+
+      expect([...scheduler.tasks.keys()]).toEqual(["\\akm\\dispatch"]);
+      const rows = (await scheduler.backend.list()) as Array<{ id: string; invocation?: string[] }>;
+      expect(rows.map((row) => [row.id, row.invocation])).toEqual([["dispatch", ["task", "dispatch"]]]);
+      expect(await inspectSchedulerMigration({ backend: scheduler.backend })).toEqual({ status: "current" });
+    } finally {
+      stash.cleanup();
+    }
+  });
+});
 
 describe("schtasks backend install", () => {
   test("registers the XML through /Create /XML <temp> /F and removes the temp file", () => {

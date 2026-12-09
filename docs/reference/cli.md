@@ -77,8 +77,7 @@ and a task that runs a workflow (workflows go in 0.11), `agent <ref>`,
 `remember --show-similar` (no replacement flag),
 `proposal reject --yes` (no longer needed), `upgrade --next` and `--timeout-ms`.
 Since 0.10.261122 these also print the line: `show --max-chars` (use `--max-tokens`),
-`lint --auto-fix` (use `--fix`), `migrate apply --dry-run` (use `akm migrate
-status`), `task add --rebind` (use `akm doctor scheduler sync --rebind`), global
+`lint --auto-fix` (use `--fix`), `task add --rebind` (use `akm doctor scheduler sync --rebind`), global
 `--output` (redirect stdout), `--format yaml` (use `--format json` or `text`),
 `hints --detail full` (use `akm hints`, `akm help <command>` and this reference),
 `--detail agent` on `search`, `curate` and `show` (use `--detail normal`), and,
@@ -144,10 +143,9 @@ and `secret run`), document payloads (`help`,
 documented shell-substitution primitive — wrapping it in an envelope would
 break `$(akm env path <ref>)` substitutions). Passing `--format` to one of
 those **warns on stderr** and is otherwise ignored; the exempt set is declared
-in `src/output/format-exempt.ts`. `migrate status`/`apply` invoke the packaged
-task migrator but are NOT exempt: the CLI parses its task plan and renders it
-through the normal `--format` pipeline, so `text`/`md`/`yaml` genuinely
-reformat it.
+in `src/output/format-exempt.ts`. `migrate status`/`apply` are NOT exempt: they
+run the migrator in process and render its plan through the normal `--format`
+pipeline, so `text`/`md`/`yaml` genuinely reformat it.
 
 Scripted `setup` modes emit a normal format-aware result. Interactive `setup`
 is a terminal UI and emits no result document. `agent` leaves inherited child
@@ -578,7 +576,8 @@ none for the default. Only one installation per user can use dispatch mode;
 installed. In dispatch mode an
 `@reboot` entry never starts, and sync reports it. Per-task rows are
 Deprecated and removed in 0.11, where the dispatch row is the only entry;
-a sync that writes them says so in `warnings`.
+a sync that writes them says so in `warnings`. `akm migrate apply` makes the same
+switch (its `scheduler` step, under [migrate](#migrate)).
 
 `akm doctor explain <ref>` takes a task ref or id (`--bundle` selects the
 bundle), or a workflow ref (`workflows/<name>`), and prints the same secret-free,
@@ -1322,7 +1321,7 @@ to run `akm bundle add <origin>` first.
 
 **Deprecated** (see [STABILITY.md](../../STABILITY.md)): workflows, the workflow asset format, the engine and every
 `akm workflow` command are removed in 0.11, where tasks with ordered steps replace them. Nothing changes in 0.10.x.
-Start runs with `akm run <ref>`; `akm migrate apply` converts workflow files in 0.11.
+Start runs with `akm run <ref>`; `akm migrate apply workflows/<name>.md` makes a task from a workflow file.
 
 Author, inspect, and execute structured workflow assets.
 
@@ -1603,7 +1602,7 @@ See [Workflows](workflows.md) for the complete authoring contract.
 | Input | What happens |
 | --- | --- |
 | `akm bundle add ~/.claude/skills` | Registers a local directory as a `filesystem` source |
-| `akm bundle add github:owner/repo` | Clones the repo into akm's cache as a `git` source |
+| `akm bundle add github:owner/repo` | Clones the repo into `<data dir>/bundles/<name>` as a `git` source |
 | `akm bundle add @scope/pkg` | Installs the npm package as an `npm` source |
 | `akm bundle add https://docs.example.com` | Crawls and caches a website as a `website` source |
 | `akm bundle add akm --adapter secret-tool` | Adds the keyring `akm` as a `location` bundle (`--adapter azure-key-vault`: a vault); the ref is the store's name |
@@ -1660,6 +1659,16 @@ akm bundle update <name>
 
 `root` is relative to the detected stash root of the checkout, not always the
 repo root, and takes effect on the next `bundle update` or `akm index`.
+
+Every git bundle, writable or read-only, is a full clone at
+`<data dir>/bundles/<name>`, made by `akm bundle add` or `akm setup`; `akm
+bundle update` clones a git bundle that has none. No `akm.lock` row is written
+for a git bundle. A checkout an older akm kept in its cache is still read until
+`akm migrate apply` moves it there (see [migrate](#migrate)).
+
+A detached checkout cannot be a bundle: `akm bundle add` refuses a local
+directory that is a git checkout with a detached HEAD, naming it. Check out a
+branch first.
 
 #### Env files and process-hijacking keys
 
@@ -1752,18 +1761,32 @@ akm bundle remove my-provider --yes        # Skip the confirmation prompt
 | --- | --- |
 | `-y`, `--yes` | Skip the confirmation prompt |
 
-Removing a git bundle deletes or abandons its checkout, so it is refused (exit 78,
-`SOURCE_HAS_LOCAL_WORK`) while the checkout holds local work: uncommitted files
-(up to five are named) or commits that are not on its upstream. The error names
-the checkout, the paths and the commits. Push, move or discard them, then remove
-again; there is no flag that bypasses the refusal.
+A writable git bundle is unregistered and its checkout is left on disk, since it
+can hold work akm cannot see (ignored files such as `env/` and `secrets/`, stashes,
+other branches). So is a checkout an older akm kept anywhere but
+`<data dir>/bundles/<name>`, writable or not. The result names it in
+`removed.keptCheckout` and a warning names it: `Git bundle "<name>": the checkout
+at <dir> was left on disk; delete it when you no longer need it, or re-add with
+--writable to use it again`.
+
+akm deletes only what it created: a read-only bundle's clone in
+`<data dir>/bundles`, or a read-only snapshot inside akm's cache. Removing a
+read-only clone is refused (exit 78, `SOURCE_HAS_LOCAL_WORK`) while it holds local
+work: uncommitted files (up to five are named) or commits that are not on its
+upstream. The error names the checkout, the paths and the commits. Push, move or
+discard them, then remove again; there is no flag that bypasses the refusal.
+Ignored files are not local work: they are deleted with the clone.
 
 ### bundle update
 
-Update one bundle, or refresh every configured bundle with `--all`. Git, npm,
-and website candidates are staged before they replace the active
-generation. Filesystem bundles require no hydration; update reconciles their
-current files into the index immediately.
+Update one bundle, or refresh every configured bundle with `--all`. A git
+bundle's checkout is pulled in place: a git bundle and a path bundle whose
+directory is a git checkout are brought up to date the same way, described
+below. A git bundle with no checkout is cloned into `<data dir>/bundles/<name>`.
+Updating a read-only git snapshot an older akm extracted, with no `.git`,
+fails, naming `akm migrate apply`, which clones it. Filesystem bundles
+require no hydration; update reconciles their current files into the index
+immediately.
 
 ```sh
 akm bundle update npm:@scope/pkg
@@ -1778,55 +1801,66 @@ akm bundle update --all --force   # Force fresh download even if version is unch
 | `--allow-dangerous-env-keys` | Deprecated, no effect. An update no longer scans env files for process-hijacking keys. Accepted through 0.10 so existing scripts keep working. |
 | `-y`, `--yes` | Deprecated, no effect. An update never asks before pruning old install directories of a read-only bundle; they are a re-fetchable cache. Accepted through 0.10 so existing scripts keep working. |
 
-A read-only git or npm bundle whose upstream revision still matches its lock
+A read-only npm bundle whose upstream revision still matches its lock
 is left exactly as it is: nothing is fetched or replaced, and the update
 reports it as unchanged, with the `installedAt` of the install that is there.
-An update never deletes unpushed commits or uncommitted files in a git checkout:
-a read-only refresh that would replace a checkout holding local work, a writable
-checkout that has diverged or whose fast-forward would overwrite local work, and
-a re-add of such a bundle are refused with exit 78 (`SOURCE_HAS_LOCAL_WORK`),
-naming the commits and paths and the live checkout (not the staging folder). A real revision change installs the new revision
-beside the old one, keeps the immediately previous revision directory (a task
-or workflow may still be running from it) and removes older ones. A revision
-directory another bundle still references is kept.
+Pulling a git checkout fetches the branch it is on from origin
+(`git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>`), then,
+under akm's asset-mutation lease, integrates it and reindexes once. Neither
+origin's nor the branch's config is read or written, so a branch with no
+upstream is pulled too, and origin is fetched however its URL is spelled.
 
-An update takes the index rebuild lock before it publishes and holds it across
-the publish and the reindex. When another process already holds it, the update
-still publishes and skips the reindex, reporting `index.skipped`. If the reindex fails after the bundle was published, the update warns
+- A merge, rebase, cherry-pick, revert or bisect you have in progress is refused
+  and left alone.
+- A detached checkout cannot be a bundle: an update fails on one, a path bundle
+  too, until a branch is checked out.
+- A writable checkout is fast-forwarded, or merged when it has commits of its
+  own. A read-only checkout is only fast-forwarded: commits of its own refuse.
+- An uncommitted change the upstream does not touch is kept and does not stop
+  the update. A dirty tracked file that already holds exactly the bytes and mode
+  the upstream brings is staged, so git takes it as merged. Any other local
+  change in the way is refused, and git leaves it as it was.
+- No origin, or a branch origin does not have (`... <branch> is not on origin;
+  nothing pulled.`), fails a git bundle. A path bundle is your own
+  repository, so it is skipped instead, with the reason (`local-only` or
+  `<branch> is not on origin`), and the update exits 0.
+
+An update never deletes unpushed commits or
+uncommitted files in a git checkout: a refusal is exit 78
+(`SOURCE_HAS_LOCAL_WORK`), naming the commits and paths and the checkout. A
+re-add with `akm bundle add` pulls the checkout the same way, with or without
+`--writable`. A re-add at another ref (`#v1`, then `#v2`) deletes a read-only
+bundle's clone and clones the new ref; for a writable bundle it is refused,
+naming both refs, and the config is left as it was. For an npm bundle, a real revision change installs the new revision
+beside the old one, keeps the immediately previous revision directory (a task
+or workflow may still be running from it) and removes older ones.
+
+An update fetches, pulls and re-crawls every bundle it updates first, then takes
+the index rebuild lock, publishes each new npm install (its `akm.lock` row) and
+builds the index once, for one bundle or for `--all`, holding the lock and akm's
+asset-mutation lease across the publish and the build. When another process already holds it, the update
+still publishes and skips the build, reporting `index.skipped`. If the build fails after the bundles were published, the update warns
 that the bundle was updated but its index was not refreshed, then fails with the
 original error; `akm index` or the next scheduled build indexes it.
 
 An update reindexes incrementally: only directories whose files changed are
-re-read, and `akm index --full` is the explicit full pass. A writable Git
-install whose live checkout is already at the fetched commit, and whose lock
-already records that revision and the fetched upstream tip is unchanged,
-publishes nothing and builds no index (the
-result reports `changed.any: false`); `--force` skips that shortcut, but never a
-refusal over local work. Local edits
-in a writable checkout are not part of an update: they reach the index with the
-next `akm index` or scheduled build.
+re-read, and `akm index --full` is the explicit full pass. `--force` never skips
+a refusal over local work.
 
-The `index` block of an update reports `semanticStatus`, the state the index
-recorded at its last embedding pass (the one `akm doctor info` reports), read from
-the index when this update ran none; `semanticReason` says why when it is `unknown`
-because the index could not be read.
+The `index` block of an update reports `semanticStatus`, the state its build's
+embedding pass verified.
 
-A publication or index failure preserves the prior active bytes, lock/config
-generation, and searchable index for that bundle.
-
-A writable Git update is fetched into a staged copy of the checkout beside the
-live one, so a failed fetch leaves the live checkout, the lock and the index
-untouched. Publication refreshes the configured origin tracking ref to the tip
-Git fetched in staging, independently of any local-ahead HEAD. A concurrent
-change to that live tracking ref is reported rather than overwritten, and a
-refused fast-forward puts the tracking ref back.
-The live checkout is then fast-forwarded to exactly the staged
-commit (`git merge --ff-only`), which refuses, preserving local work, when local
-commits have diverged or the merge would overwrite local work. AKM holds its
-source/index writer lease through that fast-forward and the index pass; all AKM
+A failed fetch leaves the checkout, the lock and the index untouched. A read-only
+install's new revision is fetched into a directory of its own and the previous
+one stays until the lock names the new one; a `--force` re-download of an npm
+bundle at the version it already has replaces its directory only once the
+download succeeds. `akm index` never clones or fetches a git bundle: it skips one
+with no checkout and warns, naming `akm bundle update <name>`; only `akm bundle
+update` pulls a checkout. AKM holds its
+asset-mutation lease through a pull's fast-forward or merge; all AKM
 writers cooperate with this lease, but a non-cooperating local process is not
-excluded. Do not edit a writable checkout from another process while its update
-is running.
+excluded. Do not edit a git checkout from another process while its update is
+running.
 
 The index and its update-owned state maintenance share one deferred SQLite
 transaction. WAL readers continue to see the last committed generation while a
@@ -1846,11 +1880,14 @@ targeted bundle update if the checkout/lock is not the intended approved
 revision, then run `akm index --full` to rebuild the search index and relink
 durable usage state.
 
-Reports per-entry change flags: `changed.version`, `changed.revision`, and
-`changed.any`. With `--all`, each bundle is isolated: successful entries appear
+Reports per-entry change flags for an npm bundle in `processed`:
+`changed.version`, `changed.revision`, and `changed.any`. A git bundle has no
+lock to compare, so it is listed in `plainSynced` (`{ id, kind: "git", ref }`).
+With `--all`, each bundle is isolated: successful entries appear
 in `processed`/`plainSynced`; provider or transaction errors report
 `status: "failed"` and a code. The command continues with later bundles without
-half-publishing a failed one.
+half-publishing a failed one, and exits 1 (`BUNDLE_UPDATE_FAILED`) when any
+bundle failed, after reporting them all.
 
 ### bundle rename
 
@@ -1873,7 +1910,9 @@ akm bundle rename old-name new-name --dry-run   # Show the plan; write nothing
 bundle add` enforces) or the rename fails before any write. Rewritten: the
 config `bundles` key; `defaultBundle`/`defaultWriteTarget` when they name the
 old id; every `scheduler.enabled[].ref` with the old `<old>//` prefix; the
-lockfile entry id; every indexed entry's `bundle_id`/ref; and this tool's own
+lockfile entry id; a git bundle's checkout at `<data dir>/bundles/<old>`, moved
+to `<data dir>/bundles/<new>` (refused when that directory exists) and
+reindexed; every indexed entry's `bundle_id`/ref; and this tool's own
 state rows that name the old bundle (the `bundle_id` of every proposal, improve
 run and improve-ledger row, which follow a bundle by its name; `proposals.ref`,
 a pending proposal's write target, workflow `task_history.target_ref`, `workflow_runs.workflow_ref`,
@@ -1905,7 +1944,7 @@ checksummed, and staged before replacement; npm, Bun, and pnpm global installs
 use their package manager.
 
 Upgrade replaces the installed program when a newer release exists, then runs
-`akm-migrate apply` — the migrator that shipped with whatever is now installed
+`akm migrate apply` — the migrator that shipped with whatever is now installed
 — and rebuilds the derived index. The migration step runs on every
 `akm upgrade`, install or no install, and its plan is reported under
 `migration`; an upgrade whose migration is blocked or could not run exits 1.
@@ -2210,10 +2249,26 @@ CI or fresh environments without running `akm setup` first.
 ### sync
 
 Stage and commit local changes in a git-backed bundle. If the bundle has a
-remote configured and is marked `writable: true`, `akm sync` first fetches the
-remote, brings in what another host pushed (a fast-forward when it can, otherwise
-git's default merge), and then pushes. A merge that conflicts is aborted: your
-commit stays, the push is skipped, and `reason` names the conflicting files.
+remote configured and is marked `writable: true`, `akm sync` then pulls it the way
+[`bundle update`](#bundle-update) does (it fetches the branch the checkout is on from
+origin and brings in what another host pushed: a fast-forward when it can, otherwise
+git's default merge), and pushes the commit the branch is on to the branch of the same
+name on origin, never forced. A pull that cannot be made, such as a merge that
+conflicts (which is aborted), keeps your commit, skips the push, and `reason` says why.
+
+A read-only git bundle is refused (exit 2, `Git bundle "<name>" is read-only; only
+writable bundles are synced.`) and nothing is committed in its clone: a commit there
+would make every later `bundle update` of it refuse.
+
+Without a name, `akm sync` also syncs every other enabled bundle marked
+`writable: true`, git or path, exactly as `akm sync <name>` would: it commits every unignored change, pulls, and
+pushes. What akm's own writes committed there (a write into a writable git bundle
+commits its paths locally and leaves publishing to sync) goes out with it. Every bundle
+is then listed under `bundles` in the output, the primary first, each with its sync
+result, and any of them as `{ name, error }` when it could not be synced. A bundle that fails does not stop the others, and `akm sync` then exits 1. A
+primary that fails also prints its own error with its own exit code, as it does alone.
+`--no-push` publishes none of them. A path bundle that is writable only by default (no
+`writable` key) is left to `akm sync <name>`.
 
 An explicit `akm sync` commits every unignored change inside the bundle: additions,
 edits and deletions, in any directory (root `README.md`, `notes/`, attachments), not
@@ -2245,7 +2300,7 @@ akm sync my-skills -m "Update"     # Sync named bundle with message
 
 | Argument / Flag | Description |
 | --- | --- |
-| `[name]` | Optional git-backed bundle selector. Matches the configured source name exactly and also accepts canonical GitHub aliases such as `owner/repo`, `github:owner/repo`, and branch-ref forms like `github:owner/repo#branch`. Forward slashes are allowed. Defaults to the primary bundle |
+| `[name]` | Optional git-backed bundle selector, resolved as [`bundle update`](#bundle-update) and [`bundle remove`](#bundle-remove) resolve theirs: the bundle's name or registry id, its lock ref, its locator (including GitHub aliases such as `owner/repo`, `github:owner/repo`, and branch-ref forms like `github:owner/repo#branch`), or its path. Forward slashes are allowed. Defaults to the primary bundle |
 | `-m`, `--message` | Commit message. Defaults to `akm save <timestamp>` |
 | `--no-push` | Commit only; never push even when the bundle is writable with a remote configured |
 | `--format` | Output format (any of the six global values). Both `--format json` and `--format=json` are accepted |
@@ -2263,8 +2318,8 @@ value also looks like a format token.
 | Git repo, has remote, not writable | Stage and commit only |
 | Git repo, has remote, `writable: true` | Stage, commit, fetch, fast-forward or merge the upstream, and push |
 | Writable with a remote, nothing to commit, upstream has moved | Fast-forward or merge the upstream; nothing is pushed unless there is a new commit |
-| Writable with a remote, but no upstream branch, the fetch fails, or the merge conflicts | Stage and commit; the merge is aborted, the push is skipped, and `reason` says `not pushed: ...` |
-| Writable with a remote and ahead of its upstream | Stage, commit, and push, unpushed commits included |
+| Writable with a remote, but its branch is not on origin, the fetch fails, or the merge conflicts | Stage and commit; the merge is aborted, the push is skipped, and `reason` says `not pushed: ...` |
+| Writable with a remote and ahead of origin's branch | Stage, commit, and push, unpushed commits included |
 | Any writable repo with `--no-push` | Stage and commit only (push suppressed) |
 
 **Primary bundle writable config:**
@@ -2777,119 +2832,176 @@ akm registry remove my-team --yes    # Skip the confirmation prompt
 
 ### migrate
 
-Inspect or apply every pending migration in one plan. `akm migrate` is a thin
-wrapper over the standalone `akm-migrate` executable (installed alongside
-`akm`, and embedded in the release binary), which owns every historical shape
-akm 0.9.15 and later wrote so the CLI proper reads only current schemas. The steps,
-in order:
+Inspect or apply every pending migration in one plan: `akm migrate status`
+says what `apply` would do and changes nothing; `akm migrate apply` does it.
+0.10 still reads every older shape below, so nothing stops working before
+you migrate; 0.11 stops reading them, so migrate before that upgrade (see
+[Before you upgrade to 0.11](../migration/v0.10-to-v0.11.md#before-you-upgrade-to-011)).
+`akm upgrade` runs `akm migrate apply` after its install step.
 
-1. config.json rewritten in its current shape (`configFile`): retired keys
-   dropped (a key akm has never known is left as it is), `configVersion` bumped, and the `engines` / `defaults` form converted
-   to `connections` / `harnesses` — the same conversion every load already
-   runs in memory, so this only persists it, under a backup. The keys akm no
-   longer reads from config (an engine's `apiKeyFile`, a literal or
-   `${secrets/...}` `apiKey`, and the same on a connection or `embedding`)
-   move to `credentials.json`, one note per key and
-   never its value; a key that cannot be moved stays where it was, with a
-   note. A leftover `models.json` is folded into the `models` of the
-   connections and harnesses it names, then moved to `config-backups/` in the
-   cache directory. A connection or harness akm cannot use stays in the file as
-   written, with a note on what to fix. What each retired key becomes is the
-   table in [Configuration](configuration.md#the-engines-form). An `improve.strategy`
-   that names a built-in strategy 0.10 removed (`quick`, `thorough`, `catchup`,
-   `reflect-distill`, `proactive-maintenance`, `graph-refresh`; 0.9's
-   `defaults.improveStrategy: "quick"` becomes one) is dropped with a note, and the
-   default strategy applies; a strategy of that name defined under
-   `improve.strategies` is kept. A config older
-   than 0.9.15 (the legacy `stashDir`/`sources[]`/`installed` layout) is not
-   converted by 0.10 and blocks this step: run `akm migrate apply` under akm
-   0.9.x first;
-2. pending `state.db` migrations (`stateMigrations`), the ones that drop
-   schema (`018-drop-dead-lane-schema`, `028-improve-ledger`) included. Any
-   akm command that opens `state.db` applies them the same way: before the
-   first pending migration that drops schema, it copies the database beside
-   itself to `state.db.pre-<id>.bak` (`VACUUM INTO`). This step applies them
-   now and reports what it applied and the copy (`safetyCopyPath`);
-3. task files at version 2 or 3, and version 4 files still carrying the
-   retired `schedule[].enabled` key, rewritten as task source v4
-   (`taskFiles`) under one backup directory per run, each emitted document
-   re-parsed by the runtime v4 parser first (after `apply`, `taskFiles` lists the files it
-   rewrote, each `status: "changed"` with its `afterHash`, with `changed` counting them, and the text
-   output lists them and the backup path); a file the planner cannot
-   convert unambiguously is reported `blocked` and left alone. A task file
-   named on the command line (`akm migrate apply <task-file>...`) is converted
-   to [task source v5](tasks.md#converting-v4-to-v5) (`version: 5-beta.1`)
-   instead, after the same check a start makes of the result, under the same
-   backup directory. A named file must be a `.yml` file under the `tasks` folder
-   of an enabled bundle; no file that is not named is converted. What a v4 task
-   did that v5 does not is listed per file, in `notes`, to change by hand, and a
-   file with no v5 form is reported `blocked` and left as it is. A named workflow
-   file (`workflows/<name>.md`) is not changed: a new `tasks/<name>.yml` is made
-   from it, or it is reported `blocked` with `detail` and `guidance` saying what
-   to change (see [Converting a workflow](../migration/v0.10-to-v0.11.md#converting-a-workflow)).
-   Each named file's outcome is in `taskFilesV5`. The workflow files that remain
-   in writable bundles are counted by bundle in `workflowFiles`, as `akm doctor`
-   counts them; workflows are removed in 0.11;
-4. the retired `engine:` key on commands, agents, workflows and task sources
-   rewritten to `connection:` or `harness:` by what the name is now
-   (`assetEngineKeys`), under one backup directory per run. The run that has
-   rewritten every such key it can reach forgets the old engine names and adds one
-   note to `assetEngineKeys.notes` listing each renamed engine and the flag that
+**The floor and the bridge.** The migrator converts an install that akm 0.9.32
+or later wrote (the floor, `MIGRATION_FLOOR` in `src/migrate/floor.ts`). An
+install older than 0.9.32 (a `state.db` with fewer than the 29 migrations 0.9.32
+applied, or a config in the legacy `stashDir`/`sources[]`/`installed` layout)
+is blocked before any step: no file changes, the plan has that one blocker, and
+the command exits 1. The blocker names the bridge release: install akm 0.9.32
+(`npm i -g akm-cli@0.9.32`), run `akm migrate apply` under it, then upgrade
+again. 0.9.17 to 0.9.31 write the same `state.db` and config as 0.9.32, so such
+an install is not blocked; a task file older than version 4, or a version 4 file
+with `schedule[].enabled`, is refused when read, with the same message. The
+`akm upgrade` of an older release (0.9.15 to 0.10.261138) runs the new
+release's migrator after it installs, through `dist/scripts/akm-migrate.js`
+(`akm-migrate-node.js` under Node), which runs the same steps; those entries are
+kept until 0.11.
+
+The steps, in the order they run. Each one's plan section has the step's name:
+
+1. `configFile`: config.json rewritten in its current shape, under a backup.
+   Every key akm does not read, retired or unknown, is dropped, and
+   `configVersion` is set. The `engines` / `defaults` form is converted to
+   `connections` / `harnesses`, the same conversion every load runs in memory;
+   what each retired key becomes is the table in
+   [Configuration](configuration.md#the-engines-form). The keys akm no longer
+   reads from config (an engine's `apiKeyFile`, a literal or `${secrets/...}`
+   `apiKey`, and the same on a connection or `embedding`) move to
+   `credentials.json`, one note per key and never its value; a key that cannot
+   be moved stays where it was, with a note. A leftover `models.json` is folded
+   into the `models` of the connections and harnesses it names, then moved to
+   `config-backups/` in the cache directory. A connection or harness akm cannot
+   use stays in the file as written, with a note on what to fix. A bundle's
+   `components` map is lifted onto the bundle (`adapter`, `root`, `writable`).
+   `scheduler.enabled` entries 0.9.16 wrote as `{kind, ref, sourceId}` become
+   plain refs. An `improve.strategy` that names a built-in strategy 0.10 removed
+   (`quick`, `thorough`, `catchup`, `reflect-distill`, `proactive-maintenance`,
+   `graph-refresh`; 0.9's `defaults.improveStrategy: "quick"` becomes one) is
+   dropped with a note, and the default strategy applies; a strategy of that
+   name defined under `improve.strategies` is kept. A `secret://` value is
+   rewritten as the `${ref}` every read takes it as. `extends` is inlined: what
+   the file inherited is copied into it, merged as every read merges it, and the
+   key is removed (the base files are left alone). An `AKM_BUNDLE_DIR` set when
+   the command runs is carried into config: the bundle at that directory,
+   registered if none is, becomes `defaultBundle`, and the plan says to unset
+   the variable;
+2. `stateMigrations`: the pending `state.db` migrations. On an install at the
+   floor these are `030-usage-events-created-at-index` and
+   `031-bundle-id-columns`, the one that drops schema. Any akm command that
+   opens `state.db` applies them the same way: before a pending migration that
+   drops schema, it copies the database beside itself to
+   `state.db.pre-<id>.bak` (`VACUUM INTO`). This step applies them now and
+   reports what it applied and the copy (`safetyCopyPath`);
+3. `taskFilesV5`: every v4 task file under the `tasks` folder of an enabled
+   bundle, and a task file named on the command line
+   (`akm migrate apply <task-file>...`), converted to
+   [task source v5](tasks.md#converting-v4-to-v5) (`version: 5-beta.1`), after
+   the same check a start makes of the result, under one backup directory per
+   run. A named file must be a `.yml` file under the `tasks` folder of an
+   enabled bundle. What a v4 task did that v5 does not is listed per file, in
+   `notes`, to change by hand. A named file that cannot convert is reported
+   `blocked` and left as it is. A file that was not named and cannot convert is
+   left as it is, since 0.10 still runs it, and reported `skipped` with its
+   reason (`no-version-5-form`, `read-only-source`, `invalid-v4-task`,
+   `version-5-check-failed`), which does not change the plan's `status`. A task
+   run by a v4 task that stays is left too (`run-by-version-4-task`), since a v4
+   task does not run a v5 one. A task's retired `engine:` key becomes the
+   `connection:` or `harness:` it names, as step 4 would write it. A named
+   workflow file (`workflows/<name>.md`) is not changed: a new
+   `tasks/<name>.yml` is made from it, or it is reported `blocked` with
+   `detail` and `guidance` saying what to change (see
+   [Converting a workflow](../migration/v0.10-to-v0.11.md#converting-a-workflow));
+4. `assetEngineKeys`: the retired `engine:` key on commands, agents, workflows
+   and task sources rewritten to `connection:` or `harness:` by what the name is
+   now, under one backup directory per run. The run that has rewritten every
+   such key it can reach forgets the old engine names and adds one note to
+   `assetEngineKeys.notes` listing each renamed engine and the flag that
    replaces it (see [The `engines` form](configuration.md#the-engines-form));
-5. refs in the markdown and YAML files akm indexes in writable bundles (not those read with the `generic-files`,
-   `code-project` or `website-snapshot` adapters) that still use the spelling from
-   before refs became bundle paths (`knowledge/WORK/x`, now `WORK/x`; #1432),
-   in frontmatter and body: `[bundle//]<folder>/<path>[.md]`, `<type>:<path>`
-   and `wiki:<path>`, rewritten (`assetContentRefs`) under one backup directory
-   per run. An old spelling that is now another file's ref is not rewritten
-   and is listed in `assetContentRefs.shadowed`. JSON, plain text, scripts and
-   other files are never read or rewritten, so frozen corpora and captured
-   results stay byte-for-byte, and a second run changes nothing;
-6. stale bundle policy removed from files (`bundlePolicy`), in writable
-   bundles: an asset's `lint_skip:` frontmatter is stripped (lint skips live in
-   the bundle's `lint.skip` config), and a `.gitignore` with the old
+5. `assetContentRefs`: refs in the markdown and YAML files akm indexes in
+   writable bundles (not those read with the `generic-files`, `code-project` or
+   `website-snapshot` adapters) that still use the spelling from before refs
+   became bundle paths (`knowledge/WORK/x`, now `WORK/x`; #1432), in
+   frontmatter and body: `[bundle//]<folder>/<path>[.md]`, `<type>:<path>` and
+   `wiki:<path>`, rewritten under one backup directory per run. An old spelling
+   that is now another file's ref is not rewritten and is listed in
+   `assetContentRefs.shadowed`. JSON, plain text, scripts and other files are
+   never read or rewritten, so frozen corpora and captured results stay
+   byte-for-byte;
+6. `bundlePolicy`: stale bundle policy removed from files in writable bundles:
+   an asset's `lint_skip:` frontmatter is stripped (lint skips live in the
+   bundle's `lint.skip` config), and a `.gitignore` with the old
    `# akm: intentionally track env and secrets` line adds
    `"tracked-secrets": ["**"]` to that bundle's `lint.skip`. `.gitignore` is
-   never modified. The config is written first (its own backup), then the
-   files under one backup directory per run. A bundle with that line and no
-   config entry is listed in `bundlePolicy.notes`;
-7. proposals recorded by an older akm with the files they change (a path, a
-   target directory) rewritten as the current record, which names assets by
-   ref (`proposalRecords`), in one transaction after a copy of `state.db`
+   never modified. The config is written first (its own backup), then the files
+   under one backup directory per run. A bundle with that line and no config
+   entry is listed in `bundlePolicy.notes`;
+7. `proposalRecords`: proposals recorded by an older akm with the files they
+   change (a path, a target directory) rewritten as the current record, which
+   names assets by ref, in one transaction after a copy of `state.db`
    (`state.db.pre-proposal-records.bak`). Until then every command reads them as
-   converted and warns once; `status` and `apply --dry-run` say
-   `proposal records: <n> to rewrite`;
-8. index rows an earlier akm keyed under a path inside a keyring's or vault's
-   bundle root re-keyed to hold no path (`indexRows`, present only when such
-   rows exist), in one update that changes no column and not the index layout;
-   `status` and `apply --dry-run` say `index rows: <n> to re-key`;
-9. superseded residue removed (`deadResidue`): pre-0.9.0 `.akm` leftovers in
-   the stash, and the transaction-journal, maintenance-barrier, lock-mutex and
-   version-stamp files older releases kept under `$DATA`, `$STATE` and
-   `$CONFIG`.
+   converted and warns once; `status` says `proposal records: <n> to rewrite`;
+8. `bundleCheckouts`: each git bundle's checkout an older akm kept in its cache,
+   brought to `<data dir>/bundles/<name>` under the asset-mutation lease. A
+   registry install or lockless mirror is renamed into place; a failed rename
+   fails that bundle with the OS error. A read-only snapshot, which has no
+   `.git`, is cloned into `.<name>.akm-tmp` and renamed into place; a clone that
+   fails (offline, say) fails that bundle, and the next apply tries again. An
+   existing `<data dir>/bundles/<name>` is never replaced. When the content was a
+   subdirectory of the checkout, the bundle's `root` is set to it. The bundle's
+   git row in `akm.lock` is then deleted, and the library reindexed; rows of
+   bundles not in config are left alone. `status` says
+   `git bundle checkouts: <n> to bring to $DATA/bundles`; a failed bundle is a
+   blocker naming it and the reason;
+9. `workflowFiles`: report only. The workflow files that remain in writable
+   bundles, counted by bundle as `akm doctor` counts them. A workflow file is
+   converted only when it is named (step 3); workflows are removed in 0.11;
+10. `scheduler`: this installation's per-task rows in the OS scheduler, in every
+   shape an earlier akm wrote (`--scheduler-context` rows included), moved to
+   the one row that runs [`akm task dispatch`](#task-dispatch) every minute
+   (`rows`, the rows that move, and `enabled`, the refs dispatch starts). It is
+   the switch `akm doctor scheduler sync --dispatch` makes, in the same order:
+   the old rows are removed, then the dispatch row is written, and it is not
+   written while a removal failed, so no task is started by both. The step then
+   reads the scheduler back; when the dispatch row is not there it fails, naming
+   the rows it removed and what to run (`akm migrate apply` again finishes the
+   move). The descriptors the removed `--scheduler-context` rows named are moved
+   to `<data dir>/backups/scheduler-context/` (`backupPath`). A config with no
+   `scheduler.enabled` first gets one, from what the rows ran (a disabled row's
+   task is not on it). A failure the sync reports (an enabled `@reboot` entry,
+   which dispatch never starts, a task source it cannot read, an enabled ref
+   whose task is gone) blocks the step and changes nothing. Like
+   `akm task dispatch`, the step does not check each task's target, so it needs
+   no search index (`akm upgrade` builds the index after it migrates). Another
+   installation's rows, and a host with no `crontab`, are left alone. An old row
+   keeps working until 0.11 if this never runs; `akm doctor scheduler sync
+   --no-dispatch` puts the per-task rows back.
+
+`fileless` rows in `index.db` are not a step: `akm index` rewrites them, and
+`akm upgrade` runs it after migrating.
 
 ```sh
 akm migrate status
 akm migrate status --read-only   # the same, and records no CLI usage, so nothing is written
 akm migrate apply
-akm migrate status tasks/nightly.yml            # what apply would make of one task file (version 5)
+akm migrate status tasks/nightly.yml            # the same, and what apply would make of that file (version 5)
 akm migrate status workflows/weekly.md          # the same for a workflow file
 akm migrate apply workflows/weekly.md           # make tasks/weekly.yml from it
-akm-migrate apply          # the same, without the akm wrapper
 ```
 
-`status` is read-only with respect to the migrated files (`apply --dry-run`, deprecated, is the same run). Without
-`--read-only`, `status` records diagnostic usage in the `cli_usage_*` tables of `metrics.db` like
-other commands; with `--read-only` the invocation records no CLI usage and writes nothing at all.
-Apply skips blocked task
-sources rather than failing (and exits 1 while any remain), backs up each
-changed file immediately before replacement, and atomically publishes strict
-task source v4 YAML; it is idempotent, so a current installation is a no-op.
-`akm upgrade` runs `apply` after its install step. See [Tasks: Migrating to
-task source v4](tasks.md#migrating-to-task-source-v4) for the full
-blocked-reason table and worked examples, and
-[Bundling akm](../integration/bundling-akm.md) for the plan JSON shape and
-how to drive this from a container/image boot step.
+`status` is read-only with respect to the migrated files. Without
+`--read-only`, `status` records diagnostic usage in the `cli_usage_*` tables of
+`metrics.db` like other commands; with `--read-only` the invocation records no
+CLI usage and writes nothing at all. `apply` runs every step in order and backs
+up each file before it rewrites it. What a blocker names is left as it is, and
+the rest is applied. A second `apply` finds nothing to do, so a current
+installation is a no-op. See [Bundling akm](../integration/bundling-akm.md) for
+the plan JSON shape and how to drive this from a container/image boot step.
+
+The plan's `status` is the worst of its steps': `current` (nothing to do),
+`ready` (under `status`: `apply` would change something) or `blocked` (an item
+needs a person; `blockers` names each one). `current` and `ready` exit 0;
+`blocked` exits 1 (error code `MIGRATION_BLOCKED`), the below-floor refusal
+included. Bare `akm migrate`, an unknown flag and a file argument that starts
+with `-` are usage errors (exit 2). `akm migrate apply --dry-run` and the
+separate `akm-migrate` command were removed in 0.10.261201: use
+`akm migrate status` and `akm migrate apply`.
 
 Each step above runs under its own catch: a step's own anomaly is always
 recorded in the plan's `failedSteps: [{step, error}]` instead of ending the
@@ -2905,8 +3017,9 @@ forces `status: "blocked"` and adds a matching line to `blockers`, so
 
 Remove old backups from the data directory. `akm migrate apply` copies each
 file into `backups/<folder>/<timestamp>-<id>/` (`tasks`, `asset-engine-keys`,
-`asset-content-refs`) before it rewrites it, and nothing deletes those copies
-later; `akm health` reports a `backups/` that has grown large (`data-dir-usage`).
+`asset-content-refs`, `bundle-policy`) before it rewrites it, and moves the
+descriptors of the scheduler rows it removes to `backups/scheduler-context/`;
+nothing deletes those copies later; `akm health` reports a `backups/` that has grown large (`data-dir-usage`).
 Nothing reads an old backup back at run time, so removing one only gives up
 restoring that run by hand.
 
@@ -4316,7 +4429,8 @@ Exactly one of `--task` or `--file` is required. Emits `propose_invoked`.
 `proposal new` is agent work: it runs on the default harness, else akm's own
 runtime over the default connection, and `--connection` or `--harness` choose
 another. The agent returns the proposal as one JSON object on stdout with the
-asset's `ref`, its full `content` and a self-rated `confidence`. akm sends the
+asset's full `content` and a self-rated `confidence`; the proposal is for the
+type and name on the command line, whatever the reply says. akm sends the
 object's JSON Schema as an instruction at the end of the prompt, and captures the
 reply, which is the agent's plain-text output; a harness runs headless, with no
 live terminal session.
@@ -4853,10 +4967,9 @@ agents and task refs are not executable. `run` accepts a shell string with the
 closed shell and working-directory contract. Task source v4 has no
 `akm:` options bag or `on:` trigger block — scheduling, resolver overrides,
 `timeout`, `maxSteps`, `maxRetries`, and redaction names are all top-level
-keys on the document itself. Normal execution rejects v2 and v3 and points to
-`akm migrate apply --dry-run` followed by `akm migrate apply`. See
-[Tasks](tasks.md#migrating-to-task-source-v4) for the complete grammar and
-fail-closed migration behavior.
+keys on the document itself. Normal execution rejects v2 and v3, which are
+older than the migration floor: install akm 0.9.32, run `akm migrate apply`
+under it, then upgrade. See [Tasks](tasks.md#task-files-older-than-version-4).
 
 **Task-log redaction and `redact:`.** A task's persisted output — the run `.log`
 file and its `logs.db` rows — is scrubbed before it is written. Two passes run:

@@ -53,7 +53,6 @@ import {
   isGitBackedStash,
   listGitChangedPaths,
   listIgnoredExactPaths,
-  resolveWritableOverride,
   saveGitStash,
 } from "../../sources/providers/git";
 import type { Database } from "../../storage/database";
@@ -433,6 +432,8 @@ export function resolveImproveReadSource(
   }
   const selector = scopedRef?.origin ?? explicitTarget ?? config.defaultWriteTarget;
   if (!selector && fallbackStashDir) return { source: { name: "stash", path: fallbackStashDir } };
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   if (!selector && process.env.AKM_BUNDLE_DIR?.trim()) {
     // A live run's working bundle starts from AKM_BUNDLE_DIR (`resolveWorkingStashTarget`), so its preview does too.
     const { source } = resolveWorkingStashTarget(config, { requireWritable: false });
@@ -974,11 +975,11 @@ function runStashSync(
     scopePaths: (target: { repoDir: string; assetRoot: string }) => { paths?: string[]; unattributed?: number };
   },
 ): ImproveSyncOutcome | undefined {
-  const { writeTarget, primaryStashDir, options, config, improveProfile } = run;
+  const { writeTarget, primaryStashDir, options, improveProfile } = run;
   const repoDir = writeTarget?.source.repoPath ?? primaryStashDir;
   if (!primaryStashDir || !repoDir || !syncsStash(run)) return undefined;
   const saveGitStashFn = options.saveGitStashFn ?? saveGitStash;
-  const writableOverride = writeTarget ? resolveWritable(writeTarget.config) : resolveWritableOverride(config);
+  const writable = writeTarget && resolveWritable(writeTarget.config);
   const push = input.push ?? options.sync?.push ?? improveProfile.sync?.push ?? true;
   const record = (metadata: Record<string, unknown>) =>
     appendEvent({ eventType: "stash_synced", metadata: { phase, ...metadata } }, eventsCtx);
@@ -987,7 +988,7 @@ function runStashSync(
       repoDir,
       assetRoot: writeTarget?.source.path ?? primaryStashDir,
     });
-    const syncResult = saveGitStashFn(undefined, input.message, writableOverride, {
+    const syncResult = saveGitStashFn(undefined, input.message, writable, {
       push,
       repoDir,
       ...(paths ? { paths } : {}),
@@ -999,6 +1000,9 @@ function runStashSync(
       reason: syncResult.reason ?? null,
       ...(paths ? { attributed: paths.length, unattributed: unattributed ?? 0 } : {}),
     });
+    // A push the sync skipped (behind, diverged, a merge in progress, no credential) says why, at both phases; the run
+    // goes on with the local state.
+    if (syncResult.reason) warn(`[improve] ${phase} sync: ${syncResult.reason}`);
     return {
       committed: syncResult.committed,
       pushed: syncResult.pushed,
@@ -1022,7 +1026,7 @@ function runStashSync(
  * a warning, never an abort: the run continues on the local state.
  */
 function syncBeforeRun(run: ImproveRunSetup, eventsCtx: EventsContext): ImproveSyncOutcome | undefined {
-  const outcome = runStashSync(run, eventsCtx, "pre-run", {
+  return runStashSync(run, eventsCtx, "pre-run", {
     message: "akm improve pre-run sync",
     scopePaths: ({ repoDir, assetRoot }) => {
       // A bundle whose content sits in a subdirectory of the repo stages only that subdirectory, as
@@ -1041,8 +1045,6 @@ function syncBeforeRun(run: ImproveRunSetup, eventsCtx: EventsContext): ImproveS
       return { paths, unattributed: unattributed.length };
     },
   });
-  if (outcome?.reason) warn(`[improve] pre-run sync: ${outcome.reason}; continuing on the local state`);
-  return outcome;
 }
 
 /** Changed paths under the asset directories and `.akm`, minus ignored ones (git refuses to stage those). */

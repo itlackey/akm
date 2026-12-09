@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { akmSync } from "../../../src/commands/sources/sync";
 import { parsePlacementRef } from "../../../src/core/asset/resolve-ref";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import { commitWriteTargetBoundary, prepareWriteTargetForMutation } from "../../../src/core/write-source";
@@ -129,7 +130,7 @@ describe("commitWriteTargetBoundary — exact operation paths", () => {
     ]);
     writeFile(path.join(contentDir, "memories", "managed.md"), "managed\n");
 
-    const result = saveGitStash("team", "managed sync", true, { push: false });
+    const result = akmSync({ name: "team", message: "managed sync", push: false });
 
     expect(result.committed).toBe(true);
     expect(committedFiles(repoDir)).toEqual(["content/memories/managed.md"]);
@@ -148,7 +149,7 @@ describe("commitWriteTargetBoundary — exact operation paths", () => {
         config: { type: "git", name: "team", url: "https://example.com/team/stash.git", writable: true },
       },
       "content only",
-      { push: false, paths: ["content/memories/asset.md"] },
+      { paths: ["content/memories/asset.md"] },
     );
 
     expect(committedFiles(repoDir)).toEqual(["content/memories/asset.md"]);
@@ -170,7 +171,7 @@ describe("commitWriteTargetBoundary — exact operation paths", () => {
         config: { type: "git", name: "team", url: "https://example.com/team/stash.git", writable: true },
       },
       "content only",
-      { push: false, paths: ["content/memories/asset.md"] },
+      { paths: ["content/memories/asset.md"] },
     );
 
     expect(committedFiles(repoDir)).toEqual(["content/memories/asset.md"]);
@@ -196,7 +197,7 @@ describe("commitWriteTargetBoundary — exact operation paths", () => {
       parsePlacementRef("memories/operation-owned"),
       "---\ndescription: Operation-owned memory\n---\n\nAsset body.\n",
     );
-    commitWriteTargetBoundary(target, "exact operation paths", { push: false });
+    commitWriteTargetBoundary(target, "exact operation paths");
 
     expect(committedFiles(repoDir)).toEqual(["content/memories/operation-owned.md"]);
     expect(status(repoDir)).toContain("A  content/memories/staged-wip.md");
@@ -227,51 +228,11 @@ describe("commitWriteTargetBoundary — exact operation paths", () => {
       { type: "memory", name: "tracked" },
       "---\ndescription: Tracked memory\n---\n\nPublished.\n",
     );
-    commitWriteTargetBoundary(target, "ignored sibling", { push: false });
+    commitWriteTargetBoundary(target, "ignored sibling");
 
     expect(fs.existsSync(ignored.path)).toBe(true);
     expect(committedFiles(repoDir)).toEqual(["content/memories/tracked.md"]);
     expect(warnings.some((w) => w.includes("content/memories/ignored.md"))).toBe(true);
-  });
-
-  test("a push the remote rejects leaves the commit local and names it", async () => {
-    const repoDir = process.env.AKM_BUNDLE_DIR as string;
-    const cacheHome = process.env.XDG_CACHE_HOME as string;
-    const remoteDir = path.join(cacheHome, "lease-remote.git");
-    const otherClone = path.join(cacheHome, "lease-other");
-    fs.mkdirSync(remoteDir, { recursive: true });
-    git(remoteDir, ["init", "--bare", "--initial-branch=main"]);
-    initRepo(repoDir);
-    writeFile(path.join(repoDir, "knowledge", "seed.md"), "seed\n");
-    git(repoDir, ["add", "."]);
-    git(repoDir, ["commit", "-m", "seed"]);
-    git(repoDir, ["remote", "add", "origin", remoteDir]);
-    git(repoDir, ["push", "-u", "origin", "main"]);
-    // Advance the remote from a second checkout; the sync fetches and merges it, then the
-    // remote (a pre-receive hook below) refuses the push.
-    git(cacheHome, ["clone", "--quiet", remoteDir, otherClone]);
-    configureRepo(otherClone);
-    writeFile(path.join(otherClone, "knowledge", "elsewhere.md"), "elsewhere\n");
-    git(otherClone, ["add", "."]);
-    git(otherClone, ["commit", "-m", "remote advance"]);
-    git(otherClone, ["push", "origin", "main"]);
-    const hook = path.join(remoteDir, "hooks", "pre-receive");
-    fs.mkdirSync(path.dirname(hook), { recursive: true });
-    fs.writeFileSync(hook, "#!/bin/sh\necho rejected by remote policy >&2\nexit 1\n", { mode: 0o755 });
-    const target = {
-      source: { kind: "git", name: "team", path: repoDir, repoPath: repoDir, adapterId: "akm" },
-      config: { type: "git" as const, name: "team", path: repoDir, writable: true },
-    };
-
-    await writeAssetToSource(target.source, target.config, { type: "memory", name: "local" }, "local\n");
-    expect(() => commitWriteTargetBoundary(target, "local write")).toThrow(
-      /committed as [0-9a-f]{40}, but publication failed/,
-    );
-
-    // The sync merged the remote's advance before the push was refused; the local commit stays.
-    expect(git(repoDir, ["log", "--format=%s", "main"])).toContain("local write");
-    expect(git(repoDir, ["log", "--format=%s", "main"])).toContain("remote advance");
-    expect(git(remoteDir, ["log", "-1", "--format=%s", "main"])).toBe("remote advance");
   });
 
   test("mutation preparation rejects a detached local target before writing", () => {

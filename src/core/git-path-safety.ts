@@ -10,6 +10,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { isWithin } from "./common";
 import { runGit } from "./git-run";
 
 /**
@@ -18,12 +19,61 @@ import { runGit } from "./git-run";
  * Recognition is deliberately by `.git` presence — NOT by a configured remote.
  * `akm init` git-inits the primary stash (see init.ts `ensureGitRepo`), so a
  * freshly-initialized local stash with no remote is still git-backed. This is
- * the single source of truth used both by `saveGitStash` (below) and by the
- * end-of-run improve auto-sync gate.
+ * the single source of truth: `akm sync`, the write path, the workspace's git
+ * reads and the end-of-run improve auto-sync gate all ask it.
  */
 export function isGitBackedStash(stashDir: string): boolean {
   // asset-io: bundle-root git checkout probe
   return fs.existsSync(path.join(stashDir, ".git"));
+}
+
+/**
+ * The nearest directory at or above `startDir` that holds a `.git` git can use (a directory with a `HEAD`, or a
+ * `gitdir:` file); undefined when none does or `startDir` is no directory. From inside `bound` the search ends at
+ * `bound`: akm's cache can sit inside a repository of the person's own (a git-tracked home) that holds no install.
+ */
+export function findGitRepoRoot(startDir: string, bound?: string): string | undefined {
+  // asset-io: host git root of a directory
+  if (!startDir || !fs.statSync(startDir, { throwIfNoEntry: false })?.isDirectory()) return undefined;
+  const limit = bound && isWithin(startDir, bound) ? bound : undefined;
+  for (let dir = path.resolve(startDir); !limit || isWithin(dir, limit); dir = path.dirname(dir)) {
+    const marker = path.join(dir, ".git");
+    // asset-io: host git root of a directory
+    if (fs.existsSync(path.join(marker, "HEAD")) || fs.statSync(marker, { throwIfNoEntry: false })?.isFile()) {
+      return dir;
+    }
+    if (path.dirname(dir) === dir) return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The state files git keeps while a person's operation is unfinished, and the operation each one means. Not
+ * REBASE_HEAD: git leaves it behind after a rebase that stopped on a conflict has finished. A bisect can stop on the
+ * branch's tip, where HEAD reads as attachable, so its log counts too.
+ */
+const UNFINISHED_OPERATIONS = {
+  MERGE_HEAD: "merge",
+  CHERRY_PICK_HEAD: "cherry-pick",
+  REVERT_HEAD: "revert",
+  "rebase-merge": "rebase",
+  "rebase-apply": "rebase",
+  BISECT_LOG: "bisect",
+};
+
+/**
+ * The person's unfinished merge, rebase, cherry-pick, revert or bisect in `repoDir`, as the reason akm leaves it alone.
+ * State paths come from `git rev-parse --git-path`, so a linked worktree is read correctly.
+ */
+export function operationInProgress(repoDir: string): string | undefined {
+  for (const [file, operation] of Object.entries(UNFINISHED_OPERATIONS)) {
+    const statePath = runGit(["-C", repoDir, "rev-parse", "--git-path", file]).stdout.trim();
+    // asset-io: bundle-root git operation state probe
+    if (statePath && fs.existsSync(path.resolve(repoDir, statePath))) {
+      return `a ${operation} is in progress; finish it, then run the command again`;
+    }
+  }
+  return undefined;
 }
 
 /** {@link listGitChangedPaths}/{@link tryListGitTrackedPaths}'s result: the paths, and whether the underlying git call itself succeeded. */
@@ -69,7 +119,7 @@ export function listGitChangedPaths(repoDir: string): string[] {
  * the whole repo when omitted), and whether `git ls-files` itself
  * succeeded — see {@link tryListGitChangedPaths}, the same contract.
  */
-export function tryListGitTrackedPaths(repoDir: string, pathspec?: string): GitPathQueryResult {
+function tryListGitTrackedPaths(repoDir: string, pathspec?: string): GitPathQueryResult {
   const args = ["-C", repoDir, "ls-files", "-z"];
   if (pathspec) args.push("--", pathspec);
   const result = runGit(args);
@@ -86,7 +136,7 @@ export function tryListGitTrackedPaths(repoDir: string, pathspec?: string): GitP
  * caller that trusts {@link tryListGitChangedPaths} alone would read a
  * genuinely modified file as clean.
  */
-export function tryListGitUnverifiablePaths(repoDir: string, pathspec?: string): GitPathQueryResult {
+function tryListGitUnverifiablePaths(repoDir: string, pathspec?: string): GitPathQueryResult {
   const args = ["-C", repoDir, "ls-files", "-v", "-z"];
   if (pathspec) args.push("--", pathspec);
   const result = runGit(args);

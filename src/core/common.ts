@@ -5,10 +5,10 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { convertBundleComponents } from "./config/convert-bundle-components";
+import { convertBundleComponents } from "../migrate/steps/config-file/convert-bundle-components";
 import { ConfigError } from "./errors";
 import { stripJsonComments } from "./jsonc";
-import { getConfigPath, getDefaultStashDir, getRegistryCacheDir, getRegistryIndexCacheDir } from "./paths";
+import { getConfigPath, getDefaultStashDir } from "./paths";
 import { isTerminal } from "./stdio";
 
 export { stripJsonComments } from "./jsonc";
@@ -209,6 +209,8 @@ export function writeFileAtomic(target: string, content: string | Buffer, mode?:
  */
 export function resolveStashDir(env: NodeJS.ProcessEnv = process.env): string {
   // 1. Env var override (for CI, scripts, testing)
+  // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
+  // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
   const envDir = env.AKM_BUNDLE_DIR?.trim();
   if (envDir) {
     return validateStashDir(envDir);
@@ -279,6 +281,8 @@ function readStashDirFromConfig(): string | undefined {
     // `defaultBundle`'s filesystem `path`. Read it directly (no config module
     // import) so the primary-stash location survives the stashDir → bundles
     // migration without a runtime rewire.
+    // TODO(0.11:reader-conversions): `components` is lifted in memory; `akm migrate apply` rewrites it
+    // (configFile). Removed in 0.11.
     const bundles = convertBundleComponents(raw).config.bundles as
       | Record<string, { path?: string; root?: string }>
       | undefined;
@@ -331,25 +335,6 @@ export function isChmodUnsupported(error: unknown): boolean {
 
 export function isWithin(candidate: string, root: string): boolean {
   return isContainedResolvedPath(safeRealpath(candidate), safeRealpath(root));
-}
-
-/**
- * True when `filePath` sits inside akm's OWN resolved registry-cache
- * directories (`<cache>/registry`, `<cache>/registry-index` —
- * {@link getRegistryCacheDir}/{@link getRegistryIndexCacheDir}), the
- * read-only installed-source/registry-index copies that lint (and `--fix`)
- * must never touch.
- *
- * This is the single source of truth for that exclusion — it is anchored,
- * unlike an unanchored substring check, which would match ANY path merely
- * containing the literal text `.cache` or `registry` — a normal XDG
- * `~/.cache/...` user bundle, or a CI workspace checked out under a
- * `.cache`-named directory, would silently get zero lint findings. It uses
- * {@link isWithin} (realpath + containment, not a string search), which still
- * excludes the real cache content.
- */
-export function isAkmRegistryCachePath(filePath: string): boolean {
-  return isWithin(filePath, getRegistryCacheDir()) || isWithin(filePath, getRegistryIndexCacheDir());
 }
 
 /**

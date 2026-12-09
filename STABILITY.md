@@ -29,7 +29,7 @@ to data formats, APIs, and configuration below.
 
 ## Command status
 
-These tables cover the current CLI and its standalone migration executable.
+These tables cover the current CLI.
 **Deprecated means removal in 0.11.0** throughout. Replacement names describe the
 target interface, not a promise that every installed 0.10 build already has it;
 check the [migration guide](docs/migration/v0.10-to-v0.11.md) for availability.
@@ -128,9 +128,8 @@ check the [migration guide](docs/migration/v0.10-to-v0.11.md) for availability.
 | --- | --- | --- |
 | `akm setup` | Stable | Answer flags (`--endpoint`, `--api-key-env`, `--name`, `--harness`, `--embedding`, ...) are new in 0.10. The old JSON-valued `setup --config` and `--probe` were removed; see [upgrade history](#connections-and-harnesses-in-010-1244). `--learning on\|off` and the `improve.enabled` key it writes are Experimental. |
 | `akm upgrade` | Stable | Includes the plugin step. `--next` is Deprecated in favor of coordinated `--channel` selection. Checksums are verified by default; `--skip-checksum` is the explicit recovery bypass, and the `AKM_UPGRADE_SKIP_CHECKSUM` variable it replaces is Deprecated for removal in 0.11. |
-| `akm migrate status` | Evolving | Forwards to the standalone `akm-migrate` tool and renders its result through the normal `--format` pipeline. |
-| `akm migrate apply` | Evolving | Forwards to the standalone `akm-migrate` tool and renders its result through the normal `--format` pipeline. Task files named after it are converted to task source v5 (Experimental). `--dry-run` is Deprecated, removed in 0.11: use `akm migrate status`; prints a notice since 0.10.261122. |
-| `akm-migrate status` / `akm-migrate apply` | Deprecated | Standalone executable removed in 0.11: use `akm migrate status` / `akm migrate apply`. |
+| `akm migrate status` | Evolving | Runs the migrator and renders its plan through the normal `--format` pipeline. |
+| `akm migrate apply` | Evolving | Runs the migrator and renders its plan through the normal `--format` pipeline. Every v4 task file, and a task or workflow file named after it, is converted to task source v5 (Experimental). `--dry-run` is removed in 0.10.261201: use `akm migrate status`. |
 | `akm config path` | Stable | |
 | `akm config list` | Stable | |
 | `akm config get` | Stable | Default bare-value shape unchanged; `--show-source` (opt-in) wraps it as `{ value, source }`. |
@@ -318,13 +317,12 @@ remove a research capability or skip its replacement.
 | Invalid-value fallback and ignored incompatible legacy flags, including simultaneous `--quiet`/`--verbose` | Validate new interfaces in 0.10.x; tighten legacy behavior in 0.11 |
 | Session extraction's source-harness `--type` | `proposal extract --sessions <claude\|codex\|opencode>` (0.10.261120); retire the overloaded `--type` spelling in 0.11 |
 | `help migrate <version>` | Read the published changelog and migration guide |
-| Standalone `akm-migrate` executable | Use `akm migrate status` and `akm migrate apply` |
 | Workflows: the workflow asset format, the engine and every `akm workflow` command ([#1096](https://github.com/itlackey/akm/issues/1096)) | Tasks with ordered steps, in 0.11.0. `akm migrate apply` converts workflow files, exports run history to a file and drops the workflow tables. Nothing changes in 0.10.x; see [Workflow formats and capabilities](#workflow-formats-and-capabilities-deprecated) |
 | Task source v4 (`version`, `uses`, `with`, typed `inputs:` and `output:`) | A simpler task format in 0.11.0. The schedule that runs moves to host config; `schedule:` in the file may stay as the default applied when a task is enabled. The format is being finalized; `akm migrate apply` converts v4 files |
-| Per-task OS scheduler rows (one cron line, LaunchAgent or Task Scheduler task per enabled schedule entry) | One row that runs `akm task dispatch` every minute: `akm doctor scheduler sync --dispatch`, first in 0.10.261135. In 0.11 it is the only scheduler entry and `akm migrate apply` removes the per-task rows. A sync that writes per-task rows says so in its `warnings`. |
+| Per-task OS scheduler rows (one cron line, LaunchAgent or Task Scheduler task per enabled schedule entry) | One row that runs `akm task dispatch` every minute: `akm doctor scheduler sync --dispatch`, first in 0.10.261135; from 0.10.261201 `akm migrate apply` makes the same switch. In 0.11 it is the only scheduler entry. A sync that writes per-task rows says so in its `warnings`. |
 | OpenCode 1 as the `opencode` harness (`opencode` 1.x) | OpenCode 2 (`opencode` 2.x on `PATH`, or the harness's `bin`). Through 0.10 an OpenCode 1 run works, with `--format json`, and prints a one-line `[deprecated]` notice (silenced by `--quiet`, for scheduled runs, and in an akm that a task, improve or audit started); `akm doctor` warns (`opencode-major`) while a configured harness is OpenCode 1. In 0.11 the harness refuses an OpenCode 1 binary. |
 
-The scheduler-facing `task dispatch` is in 0.10 from 0.10.261135, opt in with `akm doctor scheduler sync --dispatch`. In 0.11 it is the one minute dispatcher: it spawns `akm run <bundle//tasks/id> --scheduled`, and `akm migrate apply` removes the 0.10 per-task rows.
+The scheduler-facing `task dispatch` is in 0.10 from 0.10.261135, opt in with `akm doctor scheduler sync --dispatch`. From 0.10.261201 `akm migrate apply` moves an installation's per-task rows to it. In 0.11 it is the one minute dispatcher: it spawns `akm run <bundle//tasks/id> --scheduled`.
 
 Before release, complete the exact mappings and synchronize this notice, the
 [recommendations](docs/reviews/cli-surface-recommendations-2026-11-11.md), and the
@@ -429,15 +427,11 @@ else. Scripted `setup` modes emit a normal format-aware result; interactive
 `setup` is a terminal UI and emits no result document. `agent` leaves
 inherited child streams raw and formats its final result envelope.
 
-`migrate status`/`apply` both spawn the standalone `akm-migrate` tool but are
-NOT in the exempt set: `src/commands/migrate-cli.ts` parses the child's
-final JSON result line and renders it through the same `output()` pipeline
-(registered shape `src/output/shapes/migrate.ts`, text renderer
+`migrate status`/`apply` are NOT in the exempt set: `src/commands/migrate-cli.ts`
+runs the migrator in process and renders its plan through the same `output()`
+pipeline (registered shape `src/output/shapes/migrate.ts`, text renderer
 `src/output/text/migrate.ts`), so all five `--format` values work on them
-like any other command. Any progress-event lines the child prints during a
-real `apply` (content migration, proposal-ref repair) still print verbatim,
-ahead of the formatted result — those are operational logging, not part of
-the result envelope.
+like any other command.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -541,7 +535,8 @@ The 0.10 task commands are `add`, `enable`, `disable`, `run`, `explain`,
 are in the command table. Task source v4 YAML, with typed `inputs:` and an
 optional `schedule:`, is the accepted version; task source v5 (`version: 5-beta.1`)
 is Experimental beside it. Task v3 and
-task v2 sources are converted by `akm migrate apply`. Command tasks use
+task v2 sources are older than the [migration floor](#010-compatibility-floor-1091) and are refused;
+akm 0.9.32's `akm migrate apply` converts them. Command tasks use
 a named connection or harness, and task history metadata is versioned. Schema
 additions can ship in patch releases; removals require a minor release. Bare `akm task` is a usage error
 naming the subcommands (bare `akm doctor` reports scheduler diagnostics in its `scheduler` field; `akm task doctor` is Deprecated).
@@ -560,8 +555,8 @@ which replaces task source v4 with it and takes over ordered steps from
 workflows ([#1096](https://github.com/itlackey/akm/issues/1096)). The schedule
 that runs moves into each host's config; a task file's `schedule:` may stay as
 the default that enabling the task applies. Task source v4 works unchanged
-through 0.10.x. `akm migrate apply <task-file>...` converts the named v4 files to
-v5; 0.11 converts all of them. The [migration
+through 0.10.x. `akm migrate apply` converts every v4 file that has a v5 form
+and lists the rest, which 0.10 still runs. The [migration
 guide](docs/migration/v0.10-to-v0.11.md#task-source-v5) lists what converts and
 what does not.
 
@@ -773,10 +768,13 @@ as internal (use `akm` commands, not direct SQL).
 ### Migration commands (Evolving)
 
 `akm migrate status` inspects migration needs; `akm migrate apply` rewrites
-config, `state.db`, task files, and old on-disk residue with a backup first. In
-0.10 they forward to the standalone `akm-migrate` executable shipped in the
-same npm package. That executable is Deprecated for 0.11; the `akm migrate`
-commands remain. See [persisted-data compatibility](docs/architecture/persisted-data-compat.md)
+config, `state.db`, task files, asset files, proposal records and the OS
+scheduler rows, backing up the files it rewrites first. Until 0.11 the runtime
+still reads the older config, task, asset `engine:`, proposal and scheduler
+shapes it converts; 0.11 stops, so run it before that upgrade (the steps are
+listed under [`akm migrate`](docs/reference/cli.md#migrate)). They are
+the only migrate commands: the separate `akm-migrate` executable is removed in
+0.10.261201. See [persisted-data compatibility](docs/architecture/persisted-data-compat.md)
 for supported formats, conversion, newer-version handling, and recovery.
 
 ## Configuration and environment
@@ -835,11 +833,13 @@ may include breaking changes.
 
 ### 0.10 compatibility floor (#1091)
 
-0.10 reads what 0.9.15 and later wrote: config,
-`state.db`, task sources, frozen workflow plans and scheduler rows. It does not
-convert anything older. An install on an earlier release runs `akm migrate
-apply` under akm 0.9.x first, then upgrades; a 0.10 reader that meets an older
-shape refuses with one message saying so. See
+0.10 reads what 0.9.32 (`MIGRATION_FLOOR` in `src/migrate/floor.ts`) and later
+wrote: config, `state.db`, task sources, frozen workflow plans and scheduler
+rows. It does not convert anything older. The floor was 0.9.15 until
+0.10.261201 raised it to 0.9.32. An install on an earlier release
+installs akm 0.9.32, runs `akm migrate apply` under it, then upgrades; a 0.10
+reader that meets an older shape refuses with one message saying so, and
+`akm migrate` blocks before it changes any file. See
 [`docs/architecture/persisted-data-compat.md`](docs/architecture/persisted-data-compat.md).
 
 ### Spellings already removed in 0.10 (#1091)
@@ -857,6 +857,8 @@ spelling is in the CHANGELOG entry and the CLI reference.
 | `akm task validate <path>` | `akm lint <file> --type tasks` for one file (first in 0.10.261122), `akm lint --type tasks` for a bundle |
 | `akm config path --all` | `akm info` |
 | `--run` / `--since` on `akm improve` | `akm improve report --run` / `--since` |
+| The separate `akm-migrate` executable (0.10.261201) | `akm migrate status` / `akm migrate apply` |
+| `akm migrate apply --dry-run` (0.10.261201) | `akm migrate status` |
 
 ### Connections and harnesses in 0.10 (#1244)
 

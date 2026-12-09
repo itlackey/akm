@@ -250,20 +250,14 @@ export function formatUpdatePlain(r: Record<string, unknown>): string {
     const changed = item.changed as Record<string, unknown> | undefined;
     const installed = item.installed as Record<string, unknown> | undefined;
     const previous = item.previous as Record<string, unknown> | undefined;
-    if (changed?.any) {
-      const prev = previous?.resolvedVersion ?? "unknown";
-      const next = installed?.resolvedVersion ?? "unknown";
-      lines.push(`update: ${item.id} v${prev} → v${next}`);
-    } else {
-      lines.push(`update: ${item.id} (unchanged)`);
-    }
+    const status = changed?.any
+      ? `v${previous?.resolvedVersion ?? "unknown"} → v${installed?.resolvedVersion ?? "unknown"}`
+      : "(unchanged)";
+    lines.push(`update: ${item.id} ${status}`);
   }
   for (const item of plainSynced ?? []) {
-    lines.push(
-      item.kind === "filesystem"
-        ? `update: ${item.id} reconciled (filesystem)`
-        : `update: ${item.id} synced (${item.kind})`,
-    );
+    const status = item.kind === "filesystem" ? "reconciled (filesystem)" : `synced (${item.kind})`;
+    lines.push(`update: ${item.id} ${status}`);
   }
   for (const item of skipped ?? []) {
     lines.push(`update: ${item.id} skipped — ${item.reason}`);

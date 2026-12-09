@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import { redactUrlCredentials } from "../../src/core/redaction";
-import { readBundleGitStatus, readRecentCommits } from "../../src/workspace/git-read";
+import { readBundleGitStatus, readFileRevision, readRecentCommits } from "../../src/workspace/git-read";
 import { isSecretEnvName, redactForUi, scrubUrlCredentials } from "../../src/workspace/redact";
 import { git, makeGitRepo } from "../_helpers/git";
 
@@ -94,6 +94,16 @@ describe("a git read that fails is reported, not read as a pristine repository",
     expect(commit?.author).toBeTruthy();
     expect(Date.parse(commit?.time ?? "")).not.toBeNaN();
     expect(commit).not.toHaveProperty("origin");
+  });
+
+  test("git output of more than 16 MB is read whole, not reported as a failure", async () => {
+    const dir = repo();
+    const big = "x".repeat(17 * 1024 * 1024);
+    fs.writeFileSync(`${dir}/big.md`, big);
+    git(dir, ["add", "big.md"]);
+    git(dir, ["commit", "-q", "-m", "big"]);
+    const sha = (await readRecentCommits(dir, 1))?.commits[0]?.sha ?? "";
+    expect((await readFileRevision(dir, "big.md", sha))?.after).toBe(big);
   });
 
   test("a detached HEAD and a repository with no commits are answers, not failures", async () => {

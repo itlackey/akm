@@ -3,21 +3,30 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * `resolveUpgradeOriginVersion`/`KNOWN_UPGRADE_ORIGINS` with an
+ * `upgradeOrigins`/`resolveUpgradeOriginVersion` with an
  * injected `CommandRunner` — no real `npm`/network, unlike the gated
  * `AKM_UPGRADE_REHEARSAL=1` suite these feed.
  */
 
 import { describe, expect, test } from "bun:test";
 import type { CommandRunner } from "../scripts/package-install";
-import { KNOWN_UPGRADE_ORIGINS, resolveUpgradeOriginVersion } from "./integration/upgrade-rehearsal/previous-release";
+import { MIGRATION_FLOOR } from "../src/migrate/floor";
+import { resolveUpgradeOriginVersion, upgradeOrigins } from "./integration/upgrade-rehearsal/previous-release";
 
-describe("KNOWN_UPGRADE_ORIGINS / resolveUpgradeOriginVersion", () => {
-  test("lists the previous release and both fixed legacy origins", () => {
-    expect(KNOWN_UPGRADE_ORIGINS).toEqual(["previous", "0.9.32", "0.9.15"]);
+describe("upgradeOrigins / resolveUpgradeOriginVersion", () => {
+  test("the migration floor, the milestones above it, then the previous release", () => {
+    expect(MIGRATION_FLOOR.version).toBe("0.9.32");
+    expect(upgradeOrigins()).toEqual(["0.9.32", "0.10.261134", "previous"]);
   });
 
-  test.each(["0.9.32", "0.9.15"] as const)('the "%s" origin is fixed and never calls the runner', async (origin) => {
+  test("raising the floor drops the origins below it", () => {
+    expect(upgradeOrigins("0.10.261134")).toEqual(["0.10.261134", "previous"]);
+    expect(upgradeOrigins("0.11.0")).toEqual(["0.11.0", "previous"]);
+  });
+
+  test.each(
+    upgradeOrigins().filter((origin) => origin !== "previous"),
+  )('the "%s" origin is fixed and never calls the runner', async (origin) => {
     const runner: CommandRunner = () => {
       throw new Error("should not be called for a fixed origin");
     };

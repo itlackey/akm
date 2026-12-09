@@ -12,14 +12,11 @@
  * a slow repository stalls only its own request, not the server.
  */
 
-import fs from "node:fs";
-import path from "node:path";
 import { execFileChild } from "../core/children";
+import { isGitBackedStash } from "../core/git-path-safety";
 import { pathsSyncWouldCommit } from "../sources/providers/git-stash";
 
 const GIT_TIMEOUT_MS = 10_000;
-/** `git log` output for a large accept can be big; cap what we buffer. */
-const GIT_MAX_BUFFER = 16 * 1024 * 1024;
 /** Paths listed per commit; `pathCount` still counts them all. */
 const PATHS_PER_COMMIT = 50;
 
@@ -36,7 +33,8 @@ function git(repoDir: string, args: string[]): Promise<GitResult> {
       ["-C", repoDir, "-c", "core.quotepath=false", ...args],
       {
         timeout: GIT_TIMEOUT_MS,
-        maxBuffer: GIT_MAX_BUFFER,
+        // Not capped, as `runGit` is not: a cap ends git on a large log or file and reports a failure.
+        maxBuffer: Number.POSITIVE_INFINITY,
         env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
       },
       (error, stdout, stderr) => {
@@ -60,11 +58,6 @@ async function logFailure(repoDir: string, failed: { error: string }): Promise<s
   return head.ok ? failed.error : head.quiet ? null : head.error;
 }
 
-/** Whether `dir` is the root of its own git repository (a bundle inside a larger repo is not reported as git-backed). */
-export function isGitRoot(dir: string): boolean {
-  return fs.existsSync(path.join(dir, ".git"));
-}
-
 export interface GitCommitSummary {
   sha: string;
   time: string;
@@ -86,15 +79,18 @@ export interface BundleGitStatus {
 }
 
 export async function readBundleGitStatus(repoDir: string): Promise<BundleGitStatus | null> {
-  if (!isGitRoot(repoDir)) return null;
-  const [branch, upstream, status, last] = await Promise.all([
+  // A bundle inside a larger repository is not reported as git-backed.
+  if (!isGitBackedStash(repoDir)) return null;
+  const [branch, upstream, last] = await Promise.all([
     // symbolic-ref also names the branch of a repository with no commits yet; a detached HEAD has none.
     git(repoDir, ["symbolic-ref", "--short", "-q", "HEAD"]),
     git(repoDir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]),
-    git(repoDir, ["status", "--porcelain"]),
     git(repoDir, ["log", "-1", "--format=%H%x1f%cI%x1f%s"]),
   ]);
-  let error: string | null = !status.ok ? status.error : !branch.ok && !branch.quiet ? branch.error : null;
+  const syncing = pathsSyncWouldCommit(repoDir);
+  // `git status` runs again only when listing the changes failed, for git's own message.
+  const status = syncing.ok ? undefined : await git(repoDir, ["status", "--porcelain"]);
+  let error: string | null = status && !status.ok ? status.error : !branch.ok && !branch.quiet ? branch.error : null;
   if (!last.ok) error ??= await logFailure(repoDir, last);
   let ahead: number | null = null;
   let behind: number | null = null;
@@ -107,7 +103,6 @@ export async function readBundleGitStatus(repoDir: string): Promise<BundleGitSta
     }
   }
   const [sha, time, subject] = (last.ok ? last.out : "").trim().split("\x1f");
-  const syncing = pathsSyncWouldCommit(repoDir);
   return {
     error,
     branch: (branch.ok && branch.out.trim()) || null,
@@ -135,7 +130,7 @@ export async function readRecentCommits(
   limit: number,
   file?: string,
 ): Promise<{ commits: StashCommit[]; error: string | null } | null> {
-  if (!isGitRoot(repoDir)) return null;
+  if (!isGitBackedStash(repoDir)) return null;
   const out = await git(repoDir, [
     "log",
     "-n",

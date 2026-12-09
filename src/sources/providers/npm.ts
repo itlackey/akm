@@ -5,11 +5,12 @@
 /**
  * Npm-source stash provider.
  *
- * `sync()` resolves the npm package tarball, downloads it, verifies its
+ * `syncNpmRef` resolves the npm package tarball, downloads it, verifies its
  * integrity, extracts it securely (via `extractTarGzSecure`), and detects the
  * stash root inside the package. Cache hits short-circuit the fetch.
  */
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { SourceConfigEntry } from "../../core/config/config";
@@ -18,27 +19,22 @@ import { getRegistryCacheDir } from "../../core/paths";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { ParsedNpmRef } from "../../registry/types";
 import type { SourceProvider } from "../provider";
+import { replaceDirectory } from "./git-install";
 import type { SourceLockData, SyncOptions } from "./install-types";
 import { buildInstallCacheDir, computeFileHash, detectStashRoot, downloadArchive, isDirectory } from "./provider-utils";
 import { extractTarGzSecure, verifyArchiveIntegrity } from "./tar-utils";
 
 /**
- * NPM source provider — fetches a tarball from the npm registry and extracts
- * it into a local cache. Implements the {@link SourceProvider} interface.
- *
- * The install-time pipeline (`syncNpmRef`) lives below as a standalone
- * function used by `akm add` / `akm update`; that path produces a
- * {@link SourceLockData} record for lockfile bookkeeping. The provider's own
- * `sync()` is a void refresh (delegates to the install pipeline but discards
- * the lock data, which is owned by `lockfile.ts`).
+ * NPM source provider. It has no `sync()`: an npm bundle is installed and
+ * refreshed only by `akm bundle add` and `akm bundle update`, through
+ * `syncNpmRef` below, which returns the {@link SourceLockData} the lockfile
+ * records.
  */
 class NpmSourceProvider implements SourceProvider {
   readonly kind = "npm" as const;
   readonly name: string;
-  readonly #config: SourceConfigEntry;
 
   constructor(config: SourceConfigEntry) {
-    this.#config = config;
     this.name = config.name ?? config.url ?? "npm";
   }
 
@@ -48,19 +44,6 @@ class NpmSourceProvider implements SourceProvider {
       `npm source "${this.name}" has no resolved content path — run \`akm bundle update\` to sync it before indexing.`,
     );
   }
-
-  async sync(options?: { force?: boolean }): Promise<void> {
-    const ref = npmRefFromConfig(this.#config);
-    await syncNpmRef(ref, { force: options?.force });
-  }
-}
-
-function npmRefFromConfig(config: SourceConfigEntry): string {
-  const candidate = config.path;
-  if (typeof candidate !== "string" || !candidate) {
-    throw new UsageError('npm source entry must include a package ref (e.g. "npm:my-pkg@1.2.3")');
-  }
-  return candidate.startsWith("npm:") ? candidate : `npm:${candidate}`;
 }
 
 /**
@@ -81,10 +64,9 @@ export async function syncNpmRef(ref: string, options?: SyncOptions): Promise<So
 
 async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<SourceLockData> {
   const resolved = await resolveRegistryArtifact(parsed);
-  const syncedAt = (options?.now ?? new Date()).toISOString();
-  const cacheRootDir = options?.cacheRootDir ?? getRegistryCacheDir();
+  const syncedAt = new Date().toISOString();
   const cacheDir = buildInstallCacheDir(
-    cacheRootDir,
+    getRegistryCacheDir(),
     resolved.source,
     resolved.id,
     resolved.resolvedVersion ?? resolved.resolvedRevision,
@@ -109,7 +91,6 @@ async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<S
           cacheDir,
           extractedDir,
           integrity,
-          writable: options?.writable,
           syncedAt,
         };
       }
@@ -118,25 +99,28 @@ async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<S
     }
   }
 
-  fs.mkdirSync(cacheDir, { recursive: true });
+  // Downloaded into a sibling and swapped in whole: a failed (re-)download leaves the cache as it was.
+  const fetchDir = `${cacheDir}.fetch-${randomBytes(4).toString("hex")}`;
+  fs.mkdirSync(fetchDir, { recursive: true });
 
   let integrity: string;
   let stashRoot: string;
   try {
-    await downloadArchive(resolved.artifactUrl, archivePath);
-    verifyArchiveIntegrity(archivePath, resolved.resolvedRevision, resolved.source);
-    integrity = await computeFileHash(archivePath);
-    extractTarGzSecure(archivePath, extractedDir);
+    const fetchedArchive = path.join(fetchDir, "artifact.tar.gz");
+    await downloadArchive(resolved.artifactUrl, fetchedArchive);
+    verifyArchiveIntegrity(fetchedArchive, resolved.resolvedRevision, resolved.source);
+    integrity = await computeFileHash(fetchedArchive);
+    extractTarGzSecure(fetchedArchive, path.join(fetchDir, "extracted"));
 
-    const detectedStashRoot = detectStashRoot(extractedDir);
+    const detectedStashRoot = detectStashRoot(path.join(fetchDir, "extracted"));
     if (!detectedStashRoot) {
       throw new UsageError(`Unable to detect a stash root in extracted npm package: ${resolved.ref}`);
     }
-    stashRoot = detectedStashRoot;
+    replaceDirectory(fetchDir, cacheDir);
+    stashRoot = path.join(cacheDir, path.relative(fetchDir, detectedStashRoot));
   } catch (err) {
-    // Clean up so stale or partial extractions don't cause false cache hits.
     try {
-      fs.rmSync(cacheDir, { recursive: true, force: true });
+      fs.rmSync(fetchDir, { recursive: true, force: true });
     } catch {
       /* best-effort */
     }
@@ -154,7 +138,6 @@ async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<S
     cacheDir,
     extractedDir,
     integrity,
-    writable: options?.writable,
     syncedAt,
   };
 }

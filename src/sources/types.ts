@@ -35,7 +35,7 @@ export type SearchExecutionMode = "semantic" | "keyword" | "fts-fallback";
 export type FragmentContextMode = "exact" | "lead";
 
 /** Public provenance for an indexed-safe Markdown fragment selection. */
-export interface FragmentProvenance {
+interface FragmentProvenance {
   /** Fragment-qualified selector that show resolved. */
   selectedRef?: string;
   /** Canonical parent asset ref, without a selector. */
@@ -321,7 +321,7 @@ export interface AddResponse {
     | { skipped: SkippedIndexReport };
 }
 
-export interface SourceInstallStatus extends InstalledBundle {
+interface SourceInstallStatus extends InstalledBundle {
   extractedDir: string;
 }
 
@@ -341,8 +341,6 @@ export interface SourceLock {
   resolvedRevision?: string;
   integrity?: string;
   localRoot?: string;
-  manifestDigest?: string;
-  adapterIds?: string[];
   installedAt?: string;
 }
 
@@ -387,6 +385,8 @@ export interface RemoveResponse {
     ref: string;
     cacheDir: string;
     stashRoot: string;
+    /** A writable git bundle's checkout, which remove leaves on disk for the person to delete. */
+    keptCheckout?: string;
   };
   config: {
     sourceCount: number;
@@ -480,8 +480,6 @@ export interface UpdateResponse {
          * failed.
          */
         semanticStatus?: SemanticSearchStatus;
-        /** When no embedding pass ran and the index could not be read: why `semanticStatus` is `unknown`. */
-        semanticReason?: string;
       }
     | { skipped: SkippedIndexReport };
 }
@@ -627,7 +625,7 @@ export interface UpgradeResponse {
     message: string;
   };
   /**
-   * The `akm-migrate apply` plan run after the install step -- or in its
+   * The `akm migrate apply` plan run after the install step -- or in its
    * place, when there is nothing to install. Every `akm upgrade` carries one.
    * `failed` means the migrator could not run at all; `error` says why.
    */

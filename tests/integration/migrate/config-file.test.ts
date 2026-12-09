@@ -22,7 +22,9 @@ type Dict = Record<string, unknown>;
 let storage: IsolatedAkmStorage;
 
 beforeEach(() => {
-  storage = withIsolatedAkmStorage();
+  // AKM_BUNDLE_DIR is itself a retired form the step carries into config (config-retired-forms.test.ts); these tests
+  // are about the file alone.
+  storage = withIsolatedAkmStorage({ AKM_BUNDLE_DIR: undefined });
   resetConfigCache();
 });
 afterEach(() => {
@@ -167,6 +169,28 @@ describe("the keys an engines config holds that akm no longer reads", () => {
     normalizeConfigFile(getConfigPath(), { apply: true, resolveFromStore });
 
     expect(readConfig().plugins).toEqual(plugins);
+  });
+
+  test("a models.json beside a config already in the connections form is folded into the file and moved aside", () => {
+    writeConfig({ connections: { lab: { endpoint: "http://lab:8080/v1", models: { fast: "mine" } } } });
+    const modelsFile = path.join(getConfigDir(), "models.json");
+    const models = JSON.stringify({ version: 1, aliases: { fast: { lab: "ignored" }, balanced: { "*": "wild" } } });
+    fs.writeFileSync(modelsFile, models);
+    const read = loadConfig().connections?.lab?.models;
+
+    const result = normalizeConfigFile(getConfigPath(), { apply: true, resolveFromStore });
+
+    expect(result.applied).toBe(true);
+    expect((readConfig().connections as Dict).lab).toEqual({
+      endpoint: "http://lab:8080/v1",
+      models: { fast: "mine", balanced: "wild" },
+    });
+    expect(fs.existsSync(modelsFile)).toBe(false);
+    expect(path.dirname(result.modelsFileBackupPath as string)).toBe(path.join(getCacheDir(), "config-backups"));
+    expect(fs.readFileSync(result.modelsFileBackupPath as string, "utf8")).toBe(models);
+    resetConfigCache();
+    expect(loadConfig().connections?.lab?.models).toEqual(read);
+    expect(normalizeConfigFile(getConfigPath(), { apply: false, resolveFromStore }).changed).toBe(false);
   });
 
   test("--dry-run lists the entries and the notes, and writes nothing", () => {
@@ -567,7 +591,7 @@ describe("the retired models.json", () => {
     expect(notes).toContain("models.json coder.nowhere: names no configured connection or harness");
   });
 
-  test("is folded into a connection only an extends base defines, as a partial entry the base completes", () => {
+  test("is folded into a connection only an extends base defines, and the base is inlined with it", () => {
     fs.writeFileSync(
       path.join(path.dirname(getConfigPath()), "base.json"),
       JSON.stringify({
@@ -593,9 +617,11 @@ describe("the retired models.json", () => {
     const result = normalizeConfigFile(getConfigPath(), { apply: true, resolveFromStore });
 
     expect(fs.existsSync(modelsFile())).toBe(false);
-    // The local file carries what only the overlay put there; the base still completes the entry.
+    // The base is inlined: the file now holds the whole entry, what the overlay put there included.
+    expect(readConfig().extends).toBeUndefined();
     expect((readConfig().connections as Record<string, Dict>).shared).toEqual({
-      models: { reasoning: "s-big", balanced: "wild" },
+      endpoint: "http://shared:1/v1",
+      models: { fast: "s-fast", reasoning: "s-big", balanced: "wild" },
     });
     resetConfigCache();
     expect(loadConfig().connections?.shared?.models).toEqual(sharedBefore);

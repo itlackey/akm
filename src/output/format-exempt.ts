@@ -26,14 +26,10 @@
 const EXEMPT_COMMANDS: ReadonlySet<string> = new Set([
   // Emits shell completion script source for eval.
   "completions",
-  // `migrate status`/`apply` are not exempt: `runMigrationTool`
-  // (src/commands/migration-tool.ts) spawns the standalone
-  // `scripts/akm-migrate.ts` tool, and `src/commands/migrate-cli.ts` parses
-  // that child's final result line and renders it through the normal
-  // `output()` pipeline (shape: `src/output/shapes/migrate.ts`; text renderer:
-  // `src/output/text/migrate.ts`), so both honour `--format`. Progress-event
-  // lines the child prints during a real `apply` print verbatim ahead of the
-  // formatted result; they are operational logging, not part of the envelope.
+  // `migrate status`/`apply` are not exempt: `src/commands/migrate-cli.ts`
+  // runs the migrator (`src/migrate/`) in process and renders its plan
+  // through the normal `output()` pipeline (shape: `src/output/shapes/migrate.ts`;
+  // text renderer: `src/output/text/migrate.ts`), so both honour `--format`.
   // Document payload group: bare `help` prints the sectioned overview and
   // `help migrate <version>` prints release notes — neither renders a result
   // envelope.

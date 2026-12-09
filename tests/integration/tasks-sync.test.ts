@@ -204,7 +204,7 @@ describe("akmTasksSync — schedule drift", () => {
 
     const result = await akmTasksAdd(
       { id: "alpha", schedule: "0 3 * * *", command: "echo replacement", disabled: true, force: true },
-      { backend, commitBoundary() {} },
+      { backend, commitBoundary: () => ({ committed: false, reason: "not-git" }) },
     );
 
     expect(result.enabled).toBe(false);
@@ -219,7 +219,7 @@ describe("akmTasksSync — schedule drift", () => {
 
     const result = await akmTasksAdd(
       { id: "tt", schedule: "0 3 * * *", command: "echo new", force: true },
-      { backend, commitBoundary() {} },
+      { backend, commitBoundary: () => ({ committed: false, reason: "not-git" }) },
     );
 
     expect(result.path).toBe(path.join(tasksDir, "tt.YML"));
@@ -549,7 +549,7 @@ describe("akmTasksSync — schedule drift", () => {
 
     await akmTasksAdd(
       { id: "alpha", schedule: "0 3 * * *", command: "echo alpha", force: true },
-      { backend, commitBoundary() {} },
+      { backend, commitBoundary: () => ({ committed: false, reason: "not-git" }) },
     );
 
     expect(exec.current().match(/# akm:task \S+ BEGIN/g)).toEqual(["# akm:task alpha BEGIN"]);

@@ -2,13 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import fs from "node:fs";
 import path from "node:path";
 import { adapterSkipMessage, adapterSkipOf } from "../../core/adapter/adapter-skips";
 import { isBundleSlug } from "../../core/asset/asset-ref";
 import { adapterAddressedBy, assertKnownAdapter, detectBundleAdapter } from "../../core/assets/gate";
 import { slugForRegistryId, validateExplicitBundleName } from "../../core/bundle-id";
-import { isHttpUrl, resolveStashDir } from "../../core/common";
+import { isHttpUrl, isWithin, resolveStashDir } from "../../core/common";
 import type { AkmConfig, BundleConfigEntry, SourceConfigEntry } from "../../core/config/config";
 import {
   bundleEntryToSourceEntry,
@@ -16,15 +15,21 @@ import {
   installedSourceDescriptor,
   loadConfig,
   mutateConfig,
-  resolveSecret,
 } from "../../core/config/config";
 import { ConfigError, UsageError } from "../../core/errors";
+import { isGitBackedStash } from "../../core/git-path-safety";
+import { readOptionalHead } from "../../core/git-run";
 import { warn } from "../../core/warn";
-import { buildIndex, isSkippedIndexBuild, skippedIndexReport } from "../../indexer/index-build";
+import { buildIndex, indexSummary, isSkippedIndexBuild, type SkippedIndexBuild } from "../../indexer/index-build";
+import type { IndexResponse } from "../../indexer/indexer";
 import { deriveBundleId } from "../../indexer/installations";
-import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
-import { parseRegistryRef } from "../../registry/resolve";
-import type { InstalledBundle } from "../../registry/types";
+import { readLockfile, upsertLockEntry } from "../../integrations/lockfile";
+import { parseRegistryRef, toReadableLocalId } from "../../registry/resolve";
+import type { InstalledBundle, ParsedGithubRef, ParsedGitRef } from "../../registry/types";
+import { dropCheckoutForRef, gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
+import { parseGitRepoUrl } from "../../sources/providers/git-provider";
+import { currentBranch } from "../../sources/providers/git-pull";
+import { cleanupDirectoryBestEffort, deletableSnapshotDir } from "../../sources/providers/install-dir";
 import { detectStashRoot } from "../../sources/providers/provider-utils";
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { storeSecretResolver } from "../../sources/snapshot-fetchers/secret-seam";
@@ -34,7 +39,6 @@ import {
   validateWebsiteInputUrl,
 } from "../../sources/snapshot-fetchers/website-ingest";
 import type { AddResponse } from "../../sources/types";
-import { revokeSchedulerActivationsForBundle } from "../../tasks/activation-config";
 import {
   type BundleInsertPosition,
   bundleKeyForPath,
@@ -42,6 +46,7 @@ import {
   nextBundleKey,
   placeBundle,
 } from "./bundle-config-ops";
+import { assertSourceOptionsSupported } from "./source-manage";
 
 export async function akmAdd(
   input: {
@@ -78,28 +83,54 @@ export async function akmAdd(
   try {
     const parsed = parseRegistryRef(ref);
     if (parsed.source === "local") {
-      return addLocalSource(ref, parsed.sourcePath, stashDir, input.name, input.adapter, input);
+      return addLocalSource({
+        ref,
+        sourcePath: parsed.sourcePath,
+        stashDir,
+        explicitName: input.name,
+        explicitAdapter: input.adapter,
+        position: input,
+      });
     }
   } catch {
     // Not a local ref — fall through to registry install
   }
 
-  return addRegistryStash(ref, stashDir, input.name, input.writable, input, input.credential);
+  return addRegistryStash({
+    ref,
+    stashDir,
+    explicitName: input.name,
+    writable: input.writable,
+    credentialRef: input.credential,
+    position: input,
+  });
 }
 
 /** Add a local directory as a filesystem bundle. */
-async function addLocalSource(
-  ref: string,
-  sourcePath: string,
-  stashDir: string,
-  explicitName?: string,
-  explicitAdapter?: string,
-  position: BundleInsertPosition = {},
-): Promise<AddResponse> {
+async function addLocalSource({
+  ref,
+  sourcePath,
+  stashDir,
+  explicitName,
+  explicitAdapter,
+  position,
+}: {
+  ref: string;
+  sourcePath: string;
+  stashDir: string;
+  explicitName?: string;
+  explicitAdapter?: string;
+  position: BundleInsertPosition;
+}): Promise<AddResponse> {
   const stashRoot = detectStashRoot(sourcePath);
   const resolvedPath = path.resolve(stashRoot);
+  if (isGitBackedStash(resolvedPath) && !currentBranch(resolvedPath)) {
+    throw new UsageError(
+      `${resolvedPath} is a git checkout with a detached HEAD; check out a branch first, then add it.`,
+    );
+  }
   const adapter = explicitAdapter ?? detectBundleAdapter(resolvedPath);
-  let bundleKey = explicitName ?? toReadableId(resolvedPath);
+  let bundleKey = explicitName ?? toReadableLocalId(resolvedPath);
   assertKnownAdapter(bundleKey, adapter);
   mutateConfig((config) => {
     const existing = bundleKeyForPath(config, resolvedPath);
@@ -146,15 +177,7 @@ async function addLocalSource(
     config: {
       sourceCount: getSources(updatedConfig).length,
     },
-    index: isSkippedIndexBuild(index)
-      ? { skipped: skippedIndexReport(index) }
-      : {
-          mode: index.mode,
-          totalEntries: index.totalEntries,
-          directoriesScanned: index.directoriesScanned,
-          directoriesSkipped: index.directoriesSkipped,
-          ...(index.warnings?.length ? { warnings: index.warnings } : {}),
-        },
+    index: addedIndexSummary(index),
   };
 }
 
@@ -193,15 +216,7 @@ async function addLocationSource(
     bundleId: bundleKey,
     sourceAdded: { type: "location", location, name: bundleKey },
     config: { sourceCount: getSources(updatedConfig).length },
-    index: isSkippedIndexBuild(index)
-      ? { skipped: skippedIndexReport(index) }
-      : {
-          mode: index.mode,
-          totalEntries: index.totalEntries,
-          directoriesScanned: index.directoriesScanned,
-          directoriesSkipped: index.directoriesSkipped,
-          ...(index.warnings?.length ? { warnings: index.warnings } : {}),
-        },
+    index: addedIndexSummary(index),
   };
 }
 
@@ -288,37 +303,32 @@ async function addWebsiteSource(
     config: {
       sourceCount: getSources(updatedConfig).length,
     },
-    index: isSkippedIndexBuild(index)
-      ? { skipped: skippedIndexReport(index) }
-      : {
-          mode: index.mode,
-          totalEntries: index.totalEntries,
-          directoriesScanned: index.directoriesScanned,
-          directoriesSkipped: index.directoriesSkipped,
-          ...(index.warnings?.length ? { warnings: index.warnings } : {}),
-        },
+    index: addedIndexSummary(index),
   };
 }
 
 /**
- * Install a stash from a registry (npm, github, git) by dispatching to the
- * matching syncable provider and persisting the lock entry.
+ * Install a stash from a registry (npm, github, git): a git bundle is cloned into `$DATA/bundles/<name>`
+ * ({@link addGitBundle}); anything else is fetched by the matching syncable provider and recorded in the lock.
  */
-async function addRegistryStash(
-  ref: string,
-  stashDir: string,
-  explicitName?: string,
-  writable?: boolean,
-  position: BundleInsertPosition = {},
-  credentialRef?: string,
-): Promise<AddResponse> {
+async function addRegistryStash({
+  ref,
+  stashDir,
+  explicitName,
+  writable,
+  credentialRef,
+  position,
+}: {
+  ref: string;
+  stashDir: string;
+  explicitName?: string;
+  writable?: boolean;
+  credentialRef?: string;
+  position: BundleInsertPosition;
+}): Promise<AddResponse> {
   const parsedRef = parseRegistryRef(ref);
-  if (writable === true && parsedRef.source !== "git" && parsedRef.source !== "github") {
-    throw new ConfigError("writable: true is only supported on filesystem and git sources", "INVALID_CONFIG_FILE");
-  }
-  if (credentialRef && parsedRef.source !== "git" && parsedRef.source !== "github") {
-    throw new ConfigError("credential is only supported on git sources", "INVALID_CONFIG_FILE");
-  }
+  const git = parsedRef.source === "git" || parsedRef.source === "github";
+  assertSourceOptionsSupported({ writable, credential: credentialRef, git, filesystem: false });
 
   const currentConfig = loadConfig();
   const existingBundleKey = findInstalledBundleKey(currentConfig.bundles ?? {}, parsedRef.id);
@@ -331,23 +341,25 @@ async function addRegistryStash(
     validateExplicitBundleName(currentConfig.bundles ?? {}, explicitName, existingBundleKey);
   }
   const existingBundle = existingBundleKey ? currentConfig.bundles?.[existingBundleKey] : undefined;
+  if (parsedRef.source === "git" || parsedRef.source === "github") {
+    return addGitBundle({
+      ref,
+      parsedRef,
+      bundleId:
+        existingBundleKey ??
+        explicitName ??
+        deriveBundleId(slugForRegistryId(parsedRef.id), ref, new Set(Object.keys(currentConfig.bundles ?? {}))),
+      stashDir,
+      credential: credentialRef || existingBundle?.credential,
+      writable: writable === true || existingBundle?.writable === true,
+      position,
+      previous: existingBundle,
+    });
+  }
   const priorLock = existingBundleKey ? readLockfile().find((entry) => entry.id === existingBundleKey) : undefined;
-  const existingWritable = existingBundle?.writable === true;
-  const effectiveWritable = writable === true || existingWritable;
-  const requiredRoots =
-    priorLock?.localRoot && existingBundle ? [path.resolve(priorLock.localRoot, existingBundle.root ?? ".")] : [];
-  const synced = await syncFromRef(ref, {
-    writable: effectiveWritable,
-    // Reuse a checkout only when the install is already writable; promoting a
-    // read-only snapshot (#1296) materializes a fresh checkout instead.
-    ...(existingWritable && priorLock?.localRoot ? { writableRoot: priorLock.localRoot } : {}),
-    ...(requiredRoots.length > 0 ? { writableRequiredRoots: requiredRoots } : {}),
-    ...(credentialRef
-      ? { credential: resolveSecret(credentialRef, storeSecretResolver.resolveSecret) }
-      : existingBundle?.credential
-        ? { credential: resolveSecret(existingBundle.credential, storeSecretResolver.resolveSecret) }
-        : {}),
-  });
+  // The install directory this re-add moves off is deleted below.
+  const priorDir = priorLock?.localRoot ? deletableSnapshotDir(priorLock.localRoot) : undefined;
+  const synced = await syncFromRef(ref);
 
   const { config: updatedConfig, bundleId } = upsertInstalledRegistryEntry(
     {
@@ -360,16 +372,11 @@ async function addRegistryStash(
       stashRoot: synced.contentDir,
       cacheDir: synced.cacheDir,
       installedAt: synced.syncedAt,
-      writable: synced.writable,
     },
     position,
     credentialRef,
     explicitName,
   );
-
-  // The prior materialized root (if this is a re-install) — read BEFORE the lock
-  // upsert overwrites it, so a moved cache root can be cleaned afterwards.
-  const priorLocalRoot = priorLock?.localRoot;
 
   await upsertLockEntry({
     id: bundleId,
@@ -383,17 +390,8 @@ async function addRegistryStash(
     installedAt: synced.syncedAt,
   });
 
-  // Clean up the old materialized root on re-install (moved cache). A writable
-  // checkout may hold local work and is never removed; a read-only snapshot
-  // (including one just promoted to writable, #1296) is.
-  if (!existingWritable && priorLocalRoot && path.resolve(priorLocalRoot) !== path.resolve(synced.contentDir)) {
-    try {
-      // asset-io: install
-      fs.rmSync(priorLocalRoot, { recursive: true, force: true });
-    } catch {
-      // Best-effort cleanup only.
-    }
-  }
+  // Clean up the old install on re-install (moved cache), unless the new root is inside it.
+  if (priorDir && !isWithin(synced.contentDir, priorDir)) cleanupDirectoryBestEffort(priorDir, "bundle add");
 
   const index = await buildIndex({ stashDir });
 
@@ -418,15 +416,60 @@ async function addRegistryStash(
     config: {
       sourceCount: getSources(updatedConfig).length,
     },
-    index: isSkippedIndexBuild(index)
-      ? { skipped: skippedIndexReport(index) }
-      : {
-          mode: index.mode,
-          totalEntries: index.totalEntries,
-          directoriesScanned: index.directoriesScanned,
-          directoriesSkipped: index.directoriesSkipped,
-          ...(index.warnings?.length ? { warnings: index.warnings } : {}),
-        },
+    index: addedIndexSummary(index),
+  };
+}
+
+/**
+ * Add a git bundle: clone it into `$DATA/bundles/<name>`, or bring the checkout it already has up to date
+ * ({@link updateBundleCheckout}), then write its config entry, with the content root found in it as `root`. No lock
+ * row: config alone says where the checkout is.
+ */
+async function addGitBundle(input: {
+  ref: string;
+  parsedRef: ParsedGitRef | ParsedGithubRef;
+  bundleId: string;
+  stashDir: string;
+  credential?: string;
+  writable: boolean;
+  position: BundleInsertPosition;
+  /** The bundle's config entry before this re-add. */
+  previous?: BundleConfigEntry;
+}): Promise<AddResponse> {
+  const { ref, parsedRef, bundleId } = input;
+  const entry = bundleEntryToSourceEntry(bundleId, {
+    ...installedSourceDescriptor(parsedRef.source, parsedRef.ref, ""),
+    ...(input.credential ? { credential: input.credential } : {}),
+  }) as SourceConfigEntry;
+  if (input.previous)
+    dropCheckoutForRef(entry, bundleEntryToSourceEntry(bundleId, input.previous) as SourceConfigEntry);
+  updateBundleCheckout(entry, input.writable);
+  const checkout = gitBundleCheckout(entry);
+  if (!checkout) throw new ConfigError(`Git bundle "${bundleId}" has no checkout after the clone.`);
+  const installed: InstalledBundle = {
+    id: parsedRef.id,
+    source: parsedRef.source,
+    ref: parsedRef.ref,
+    artifactUrl: parseGitRepoUrl(entry.url ?? "").cloneUrl,
+    resolvedVersion: parsedRef.requestedRef,
+    resolvedRevision: readOptionalHead(checkout.repoDir),
+    stashRoot: detectStashRoot(checkout.contentRoot),
+    cacheDir: checkout.repoDir,
+    installedAt: new Date().toISOString(),
+    writable: input.writable,
+  };
+  const root = path.relative(checkout.contentRoot, installed.stashRoot);
+  const { config } = upsertInstalledRegistryEntry(installed, input.position, input.credential, bundleId, root);
+  const index = await buildIndex({ stashDir: input.stashDir });
+  return {
+    schemaVersion: 1,
+    bundleDir: input.stashDir,
+    ref,
+    bundleId,
+    registryId: parsedRef.id,
+    installed: { ...installed, extractedDir: checkout.repoDir },
+    config: { sourceCount: getSources(config).length },
+    index: addedIndexSummary(index),
   };
 }
 
@@ -439,11 +482,12 @@ async function addRegistryStash(
  * keyed by `explicitName` (the CLI's `--name`) when given. Returns the config
  * plus the derived bundle id so the caller keys its lock entry identically.
  */
-export function upsertInstalledRegistryEntry(
+function upsertInstalledRegistryEntry(
   entry: InstalledBundle,
   position: BundleInsertPosition = {},
   credential?: string,
   explicitName?: string,
+  root?: string,
 ): { config: AkmConfig; bundleId: string } {
   let bundleId = entry.id;
   const config = mutateConfig((current) => {
@@ -458,38 +502,11 @@ export function upsertInstalledRegistryEntry(
       ...(entry.writable === true ? { writable: true } : {}),
       ...(entry.id !== bundleId ? { registryId: entry.id } : {}),
       adapter: existing?.adapter ?? detectBundleAdapter(path.resolve(entry.stashRoot)),
-      ...(existing?.root !== undefined ? { root: existing.root } : {}),
+      ...(existing?.root !== undefined ? { root: existing.root } : root ? { root } : {}),
     };
     return { ...current, bundles: placeBundle(bundles, bundleId, nextEntry, position) };
   }).config;
   return { config, bundleId };
-}
-
-/**
- * Remove a registry-installed source: delete its `bundles` entry and its lock
- * entry. Matches the bundle by preserved `registryId` or by a
- * slug-legal install id used verbatim as the key. Idempotent.
- */
-export async function removeInstalledRegistryEntry(id: string): Promise<AkmConfig> {
-  let removedKey: string | undefined;
-  const config = mutateConfig((current) => {
-    const bundles: Record<string, BundleConfigEntry> = { ...(current.bundles ?? {}) };
-    const key = findInstalledBundleKey(bundles, id);
-    if (!key) return current;
-    removedKey = key;
-    delete bundles[key];
-    return revokeSchedulerActivationsForBundle(
-      {
-        ...current,
-        bundles: Object.keys(bundles).length > 0 ? bundles : undefined,
-        ...(current.defaultBundle === key ? { defaultBundle: undefined } : {}),
-        ...(current.defaultWriteTarget === key ? { defaultWriteTarget: undefined } : {}),
-      },
-      key,
-    );
-  }).config;
-  if (removedKey) await removeLockEntry(removedKey);
-  return config;
 }
 
 /**
@@ -532,12 +549,10 @@ function resolveInstalledBundleKey(
   return deriveBundleId(slugForRegistryId(installId), path.resolve(stashRoot), new Set(Object.keys(bundles)));
 }
 
-function toReadableId(resolvedPath: string): string {
-  const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
-  if (home && resolvedPath.startsWith(home + path.sep)) {
-    return `~${resolvedPath.slice(home.length)}`;
-  }
-  return resolvedPath;
+/** The index block an add reports: {@link indexSummary} with the build's warnings. */
+function addedIndexSummary(index: IndexResponse | SkippedIndexBuild): AddResponse["index"] {
+  if (isSkippedIndexBuild(index) || !index.warnings?.length) return indexSummary(index);
+  return { ...indexSummary(index), warnings: index.warnings };
 }
 
 // Keep this list limited to widely-used git hosts for the non-breaking

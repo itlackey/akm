@@ -5,8 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
 import { prepareWriteTargetForMutation } from "../../../src/core/write-source";
-import type { ParsedGitRef } from "../../../src/registry/types";
-import { classifyCloneFailure, cloneRepo, syncExistingWritableCheckout } from "../../../src/sources/providers/git";
+import { classifyCloneFailure } from "../../../src/sources/providers/git";
+import { cloneRepository } from "../../../src/sources/providers/git-checkout";
+import { pullBundle } from "../../../src/sources/providers/git-pull";
 import { buildInstallCacheDir } from "../../../src/sources/providers/provider-utils";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -47,21 +48,6 @@ function makeWritableFixture(): { remote: string; author: string; checkout: stri
   return { remote, author, checkout, contentRoot: path.join(checkout, "content") };
 }
 
-function parsedRef(remote: string): ParsedGitRef {
-  return { source: "git", ref: `git+${remote}#main`, id: `git:${remote}`, url: remote, requestedRef: "main" };
-}
-
-function resolvedRef(remote: string, revision: string) {
-  return {
-    id: `git:${remote}`,
-    source: "git" as const,
-    ref: `git+${remote}#main`,
-    artifactUrl: remote,
-    resolvedVersion: "main",
-    resolvedRevision: revision,
-  };
-}
-
 afterAll(() => {
   for (const dir of createdTmpDirs) {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -70,39 +56,14 @@ afterAll(() => {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
-describe("cloneRepo: safe staging on failure", () => {
-  test("leaves an existing destDir untouched when the remote is unreachable", () => {
-    const destDir = makeTempDir("akm-clone-dest-");
-
-    // Seed destDir with a sentinel file that proves the directory was already
-    // populated before the failed clone attempt.
-    const sentinelPath = path.join(destDir, "sentinel.txt");
-    fs.writeFileSync(sentinelPath, "cached-content", "utf8");
-
-    // A bogus git URL that will never succeed (no service listening on port 1).
-    const bogusUrl = "git://127.0.0.1:1/nothing.git";
-
-    // The clone must throw — network is down.
-    expect(() => cloneRepo(bogusUrl, null, destDir)).toThrow();
-
-    // Critical assertion: the previously-valid destDir must still be intact.
-    expect(fs.existsSync(sentinelPath)).toBe(true);
-    expect(fs.readFileSync(sentinelPath, "utf8")).toBe("cached-content");
-  });
-
-  test("does not leave orphaned temp dirs after a failed clone", () => {
+describe("cloneRepository: a failed clone", () => {
+  test("leaves no directory behind", () => {
     const parentDir = makeTempDir("akm-clone-parent-");
     const destDir = path.join(parentDir, "repo");
-    // destDir does not pre-exist — fresh clone scenario.
 
-    const bogusUrl = "git://127.0.0.1:1/nothing.git";
+    expect(() => cloneRepository("git://127.0.0.1:1/nothing.git", null, destDir)).toThrow();
 
-    expect(() => cloneRepo(bogusUrl, null, destDir)).toThrow();
-
-    // Ensure no .tmp-* sibling was left behind.
-    const siblings = fs.readdirSync(parentDir);
-    const tmpSiblings = siblings.filter((f) => f.includes(".tmp-"));
-    expect(tmpSiblings).toHaveLength(0);
+    expect(fs.readdirSync(parentDir)).toEqual([]);
   });
 });
 
@@ -133,26 +94,6 @@ describe("classifyCloneFailure: credential redaction", () => {
 });
 
 describe("writable Git checkout safety", () => {
-  test("rejects a detached writable checkout requested by tag", () => {
-    const fixture = makeWritableFixture();
-    git(["-C", fixture.author, "tag", "v1"]);
-    git(["-C", fixture.author, "push", "origin", "v1"]);
-    git(["-C", fixture.checkout, "fetch", "origin", "tag", "v1"]);
-    git(["-C", fixture.checkout, "checkout", "--detach", "v1"]);
-    const revision = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
-    const tagRef = { ...parsedRef(fixture.remote), ref: `git+${fixture.remote}#v1`, requestedRef: "v1" };
-
-    expect(() =>
-      syncExistingWritableCheckout(
-        tagRef,
-        { ...resolvedRef(fixture.remote, revision), ref: tagRef.ref, resolvedVersion: "v1" },
-        fixture.contentRoot,
-        "2026-01-01T00:00:00.000Z",
-        [fixture.contentRoot],
-      ),
-    ).toThrow(/different branch|branch ref/i);
-  });
-
   test("fast-forwards in place and retains the configured content root", () => {
     const fixture = makeWritableFixture();
     fs.writeFileSync(path.join(fixture.author, "content", "lessons", "seed.md"), "updated\n", "utf8");
@@ -161,33 +102,8 @@ describe("writable Git checkout safety", () => {
     git(["-C", fixture.author, "push"]);
     const revision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
 
-    const result = syncExistingWritableCheckout(
-      parsedRef(fixture.remote),
-      resolvedRef(fixture.remote, revision),
-      fixture.contentRoot,
-      "2026-01-01T00:00:00.000Z",
-      [fixture.contentRoot],
-    );
-
-    expect(result.contentDir).toBe(fixture.contentRoot);
-    expect(result.resolvedRevision).toBe(revision);
+    expect(update(fixture).resolvedRevision).toBe(revision);
     expect(fs.readFileSync(path.join(fixture.contentRoot, "lessons", "seed.md"), "utf8")).toBe("updated\n");
-  });
-
-  test("rejects a dirty checkout without deleting local work", () => {
-    const dirty = makeWritableFixture();
-    const dirtyFile = path.join(dirty.contentRoot, "lessons", "seed.md");
-    fs.writeFileSync(dirtyFile, "dirty work\n", "utf8");
-    const dirtyRevision = git(["-C", dirty.author, "rev-parse", "HEAD"]);
-    expect(() =>
-      syncExistingWritableCheckout(
-        parsedRef(dirty.remote),
-        resolvedRef(dirty.remote, dirtyRevision),
-        dirty.contentRoot,
-        "2026-01-01T00:00:00.000Z",
-      ),
-    ).toThrow(/uncommitted changes/);
-    expect(fs.readFileSync(dirtyFile, "utf8")).toBe("dirty work\n");
   });
 
   /** Commit `files` (path under content/ -> text) upstream and return the new revision. */
@@ -203,16 +119,10 @@ describe("writable Git checkout safety", () => {
     return git(["-C", fixture.author, "rev-parse", "HEAD"]);
   }
 
-  function update(fixture: { remote: string; contentRoot: string }, revision: string) {
-    return syncExistingWritableCheckout(
-      parsedRef(fixture.remote),
-      resolvedRef(fixture.remote, revision),
-      fixture.contentRoot,
-      "2026-01-01T00:00:00.000Z",
-      [],
-      undefined,
-      true,
-    );
+  /** Pull the checkout as `akm bundle update` does, and read the revision it is at. */
+  function update(fixture: { checkout: string }): { resolvedRevision: string } {
+    pullBundle({ name: "team", repoDir: fixture.checkout, writable: true });
+    return { resolvedRevision: git(["-C", fixture.checkout, "rev-parse", "HEAD"]) };
   }
 
   test("behind + unrelated unstaged edit fast-forwards and keeps the edit", () => {
@@ -221,7 +131,7 @@ describe("writable Git checkout safety", () => {
     fs.writeFileSync(edited, "local edit\n", "utf8");
     const revision = pushUpstream(fixture, { "lessons/new.md": "new\n" });
 
-    expect(update(fixture, revision).resolvedRevision).toBe(revision);
+    expect(update(fixture).resolvedRevision).toBe(revision);
     expect(fs.readFileSync(edited, "utf8")).toBe("local edit\n");
     expect(fs.readFileSync(path.join(fixture.contentRoot, "lessons", "new.md"), "utf8")).toBe("new\n");
     expect(git(["-C", fixture.checkout, "status", "--porcelain"])).toBe("M content/lessons/seed.md");
@@ -234,7 +144,7 @@ describe("writable Git checkout safety", () => {
     git(["-C", fixture.checkout, "add", "content/lessons/seed.md"]);
     const revision = pushUpstream(fixture, { "lessons/new.md": "new\n" });
 
-    update(fixture, revision);
+    update(fixture);
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(revision);
     expect(fs.readFileSync(edited, "utf8")).toBe("staged edit\n");
     expect(git(["-C", fixture.checkout, "status", "--porcelain"])).toBe("M  content/lessons/seed.md");
@@ -245,9 +155,9 @@ describe("writable Git checkout safety", () => {
     const edited = path.join(fixture.contentRoot, "lessons", "seed.md");
     fs.writeFileSync(edited, "dirty work\n", "utf8");
     const before = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
-    const revision = pushUpstream(fixture, { "lessons/seed.md": "upstream\n" });
+    pushUpstream(fixture, { "lessons/seed.md": "upstream\n" });
 
-    expect(() => update(fixture, revision)).toThrow(/cannot fast-forward without overwriting local work/);
+    expect(() => update(fixture)).toThrow(/fast-forwarding to the upstream failed/);
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(before);
   });
@@ -258,9 +168,9 @@ describe("writable Git checkout safety", () => {
     fs.writeFileSync(edited, "staged work\n", "utf8");
     git(["-C", fixture.checkout, "add", "content/lessons/seed.md"]);
     const before = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
-    const revision = pushUpstream(fixture, { "lessons/seed.md": "upstream\n" });
+    pushUpstream(fixture, { "lessons/seed.md": "upstream\n" });
 
-    expect(() => update(fixture, revision)).toThrow(/cannot fast-forward without overwriting local work/);
+    expect(() => update(fixture)).toThrow(/fast-forwarding to the upstream failed/);
     expect(fs.readFileSync(edited, "utf8")).toBe("staged work\n");
     expect(git(["-C", fixture.checkout, "status", "--porcelain"])).toBe("M  content/lessons/seed.md");
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(before);
@@ -271,9 +181,9 @@ describe("writable Git checkout safety", () => {
     const local = path.join(fixture.contentRoot, "lessons", "new.md");
     fs.writeFileSync(local, "untracked work\n", "utf8");
     const before = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
-    const revision = pushUpstream(fixture, { "lessons/new.md": "upstream\n" });
+    pushUpstream(fixture, { "lessons/new.md": "upstream\n" });
 
-    expect(() => update(fixture, revision)).toThrow(/cannot fast-forward without overwriting local work/);
+    expect(() => update(fixture)).toThrow(/fast-forwarding to the upstream failed/);
     expect(fs.readFileSync(local, "utf8")).toBe("untracked work\n");
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(before);
   });
@@ -284,9 +194,9 @@ describe("writable Git checkout safety", () => {
     const local = path.join(fixture.contentRoot, "lessons", "ignored.md");
     fs.writeFileSync(local, "ignored work\n", "utf8");
     const before = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
-    const revision = pushUpstream(fixture, { "lessons/ignored.md": "upstream\n" });
+    pushUpstream(fixture, { "lessons/ignored.md": "upstream\n" });
 
-    expect(() => update(fixture, revision)).toThrow(/overwrite ignored local path/);
+    expect(() => update(fixture)).toThrow(/would be overwritten/);
     expect(fs.readFileSync(local, "utf8")).toBe("ignored work\n");
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(before);
   });
@@ -294,20 +204,20 @@ describe("writable Git checkout safety", () => {
   test("refusal names the configured path, the blocking file and how to proceed", () => {
     const fixture = makeWritableFixture();
     fs.writeFileSync(path.join(fixture.contentRoot, "lessons", "seed.md"), "dirty work\n", "utf8");
-    const revision = pushUpstream(fixture, { "lessons/seed.md": "upstream\n" });
+    pushUpstream(fixture, { "lessons/seed.md": "upstream\n" });
     let error: (Error & { hint?: () => string | undefined }) | undefined;
     try {
-      update(fixture, revision);
+      update(fixture);
     } catch (err) {
       error = err as typeof error;
     }
-    expect(error?.message).toContain(fixture.contentRoot);
+    expect(error?.message).toContain(fixture.checkout);
     expect(error?.message).toContain("content/lessons/seed.md");
     expect(error?.hint?.()).toContain("run the command again");
     expect(error?.hint?.()).not.toContain("--help");
   });
 
-  test("diverged history with dirty files refuses without merging, committing or pushing", () => {
+  test("diverged history with dirty files merges the upstream, keeps the files and pushes nothing", () => {
     const fixture = makeWritableFixture();
     fs.writeFileSync(path.join(fixture.contentRoot, "lessons", "local.md"), "local commit\n", "utf8");
     git(["-C", fixture.checkout, "add", "."]);
@@ -317,8 +227,8 @@ describe("writable Git checkout safety", () => {
     fs.writeFileSync(edited, "dirty work\n", "utf8");
     const revision = pushUpstream(fixture, { "lessons/up.md": "upstream\n" });
 
-    expect(() => update(fixture, revision)).toThrow(/commits not on/);
-    expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).toBe(localHead);
+    update(fixture);
+    expect(git(["-C", fixture.checkout, "rev-parse", "HEAD^1", "HEAD^2"])).toBe(`${localHead}\n${revision}`);
     expect(git(["-C", fixture.checkout, "status", "--porcelain"])).toBe("M content/lessons/seed.md");
     expect(git(["--git-dir", fixture.remote, "rev-parse", "main"])).toBe(revision);
   });
@@ -330,7 +240,7 @@ describe("writable Git checkout safety", () => {
     fs.writeFileSync(path.join(fixture.contentRoot, "lessons", "untracked.md"), "x\n", "utf8");
     const revision = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
 
-    expect(update(fixture, revision).resolvedRevision).toBe(revision);
+    expect(update(fixture).resolvedRevision).toBe(revision);
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
   });
 
@@ -342,71 +252,31 @@ describe("writable Git checkout safety", () => {
     const localHead = git(["-C", fixture.checkout, "rev-parse", "HEAD"]);
     const edited = path.join(fixture.contentRoot, "lessons", "seed.md");
     fs.writeFileSync(edited, "dirty work\n", "utf8");
-    const remoteRevision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
 
-    expect(update(fixture, remoteRevision).resolvedRevision).toBe(localHead);
+    expect(update(fixture).resolvedRevision).toBe(localHead);
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
   });
 
-  test("a wrong origin still refuses a dirty checkout untouched", () => {
+  test("an origin spelled otherwise than the configured URL is pulled from as it is", () => {
     const fixture = makeWritableFixture();
     const edited = path.join(fixture.contentRoot, "lessons", "seed.md");
     fs.writeFileSync(edited, "dirty work\n", "utf8");
-    git(["-C", fixture.checkout, "remote", "set-url", "origin", "https://example.org/other/repo.git"]);
-    const revision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
+    const origin = `file://${fixture.remote}`;
+    git(["-C", fixture.checkout, "remote", "set-url", "origin", origin]);
+    const revision = pushUpstream(fixture, { "lessons/new.md": "new\n" });
 
-    expect(() => update(fixture, revision)).toThrow(/different origin/);
+    expect(update(fixture).resolvedRevision).toBe(revision);
+    expect(git(["-C", fixture.checkout, "config", "remote.origin.url"])).toBe(origin);
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
-  });
-
-  test("an origin that differs only by the credential in its URL is the same origin", () => {
-    const fixture = makeWritableFixture();
-    const url = "https://127.0.0.1:9/owner/repo.git";
-    git(["-C", fixture.checkout, "remote", "set-url", "origin", "https://akm:secret@127.0.0.1:9/owner/repo"]);
-    const update = () =>
-      syncExistingWritableCheckout(
-        parsedRef(url),
-        resolvedRef(url, "0".repeat(40)),
-        fixture.contentRoot,
-        "2026-01-01T00:00:00.000Z",
-        [],
-        undefined,
-        true,
-      );
-
-    // Past the origin check: the fetch from the unreachable address is what fails, and its message has no credential.
-    expect(update).toThrow(/could not fetch its expected origin/);
-    expect(update).not.toThrow(/secret/);
-  });
-
-  test("an origin that a git insteadOf rule rewrites is the same origin", () => {
-    const fixture = makeWritableFixture();
-    const url = "https://127.0.0.1:9/owner/repo.git";
-    git(["-C", fixture.checkout, "remote", "set-url", "origin", url]);
-    git(["-C", fixture.checkout, "config", "url.ssh://git@127.0.0.1:9/.insteadOf", "https://127.0.0.1:9/"]);
-    const update = () =>
-      syncExistingWritableCheckout(
-        parsedRef(url),
-        resolvedRef(url, "0".repeat(40)),
-        fixture.contentRoot,
-        "2026-01-01T00:00:00.000Z",
-        [],
-        undefined,
-        true,
-      );
-
-    // Past the origin check: the fetch from the unreachable address is what fails.
-    expect(update).toThrow(/could not fetch its expected origin/);
   });
 
   test("a failed fetch keeps local work and reports the failure", () => {
     const fixture = makeWritableFixture();
     const edited = path.join(fixture.contentRoot, "lessons", "seed.md");
     fs.writeFileSync(edited, "dirty work\n", "utf8");
-    const revision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
     fs.renameSync(fixture.remote, `${fixture.remote}.gone`);
 
-    expect(() => update(fixture, revision)).toThrow(/could not fetch its expected origin/);
+    expect(() => update(fixture)).toThrow(/could not fetch origin/);
     expect(fs.readFileSync(edited, "utf8")).toBe("dirty work\n");
   });
 
@@ -417,18 +287,11 @@ describe("writable Git checkout safety", () => {
     git(["-C", ahead.checkout, "commit", "-m", "local only"]);
     const remoteRevision = git(["-C", ahead.author, "rev-parse", "HEAD"]);
 
-    const result = syncExistingWritableCheckout(
-      parsedRef(ahead.remote),
-      resolvedRef(ahead.remote, remoteRevision),
-      ahead.contentRoot,
-      "2026-01-01T00:00:00.000Z",
-    );
-
-    expect(result.contentDir).toBe(ahead.contentRoot);
+    expect(update(ahead).resolvedRevision).not.toBe(remoteRevision);
     expect(fs.existsSync(path.join(ahead.contentRoot, "lessons", "local.md"))).toBe(true);
   });
 
-  test("still refuses when ahead AND behind (a real merge is needed)", () => {
+  test("merges when ahead AND behind", () => {
     const both = makeWritableFixture();
     fs.writeFileSync(path.join(both.contentRoot, "lessons", "local.md"), "local commit\n", "utf8");
     git(["-C", both.checkout, "add", "."]);
@@ -437,38 +300,10 @@ describe("writable Git checkout safety", () => {
     git(["-C", both.author, "add", "."]);
     git(["-C", both.author, "commit", "-m", "upstream commit"]);
     git(["-C", both.author, "push"]);
-    const remoteRevision = git(["-C", both.author, "rev-parse", "HEAD"]);
 
-    expect(() =>
-      syncExistingWritableCheckout(
-        parsedRef(both.remote),
-        resolvedRef(both.remote, remoteRevision),
-        both.contentRoot,
-        "2026-01-01T00:00:00.000Z",
-      ),
-    ).toThrow(/commits not on/);
+    update(both);
     expect(fs.existsSync(path.join(both.contentRoot, "lessons", "local.md"))).toBe(true);
-  });
-
-  test("rejects an upstream content-root removal before changing the checkout", () => {
-    const fixture = makeWritableFixture();
-    fs.rmSync(path.join(fixture.author, "content"), { recursive: true });
-    fs.writeFileSync(path.join(fixture.author, "README.md"), "replacement\n", "utf8");
-    git(["-C", fixture.author, "add", "-A"]);
-    git(["-C", fixture.author, "commit", "-m", "remove content root"]);
-    git(["-C", fixture.author, "push"]);
-    const revision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
-
-    expect(() =>
-      syncExistingWritableCheckout(
-        parsedRef(fixture.remote),
-        resolvedRef(fixture.remote, revision),
-        fixture.contentRoot,
-        "2026-01-01T00:00:00.000Z",
-        [fixture.contentRoot],
-      ),
-    ).toThrow(/would remove configured content root/);
-    expect(fs.readFileSync(path.join(fixture.contentRoot, "lessons", "seed.md"), "utf8")).toBe("seed\n");
+    expect(fs.existsSync(path.join(both.contentRoot, "lessons", "upstream.md"))).toBe(true);
   });
 
   test("rejects an upstream file that would overwrite ignored local content", () => {
@@ -489,14 +324,7 @@ describe("writable Git checkout safety", () => {
     git(["-C", fixture.author, "push"]);
     const revision = git(["-C", fixture.author, "rev-parse", "HEAD"]);
 
-    expect(() =>
-      syncExistingWritableCheckout(
-        parsedRef(fixture.remote),
-        resolvedRef(fixture.remote, revision),
-        fixture.contentRoot,
-        "2026-01-01T00:00:00.000Z",
-      ),
-    ).toThrow(/overwrite ignored local path/);
+    expect(() => update(fixture)).toThrow(/would be overwritten/);
     expect(fs.readFileSync(localSecret, "utf8")).toBe("LOCAL SECRET\n");
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).not.toBe(revision);
   });
@@ -534,14 +362,7 @@ exec ${JSON.stringify(realGit)} "$@"
     const previousPath = process.env.PATH;
     process.env.PATH = `${wrapperDir}${path.delimiter}${previousPath ?? ""}`;
     try {
-      expect(() =>
-        syncExistingWritableCheckout(
-          parsedRef(fixture.remote),
-          resolvedRef(fixture.remote, revision),
-          fixture.contentRoot,
-          "2026-01-01T00:00:00.000Z",
-        ),
-      ).toThrow(/cannot fast-forward/);
+      expect(() => update(fixture)).toThrow(/fast-forwarding to the upstream failed/);
     } finally {
       if (previousPath === undefined) delete process.env.PATH;
       else process.env.PATH = previousPath;
@@ -551,7 +372,7 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(git(["-C", fixture.checkout, "rev-parse", "HEAD"])).not.toBe(revision);
   });
 
-  test("mutation preparation warns instead of refusing pre-existing unpushed commits", () => {
+  test("mutation preparation neither refuses nor warns about pre-existing unpushed commits", () => {
     const fixture = makeWritableFixture();
     fs.writeFileSync(path.join(fixture.contentRoot, "lessons", "local.md"), "local commit\n", "utf8");
     git(["-C", fixture.checkout, "add", "."]);
@@ -575,7 +396,7 @@ exec ${JSON.stringify(realGit)} "$@"
         config: { type: "git", name, path: fixture.contentRoot, writable: true },
       });
       expect(prepared.source.path).toBe(fixture.contentRoot);
-      expect(warnings.some((w) => w.includes("unpushed commit"))).toBe(true);
+      expect(warnings).toEqual([]);
     } finally {
       _setWarnSinkForTests(undefined);
     }

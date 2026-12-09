@@ -17,8 +17,8 @@
  * Two responsibilities:
  * 1. **Validate + transform** the raw JSON-parsed config object into the runtime
  *    `AkmConfig` shape consumed by the rest of the codebase. See `loadConfig` in `./config.ts`.
- * 2. **Reject hard-errored values** (openviking source type, legacy
- *    `stashes[]` key) at load time via `superRefine`.
+ * 2. **Reject hard-errored values** (the pre-floor source keys) at load time
+ *    via `superRefine`.
  *
  * Design rules:
  * - Top-level uses `.passthrough()` so unknown future keys round-trip intact on
@@ -38,6 +38,7 @@
  *   enforced at save time via `superRefine` on the top-level schema.
  */
 import { z } from "zod";
+import { belowFloorRemedy, PRE_FLOOR_CONFIG_KEYS } from "../../migrate/floor";
 import { BUILTIN_IMPROVE_STRATEGY_NAMES, REMOVED_IMPROVE_STRATEGY_NAMES } from "./engine-semantics";
 import { ConnectionsSchema } from "./schema/connections";
 import { EmbeddingConnectionConfigSchema } from "./schema/embedding";
@@ -82,12 +83,7 @@ export { CURRENT_CONFIG_VERSION, LlmInvocationOverridesSchema } from "./schema/p
 export { SchedulerConfigSchema } from "./schema/scheduler";
 export { SearchConfigSchema } from "./schema/search";
 export { SetupConfigSchema } from "./schema/setup";
-export {
-  BundleConfigEntrySchema,
-  BundlesConfigSchema,
-  RegistryConfigEntrySchema,
-  SourceConfigEntrySchema,
-} from "./schema/sources-bundles";
+export { BundleConfigEntrySchema, BundlesConfigSchema, RegistryConfigEntrySchema } from "./schema/sources-bundles";
 export { WorkflowConfigSchema } from "./schema/workflow";
 
 // ── Top-level AkmConfig ────────────────────────────────────────────────────
@@ -162,20 +158,16 @@ const RETIRED_SOURCE_SHAPE_KEY_MESSAGES: Record<string, string> = {
   stashDir: "stashDir is not supported; configure `bundles`, or use `akm doctor info` to inspect current paths.",
 };
 
-/** The one message for a config older than 0.9.15: only akm 0.9.x converts it. */
-const PRE_FLOOR_CONFIG_REMEDY =
-  "This config predates akm 0.9.15 and 0.10 does not convert it: run `akm migrate apply` with akm 0.9.x, then upgrade.";
-
 export const AkmConfigSchema = AkmConfigBaseSchema.superRefine((config, ctx) => {
   const raw = config as Record<string, unknown>;
   // Only the current source shape enters the runtime. There is no config
   // compatibility path; `bundles` + `defaultBundle` fully supersede these keys.
-  for (const key of ["stashDir", "sources", "installed"]) {
+  for (const key of PRE_FLOOR_CONFIG_KEYS) {
     if (key in raw && raw[key] !== undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: [key],
-        message: `${RETIRED_SOURCE_SHAPE_KEY_MESSAGES[key] ?? `${key} is not supported; configure the current bundles shape`} ${PRE_FLOOR_CONFIG_REMEDY}`,
+        message: `${RETIRED_SOURCE_SHAPE_KEY_MESSAGES[key] ?? `${key} is not supported; configure the current bundles shape`} ${belowFloorRemedy("This config")}`,
       });
     }
   }

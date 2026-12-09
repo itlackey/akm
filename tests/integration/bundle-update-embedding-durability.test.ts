@@ -79,10 +79,8 @@ describe("akm bundle update: embedding durability (#954)", () => {
 
   /** Mock `syncFromRef` to stage `fileCount` fresh markdown files, mirroring a real npm re-download. */
   function mockSyncFromRef(id: string, fileCount: number): ReturnType<typeof spyOn> {
-    return spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async (_ref, options) => {
-      const cacheRootDir = options?.cacheRootDir;
-      if (!cacheRootDir) throw new Error("update did not provide an isolated cacheRootDir");
-      const cacheDir = path.join(cacheRootDir, `${id}-cache`);
+    return spyOn(syncFromRefModule, "syncFromRef").mockImplementation(async () => {
+      const cacheDir = path.join(getRegistryCacheDir(), `${id}-cache-2`);
       const contentDir = path.join(cacheDir, "content");
       writeMarkdownFiles(contentDir, fileCount, "updated");
       return {
@@ -95,7 +93,6 @@ describe("akm bundle update: embedding durability (#954)", () => {
         cacheDir,
         extractedDir: contentDir,
         syncedAt: "2026-08-19T00:00:00.000Z",
-        writable: false,
       };
     });
   }

@@ -116,19 +116,15 @@ describe("readLockfile", () => {
     expect(result[0]!.integrity).toBe("sha512-xyz");
   });
 
-  test("preserves the §10.2 bundle-lock fields (localRoot, manifestDigest, adapterIds, installedAt)", () => {
+  test("preserves the §10.2 bundle-lock fields (localRoot, installedAt)", () => {
     const entry = validEntry({
       localRoot: "/cache/kit/content",
-      manifestDigest: "sha256-manifest",
-      adapterIds: ["akm", "okf"],
       installedAt: "2026-07-20T00:00:00Z",
     });
     writeRawLockfile(JSON.stringify([entry]));
     const result = readLockfile();
     expect(result).toHaveLength(1);
     expect(result[0]!.localRoot).toBe("/cache/kit/content");
-    expect(result[0]!.manifestDigest).toBe("sha256-manifest");
-    expect(result[0]!.adapterIds).toEqual(["akm", "okf"]);
     expect(result[0]!.installedAt).toBe("2026-07-20T00:00:00Z");
   });
 

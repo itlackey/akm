@@ -4,7 +4,8 @@
  * Bundle adapters are the one layer that reads and writes assets. Code outside it works with assets through the
  * facade in `src/core/assets/` and never learns which adapter holds one, where, or under what file name. This script
  * counts what still breaks that, in fourteen rules, over `src/` and `desktop/src/lib/server/` (outside
- * `src/core/adapter/` and `src/core/assets/`, except where a rule says otherwise):
+ * `src/core/adapter/` and `src/core/assets/`, except where a rule says otherwise). `src/migrate/` is read for what it
+ * imports but never reported: the migrator rewrites old-shape files below the adapters on purpose:
  *
  *   asset-io         a call that reads, writes, stats or walks files, sync or async (`readFileSync`, `fs.promises.stat`,
  *                    `Bun.write`, `walkStash*`, ...), or asks the registry for an adapter (`adapterForId`), outside the
@@ -83,6 +84,8 @@ const repoRoot = path.resolve(import.meta.dir, "..");
 
 const SCAN_ROOTS = ["src", "desktop/src/lib/server"];
 const ADAPTER_LAYER = ["src/core/adapter/", "src/core/assets/"];
+/** The migrator: it converts files written in old shapes, so it reads and writes them directly. */
+const MIGRATOR = "src/migrate/";
 /** What may import `src/core/adapter/**` modules: the layer, and the recognition helpers in `src/indexer/passes/metadata.ts`. */
 const ADAPTER_IMPORT_LAYER = [...ADAPTER_LAYER, "src/indexer/passes/metadata.ts"];
 /**
@@ -433,6 +436,7 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
     const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line;
     /** Records a violation unless `// asset-io: <reason>` with a reason the rule accepts is on its line or a comment line before. */
     const report = (node: ts.Node, rule: Rule, key: string) => {
+      if (file.startsWith(MIGRATOR)) return;
       const line = lineOf(node);
       const reason =
         /\/\/ asset-io: ([\w-]+)/.exec(lines[line] ?? "")?.[1] ??
