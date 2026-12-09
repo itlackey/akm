@@ -4429,7 +4429,8 @@ Exactly one of `--task` or `--file` is required. Emits `propose_invoked`.
 `proposal new` is agent work: it runs on the default harness, else akm's own
 runtime over the default connection, and `--connection` or `--harness` choose
 another. The agent returns the proposal as one JSON object on stdout with the
-asset's `ref`, its full `content` and a self-rated `confidence`. akm sends the
+asset's full `content` and a self-rated `confidence`; the proposal is for the
+type and name on the command line, whatever the reply says. akm sends the
 object's JSON Schema as an instruction at the end of the prompt, and captures the
 reply, which is the agent's plain-text output; a harness runs headless, with no
 live terminal session.

@@ -23,11 +23,12 @@ import {
   proposalContentHash,
   recordGateDecision,
 } from "../../../src/commands/proposal/repository";
-import { writeSalienceToFrontmatter } from "../../../src/core/asset/frontmatter";
+import { writeAssets } from "../../../src/core/assets/write";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../../src/core/config/config";
 import type { EventsContext } from "../../../src/core/events";
-import { openStateDatabase } from "../../../src/core/state-db";
+import { openStateDatabase, withStateDb } from "../../../src/core/state-db";
+import { writeTargetAt } from "../../../src/core/write-source";
 import type { RunnerSpec } from "../../../src/integrations/agent/runner";
 import type { ChatCompletionConfig } from "../../../src/llm/client";
 import { getImproveLedgerRow } from "../../../src/storage/repositories/improve-ledger-repository";
@@ -477,7 +478,7 @@ describe("drainProposals — failed reporting (#921)", () => {
     });
   });
 
-  test("a bookkeeping-only target rewrite stays normalized-fresh: dry-run predicts promotion, the real run promotes and keeps salience (STALE, R20)", async () => {
+  test("a bookkeeping-only target rewrite stays normalized-fresh: dry-run predicts promotion, the real run promotes and keeps the marker (STALE, R20)", async () => {
     const stash = makeStashDir();
     const assetPath = path.join(stash, "lessons", "bookkeeping-fresh.md");
     fs.writeFileSync(assetPath, VALID_LESSON, "utf8");
@@ -493,16 +494,11 @@ describe("drainProposals — failed reporting (#921)", () => {
     });
     stageJudgedProposal(stash, created);
 
-    // A same-run bookkeeping-only rewrite of the target after mint — the real
-    // writer distill uses, not a hand-edited fixture. Changes the raw bytes
-    // (a `salience` key is added) but not the normalized before-hash.
-    const rewritten = writeSalienceToFrontmatter(VALID_LESSON, 0.8, {
-      novelty: 0.7,
-      magnitude: 0.6,
-      predictionError: 0.5,
-    });
-    expect(rewritten).not.toBe(VALID_LESSON);
-    fs.writeFileSync(assetPath, rewritten, "utf8");
+    // A same-run bookkeeping-only rewrite of the target after mint, through the
+    // asset writer, which also stamps `updated` with today's date.
+    const rewritten = VALID_LESSON.replace("---\n\nPrefer", "inferenceProcessed: true\n---\n\nPrefer");
+    writeAssets(writeTargetAt(stash), { purpose: "test" }, (w) => w.update("lessons/bookkeeping-fresh", rewritten));
+    expect(fs.readFileSync(assetPath, "utf8")).toContain("updated: ");
 
     const dryRunResult = await drainProposals(
       baseOpts(stash, { dryRun: true, config: makeConfig(stash) }),
@@ -513,13 +509,41 @@ describe("drainProposals — failed reporting (#921)", () => {
     expect(dryRunResult.failed).toEqual([]);
 
     // The real run (no promote/reject seams) hits the same normalized-fresh
-    // guard and actually promotes, keeping the bookkeeping `salience` field
-    // that was written after mint.
+    // guard and actually promotes, keeping the bookkeeping field that was
+    // written after mint.
     const realResult = await drainProposals(baseOpts(stash, { config: makeConfig(stash) }));
     expect(realResult.promoted).toEqual([created.id]);
     expect(realResult.failed).toEqual([]);
     const finalContent = fs.readFileSync(assetPath, "utf8");
-    expect(finalContent).toContain("salience:");
+    expect(finalContent).toContain("inferenceProcessed: true");
+  });
+
+  test("a proposal whose normalized before-hash an older akm wrote is still fresh while its target is unchanged", async () => {
+    const stash = makeStashDir();
+    const assetPath = path.join(stash, "lessons", "older-hash.md");
+    fs.writeFileSync(assetPath, VALID_LESSON.replace("---\n\nPrefer", "updated: 2026-10-30\n---\n\nPrefer"), "utf8");
+    const created = createProposal(stash, {
+      ref: "lessons/older-hash",
+      source: "extract",
+      sourceRun: "run-x",
+      target: { source: "stash", root: stash },
+      payload: {
+        content: VALID_LESSON.replace("Prefer rg", "Prefer rg (revised)"),
+        frontmatter: { description: "older-hash fixture" },
+      },
+    });
+    stageJudgedProposal(stash, created);
+    // The older hash covered `updated`, so it is not the one this akm computes.
+    withStateDb((db) =>
+      db
+        .prepare(
+          "UPDATE proposals SET metadata_json = json_set(metadata_json, '$.beforeHashNormalized', ?) WHERE id = ?",
+        )
+        .run("0".repeat(64), created.id),
+    );
+
+    const result = await drainProposals(baseOpts(stash, { config: makeConfig(stash) }));
+    expect(result.promoted).toEqual([created.id]);
   });
 
   test("a stale-target auto-reject records `failed` in the improve ledger — no rejection window (STALE, R20)", async () => {

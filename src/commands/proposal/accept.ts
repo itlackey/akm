@@ -389,8 +389,8 @@ export function preflightProposalPromotion(
 
 /**
  * The target's current bytes, provided it is still the one the proposal was
- * minted against (STALE, R20): compared bookkeeping-insensitively when the
- * proposal carries a normalized before-hash, exactly otherwise. A target that
+ * minted against (STALE, R20): the same bytes, or the same but for akm's
+ * bookkeeping and date when the proposal carries a normalized before-hash. A target that
  * already holds this proposal's content is a promotion that wrote but did not
  * record — finishing it is allowed. Never overwrites newer content.
  */
@@ -404,9 +404,8 @@ export function readFreshProposalTarget(
   if (proposal.beforeHash !== undefined) {
     const fresh =
       current !== undefined &&
-      (proposal.beforeHashNormalized !== undefined
-        ? contentHash(current, "normalized") === proposal.beforeHashNormalized
-        : contentHash(current) === proposal.beforeHash);
+      (contentHash(current) === proposal.beforeHash ||
+        contentHash(current, "normalized") === proposal.beforeHashNormalized);
     const alreadyPublished =
       current !== undefined && contentHash(current, "normalized") === contentHash(stampedContent, "normalized");
     if (!fresh && !alreadyPublished) {

@@ -22,8 +22,8 @@ export function stripFrontmatterBody(raw: string): string {
  *  - `body`: the body without frontmatter, case and wording preserved — memory
  *    and knowledge dedup and the body-embedding cache.
  *  - `normalized`: the whole asset minus akm's bookkeeping frontmatter
- *    (`BOOKKEEPING_FRONTMATTER_KEYS`), keys sorted — proposal freshness, so a
- *    salience or inference rewrite of the target never stales a proposal.
+ *    (`BOOKKEEPING_FRONTMATTER_KEYS`) and its `updated` date, keys sorted —
+ *    proposal freshness, so an inference rewrite of the target never stales a proposal.
  */
 export function contentHash(content: string | Uint8Array, mode: "raw" | "body" | "normalized" = "raw"): string {
   if (mode === "raw") return createHash("sha256").update(content).digest("hex");
