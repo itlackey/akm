@@ -268,7 +268,11 @@ const FORMS: { args: string[]; mentions: string[] }[] = [
   { args: ["config", "list", "--format", "yaml"], mentions: ["--format yaml", "`--format json`"] },
   { args: ["hints", "--detail", "full"], mentions: ["--detail full", "`akm hints`", "`akm help <command>`"] },
   { args: ["search", "zzz", "--detail", "agent"], mentions: ["--detail agent", "`--detail normal`"] },
-  { args: ["curate", "zzz", "--detail=agent"], mentions: ["--detail agent", "`--detail normal`"] },
+  { args: ["curate", "zzz", "--detail=agent"], mentions: ["--detail agent", "`akm curate` returns the same fields"] },
+  {
+    args: ["show", "skills/x", "--detail", "agent"],
+    mentions: ["--detail agent", "`akm show` returns the content, path and editable flag"],
+  },
   { args: ["bundle", "update", "--yes"], mentions: ["--yes", "no effect"] },
   { args: ["bundle", "add", "--allow-dangerous-env-keys"], mentions: ["--allow-dangerous-env-keys", "no effect"] },
   { args: ["env", "run", "env/x"], mentions: ["akm env run", "`akm run --env <ref> scripts/<file>`"] },

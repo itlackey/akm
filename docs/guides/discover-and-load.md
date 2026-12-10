@@ -56,8 +56,9 @@ akm curate "review an architecture proposal" --type skill
 ```
 
 At the default `--detail brief` both commands return a `ref` for every hit, which
-is all an agent needs to call `akm show`. `--detail agent` adds each hit's `path`
-and `editable` flag, for agents that read or edit the file directly. To list a
+is all an agent needs to call `akm show`. `akm curate` also returns each hit's
+description, `path` and `editable` flag, for agents that read or edit the file
+directly. To list a
 subtree instead of keyword-matching, end the query with a slash:
 `akm search "knowledge/"` or `akm search "team//skills/"`. See
 [CLI Reference](../reference/cli.md) for the full flag tables and exact

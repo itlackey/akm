@@ -51,7 +51,7 @@ akm feedback workflows/deploy-to-prod --positive --reason "Completed without iss
 
 **Get refs from search.** Agents should call `akm search` or `akm curate` to
 discover refs rather than guess them. Both return a `ref` at the default detail
-level; pass it to `akm show`. `--detail agent` additionally returns each hit's
+level; pass it to `akm show`. `akm curate` also returns each hit's description,
 `path` and `editable` flag, for agents that read or edit the file directly. For
 a long document, `akm show <ref> --outline` returns its outline (`toc`, no
 body), and `akm show <ref>#<slug>` then loads only the sections the task needs.

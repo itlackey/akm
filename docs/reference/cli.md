@@ -38,8 +38,9 @@ This file selector is distinct from the retired JSON-valued `setup --config`:
 use setup answer flags to supply answers.
 
 `--detail brief|normal|full` controls **how much** is returned. `--detail agent`
-selects the token-lean action view on `search`, `curate` and `show`; every other
-command ignores it. (`--shape`, which carried `agent` and `summary` before 0.10,
+(Deprecated, removed in 0.11) selects the token-lean action view on `search`;
+`curate` and `show` return its fields without it, and every other command
+ignores it. (`--shape`, which carried `agent` and `summary` before 0.10,
 is gone: it is an unknown flag, exit 2. `--shape summary` had a projection only
 on `show`; use `--detail brief` there.)
 
@@ -80,7 +81,7 @@ Since 0.10.261122 these also print the line: `show --max-chars` (use `--max-toke
 `lint --auto-fix` (use `--fix`), `task add --rebind` (use `akm doctor scheduler sync --rebind`), global
 `--output` (redirect stdout), `--format yaml` (use `--format json` or `text`),
 `hints --detail full` (use `akm hints`, `akm help <command>` and this reference),
-`--detail agent` on `search`, `curate` and `show` (use `--detail normal`), and,
+`--detail agent` (on `search` use `--detail normal`; on `curate` and `show` drop it), and,
 with no replacement because they do nothing, `bundle update --yes`,
 `--allow-dangerous-env-keys` (`bundle add`, `bundle update`, `env run`) and
 `registry add --options`. A deprecated form whose replacement is not
@@ -153,7 +154,8 @@ streams raw, then formats its final `agent-result` envelope normally.
 
 ### `--detail agent`
 
-Strips output to only action-relevant fields:
+Deprecated, removed in 0.11: on `curate` and `show` drop it, on `search` use
+`--detail normal`. It strips output to only action-relevant fields:
 
 - **search**: keeps `name`, canonical `ref`, absolute `path`, `editable`, `type`, `description`, `action`, `score`, and optional `estimatedTokens`/`keys`
 - **show**: adds absolute `path`, `editable`, and the existing type-specific action/content fields on top of the canonical `ref` that every `show` shape returns (`ref` is not agent-exclusive; every `show` response carries it)
