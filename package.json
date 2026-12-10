@@ -116,7 +116,7 @@
     "@types/semver": "7.8.0",
     "@types/turndown": "5.0.6",
     "ajv": "8.20.0",
-    "bun-types": "1.3.13",
+    "bun-types": "1.4.5",
     "cmd-shim": "9.0.2",
     "fta-cli": "3.1.0",
     "typescript": "5.9.3"
@@ -125,7 +125,7 @@
     "better-sqlite3": "13.0.3",
     "sqlite-vec": "0.1.9"
   },
-  "packageManager": "bun@1.3.14",
+  "packageManager": "bun@1.4.5",
   "engines": {
     "node": ">=22.15"
   },

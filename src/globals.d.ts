@@ -7,12 +7,6 @@ declare module "*.md" {
   export default content;
 }
 
-/** Bun text imports: `import content from "./file.xml" with { type: "text" }` */
-declare module "*.xml" {
-  const content: string;
-  export default content;
-}
-
 /** Bun text imports: `import content from "./file.yaml" with { type: "text" }` */
 declare module "*.yaml" {
   const content: string;
