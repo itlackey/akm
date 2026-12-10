@@ -1,0 +1,3 @@
+[install]
+# Every dependency is an exact version; `bun add` writes one.
+exact = true

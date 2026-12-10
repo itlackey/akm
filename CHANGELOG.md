@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- akm-cli declares an exact version of each of its dependencies instead of a `^` range, so an npm install gets the versions akm's release gates tested; dependencies move once per release. A project that installs akm-cli next to a different version of one of them (`zod`, `yaml`) gets a second copy rather than a shared one.
+
 ### Security
 
 - fast-xml-parser moves from 5.10.1 to 5.12.1 (`^5.12.1`), closing GHSA-7cfw-w2rf-f3jc and GHSA-474x-hrwr-fgx4, two denial-of-service bugs (akm's RSS reader never calls the affected `XMLValidator`). The raised floor means an npm install can no longer resolve an affected version, and the standalone binaries and Desktop now build with the fixed one. The other runtime dependencies move to their latest releases within their existing major versions.
