@@ -11,9 +11,7 @@
 // registered before `api.js` is evaluated: register it, then import `api.js`
 // dynamically. Same reason as `cli-node.mjs`.
 
-import { register } from "node:module";
-
-register("./text-import-hook.mjs", import.meta.url);
+import "./text-import-hook.mjs";
 
 const { curate } = await import("./api.js");
 

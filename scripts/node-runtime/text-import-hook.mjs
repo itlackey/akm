@@ -10,10 +10,13 @@
 // load time with ERR_UNKNOWN_FILE_EXTENSION / unsupported import attribute
 // before any command runs. This hook makes Node treat those imports as a module
 // whose default export is the file's UTF-8 contents — byte-identical to Bun's
-// text loader. It is ONLY registered on the Node entry path (see cli-node.mjs);
+// text loader. Importing this file registers the hooks, in-thread and
+// synchronous (`module.registerHooks`, Node 22.15+; `module.register` is
+// deprecated in Node 26). Only the Node entries import it (see cli-node.mjs);
 // Bun never loads it, so the Bun runtime is untouched.
 
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const TEXT_EXTENSIONS = new Set([".md", ".xml", ".txt", ".sql", ".yaml", ".yml"]);
@@ -25,9 +28,9 @@ function isTextImport(url, importAttributes) {
   return TEXT_EXTENSIONS.has(url.slice(i).toLowerCase().split("?")[0]);
 }
 
-export async function load(url, context, nextLoad) {
+function load(url, context, nextLoad) {
   if (url.startsWith("file:") && isTextImport(url, context.importAttributes)) {
-    const text = await readFile(fileURLToPath(url), "utf8");
+    const text = readFileSync(fileURLToPath(url), "utf8");
     return {
       format: "module",
       shortCircuit: true,
@@ -41,11 +44,13 @@ export async function load(url, context, nextLoad) {
 // unknown `type: "text"` during resolution. Strip the attribute here so our
 // `load` hook (above) can take over; the assertion has already served its
 // purpose of routing to text handling.
-export async function resolve(specifier, context, nextResolve) {
-  const result = await nextResolve(specifier, context);
+function resolve(specifier, context, nextResolve) {
+  const result = nextResolve(specifier, context);
   if (result.importAttributes && result.importAttributes.type === "text") {
     const { type, ...rest } = result.importAttributes;
     return { ...result, importAttributes: rest };
   }
   return result;
 }
+
+registerHooks({ resolve, load });
