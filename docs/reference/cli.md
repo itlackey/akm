@@ -157,7 +157,7 @@ Strips output to only action-relevant fields:
 
 - **search**: keeps `name`, canonical `ref`, absolute `path`, `editable`, `type`, `description`, `action`, `score`, and optional `estimatedTokens`/`keys`
 - **show**: adds absolute `path`, `editable`, and the existing type-specific action/content fields on top of the canonical `ref` that every `show` shape returns (`ref` is not agent-exclusive; every `show` response carries it)
-- **curate**: local items keep canonical `ref`, absolute `path`, `editable`, and their follow-up fields
+- **curate**: the same fields as curate's default (`brief`): canonical `ref`, absolute `path`, `editable`, `description`, `score` and the follow-up fields
 
 For local materialized assets, `editHint` is added only when `editable` is
 `false`. It is supplemental guidance and does not replace the normal show, run,

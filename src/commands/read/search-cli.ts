@@ -342,7 +342,7 @@ export async function runCurate(
     include,
     belief: parseBeliefFilterMode(args.belief ?? "current"),
     eventSource: args.eventSource ?? resolveUsageEventSource(),
-    attributionProjection: outputMode.shape === "agent" ? "agent" : outputMode.detail,
+    attributionProjection: outputMode.shape === "agent" || outputMode.detail === "brief" ? "agent" : outputMode.detail,
     project: projectContext(project, filters),
   });
   return view ? { ...curated, project: view } : curated;
