@@ -40,7 +40,7 @@ check the [migration guide](docs/migration/v0.10-to-v0.11.md) for availability.
 | --- | --- | --- |
 | `akm index` | Stable | `--export-vectors` and `--import-vectors` are Experimental; the vector file (`model`, `text_hash`, `embedding`) is their contract, the index file format stays internal. A build never waits for another: it skips, prints `skipped` and exits 0 (since 0.10.261130). `--skip-if-locked` is Deprecated: accepted, warned about once, and ignored. |
 | `akm search` | Stable | `--include-proposed` and `--include-sessions` are Deprecated, removed in 0.11: use `--include quality=proposed` and `--include type=<excluded-type>`; `type=` also takes a custom type listed in `search.defaultExcludeTypes` (read from the config file only, not from `extends` layers). `--by-usage` is Deprecated, removed in 0.11: use `akm doctor metrics assets` (first in 0.10.261120; same filters and result fields). |
-| `akm curate` | Stable | `--max-tokens` aliases the existing `--pack` budget and output. Both are opt-in; the unbudgeted default stays unchanged. Conflicting explicit budgets are rejected. `--pack` and the unpacked default are Deprecated, removed in 0.11 when curate returns bounded packed context by default (the 0.11 contract is in the [removal table](#remaining-scheduled-011-removals-and-breaking-changes)). |
+| `akm curate` | Stable | `--max-tokens` aliases the existing `--pack` budget and output. Both are opt-in; the unbudgeted default stays unchanged. Conflicting explicit budgets are rejected. `--pack` is Deprecated, removed in 0.11: use `--max-tokens`. The default (`--detail brief`) returns each item's description, path, editable flag and score, the fields `--detail agent` returns, so callers can stop passing `--detail agent`. |
 | `akm show` | Stable | `--outline` and `--lead` are additive aliases. `--max-tokens` bounds body fields (after any frontmatter) on whole/exact/lead reads and reports estimation/truncation; legacy unbudgeted output is unchanged. `--outline` with `--lead` or a budget, `--detail brief` with `--lead`, and `--detail brief` with `--max-tokens` and no lead context are usage errors; `--detail brief --context lead [--max-chars|--max-tokens]` keeps working as in 0.10.261118. `--context`, `--max-chars` and `--detail` are Deprecated, removed in 0.11 (exact reads become the default). |
 | `akm rules` | Experimental | First in 0.10.261130. Prints the rules that apply here, in full, read from the files of the project's bundles (`--from`, else the project's `from`, else the default bundle and the project's write bundle); `--project`, `--from` and `--filter` as in search. Records one `rules` usage event per call. The flags, the `{ project?, bundles, rules }` JSON shape and the `rules` metrics section may change in any release. |
 | `akm remember` | Stable | `--source`, `--description`, and `--expires` work independently of tags. Capture and enrichment processes are unchanged. `--auto`, `--enrich` and `--show-similar` are Deprecated and removed in 0.11; they print a notice since 0.10.261120. `--auto` and `--enrich` are replaced by the Experimental key `experimental.memoryEnrichment` (see below); `--show-similar` has no replacement flag. |
@@ -303,7 +303,7 @@ remove a research capability or skip its replacement.
 | Config key `improve.stateGc.collect` | Nothing: it still deletes the state rows of refs that no longer resolve in 0.10, and 0.11 reads it as an unknown key (ignored with one warning). Deprecated, no replacement; a config that sets it prints one notice per process |
 | Config key `improve.strategies.<name>.limit` (strategy-level) | `--limit` and `processes.reflect.limit`; read through 0.10, ignored in 0.11. Prints a notice since 0.10.261122 |
 | Global `--output` | Shell redirection |
-| `--detail` on `show`, and the `agent` value of `--detail` | `--detail brief\|normal\|full` stays in 0.11 with one meaning everywhere: how many fields each returned item carries. `show` uses `--outline`, `--lead` and `--max-tokens` instead, and the packed curate default replaces the `agent` projection. Both plugins and seven akm-eval evals pass `--detail` on reads, and the default `brief` keeps direct agent output small, so a control for more fields is needed; a replacement would be the same control renamed. The original problem was `show`, which this fixes |
+| `--detail` on `show`, and the `agent` value of `--detail` | `--detail brief\|normal\|full` stays in 0.11 with one meaning everywhere: how many fields each returned item carries. `show` uses `--outline`, `--lead` and `--max-tokens` instead; curate's default returns the fields of its `agent` projection, and `search` uses `--detail normal`. Both plugins and seven akm-eval evals pass `--detail` on reads, and the default `brief` keeps direct agent output small, so a control for more fields is needed; a replacement would be the same control renamed. The original problem was `show`, which this fixes |
 | `remember --auto`, `--enrich` | Remove the flags in 0.11 (the audit found one consumer, akm-eval's bakeoff). Enrichment belongs in improve, not in `remember` or `akm index`: `experimental.memoryEnrichment` (Experimental, off by default) lets improve's reflect propose a memory's tags, and plans untagged memories first in proactive maintenance. The notice names it |
 | `remember --show-similar` | Separate retrieval operation |
 | Old public paths for custom-strategy definitions and research-only process knobs | Add experimental aliases in 0.10.x feeding the unchanged strategy engine; remove old paths in 0.11 |
@@ -312,7 +312,7 @@ remove a research capability or skip its replacement.
 | `upgrade --next` | Use `--channel`, consistent across CLI and plugins |
 | `proposal reject --yes` / `-y` | Nothing: reject no longer asks for confirmation (0.10.261121), since `proposal reopen` undoes a rejection. The flag is ignored with a notice through 0.10 |
 | No-ref interactive `agent` launch | Invoke the agent's own CLI |
-| `curate --pack` and the unpacked default | Add opt-in `--max-tokens` in 0.10.x; switch the default to bounded packed context and remove `--pack` in 0.11. The 0.11 contract: without `--max-tokens` the budget is **4000 tokens**; the result keeps the `results` envelope that `search` uses (with `searchMode`, warnings and the project line); each item carries `ref`, `content`, `tokens`, `reason` and `supportRefs`, and a `truncated` flag when it was cut (`TODO(0.11:curate-default)` in the migration guide) |
+| `curate --pack` | Use `--max-tokens`, first in 0.10.261119: the same budget and packed output. Curate's default stays a list of results carrying the fields `--detail agent` returned; the plan to make packed context the default in 0.11 was dropped on 2026-12-10 |
 | `--timeout-ms` | Duration-based `--timeout`, introduced alongside it in 0.10.x |
 | Invalid-value fallback and ignored incompatible legacy flags, including simultaneous `--quiet`/`--verbose` | Validate new interfaces in 0.10.x; tighten legacy behavior in 0.11 |
 | Session extraction's source-harness `--type` | `proposal extract --sessions <claude\|codex\|opencode>` (0.10.261120); retire the overloaded `--type` spelling in 0.11 |
@@ -450,8 +450,9 @@ and `curate`; other commands ignore it. It replaces
 `--shape agent`; `--shape` (and `--shape summary`, which only `show` had) is
 gone in 0.10 and is an unknown flag.
 
-The `agent` value is removed in 0.11, and curate's packed default replaces the
-projection. `--detail brief|normal|full` itself stays. Callers should stop
+The `agent` value is removed in 0.11. Curate's default (`brief`) already returns
+the same fields, and `search` uses `--detail normal`. `--detail brief|normal|full`
+itself stays. Callers should stop
 passing `--detail agent`.
 
 ### Diagnostic reports (Deprecated entry points)
@@ -730,7 +731,7 @@ selection only stage proposals. These writes are not gated by the opt-in:
 `akm-cli/api` exposes `curate()` for in-process recall by the AKM plugins; see
 the [API reference](docs/reference/api.md). The recall export list only grows,
 and `curate()`'s parameters and result keep their documented contract. The text
-it returns is `akm curate`'s agent-shaped output and changes with it. The separate
+it returns is `akm curate`'s default output and changes with it. The separate
 workspace namespace is Experimental, described below.
 
 ### Local workspace API (Experimental)

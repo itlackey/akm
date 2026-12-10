@@ -16,10 +16,26 @@ import type { DetailLevel, ShapeMode } from "../context";
 import { capDescription, NORMAL_DESCRIPTION_LIMIT, pickFields } from "./helpers";
 import type { OutputShapeEntry } from "./registry";
 
-// Curation is a small, high-signal top-N. Even at `brief` we keep `followUp`
-// (the actionable `akm show <ref>` command) and `reason` (set only on
-// historical items) — unlike a bulk search listing.
-const BRIEF_FIELDS = ["source", "type", "name", "ref", "id", "supportRefs", "beliefState", "followUp", "reason"];
+// Curation is a small, high-signal top-N, so its default (`brief`) is the set an
+// agent needs to decide and act: what each item is, where it lives, whether it can
+// be edited, its `akm show` follow-up and `reason` (set only on historical items).
+// `--detail agent` returns the same set.
+const BRIEF_FIELDS = [
+  "source",
+  "type",
+  "name",
+  "ref",
+  "path",
+  "editable",
+  "editHint",
+  "id",
+  "description",
+  "supportRefs",
+  "beliefState",
+  "followUp",
+  "reason",
+  "score",
+];
 const NORMAL_FIELDS = [
   "source",
   "type",
@@ -40,36 +56,16 @@ const NORMAL_FIELDS = [
   "reason",
   "score",
 ];
-// Agent shape: the minimal field set an LLM needs to decide and act.
-const AGENT_FIELDS = [
-  "source",
-  "type",
-  "name",
-  "ref",
-  "path",
-  "editable",
-  "editHint",
-  "id",
-  "description",
-  "supportRefs",
-  "beliefState",
-  "followUp",
-  "reason",
-  "score",
-];
 
 function shapeCurateItem(
   item: Record<string, unknown>,
   detail: DetailLevel,
   shape: ShapeMode,
 ): Record<string, unknown> {
-  if (shape === "agent") {
-    const shaped = pickFields(item, AGENT_FIELDS);
+  if (shape === "agent" || detail === "brief") {
+    const shaped = pickFields(item, BRIEF_FIELDS);
     if (shaped.editable !== false) delete shaped.editHint;
     return capDescription(shaped, NORMAL_DESCRIPTION_LIMIT);
-  }
-  if (detail === "brief") {
-    return pickFields(item, BRIEF_FIELDS);
   }
   if (detail === "normal") {
     return capDescription(pickFields(item, NORMAL_FIELDS), NORMAL_DESCRIPTION_LIMIT);

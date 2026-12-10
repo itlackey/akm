@@ -183,20 +183,19 @@ describe("curate command", () => {
   });
 
   // ── WS2: --detail / --shape are now effective on curate ─────────────────────
-  test("--detail full projects description on stash items; brief omits it", async () => {
+  test("the default returns what --detail agent returns: description, path and the follow-up", async () => {
     const stashDir = makeStash();
-    const brief = JSON.parse(await runCli(stashDir, ["curate", "release", "--format=json"])) as {
+    const byDefault = JSON.parse(await runCli(stashDir, ["curate", "release", "--format=json"])) as {
       items: Array<Record<string, unknown>>;
     };
-    const full = JSON.parse(await runCli(stashDir, ["curate", "release", "--format=json", "--detail=full"])) as {
+    const agent = JSON.parse(await runCli(stashDir, ["curate", "release", "--format=json", "--detail=agent"])) as {
       items: Array<Record<string, unknown>>;
     };
-    const briefStash = brief.items.find((i) => i.source === "local");
-    const fullStash = full.items.find((i) => i.source === "local");
-    expect(briefStash).toBeDefined();
-    expect(fullStash).toBeDefined();
-    // brief omits description; full carries it (when the item has one).
-    expect(briefStash).not.toHaveProperty("description");
+    const stashItem = byDefault.items.find((i) => i.source === "local");
+    expect(stashItem).toHaveProperty("description");
+    expect(path.isAbsolute(String(stashItem?.path))).toBe(true);
+    expect(String(stashItem?.followUp)).toContain("akm show");
+    expect(byDefault.items).toEqual(agent.items);
   });
 
   test("--detail agent trims items to the agent field set", async () => {
