@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `akm setup` no longer mistakes VS Code's `copilot` command for GitHub Copilot CLI. Since 1.149, VS Code's Linux package links `/usr/bin/copilot` to a launcher that only offers to install the CLI, so `akm setup --yes` on a machine with VS Code but without Copilot CLI made Copilot the default harness and agent work failed. akm now skips that launcher when it looks for `copilot` on PATH and keeps looking, so a Copilot CLI later on PATH is still found; `akm doctor` and `akm targets` look the same way.
 - akm no longer depends on `node-html-parser`, which brought in `css-what` 6.2.2 and so made `npm audit` report four moderate findings (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff) on every install of akm-cli, with no fixed version its dependencies accept. Website and X snapshots now parse pages with `@mixmark-io/domino`, the parser Turndown already uses to turn them into markdown, and installing akm-cli adds 11 fewer packages. akm was not exposed: the findings need an attacker to choose the CSS selector, and akm's selectors are its own constants.
 
 ## [0.10.261203] - 2026-12-10

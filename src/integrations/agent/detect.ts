@@ -60,13 +60,21 @@ export function defaultWhich(bin: string, envSource: NodeJS.ProcessEnv = process
       const candidate = base + suffix;
       try {
         const st = fs.statSync(candidate);
-        if (st.isFile()) return candidate;
+        if (st.isFile() && !isVsCodeCopilotLauncher(candidate)) return candidate;
       } catch {
         /* keep walking */
       }
     }
   }
   return undefined;
+}
+
+/**
+ * VS Code's Linux package links `copilot` on PATH to its `bin/copilot-shim/copilot`, which offers to install GitHub
+ * Copilot CLI when it is missing and cannot do agent work itself. Detection skips it and keeps walking PATH.
+ */
+function isVsCodeCopilotLauncher(file: string): boolean {
+  return path.basename(path.dirname(fs.realpathSync(file))) === "copilot-shim";
 }
 
 export interface VersionProbeResult {
