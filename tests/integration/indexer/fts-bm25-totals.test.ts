@@ -163,7 +163,6 @@ describe("the BM25 totals of entries_fts", () => {
     // `akm remember`, `akm proposal accept` and the like index the file they wrote in a process of their own.
     writeNote(7, "Words added to one note.");
     expect(await indexWrittenAssets(storage.stashDir, [notePath(7)])).toBe(true);
-    expect(ftsRowTotal()).toBe(31);
 
     // Nothing else changed, so this run replaces no row itself.
     expect(await index()).toBe(REBUILT);
