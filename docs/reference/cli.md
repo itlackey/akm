@@ -39,8 +39,8 @@ use setup answer flags to supply answers.
 
 `--detail brief|normal|full` controls **how much** is returned. `--detail agent`
 (Deprecated, removed in 0.11) selects the token-lean action view on `search`;
-`curate` and `show` return its fields without it, and every other command
-ignores it. (`--shape`, which carried `agent` and `summary` before 0.10,
+`curate` (from 0.10.261204) and `show` return its fields without it, and every
+other command ignores it. (`--shape`, which carried `agent` and `summary` before 0.10,
 is gone: it is an unknown flag, exit 2. `--shape summary` had a projection only
 on `show`; use `--detail brief` there.)
 
@@ -154,8 +154,8 @@ streams raw, then formats its final `agent-result` envelope normally.
 
 ### `--detail agent`
 
-Deprecated, removed in 0.11: on `curate` and `show` drop it, on `search` use
-`--detail normal`. It strips output to only action-relevant fields:
+Deprecated, removed in 0.11: on `curate` (from 0.10.261204) and `show` drop it,
+on `search` use `--detail normal`. It strips output to only action-relevant fields:
 
 - **search**: keeps `name`, canonical `ref`, absolute `path`, `editable`, `type`, `description`, `action`, `score`, and optional `estimatedTokens`/`keys`
 - **show**: adds absolute `path`, `editable`, and the existing type-specific action/content fields on top of the canonical `ref` that every `show` shape returns (`ref` is not agent-exclusive; every `show` response carries it)

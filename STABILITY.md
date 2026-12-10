@@ -40,7 +40,7 @@ check the [migration guide](docs/migration/v0.10-to-v0.11.md) for availability.
 | --- | --- | --- |
 | `akm index` | Stable | `--export-vectors` and `--import-vectors` are Experimental; the vector file (`model`, `text_hash`, `embedding`) is their contract, the index file format stays internal. A build never waits for another: it skips, prints `skipped` and exits 0 (since 0.10.261130). `--skip-if-locked` is Deprecated: accepted, warned about once, and ignored. |
 | `akm search` | Stable | `--include-proposed` and `--include-sessions` are Deprecated, removed in 0.11: use `--include quality=proposed` and `--include type=<excluded-type>`; `type=` also takes a custom type listed in `search.defaultExcludeTypes` (read from the config file only, not from `extends` layers). `--by-usage` is Deprecated, removed in 0.11: use `akm doctor metrics assets` (first in 0.10.261120; same filters and result fields). |
-| `akm curate` | Stable | `--max-tokens` aliases the existing `--pack` budget and output. Both are opt-in; the unbudgeted default stays unchanged. Conflicting explicit budgets are rejected. `--pack` is Deprecated, removed in 0.11: use `--max-tokens`. The default (`--detail brief`) returns each item's description, path, editable flag and score, the fields `--detail agent` returns, so callers can stop passing `--detail agent`. |
+| `akm curate` | Stable | `--max-tokens` aliases the existing `--pack` budget and output. Both are opt-in; the unbudgeted default stays unchanged. Conflicting explicit budgets are rejected. `--pack` is Deprecated, removed in 0.11: use `--max-tokens`. From 0.10.261204 the default (`--detail brief`) returns each item's description, path, editable flag and score, the fields `--detail agent` returns, so callers on that version or later can stop passing `--detail agent`; on an earlier akm the default has no description. |
 | `akm show` | Stable | `--outline` and `--lead` are additive aliases. `--max-tokens` bounds body fields (after any frontmatter) on whole/exact/lead reads and reports estimation/truncation; legacy unbudgeted output is unchanged. `--outline` with `--lead` or a budget, `--detail brief` with `--lead`, and `--detail brief` with `--max-tokens` and no lead context are usage errors; `--detail brief --context lead [--max-chars|--max-tokens]` keeps working as in 0.10.261118. `--context`, `--max-chars` and `--detail` are Deprecated, removed in 0.11 (exact reads become the default). |
 | `akm rules` | Experimental | First in 0.10.261130. Prints the rules that apply here, in full, read from the files of the project's bundles (`--from`, else the project's `from`, else the default bundle and the project's write bundle); `--project`, `--from` and `--filter` as in search. Records one `rules` usage event per call. The flags, the `{ project?, bundles, rules }` JSON shape and the `rules` metrics section may change in any release. |
 | `akm remember` | Stable | `--source`, `--description`, and `--expires` work independently of tags. Capture and enrichment processes are unchanged. `--auto`, `--enrich` and `--show-similar` are Deprecated and removed in 0.11; they print a notice since 0.10.261120. `--auto` and `--enrich` are replaced by the Experimental key `experimental.memoryEnrichment` (see below); `--show-similar` has no replacement flag. |
@@ -312,7 +312,7 @@ remove a research capability or skip its replacement.
 | `upgrade --next` | Use `--channel`, consistent across CLI and plugins |
 | `proposal reject --yes` / `-y` | Nothing: reject no longer asks for confirmation (0.10.261121), since `proposal reopen` undoes a rejection. The flag is ignored with a notice through 0.10 |
 | No-ref interactive `agent` launch | Invoke the agent's own CLI |
-| `curate --pack` | Use `--max-tokens`, first in 0.10.261119: the same budget and packed output. Curate's default stays a list of results carrying the fields `--detail agent` returned; the plan to make packed context the default in 0.11 was dropped on 2026-12-10 |
+| `curate --pack` | Use `--max-tokens`, first in 0.10.261119: the same budget and packed output. Curate's default stays a list of results, carrying the fields `--detail agent` returned from 0.10.261204; the plan to make packed context the default in 0.11 was dropped on 2026-12-10 |
 | `--timeout-ms` | Duration-based `--timeout`, introduced alongside it in 0.10.x |
 | Invalid-value fallback and ignored incompatible legacy flags, including simultaneous `--quiet`/`--verbose` | Validate new interfaces in 0.10.x; tighten legacy behavior in 0.11 |
 | Session extraction's source-harness `--type` | `proposal extract --sessions <claude\|codex\|opencode>` (0.10.261120); retire the overloaded `--type` spelling in 0.11 |
@@ -450,10 +450,11 @@ and `curate`; other commands ignore it. It replaces
 `--shape agent`; `--shape` (and `--shape summary`, which only `show` had) is
 gone in 0.10 and is an unknown flag.
 
-The `agent` value is removed in 0.11. Curate's default (`brief`) already returns
-the same fields, and `search` uses `--detail normal`. `--detail brief|normal|full`
-itself stays. Callers should stop
-passing `--detail agent`.
+The `agent` value is removed in 0.11. From 0.10.261204 curate's default (`brief`)
+returns the same fields, and `search` uses `--detail normal`. `--detail brief|normal|full`
+itself stays. Callers on 0.10.261204 or later should stop passing `--detail agent`;
+a caller that still runs an earlier akm keeps it, because that akm's curate
+default has no description.
 
 ### Diagnostic reports (Deprecated entry points)
 
@@ -852,7 +853,7 @@ spelling is in the CHANGELOG entry and the CLI reference.
 | Gone | Use |
 | --- | --- |
 | `akm help agents` | `akm hints` (`--detail full` for the complete guide in 0.10; removed in 0.11) |
-| `--shape agent` | `--detail agent` (itself removed in 0.11: use `--detail normal`) |
+| `--shape agent` | `--detail agent` (itself removed in 0.11: on `search` use `--detail normal`; on `curate` and `show` drop it) |
 | `--shape summary` | `--detail brief` (it only had a projection on `akm show`) |
 | `--target` on `import`, `env create`, `env remove`, `secret set`, `proposal accept`, `proposal diff`, `proposal revert` | `--bundle` |
 | `akm task validate <path>` | `akm lint <file> --type tasks` for one file (first in 0.10.261122), `akm lint --type tasks` for a bundle |
