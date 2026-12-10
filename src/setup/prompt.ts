@@ -44,11 +44,11 @@ export async function onCancel(value: unknown): Promise<boolean> {
  * Run a prompt function in a loop, retrying if the user presses Escape
  * but decides to stay. Returns the non-cancelled result.
  */
-export async function prompt<T>(fn: () => Promise<T | symbol>): Promise<T> {
+export async function prompt<R>(fn: () => Promise<R>): Promise<Exclude<R, symbol>> {
   for (;;) {
     const result = await fn();
     if (await onCancel(result)) continue;
-    return result as T;
+    return result as Exclude<R, symbol>;
   }
 }
 
@@ -56,8 +56,8 @@ export async function prompt<T>(fn: () => Promise<T | symbol>): Promise<T> {
  * Like `prompt`, but pressing Escape returns `null` instead of re-prompting.
  * Use inside sub-actions so the user can back out to the parent menu.
  */
-export async function promptOrBack<T>(fn: () => Promise<T | symbol>): Promise<T | null> {
+export async function promptOrBack<R>(fn: () => Promise<R>): Promise<Exclude<R, symbol> | null> {
   const result = await fn();
   if (p.isCancel(result)) return null;
-  return result as T;
+  return result as Exclude<R, symbol>;
 }

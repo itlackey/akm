@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- fast-xml-parser moves from 5.10.1 to 5.12.1 (`^5.12.1`), closing GHSA-7cfw-w2rf-f3jc and GHSA-474x-hrwr-fgx4, two denial-of-service bugs (akm's RSS reader never calls the affected `XMLValidator`). The raised floor means an npm install can no longer resolve an affected version, and the standalone binaries and Desktop now build with the fixed one. The other runtime dependencies move to their latest releases within their existing major versions.
+- AKM Desktop moves from Electron 45.2.1 to 45.7.0, which backports Chromium, V8 and other upstream security fixes.
+
 ### Fixed
 
 - akm no longer depends on `node-html-parser`, which brought in `css-what` 6.2.2 and so made `npm audit` report four moderate findings (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff) on every install of akm-cli, with no fixed version its dependencies accept. Website and X snapshots now parse pages with `@mixmark-io/domino`, the parser Turndown already uses to turn them into markdown, and installing akm-cli adds 11 fewer packages. akm was not exposed: the findings need an attacker to choose the CSS selector, and akm's selectors are its own constants.
