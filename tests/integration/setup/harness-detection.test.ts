@@ -118,4 +118,27 @@ describe("defaultWhich", () => {
   test("keeps bare-name resolution first on POSIX", () => {
     expect(defaultWhich("sh", { PATH: "/bin" } as NodeJS.ProcessEnv)).toBe("/bin/sh");
   });
+
+  test("skips VS Code's copilot launcher, which is not GitHub Copilot CLI", () => {
+    // VS Code's Linux package links /usr/bin/copilot to bin/copilot-shim/copilot, which only offers to install the CLI.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "which-copilot-"));
+    try {
+      const launcher = path.join(root, "code", "bin", "copilot-shim", "copilot");
+      fs.mkdirSync(path.dirname(launcher), { recursive: true });
+      fs.writeFileSync(launcher, "");
+      const usrBin = path.join(root, "usr-bin");
+      fs.mkdirSync(usrBin);
+      fs.symlinkSync(launcher, path.join(usrBin, "copilot"));
+      const cliDir = path.join(root, "local-bin");
+      fs.mkdirSync(cliDir);
+      fs.writeFileSync(path.join(cliDir, "copilot"), "#!/bin/sh\n");
+
+      expect(defaultWhich("copilot", { PATH: usrBin } as NodeJS.ProcessEnv)).toBeUndefined();
+      expect(defaultWhich("copilot", { PATH: `${usrBin}:${cliDir}` } as NodeJS.ProcessEnv)).toBe(
+        path.join(cliDir, "copilot"),
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
