@@ -55,6 +55,23 @@ the line (`bun scripts/release-version.ts next [0.<minor>]`) and pushes it.
 GitHub deletes the branch when its pull request into `main` merges (see
 [Repository settings](#repository-settings)).
 
+Then refresh the dependencies, as the release branch's first pull request.
+Every dependency in `package.json` and `desktop/package.json` is an exact
+version, and `bun.lock` and `desktop/bun.lock` fix the rest of the tree, so
+nothing moves until this step:
+
+```sh
+bun update --latest
+(cd desktop && bun update --latest)
+bun audit && (cd desktop && bun audit)
+```
+
+Put two back: `@types/node` stays on the major of `engines.node`, and
+`bun-types` on the `packageManager` Bun version. A dependency with a line in
+`package.json`'s `pinNotes` moves only once the check that line names passes.
+A new major that fails the gates goes back to its previous version in the same
+pull request.
+
 ## 2. Prerelease
 
 When the branch is worth trying before it ships, on the release branch with

@@ -13,3 +13,7 @@ preload = ["./tests/_preload.ts"]
 # localhost HTTP connections that take 2–4 s to fail gracefully, and
 # under parallel load that can exceed 5 s and produce spurious failures.
 timeout = 30000
+
+[install]
+# Every dependency is an exact version; `bun add` writes one.
+exact = true
