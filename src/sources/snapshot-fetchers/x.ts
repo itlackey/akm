@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { parse } from "node-html-parser";
+import { createDocument } from "@mixmark-io/domino";
 import { readBodyWithByteCap } from "../../core/common";
 import { warn } from "../../core/warn";
 import { avoidReservedBasename, coerceString, escapeMarkdownStructure } from "./fetcher-util";
@@ -218,8 +218,8 @@ function escapeXPlainText(value: string): string {
   return escapeMarkdownStructure(inlineSafe);
 }
 
-function metaContent(root: ReturnType<typeof parse>, name: "og:title" | "og:description"): string {
-  for (const meta of root.querySelectorAll("meta")) {
+function metaContent(root: Document, name: "og:title" | "og:description"): string {
+  for (const meta of Array.from(root.querySelectorAll("meta"))) {
     const key = (meta.getAttribute("property") ?? meta.getAttribute("name") ?? "").toLowerCase();
     if (key === name) return meta.getAttribute("content")?.trim() ?? "";
   }
@@ -227,9 +227,9 @@ function metaContent(root: ReturnType<typeof parse>, name: "og:title" | "og:desc
 }
 
 function publicPostFromHtml(html: string, postId: string, usernameHint?: string): XPost | null {
-  let root: ReturnType<typeof parse>;
+  let root: Document;
   try {
-    root = parse(html, { comment: false });
+    root = createDocument(html);
   } catch {
     return null;
   }

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- akm no longer depends on `node-html-parser`, which brought in `css-what` 6.2.2 and so made `npm audit` report four moderate findings (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff) on every install of akm-cli, with no fixed version its dependencies accept. Website and X snapshots now parse pages with `@mixmark-io/domino`, the parser Turndown already uses to turn them into markdown, and installing akm-cli adds 11 fewer packages. akm was not exposed: the findings need an attacker to choose the CSS selector, and akm's selectors are its own constants.
+
 ## [0.10.261203] - 2026-12-10
 
 ### Fixed

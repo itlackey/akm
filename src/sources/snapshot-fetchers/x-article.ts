@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { parse } from "node-html-parser";
+import { createDocument } from "@mixmark-io/domino";
 
 /**
  * Reads X Articles and post text out of the JSON-compatible relay payload a
@@ -189,23 +189,23 @@ function executableCodeMask(source: string): Uint8Array {
 }
 
 function serializedScriptPayload(html: string): SerializedPayload | null {
-  let root: ReturnType<typeof parse>;
+  let root: Document;
   try {
-    root = parse(html, { comment: false });
+    root = createDocument(html);
   } catch {
     return null;
   }
   const scripts: SerializedPayload[] = [];
-  for (const script of root.querySelectorAll("script")) {
+  for (const script of Array.from(root.querySelectorAll("script"))) {
     if (script.hasAttribute("src") || script.hasAttribute("nomodule")) continue;
     const scriptType = (script.getAttribute("type") ?? "").trim().toLowerCase();
     if (scriptType && !EXECUTABLE_SCRIPT_TYPES.has(scriptType)) continue;
     const scriptLanguage = (script.getAttribute("language") ?? "").trim().toLowerCase();
     if (!scriptType && scriptLanguage && !EXECUTABLE_SCRIPT_LANGUAGES.has(scriptLanguage)) continue;
-    let parent = script.parentNode;
+    let parent = script.parentElement;
     let inert = false;
-    while (parent && "tagName" in parent) {
-      const tagName = typeof parent.tagName === "string" ? parent.tagName.toLowerCase() : "";
+    while (parent) {
+      const tagName = parent.tagName.toLowerCase();
       if (
         [
           "iframe",
@@ -225,7 +225,7 @@ function serializedScriptPayload(html: string): SerializedPayload | null {
         inert = true;
         break;
       }
-      parent = parent.parentNode;
+      parent = parent.parentElement;
     }
     if (inert) continue;
     const body = script.innerHTML;
