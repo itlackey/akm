@@ -63,3 +63,11 @@ test("the surface carries no primitive and no dispatcher", () => {
   ])
     expect(Object.keys(workspace)).not.toContain(gone);
 });
+
+test("the Node entries register the text-import hook with module.registerHooks, not the deprecated module.register", () => {
+  const dir = path.join(ROOT, "scripts", "node-runtime");
+  for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".mjs"))) {
+    expect(read("scripts", "node-runtime", file), file).not.toMatch(/\bregister\(/);
+  }
+  expect(read("scripts", "node-runtime", "text-import-hook.mjs")).toContain("registerHooks({ resolve, load });");
+});
