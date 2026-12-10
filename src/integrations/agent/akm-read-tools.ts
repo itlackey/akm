@@ -5,8 +5,8 @@
 /**
  * akm's read-only tools for agent work, in harness-neutral form (#1244): the
  * `akm` capability. A harness adapts each one to its own tool API; the tool runs
- * in akm's process and returns what `akm --detail agent <command> --format json`
- * would print.
+ * in akm's process and returns what the CLI would print with `--format json`:
+ * curate with `--detail brief`, search with `--detail normal`, show with no detail.
  */
 import { renderOutput } from "../../cli/shared";
 import { akmSearch } from "../../commands/read/search";
@@ -41,10 +41,14 @@ const str = (value: unknown): string | undefined =>
 const positiveInt = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 
-/** Run one read command the way the CLI does with `--detail agent --format json`, quietly. */
-function asCli(command: string, compute: (mode: ReturnType<typeof resolveOutputMode>) => Promise<unknown>) {
+/** Run one read command the way the CLI does with `detail` and `--format json`, quietly. */
+function asCli(
+  command: string,
+  detail: string[],
+  compute: (mode: ReturnType<typeof resolveOutputMode>) => Promise<unknown>,
+) {
   return withQuiet(async () => {
-    const mode = resolveOutputMode(["--detail", "agent", "--format", "json"], loadConfig().output ?? {});
+    const mode = resolveOutputMode([...detail, "--format", "json"], loadConfig().output ?? {});
     return stdoutText(renderOutput(command, await compute(mode), { ...mode, format: "json" }));
   });
 }
@@ -70,7 +74,7 @@ export const AKM_READ_TOOLS: readonly AkmReadTool[] = [
       required: ["query"],
     },
     run: (input, context) =>
-      asCli("curate", (mode) =>
+      asCli("curate", ["--detail", "brief"], (mode) =>
         runCurate(
           {
             query: required(input, "query"),
@@ -97,7 +101,7 @@ export const AKM_READ_TOOLS: readonly AkmReadTool[] = [
       required: ["query"],
     },
     run: (input, context) =>
-      asCli("search", () =>
+      asCli("search", ["--detail", "normal"], () =>
         akmSearch({
           query: required(input, "query"),
           type: str(input.type),
@@ -111,6 +115,6 @@ export const AKM_READ_TOOLS: readonly AkmReadTool[] = [
     description: "Read one akm asset by its ref, as returned by akm_curate or akm_search.",
     inputSchema: { type: "object", properties: { ref: { type: "string" } }, required: ["ref"] },
     run: (input, context) =>
-      asCli("show", () => akmShowUnified({ ref: required(input, "ref"), eventSource: sourceOf(context) })),
+      asCli("show", [], () => akmShowUnified({ ref: required(input, "ref"), eventSource: sourceOf(context) })),
   },
 ];
