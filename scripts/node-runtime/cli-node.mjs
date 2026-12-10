@@ -15,9 +15,7 @@
 // Bun users never touch this file; it exists solely so `node dist/cli-node.mjs`
 // (and the `test:node-smoke` script / Node CI matrix) can run akm end-to-end.
 
-import { register } from "node:module";
-
-register("./text-import-hook.mjs", import.meta.url);
+import "./text-import-hook.mjs";
 
 // cli.js gates its startup block on `import.meta.main`, which is false when we
 // `import()` it here. Opt in explicitly so the CLI actually runs its startup

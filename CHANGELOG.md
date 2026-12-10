@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261203] - 2026-12-10
+
+### Fixed
+
+- Under Node, akm no longer calls `module.register()`, which Node 26 deprecates (DEP0205) with a warning on every start of the CLI and of any host that loads `akm-cli/workspace` or `akm-cli/api`, such as akm-web. The hook that loads akm's embedded text files is registered with `module.registerHooks()` instead, available on every Node akm supports (22.15 and later).
+
 ## [0.10.261202] - 2026-12-10
 
 ### Fixed
