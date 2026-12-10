@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { type HTMLElement, parse } from "node-html-parser";
+import { createDocument } from "@mixmark-io/domino";
 import TurndownService from "turndown";
 import { escapeMarkdownStructure } from "./fetcher-util";
 
@@ -81,13 +81,13 @@ const ARTICLE_METADATA_SELECTORS = new Set([".article-content", ".entry-content"
  * Remove raw-text blocks textually, BEFORE the DOM parse.
  *
  * This is the security boundary, not `querySelectorAll("script").remove()`.
- * `node-html-parser` only closes a raw-text element on an exactly-matching
- * lowercase `</script>`; browsers additionally accept `</SCRIPT>`,
- * `</script >`, `</script/>`, `</script foo>` and `</ script>`. On any of
- * those the parser never creates a `script` element at all and serializes the
- * script *body* as ordinary text — so DOM-level removal silently does nothing
- * and the payload lands in the snapshot while the page renders normally in a
- * browser. An unterminated `<script>` at EOF has the same effect.
+ * Browsers accept `</SCRIPT>`, `</script >`, `</script/>`, `</script foo>` and
+ * `</ script>` as end tags. A parser that closes a raw-text element only on an
+ * exactly-matching lowercase `</script>` never creates a `script` element on
+ * any of those and serializes the script *body* as ordinary text — so
+ * DOM-level removal silently does nothing and the payload lands in the
+ * snapshot while the page renders normally in a browser. Scrubbing the text
+ * first keeps this safe whatever the parser does.
  */
 function scrubDangerousMarkup(html: string): string {
   let out = html;
@@ -97,13 +97,13 @@ function scrubDangerousMarkup(html: string): string {
   return out;
 }
 
-function stripDangerousNodes(root: HTMLElement): void {
+function stripDangerousNodes(root: Element): void {
   for (const tag of DANGEROUS_TAGS) {
-    for (const node of root.querySelectorAll(tag)) node.remove();
+    for (const node of Array.from(root.querySelectorAll(tag))) node.remove();
   }
 }
 
-function isExplicitlyHidden(node: HTMLElement): boolean {
+function isExplicitlyHidden(node: Element): boolean {
   if (node.hasAttribute("hidden") || node.hasAttribute("inert")) return true;
   if (node.getAttribute("aria-hidden")?.toLowerCase() === "true") return true;
   const style = node.getAttribute("style")?.toLowerCase();
@@ -117,59 +117,59 @@ function isExplicitlyHidden(node: HTMLElement): boolean {
   });
 }
 
-function isHiddenRegion(node: HTMLElement): boolean {
-  let current: HTMLElement | null = node;
+function isHiddenRegion(node: Element): boolean {
+  let current: Element | null = node;
   while (current) {
     if (isExplicitlyHidden(current)) return true;
-    const parentNode = current.parentNode as HTMLElement | null;
+    const parentNode = current.parentNode as Element | null;
     current = parentNode && typeof parentNode.tagName === "string" ? parentNode : null;
   }
   return false;
 }
 
-function isInUnwantedRegion(node: HTMLElement): boolean {
-  let current: HTMLElement | null = node;
+function isInUnwantedRegion(node: Element): boolean {
+  let current: Element | null = node;
   while (current) {
     const tagName = current.tagName.toLowerCase();
     if (PAGE_CHROME_SELECTORS.some((selector) => selector === tagName)) return true;
     const classes = new Set((current.getAttribute("class") ?? "").split(/\s+/).filter(Boolean));
     if (UNWANTED_CLASS_SELECTORS.some((selector) => classes.has(selector.slice(1)))) return true;
-    const parentNode = current.parentNode as HTMLElement | null;
+    const parentNode = current.parentNode as Element | null;
     current = parentNode && typeof parentNode.tagName === "string" ? parentNode : null;
   }
   return false;
 }
 
-function stripUnwantedNodes(root: HTMLElement, preserveSemanticChrome = false): void {
-  for (const node of root.querySelectorAll("*")) {
+function stripUnwantedNodes(root: Element, preserveSemanticChrome = false): void {
+  for (const node of Array.from(root.querySelectorAll("*"))) {
     if (isExplicitlyHidden(node)) node.remove();
   }
   for (const selector of PAGE_CHROME_SELECTORS) {
     if (preserveSemanticChrome && selector !== "nav") continue;
-    for (const node of root.querySelectorAll(selector)) {
+    for (const node of Array.from(root.querySelectorAll(selector))) {
       node.remove();
     }
   }
   for (const selector of UNWANTED_CLASS_SELECTORS) {
-    for (const node of root.querySelectorAll(selector)) node.remove();
+    for (const node of Array.from(root.querySelectorAll(selector))) node.remove();
   }
 }
 
-function enclosingArticle(node: HTMLElement): HTMLElement | null {
-  let current: HTMLElement | null = node;
+function enclosingArticle(node: Element): Element | null {
+  let current: Element | null = node;
   while (current) {
     if (typeof current.tagName === "string" && current.tagName.toLowerCase() === "article") return current;
-    const parentNode: HTMLElement | null = current.parentNode as HTMLElement | null;
+    const parentNode: Element | null = current.parentNode as Element | null;
     current = parentNode && typeof parentNode.tagName === "string" ? parentNode : null;
   }
   return null;
 }
 
-function hasMatchingAncestor(candidate: HTMLElement, matches: Set<HTMLElement>): boolean {
-  let current = candidate.parentNode as HTMLElement | null;
+function hasMatchingAncestor(candidate: Element, matches: Set<Element>): boolean {
+  let current = candidate.parentNode as Element | null;
   while (current && typeof current.tagName === "string") {
     if (matches.has(current)) return true;
-    current = current.parentNode as HTMLElement | null;
+    current = current.parentNode as Element | null;
   }
   return false;
 }
@@ -221,7 +221,7 @@ function markdownDestination(url: string): string {
 }
 
 /**
- * Guard against pathological nesting. `node-html-parser` and Turndown both
+ * Guard against pathological nesting. The DOM parser and Turndown both
  * recurse, and ~20k nested elements (well under the page byte cap) overflows
  * the stack — which would otherwise abort an entire crawl.
  */
@@ -290,11 +290,11 @@ function plainTextFallback(html: string): string {
  * Select the content region from an already-parsed, already-scrubbed root
  * (dangerous nodes removed). Mutates the root when it falls back to `<body>`.
  */
-function selectMainContentFromRoot(root: HTMLElement): string {
+function selectMainContentFromRoot(root: Element): string {
   for (const selector of CONTENT_SELECTORS) {
-    const candidates = root
-      .querySelectorAll(selector)
-      .filter((match) => match.textContent.trim() && !isHiddenRegion(match) && !isInUnwantedRegion(match));
+    const candidates = Array.from(root.querySelectorAll(selector)).filter(
+      (match) => match.textContent.trim() && !isHiddenRegion(match) && !isInUnwantedRegion(match),
+    );
     const candidateSet = new Set(candidates);
     const matches = candidates.filter((match) => !hasMatchingAncestor(match, candidateSet));
     // Repeated cards/articles usually form a listing. Let a broader primary
@@ -307,22 +307,22 @@ function selectMainContentFromRoot(root: HTMLElement): string {
     if (match) {
       const region = ARTICLE_METADATA_SELECTORS.has(selector) ? (enclosingArticle(match) ?? match) : match;
       stripUnwantedNodes(region, true);
-      if (region.textContent.trim()) return region.toString();
+      if (region.textContent.trim()) return region.outerHTML;
     }
   }
 
   const body = root.querySelector("body");
   if (body) {
     stripUnwantedNodes(body);
-    if (body.textContent.trim()) return body.toString();
+    if (body.textContent.trim()) return body.outerHTML;
   }
 
   stripUnwantedNodes(root);
-  return root.toString();
+  return root.outerHTML;
 }
 
 export function extractMainContentHtml(html: string): string {
-  const root = parse(scrubDangerousMarkup(html), { comment: false });
+  const root = createDocument(scrubDangerousMarkup(html)).documentElement;
   stripDangerousNodes(root);
   return selectMainContentFromRoot(root);
 }
@@ -552,7 +552,7 @@ function finalizeMarkdown(markdown: string): string {
 }
 
 /** Turn an already-scrubbed root into snapshot Markdown (mutates the root). */
-function markdownFromRoot(root: HTMLElement, html: string, pageUrl: string): string {
+function markdownFromRoot(root: Element, html: string, pageUrl: string): string {
   if (exceedsNestingBudget(html)) return plainTextFallback(html);
   try {
     stripDangerousNodes(root);
@@ -568,9 +568,9 @@ function markdownFromRoot(root: HTMLElement, html: string, pageUrl: string): str
  * Collect http(s) links from an already-parsed, already-scrubbed root. Read
  * BEFORE any content-region mutation so nav/header/footer links survive.
  */
-function collectLinksFromRoot(root: HTMLElement, pageUrl: string): URL[] {
+function collectLinksFromRoot(root: Element, pageUrl: string): URL[] {
   const links: URL[] = [];
-  for (const anchor of root.querySelectorAll("a")) {
+  for (const anchor of Array.from(root.querySelectorAll("a"))) {
     const href = anchor.getAttribute("href")?.trim();
     if (!href || href.startsWith("#")) continue;
     try {
@@ -612,9 +612,9 @@ export function htmlToMarkdown(html: string, pageUrl: string): string {
  * selection mutates the tree.
  */
 export function htmlToMarkdownAndLinks(html: string, pageUrl: string): { markdown: string; links: URL[] } {
-  let root: HTMLElement | null = null;
+  let root: Element | null = null;
   try {
-    root = parse(scrubDangerousMarkup(html), { comment: false });
+    root = createDocument(scrubDangerousMarkup(html)).documentElement;
   } catch {
     root = null;
   }

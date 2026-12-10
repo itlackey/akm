@@ -30,3 +30,8 @@ declare module "*/assets/opencode/akm-plugin.js" {
   const content: string;
   export default content;
 }
+
+/** The package's own typings declare the module as "domino", not under its published name. */
+declare module "@mixmark-io/domino" {
+  export function createDocument(html?: string, force?: boolean): Document;
+}
