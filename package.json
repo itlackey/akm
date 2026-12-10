@@ -1,6 +1,6 @@
 {
   "name": "akm-cli",
-  "version": "0.10.261203",
+  "version": "0.10.261204",
   "type": "module",
   "description": "akm (Agent Knowledge Manager) — a portable, local-first capability library for AI agents. Discover, load, share, and improve reusable skills, scripts, workflows, and knowledge across any shell-capable coding agent, including Claude Code, OpenCode, and Cursor.",
   "keywords": [
@@ -130,9 +130,9 @@
     "node": ">=22.15"
   },
   "dependencies": {
-    "@mixmark-io/domino": "2.3.0",
     "@clack/prompts": "1.9.0",
     "@huggingface/tokenizers": "0.1.3",
+    "@mixmark-io/domino": "2.3.0",
     "citty": "0.2.2",
     "dotenv": "17.4.2",
     "fast-xml-parser": "5.12.1",

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261204] - 2026-12-10
+
 ### Changed
 
 - `akm curate` returns what `--detail agent` returned without being asked: each result now carries its description, absolute path, whether it can be edited, and its score, as well as its ref and `akm show` follow-up. Before, the default (`brief`) left out the description, so agents and the plugins passed `--detail agent`, which 0.11 removes; they can now stop. `--detail normal` and `full` are unchanged. Curate keeps returning a list of results in 0.11: the plan to make packed context its default is dropped, and `--max-tokens` still asks for packed context. The notice `--detail agent` prints on `curate` and `show` now says to drop the flag, since both return its fields without it; before, it said to use `--detail normal`, which on curate returns more. On `search` it still names `--detail normal`.
