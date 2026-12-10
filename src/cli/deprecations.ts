@@ -92,12 +92,19 @@ const DEPRECATIONS: readonly Deprecation[] = [
     value: "full",
     use: "`akm hints` (the short guide), `akm help <command>` and the CLI reference",
   },
-  ...["search", "show", "curate"].map((command) => ({
-    path: [command],
+  { path: ["search"], flag: "--detail", value: "agent", use: "`--detail normal`" },
+  {
+    path: ["curate"],
     flag: "--detail",
     value: "agent",
-    use: "`--detail normal`",
-  })),
+    note: "`akm curate` returns the same fields without it, so the flag can be dropped",
+  },
+  {
+    path: ["show"],
+    flag: "--detail",
+    value: "agent",
+    note: "`akm show` returns the content, path and editable flag without it, so the flag can be dropped",
+  },
   { path: ["bundle", "update"], flag: "--yes", note: NO_EFFECT },
   { path: ["bundle", "update"], flag: "-y", note: NO_EFFECT },
   {

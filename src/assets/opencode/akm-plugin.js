@@ -6,11 +6,12 @@
 // it in the inline config's `plugins` list (src/integrations/harnesses/opencode/runtime/). It runs inside OpenCode, so
 // it imports no package: only Node's own child_process, to call back into akm.
 //
-//   - akm's three read tools, each a run of the akm that started OpenCode, with `--detail agent --format json`
-//     (`--outline` when akm_show asks for a document's outline). akm passes the argv that runs it in
-//     `AKM_OPENCODE_CLI`, a JSON array: the executable alone for a compiled akm, the runtime and the script for one
-//     run as a script (Node and `dist/akm`, say), so no shebang or shell is needed on any platform. The run's
-//     environment is the call's, so a stamped run's reads (`AKM_EVENT_SOURCE`) are recorded as that run's.
+//   - akm's three read tools, each a run of the akm that started OpenCode with `--format json`: curate with
+//     `--detail brief`, search with `--detail normal`, show plain (`--outline` when akm_show asks for a document's
+//     outline). akm passes the argv that runs it in `AKM_OPENCODE_CLI`, a JSON array: the executable alone for a
+//     compiled akm, the runtime and the script for one run as a script (Node and `dist/akm`, say), so no shebang or
+//     shell is needed on any platform. The run's environment is the call's, so a stamped run's reads
+//     (`AKM_EVENT_SOURCE`) are recorded as that run's.
 //   - The environment of the commands the agent runs: the variables akm set for the OpenCode process (its roots and
 //     its OpenCode settings) are put back to what akm runs in, or removed, so the agent's shell sees the environment a
 //     harness's child would.
@@ -34,6 +35,7 @@ const TOOLS = [
   {
     name: "akm_curate",
     command: "curate",
+    flags: ["--detail", "brief"],
     positional: "query",
     description:
       "Find the akm assets (skills, knowledge, memories, workflows) that best fit a task. Read one with akm_show before relying on it.",
@@ -50,6 +52,7 @@ const TOOLS = [
   {
     name: "akm_search",
     command: "search",
+    flags: ["--detail", "normal"],
     positional: "query",
     description: "Search akm assets by name or keyword.",
     input: {
@@ -92,7 +95,7 @@ function cliArguments(tool, input) {
     value,
     ...(type && tool.positional !== "ref" ? ["--type", type] : []),
     ...(limit && tool.positional !== "ref" ? ["--limit", limit] : []),
-    ...(tool.positional === "ref" && input?.detail === "brief" ? ["--outline"] : ["--detail", "agent"]),
+    ...(tool.positional === "ref" ? (input?.detail === "brief" ? ["--outline"] : []) : tool.flags),
     "--format",
     "json",
   ];

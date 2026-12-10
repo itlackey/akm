@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261204] - 2026-12-10
+
+### Changed
+
+- `akm curate` returns what `--detail agent` returned without being asked: each result now carries its description, absolute path, whether it can be edited, and its score, as well as its ref and `akm show` follow-up. Before, the default (`brief`) left out the description, so agents and the plugins passed `--detail agent`, which 0.11 removes; they can now stop. `--detail normal` and `full` are unchanged. Curate keeps returning a list of results in 0.11: the plan to make packed context its default is dropped, and `--max-tokens` still asks for packed context. The notice `--detail agent` prints on `curate` and `show` now says to drop the flag, since both return its fields without it; before, it said to use `--detail normal`, which on curate returns more. On `search` it still names `--detail normal`.
+- akm-cli declares an exact version of each of its dependencies instead of a `^` range, so an npm install gets the versions akm's release gates tested; dependencies move once per release. A project that installs akm-cli next to a different version of one of them (`zod`, `yaml`) gets a second copy rather than a shared one.
+
+### Security
+
+- fast-xml-parser moves from 5.10.1 to 5.12.1 (`^5.12.1`), closing GHSA-7cfw-w2rf-f3jc and GHSA-474x-hrwr-fgx4, two denial-of-service bugs (akm's RSS reader never calls the affected `XMLValidator`). The raised floor means an npm install can no longer resolve an affected version, and the standalone binaries and Desktop now build with the fixed one. The other runtime dependencies move to their latest releases within their existing major versions.
+- AKM Desktop moves from Electron 45.2.1 to 45.7.0, which backports Chromium, V8 and other upstream security fixes.
+
+### Fixed
+
+- `akm setup` no longer mistakes VS Code's `copilot` command for GitHub Copilot CLI. Since 1.149, VS Code's Linux package links `/usr/bin/copilot` to a launcher that only offers to install the CLI, so `akm setup --yes` on a machine with VS Code but without Copilot CLI made Copilot the default harness and agent work failed. akm now skips that launcher when it looks for `copilot` on PATH and keeps looking, so a Copilot CLI later on PATH is still found; `akm doctor` and `akm targets` look the same way.
+- akm no longer depends on `node-html-parser`, which brought in `css-what` 6.2.2 and so made `npm audit` report four moderate findings (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff) on every install of akm-cli, with no fixed version its dependencies accept. Website and X snapshots now parse pages with `@mixmark-io/domino`, the parser Turndown already uses to turn them into markdown, and installing akm-cli adds 11 fewer packages. akm was not exposed: the findings need an attacker to choose the CSS selector, and akm's selectors are its own constants.
+
 ## [0.10.261203] - 2026-12-10
 
 ### Fixed

@@ -4,7 +4,7 @@ Thanks for your interest in contributing! This guide will help you get started.
 
 ## Prerequisites
 
-- [Bun](https://bun.sh/) >= 1.0
+- [Bun](https://bun.sh/), the version `packageManager` in `package.json` names. CI installs that version from there; a different local Bun can write a `bun.lock` CI cannot read.
 - [Node.js](https://nodejs.org/) >= 22.15 and npm for npm package acceptance and global-install workflows
 
 ## Setting Up the Dev Environment
@@ -25,6 +25,9 @@ this checkout's CLI and installs it into Desktop; no private package is needed.
 Run the Desktop README's type, browser and native tests when changing it: pull requests run only Desktop's check
 and build, and its tests gate releases (the Release workflow's `desktop-tests`, `desktop-e2e` and `desktop-usability`). The
 normal CLI build and npm package do not include Desktop or its dependencies.
+After a change to the CLI's dependencies, run `bun update akm-cli` in `desktop/`
+so `desktop/bun.lock` records them; Bun does not refresh a `file:` dependency's
+entry on its own.
 
 ### Dependency updates
 
@@ -41,8 +44,12 @@ the package it names and for a version inside its range or pin, and every other
 entry for a package installed under another name that nothing declares as an
 `npm:` alias.
 
-Every exact pin (a version with no `^` or `~`) gets a line in `package.json`'s
-`pinNotes` saying why it is pinned and what to check before moving it.
+Every dependency is an exact version, with no `^` or `~`; `bunfig.toml` makes
+`bun add` write one. npm ignores a package's lockfile, so the version in
+`package.json` is the one an npm install of akm-cli gets. A dependency that needs
+more than the gates before it moves has a line in `package.json`'s `pinNotes`
+saying what to check. Dependencies move once per release branch: see
+[Cut a release branch](../docs/maintainers/release-checklist.md#1-cut-a-release-branch).
 
 No package in the tree may declare an install-time script (`preinstall`,
 `install`, `postinstall`, or a `binding.gyp` npm would build by default). npm 12

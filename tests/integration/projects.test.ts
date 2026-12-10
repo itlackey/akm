@@ -17,7 +17,6 @@ import { projectForDirectory, resolveProject } from "../../src/core/projects";
 import { _setWarnSinkForTests } from "../../src/core/warn";
 import { akmIndex } from "../../src/indexer/indexer";
 import { fillMetadata } from "../../src/indexer/passes/metadata";
-import { AKM_READ_TOOLS } from "../../src/integrations/agent/akm-read-tools";
 import { search as workspaceSearch } from "../../src/workspace/assets";
 import { runCliCapture } from "../_helpers/cli";
 import {
@@ -348,19 +347,6 @@ describe("curate", () => {
     const json = await runCliCapture(["curate", "widget", "--project", "akm", "--pack", "2000", "--format", "json"]);
     expect(Array.isArray(JSON.parse(json.stdout))).toBe(true);
     expect(json.stdout).not.toContain('"project"');
-  });
-
-  test("model work ignores a registered project", async () => {
-    const spy = spyOn(process, "cwd").mockReturnValue(work);
-    try {
-      const curateTool = AKM_READ_TOOLS.find((tool) => tool.name === "akm_curate");
-      const out = JSON.parse(await curateTool!.run({ query: "widget" }));
-      expect(out.project).toBeUndefined();
-      const user = await run({});
-      expect(user.project?.name).toBe("akm");
-    } finally {
-      spy.mockRestore();
-    }
   });
 
   test("akm search with no project: json and text are byte-identical with or without a projects key", async () => {

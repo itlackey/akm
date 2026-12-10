@@ -7,12 +7,6 @@ declare module "*.md" {
   export default content;
 }
 
-/** Bun text imports: `import content from "./file.xml" with { type: "text" }` */
-declare module "*.xml" {
-  const content: string;
-  export default content;
-}
-
 /** Bun text imports: `import content from "./file.yaml" with { type: "text" }` */
 declare module "*.yaml" {
   const content: string;
@@ -29,4 +23,9 @@ declare module "*.yml" {
 declare module "*/assets/opencode/akm-plugin.js" {
   const content: string;
   export default content;
+}
+
+/** The package's own typings declare the module as "domino", not under its published name. */
+declare module "@mixmark-io/domino" {
+  export function createDocument(html?: string, force?: boolean): Document;
 }
