@@ -15,6 +15,7 @@ import path from "node:path";
 import { resolveStashDir } from "../../../core/common";
 import { bundlesToSourceEntries, loadConfig, mutateConfig, resetConfigCache } from "../../../core/config/config";
 import { findGitRepoRoot } from "../../../core/git-path-safety";
+import { readOptionalHead } from "../../../core/git-run";
 import { withAssetMutationLease } from "../../../core/index-writer-lock";
 import { bundleCheckoutDir, getCacheDir } from "../../../core/paths";
 import { buildIndex } from "../../../indexer/index-build";
@@ -137,7 +138,7 @@ export async function applyBundleCheckoutsMigration(): Promise<BundleCheckoutsMi
 async function bringCheckout(move: PlannedMove): Promise<void> {
   if (move.action === "move") {
     fs.mkdirSync(path.dirname(move.to), { recursive: true });
-    fs.renameSync(move.from, move.to);
+    moveCheckout(move.from, move.to);
   } else {
     cloneBundle(move.entry);
   }
@@ -153,4 +154,34 @@ async function bringCheckout(move: PlannedMove): Promise<void> {
     }));
   }
   await removeLockEntry(move.bundleId);
+}
+
+/**
+ * Rename a checkout into place. Where the cache and data directories are different mounts the rename fails with
+ * EXDEV: the checkout, `.git` included, is copied instead, checked to be a git work tree at the same HEAD, and only
+ * then removed from the cache. A copy that fails is removed, leaving the cache checkout as it was for the next run.
+ */
+function moveCheckout(from: string, to: string): void {
+  try {
+    fs.renameSync(from, to);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+  }
+  try {
+    fs.cpSync(from, to, {
+      recursive: true,
+      errorOnExist: true,
+      force: false,
+      preserveTimestamps: true,
+      verbatimSymlinks: true,
+    });
+    const head = readOptionalHead(from);
+    if (!head || findGitRepoRoot(to) !== to || readOptionalHead(to) !== head)
+      throw new Error(`the copy of ${from} at ${to} is not a git work tree at HEAD ${head ?? "(none)"}`);
+  } catch (error) {
+    fs.rmSync(to, { recursive: true, force: true });
+    throw error;
+  }
+  fs.rmSync(from, { recursive: true, force: true });
 }

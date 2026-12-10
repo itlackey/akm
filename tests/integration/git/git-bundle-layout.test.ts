@@ -5,7 +5,7 @@
 // one, `bundle rename` moves it, and the `bundleCheckouts` migration step brings the checkouts an older akm kept in
 // its cache there.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -316,6 +316,67 @@ describe("the bundleCheckouts migration step", () => {
 
     expect(JSON.parse((await cli("migrate", "status")).stdout).bundleCheckouts.changed).toBe(0);
   }, 60_000);
+
+  describe("when the cache and data directories are on different mounts", () => {
+    const realRename = fs.renameSync;
+    let install = "";
+
+    /** A writable registry checkout whose rename to `$DATA/bundles` fails as it does across mounts. */
+    beforeEach(() => {
+      install = cloneAt(path.join(getCacheDir(), "registry", "a1", "writable", "extracted"));
+      fs.writeFileSync(path.join(install, "knowledge", "local.md"), NOTE);
+      fs.chmodSync(path.join(install, "knowledge", "local.md"), 0o600);
+      fs.symlinkSync("note.md", path.join(install, "knowledge", "link.md"));
+      fs.utimesSync(path.join(install, "knowledge", "note.md"), new Date("2026-01-02"), new Date("2026-01-02"));
+      saveConfig({ semanticSearchMode: "off", bundles: { a1: { git: url, writable: true } } });
+      seedLockEntries([
+        { id: "a1", source: "git", ref: url, localRoot: path.join(install, "knowledge"), installedAt: "2026-01-01" },
+      ]);
+      spyOn(fs, "renameSync").mockImplementation((from, to) => {
+        if (from === install)
+          throw Object.assign(new Error("EXDEV: cross-device link not permitted"), { code: "EXDEV" });
+        realRename(from, to);
+      });
+    });
+
+    afterEach(() => mock.restore());
+
+    test("the checkout is copied whole, .git and local work included, and the cache copy removed", async () => {
+      const head = git(["-C", install, "rev-parse", "HEAD"]);
+
+      const result = await cli("migrate", "apply");
+      expect(result.code, result.stdout + result.stderr).toBe(0);
+      expect(fs.existsSync(install)).toBe(false);
+      const moved = own("a1");
+      expect(git(["-C", moved, "rev-parse", "--show-toplevel"])).toBe(fs.realpathSync(moved));
+      expect(git(["-C", moved, "rev-parse", "HEAD"])).toBe(head);
+      expect(git(["-C", moved, "status", "--porcelain"])).toBe("?? knowledge/link.md\n?? knowledge/local.md");
+      expect(fs.statSync(path.join(moved, "knowledge", "local.md")).mode & 0o777).toBe(0o600);
+      expect(fs.readlinkSync(path.join(moved, "knowledge", "link.md"))).toBe("note.md");
+      expect(fs.statSync(path.join(moved, "knowledge", "note.md")).mtime.toISOString()).toBe(
+        new Date("2026-01-02").toISOString(),
+      );
+      expect(loadConfig().bundles?.a1?.root).toBe("knowledge");
+      expect(readLockfile()).toEqual([]);
+      expect(JSON.parse((await cli("migrate", "status")).stdout).bundleCheckouts.changed).toBe(0);
+    }, 60_000);
+
+    test("a copy that fails leaves the cache checkout as it was and no partial target, for the next run", async () => {
+      spyOn(fs, "cpSync").mockImplementation((_from, to) => {
+        fs.mkdirSync(path.join(String(to), "knowledge"), { recursive: true });
+        throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+      });
+
+      const result = await cli("migrate", "apply");
+      expect(result.code).toBe(1);
+      expect(JSON.parse(result.stdout).blockers).toEqual([expect.stringContaining("ENOSPC")]);
+      expect(fs.existsSync(own("a1"))).toBe(false);
+      expect(git(["-C", install, "rev-parse", "--show-toplevel"])).toBe(fs.realpathSync(install));
+      expect(fs.existsSync(path.join(install, "knowledge", "local.md"))).toBe(true);
+      expect(loadConfig().bundles?.a1?.root).toBeUndefined();
+      expect(readLockfile()).toEqual([expect.objectContaining({ id: "a1" })]);
+    }, 60_000);
+  });
 
   test("a snapshot whose clone fails is reported and left for the next run", async () => {
     const snapshot = path.join(getCacheDir(), "registry", "a2", "rev", "extracted");

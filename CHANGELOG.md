@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261202] - 2026-12-10
+
+### Fixed
+
+- `akm migrate apply`'s `bundleCheckouts` step now brings a git bundle's checkout to `<data dir>/bundles/<name>` when akm's cache and data directories are on different mounts (two Docker bind mounts, say). The rename failed there with `EXDEV`, and the step stayed blocked on every run. The checkout, `.git` included, is now copied, checked to be a git work tree at the same HEAD, and only then removed from the cache; a copy that fails is removed, leaving the cache checkout as it was for the next run.
+
 ## [0.10.261201] - 2026-12-09
 
 ### Changed
