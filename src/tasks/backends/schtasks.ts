@@ -37,7 +37,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import schtasksTemplate from "../../assets/backends/schtasks-template.xml" with { type: "text" };
+import schtasksTemplateText from "../../assets/backends/schtasks-template.xml" with { type: "text" };
 import { ConfigError } from "../../core/errors";
 import { getTaskLogDir } from "../../core/paths";
 import { resolveAkmInvocation } from "../resolve-akm-bin";
@@ -61,6 +61,9 @@ import {
   runOrThrow,
 } from "./exec-utils";
 import type { InstalledSchedulerBinding, SchedulerBackend, SchedulerInstallOptions } from "./types";
+
+// `type: "text"` gives the file's text; Bun's types describe its default XML loader instead.
+const schtasksTemplate = schtasksTemplateText as unknown as string;
 
 export type SchtasksExec = BackendExec;
 

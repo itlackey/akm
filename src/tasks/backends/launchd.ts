@@ -29,7 +29,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import launchdTemplate from "../../assets/backends/launchd-template.xml" with { type: "text" };
+import launchdTemplateText from "../../assets/backends/launchd-template.xml" with { type: "text" };
 import { hasErrnoCode } from "../../core/common";
 import { ConfigError } from "../../core/errors";
 import { getTaskLogDir } from "../../core/paths";
@@ -47,6 +47,9 @@ import {
 } from "../scheduler-invocation";
 import { type BackendExec, escapeXml, type NodeFs, nodeExec, nodeFs, runOrThrow } from "./exec-utils";
 import type { InstalledSchedulerBinding, SchedulerBackend, SchedulerInstallOptions } from "./types";
+
+// `type: "text"` gives the file's text; Bun's types describe its default XML loader instead.
+const launchdTemplate = launchdTemplateText as unknown as string;
 
 export type LaunchdExec = BackendExec<{ uid(): number }>;
 
