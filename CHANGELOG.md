@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261205] - 2026-12-11
+
 ### Fixed
 
 - `akm config get` and `akm config set` take a key inside a value akm does not define, at any depth: a plugin setting such as `plugins.redact.pii`, and a key below a connection's or a model's request field (`connections.<name>.chat_template_kwargs.enable_thinking`) or an `extraParams` entry. Since 0.10.261130 they answered "Unknown config key" for all but the first level, so `akm config set plugins.redact.pii true` failed, as did the same key in AKM Desktop's Advanced configuration form; the whole object (`akm config set plugins.redact '{"pii":true}'`) was the only form that worked. `akm config unset` answered the same for such a key when the file did not hold it. A list is still set whole: an index into one (`plugins.<name>.0`) is not a key.
