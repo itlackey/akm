@@ -664,6 +664,34 @@ describe("connections", () => {
     expect(loadConfig().connections?.lab).toMatchObject({ endpoint: "http://lab:8080/v1", models: { fast: "gpt-4" } });
   });
 
+  test("a write the next command could not load is refused, and the file is left as it was", () => {
+    writeCurrentConfig({ connections: { lab: LAB }, plugins: { curateLimit: 8 } });
+    const before = fs.readFileSync(getConfigPath(), "utf8");
+    const set = (key: string, value: string) => () => mutateConfig((current) => setConfigValue(current, key, value));
+    const refusal = "Refusing to save a config that would not load";
+    // A key name the reader refuses, anywhere inside a JSON value akm does not define.
+    expect(set("plugins.x", '[{"constructor":1}]')).toThrow(`${refusal}: Unsafe configuration key: constructor`);
+    expect(set("plugins.x", '{"a":{"prototype":1}}')).toThrow(`${refusal}: Unsafe configuration key: prototype`);
+    expect(set("connections.lab.extra", '{"__proto__":{"a":1}}')).toThrow(ConfigError);
+    // The same name merged into a key the file already has is refused before the write is prepared.
+    expect(set("plugins", '{"constructor":1}')).toThrow(ConfigError);
+    // A retired 0.9 key inside a strategy, which the reader moves to where its type is checked.
+    expect(set("improve.strategies.x.processes.reflect", '{"model":7}')).toThrow(
+      /^Refusing to save a config that would not load: Invalid config at .*improve\.processes\.reflect\.model: /s,
+    );
+    expect(set("improve.strategies.x.processes.reflect", '{"llm":"hot"}')).toThrow(ConfigError);
+    expect(set("improve.strategies.x.processes.triage.judgment", '{"timeoutMs":"abc"}')).toThrow(ConfigError);
+    expect(fs.readFileSync(getConfigPath(), "utf8")).toBe(before);
+    expect(fs.existsSync(path.join(getCacheDir(), "config-backups"))).toBe(false);
+
+    // The same retired key with a value the reader accepts is written, as before, and loads.
+    captureWarnings(() => {
+      set("improve.strategies.x.processes.reflect", '{"model":"qwen"}')();
+      resetConfigCache();
+      expect(loadConfig().improve?.processes?.reflect?.model).toBe("qwen");
+    });
+  });
+
   test("setting the platform on a harness the reader dropped keeps its bin and args", () => {
     writeCurrentConfig({ harnesses: { work: { bin: "/opt/claude", args: ["--print"] } } });
     captureWarnings(() => {

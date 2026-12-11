@@ -904,11 +904,24 @@ export function mutateConfig(
     const unremoved: string[][] = [];
     const body = editedConfigFile(document, current, next, [], unremoved, options?.writeProjects);
     refuseRemovalFromRetiredForm(unremoved, document, localRaw);
-    if (text !== undefined) backupExistingConfig(configPath);
-    fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    writeConfigAtomic(configPath, sanitizeConfigForWrite(body as AkmConfig));
+    const file = sanitizeConfigForWrite(body as AkmConfig);
+    refuseUnloadable(file, configPath);
+    backupExistingConfig(configPath);
+    writeConfigAtomic(configPath, file);
     return { config: next, written: true };
   });
+}
+
+/**
+ * Refuse to write a file the next command could not load, by reading it the way that command will. The effective
+ * config has validated by now, but the reader does more first: it converts retired forms and refuses some key names.
+ */
+function refuseUnloadable(file: Record<string, unknown>, configPath: string): void {
+  try {
+    withWarningsSuppressed(() => parseAndValidateConfigText(JSON.stringify(file), configPath));
+  } catch (error) {
+    throw new ConfigError(`Refusing to save a config that would not load: ${toErrorMessage(error)}`);
+  }
 }
 
 /**
@@ -925,16 +938,15 @@ export async function mutateConfigWithPrecommit<T>(
   const configPath = getConfigPath();
   const release = acquireConfigLock();
   try {
-    const { text, document, localRaw, current } = readForMutation(configPath);
+    const { document, localRaw, current } = readForMutation(configPath);
     const mutated = mutate(current);
     const next = validateCompleteConfig({ ...mutated, configVersion: CURRENT_CONFIG_VERSION }, current);
     const unremoved: string[][] = [];
     const body = editedConfigFile(document, current, next, options?.persistTopLevelKeys, unremoved);
     if (mutated !== current) refuseRemovalFromRetiredForm(unremoved, document, localRaw);
-    if (text !== undefined) backupExistingConfig(configPath);
+    backupExistingConfig(configPath);
     const precommitResult = await precommit(next);
     if (mutated === current) return { config: current, written: false, precommit: precommitResult };
-    fs.mkdirSync(path.dirname(configPath), { recursive: true });
     writeConfigAtomic(configPath, sanitizeConfigForWrite(body as AkmConfig));
     return { config: next, written: true, precommit: precommitResult };
   } finally {
