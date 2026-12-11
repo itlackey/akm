@@ -46,6 +46,11 @@ function parsePath(dotted: string): Path {
       unknownKeyHint(),
     );
   }
+  // `toString`, `constructor`, `__proto__`: a lookup would find them on Object.prototype, and the reader refuses a
+  // file that has the last two as keys.
+  if (segments.some((s) => s in Object.prototype)) {
+    throw new UsageError(`Unknown config key: ${dotted}`, "INVALID_FLAG_VALUE", unknownKeyHint());
+  }
   return segments;
 }
 
@@ -119,9 +124,9 @@ export function resolveSchemaAt(path: Path, config?: Record<string, unknown>, ra
       );
       if (!option) return undefined;
       schema = (option.shape[segment] ?? namedCatchall(option)) as z.ZodTypeAny;
-    } else if (!(schema instanceof z.ZodUnknown)) {
-      // Cannot descend into a value akm defines. One it does not (`z.unknown()`: a plugin setting, an endpoint's
-      // request field) keeps its own keys, at any depth.
+    } else if (!(schema instanceof z.ZodUnknown) || Array.isArray(existing)) {
+      // Cannot descend into a value akm defines, or into a list (a list is set whole). A value akm does not define
+      // (`z.unknown()`: a plugin setting, an endpoint's request field) keeps its own keys, at any depth.
       return undefined;
     }
     existing = isRecord(existing) ? existing[segment] : undefined;
@@ -431,9 +436,10 @@ function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknow
         firstErr ??= err;
       }
     }
-    if (firstErr instanceof UsageError) throw firstErr;
-    if (firstErr instanceof Error) throw new UsageError(`Invalid value for ${key}: ${firstErr.message}`);
-    throw new UsageError(`Invalid value for ${key}: did not match any expected type.`);
+    if (firstErr instanceof z.ZodError) {
+      throw new UsageError(`Invalid value for ${key}: ${firstErr.issues.map((issue) => issue.message).join("; ")}`);
+    }
+    throw firstErr;
   }
   if (target instanceof z.ZodNull) {
     if (raw === "null") return null;

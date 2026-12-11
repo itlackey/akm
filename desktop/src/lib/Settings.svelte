@@ -595,7 +595,7 @@
               class="card settings-card"
               onsubmit={(event) => {
                 event.preventDefault();
-                void action("/config/set", unset ? { unset: [key] } : { set: { [key]: value } });
+                void action("/config/set", unset || !value.trim() ? { unset: [key] } : { set: { [key]: value } });
               }}
             >
               <div class="settings-fields">
