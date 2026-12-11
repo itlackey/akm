@@ -14,6 +14,7 @@ import {
   loadConfig,
   loadUserConfig,
   mutateConfig,
+  mutateConfigWithPrecommit,
   primaryBundlePath,
   resetConfigCache,
   saveConfig,
@@ -662,6 +663,67 @@ describe("connections", () => {
     expect(written.connections.other).toEqual(LAB);
     resetConfigCache();
     expect(loadConfig().connections?.lab).toMatchObject({ endpoint: "http://lab:8080/v1", models: { fast: "gpt-4" } });
+  });
+
+  test("a write the next command could not load is refused, and the file is left as it was", () => {
+    writeCurrentConfig({ connections: { lab: LAB }, plugins: { curateLimit: 8 } });
+    const before = fs.readFileSync(getConfigPath(), "utf8");
+    const set = (key: string, value: string) => () => mutateConfig((current) => setConfigValue(current, key, value));
+    const refusal = "Refusing to save a config that would not load";
+    // A key name the reader refuses, anywhere inside a JSON value akm does not define.
+    expect(set("plugins.x", '[{"constructor":1}]')).toThrow(`${refusal}: Unsafe configuration key: constructor`);
+    expect(set("plugins.x", '{"a":{"prototype":1}}')).toThrow(`${refusal}: Unsafe configuration key: prototype`);
+    expect(set("connections.lab.extra", '{"__proto__":{"a":1}}')).toThrow(ConfigError);
+    // The same name merged into a key the file already has is refused before the write is prepared.
+    expect(set("plugins", '{"constructor":1}')).toThrow(ConfigError);
+    // A retired 0.9 key inside a strategy, which the reader moves to where its type is checked.
+    expect(set("improve.strategies.x.processes.reflect", '{"model":7}')).toThrow(
+      /^Refusing to save a config that would not load: Invalid config at .*improve\.processes\.reflect\.model: /s,
+    );
+    expect(set("improve.strategies.x.processes.reflect", '{"llm":"hot"}')).toThrow(ConfigError);
+    expect(set("improve.strategies.x.processes.triage.judgment", '{"timeoutMs":"abc"}')).toThrow(ConfigError);
+    expect(fs.readFileSync(getConfigPath(), "utf8")).toBe(before);
+    expect(fs.existsSync(path.join(getCacheDir(), "config-backups"))).toBe(false);
+
+    // The same retired key with a value the reader accepts is written, as before, and loads. Reading the file back
+    // is not a read anyone asked for: what the reader has to say about the key, it says to the next command.
+    expect(captureWarnings(set("improve.strategies.x.processes.reflect", '{"model":"qwen"}'))).toEqual([]);
+    resetConfigCache();
+    const onLoad = captureWarnings(() => expect(loadConfig().improve?.processes?.reflect?.model).toBe("qwen"));
+    expect(onLoad.length).toBeGreaterThan(0);
+  });
+
+  test("setup's writer: a run that changes nothing writes and warns about nothing; a named key is written", async () => {
+    // A registry URL with credentials is dropped by a write, with a warning. No write, no warning.
+    writeCurrentConfig({ registries: [{ url: "https://user:secret@example.test/index.json" }] });
+    const before = fs.readFileSync(getConfigPath(), "utf8");
+    const warnings: string[] = [];
+    _resetWarnOnceForTests();
+    _setWarnSinkForTests((level, args) => {
+      if (level === "warn") warnings.push(args.map(String).join(" "));
+    });
+    try {
+      const unchanged = await mutateConfigWithPrecommit(
+        (current) => current,
+        async () => undefined,
+      );
+      expect(unchanged.written).toBe(false);
+    } finally {
+      _setWarnSinkForTests(undefined);
+    }
+    expect(warnings.filter((w) => w.includes("sanitizer"))).toEqual([]);
+    expect(fs.readFileSync(getConfigPath(), "utf8")).toBe(before);
+
+    // A key setup names is written even when it equals what the reader would give without it.
+    writeCurrentConfig({});
+    const mode = loadConfig().semanticSearchMode;
+    resetConfigCache();
+    await mutateConfigWithPrecommit(
+      (current) => ({ ...current, output: { format: "text" } }),
+      async () => undefined,
+      { persistTopLevelKeys: ["semanticSearchMode"] },
+    );
+    expect(JSON.parse(fs.readFileSync(getConfigPath(), "utf8")).semanticSearchMode).toBe(mode);
   });
 
   test("setting the platform on a harness the reader dropped keeps its bin and args", () => {

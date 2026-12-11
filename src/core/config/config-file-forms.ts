@@ -13,7 +13,7 @@ import { isRefToken } from "../ref-token";
 import { warnOnce } from "../warn";
 import { parseConfigText, readConfigText } from "./config-io";
 import { AkmConfigSchema, CURRENT_CONFIG_VERSION } from "./config-schema";
-import { isOpaqueSchema, resolveSchemaAt } from "./config-walker";
+import { resolveSchemaAt } from "./config-walker";
 import { isPlainObject } from "./deep-merge";
 import { readModelsFile } from "./models-file";
 
@@ -258,13 +258,10 @@ export function unknownConfigKeyPaths(
   const found: string[][] = [];
   for (const key of Object.keys(node).sort()) {
     const keyPath = [...prefix, key];
-    const schema = resolveSchemaAt(keyPath, root);
-    if (RETIRED_CATCHALL_KEY_PATHS.has(keyPath.join(".")) || schema === undefined) {
+    if (RETIRED_CATCHALL_KEY_PATHS.has(keyPath.join(".")) || resolveSchemaAt(keyPath, root) === undefined) {
       found.push(keyPath);
       continue;
     }
-    // A request field on a connection (`chat_template_kwargs`, ...) is the endpoint's, not akm's: its contents are not keys akm knows.
-    if (isOpaqueSchema(schema)) continue;
     const value = node[key];
     if (isRecord(value)) found.push(...unknownConfigKeyPaths(root, value, keyPath));
   }
