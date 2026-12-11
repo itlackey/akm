@@ -305,16 +305,26 @@ describe("config CLI helpers", () => {
     expect(() => unsetConfigValue(base, "plugins.skip.0")).toThrow("Unknown config key");
     const set = setConfigValue(base, "plugins.skip", '["c"]') as unknown as { plugins: unknown };
     expect(set.plugins).toEqual({ skip: ["c"] });
+    // A key below a number or a string is the owner asking for an object there, as for any key that takes one.
+    const below = setConfigValue(set as unknown as AkmConfig, "plugins.limit", "8");
+    expect((setConfigValue(below, "plugins.limit.max", "9") as unknown as { plugins: unknown }).plugins).toEqual({
+      skip: ["c"],
+      limit: { max: 9 },
+    });
   });
 
   test("a key named after a built-in object property is an unknown key, not a crash or a file akm cannot load", () => {
     const base = { configVersion: "0.9.0", plugins: { curateLimit: 8 } } as unknown as AkmConfig;
-    // `toString` was read off Object.prototype as if it were a schema; the reader refuses `constructor` and `__proto__`.
+    // `toString` was read off Object.prototype as if it were a schema; the reader refuses a file with `constructor`,
+    // `__proto__` or `prototype` as a key, wherever in the key it is.
     for (const key of [
       "toString",
       "output.toString",
       "plugins.constructor",
+      "plugins.constructor.x",
       "plugins.__proto__",
+      "plugins.prototype",
+      "plugins.redact.prototype.x",
       "connections.valueOf",
     ]) {
       expect(() => setConfigValue(base, key, "1")).toThrow(`Unknown config key: ${key}`);
@@ -360,7 +370,12 @@ describe("config CLI helpers", () => {
       'Invalid value for connections.lab.timeoutMs: expected a number, got "abc".',
     );
     expect(refusal("connections.lab.timeoutMs", "0")).toBe(
-      "Invalid value for connections.lab.timeoutMs: Too small: expected number to be >0",
+      "Invalid value for connections.lab.timeoutMs:\n  - connections.lab.timeoutMs: Too small: expected number to be >0",
+    );
+    // Every reason is given, and for a key that takes true, false or an object, the object's reason for an object.
+    expect(refusal("projects.site.from", "")).toContain("\n  - projects.site.from: expected a non-empty string");
+    expect(refusal("improve.strategies.mine.processes.triage.judgment", '{"enabled":"yes"}')).toContain(
+      "\n  - improve.strategies.mine.processes.triage.judgment.enabled: ",
     );
     expect(setConfigValue(base, "connections.lab.timeoutMs", "null").connections?.lab?.timeoutMs).toBeNull();
     expect(setConfigValue(base, "archiveRetentionDays", "0").archiveRetentionDays).toBe(0);

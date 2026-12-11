@@ -25,7 +25,7 @@ import { isRecord } from "../common";
 import { UsageError } from "../errors";
 import { hasRegistryUrlCredentials, REGISTRY_CREDENTIALS_UNSUPPORTED } from "../registry-url";
 import { AkmConfigBaseSchema, type AkmConfigShape, listTopLevelConfigKeys } from "./config-schema";
-import { deepMergeConfig } from "./deep-merge";
+import { deepMergeConfig, UNSAFE_KEYS } from "./deep-merge";
 import { isEnvReference, OpaqueFieldSchema } from "./schema/primitives";
 
 type Path = string[];
@@ -46,9 +46,9 @@ function parsePath(dotted: string): Path {
       unknownKeyHint(),
     );
   }
-  // `toString`, `constructor`, `__proto__`: a lookup would find them on Object.prototype, and the reader refuses a
-  // file that has the last two as keys.
-  if (segments.some((s) => s in Object.prototype)) {
+  // A name every object has (`toString`, `constructor`) would be found by a lookup as if it were a key, and the
+  // reader refuses a file that has one of UNSAFE_KEYS as a key.
+  if (segments.some((s) => s in Object.prototype || UNSAFE_KEYS.has(s))) {
     throw new UsageError(`Unknown config key: ${dotted}`, "INVALID_FLAG_VALUE", unknownKeyHint());
   }
   return segments;
@@ -237,15 +237,7 @@ export function configSet(config: Record<string, unknown>, dotted: string, raw: 
   // npm/website sources via .superRefine, strict-mode unknown keys in nested
   // objects, etc.) BEFORE we apply the patch.
   const parsed = schema.safeParse(candidate);
-  if (!parsed.success) {
-    const lines = parsed.error.issues
-      .map((i) => {
-        const path = i.path.length > 0 ? `${dotted}.${i.path.join(".")}` : dotted;
-        return `  - ${path}: ${i.message}`;
-      })
-      .join("\n");
-    throw new UsageError(`Invalid value for ${dotted}:\n${lines}`, "INVALID_FLAG_VALUE");
-  }
+  if (!parsed.success) throw refusedValue(dotted, parsed.error);
 
   const next = setPath(
     config,
@@ -369,6 +361,12 @@ function rejectRegistryCredentialValue(value: unknown, dotted: string): void {
 
 // ── Coercion ────────────────────────────────────────────────────────────────
 
+/** The schema's reasons for refusing a value, each under the key it is about. */
+function refusedValue(dotted: string, error: z.ZodError): UsageError {
+  const lines = error.issues.map((i) => `  - ${[dotted, ...i.path].join(".")}: ${i.message}`);
+  return new UsageError(`Invalid value for ${dotted}:\n${lines.join("\n")}`);
+}
+
 /** Coerce a CLI string into the value expected by the given schema. */
 function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknown {
   const target = unwrap(schema);
@@ -424,22 +422,21 @@ function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknow
       }
       if (options.some((opt) => opt.safeParse(json).success)) return json;
     }
-    // The first option's error is the one reported: a nullable number says "expected a number", not "expected null".
-    let firstErr: unknown;
+    // Reported: why the first option that could read the value refused it (an object, for a key that takes true,
+    // false or an object); if none could read it, why the first could not (a nullable number says "expected a
+    // number", not "expected null").
+    let refused: z.ZodError | undefined;
+    let unreadable: unknown;
     for (const opt of options) {
       try {
-        const coerced = coerceForSchema(opt, raw, key);
-        const parsed = opt.safeParse(coerced);
+        const parsed = opt.safeParse(coerceForSchema(opt, raw, key));
         if (parsed.success) return parsed.data;
-        firstErr ??= parsed.error;
+        refused ??= parsed.error;
       } catch (err) {
-        firstErr ??= err;
+        unreadable ??= err;
       }
     }
-    if (firstErr instanceof z.ZodError) {
-      throw new UsageError(`Invalid value for ${key}: ${firstErr.issues.map((issue) => issue.message).join("; ")}`);
-    }
-    throw firstErr;
+    throw refused ? refusedValue(key, refused) : unreadable;
   }
   if (target instanceof z.ZodNull) {
     if (raw === "null") return null;
