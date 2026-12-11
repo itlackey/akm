@@ -684,12 +684,12 @@ describe("connections", () => {
     expect(fs.readFileSync(getConfigPath(), "utf8")).toBe(before);
     expect(fs.existsSync(path.join(getCacheDir(), "config-backups"))).toBe(false);
 
-    // The same retired key with a value the reader accepts is written, as before, and loads.
-    captureWarnings(() => {
-      set("improve.strategies.x.processes.reflect", '{"model":"qwen"}')();
-      resetConfigCache();
-      expect(loadConfig().improve?.processes?.reflect?.model).toBe("qwen");
-    });
+    // The same retired key with a value the reader accepts is written, as before, and loads. Reading the file back
+    // is not a read anyone asked for: what the reader has to say about the key, it says to the next command.
+    expect(captureWarnings(set("improve.strategies.x.processes.reflect", '{"model":"qwen"}'))).toEqual([]);
+    resetConfigCache();
+    const onLoad = captureWarnings(() => expect(loadConfig().improve?.processes?.reflect?.model).toBe("qwen"));
+    expect(onLoad.length).toBeGreaterThan(0);
   });
 
   test("setting the platform on a harness the reader dropped keeps its bin and args", () => {

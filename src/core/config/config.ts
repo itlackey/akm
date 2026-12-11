@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import fs from "node:fs";
-import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { convertEngineConfig, type EngineTarget } from "../../migrate/steps/config-file/convert-engines";
 import { convertFileForms } from "../../migrate/steps/config-file/convert-file-forms";
@@ -400,8 +399,6 @@ export function loadConfig(options?: { warn?: boolean }): AkmConfig {
 export function saveConfig(config: AkmConfig): void {
   cachedConfig = undefined;
   const configPath = getConfigPath();
-  const dir = path.dirname(configPath);
-  fs.mkdirSync(dir, { recursive: true });
   withConfigLock(() => {
     // Every lifecycle write produces the only config version this binary can load.
     const validated = validateCompleteConfig({ ...config, configVersion: CURRENT_CONFIG_VERSION } as AkmConfig);
@@ -896,32 +893,40 @@ export function mutateConfig(
   cachedConfig = undefined;
   const configPath = getConfigPath();
   return withConfigLock(() => {
-    const { text, document, localRaw, current } = readForMutation(configPath);
-    if (text === undefined && options?.absentNoop) return { config: { ...DEFAULT_CONFIG }, written: false };
-    const mutated = mutate(current);
-    if (mutated === current) return { config: current, written: false };
-    const next = validateCompleteConfig({ ...mutated, configVersion: CURRENT_CONFIG_VERSION }, current);
-    const unremoved: string[][] = [];
-    const body = editedConfigFile(document, current, next, [], unremoved, options?.writeProjects);
-    refuseRemovalFromRetiredForm(unremoved, document, localRaw);
-    const file = sanitizeConfigForWrite(body as AkmConfig);
-    refuseUnloadable(file, configPath);
-    backupExistingConfig(configPath);
+    const read = readForMutation(configPath);
+    if (read.text === undefined && options?.absentNoop) return { config: { ...DEFAULT_CONFIG }, written: false };
+    const mutated = mutate(read.current);
+    if (mutated === read.current) return { config: read.current, written: false };
+    const { next, file } = prepareWrite(read, mutated, configPath, options);
     writeConfigAtomic(configPath, file);
     return { config: next, written: true };
   });
 }
 
 /**
- * Refuse to write a file the next command could not load, by reading it the way that command will. The effective
- * config has validated by now, but the reader does more first: it converts retired forms and refuses some key names.
+ * Prepare an edit's write: the validated config it leads to and the file that holds it, with the file it replaces
+ * backed up. Refused when the next command could not load the new file, which is found by reading it the way that
+ * command will: the effective config has validated by then, but the reader does more first (it converts retired
+ * forms and refuses some key names).
  */
-function refuseUnloadable(file: Record<string, unknown>, configPath: string): void {
+function prepareWrite(
+  { document, localRaw, current }: ReturnType<typeof readForMutation>,
+  mutated: AkmConfig,
+  configPath: string,
+  edit?: { persistTopLevelKeys?: readonly (keyof AkmConfig)[]; writeProjects?: readonly string[] },
+) {
+  const next = validateCompleteConfig({ ...mutated, configVersion: CURRENT_CONFIG_VERSION }, current);
+  const unremoved: string[][] = [];
+  const body = editedConfigFile(document, current, next, edit?.persistTopLevelKeys, unremoved, edit?.writeProjects);
+  if (mutated !== current) refuseRemovalFromRetiredForm(unremoved, document, localRaw);
+  const file = sanitizeConfigForWrite(body as AkmConfig);
   try {
     withWarningsSuppressed(() => parseAndValidateConfigText(JSON.stringify(file), configPath));
   } catch (error) {
     throw new ConfigError(`Refusing to save a config that would not load: ${toErrorMessage(error)}`);
   }
+  backupExistingConfig(configPath);
+  return { next, file };
 }
 
 /**
@@ -938,16 +943,12 @@ export async function mutateConfigWithPrecommit<T>(
   const configPath = getConfigPath();
   const release = acquireConfigLock();
   try {
-    const { document, localRaw, current } = readForMutation(configPath);
-    const mutated = mutate(current);
-    const next = validateCompleteConfig({ ...mutated, configVersion: CURRENT_CONFIG_VERSION }, current);
-    const unremoved: string[][] = [];
-    const body = editedConfigFile(document, current, next, options?.persistTopLevelKeys, unremoved);
-    if (mutated !== current) refuseRemovalFromRetiredForm(unremoved, document, localRaw);
-    backupExistingConfig(configPath);
+    const read = readForMutation(configPath);
+    const mutated = mutate(read.current);
+    const { next, file } = prepareWrite(read, mutated, configPath, options);
     const precommitResult = await precommit(next);
-    if (mutated === current) return { config: current, written: false, precommit: precommitResult };
-    writeConfigAtomic(configPath, sanitizeConfigForWrite(body as AkmConfig));
+    if (mutated === read.current) return { config: read.current, written: false, precommit: precommitResult };
+    writeConfigAtomic(configPath, file);
     return { config: next, written: true, precommit: precommitResult };
   } finally {
     release();
