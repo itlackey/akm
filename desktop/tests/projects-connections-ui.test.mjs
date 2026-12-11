@@ -176,6 +176,17 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
   await page.getByRole("button", { name: "Save usage reports" }).click();
   await expect.poll(async () => (await configOf(server)).usage?.report).toBe(false);
   await expect(report).not.toBeChecked();
+
+  // Advanced: a key inside a plugin's own setting takes a value, and clearing the value removes the key again.
+  await sections.getByRole("link", { name: "Advanced" }).click();
+  const apply = page.getByRole("button", { name: "Apply validated configuration" });
+  await page.getByLabel("Configuration key").fill("plugins.redact.pii");
+  await page.getByLabel("Value", { exact: true }).fill("true");
+  await apply.click();
+  await expect.poll(async () => (await configOf(server)).plugins?.redact).toEqual({ pii: true });
+  await page.getByLabel("Value", { exact: true }).fill("");
+  await apply.click();
+  await expect.poll(async () => (await configOf(server)).plugins?.redact).toEqual({});
   assert.deepEqual(errors, []);
 });
 

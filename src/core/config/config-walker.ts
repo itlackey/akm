@@ -25,7 +25,7 @@ import { isRecord } from "../common";
 import { UsageError } from "../errors";
 import { hasRegistryUrlCredentials, REGISTRY_CREDENTIALS_UNSUPPORTED } from "../registry-url";
 import { AkmConfigBaseSchema, type AkmConfigShape, listTopLevelConfigKeys } from "./config-schema";
-import { deepMergeConfig } from "./deep-merge";
+import { deepMergeConfig, UNSAFE_KEYS } from "./deep-merge";
 import { isEnvReference, OpaqueFieldSchema } from "./schema/primitives";
 
 type Path = string[];
@@ -45,6 +45,11 @@ function parsePath(dotted: string): Path {
       "INVALID_FLAG_VALUE",
       unknownKeyHint(),
     );
+  }
+  // A name every object has (`toString`, `constructor`) would be found by a lookup as if it were a key, and the
+  // reader refuses a file that has one of UNSAFE_KEYS as a key.
+  if (segments.some((s) => s in Object.prototype || UNSAFE_KEYS.has(s))) {
+    throw new UsageError(`Unknown config key: ${dotted}`, "INVALID_FLAG_VALUE", unknownKeyHint());
   }
   return segments;
 }
@@ -86,11 +91,6 @@ function namedCatchall(object: z.ZodObject): z.ZodTypeAny | undefined {
   return catchall;
 }
 
-/** True for a schema that accepts any value (`z.unknown()`): its contents are not keys akm defines. */
-export function isOpaqueSchema(schema: z.ZodTypeAny): boolean {
-  return unwrap(schema) instanceof z.ZodUnknown;
-}
-
 /**
  * Resolve the Zod schema for a given dotted path, walking from the top-level
  * AkmConfig schema. Returns `undefined` if any path segment doesn't match a
@@ -124,8 +124,9 @@ export function resolveSchemaAt(path: Path, config?: Record<string, unknown>, ra
       );
       if (!option) return undefined;
       schema = (option.shape[segment] ?? namedCatchall(option)) as z.ZodTypeAny;
-    } else {
-      // Cannot descend into a non-object schema.
+    } else if (!(schema instanceof z.ZodUnknown) || Array.isArray(existing)) {
+      // Cannot descend into a value akm defines, or into a list (a list is set whole). A value akm does not define
+      // (`z.unknown()`: a plugin setting, an endpoint's request field) keeps its own keys, at any depth.
       return undefined;
     }
     existing = isRecord(existing) ? existing[segment] : undefined;
@@ -236,15 +237,7 @@ export function configSet(config: Record<string, unknown>, dotted: string, raw: 
   // npm/website sources via .superRefine, strict-mode unknown keys in nested
   // objects, etc.) BEFORE we apply the patch.
   const parsed = schema.safeParse(candidate);
-  if (!parsed.success) {
-    const lines = parsed.error.issues
-      .map((i) => {
-        const path = i.path.length > 0 ? `${dotted}.${i.path.join(".")}` : dotted;
-        return `  - ${path}: ${i.message}`;
-      })
-      .join("\n");
-    throw new UsageError(`Invalid value for ${dotted}:\n${lines}`, "INVALID_FLAG_VALUE");
-  }
+  if (!parsed.success) throw refusedValue(dotted, parsed.error);
 
   const next = setPath(
     config,
@@ -368,11 +361,13 @@ function rejectRegistryCredentialValue(value: unknown, dotted: string): void {
 
 // ── Coercion ────────────────────────────────────────────────────────────────
 
-/**
- * Coerce a CLI string into the value expected by the given schema. JSON-object
- * and JSON-array schemas accept either a JSON literal or the string `null`/
- * empty (which clears the value, equivalent to unset).
- */
+/** The schema's reasons for refusing a value, each under the key it is about. */
+function refusedValue(dotted: string, error: z.ZodError): UsageError {
+  const lines = error.issues.map((i) => `  - ${[dotted, ...i.path].join(".")}: ${i.message}`);
+  return new UsageError(`Invalid value for ${dotted}:\n${lines.join("\n")}`);
+}
+
+/** Coerce a CLI string into the value expected by the given schema. */
 function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknown {
   const target = unwrap(schema);
 
@@ -381,7 +376,8 @@ function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknow
   }
   if (target instanceof z.ZodNumber) {
     const n = Number(raw);
-    if (!Number.isFinite(n)) {
+    // `Number("")` is 0.
+    if (raw.trim() === "" || !Number.isFinite(n)) {
       throw new UsageError(`Invalid value for ${key}: expected a number, got "${raw}".`);
     }
     return n;
@@ -398,7 +394,6 @@ function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknow
     return typeof target.value === "string" ? raw : target.value;
   }
   if (target instanceof z.ZodArray || target instanceof z.ZodObject || target instanceof z.ZodRecord) {
-    if (raw === "" || raw === "null") return undefined;
     try {
       return JSON.parse(raw);
     } catch (err) {
@@ -427,26 +422,27 @@ function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknow
       }
       if (options.some((opt) => opt.safeParse(json).success)) return json;
     }
-    let lastErr: unknown;
+    // Reported: why the first option that could read the value refused it (an object, for a key that takes true,
+    // false or an object); if none could read it, why the first could not (a nullable number says "expected a
+    // number", not "expected null").
+    let refused: z.ZodError | undefined;
+    let unreadable: unknown;
     for (const opt of options) {
       try {
-        const coerced = coerceForSchema(opt, raw, key);
-        const parsed = opt.safeParse(coerced);
+        const parsed = opt.safeParse(coerceForSchema(opt, raw, key));
         if (parsed.success) return parsed.data;
-        lastErr = parsed.error;
+        refused ??= parsed.error;
       } catch (err) {
-        lastErr = err;
+        unreadable ??= err;
       }
     }
-    if (lastErr instanceof Error) throw new UsageError(`Invalid value for ${key}: ${lastErr.message}`);
-    throw new UsageError(`Invalid value for ${key}: did not match any expected type.`);
+    throw refused ? refusedValue(key, refused) : unreadable;
   }
   if (target instanceof z.ZodNull) {
-    if (raw === "" || raw === "null") return null;
+    if (raw === "null") return null;
     throw new UsageError(`Invalid value for ${key}: expected null.`);
   }
   // Fallback: try JSON parse, then raw string.
-  if (raw === "" || raw === "null") return undefined;
   try {
     return JSON.parse(raw);
   } catch {

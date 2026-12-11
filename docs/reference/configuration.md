@@ -1228,8 +1228,8 @@ warning in its own log. Every key is optional.
 Whether a plugin learns from sessions is not a plugin key: it is `improve.enabled`
 (`akm setup --learning on|off`).
 
-`akm config set plugins.curateLimit 8` writes a key. A nested key such as
-`plugins.redact.pii` is stored too, with a one-line note that akm does not define it.
+`akm config set plugins.curateLimit 8` writes a key, and
+`akm config set plugins.redact.pii true` a nested one.
 
 ## Managing Config
 

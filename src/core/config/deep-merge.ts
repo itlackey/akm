@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+import { ConfigError } from "../errors";
+
+export const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 type ConfigObject = Record<string, unknown>;
 
@@ -17,7 +19,7 @@ function copyConfigValue(value: unknown): unknown {
   if (!isPlainObject(value)) return value;
   const copy: ConfigObject = {};
   for (const key of Object.keys(value)) {
-    if (UNSAFE_KEYS.has(key)) throw new TypeError(`Unsafe configuration key: ${key}`);
+    if (UNSAFE_KEYS.has(key)) throw new ConfigError(`Unsafe configuration key: ${key}`);
     copy[key] = copyConfigValue(value[key]);
   }
   return copy;
@@ -30,7 +32,7 @@ function copyConfigValue(value: unknown): unknown {
 export function deepMergeConfig(base: ConfigObject, override: ConfigObject): ConfigObject {
   const result = copyConfigValue(base) as ConfigObject;
   for (const key of Object.keys(override)) {
-    if (UNSAFE_KEYS.has(key)) throw new TypeError(`Unsafe configuration key: ${key}`);
+    if (UNSAFE_KEYS.has(key)) throw new ConfigError(`Unsafe configuration key: ${key}`);
     const next = override[key];
     if (next === undefined) continue;
     const current = result[key];

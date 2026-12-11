@@ -852,4 +852,13 @@ describe("runSetupFromConfig", () => {
     expect(fs.existsSync(DEFAULT_CONFIG_PATH)).toBe(false);
     expect(setupState.initCalls).toEqual([]);
   });
+
+  test("a config the next command could not load is refused before anything is created", async () => {
+    installSetupSeams();
+    // A retired 0.9 key inside a strategy: the reader moves it to where its type is checked, and refuses the 7.
+    const configJson = JSON.stringify({ improve: { strategies: { x: { processes: { reflect: { model: 7 } } } } } });
+    await expect(runSetupFromConfig({ configJson })).rejects.toThrow("Refusing to save a config that would not load");
+    expect(fs.existsSync(DEFAULT_CONFIG_PATH)).toBe(false);
+    expect(setupState.initCalls).toEqual([]);
+  });
 });
