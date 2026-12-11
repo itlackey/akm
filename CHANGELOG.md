@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `akm config get`, `set` and `unset` take a key inside a value akm does not define, at any depth: a plugin setting such as `plugins.redact.pii`, and a key below a connection's or a model's request field (`connections.<name>.chat_template_kwargs.enable_thinking`) or an `extraParams` entry. Since 0.10.261130 they answered "Unknown config key" for all but the first level, so `akm config set plugins.redact.pii true` failed, as did the same key in AKM Desktop's Advanced configuration form; the whole object (`akm config set plugins.redact '{"pii":true}'`) was the only form that worked.
+- `akm config set <key> ""` is refused. It used to delete an object or list key, so `akm config set connections "$UNSET_VARIABLE"` removed every connection and exited 0, and it wrote `0` to a number key (`archiveRetentionDays: 0` stops pending proposals from expiring) and `null` to a nullable one (`timeoutMs: null` runs unbounded). `akm config set <key> null` no longer deletes an object or list key either: `null` is a value only where the key is nullable, and `akm config unset` is the only deletion, as the configuration reference says.
+- A value `akm config set` refuses for a key that takes more than one type is named once and against the first of them: `Invalid value for connections.fast.timeoutMs: expected a number, got "abc".`, where it said `Invalid value for connections.fast.timeoutMs: Invalid value for connections.fast.timeoutMs: expected null.`
+
 ## [0.10.261204] - 2026-12-10
 
 ### Changed

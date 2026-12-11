@@ -260,6 +260,67 @@ describe("config CLI helpers", () => {
     expect(cleaned.semanticSearchMode).toBe("auto");
   });
 
+  test("a key inside a value akm does not define is read, set and unset like any other key", () => {
+    const base = {
+      configVersion: "0.9.0",
+      plugins: { curateLimit: 8, redact: { highEntropy: true } },
+      connections: {
+        lab: {
+          endpoint: "http://localhost:1/v1",
+          chat_template_kwargs: { enable_thinking: false },
+          models: { fast: { model: "qwen3-8b", reasoning: { effort: "low" } } },
+        },
+      },
+      index: { llm: { extraParams: { top: { k: 1 } } } },
+    } as unknown as AkmConfig;
+    const plugins = (config: AkmConfig) => (config as unknown as { plugins: unknown }).plugins;
+
+    // A plugin setting below the first level (`plugins.redact.pii`): the plugins define it, not akm.
+    const set = setConfigValue(base, "plugins.redact.pii", "true");
+    expect(plugins(set)).toEqual({ curateLimit: 8, redact: { highEntropy: true, pii: true } });
+    expect(getConfigValue(set, "plugins.redact.pii")).toBe(true);
+    expect(plugins(unsetConfigValue(set, "plugins.redact.pii"))).toEqual({
+      curateLimit: 8,
+      redact: { highEntropy: true },
+    });
+    expect(plugins(unsetConfigValue(base, "plugins.redact.pii"))).toEqual(plugins(base));
+
+    // The same below a connection's request field, a model's, and an extraParams entry: the endpoint defines those.
+    const kwargs = setConfigValue(base, "connections.lab.chat_template_kwargs.enable_thinking", "true");
+    expect(kwargs.connections?.lab?.chat_template_kwargs).toEqual({ enable_thinking: true });
+    expect(getConfigValue(base, "connections.lab.models.fast.reasoning.effort")).toBe("low");
+    expect(getConfigValue(base, "index.llm.extraParams.top.k")).toBe(1);
+
+    // Below a value akm does define, a key is still unknown.
+    expect(() => setConfigValue(base, "connections.lab.endpoint.host", "x")).toThrow("Unknown config key");
+    expect(() => getConfigValue(base, "output.format.x")).toThrow("Unknown config key");
+  });
+
+  test("an empty value is refused: it deletes nothing and is never read as 0 or null", () => {
+    const base = {
+      configVersion: "0.9.0",
+      connections: { lab: { endpoint: "http://localhost:1/v1" } },
+      plugins: { curateLimit: 8 },
+      registries: [{ url: "https://example.test/index.json" }],
+      projects: { site: { paths: ["/srv/site"] } },
+    } as unknown as AkmConfig;
+    // `config unset` is the only deletion: neither "" (an unset shell variable) nor "null" removes a section.
+    for (const key of ["connections", "plugins", "registries", "projects", "projects.site.paths"]) {
+      expect(() => setConfigValue(base, key, "")).toThrow(`Invalid JSON for ${key}`);
+      expect(() => setConfigValue(base, key, "null")).toThrow(`Invalid value for ${key}`);
+    }
+    // A number key takes a number: "" is not 0 (`archiveRetentionDays: 0` stops proposals from ever expiring).
+    for (const blank of ["", " "]) {
+      expect(() => setConfigValue(base, "archiveRetentionDays", blank)).toThrow("expected a number");
+      // A nullable key takes the word `null` (`timeoutMs: null` runs unbounded), not an empty value.
+      expect(() => setConfigValue(base, "connections.lab.timeoutMs", blank)).toThrow(
+        `Invalid value for connections.lab.timeoutMs: expected a number, got "${blank}".`,
+      );
+    }
+    expect(setConfigValue(base, "connections.lab.timeoutMs", "null").connections?.lab?.timeoutMs).toBeNull();
+    expect(setConfigValue(base, "archiveRetentionDays", "0").archiveRetentionDays).toBe(0);
+  });
+
   test("setConfigValue rejects non-integer embedding dimension in JSON", () => {
     const base: AkmConfig = { configVersion: "0.9.0", semanticSearchMode: "auto" };
     expect(() =>

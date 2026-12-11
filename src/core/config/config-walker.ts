@@ -86,11 +86,6 @@ function namedCatchall(object: z.ZodObject): z.ZodTypeAny | undefined {
   return catchall;
 }
 
-/** True for a schema that accepts any value (`z.unknown()`): its contents are not keys akm defines. */
-export function isOpaqueSchema(schema: z.ZodTypeAny): boolean {
-  return unwrap(schema) instanceof z.ZodUnknown;
-}
-
 /**
  * Resolve the Zod schema for a given dotted path, walking from the top-level
  * AkmConfig schema. Returns `undefined` if any path segment doesn't match a
@@ -124,8 +119,9 @@ export function resolveSchemaAt(path: Path, config?: Record<string, unknown>, ra
       );
       if (!option) return undefined;
       schema = (option.shape[segment] ?? namedCatchall(option)) as z.ZodTypeAny;
-    } else {
-      // Cannot descend into a non-object schema.
+    } else if (!(schema instanceof z.ZodUnknown)) {
+      // Cannot descend into a value akm defines. One it does not (`z.unknown()`: a plugin setting, an endpoint's
+      // request field) keeps its own keys, at any depth.
       return undefined;
     }
     existing = isRecord(existing) ? existing[segment] : undefined;
@@ -368,11 +364,7 @@ function rejectRegistryCredentialValue(value: unknown, dotted: string): void {
 
 // ── Coercion ────────────────────────────────────────────────────────────────
 
-/**
- * Coerce a CLI string into the value expected by the given schema. JSON-object
- * and JSON-array schemas accept either a JSON literal or the string `null`/
- * empty (which clears the value, equivalent to unset).
- */
+/** Coerce a CLI string into the value expected by the given schema. */
 function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknown {
   const target = unwrap(schema);
 
@@ -381,7 +373,8 @@ function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknow
   }
   if (target instanceof z.ZodNumber) {
     const n = Number(raw);
-    if (!Number.isFinite(n)) {
+    // `Number("")` is 0.
+    if (raw.trim() === "" || !Number.isFinite(n)) {
       throw new UsageError(`Invalid value for ${key}: expected a number, got "${raw}".`);
     }
     return n;
@@ -398,7 +391,6 @@ function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknow
     return typeof target.value === "string" ? raw : target.value;
   }
   if (target instanceof z.ZodArray || target instanceof z.ZodObject || target instanceof z.ZodRecord) {
-    if (raw === "" || raw === "null") return undefined;
     try {
       return JSON.parse(raw);
     } catch (err) {
@@ -427,26 +419,27 @@ function coerceForSchema(schema: z.ZodTypeAny, raw: string, key: string): unknow
       }
       if (options.some((opt) => opt.safeParse(json).success)) return json;
     }
-    let lastErr: unknown;
+    // The first option's error is the one reported: a nullable number says "expected a number", not "expected null".
+    let firstErr: unknown;
     for (const opt of options) {
       try {
         const coerced = coerceForSchema(opt, raw, key);
         const parsed = opt.safeParse(coerced);
         if (parsed.success) return parsed.data;
-        lastErr = parsed.error;
+        firstErr ??= parsed.error;
       } catch (err) {
-        lastErr = err;
+        firstErr ??= err;
       }
     }
-    if (lastErr instanceof Error) throw new UsageError(`Invalid value for ${key}: ${lastErr.message}`);
+    if (firstErr instanceof UsageError) throw firstErr;
+    if (firstErr instanceof Error) throw new UsageError(`Invalid value for ${key}: ${firstErr.message}`);
     throw new UsageError(`Invalid value for ${key}: did not match any expected type.`);
   }
   if (target instanceof z.ZodNull) {
-    if (raw === "" || raw === "null") return null;
+    if (raw === "null") return null;
     throw new UsageError(`Invalid value for ${key}: expected null.`);
   }
   // Fallback: try JSON parse, then raw string.
-  if (raw === "" || raw === "null") return undefined;
   try {
     return JSON.parse(raw);
   } catch {
