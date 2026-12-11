@@ -14,6 +14,7 @@ import {
   loadConfig,
   loadUserConfig,
   mutateConfig,
+  mutateConfigWithPrecommit,
   primaryBundlePath,
   resetConfigCache,
   saveConfig,
@@ -690,6 +691,39 @@ describe("connections", () => {
     resetConfigCache();
     const onLoad = captureWarnings(() => expect(loadConfig().improve?.processes?.reflect?.model).toBe("qwen"));
     expect(onLoad.length).toBeGreaterThan(0);
+  });
+
+  test("setup's writer: a run that changes nothing writes and warns about nothing; a named key is written", async () => {
+    // A registry URL with credentials is dropped by a write, with a warning. No write, no warning.
+    writeCurrentConfig({ registries: [{ url: "https://user:secret@example.test/index.json" }] });
+    const before = fs.readFileSync(getConfigPath(), "utf8");
+    const warnings: string[] = [];
+    _resetWarnOnceForTests();
+    _setWarnSinkForTests((level, args) => {
+      if (level === "warn") warnings.push(args.map(String).join(" "));
+    });
+    try {
+      const unchanged = await mutateConfigWithPrecommit(
+        (current) => current,
+        async () => undefined,
+      );
+      expect(unchanged.written).toBe(false);
+    } finally {
+      _setWarnSinkForTests(undefined);
+    }
+    expect(warnings.filter((w) => w.includes("sanitizer"))).toEqual([]);
+    expect(fs.readFileSync(getConfigPath(), "utf8")).toBe(before);
+
+    // A key setup names is written even when it equals what the reader would give without it.
+    writeCurrentConfig({});
+    const mode = loadConfig().semanticSearchMode;
+    resetConfigCache();
+    await mutateConfigWithPrecommit(
+      (current) => ({ ...current, output: { format: "text" } }),
+      async () => undefined,
+      { persistTopLevelKeys: ["semanticSearchMode"] },
+    );
+    expect(JSON.parse(fs.readFileSync(getConfigPath(), "utf8")).semanticSearchMode).toBe(mode);
   });
 
   test("setting the platform on a harness the reader dropped keeps its bin and args", () => {

@@ -919,7 +919,7 @@ function prepareWrite(
   const unremoved: string[][] = [];
   const body = editedConfigFile(document, current, next, edit?.persistTopLevelKeys, unremoved, edit?.writeProjects);
   if (mutated !== current) refuseRemovalFromRetiredForm(unremoved, document, localRaw);
-  const file = sanitizeConfigForWrite(body as AkmConfig);
+  const file = sanitizeConfigForWrite(body as AkmConfig, { quiet: mutated === current });
   try {
     withWarningsSuppressed(() => parseAndValidateConfigText(JSON.stringify(file), configPath));
   } catch (error) {
