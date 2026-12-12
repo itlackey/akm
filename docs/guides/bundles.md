@@ -138,8 +138,10 @@ trust decision: neither `add` nor `update` inspects its `env/` files, so a
 bundle that sets `PATH` in an env file installs and refreshes unattended with no
 flag. `akm bundle remove` disconnects a bundle and re-indexes without it.
 
-Nothing refreshes on a timer. A bundle is fetched when you add it and when you
-run `akm bundle update`. `akm index` fetches a website only if it has never
+A bundle is fetched when you add it and when you run `akm bundle update`. Bare
+`akm sync` also pulls every read-only git bundle and publishes the writable ones;
+the `core/sync` task runs it every 15 minutes, so enabling that task keeps every
+git bundle current. `akm index` fetches a website only if it has never
 been crawled on this host, such as one in a config you copied to a new machine;
 it does not re-fetch a bundle that is already there, however old. It never
 clones a git bundle: one with no checkout (in a config copied to a new machine,
@@ -148,7 +150,8 @@ it; `akm setup` clones every git bundle in the config it writes. For an npm
 install whose files are missing, `akm index` warns and names `akm bundle update`
 instead of fetching. An npm bundle in config with no lock entry (for example a config copied to a new
 machine) is skipped with the same warning; `akm bundle update` installs it.
-To refresh on a schedule, schedule `akm bundle update --all --skip-if-locked`.
+To refresh website and npm bundles on a schedule too, schedule
+`akm bundle update --all --skip-if-locked`.
 A running index build never blocks an update: the update keeps its own change,
 skips the reindex, and reports `index.skipped`. `--skip-if-locked` covers the
 other contention, another akm operation holding the asset mutation lease or

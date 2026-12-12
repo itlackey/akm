@@ -2,11 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { type AkmConfig, getSources, loadConfig } from "../../core/config/config";
+import { resolveStashDir, toErrorMessage } from "../../core/common";
+import { type AkmConfig, getSources, loadConfig, type SourceConfigEntry } from "../../core/config/config";
 import { NotFoundError, UsageError } from "../../core/errors";
 import { appendEvent } from "../../core/events";
+import { warn } from "../../core/warn";
 import { resolveWritable } from "../../core/write-source";
+import { buildIndex, isSkippedIndexBuild } from "../../indexer/index-build";
 import { saveGitStash } from "../../sources/providers/git";
+import { updateBundleCheckout } from "../../sources/providers/git-checkout";
+import { INDEX_NOT_REFRESHED } from "./installed-stashes";
 import { resolveBundleTarget } from "./source-manage";
 
 /**
@@ -42,20 +47,54 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
 }
 
 /**
- * Bare `akm sync`: {@link akmSync} for the primary bundle, then for every other enabled bundle marked `writable: true`, each on its
- * own: one that throws is listed under `bundles` with its `error`, and the rest still go. With no other bundle, it is
+ * Bare `akm sync`, the one command that keeps every git bundle current: {@link akmSync} for the primary bundle, then
+ * for every other enabled bundle marked `writable: true`, then every enabled read-only git bundle is pulled
+ * ({@link updateBundleCheckout}), each on its own: one that throws is listed under `bundles` with its `error`, and the
+ * rest still go. The index is built once when any of them brought commits in. With no other bundle, it is
  * {@link akmSync}.
  */
-export function akmSyncAll(args: { message?: string }) {
+export async function akmSyncAll(args: { message?: string }) {
   const config = loadConfig();
   const others = otherWritableBundles(config);
-  if (others.length === 0) return akmSync(args);
+  const readOnly = readOnlyGitBundles(config);
+  if (others.length === 0 && readOnly.length === 0) {
+    const result = akmSync(args);
+    if (broughtCommits(result)) await rebuildIndex();
+    return result;
+  }
   const [primary, ...rest] = [
     attempt(config.defaultBundle, () => akmSync(args)),
     ...others.map((name) => attempt(name, () => akmSync({ name, message: args.message }))),
+    ...readOnly.map((bundle) => attempt(bundle.name, () => pullReadOnly(bundle))),
   ];
+  if ([primary, ...rest].some((entry) => "result" in entry && broughtCommits(entry.result))) await rebuildIndex();
   const bundles = [primary, ...rest].map((entry) => ("error" in entry ? entry : { name: entry.name, ...entry.result }));
   return { ...("result" in primary ? primary.result : {}), bundles };
+}
+
+/** Pull a read-only git bundle, cloning it when it has no checkout yet. */
+function pullReadOnly(bundle: SourceConfigEntry): { readOnly: true; outcome: string } {
+  const updated = updateBundleCheckout(bundle, false);
+  if (!updated) return { readOnly: true, outcome: "cloned" };
+  return { readOnly: true, outcome: "outcome" in updated.pulled ? updated.pulled.outcome : "unchanged" };
+}
+
+function broughtCommits(result: object): boolean {
+  return "outcome" in result && ["fast-forwarded", "merged", "cloned"].includes(String(result.outcome));
+}
+
+/** Build the index once, as `bundle update` does after its pulls; a build that cannot run now only warns. */
+async function rebuildIndex(): Promise<void> {
+  try {
+    const built = await buildIndex({
+      stashDir: resolveStashDir(),
+      hydrateSources: false,
+      persistDetectedAdapters: false,
+    });
+    if (isSkippedIndexBuild(built)) warn(INDEX_NOT_REFRESHED);
+  } catch (error) {
+    warn(`${INDEX_NOT_REFRESHED} ${toErrorMessage(error)}`);
+  }
 }
 
 /** Run one bundle's sync, keeping what it threw as its `error`. */
@@ -68,6 +107,13 @@ function attempt<T>(
   } catch (error) {
     return { name, error };
   }
+}
+
+/** Every enabled git bundle that is not writable. */
+function readOnlyGitBundles(config: AkmConfig): SourceConfigEntry[] {
+  return getSources(config).filter(
+    (entry) => entry.type === "git" && entry.enabled !== false && !resolveWritable(entry),
+  );
 }
 
 /** The names of every enabled git or path bundle marked `writable: true` but the primary one; a path bundle's default does not count. */

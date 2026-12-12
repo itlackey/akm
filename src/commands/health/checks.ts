@@ -82,6 +82,8 @@ export interface HealthCheckContext {
   indexSources: HealthCheckResult;
   /** The `bundle-adapters` check, collected once (`bundle-adapters-check.ts`). */
   bundleAdapters: HealthCheckResult;
+  /** `bundle-checkouts`: git checkouts akm syncs holding work only on this machine, or off the branch they follow. */
+  bundleCheckouts: HealthCheckResult;
   /** The connections, harnesses and work table, collected once (`connections-and-harnesses-check.ts`). */
   connectionsAndHarnesses: HealthCheckResult;
   /** The last index run's semantic-search record and the index's counts, read once (`semantic-search-check.ts`). */
@@ -459,6 +461,11 @@ export const HEALTH_CHECKS: readonly HealthCheck[] = [
     name: "bundle-adapters",
     channel: "hard",
     run: (ctx) => ctx.bundleAdapters,
+  },
+  {
+    name: "bundle-checkouts",
+    channel: "hard",
+    run: (ctx) => ctx.bundleCheckouts,
   },
   {
     name: "semantic-search",

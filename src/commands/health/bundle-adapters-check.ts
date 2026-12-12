@@ -15,7 +15,16 @@ import type { AkmConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
 import { resolveConfiguredSources } from "../../core/config/config-sources";
 import { resolveSourceEntries } from "../../indexer/search/search-source";
+import { collectBundleCheckoutsCheck } from "./bundle-checkouts-check";
 import type { HealthCheckResult } from "./types";
+
+/** The bundle checks doctor reports as hard checks: `bundle-adapters` and `bundle-checkouts`. */
+export async function collectBundleChecks(): Promise<{
+  bundleAdapters: HealthCheckResult;
+  bundleCheckouts: HealthCheckResult;
+}> {
+  return { bundleAdapters: collectBundleAdaptersCheck(), bundleCheckouts: await collectBundleCheckoutsCheck() };
+}
 
 export function collectBundleAdaptersCheck(readConfig: () => AkmConfig = loadConfig): HealthCheckResult {
   const base = { name: "bundle-adapters", kind: "deterministic", confidence: "high" } as const;

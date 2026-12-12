@@ -34,14 +34,17 @@ export function isAncestor(repoDir: string, ancestor: string, descendant: string
   return runGit(["-C", repoDir, "merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
 }
 
-type Integration = { integrated?: string } | { blocked: string };
+/** What bringing a branch onto its upstream did. */
+export type PullOutcome = "unchanged" | "fast-forwarded" | "merged";
+
+type Integration = { outcome: PullOutcome } | { blocked: string };
 
 /**
  * Bring the branch at `head` onto `upstream`, the commit its upstream names after a fetch: nothing to do, a
  * fast-forward or a merge. `blocked` says why it could not; the branch is then where it was.
  */
 export function integrateFetchedUpstream(repoDir: string, remote: string, head: string, upstream: string): Integration {
-  if (isAncestor(repoDir, upstream, head)) return {};
+  if (isAncestor(repoDir, upstream, head)) return { outcome: "unchanged" };
   const fastForward = isAncestor(repoDir, head, upstream);
   const args = fastForward
     ? ["merge", "--ff-only", "--no-overwrite-ignore", upstream]
@@ -59,7 +62,7 @@ export function integrateFetchedUpstream(repoDir: string, remote: string, head: 
   const doing = fastForward ? "fast-forwarding to the upstream" : "merging the upstream";
   const cause = whyFailed(repoDir, upstream, runGit(["-C", repoDir, ...args]));
   if (cause) return { blocked: `${doing} ${cause}; the branch was left where it was` };
-  return { integrated: fastForward ? "fast-forwarded to upstream" : "merged upstream" };
+  return { outcome: fastForward ? "fast-forwarded" : "merged" };
 }
 
 /** Undefined when `run` succeeded; otherwise why not, after aborting the merge akm started onto `upstream`. */

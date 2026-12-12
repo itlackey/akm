@@ -32,7 +32,10 @@ akm remember "note"                  # Record a memory
 akm import ./doc.md                  # Import a knowledge doc
 akm proposal list|show|diff|accept|reject   # Review queued changes
 akm improve <ref>                    # Propose an improvement (a proposal)
+akm sync [<bundle>]                  # Commit your edits; push a writable bundle, pull read-only git bundles
 ```
+
+A git bundle's directory is akm's checkout, not a working repository: edit files there and run `akm sync`. Do not create, switch or rebase branches in it; akm refuses a checkout that is off the branch it follows. Do branch work in your own clone.
 
 Generators emit proposals. By default `improve` accepts a proposal whose quality check passed on that exact content; the rest wait for `akm proposal accept`. An `akm feedback --replace` fix is applied at once (`akm proposal revert` undoes it). `improve` also purges graced archives and commits (and pushes a writable git bundle) what it accepted.
 

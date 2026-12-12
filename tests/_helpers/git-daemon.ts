@@ -31,6 +31,8 @@ export function startGitDaemon(basePath: string, readyRepo: string): GitDaemon {
       `--port=${port}`,
       `--base-path=${basePath}`,
       "--export-all",
+      // A writable bundle's remote takes pushes: `bundle update` and `sync` publish to it.
+      "--enable=receive-pack",
       basePath,
     ],
     { stdout: "ignore", stderr: "ignore" },

@@ -11,12 +11,15 @@ import { getSources, loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
 import { findGitRepoRoot, isGitBackedStash, tryListGitChangedPaths } from "../../core/git-path-safety";
-import { readOptionalHead, runGit } from "../../core/git-run";
+import { type PullOutcome, readOptionalHead, runGit } from "../../core/git-run";
 import { getCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
 import { gitCredentialEnvironment } from "../../registry/resolve";
 import { gitBundleCheckout, gitCredentialFor } from "./git-checkout";
-import { currentBranch, type PullTarget, pullBundle } from "./git-pull";
+import { parseGitRepoUrl } from "./git-provider";
+import { assertFollowedBranch, GitStashPushError, publishBundle } from "./git-pull";
+
+export { GitStashPushError };
 
 export interface SaveGitStashResult {
   committed: boolean;
@@ -28,20 +31,12 @@ export interface SaveGitStashResult {
   commit?: string;
   /** Paths left out of the commit because a person staged only part of their change; their index and file are untouched. */
   partiallyStaged?: string[];
+  /** What the pull before the push did, when there was one. */
+  outcome?: PullOutcome;
 }
 
-export class GitStashPushError extends Error {
-  readonly commit: string;
-  /** False when the push was of commits made earlier (nothing was committed by this call). */
-  readonly committedNow: boolean;
-
-  constructor(message: string, commit: string, committedNow = true) {
-    super(message);
-    this.name = "GitStashPushError";
-    this.commit = commit;
-    this.committedNow = committedNow;
-  }
-}
+/** How a result's `reason` starts when the sync committed but could not push: `akm sync` then fails. */
+export const NOT_PUSHED = "not pushed: ";
 
 interface GitExactPathState {
   oid: string;
@@ -56,7 +51,6 @@ export interface SaveGitStashOptions {
   body?: string[];
 }
 
-const GIT_PUSH_TIMEOUT_MS = 120_000;
 const ZERO_OID = "0000000000000000000000000000000000000000";
 
 // ── Test seam: exact-path commit race window ─────────────────────────────────
@@ -149,13 +143,19 @@ export function saveGitStash(
     return { committed: false, pushed: false, skipped: true, reason: "not a git repository", output: "" };
   }
 
+  // The git bundle whose checkout this is, also when the caller names none (akm's own writes, improve's sync): one on
+  // another branch than it follows is refused before anything is committed, pulled or pushed.
+  const owner = bundle ?? gitBundleAt(repoDir);
+  const ref = owner?.type === "git" ? parseGitRepoUrl(owner.url ?? "").ref : undefined;
+  if (owner?.type === "git") assertFollowedBranch({ name: owner.name ?? "", repoDir, ref });
+
   const statusResult = runGit(["-C", repoDir, "status", "--porcelain"]);
   if (statusResult.error || statusResult.status !== 0) {
     throw new Error(
       `git status failed: ${statusResult.error?.message || statusResult.stderr?.trim() || "unknown error"}`,
     );
   }
-  const hasRemote = readHasRemote(repoDir);
+  const hasRemote = readHasOrigin(repoDir);
   // `--no-push`, a read-only bundle and a bundle without a remote never touch the network.
   let syncWithRemote = hasRemote && writable === true && allowPush;
   // The bundle's configured credential reaches fetch and push through the child environment only. One
@@ -164,9 +164,9 @@ export function saveGitStash(
   let credentialFailure: string | undefined;
   if (syncWithRemote) {
     try {
-      remoteEnv = gitCredentialEnvironment(gitCredentialFor(bundle ?? credentialedBundleAt(repoDir) ?? {}));
+      remoteEnv = gitCredentialEnvironment(gitCredentialFor(owner ?? {}));
     } catch (error) {
-      credentialFailure = `not pushed: ${error instanceof Error ? error.message : "credential could not be resolved"}`;
+      credentialFailure = `${NOT_PUSHED}${error instanceof Error ? error.message : "credential could not be resolved"}`;
       syncWithRemote = false;
     }
   }
@@ -221,48 +221,34 @@ export function saveGitStash(
   // A branch that cannot be pulled still keeps its commit: only the push is skipped, and the result says why.
   const name = bundle?.name ?? path.basename(repoDir);
   try {
-    const published = publishBundle({ name, repoDir, writable: true, path: bundle?.type !== "git", env: remoteEnv });
-    if ("skipped" in published) return { ...result, reason: `not pushed: ${published.skipped}` };
-    return { ...result, pushed: published.pushed, output: published.output ?? output };
+    const published = publishBundle({
+      name,
+      repoDir,
+      writable: true,
+      path: owner?.type !== "git",
+      ref,
+      env: remoteEnv,
+    });
+    if ("skipped" in published) return { ...result, reason: `${NOT_PUSHED}${published.skipped}` };
+    return {
+      ...result,
+      pushed: published.pushed === true,
+      outcome: published.outcome,
+      output: published.output ?? output,
+    };
   } catch (error) {
     if (error instanceof GitStashPushError) throw new GitStashPushError(error.message, error.commit, result.committed);
-    return { ...result, reason: `not pushed: ${error instanceof Error ? error.message : String(error)}` };
+    return { ...result, reason: `${NOT_PUSHED}${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
-function readHasRemote(repoDir: string): boolean {
+/** Whether the repository has `origin`, the one remote akm pulls from and pushes to. */
+function readHasOrigin(repoDir: string): boolean {
   const remoteResult = runGit(["-C", repoDir, "remote"]);
   if (remoteResult.status !== 0) {
     throw new Error(`git remote failed: ${remoteResult.stderr?.trim() || "unknown error"}`);
   }
-  return remoteResult.stdout.trim().length > 0;
-}
-
-/**
- * Publish a writable git bundle's checkout: pull it ({@link pullBundle}), then push the commit HEAD is on to the same
- * branch on origin when origin does not have it yet. The push is never forced: git refuses it when the remote has moved
- * since, so published commits are never rewritten. Throws when the pull fails, and {@link GitStashPushError} when git
- * refuses the push.
- */
-function publishBundle(target: PullTarget): { skipped: string } | { pushed: boolean; output?: string } {
-  const { repoDir } = target;
-  const before = readOptionalHead(repoDir);
-  const skipped = pullBundle(target);
-  if (skipped) return { skipped };
-  // The head is read once: the push publishes the commit whose ancestry was checked, never a later HEAD.
-  const head = readOptionalHead(repoDir) as string;
-  const branch = currentBranch(repoDir) as string;
-  const upstream = readOptionalHead(repoDir, `refs/remotes/origin/${branch}`);
-  // At origin's branch there is nothing to push; a HEAD that moved there was fast-forwarded.
-  if (head === upstream) return { pushed: false, ...(head !== before ? { output: "fast-forwarded to upstream" } : {}) };
-  const push = runGit(["-C", repoDir, "push", "origin", `${head}:refs/heads/${branch}`], {
-    timeout: GIT_PUSH_TIMEOUT_MS,
-    env: target.env,
-  });
-  if (push.status !== 0) {
-    throw new GitStashPushError(`git push failed: ${push.stderr?.trim() || "unknown error"}`, head, false);
-  }
-  return { pushed: true, output: push.stdout.trim() || `pushed ${upstream?.slice(0, 7)}..${head.slice(0, 7)}` };
+  return remoteResult.stdout.split("\n").some((name) => name.trim() === "origin");
 }
 
 /**
@@ -292,13 +278,12 @@ function withoutDirectories(repoDir: string, paths: string[]): string[] {
   });
 }
 
-/** The enabled git bundle with a credential whose checkout is the repository at `repoDir`. */
-function credentialedBundleAt(repoDir: string): SourceConfigEntry | undefined {
+/** The enabled git bundle whose checkout is the repository at `repoDir`. */
+function gitBundleAt(repoDir: string): SourceConfigEntry | undefined {
   const top = path.resolve(repoDir);
   return getSources(loadConfig()).find(
     (entry) =>
       entry.type === "git" &&
-      entry.credential &&
       entry.enabled !== false &&
       findGitRepoRoot(gitBundleCheckout(entry)?.repoDir ?? "", getCacheDir()) === top,
   );
