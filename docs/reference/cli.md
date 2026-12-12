@@ -755,7 +755,7 @@ Primary result fields:
 | Field | Description |
 | --- | --- |
 | `status` | Overall health verdict: `fail` when a hard check fails, `warn` when any check (hard or advisory, heuristic included) warns, else `pass`; `unknown` checks do not count. Exit code 1, 4 and 0 respectively |
-| `hardChecks` | Deterministic checks such as `state-db-schema`, `state-db-round-trip` (`unknown` in a read-only run, which skips it), `state-db-integrity`, `state-db-migrations`, `task-history-read`, `active-runs`, `connections-and-harnesses`, `index-sources` (sources the last `akm index` could not scan completely), `bundle-adapters` (a bundle naming an adapter akm does not have), and `semantic-search` |
+| `hardChecks` | Deterministic checks such as `state-db-schema`, `state-db-round-trip` (`unknown` in a read-only run, which skips it), `state-db-integrity`, `state-db-migrations`, `task-history-read`, `active-runs`, `connections-and-harnesses`, `index-sources` (sources the last `akm index` could not scan completely), `bundle-adapters` (a bundle naming an adapter akm does not have), `bundle-checkouts` (a git checkout `akm sync` covers that is off its branch or holds work not on origin), and `semantic-search` |
 | `advisories` | Non-fatal warnings including `session-extraction` (akmExtract pipeline health), `cli-version` (installed vs latest release on its channel), `plugin-version`, `codex-plugin-version`, `opencode-plugin-version` and `opencode-v2-plugin-version` (harness plugins), `scheduler-binary`, `opencode-major` (present only when an `opencode` harness is installed: `warn` for each one whose binary is OpenCode 1, which is Deprecated and removed in 0.11; `unknown` under `--no-probe` or when its version cannot be read), and `cli-usage-store` |
 | `metrics` | Aggregate task/runtime metrics: `taskFailRate` (task runs that failed), `agentFailureRate` and `agentFailureReasonCounts` (every agent dispatch: v4 `command` rows and each v5 step that ran an agent), `stuckActiveRuns` (active runs whose akm process is gone), `llmUsage`. A rate is `null` (unknown) when the window holds no run or dispatch to count, and `0` means there were some and none failed; when `state.db` cannot be read every field is `null`. In a window comparison a metric that is unknown in either window has the delta `pctChange: "unknown"`, and text and Markdown print `unknown` |
 | `improve` | Recent improve-loop counts derived from `improve_invoked`, `improve_skipped`, and `improve_completed` events; `null` when `state.db` cannot be read |
@@ -1818,6 +1818,16 @@ upstream is pulled too, and origin is fetched however its URL is spelled.
   too, until a branch is checked out.
 - A writable checkout is fast-forwarded, or merged when it has commits of its
   own. A read-only checkout is only fast-forwarded: commits of its own refuse.
+- A writable checkout is then published: commits origin does not have, such as
+  the ones `akm migrate apply` or a write into the bundle made, are pushed to the
+  branch of the same name on origin, never forced, as `akm sync` pushes them. A
+  push git refuses fails the update.
+- A git bundle's checkout follows one branch: its locator's `#ref`, else
+  origin's default branch. A checkout on any other branch is refused (exit 78,
+  `SOURCE_HAS_LOCAL_WORK`, `... is on branch <b>; the bundle follows <main>`)
+  and left on it: akm's checkout is not a working repository. Push or move that
+  branch's commits, then check the followed branch out again. A path bundle is
+  your own repository and follows whatever branch is checked out.
 - An uncommitted change the upstream does not touch is kept and does not stop
   the update. A dirty tracked file that already holds exactly the bytes and mode
   the upstream brings is staged, so git takes it as merged. Any other local
@@ -1831,7 +1841,11 @@ An update never deletes unpushed commits or
 uncommitted files in a git checkout: a refusal is exit 78
 (`SOURCE_HAS_LOCAL_WORK`), naming the commits and paths and the checkout. A
 re-add with `akm bundle add` pulls the checkout the same way, with or without
-`--writable`. A re-add at another ref (`#v1`, then `#v2`) deletes a read-only
+`--writable`, and does not push.
+
+Each git checkout under `plainSynced` reports `branch`, `revision` (the commit it
+is at), `outcome` (`unchanged`, `fast-forwarded`, `merged` or `pushed`), `ahead`
+(commits origin does not have) and `uncommitted` (files `akm sync` would commit). A re-add at another ref (`#v1`, then `#v2`) deletes a read-only
 bundle's clone and clones the new ref; for a writable bundle it is refused,
 naming both refs, and the config is left as it was. For an npm bundle, a real revision change installs the new revision
 beside the old one, keeps the immediately previous revision directory (a task
@@ -2256,7 +2270,10 @@ remote configured and is marked `writable: true`, `akm sync` then pulls it the w
 origin and brings in what another host pushed: a fast-forward when it can, otherwise
 git's default merge), and pushes the commit the branch is on to the branch of the same
 name on origin, never forced. A pull that cannot be made, such as a merge that
-conflicts (which is aborted), keeps your commit, skips the push, and `reason` says why.
+conflicts (which is aborted), keeps your commit, skips the push, and `reason` says why;
+the sync then fails (exit 1), since the commit is on this machine only. A git bundle's
+checkout on another branch than the one it follows is refused before anything is
+committed (exit 78; see [`bundle update`](#bundle-update)).
 
 A read-only git bundle is refused (exit 2, `Git bundle "<name>" is read-only; only
 writable bundles are synced.`) and nothing is committed in its clone: a commit there
@@ -2271,6 +2288,12 @@ result, and any of them as `{ name, error }` when it could not be synced. A bund
 primary that fails also prints its own error with its own exit code, as it does alone.
 `--no-push` publishes none of them. A path bundle that is writable only by default (no
 `writable` key) is left to `akm sync <name>`.
+
+Bare `akm sync` then pulls every enabled read-only git bundle as
+[`bundle update`](#bundle-update) pulls one (fast-forward only), cloning one that has
+no checkout yet, and lists it under `bundles` as `{ name, readOnly: true, outcome }`.
+When any bundle brought commits in, the index is built once. The `core/sync` task runs
+bare `akm sync` every 15 minutes, so enabling it keeps every git bundle current.
 
 An explicit `akm sync` commits every unignored change inside the bundle: additions,
 edits and deletions, in any directory (root `README.md`, `notes/`, attachments), not
@@ -2320,7 +2343,7 @@ value also looks like a format token.
 | Git repo, has remote, not writable | Stage and commit only |
 | Git repo, has remote, `writable: true` | Stage, commit, fetch, fast-forward or merge the upstream, and push |
 | Writable with a remote, nothing to commit, upstream has moved | Fast-forward or merge the upstream; nothing is pushed unless there is a new commit |
-| Writable with a remote, but its branch is not on origin, the fetch fails, or the merge conflicts | Stage and commit; the merge is aborted, the push is skipped, and `reason` says `not pushed: ...` |
+| Writable with a remote, but its branch is not on origin, the fetch fails, or the merge conflicts | Stage and commit; the merge is aborted, the push is skipped, `reason` says `not pushed: ...`, and the sync exits 1 |
 | Writable with a remote and ahead of origin's branch | Stage, commit, and push, unpushed commits included |
 | Any writable repo with `--no-push` | Stage and commit only (push suppressed) |
 

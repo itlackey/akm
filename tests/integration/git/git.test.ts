@@ -194,6 +194,8 @@ describe("saveGitStash named stash resolution", () => {
     const repo = parseGitRepoUrl(stashUrl);
     const cachePaths = getCachePaths(repo.canonicalUrl);
     initRepo(cachePaths.repoDir);
+    // The checkout is on the branch its locator names, as a clone of it is.
+    spawnSync("git", ["-C", cachePaths.repoDir, "checkout", "-q", "-b", "feature/save-fix"]);
 
     saveConfig({
       semanticSearchMode: "off",

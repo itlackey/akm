@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { collectBundleCheckoutsCheck } from "../../../src/commands/health/bundle-checkouts-check";
 import { loadConfig, saveConfig } from "../../../src/core/config/config";
 import { getDataDir } from "../../../src/core/paths";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
@@ -51,6 +52,10 @@ function pushUpstream(file: string, text: string): string {
 
 async function bundleCli(...args: string[]) {
   return withTTY(false, () => runCliCapture(["bundle", ...args, "--format=json"]));
+}
+
+async function cli(...args: string[]) {
+  return withTTY(false, () => runCliCapture([...args, "--format=json"]));
 }
 
 beforeEach(() => {
@@ -122,6 +127,26 @@ describe("pullBundle", () => {
       expect.objectContaining({ kind: "transient", code: "GIT_REMOTE_UNREACHABLE" }),
     );
   });
+
+  test("a git bundle's checkout on another branch than it follows is refused and left alone", () => {
+    const repoDir = clone("checkout");
+    git(["-C", repoDir, "checkout", "-q", "-b", "feature"]);
+    git(["-C", repoDir, "push", "-q", "origin", "feature"]);
+    const head = git(["-C", repoDir, "rev-parse", "HEAD"]);
+    pushUpstream("b.md", "b\n");
+
+    expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(
+      expect.objectContaining({
+        kind: "config",
+        code: "SOURCE_HAS_LOCAL_WORK",
+        message: expect.stringContaining("is on branch feature; the bundle follows main"),
+      }),
+    );
+    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(head);
+    // A locator naming the branch makes it the followed one; a path bundle follows whatever is checked out.
+    expect(pullBundle({ name: "b", repoDir, writable: true, ref: "feature" })).toEqual({ outcome: "unchanged" });
+    expect(pullBundle({ name: "b", repoDir, writable: true, path: true })).toEqual({ outcome: "unchanged" });
+  });
 });
 
 describe("akm bundle update", () => {
@@ -189,7 +214,7 @@ describe("akm bundle update", () => {
     expect(git(["-C", own, "rev-parse", "HEAD"])).toBe(upstream);
   }, 60_000);
 
-  test("--all fails a git bundle whose branch is not on origin, names why, still updates the others, and exits 1", async () => {
+  test("--all fails a git bundle checked out on another branch, names why, still updates the others, and exits 1", async () => {
     const own = path.join(getDataDir(), "bundles", "gb");
     fs.mkdirSync(path.dirname(own), { recursive: true });
     git(["clone", "-q", gitUrl, own]);
@@ -202,9 +227,63 @@ describe("akm bundle update", () => {
     expect(result.code).toBe(1);
     const output = JSON.parse(result.stdout);
     expect(output.skipped).toEqual([
-      expect.objectContaining({ id: "gb", status: "failed", reason: expect.stringContaining("gone is not on origin") }),
+      expect.objectContaining({
+        id: "gb",
+        status: "failed",
+        code: "SOURCE_HAS_LOCAL_WORK",
+        reason: expect.stringContaining("is on branch gone; the bundle follows main"),
+      }),
     ]);
     expect(fs.existsSync(path.join(dir, "knowledge", "new.md"))).toBe(true);
+  }, 60_000);
+
+  test("sync refuses to commit in a git bundle's checkout on another branch, and leaves the file uncommitted", async () => {
+    saveConfig({ semanticSearchMode: "off" });
+    expect((await bundleCli("add", gitUrl, "--provider", "git", "--name", "gb", "--writable")).code).toBe(0);
+    const own = path.join(getDataDir(), "bundles", "gb");
+    git(["-C", own, "checkout", "-q", "-b", "feature"]);
+    const head = git(["-C", own, "rev-parse", "HEAD"]);
+    fs.writeFileSync(path.join(own, "knowledge", "draft.md"), "# Draft\n");
+
+    const result = await cli("sync", "gb");
+    expect(result.code).toBe(78);
+    expect(result.stderr).toContain("is on branch feature; the bundle follows main");
+    expect(git(["-C", own, "rev-parse", "HEAD"])).toBe(head);
+    expect(git(["-C", own, "status", "--porcelain"])).toBe("?? knowledge/draft.md");
+  }, 60_000);
+
+  test("bare sync pulls each read-only git bundle and indexes what it brought", async () => {
+    saveConfig({ semanticSearchMode: "off" });
+    expect((await bundleCli("add", gitUrl, "--provider", "git", "--name", "gb")).code).toBe(0);
+    const upstream = pushUpstream("knowledge/zephyr.md", "---\ndescription: zephyr notes\n---\n\n# Zephyr\n");
+
+    const result = await cli("sync");
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).bundles).toContainEqual({ name: "gb", readOnly: true, outcome: "fast-forwarded" });
+    expect(git(["-C", path.join(getDataDir(), "bundles", "gb"), "rev-parse", "HEAD"])).toBe(upstream);
+    const search = await cli("search", "zephyr");
+    expect(search.code, search.stderr).toBe(0);
+    expect(JSON.stringify(JSON.parse(search.stdout))).toContain("gb//knowledge/zephyr");
+  }, 60_000);
+
+  test("doctor's bundle-checkouts warns of a checkout off its branch, and of work not on origin", async () => {
+    saveConfig({ semanticSearchMode: "off" });
+    expect((await bundleCli("add", gitUrl, "--provider", "git", "--name", "gb", "--writable")).code).toBe(0);
+    const own = path.join(getDataDir(), "bundles", "gb");
+    expect(await collectBundleCheckoutsCheck()).toMatchObject({ name: "bundle-checkouts", status: "pass" });
+
+    commit(own, "knowledge/local.md", "# Local\n");
+    fs.writeFileSync(path.join(own, "knowledge", "draft.md"), "# Draft\n");
+    expect(await collectBundleCheckoutsCheck()).toMatchObject({
+      status: "warn",
+      evidence: { findings: ["gb: 1 commit(s) not on origin/main", "gb: 1 file(s) not committed"] },
+    });
+
+    git(["-C", own, "checkout", "-q", "-b", "feature"]);
+    expect(await collectBundleCheckoutsCheck()).toMatchObject({
+      status: "warn",
+      evidence: { findings: ["gb: on branch feature, but the bundle follows main"] },
+    });
   }, 60_000);
 
   test("pulls a git bundle's own checkout under the data directory, not the mirror", async () => {

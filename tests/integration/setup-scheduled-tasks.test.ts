@@ -153,7 +153,20 @@ describe("stepScheduledTasks", () => {
 
     await stepScheduledTasks(deps);
 
-    expect(state.multiselectConfig?.initialValues).toEqual(["improve"]);
+    expect(state.multiselectConfig?.initialValues).toEqual(["improve", "sync"]);
+  });
+
+  test("preselects the sync task until it has been prepared, and leaves a disabled one unchecked", async () => {
+    const first = makeDeps([]);
+    state.confirmReturn = true;
+    await stepScheduledTasks(first.deps);
+    expect(state.multiselectConfig?.initialValues).toEqual(["sync"]);
+
+    resetClack();
+    const prepared = makeDeps([{ id: "sync", schedule: "*/15 * * * *", enabled: false }]);
+    state.confirmReturn = true;
+    await stepScheduledTasks(prepared.deps);
+    expect(state.multiselectConfig?.initialValues).toEqual([]);
   });
 
   test("preserves existing schedules and includes custom definitions in the review", async () => {
@@ -166,7 +179,7 @@ describe("stepScheduledTasks", () => {
 
     await stepScheduledTasks(deps);
 
-    expect(state.multiselectConfig?.initialValues).toEqual(["improve"]);
+    expect(state.multiselectConfig?.initialValues).toEqual(["improve", "sync"]);
     expect(state.multiselectConfig?.options.find((option) => option.value === "improve")?.hint).toContain("30 1 * * *");
     expect(calls.prepared[0]?.find((task) => task.task.id === "improve")?.schedule).toBe("30 1 * * *");
     expect(state.notes[0]?.message).toContain("team-review: disabled | @daily | Review team changes");

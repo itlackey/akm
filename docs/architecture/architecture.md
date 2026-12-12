@@ -172,9 +172,10 @@ indexing pipeline as filesystem sources. There is no parallel scoring system
 for "remote" content.
 
 A cache-backed source is fetched when it is added and when `akm bundle update`
-forces a sync. `akm index` calls `sync()` without `force`, so it fetches a
-source only if it has never been materialized on this host; nothing refreshes
-on a timer. A git or npm install recorded in the lockfile whose files are
+forces a sync. A git bundle's checkout is also pulled by bare `akm sync`, which
+the `core/sync` task runs on a schedule. `akm index` calls `sync()` without
+`force`, so it fetches a source only if it has never been materialized on this
+host; index itself refreshes nothing on a timer. A git or npm install recorded in the lockfile whose files are
 missing is reported with a warning that names `akm bundle update`; index does
 not fetch it. A configured npm bundle with no lock entry has no walkable path,
 so index skips it with a warning that names `akm bundle update` instead of
@@ -350,8 +351,7 @@ a lint rule. Where a step is meaningful only for a publication-backed target,
 `write-source.ts` exposes a kind-neutral wrapper that does the work for a git
 target and does nothing otherwise:
 `prepareWriteTargetForMutation` and `commitWriteTargetBoundary` (`git add`
-exactly the recorded paths, commit, push with `--force-with-lease` when
-configured). Recording a
+exactly the recorded paths and commit; publishing them is left to `akm sync`). Recording a
 kind for display (`targetKind: target.source.kind`) is not branching and stays
 in the command layer.
 
@@ -376,8 +376,16 @@ Git-backed targets are committed in a single batch at the operation boundary via
 boundary, which stages and commits only those files (so unrelated staged work,
 including work under the same asset directory, is not included). Improve
 auto-sync similarly subtracts the Git dirty-path baseline captured at invocation
-start. Push happens when the target is writable, has an upstream, and `push` is
-not `false`. `options.pushOnCommit` is not supported: config load reports it
+start. The boundary commit never pushes. `akm sync` (and `akm bundle update`, for a
+writable git bundle) publishes: when the bundle is writable, has a remote, and `push`
+is not `false`, the branch is pulled first, then its commit is pushed to the branch of
+the same name on origin, never forced.
+
+A git bundle's checkout follows one branch, its locator's `#ref`, else origin's
+default branch (`assertFollowedBranch`, `src/sources/providers/git-pull.ts`). Pull,
+commit and push all refuse a checkout on any other branch, and akm never switches it
+back. A path bundle's repository is the person's, so it follows whatever branch is
+checked out. `options.pushOnCommit` is not supported: config load reports it
 (`src/core/config/schema/sources-bundles.ts`).
 
 `writable` is a config flag, not an interface concern. Defaults: `true` for

@@ -234,10 +234,19 @@ history) resets.
 Commit local changes in a git-backed bundle. Behaviour adapts automatically.
 
 - **No `.git` directory** — no-op (silent skip)
-- **Git repo, no remote** — stage and commit only (the default bundle always falls here)
+- **Git repo, no remote** — stage and commit only
 - **Git repo, has remote, not writable** — stage and commit only
 - **Git repo, has remote, `writable: true`** — stage, commit, and push
 - **Any writable repo with `--no-push`** — stage and commit only
+
+Bare `akm sync` syncs the primary bundle and every bundle marked `writable: true`, then pulls every enabled read-only
+git bundle, and rebuilds the index once when any of them brought commits in. A writable bundle with a remote whose
+commits could not be pushed fails the command (exit 1): the work is on this machine only until it is pushed.
+
+A git bundle's directory is akm's checkout, not a working repository. Edit files there and run `akm sync`; do branch
+work in your own clone. akm refuses (exit 78) to pull, commit or push a git bundle's checkout that is on another branch
+than the one it follows (its `#ref`, else origin's default branch); push or move those commits, then check the
+followed branch out again.
 
 ```sh
 akm sync                                      # Sync primary bundle (timestamp message)
@@ -284,8 +293,8 @@ akm bundle update <target> --force                   # Force re-download
 akm bundle update --all --skip-if-locked             # Scheduled refresh; exit 0 on DB contention
 ```
 
-Git bundles refresh only when `akm bundle update` runs. Schedule that command
-when automatic refresh is desired.
+The scheduled `core/sync` task (`akm sync` every 15 minutes) keeps every git bundle current. `akm bundle update`
+also pulls a git bundle, and pushes a writable one's commits that origin does not have.
 
 ## Registries
 

@@ -17,7 +17,7 @@ import { gitCredentialEnvironment } from "../../registry/resolve";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
 import { assertCheckoutHasNoLocalWork, classifyCloneFailure } from "./git-install";
 import { getCachePaths, parseGitRepoUrl } from "./git-provider";
-import { currentBranch, pullBundle } from "./git-pull";
+import { currentBranch, type PullResult, publishBundle, pullBundle } from "./git-pull";
 import { deletableSnapshotDir } from "./install-dir";
 
 /** Where a git bundle's checkout is on disk. */
@@ -76,14 +76,20 @@ export function gitCredentialFor(bundle: Pick<SourceConfigEntry, "credential">):
 
 /**
  * Bring a configured git bundle's checkout up to date where it is ({@link pullBundle}), or clone it when it has none.
+ * With `publish`, a writable checkout is published instead ({@link publishBundle}), so commits made in it reach origin.
  * A checkout HEAD keeps detached at the tag or commit its locator names is left as it is.
+ * Returns the checkout and what the pull did; undefined when it cloned or left the checkout alone.
  */
-export function updateBundleCheckout(bundle: SourceConfigEntry, writable: boolean): void {
+export function updateBundleCheckout(
+  bundle: SourceConfigEntry,
+  writable: boolean,
+  options?: { publish?: boolean },
+): { repoDir: string; pulled: PullResult } | undefined {
   const name = bundle.name ?? "";
   const checkout = gitBundleCheckout(bundle);
   if (!checkout) {
     cloneBundle(bundle);
-    return;
+    return undefined;
   }
   const repoDir = findGitRepoRoot(checkout.repoDir, getCacheDir());
   // TODO(0.11:reader-conversions): a read-only install an older akm extracted, with no `.git`.
@@ -91,8 +97,10 @@ export function updateBundleCheckout(bundle: SourceConfigEntry, writable: boolea
     throw new ConfigError(
       `Git bundle "${name}": ${checkout.repoDir} is a snapshot an older akm extracted; run \`akm migrate apply\` to clone it.`,
     );
-  if (parseGitRepoUrl(bundle.url ?? "").ref && !currentBranch(repoDir)) return;
-  pullBundle({ name, repoDir, writable, env: gitCredentialEnvironment(gitCredentialFor(bundle)) });
+  const { ref } = parseGitRepoUrl(bundle.url ?? "");
+  if (ref && !currentBranch(repoDir)) return undefined;
+  const target = { name, repoDir, writable, ref, env: gitCredentialEnvironment(gitCredentialFor(bundle)) };
+  return { repoDir, pulled: writable && options?.publish ? publishBundle(target) : pullBundle(target) };
 }
 
 /**

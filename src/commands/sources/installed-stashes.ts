@@ -34,7 +34,7 @@ import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolv
 import type { ParsedNpmRef } from "../../registry/types";
 import { gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
-import { pullBundle } from "../../sources/providers/git-pull";
+import { type PullResult, publishBundle, pullBundle } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
@@ -57,6 +57,7 @@ import type {
 import type { Database } from "../../storage/database";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../storage/repositories/index-connection";
 import { getAllEntries } from "../../storage/repositories/index-entries-repository";
+import { readBundleGitStatus } from "../../workspace/git-read";
 import { removeBundleFromConfig } from "./bundle-config-ops";
 import { resolveBundleTarget } from "./source-manage";
 
@@ -271,7 +272,7 @@ export async function akmRemove(input: { target: string; stashDir?: string }): P
 
 // ── akmUpdate ────────────────────────────────────────────────────────────────
 
-const INDEX_NOT_REFRESHED =
+export const INDEX_NOT_REFRESHED =
   "The bundle was updated but its search index was not refreshed; `akm index` (or the next scheduled build) will index it.";
 
 /**
@@ -353,6 +354,18 @@ function pruneOlderRevisions(previousRoot: string | undefined, currentCacheDir: 
  * them). A filesystem source is reconciled by that build only when it scanned completely. With `--all` a source that
  * fails is reported and the others go on.
  */
+/** A pulled checkout's branch and commit, what the pull did, and the work in it that is not on origin. */
+async function checkoutState(repoDir: string, pulled: PullResult): Promise<Partial<UpdatePlainSyncedItem>> {
+  const status = await readBundleGitStatus(repoDir);
+  return {
+    ...(status?.branch ? { branch: status.branch } : {}),
+    ...(status?.lastCommit ? { revision: status.lastCommit.sha } : {}),
+    ...("outcome" in pulled ? { outcome: pulled.pushed ? "pushed" : pulled.outcome } : {}),
+    ...(typeof status?.ahead === "number" ? { ahead: status.ahead } : {}),
+    ...(typeof status?.uncommitted === "number" ? { uncommitted: status.uncommitted } : {}),
+  };
+}
+
 export async function akmUpdate(input?: {
   target?: string;
   all?: boolean;
@@ -382,6 +395,7 @@ export async function akmUpdate(input?: {
   const skipped: UpdateSkippedItem[] = [];
   const fetched: { managed: ManagedInstall; synced: SourceLockData }[] = [];
   const filesystem: typeof sources = [];
+  const gitStates = new Map<string, Partial<UpdatePlainSyncedItem>>();
 
   // Registry-managed installs first, then the rest, each in config order.
   const ordered = [
@@ -391,8 +405,9 @@ export async function akmUpdate(input?: {
   for (const source of ordered) {
     try {
       if (source.type === "git") {
-        updateBundleCheckout(source, resolveWritable(source));
-        plainSynced.push({ id: source.name, kind: "git", ref: source.url ?? "" });
+        const updated = updateBundleCheckout(source, resolveWritable(source), { publish: true });
+        const state = updated ? await checkoutState(updated.repoDir, updated.pulled) : {};
+        plainSynced.push({ id: source.name, kind: "git", ref: source.url ?? "", ...state });
       } else if (source.type === "website") {
         // The provider builds its snapshot in a staging directory and swaps it in, so a killed refresh keeps the mirror.
         await createWebsiteProvider(source).sync({
@@ -416,15 +431,17 @@ export async function akmUpdate(input?: {
         if (!locked) fetched.push({ managed, synced });
         processed.push(updatedItem(managed, synced));
       } else if (source.path && isGitBackedStash(source.path)) {
-        // A filesystem source that is a git checkout is pulled; one with nowhere to pull from is skipped with the reason.
-        const reason = pullBundle({
-          name: source.name,
-          repoDir: source.path,
-          writable: resolveWritable(source),
-          path: true,
-        });
-        if (reason) skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason });
-        else filesystem.push(source);
+        // A filesystem source that is a git checkout is pulled, and published when writable; one with nowhere to pull
+        // from is skipped with the reason.
+        const writable = resolveWritable(source);
+        const target = { name: source.name, repoDir: source.path, writable, path: true };
+        const pulled = writable ? publishBundle(target) : pullBundle(target);
+        if ("skipped" in pulled)
+          skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason: pulled.skipped });
+        else {
+          filesystem.push(source);
+          gitStates.set(source.name, await checkoutState(source.path, pulled));
+        }
       } else {
         filesystem.push(source);
       }
@@ -471,7 +488,7 @@ export async function akmUpdate(input?: {
       const reason = `Filesystem source "${id}" was not scanned completely; preserving its last-known-good index rows.`;
       skipped.push({ id, kind: "filesystem", status: "skipped", code: "SOURCE_SCAN_INCOMPLETE", reason });
     } else {
-      plainSynced.push({ id, kind: "filesystem", ref: root ?? id });
+      plainSynced.push({ id, kind: "filesystem", ref: root ?? id, ...gitStates.get(id) });
     }
   }
 

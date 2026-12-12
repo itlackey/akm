@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- A git bundle's checkout follows one branch: its locator's `#ref`, else origin's default branch. `akm bundle update`, `akm sync` and `akm bundle add` refuse a checkout on any other branch (exit 78, `SOURCE_HAS_LOCAL_WORK`) with `Git bundle "<name>" (<dir>) is on branch <b>; the bundle follows <main>`, and say how to recover; akm never switches it back. Before, akm pulled and pushed whatever branch the checkout was on, so an agent that made a branch in akm's checkout published it as the bundle, and every other machine stopped receiving its changes. A path bundle is the person's repository and still follows whatever branch is checked out.
+- `akm sync` exits 1 when a writable bundle with a remote committed but could not push (`reason`: `not pushed: …`): its commit is on this machine only. It exited 0, so a scheduled sync that never reached origin looked healthy. `akm improve`'s end-of-run sync still only warns.
+- `akm bundle update` publishes a writable git bundle, and a path bundle marked `writable: true`, after pulling it: commits origin does not have, such as the ones `akm migrate apply` makes, are pushed as `akm sync` pushes them, never forced. Before, update only pulled, so those commits stayed on the machine that made them. `akm bundle add` still only pulls.
+- Bare `akm sync` also pulls every enabled read-only git bundle (fast-forward only), and builds the index once when any bundle brought commits in, so the `core/sync` task keeps every git bundle current. `akm setup` offers the sync task checked until it has been prepared.
+- `akm bundle update` reports each git checkout's `branch`, `revision`, `outcome` (`unchanged`, `fast-forwarded`, `merged` or `pushed`), `ahead` and `uncommitted`, and its text line names work still to sync. AKM Desktop's bundle status counts ahead and behind against `origin/<branch>`, the branch akm fetches, where it used git's upstream, which akm never sets.
+
+### Added
+
+- `akm doctor`'s `bundle-checkouts` check warns of a git checkout `akm sync` covers that is off the branch it follows, has commits origin does not have, has files not committed while it has a remote branch, or has a merge or rebase in progress.
+
 ## [0.10.261205] - 2026-12-11
 
 ### Fixed

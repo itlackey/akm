@@ -400,7 +400,7 @@ exec "${real}" "$@"
     expect(headFiles(repo)).toEqual(["knowledge/b.md"]);
   });
 
-  test("an unresolvable credential still commits locally and reports the reference, never a value", async () => {
+  test("an unresolvable credential still commits locally, fails the sync, and reports the reference, never a value", async () => {
     const team = tmp("akm-sync-team-");
     initRepo(team);
     const { repo, remote, result, recorded } = await syncWith(
@@ -411,8 +411,9 @@ exec "${real}" "$@"
       "priv",
       { team: { path: team } },
     );
-    expect(result.code).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({ committed: true, pushed: false });
+    // Committed but not pushed: the work is on this machine only, so the sync fails.
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({ committed: true, pushed: false, ok: false });
     expect(JSON.parse(result.stdout).reason).toContain("not pushed");
     expect(recorded).toEqual([]);
     expect(headFiles(repo)).toEqual(["knowledge/b.md"]);

@@ -234,6 +234,19 @@ export function formatBundleRenamePlain(r: Record<string, unknown>): string {
   return lines.join("\n");
 }
 
+/** A git checkout's state after an update: ` main@1a2b3c4 fast-forwarded; 2 uncommitted, run \`akm sync <id>\``. */
+function formatCheckoutState(item: Record<string, unknown>): string {
+  if (typeof item.branch !== "string") return "";
+  const revision = typeof item.revision === "string" ? `@${item.revision.slice(0, 7)}` : "";
+  const outcome = typeof item.outcome === "string" ? ` ${item.outcome}` : "";
+  const pending = [
+    typeof item.ahead === "number" && item.ahead > 0 ? `${item.ahead} commit(s) not on origin` : "",
+    typeof item.uncommitted === "number" && item.uncommitted > 0 ? `${item.uncommitted} uncommitted` : "",
+  ].filter(Boolean);
+  const hint = pending.length > 0 ? `; ${pending.join(", ")}, run \`akm sync ${item.id}\`` : "";
+  return ` ${item.branch}${revision}${outcome}${hint}`;
+}
+
 export function formatUpdatePlain(r: Record<string, unknown>): string {
   // `processed` alone would conflate three cases into one empty array —
   // a true no-op (--all with nothing configured), a source this call flatly
@@ -257,7 +270,7 @@ export function formatUpdatePlain(r: Record<string, unknown>): string {
   }
   for (const item of plainSynced ?? []) {
     const status = item.kind === "filesystem" ? "reconciled (filesystem)" : `synced (${item.kind})`;
-    lines.push(`update: ${item.id} ${status}`);
+    lines.push(`update: ${item.id} ${status}${formatCheckoutState(item)}`);
   }
   for (const item of skipped ?? []) {
     lines.push(`update: ${item.id} skipped — ${item.reason}`);

@@ -83,6 +83,27 @@ describe("formatUpdatePlain", () => {
     expect(text).toContain("synced");
   });
 
+  it("renders a git checkout's branch, commit and outcome, and names work still to sync", () => {
+    const revision = "1a2b3c4d5e6f";
+    const clean = {
+      id: "gb",
+      kind: "git",
+      ref: "u",
+      branch: "main",
+      revision,
+      outcome: "pushed",
+      ahead: 0,
+      uncommitted: 0,
+    };
+    expect(formatUpdatePlain({ processed: [], plainSynced: [clean] })).toBe(
+      "update: gb synced (git) main@1a2b3c4 pushed",
+    );
+    const pending = { ...clean, outcome: "unchanged", ahead: 2, uncommitted: 1 };
+    expect(formatUpdatePlain({ processed: [], plainSynced: [pending] })).toBe(
+      "update: gb synced (git) main@1a2b3c4 unchanged; 2 commit(s) not on origin, 1 uncommitted, run `akm sync gb`",
+    );
+  });
+
   it("renders filesystem reconciliation without claiming provider sync", () => {
     const text = formatUpdatePlain({
       processed: [],
