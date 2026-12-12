@@ -77,8 +77,8 @@ export function gitCredentialFor(bundle: Pick<SourceConfigEntry, "credential">):
 /**
  * Bring a configured git bundle's checkout up to date where it is ({@link pullBundle}), or clone it when it has none.
  * With `publish`, a writable checkout is published instead ({@link publishBundle}), so commits made in it reach origin.
- * A checkout HEAD keeps detached at the tag or commit its locator names is left as it is.
- * Returns the checkout and what the pull did; undefined when it cloned or left the checkout alone.
+ * A checkout HEAD keeps detached at the tag or commit its locator names is left as it is: `unchanged`.
+ * Returns the checkout and what the pull did; undefined when it cloned.
  */
 export function updateBundleCheckout(
   bundle: SourceConfigEntry,
@@ -98,7 +98,7 @@ export function updateBundleCheckout(
       `Git bundle "${name}": ${checkout.repoDir} is a snapshot an older akm extracted; run \`akm migrate apply\` to clone it.`,
     );
   const { ref } = parseGitRepoUrl(bundle.url ?? "");
-  if (ref && !currentBranch(repoDir)) return undefined;
+  if (ref && !currentBranch(repoDir)) return { repoDir, pulled: { outcome: "unchanged" } };
   const target = { name, repoDir, writable, ref, env: gitCredentialEnvironment(gitCredentialFor(bundle)) };
   return { repoDir, pulled: writable && options?.publish ? publishBundle(target) : pullBundle(target) };
 }

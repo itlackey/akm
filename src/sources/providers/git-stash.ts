@@ -143,13 +143,19 @@ export function saveGitStash(
     return { committed: false, pushed: false, skipped: true, reason: "not a git repository", output: "" };
   }
 
+  // The git bundle whose checkout this is, also when the caller names none (akm's own writes, improve's sync): one on
+  // another branch than it follows is refused before anything is committed, pulled or pushed.
+  const owner = bundle ?? gitBundleAt(repoDir);
+  const ref = owner?.type === "git" ? parseGitRepoUrl(owner.url ?? "").ref : undefined;
+  if (owner?.type === "git") assertFollowedBranch({ name: owner.name ?? "", repoDir, ref });
+
   const statusResult = runGit(["-C", repoDir, "status", "--porcelain"]);
   if (statusResult.error || statusResult.status !== 0) {
     throw new Error(
       `git status failed: ${statusResult.error?.message || statusResult.stderr?.trim() || "unknown error"}`,
     );
   }
-  const hasRemote = readHasRemote(repoDir);
+  const hasRemote = readHasOrigin(repoDir);
   // `--no-push`, a read-only bundle and a bundle without a remote never touch the network.
   let syncWithRemote = hasRemote && writable === true && allowPush;
   // The bundle's configured credential reaches fetch and push through the child environment only. One
@@ -158,7 +164,7 @@ export function saveGitStash(
   let credentialFailure: string | undefined;
   if (syncWithRemote) {
     try {
-      remoteEnv = gitCredentialEnvironment(gitCredentialFor(bundle ?? credentialedBundleAt(repoDir) ?? {}));
+      remoteEnv = gitCredentialEnvironment(gitCredentialFor(owner ?? {}));
     } catch (error) {
       credentialFailure = `${NOT_PUSHED}${error instanceof Error ? error.message : "credential could not be resolved"}`;
       syncWithRemote = false;
@@ -188,9 +194,6 @@ export function saveGitStash(
     );
     if (requestedPaths.length > 0) {
       assertNoIgnoredExactPaths(repoDir, requestedPaths);
-      if (bundle?.type === "git") {
-        assertFollowedBranch({ name: bundle.name ?? "", repoDir, ref: parseGitRepoUrl(bundle.url ?? "").ref });
-      }
       ({ commit, partiallyStaged } = createExactPathCommit(repoDir, {
         baseHead: readOptionalHead(repoDir),
         commitMessage,
@@ -222,8 +225,8 @@ export function saveGitStash(
       name,
       repoDir,
       writable: true,
-      path: bundle?.type !== "git",
-      ...(bundle?.type === "git" ? { ref: parseGitRepoUrl(bundle.url ?? "").ref } : {}),
+      path: owner?.type !== "git",
+      ref,
       env: remoteEnv,
     });
     if ("skipped" in published) return { ...result, reason: `${NOT_PUSHED}${published.skipped}` };
@@ -239,12 +242,13 @@ export function saveGitStash(
   }
 }
 
-function readHasRemote(repoDir: string): boolean {
+/** Whether the repository has `origin`, the one remote akm pulls from and pushes to. */
+function readHasOrigin(repoDir: string): boolean {
   const remoteResult = runGit(["-C", repoDir, "remote"]);
   if (remoteResult.status !== 0) {
     throw new Error(`git remote failed: ${remoteResult.stderr?.trim() || "unknown error"}`);
   }
-  return remoteResult.stdout.trim().length > 0;
+  return remoteResult.stdout.split("\n").some((name) => name.trim() === "origin");
 }
 
 /**
@@ -274,13 +278,12 @@ function withoutDirectories(repoDir: string, paths: string[]): string[] {
   });
 }
 
-/** The enabled git bundle with a credential whose checkout is the repository at `repoDir`. */
-function credentialedBundleAt(repoDir: string): SourceConfigEntry | undefined {
+/** The enabled git bundle whose checkout is the repository at `repoDir`. */
+function gitBundleAt(repoDir: string): SourceConfigEntry | undefined {
   const top = path.resolve(repoDir);
   return getSources(loadConfig()).find(
     (entry) =>
       entry.type === "git" &&
-      entry.credential &&
       entry.enabled !== false &&
       findGitRepoRoot(gitBundleCheckout(entry)?.repoDir ?? "", getCacheDir()) === top,
   );

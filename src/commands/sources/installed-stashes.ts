@@ -431,11 +431,11 @@ export async function akmUpdate(input?: {
         if (!locked) fetched.push({ managed, synced });
         processed.push(updatedItem(managed, synced));
       } else if (source.path && isGitBackedStash(source.path)) {
-        // A filesystem source that is a git checkout is pulled, and published when writable; one with nowhere to pull
-        // from is skipped with the reason.
-        const writable = resolveWritable(source);
-        const target = { name: source.name, repoDir: source.path, writable, path: true };
-        const pulled = writable ? publishBundle(target) : pullBundle(target);
+        // A filesystem source that is a git checkout is pulled; one marked `writable: true` is published, as bare sync
+        // publishes it (one writable by default is the person's own repository). One with nowhere to pull from is
+        // skipped with the reason.
+        const target = { name: source.name, repoDir: source.path, writable: resolveWritable(source), path: true };
+        const pulled = source.writable === true ? publishBundle(target) : pullBundle(target);
         if ("skipped" in pulled)
           skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason: pulled.skipped });
         else {

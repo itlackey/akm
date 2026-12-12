@@ -234,7 +234,7 @@ history) resets.
 Commit local changes in a git-backed bundle. Behaviour adapts automatically.
 
 - **No `.git` directory** — no-op (silent skip)
-- **Git repo, no remote** — stage and commit only
+- **Git repo, no `origin` remote** — stage and commit only
 - **Git repo, has remote, not writable** — stage and commit only
 - **Git repo, has remote, `writable: true`** — stage, commit, and push
 - **Any writable repo with `--no-push`** — stage and commit only
@@ -244,8 +244,8 @@ git bundle, and rebuilds the index once when any of them brought commits in. A w
 commits could not be pushed fails the command (exit 1): the work is on this machine only until it is pushed.
 
 A git bundle's directory is akm's checkout, not a working repository. Edit files there and run `akm sync`; do branch
-work in your own clone. akm refuses (exit 78) to pull, commit or push a git bundle's checkout that is on another branch
-than the one it follows (its `#ref`, else origin's default branch); push or move those commits, then check the
+work in your own clone. akm refuses (exit 78) to write into, pull, commit or push a git bundle's checkout that is on
+another branch than the one it follows (its `#ref`, else origin's default branch); push or move those commits, then check the
 followed branch out again.
 
 ```sh

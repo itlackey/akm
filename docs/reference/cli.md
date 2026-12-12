@@ -1818,7 +1818,8 @@ upstream is pulled too, and origin is fetched however its URL is spelled.
   too, until a branch is checked out.
 - A writable checkout is fast-forwarded, or merged when it has commits of its
   own. A read-only checkout is only fast-forwarded: commits of its own refuse.
-- A writable checkout is then published: commits origin does not have, such as
+- A writable git bundle, and a path bundle marked `writable: true`, is then
+  published: commits origin does not have, such as
   the ones `akm migrate apply` or a write into the bundle made, are pushed to the
   branch of the same name on origin, never forced, as `akm sync` pushes them. A
   push git refuses fails the update.
@@ -2273,7 +2274,7 @@ name on origin, never forced. A pull that cannot be made, such as a merge that
 conflicts (which is aborted), keeps your commit, skips the push, and `reason` says why;
 the sync then fails (exit 1), since the commit is on this machine only. A git bundle's
 checkout on another branch than the one it follows is refused before anything is
-committed (exit 78; see [`bundle update`](#bundle-update)).
+committed (exit 78; see [`bundle update`](#bundle-update)), and so is any akm write into it.
 
 A read-only git bundle is refused (exit 2, `Git bundle "<name>" is read-only; only
 writable bundles are synced.`) and nothing is committed in its clone: a commit there
@@ -2339,7 +2340,7 @@ value also looks like a format token.
 | State | Result |
 | --- | --- |
 | Not a git repo | Exit 0, `skipped: true` in JSON output — no error |
-| Git repo, no remote | Stage and commit only |
+| Git repo, no `origin` remote | Stage and commit only |
 | Git repo, has remote, not writable | Stage and commit only |
 | Git repo, has remote, `writable: true` | Stage, commit, fetch, fast-forward or merge the upstream, and push |
 | Writable with a remote, nothing to commit, upstream has moved | Fast-forward or merge the upstream; nothing is pushed unless there is a new commit |

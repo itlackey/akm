@@ -382,9 +382,9 @@ is not `false`, the branch is pulled first, then its commit is pushed to the bra
 the same name on origin, never forced.
 
 A git bundle's checkout follows one branch, its locator's `#ref`, else origin's
-default branch (`assertFollowedBranch`, `src/sources/providers/git-pull.ts`). Pull,
-commit and push all refuse a checkout on any other branch, and akm never switches it
-back. A path bundle's repository is the person's, so it follows whatever branch is
+default branch (`assertFollowedBranch`, `src/sources/providers/git-pull.ts`). A write
+(`checkWriteTarget`), a commit, a pull and a push all refuse a checkout on any other
+branch, and akm never switches it back. A path bundle's repository is the person's, so it follows whatever branch is
 checked out. `options.pushOnCommit` is not supported: config load reports it
 (`src/core/config/schema/sources-bundles.ts`).
 

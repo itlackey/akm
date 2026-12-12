@@ -40,8 +40,10 @@ export async function collectBundleCheckoutsCheck(
     const name = bundle.name ?? "";
     const git = bundle.type === "git";
     const covered = git || name === config.defaultBundle || (bundle.type === "filesystem" && bundle.writable === true);
+    // A git bundle's checkout can sit below its repository's top level (a legacy lock row); a path bundle counts only
+    // where its own directory is the repository, since one inside a larger repository is not what sync commits.
     const dir = git ? gitBundleCheckout(bundle)?.repoDir : bundle.type === "filesystem" ? bundle.path : undefined;
-    const repoDir = covered && dir ? findGitRepoRoot(dir, getCacheDir()) : undefined;
+    const repoDir = covered && dir ? (git ? findGitRepoRoot(dir, getCacheDir()) : dir) : undefined;
     if (!repoDir || !isGitBackedStash(repoDir)) continue;
     const operation = operationInProgress(repoDir);
     if (operation) findings.push(`${name}: ${operation}`);
