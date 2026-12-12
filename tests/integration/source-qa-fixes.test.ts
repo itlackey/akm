@@ -425,7 +425,7 @@ describe("issue #19: akm bundle update website sources", () => {
     // renders identically to a true no-op.
     expect(result.plainSynced).toEqual([{ id: "test-git", kind: "git", ref: "https://github.com/example/repo" }]);
     expect(syncSpy).toHaveBeenCalledTimes(1);
-    expect(syncSpy).toHaveBeenCalledWith(expect.objectContaining({ name: "test-git" }), false);
+    expect(syncSpy).toHaveBeenCalledWith(expect.objectContaining({ name: "test-git" }), false, { publish: true });
     expect(fs.existsSync(path.join(bundleCheckoutDir("test-git"), "knowledge"))).toBe(true);
     syncSpy.mockRestore();
   });

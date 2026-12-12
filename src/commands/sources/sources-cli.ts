@@ -29,6 +29,7 @@ import {
 } from "../../cli/shared";
 import { noteUpgrade } from "../../cli/usage-kinds";
 import { toErrorMessage } from "../../core/common";
+import { NOT_PUSHED } from "../../sources/providers/git-stash";
 import { pkgVersion } from "../../version";
 import { runUpgrade } from "./plugin-upgrade";
 import { checkForUpdate, performUpgrade } from "./self-update";
@@ -103,9 +104,13 @@ async function runSyncBody(args: { name?: string; message?: string; push?: boole
     // The optional `name` positional is safe to trust: the global output flags
     // are declared on the command (GLOBAL_OUTPUT_ARGS), so `akm sync --format
     // json` parses `json` as the flag's value, never as a stash name.
-    const result = args.name === undefined && args.push !== false ? akmSyncAll(args) : akmSync(args);
-    if (!("bundles" in result)) return output("sync", result);
-    const failed = result.bundles.some((entry) => "error" in entry);
+    const result = args.name === undefined && args.push !== false ? await akmSyncAll(args) : akmSync(args);
+    // A writable bundle with a remote that committed but could not push has not synced: its work is on this host only.
+    const notPushed = (entry: object) => "reason" in entry && String(entry.reason).startsWith(NOT_PUSHED);
+    if (!("bundles" in result)) {
+      return notPushed(result) ? outputWithExitCode("sync", result, EXIT_CODES.GENERAL) : output("sync", result);
+    }
+    const failed = result.bundles.some((entry) => "error" in entry || notPushed(entry));
     const bundles = result.bundles.map((entry) =>
       "error" in entry ? { name: entry.name, error: toErrorMessage(entry.error) } : entry,
     );

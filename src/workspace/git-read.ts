@@ -8,7 +8,7 @@
  *
  * Nothing here fetches, and nothing takes a lock: `GIT_OPTIONAL_LOCKS=0` keeps
  * `git status` from refreshing the index, and ahead/behind is measured against
- * the remote-tracking branch as the last `akm sync` left it. Calls are async so
+ * `origin/<branch>` as akm's last fetch left it, the branch akm pulls and pushes. Calls are async so
  * a slow repository stalls only its own request, not the server.
  */
 
@@ -68,6 +68,7 @@ export interface BundleGitStatus {
   /** Why git could not be read (its message, "timed out" or "git not found"); the other fields are then not to be trusted. */
   error: string | null;
   branch: string | null;
+  /** `origin/<branch>`, the branch akm pulls from and pushes to; `null` when akm has not fetched it. */
   upstream: string | null;
   /** Commits not on the upstream; `null` without an upstream. */
   ahead: number | null;
@@ -81,12 +82,15 @@ export interface BundleGitStatus {
 export async function readBundleGitStatus(repoDir: string): Promise<BundleGitStatus | null> {
   // A bundle inside a larger repository is not reported as git-backed.
   if (!isGitBackedStash(repoDir)) return null;
-  const [branch, upstream, last] = await Promise.all([
+  const [branch, last] = await Promise.all([
     // symbolic-ref also names the branch of a repository with no commits yet; a detached HEAD has none.
     git(repoDir, ["symbolic-ref", "--short", "-q", "HEAD"]),
-    git(repoDir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]),
     git(repoDir, ["log", "-1", "--format=%H%x1f%cI%x1f%s"]),
   ]);
+  // Not `@{u}`: akm fetches the branch HEAD is on into `origin/<branch>` and never sets an upstream.
+  const name = branch.ok ? branch.out.trim() : "";
+  const tracked = name ? await git(repoDir, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${name}`]) : undefined;
+  const upstream = tracked?.ok ? `origin/${name}` : null;
   const syncing = pathsSyncWouldCommit(repoDir);
   // `git status` runs again only when listing the changes failed, for git's own message.
   const status = syncing.ok ? undefined : await git(repoDir, ["status", "--porcelain"]);
@@ -94,8 +98,8 @@ export async function readBundleGitStatus(repoDir: string): Promise<BundleGitSta
   if (!last.ok) error ??= await logFailure(repoDir, last);
   let ahead: number | null = null;
   let behind: number | null = null;
-  if (upstream.ok && upstream.out.trim()) {
-    const counted = await git(repoDir, ["rev-list", "--left-right", "--count", "HEAD...@{u}"]);
+  if (upstream) {
+    const counted = await git(repoDir, ["rev-list", "--left-right", "--count", `HEAD...refs/remotes/${upstream}`]);
     const counts = counted.ok ? counted.out.trim().split(/\s+/) : [];
     if (counts.length === 2) {
       ahead = Number(counts[0]);
@@ -105,8 +109,8 @@ export async function readBundleGitStatus(repoDir: string): Promise<BundleGitSta
   const [sha, time, subject] = (last.ok ? last.out : "").trim().split("\x1f");
   return {
     error,
-    branch: (branch.ok && branch.out.trim()) || null,
-    upstream: (upstream.ok && upstream.out.trim()) || null,
+    branch: name || null,
+    upstream,
     ahead,
     behind,
     uncommitted: syncing.ok ? syncing.paths.length : null,
