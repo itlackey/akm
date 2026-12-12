@@ -28,14 +28,11 @@ export interface PullTarget {
 
 export class GitStashPushError extends Error {
   readonly commit: string;
-  /** False when the push was of commits made earlier (nothing was committed by this call). */
-  readonly committedNow: boolean;
 
-  constructor(message: string, commit: string, committedNow = true) {
+  constructor(message: string, commit: string) {
     super(message);
     this.name = "GitStashPushError";
     this.commit = commit;
-    this.committedNow = committedNow;
   }
 }
 
@@ -135,7 +132,7 @@ export function publishBundle(target: PullTarget): PullResult {
     env: target.env,
   });
   if (push.status !== 0) {
-    throw new GitStashPushError(`git push failed: ${push.stderr?.trim() || "unknown error"}`, head, false);
+    throw new GitStashPushError(`git push failed: ${push.stderr?.trim() || "unknown error"}`, head);
   }
   return {
     ...pulled,

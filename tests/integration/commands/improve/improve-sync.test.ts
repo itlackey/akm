@@ -26,7 +26,7 @@ import { akmImprove } from "../../../../src/commands/improve/improve";
 import type { AkmConfig } from "../../../../src/core/config/config";
 import { saveConfig } from "../../../../src/core/config/config";
 import { akmIndex } from "../../../../src/indexer/indexer";
-import { GitStashPushError, type SaveGitStashResult } from "../../../../src/sources/providers/git";
+import type { SaveGitStashResult } from "../../../../src/sources/providers/git";
 import { type Cleanup, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 
 const TIMEOUT_MS = 20_000;
@@ -339,15 +339,21 @@ describe("akm improve — end-of-run auto-sync", () => {
   );
 
   test(
-    "a push failure after the commit landed is reported as committed",
+    "a push refused after the commit landed is reported as committed",
     async () => {
       writeMemory("alpha", "Remember alpha details.");
       await akmIndex({ stashDir, full: true });
       makeGitBacked();
 
-      const saveGitStashFn = mock(() => {
-        throw new GitStashPushError("git push failed: rejected", "a".repeat(40));
-      });
+      const saveGitStashFn = mock(
+        (): SaveGitStashResult => ({
+          committed: true,
+          pushed: false,
+          skipped: false,
+          output: "committed",
+          reason: "not pushed: git push failed: rejected",
+        }),
+      );
 
       const result = await akmImprove({
         scope: "memory",
@@ -357,7 +363,7 @@ describe("akm improve — end-of-run auto-sync", () => {
       });
 
       expect(result.ok).toBe(true);
-      expect(result.sync).toMatchObject({ committed: true, pushed: false, skipped: true });
+      expect(result.sync).toMatchObject({ committed: true, pushed: false });
       expect(result.sync?.reason).toContain("git push failed");
     },
     TIMEOUT_MS,

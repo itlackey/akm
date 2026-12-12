@@ -461,6 +461,7 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     config: Record<string, unknown>,
     dataHome: string,
     primary = makeTempDir("akm-sync-primary-"),
+    names: string[] = [],
   ): Promise<CliResult> {
     if (!fs.existsSync(path.join(primary, ".git"))) initGitRepo(primary);
     const configHome = makeTempDir("akm-sync-config-");
@@ -469,7 +470,7 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
       semanticSearchMode: "off",
       ...config,
     });
-    return runCliWithEnv(["sync", "--format", "json"], primary, {
+    return runCliWithEnv(["sync", ...names, "--format", "json"], primary, {
       XDG_CONFIG_HOME: configHome,
       XDG_DATA_HOME: dataHome,
     });
@@ -547,13 +548,41 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     const json = parseSaveOutput(result.stdout);
     expect(json.bundles).toEqual([
       expect.objectContaining({ committed: false }),
-      { name: "broken", error: expect.stringContaining("git push failed") },
+      expect.objectContaining({
+        name: "broken",
+        pushed: false,
+        reason: expect.stringMatching(/^not pushed: git push failed/),
+      }),
       expect.objectContaining({ name: "team", pushed: true }),
     ]);
     expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
   });
 
-  test("a primary bundle that fails to push is reported with its error and exit code; the others are still published", async () => {
+  test("a named sync whose push is refused keeps its commit, says why and exits 1", async () => {
+    const dataHome = makeTempDir("akm-sync-data-");
+    const broken = bundleWithLocalCommit(dataHome, "broken");
+    fs.writeFileSync(path.join(broken.checkout, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(broken.checkout, "edit.md"), "edited on this host\n");
+    const remoteHead = git(broken.remote, "rev-parse", "main");
+
+    const result = await bareSync(
+      { bundles: { broken: { git: "https://example.invalid/acme/broken.git", writable: true } } },
+      dataHome,
+      undefined,
+      ["broken"],
+    );
+
+    expect(result.code).toBe(1);
+    expect(parseSaveOutput(result.stdout)).toMatchObject({
+      committed: true,
+      pushed: false,
+      reason: expect.stringMatching(/^not pushed: git push failed/),
+    });
+    expect(git(broken.checkout, "status", "--porcelain")).toBe("");
+    expect(git(broken.remote, "rev-parse", "main")).toBe(remoteHead);
+  });
+
+  test("a primary bundle whose push is refused fails the sync with exit 1; the others are still published", async () => {
     const dataHome = makeTempDir("akm-sync-data-");
     const team = bundleWithLocalCommit(dataHome, "team");
     const primary = bundleWithLocalCommit(makeTempDir("akm-sync-primary-data-"), "primary").checkout;
@@ -571,10 +600,13 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
       primary,
     );
 
-    expect(result.code).toBe(70);
-    expect(JSON.parse(result.stderr).error).toContain("git push failed");
+    expect(result.code).toBe(1);
     expect(parseSaveOutput(result.stdout).bundles).toEqual([
-      { name: "stash", error: expect.stringContaining("git push failed") },
+      expect.objectContaining({
+        name: "stash",
+        pushed: false,
+        reason: expect.stringMatching(/^not pushed: git push failed/),
+      }),
       expect.objectContaining({ name: "team", pushed: true }),
     ]);
     expect(git(team.remote, "rev-parse", "main")).toBe(git(team.checkout, "rev-parse", "HEAD"));
