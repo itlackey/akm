@@ -32,7 +32,6 @@ export function buildFileContext(stashRoot: string, absPath: string): FileContex
   const ext = path.extname(absPath).toLowerCase();
   const fileName = path.basename(absPath);
   const parentDirAbs = path.dirname(absPath);
-  const parentDir = path.basename(parentDirAbs);
 
   // Compute ancestor directory segments from the POSIX relPath's directory portion.
   // For "scripts/azure/deploy/run.sh" the dir portion is "scripts/azure/deploy"
@@ -54,7 +53,6 @@ export function buildFileContext(stashRoot: string, absPath: string): FileContex
     key: relPath,
     ext,
     fileName,
-    parentDir,
     parentDirAbs,
     ancestorDirs,
     stashRoot,

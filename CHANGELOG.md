@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `akm doctor`'s `bundle-checkouts` check warns of a git checkout `akm sync` covers that is off the branch it follows, has commits origin does not have, has files not committed while it has a remote branch, or has a merge or rebase in progress.
 
+### Fixed
+
+- `akm index` no longer fails with `"AGENTS.md" is no akm asset.` (exit 70) on a bundle in a folder named `skills`, such as the registry's `mattpocock/skills`. The name of a bundle's own folder typed the Markdown files at its root, and a root file typed `skill` names no skill. Since 0.10.261201 keeps each git bundle's checkout at `<data dir>/bundles/<name>`, that failure also stopped `akm bundle add mattpocock/skills`, every `akm upgrade` (`UPGRADE_INCOMPLETE`) and `akm migrate apply` (`MIGRATION_BLOCKED`). A file at a bundle's root is now typed as in any bundle: knowledge, unless its content says otherwise (`model:`, `agent:`, `$ARGUMENTS`, `type: workflow`). Root Markdown files of bundles in folders named `agents`, `commands`, `workflows`, `memories`, `lessons`, `instructions`, `sessions`, `facts` and `secrets` were indexed as that folder's type, and under `workflows` skipped as broken workflows; the next `akm index` re-files them as knowledge, and the skipped ones return.
+
 ## [0.10.261205] - 2026-12-11
 
 ### Fixed

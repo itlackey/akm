@@ -214,9 +214,11 @@ function classifyByDirectory(ctx: PathFileContext): MatchFact | null {
 }
 
 function classifyByParentDirHint(ctx: PathFileContext): MatchFact | null {
-  const { parentDir, ext, fileName } = ctx;
+  const { ext, fileName } = ctx;
+  // The folder holding the file inside the bundle; the bundle's own folder is none of its type folders.
+  const parentDir = ctx.ancestorDirs.at(-1);
 
-  if (isNestedSkillResource(ctx)) return null;
+  if (parentDir === undefined || isNestedSkillResource(ctx)) return null;
 
   if (parentDir === "skills" && (fileName === "SKILL.md" || ext === ".md")) {
     return { type: "skill", specificity: 15 };
