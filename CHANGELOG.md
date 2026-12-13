@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
-- The `index` config section (`index.connection`, `index.model`, `index.memory`, ...) is retired: nothing has read it since memory inference moved under `akm improve`. A config that sets it loads with one warning and `akm migrate apply` removes it; set memory inference with `improve.processes.memoryInference`.
+- The `index` config section (`index.connection`, `index.model`, `index.memory`, ...) is retired: since memory inference moved under `akm improve` it only fed the `index` row of `akm doctor` and `akm setup`. A config that sets it loads with one warning and `akm migrate apply` removes it; `akm config get index.*` and `akm config set index.*` answer `Unknown config key` (exit 2), and `akm setup --config-json` drops an `index` key with a warning; set memory inference with `improve.processes.memoryInference`.
 - `akm doctor`, `akm doctor info` and `akm setup` no longer show an `index` process row.
 
 ### Fixed

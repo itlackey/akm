@@ -902,14 +902,14 @@ export async function runSetupFromConfig(opts: {
   }
   // Derived from AkmConfigShape (via `listTopLevelConfigKeys`) rather than a
   // hand-copied set: a hand-copied allowlist silently fell out of sync as the
-  // schema grew, (`index`, `search`, `feedback`, `archiveRetentionDays`,
+  // schema grew, (`search`, `feedback`, `archiveRetentionDays`,
   // `workflow`, and `experimental` were all valid schema keys that this list
   // forgot, each dropped with only a warning while the command exited 0).
   // Every key the schema recognizes is a legitimate thing to set via
   // `--from`; there is no key a user can set here that they
   // couldn't set by hand-editing config.json and letting `akm config set`
   // validate it. Keys that remain genuinely retired (`profiles`, `llm`,
-  // `agent`, `features`, `stashes`, `bindings`, `writable`) are not part of
+  // `agent`, `features`, `stashes`, `bindings`, `writable`, `index`) are not part of
   // the schema shape, so they still fall into the warn-and-drop branch below;
   // `stashDir`/`sources`/`installed` get the more specific migration error above.
   const ALLOWED_KEYS = new Set(listTopLevelConfigKeys());

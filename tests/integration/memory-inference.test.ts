@@ -101,7 +101,7 @@ function writeMemory(name: string, frontmatter: Record<string, unknown>, body: s
   return filePath;
 }
 
-function configWithLlm(): AkmConfig {
+function baseConfig(): AkmConfig {
   return { semanticSearchMode: "auto" };
 }
 
@@ -221,7 +221,7 @@ describe("runMemoryInferencePass — the runner gate", () => {
     // First run: with a runner. Writes one derived memory.
     writeMemory("parent", {}, "Body.");
     compressor = () => sampleDraft();
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     const derivedPath = path.join(tmpStash, "memories", "parent.derived.md");
     expect(fs.existsSync(derivedPath)).toBe(true);
@@ -230,7 +230,7 @@ describe("runMemoryInferencePass — the runner gate", () => {
     compressor = () => {
       throw new Error("must not be called without a runner");
     };
-    await runMemoryInferencePass({ config: configWithLlm(), llmRunner: null, sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), llmRunner: null, sources: sources() });
     expect(fs.existsSync(derivedPath)).toBe(true);
   });
 });
@@ -243,7 +243,7 @@ describe("runMemoryInferencePass — progress", () => {
 
     const events: Array<{ processed: number; total: number; currentRef?: string }> = [];
     const result = await runMemoryInferencePass({
-      config: configWithLlm(),
+      config: baseConfig(),
       sources: sources(),
       reEnrich: false,
       onProgress: (event) => {
@@ -313,7 +313,7 @@ describe("runMemoryInferencePass — enabled", () => {
     };
 
     const result = await runMemoryInferencePass({
-      config: configWithLlm(),
+      config: baseConfig(),
       sources: sources(),
       onProgress: (event) => {
         if (!created && event.processed === 0) {
@@ -481,7 +481,7 @@ describe("runMemoryInferencePass — enabled", () => {
     };
 
     const result = await runMemoryInferencePassImpl({
-      config: configWithLlm(),
+      config: baseConfig(),
       llmRunner: SAMPLE_RUNNER,
       sources: sources(),
       options: {
@@ -505,7 +505,7 @@ describe("runMemoryInferencePass — enabled", () => {
     };
 
     const result = await runMemoryInferencePass({
-      config: configWithLlm(),
+      config: baseConfig(),
       sources: [{ bundleId: slugForPath(tmpStash), path: tmpStash, adapterId: "okf", isDefault: true }],
     });
 
@@ -525,7 +525,7 @@ describe("runMemoryInferencePass — enabled", () => {
       content: "## Root Cause\n\nThe parent had too much noise.\n\n## Reusable Insight\n\nKeep the compressed version.",
     });
 
-    const result = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const result = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     const derivedPath = path.join(tmpStash, "memories", "parent.derived.md");
 
     expect(result).toEqual({
@@ -568,7 +568,7 @@ describe("runMemoryInferencePass — enabled", () => {
     const filePath = writeMemory("parent", { description: "preserve me", tags: "[a, b]" }, "Body.");
     compressor = () => sampleDraft();
 
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     const parentFm = parseFrontmatter(fs.readFileSync(filePath, "utf8"));
     expect(parentFm.data.inferenceProcessed).toBe(true);
@@ -583,8 +583,8 @@ describe("runMemoryInferencePass — enabled", () => {
       return sampleDraft();
     };
 
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     // Second invocation must not call the splitter — the parent is already
     // marked `inferenceProcessed: true`.
@@ -596,7 +596,7 @@ describe("runMemoryInferencePass — enabled", () => {
   test("derived children are themselves filtered out — they don't get re-processed", async () => {
     writeMemory("parent", {}, "Body.");
     compressor = () => sampleDraft();
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     // Now reset the compressor to verify a second run finds no pending memories.
     let secondRunInvocations = 0;
@@ -604,7 +604,7 @@ describe("runMemoryInferencePass — enabled", () => {
       secondRunInvocations += 1;
       return sampleDraft();
     };
-    const second = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const second = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     expect(secondRunInvocations).toBe(0);
     expect(second.considered).toBe(0);
     expect(second.writtenFacts).toBe(0);
@@ -614,7 +614,7 @@ describe("runMemoryInferencePass — enabled", () => {
     const filePath = writeMemory("parent", {}, "Body.");
     compressor = () => undefined;
 
-    const result = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const result = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     expect(result.skippedNoFacts).toBe(1);
     expect(result.splitParents).toBe(0);
     expect(result.writtenFacts).toBe(0);
@@ -638,7 +638,7 @@ describe("runMemoryInferencePass — enabled", () => {
       compressor = () => sampleDraft();
 
       const result = await runMemoryInferencePass({
-        config: configWithLlm(),
+        config: baseConfig(),
         sources: [
           { bundleId: slugForPath(tmpStash), path: tmpStash, isDefault: true },
           { bundleId: slugForPath(cacheDir), path: cacheDir },
@@ -676,7 +676,7 @@ describe("runMemoryInferencePass — enabled", () => {
       return sampleDraft();
     };
 
-    const result = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const result = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     // The whole point of #588: no LLM budget spent on an already-derived parent.
     expect(calls).toBe(0);
@@ -706,7 +706,7 @@ describe("runMemoryInferencePass — enabled", () => {
       return sampleDraft();
     };
 
-    const result = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const result = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     // Only the fresh parent reached the LLM.
     expect(seenBodies).toHaveLength(1);
@@ -750,7 +750,7 @@ describe("runMemoryInferencePass — enabled", () => {
 
     // First pass: child exists → counted as skippedChildExists, and the parent
     // is now marked processed.
-    const first = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const first = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     expect(first.considered).toBe(1);
     expect(first.skippedChildExists).toBe(1);
     expect(first.writtenFacts).toBe(0);
@@ -763,7 +763,7 @@ describe("runMemoryInferencePass — enabled", () => {
     expect(parentFm.data.description).toBe("keep me");
 
     // Second pass: the parent must NOT be re-queued — no longer pending.
-    const second = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const second = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     expect(second.considered).toBe(0);
     expect(second.skippedChildExists).toBe(0);
     // The compressor was never invoked: the first pass pre-check skipped it
@@ -779,7 +779,7 @@ describe("runMemoryInferencePass — enabled", () => {
     compressor = () => sampleDraft();
 
     const result = await runMemoryInferencePass({
-      config: configWithLlm(),
+      config: baseConfig(),
       sources: sources(),
       signal: controller.signal,
     });
@@ -802,7 +802,7 @@ describe("runMemoryInferencePass — bundle selection and parent stamp", () => {
       compressor = () => sampleDraft();
 
       const result = await runMemoryInferencePass({
-        config: configWithLlm(),
+        config: baseConfig(),
         sources: [
           { bundleId: slugForPath(other), path: other, adapterId: "akm" },
           { bundleId: slugForPath(tmpStash), path: tmpStash, adapterId: "akm", isDefault: true },
@@ -826,7 +826,7 @@ describe("runMemoryInferencePass — bundle selection and parent stamp", () => {
     });
     try {
       const result = await runMemoryInferencePass({
-        config: configWithLlm(),
+        config: baseConfig(),
         sources: [{ bundleId: slugForPath(tmpStash), path: tmpStash, adapterId: "akm" }],
       });
       expect(result.considered).toBe(0);
@@ -844,7 +844,7 @@ describe("runMemoryInferencePass — bundle selection and parent stamp", () => {
       return sampleDraft();
     };
 
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     const { data } = parseFrontmatter(fs.readFileSync(parentPath, "utf8"));
     expect(data.inferenceProcessed).toBe(true);

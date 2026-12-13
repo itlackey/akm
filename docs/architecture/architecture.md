@@ -632,7 +632,7 @@ Every helper under `src/llm/` is a **bounded, single-shot, stateless** call.
 Concretely:
 
 - Each public export is either a stateless function (`chatCompletion` performs
-  one HTTP request and keeps nothing between calls; `resolveIndexPassExecution`,
+  one HTTP request and keeps nothing between calls;
   `parseJsonResponse` in `src/core/parse.ts`, …) or a factory that returns a
   one-shot client tied to the symbolic runner/config the caller passes in.
 - No module under `src/llm/` keeps session, conversation, or response state at
