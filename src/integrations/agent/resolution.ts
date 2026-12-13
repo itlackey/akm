@@ -23,7 +23,6 @@
  */
 
 import path from "node:path";
-import { timeoutMilliseconds } from "../../cli/parse-args";
 import { closestMatch } from "../../core/closest-match";
 import {
   type AkmConfig,
@@ -38,8 +37,10 @@ import type { ConnectionConfig, HarnessConfig } from "../../core/config/config-t
 import { apiKeyReference } from "../../core/config/credentials";
 import { deepMergeConfig } from "../../core/config/deep-merge";
 import { type ModelEntry, STANDARD_ALIASES } from "../../core/config/model-aliases";
+import { ConnectionSchema } from "../../core/config/schema/connections";
 import { ConfigError } from "../../core/errors";
 import { type LlmInference, mergeRequestFields } from "../../core/llm-inference";
+import { timeoutMilliseconds } from "../../core/time";
 import { warnOnce } from "../../core/warn";
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../execution/limits";
@@ -57,15 +58,7 @@ export interface ResolveTargetInput {
 }
 
 /** The keys of a connection that akm reads; every other key is a request field. */
-const CONNECTION_OWNED_KEYS = new Set([
-  "endpoint",
-  "apiKey",
-  "apiKeyFile",
-  "models",
-  "contextLength",
-  "timeoutMs",
-  "concurrency",
-]);
+const CONNECTION_OWNED_KEYS: ReadonlySet<string> = new Set(Object.keys(ConnectionSchema.shape));
 
 function present(layer: UnresolvedExecutionDefaults, key: keyof UnresolvedExecutionDefaults): boolean {
   return layer[key] !== undefined;

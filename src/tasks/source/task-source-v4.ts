@@ -23,7 +23,6 @@
  * different, un-prefixed field path, not the same field path.
  */
 
-import { timeoutMilliseconds } from "../../cli/parse-args";
 import {
   asRecord,
   type BoundedDocumentContext,
@@ -47,6 +46,7 @@ import {
   JSON_SCHEMA_SUBSET_SUPPORTED_KEYWORDS,
   validateJsonSchemaSubset,
 } from "../../core/json-schema";
+import { timeoutMilliseconds } from "../../core/time";
 import { warn, warnOnce } from "../../core/warn";
 import {
   applyInputDefaults,

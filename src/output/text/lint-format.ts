@@ -14,7 +14,7 @@
  * exists to render, reused here rather than duplicated.
  */
 
-import type { LintIssue } from "../../core/lint/types";
+import { LINT_RULE_FACTS, type LintIssue, type LintRuleFacts } from "../../core/lint/types";
 import { renderStatusEntries, type StatusEntry } from "./status-list";
 
 /**
@@ -50,30 +50,7 @@ function renderIssueSection(title: string, issues: readonly LintIssue[]): string
   return [`${title} (${issues.length})`, ...renderStatusEntries(issues.map(issueEntry))];
 }
 
-/** Whether `--fix` repairs a rule's findings, and the one-line way to fix them otherwise. */
-const RULE_HELP: Record<string, { fix: boolean; how: string }> = {
-  "unquoted-colon": { fix: true, how: "quote the description value" },
-  "missing-updated": { fix: true, how: "add `updated: YYYY-MM-DD` to the frontmatter" },
-  "orphaned-stub": { fix: true, how: "write the stub's derived file or delete the stub" },
-  "placeholder-stub": { fix: true, how: "replace the placeholder text or delete the file" },
-  "missing-name-or-type": { fix: false, how: "add the missing `name` or `type` to the frontmatter" },
-  "missing-type": { fix: false, how: "add `type` to the frontmatter" },
-  "stale-path": {
-    fix: false,
-    how: 'correct the path; if the line records the past or an example, say so on the line ("formerly", "for example") or put it under a History/Examples heading',
-  },
-  "missing-skill-md": { fix: false, how: "add a SKILL.md to the skill directory" },
-  "invalid-task-yaml": { fix: false, how: "use the .yml extension and valid task YAML" },
-  "missing-ref": { fix: false, how: "correct the ref or create the asset it names" },
-  "redacted-content": { fix: false, how: "restore the original text from version history" },
-  "dangerous-env-key": { fix: false, how: "remove the key from the env file" },
-  "tracked-secrets": {
-    fix: false,
-    how: "`git rm --cached` the file, or list its path under `lint.skip.tracked-secrets`",
-  },
-  "missing-category": { fix: false, how: "add the fact's `category`" },
-  "invalid-workflow-structure": { fix: false, how: "correct the workflow as the detail says" },
-};
+const RULE_FACTS: Readonly<Record<string, LintRuleFacts>> = LINT_RULE_FACTS;
 
 /** Up to three folders (two directory levels at most) holding most of `files`, with their counts. */
 function topFolders(files: readonly string[]): string {
@@ -101,7 +78,7 @@ function renderRuleSummary(
   return [
     `flagged (${flagged.length}); list one rule with \`akm lint --rule <rule>\``,
     ...rules.map(([rule, { findings, assets }]) => {
-      const help = RULE_HELP[rule];
+      const help = RULE_FACTS[rule]?.help;
       const folders = topFolders(flagged.filter((issue) => issue.issue === rule).map((issue) => issue.file));
       return (
         `  ${rule}: ${count(findings, "finding")} in ${count(assets, "asset")}; ${folders}; ` +
@@ -123,7 +100,7 @@ function renderRuleListing(rule: string, flagged: readonly LintIssue[]): string[
   if (flagged.length === 0) return [`${rule}: no findings`];
   const byFile = new Map<string, LintIssue[]>();
   for (const issue of flagged) byFile.set(issue.file, [...(byFile.get(issue.file) ?? []), issue]);
-  const help = RULE_HELP[rule];
+  const help = RULE_FACTS[rule]?.help;
   const lines = [`${rule}: ${count(flagged.length, "finding")} in ${count(byFile.size, "asset")}`];
   if (help) lines.push(`how to fix: ${help.how}`);
   for (const [file, issues] of byFile) {

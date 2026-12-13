@@ -12,6 +12,7 @@
 import type { StashEntryScope } from "../core/adapter/types";
 import { UsageError } from "../core/errors";
 import type { ResolvedProject } from "../core/projects";
+import { timeoutMilliseconds } from "../core/time";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../execution/limits";
 
 // findCittyTopLevelCommand(Index) + CittyArg(s)DefinitionForScan moved to
@@ -84,27 +85,6 @@ export function parseNonNegativeIntFlag(raw: string | undefined, flagName: strin
     );
   }
   return Number(trimmed);
-}
-
-/**
- * The one timeout grammar, for `--timeout` flags and asset `timeout:` fields: bare N
- * is milliseconds, or N with `ms`, `s`, `m`, `h` or `d`. `--since`/`--expires` use the
- * shared duration grammar in core/time.
- */
-const TIMEOUT_UNITS: Readonly<Record<string, number>> = {
-  ms: 1,
-  s: 1000,
-  m: 60_000,
-  h: 3_600_000,
-  d: 86_400_000,
-};
-
-/** A timeout in the `--timeout` grammar as milliseconds, or null when it is not in the grammar. Zero is read as zero. */
-export function timeoutMilliseconds(raw: string): number | null {
-  const match = /^(\d+)(ms|s|m|h|d)?$/.exec(raw.trim());
-  if (!match) return null;
-  const milliseconds = Number(match[1]) * (TIMEOUT_UNITS[match[2] ?? "ms"] as number);
-  return Number.isSafeInteger(milliseconds) ? milliseconds : null;
 }
 
 /** Parse one `--timeout` value to positive milliseconds, or throw a usage error. */

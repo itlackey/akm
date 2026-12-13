@@ -9,7 +9,7 @@
  */
 
 import path from "node:path";
-import { timeoutMilliseconds } from "../../cli/parse-args";
+import { timeoutMilliseconds } from "../../core/time";
 import type { TaskSourceV4Step } from "../source/task-source-v4";
 import type { TaskV3SourceDocument } from "../source-v3";
 import { defaultTaskShell, environmentSnapshot, qualifyOwnedRef } from "./prepare-support";
