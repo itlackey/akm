@@ -29,6 +29,8 @@
 # Usage:  scripts/test-unit.sh            # auto shards (min(nproc, 8))
 #         TEST_SHARDS=4 scripts/test-unit.sh
 set -uo pipefail
+# A hook (or `git rebase --exec`) exports GIT_DIR and friends; git in a test would then act on that repository.
+unset $(git rev-parse --local-env-vars)
 
 cores="$(nproc 2>/dev/null || echo 4)"
 N="${TEST_SHARDS:-$cores}"
