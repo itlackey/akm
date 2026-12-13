@@ -252,15 +252,21 @@ taken. The fused score is then multiplied by
 feedback for the asset (`applyFeedback` in `src/indexer/search/ranking.ts`;
 [`akm feedback`](../reference/cli.md#feedback) says which feedback counts, and
 an asset with none keeps its fused score), and the list is re-sorted, equal
-scores by fully qualified ref (`<bundle>//<conceptId>`). A hit's `score` is
-that adjusted score. One-hit-per-file deduplication, and keeping only
+scores by fully qualified ref (`<bundle>//<conceptId>`). With `--prefer`, the
+score of a preferred hit is then multiplied by 1.02 (`PREFER_WEIGHT`) and the
+list is re-sorted again. Recency then breaks near-ties among dated hits: a
+hit is dated by its `observed` date, else its `updated` date, and each dated
+hit is weighed by `1 + 0.04 × 0.5^(age / 365 days)`, age measured from the
+newest dated hit. The dated hits are reordered among the places dated hits
+already hold; every place keeps its score, undated hits do not move, and
+fewer than two distinct dates change nothing (`applyRecency`). A hit's `score`
+is its score after the feedback and `--prefer` steps. One-hit-per-file deduplication, and keeping only
 the highest-ranked of entries with identical indexed content, then drop entries
 from the sorted list without reordering it. The one exception is a memory and
 the `.derived` twin memory inference wrote beside it: they take one slot, the
 twin is dropped when its parent is among the candidates, and a parent ranked
 below its twin takes the twin's place, so the list can then stop being in
-descending `score` order (a promoted parent keeps its own, lower score; this
-matters only to a minimum-score floor such as `AKM_CURATE_MIN_SCORE`). Nothing else — name, type, tag,
+descending `score` order (a promoted parent keeps its own, lower score). Nothing else — name, type, tag,
 graph, utility score or belief-state signals — changes the order.
 
 Notes:
