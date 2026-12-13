@@ -17,6 +17,7 @@ import { applyStandardPragmas } from "../storage/sqlite-pragmas";
 import { resolveAgentIdentity } from "../workflows/runtime/agent-identity";
 import { cittyComparableName, findCittyTopLevelCommandIndex, toAliasArray } from "./invocation";
 import {
+  DOCTOR_ALIAS_PATHS,
   detailOnly,
   isFailureCategory,
   outcomeKey,
@@ -92,15 +93,7 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
     command = sub;
   }
   result.invokedCommand = [...result.command];
-  const aliases: Record<string, string[]> = {
-    health: ["doctor"],
-    metrics: ["doctor", "metrics"],
-    info: ["doctor", "info"],
-    log: ["doctor", "log"],
-    judge: ["doctor", "judge"],
-    backups: ["doctor", "backups"],
-  };
-  const canonical = aliases[result.command[0] ?? ""];
+  const canonical = DOCTOR_ALIAS_PATHS[result.command[0] ?? ""];
   if (canonical) result.command = [...canonical, ...result.command.slice(1)];
   const flagNames = (definitions: Record<string, ArgDefinition>) => {
     const flags = new Map<string, string>();
