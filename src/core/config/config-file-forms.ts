@@ -230,20 +230,6 @@ export function dropRetiredOutputFormat(raw: Record<string, unknown>, sourcePath
 }
 
 /**
- * Retired `index.<passName>` keys that still validate against the generic
- * per-pass catchall schema (`IndexPassConfigSchema`), so `resolveSchemaAt`
- * below never returns `undefined` for them and the walk would otherwise
- * treat them as a live, ordinary pass. Named here so the same three
- * guarantees apply as any other retired config key: a config setting one keeps
- * loading, is named once by
- * the unknown-key warning, and is dropped only by `akm migrate apply`.
- * `index.graph` (the LLM entity-graph extraction pass) and
- * `index.metadataEnhance` (LLM metadata enrichment) are retired, as is
- * `index.stalenessDetection`.
- */
-const RETIRED_CATCHALL_KEY_PATHS = new Set(["index.graph", "index.metadataEnhance", "index.stalenessDetection"]);
-
-/**
  * Every dotted key in `raw` the schema does not know, at any depth (arrays
  * are not descended). Unknown keys are never an error: they are a typo, or a
  * key another release used. Reads keep them (they round-trip through
@@ -258,7 +244,7 @@ export function unknownConfigKeyPaths(
   const found: string[][] = [];
   for (const key of Object.keys(node).sort()) {
     const keyPath = [...prefix, key];
-    if (RETIRED_CATCHALL_KEY_PATHS.has(keyPath.join(".")) || resolveSchemaAt(keyPath, root) === undefined) {
+    if (resolveSchemaAt(keyPath, root) === undefined) {
       found.push(keyPath);
       continue;
     }

@@ -77,8 +77,6 @@ export type {
   ImproveProcessConfig,
   ImproveProfileConfig,
   ImproveWhere,
-  IndexConfig,
-  IndexPassConfig,
   OutputConfig,
   RegistryConfigEntry,
   SchedulerConfig,

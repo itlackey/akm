@@ -46,7 +46,6 @@ import { ExperimentalConfigSchema } from "./schema/experimental";
 import { FeedbackConfigSchema } from "./schema/feedback";
 import { HarnessesSchema } from "./schema/harnesses";
 import { ImproveConfigSchema } from "./schema/improve";
-import { IndexConfigSchema } from "./schema/index-config";
 import { UsageConfigSchema } from "./schema/local-state";
 import { OutputConfigSchema } from "./schema/output";
 import { CURRENT_CONFIG_VERSION, nonEmptyString, nonNegativeNumber } from "./schema/primitives";
@@ -77,7 +76,6 @@ export {
   TriageProcessConfigSchema,
   ValidationProcessConfigSchema,
 } from "./schema/improve-processes";
-export { IndexConfigSchema, IndexPassConfigSchema } from "./schema/index-config";
 export { OutputConfigSchema } from "./schema/output";
 export { CURRENT_CONFIG_VERSION, LlmInvocationOverridesSchema } from "./schema/primitives";
 export { SchedulerConfigSchema } from "./schema/scheduler";
@@ -118,7 +116,6 @@ export const AkmConfigShape = {
   harnesses: HarnessesSchema.optional(),
   semanticSearchMode: z.enum(["off", "auto"]).default("off"),
   embedding: EmbeddingConnectionConfigSchema.optional(),
-  index: IndexConfigSchema.optional(),
   registries: z.array(RegistryConfigEntrySchema).optional(),
   // `bundles` + `defaultBundle` are the only source configuration shape. The
   // retired `stashDir`/`sources[]`/`installed[]` keys are rejected at load,

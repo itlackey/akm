@@ -59,7 +59,6 @@ async function indexStash(stashDir: string): Promise<void> {
         bundles: { stash: { path: stashDir, writable: true } },
         defaultBundle: "stash",
         defaultWriteTarget: "stash",
-        index: { enrichment: { enabled: false } },
       }),
     ),
   );

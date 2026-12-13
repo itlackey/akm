@@ -359,8 +359,7 @@ describe("0.9 config contract", () => {
     for (const key of [
       "llm",
       "agent",
-      "index.stalenessDetection",
-      "index.memory.endpoint",
+      "index",
       "improve.strategies.mine.processes.feedbackDistillation",
       "improve.strategies.mine.processes.reflect.excludeRefPrefixes",
     ]) {
@@ -369,7 +368,7 @@ describe("0.9 config contract", () => {
     }
   });
 
-  test("index.metadataEnhance is retired: a single warning, an ordinary write keeps it, only akm migrate apply drops it", () => {
+  test("index is retired: a single warning, an ordinary write keeps it, only akm migrate apply drops it", () => {
     writeConfig({
       configVersion: "0.9.0",
       connections: { index: { endpoint: "https://example.test/v1", models: { fast: "test" } } },
@@ -377,9 +376,9 @@ describe("0.9 config contract", () => {
     });
 
     const warnings = captureWarnings(() => {
-      expect(loadUserConfig().index?.connection).toBe("index");
+      expect(loadUserConfig().connections?.index?.endpoint).toBe("https://example.test/v1");
     });
-    const named = warnings.filter((w) => w.includes("index.metadataEnhance"));
+    const named = warnings.filter((w) => w.includes('Unknown config key "index"'));
     expect(named).toHaveLength(1);
     expect(named[0]).toContain(`remove it from ${getConfigPath()}`);
 
@@ -388,14 +387,14 @@ describe("0.9 config contract", () => {
     // silently strip the retired key.
     mutateConfig((current) => ({ ...current, archiveRetentionDays: 30 }));
     const afterOrdinaryWrite = JSON.parse(fs.readFileSync(getConfigPath(), "utf8"));
-    expect(afterOrdinaryWrite.index.metadataEnhance).toEqual({ enabled: true });
+    expect(afterOrdinaryWrite.index).toEqual({ metadataEnhance: { enabled: true }, connection: "index" });
     expect(afterOrdinaryWrite.archiveRetentionDays).toBe(30);
 
     // Only an explicit `akm migrate apply` removes it.
     expect(normalizeConfigFile(getConfigPath(), { apply: true }).applied).toBe(true);
     const afterMigrateApply = JSON.parse(fs.readFileSync(getConfigPath(), "utf8"));
-    expect(afterMigrateApply.index.metadataEnhance).toBeUndefined();
-    expect(afterMigrateApply.index.connection).toBe("index");
+    expect(afterMigrateApply.index).toBeUndefined();
+    expect(afterMigrateApply.archiveRetentionDays).toBe(30);
   });
 
   test("feedback.allowedFailureModes is retired: a config that sets it still loads with one warning, and only akm migrate apply drops it", () => {
