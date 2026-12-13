@@ -252,15 +252,24 @@ taken. The fused score is then multiplied by
 feedback for the asset (`applyFeedback` in `src/indexer/search/ranking.ts`;
 [`akm feedback`](../reference/cli.md#feedback) says which feedback counts, and
 an asset with none keeps its fused score), and the list is re-sorted, equal
-scores by fully qualified ref (`<bundle>//<conceptId>`). A hit's `score` is
-that adjusted score. One-hit-per-file deduplication, and keeping only
-the highest-ranked of entries with identical indexed content, then drop entries
-from the sorted list without reordering it. The one exception is a memory and
-the `.derived` twin memory inference wrote beside it: they take one slot, the
-twin is dropped when its parent is among the candidates, and a parent ranked
-below its twin takes the twin's place, so the list can then stop being in
-descending `score` order (a promoted parent keeps its own, lower score; this
-matters only to a minimum-score floor such as `AKM_CURATE_MIN_SCORE`). Nothing else — name, type, tag,
+scores by fully qualified ref (`<bundle>//<conceptId>`). With `--prefer`, the
+score of a preferred hit is then multiplied by 1.02 (`PREFER_WEIGHT`) and the
+list is re-sorted again. Recency then breaks near-ties among dated hits: a
+hit is dated by its `observed` date, else its `updated` date, and each dated
+hit is weighed by `1 + 0.04 × 0.5^(age / 365 days)`, age measured from the
+newest dated hit, and the dated hits are reordered by that weighted score,
+equal ones by ref, among the places dated hits already hold; every place keeps
+its score, undated hits do not move, and fewer than two distinct dates change
+nothing (`applyRecency`). A hit's `score`
+is its score after the feedback and `--prefer` steps, unless recency moved it:
+a hit that recency moves takes the score that was at the place it moves to.
+One-hit-per-file deduplication, and keeping only the highest-ranked of entries
+with identical indexed content, then drop entries from the sorted list without
+reordering it. The one exception is a memory and the `.derived` twin memory
+inference wrote beside it: they take one slot, the twin is dropped when its
+parent is among the candidates, and a parent ranked below its twin takes the
+twin's place, so the list can then stop being in descending `score` order (a
+promoted parent keeps its own, lower score). Nothing else — name, type, tag,
 graph, utility score or belief-state signals — changes the order.
 
 Notes:
@@ -774,6 +783,7 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/integrations/agent/request-lowering.ts` | lowers a resolved request for a harness or the runtime, reporting what the target cannot carry |
 | `src/integrations/harnesses/` | `HARNESS_REGISTRY` and one folder per harness (thin shells that turn a request into argv, env and stdin) |
 | `src/commands/targets.ts` | the table of connections, harnesses and the work on them that `akm doctor`, `akm doctor info` and `akm setup` print |
+| `src/setup/` | the `akm setup` wizard (`setup.ts`), its steps (`steps/`), the plan it applies (`setup-plan.ts`) and its prompts |
 | `src/sources/provider.ts` | minimal `SourceProvider` interface |
 | `src/sources/providers/` | filesystem / git / website / npm implementations |
 | `src/storage/repositories/` | SQL for `index.db`, `state.db`, and `logs.db` (entries, FTS, proposals, task history, workflow runs, …) |
@@ -790,7 +800,11 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/commands/sources/` | source/stash lifecycle command surface |
 | `src/commands/env/` | env/secret command surface |
 | `src/commands/tasks/` | scheduled-task command surface |
+| `src/tasks/` | task sources (`source/`, `v5/`), scheduling and the OS scheduler backends (`backends/`, `scheduler-sync.ts`), and runs (`prepare/`, `run/`) |
 | `src/commands/agent/` | contribute/agent command surface |
+| `src/workspace/` | the modules behind the namespaces of the `akm-cli/workspace` entry, and their helpers |
+| `src/workspace.ts` | the `akm-cli/workspace` package entry (see [API](../reference/api.md)) |
+| `src/api.ts` | the `akm-cli/api` package entry (in-process recall) |
 | `src/registry/providers/` | registry provider implementations (static-index, skills-sh) |
 | `src/output/shapes/`, `src/output/text/` | JSON-envelope and text-output registries per command — a parallel concern to `src/output/renderers.ts`'s per-asset-type `show` renderers, which register themselves when the module loads |
 | `src/workflows/authoring/` | workflow authoring |
@@ -804,6 +818,7 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/integrations/harnesses/opencode/runtime/` | akm's own runtime: the pinned OpenCode binary, fetched and run as a process |
 | `src/integrations/agent/profiles.ts` | internal spawn descriptors, built from the harness registry |
 | `src/llm/structured-call.ts` | bounded structured-LLM adapter through the common resolved/lowered execution seam |
+| `src/judges/` | the judge registry |
 | `src/integrations/agent/detect.ts` | PATH-based agent CLI detection for `akm setup` |
 
 ---

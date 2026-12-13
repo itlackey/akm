@@ -10,10 +10,7 @@
  * `src/` (no relative `./`/`../` imports into the tree). All four symbols
  * below are self-contained literals/pure functions today, so this file is a
  * pure sink — everything imports FROM it, it imports from nothing internal.
- * The import-cycle ratchet (`scripts/lint-import-cycles.ts`) is shrink-only:
- * a 29th cycle participant is a hard failure, so this file must never gain
- * an internal import that could pull it into an existing knot. Enforced
- * mechanically by `tests/core/recognition-util.test.ts`.
+ * Enforced mechanically by `tests/core/recognition-util.test.ts`.
  */
 
 /** All recognized script extensions for the script asset type. */

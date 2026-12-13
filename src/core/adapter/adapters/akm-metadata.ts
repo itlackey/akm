@@ -29,8 +29,7 @@
  * cycle-sensitive modules whose contributor bodies live in this port — their
  * ONE non-importable helper (`metadata.ts#extractDescriptionFromComments`, a
  * heavy cycle-participant module) is copied verbatim below as
- * {@link extractDescriptionFromComments} rather than imported. Verified:
- * `bun scripts/lint-import-cycles.ts` stays at 18.
+ * {@link extractDescriptionFromComments} rather than imported.
  *
  * ── What is folded, and where it lands on the IndexDocument ──
  *

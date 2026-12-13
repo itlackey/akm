@@ -35,9 +35,8 @@
  *     reasons (explaining what NOT to do, historical context, migration
  *     notes) which are never shipped to an agent - only actual source text
  *     that ends up in a runtime string is. So this root is walked with the
- *     TypeScript compiler API (already a project dependency; see
- *     `scripts/fn-size-core.ts` / `scripts/lint-import-cycles.ts` for the same
- *     pattern) and only the CONTENT of string/template literals is handed to
+ *     TypeScript compiler API (already a project dependency)
+ *     and only the CONTENT of string/template literals is handed to
  *     `TOKEN` - comments and code syntax never reach the regex at all, which
  *     is a stronger exclusion than any hand-written carve-out could give.
  *     This is exactly the blind spot that let the retired colon grammar into

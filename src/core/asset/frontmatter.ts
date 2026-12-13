@@ -279,10 +279,7 @@ export function replaceFrontmatterBlocks(
 
 /**
  * Strip one layer of matching quotes — frontmatter list items are often quoted
- * refs. Written as an explicit char compare rather than a backreference regex
- * on purpose: `scripts/lint-repository-sql.ts`'s comment/string stripper has no
- * regex-literal awareness, so a literal holding an ODD number of quote
- * characters desyncs its state machine and corrupts every match after it.
+ * refs.
  */
 function unquote(value: string): string {
   const trimmed = value.trim();

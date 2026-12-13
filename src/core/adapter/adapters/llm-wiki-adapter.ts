@@ -65,8 +65,7 @@
  * edge from a cycle participant, since neither the barrel nor the registry
  * import anything that imports back into this file. It value-imports only
  * pure leaves (`frontmatter`, `shared`) plus Node builtins + `yaml` (already a
- * runtime dep). Verified: `bun scripts/lint-import-cycles.ts` reports 0 cycle
- * participants with this file present.
+ * runtime dep).
  */
 
 import path from "node:path";
