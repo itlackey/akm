@@ -4,8 +4,9 @@
 
 /**
  * How a recorded invocation is classified, for usage capture (src/cli/usage.ts) and the daily usage report
- * (src/cli/usage-report.ts) alike: its event source, the error code it failed with, which outcomes are failures, and
- * which commands and flags akm's own definitions mark Deprecated.
+ * (src/cli/usage-report.ts) alike: its event source, the error code it failed with, which outcomes are failures,
+ * which commands and flags akm's own definitions mark Deprecated, and the `akm doctor` path each top-level form of a
+ * doctor command is recorded under.
  */
 
 import os from "node:os";
@@ -23,6 +24,16 @@ export const EXIT_CATEGORIES: Readonly<Record<number, string>> = {
   70: "internal",
   75: "transient",
   78: "config",
+};
+
+/** The `akm doctor` path each top-level form of a doctor command is recorded under in the usage report. */
+export const DOCTOR_ALIAS_PATHS: Readonly<Record<string, readonly string[]>> = {
+  health: ["doctor"],
+  metrics: ["doctor", "metrics"],
+  info: ["doctor", "info"],
+  log: ["doctor", "log"],
+  judge: ["doctor", "judge"],
+  backups: ["doctor", "backups"],
 };
 
 let errorCode: string | undefined;

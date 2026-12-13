@@ -16,8 +16,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Bare `akm sync` also pulls every enabled read-only git bundle (fast-forward only), and builds the index once when any bundle brought commits in, so the `core/sync` task keeps every git bundle current. `akm setup` offers the sync task checked until it has been prepared.
 - `akm bundle update` reports each git checkout's `branch`, `revision`, `outcome` (`unchanged`, `fast-forwarded`, `merged` or `pushed`), `ahead` and `uncommitted`, and its text line names work still to sync. AKM Desktop's bundle status counts ahead and behind against `origin/<branch>`, the branch akm fetches, where it used git's upstream, which akm never sets.
 
+### Deprecated
+
+- `akm backups prune` still works, prints a deprecation notice and is removed in 0.11; use `akm doctor backups prune`.
+
 ### Added
 
+- `akm doctor backups prune` exists, with the flags, output and exit codes of `akm backups prune`; `akm-cli/workspace` `backups.prune` runs it.
 - `akm doctor`'s `bundle-checkouts` check warns of a git checkout `akm sync` covers that is off the branch it follows, has commits origin does not have, has files not committed while it has a remote branch, or has a merge or rebase in progress.
 
 ### Removed

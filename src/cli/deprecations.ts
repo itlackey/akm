@@ -50,6 +50,7 @@ const DEPRECATIONS: readonly Deprecation[] = [
   { path: ["log"], use: "`akm doctor log`" },
   { path: ["judge"], use: "`akm doctor judge`" },
   { path: ["improve", "judge"], use: "`akm doctor judge`" },
+  { path: ["backups", "prune"], use: "`akm doctor backups prune`" },
   { path: ["task", "history"], needsRef: true, use: "`akm doctor log --task <id>`" },
   { path: ["task", "history"], flag: "--id", use: "`akm doctor log --task <id>`" },
   {

@@ -66,9 +66,9 @@ Stdout, JSON and exit codes are unchanged, and `--quiet` silences the line. It
 is not printed for `--help`, for a scheduler row's run (`--scheduled`), or for
 commands run by a task, `improve` or an audit (`AKM_EVENT_SOURCE` of `task`,
 `improve` or `audit`). The forms covered are `health`, `metrics`, `info`, `log`,
-`judge`, `improve judge`, every `workflow` command (`run`, `plan`, `status`,
-`list`, `create`, `resume`, `abandon`), `akm run` of a workflow ref or run id
-and a task that runs a workflow (workflows go in 0.11), `agent <ref>`,
+`judge`, `improve judge`, `backups prune`, every `workflow` command (`run`,
+`plan`, `status`, `list`, `create`, `resume`, `abandon`), `akm run` of a workflow
+ref or run id and a task that runs a workflow (workflows go in 0.11), `agent <ref>`,
 `command`, `task run`, `task add`, `task sync`, `task prune`, `task doctor`,
 `task explain`, `task history`, `clone`, `improve report`,
 `improve --show-prompt`, `improve --require-feedback-signal`, `curate --pack`,
@@ -533,6 +533,7 @@ reuse the existing handlers, flags, output shapes and exit codes:
 | `akm doctor prompt <ref>` | [`akm improve <ref> --show-prompt`](#improve) | Inspect the composed reflect prompt without execution or writes |
 | `akm doctor judge` | [`akm judge`](#judge) | List, inspect and evaluate the existing model judges |
 | `akm doctor scheduler sync` | [`akm task sync`](#task) / `akm task prune` | Reconcile or prune the OS scheduler entries |
+| `akm doctor backups prune` | `akm backups prune` | Remove old backups from the data directory |
 | `akm doctor explain <ref>` | [`akm task explain`](#task) / [`akm workflow plan`](#workflow-plan) | Print what a task or workflow would run, without running it |
 | `akm doctor log --task <id>` | [`akm task history`](#task) | One task's run history |
 | `akm doctor metrics improve` | [`akm improve report`](#improve-report) | Improve-run LLM usage and routing report |
@@ -549,6 +550,7 @@ akm doctor judge reflect.quality --schema
 akm doctor scheduler sync --dry-run
 akm doctor scheduler sync --dispatch
 akm doctor scheduler sync --prune --yes
+akm doctor backups prune --dry-run
 akm doctor explain team//tasks/nightly
 akm doctor log --task nightly --limit 20
 akm doctor metrics improve --since 7d
@@ -633,6 +635,34 @@ output flags work before or after the subcommand. Like `info`, `doctor info`
 warns and continues when a flag is unknown. The deprecated forms in the right
 column above print a stderr notice naming the replacement (see
 [Deprecation notices](#deprecation-notices)); their output is unchanged.
+
+#### doctor backups prune
+
+Remove old backups from the data directory. `akm backups prune` is the
+Deprecated form, removed in 0.11. `akm migrate apply` copies each file into
+`backups/<folder>/<timestamp>-<id>/` (`tasks`, `asset-engine-keys`,
+`asset-content-refs`, `bundle-policy`) before it rewrites it, and moves the
+descriptors of the scheduler rows it removes to `backups/scheduler-context/`;
+nothing deletes those copies later; `akm health` reports a `backups/` that has
+grown large (`data-dir-usage`). Nothing reads an old backup back at run time, so
+removing one only gives up restoring that run by hand.
+
+```sh
+akm doctor backups prune --dry-run              # what would go, nothing removed
+akm doctor backups prune                        # prompts; --yes skips the prompt
+akm doctor backups prune --older-than 7d --yes
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--older-than <duration>` | Remove entries last modified longer ago than this (`30d`, `12h`, `3M`; default `30d`). |
+| `--dry-run` | Report the same result and remove nothing. |
+| `--yes`, `-y` | Skip the confirmation prompt, which a non-interactive run requires. |
+
+The newest entry of each folder is always kept, however old, so the latest
+rollback point survives. The result is `{dryRun, olderThan, cutoff, count, bytes,
+folders: [{folder, count, bytes, kept}]}`: what was removed (or would be) in
+total and per folder. A missing `backups/` directory is nothing to prune.
 
 ### info
 
@@ -3042,33 +3072,6 @@ plan. Any `failedSteps` entry
 forces `status: "blocked"` and adds a matching line to `blockers`, so
 `akm migrate status|apply` reports the plan and exits 1 (not the internal-error
 70) the same way it does for any other blocked plan.
-
-### backups prune
-
-Remove old backups from the data directory. `akm migrate apply` copies each
-file into `backups/<folder>/<timestamp>-<id>/` (`tasks`, `asset-engine-keys`,
-`asset-content-refs`, `bundle-policy`) before it rewrites it, and moves the
-descriptors of the scheduler rows it removes to `backups/scheduler-context/`;
-nothing deletes those copies later; `akm health` reports a `backups/` that has grown large (`data-dir-usage`).
-Nothing reads an old backup back at run time, so removing one only gives up
-restoring that run by hand.
-
-```sh
-akm backups prune --dry-run              # what would go, nothing removed
-akm backups prune                        # prompts; --yes skips the prompt
-akm backups prune --older-than 7d --yes
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--older-than <duration>` | Remove entries last modified longer ago than this (`30d`, `12h`, `3M`; default `30d`). |
-| `--dry-run` | Report the same result and remove nothing. |
-| `--yes`, `-y` | Skip the confirmation prompt, which a non-interactive run requires. |
-
-The newest entry of each folder is always kept, however old, so the latest
-rollback point survives. The result is `{dryRun, olderThan, cutoff, count, bytes,
-folders: [{folder, count, bytes, kept}]}`: what was removed (or would be) in
-total and per folder. A missing `backups/` directory is nothing to prune.
 
 ### config
 
