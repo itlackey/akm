@@ -23,7 +23,7 @@ import { _setWarnSinkForTests } from "../../src/core/warn";
 import {
   collectPendingMemories,
   countPendingMemoriesNeedingDecision,
-  runMemoryInferencePass,
+  runMemoryInferencePass as runMemoryInferencePassImpl,
 } from "../../src/indexer/passes/memory-inference";
 import type { SearchSource } from "../../src/indexer/search/search-source";
 import { _setChatCompletionForTests, LlmCallError } from "../../src/llm/client";
@@ -33,6 +33,7 @@ import {
   getLlmCacheEntry,
   upsertLlmCacheEntry,
 } from "../../src/storage/repositories/index-llm-cache-repository";
+import { testLlmRunner } from "../_helpers/llm-runner";
 import { withEnv } from "../_helpers/sandbox";
 import { overrideSeam } from "../_helpers/seams";
 
@@ -96,12 +97,15 @@ function childPath(name: string): string {
   return path.join(tmpStash, "memories", `${name}.derived.md`);
 }
 
+const ENDPOINT = "http://127.0.0.1:1/v1/chat/completions";
+const RUNNER = testLlmRunner({ endpoint: ENDPOINT, model: "scripted", request: {} });
+
 function config(): AkmConfig {
-  return {
-    semanticSearchMode: "off",
-    connections: { index: { endpoint: "http://127.0.0.1:1/v1/chat/completions", models: { fast: "scripted" } } },
-    index: { connection: "index" },
-  };
+  return { semanticSearchMode: "off" };
+}
+
+function runMemoryInferencePass(...args: Parameters<typeof runMemoryInferencePassImpl>) {
+  return runMemoryInferencePassImpl({ llmRunner: RUNNER, ...args[0] });
 }
 
 function sources(): SearchSource[] {
@@ -167,26 +171,17 @@ describe("a successful no-change decision", () => {
 
   test("a cached no-change needs neither a model call nor a materialized credential", async () => {
     writeMemory("note", TOOL_COUNT_NOTE);
-    const keyed: AkmConfig = {
-      semanticSearchMode: "off",
-      connections: {
-        index: {
-          endpoint: "http://127.0.0.1:1/v1/chat/completions",
-          models: { fast: "scripted" },
-          apiKey: "$AKM_NOCHANGE_REQUIRED_KEY",
-        },
-      },
-      index: { connection: "index" },
-    };
+    const keyed = config();
+    const keyedRunner = { ...RUNNER, apiKey: "$AKM_NOCHANGE_REQUIRED_KEY" };
     await withDb(async (db) => {
       // First run has the credential and records the decision.
       await withEnv({ AKM_NOCHANGE_REQUIRED_KEY: "k" }, () =>
-        runMemoryInferencePass({ config: keyed, sources: sources(), db }),
+        runMemoryInferencePass({ config: keyed, llmRunner: keyedRunner, sources: sources(), db }),
       );
       chatCalls = [];
       // The credential is gone: only a cache-only batch may still succeed.
       const second = await withEnv({ AKM_NOCHANGE_REQUIRED_KEY: undefined }, () =>
-        runMemoryInferencePass({ config: keyed, sources: sources(), db }),
+        runMemoryInferencePass({ config: keyed, llmRunner: keyedRunner, sources: sources(), db }),
       );
       expect(second).toMatchObject({ cacheHits: 1, noChange: 1 });
       expect(chatCalls).toHaveLength(0);

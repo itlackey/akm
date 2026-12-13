@@ -18,6 +18,7 @@ import { slugForPath } from "../../src/core/bundle-id";
 import { _setWarnSinkForTests } from "../../src/core/warn";
 import { isPendingMemory, runMemoryInferencePass } from "../../src/indexer/passes/memory-inference";
 import { _setChatCompletionForTests } from "../../src/llm/client";
+import { testLlmRunner } from "../_helpers/llm-runner";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 import { overrideSeam, withSeam } from "../_helpers/seams";
 
@@ -34,13 +35,14 @@ beforeEach(() => {
 });
 afterEach(() => storage.cleanup());
 
+const MEMORY_ENDPOINT = "http://127.0.0.1:1/v1/chat/completions";
+
 function config(writable: boolean) {
   return {
     semanticSearchMode: "off" as const,
     bundles: { stash: { path: storage.stashDir, writable } },
     defaultBundle: "stash",
-    connections: { memory: { endpoint: "http://127.0.0.1:1/v1/chat/completions", models: { fast: "scripted" } } },
-    index: { connection: "memory" },
+    connections: { memory: { endpoint: MEMORY_ENDPOINT, models: { fast: "scripted" } } },
   };
 }
 
@@ -59,6 +61,7 @@ async function run(writable: boolean) {
     () =>
       runMemoryInferencePass({
         config: config(writable),
+        llmRunner: testLlmRunner({ endpoint: MEMORY_ENDPOINT, model: "scripted", request: {} }, "memory"),
         sources: [{ bundleId: slugForPath(storage.stashDir), path: storage.stashDir, isDefault: true, writable }],
       }),
   );
