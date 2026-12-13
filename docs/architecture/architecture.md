@@ -802,7 +802,7 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/commands/tasks/` | scheduled-task command surface |
 | `src/tasks/` | task sources (`source/`, `v5/`), scheduling and the OS scheduler backends (`backends/`, `scheduler-sync.ts`), and runs (`prepare/`, `run/`) |
 | `src/commands/agent/` | contribute/agent command surface |
-| `src/workspace/` | the operations of the `akm-cli/workspace` entry, one module per namespace |
+| `src/workspace/` | the modules behind the namespaces of the `akm-cli/workspace` entry, and their helpers |
 | `src/workspace.ts` | the `akm-cli/workspace` package entry (see [API](../reference/api.md)) |
 | `src/api.ts` | the `akm-cli/api` package entry (in-process recall) |
 | `src/registry/providers/` | registry provider implementations (static-index, skills-sh) |
