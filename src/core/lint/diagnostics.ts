@@ -7,7 +7,7 @@ import { LINT_RULE_FACTS, type LintIssue, type LintIssueType, type LintRuleFacts
 
 /**
  * Every closed {@link LintIssueType} member a current adapter `validate()` can
- * legitimately emit. Anything outside this set folds onto `"adapter-diagnostic"`
+ * legitimately emit: the entries of `LINT_RULE_FACTS` marked `adapter: true`. Anything outside this set folds onto `"adapter-diagnostic"`
  * (see `types.ts`'s doc comment on that member) rather than being dropped.
  */
 const KNOWN_ADAPTER_ISSUE_TYPES: ReadonlySet<string> = new Set(

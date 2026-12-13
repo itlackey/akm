@@ -109,10 +109,11 @@ export const LINT_RULES = Object.keys(LINT_RULE_FACTS) as LintIssueType[];
  * path (`adapters/akm-lint-run.ts`), the sweep's per-file loop, and the
  * sweep's workflow-frontend pass — so a new advisory code cannot be classified
  * correctly in one place and land in `flagged` (exit 1) in another; a finding
- * is never filed by which producer emitted it. A future advisory belongs in
- * BOTH this set and {@link LintIssueType}: an unrecognized code is folded onto
- * `adapter-diagnostic` at the adapter boundary, which is deliberately NOT
- * advisory, so a code missing from the union cannot be routed by this set.
+ * is never filed by which producer emitted it. A rule is declared once, in
+ * {@link LINT_RULE_FACTS}; `advisory: true` on its entry puts it in this set.
+ * An unrecognized code is folded onto `adapter-diagnostic` at the adapter
+ * boundary, which is deliberately NOT advisory, so a code with no entry in
+ * the table cannot be routed by this set.
  *
  * Advisory-ness is deliberately NOT a field on {@link LintIssue}: issues are
  * serialized verbatim by `--format json`, and a new key on every advisory

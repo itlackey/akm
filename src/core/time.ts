@@ -118,7 +118,7 @@ export function parseSinceToIso(since: string): string {
 /**
  * The one timeout grammar, for `--timeout` flags and asset `timeout:` fields: bare N
  * is milliseconds, or N with `ms`, `s`, `m`, `h` or `d`. `--since`/`--expires` use the
- * shared duration grammar in core/time.
+ * shared duration grammar, {@link parseDuration}.
  */
 const TIMEOUT_UNITS: Readonly<Record<string, number>> = {
   ms: 1,
