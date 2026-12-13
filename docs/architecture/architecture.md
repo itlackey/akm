@@ -821,6 +821,28 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/judges/` | the judge registry |
 | `src/integrations/agent/detect.ts` | PATH-based agent CLI detection for `akm setup` |
 
+### Import direction
+
+A module imports from its own layer or a lower one. From top to bottom the layers are:
+
+1. hosts: `src/cli.ts`, `src/cli/`, the `*-cli.ts` files, `src/output/`, `src/workspace/`, `src/workspace.ts`, `src/api.ts`
+2. operations: `src/commands/` (apart from its `*-cli.ts` files, which are hosts), `src/setup/`, `src/migrate/`
+3. domain: `src/core/adapter/`, `src/core/assets/`, `src/sources/`, `src/registry/`, `src/indexer/`, `src/llm/`, `src/integrations/`, `src/execution/`, `src/tasks/`, `src/judges/`, `src/workflows/`
+4. storage: `src/storage/`
+5. the rest of `src/core/`
+
+`bun run lint` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) with `.dependency-cruiser.cjs`. Five rules check part of this order today, not all of it:
+
+- `R1-storage-points-down`: `src/storage/` imports nothing from hosts, operations or domain.
+- `R2-cli-files-only-from-cli`: only CLI composition (`src/cli.ts`, `src/cli/`, other `*-cli.ts` files) imports a `*-cli.ts` file.
+- `R3-domain-not-commands`: domain modules do not import `src/commands/`.
+- `R4-nothing-below-hosts-imports-workspace`: only host code imports `src/workspace/` or `src/workspace.ts`.
+- `R5-upward-import`: `src/core/adapter/` and `src/core/assets/` do not import `src/commands/`, `src/tasks/` or `src/indexer/`.
+
+The exception lists in `.dependency-cruiser.cjs` cover the imports that still point the wrong way. For R1 to R4 a list names importing files, and each one exempts every import of that rule from that file; R5's list names the imported modules. An exception is removed when the import it covers is gone; none is added.
+
+No layer or rule covers `src/assets/`, `src/runtime.ts`, `src/version.ts` or `src/globals.d.ts` yet.
+
 ---
 
 ## Tech Stack

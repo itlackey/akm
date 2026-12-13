@@ -35,9 +35,6 @@
  *                    included), as a property or a destructured name, outside the adapter layer.
  *   entries-sql      raw SQL on the `entries` table or `index_meta` (`FROM entries`, `INSERT INTO index_meta`, ...)
  *                    outside `src/storage/`, `src/core/assets/` and `src/indexer/`.
- *   upward-import    (inside `src/core/adapter/` and `src/core/assets/`) an import of `src/commands/`, `src/tasks/` or
- *                    `src/indexer/`: the adapter layer depends on core only. The modules still imported are listed in
- *                    `UPWARD_ALLOWED`; any other fails.
  *   entry-file-logic `entry.file` as an operand of a comparison, or as a map/set key (`get set has delete add`, `m[entry.file]`,
  *                    `{ [entry.file]: x }`). A `display` or `exec` exemption does not cover it: display is print/format only.
  *                    A test against `undefined` is not logic: a file-less asset has no path to show or run (§7.3).
@@ -74,7 +71,6 @@ const RULES = [
   "store-sniff",
   "entries-sql",
   "entry-file-logic",
-  "upward-import",
 ] as const;
 export type Rule = (typeof RULES)[number];
 /** One violation: where, which rule, the line, and what it was (the callee, module, literal or export name). */
@@ -103,19 +99,6 @@ const REEXPORTABLE_ADAPTER_MODULES = ["src/core/adapter/bundle-adapter", "src/co
 const ENTRIES_SQL_ALLOWED = ["src/storage/", "src/core/assets/", "src/indexer/"];
 /** Registry calls: asset-io flags them outside the layer; the facade is where they belong. */
 const REGISTRY_CALLS = new Set(["adapterForId", "getAdapters"]);
-/** The layers built on the adapter layer, which it must not import... */
-const UPWARD_LAYERS = ["src/commands/", "src/tasks/", "src/indexer/"];
-/** ...but for these modules, still there until what they hold moves down into core. A new one fails; do not add to it. */
-const UPWARD_ALLOWED = [
-  "src/indexer/index-readiness",
-  "src/indexer/index-rows",
-  "src/indexer/materialize-embeddings",
-  "src/indexer/passes/metadata",
-  "src/indexer/scan/drain-dir",
-  "src/indexer/search/search-source",
-  "src/tasks/schedule-gates",
-  "src/tasks/source/parse-task-source",
-];
 const FACADE_INTERNAL_MODULES = ["src/core/assets/bundle", "src/core/assets/asset", "src/core/assets/index-rows"];
 
 /** The reasons an exemption may give, each with what it covers. Allowed path prefixes below use the same words. */
@@ -470,13 +453,6 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
           )
         ) {
           report(node, "adapter-import", target);
-        }
-        if (
-          inAdapterLayer &&
-          UPWARD_LAYERS.some((layer) => target.startsWith(layer)) &&
-          !UPWARD_ALLOWED.includes(target)
-        ) {
-          report(node, "upward-import", target);
         }
         if (!inAdapterLayer && FACADE_INTERNAL_MODULES.includes(target)) report(node, "facade-internal", target);
         if (

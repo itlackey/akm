@@ -96,7 +96,7 @@ what each target holds and where a new test goes.
 
 ```bash
 bun run lint:fix   # Biome with --write; read git diff afterwards
-bun run lint       # what CI runs: Biome, the secret-resolver and shipped-assets lints, the doc-example lint, the lockfile lint
+bun run lint       # what CI runs: Biome, the secret-resolver and shipped-assets lints, the doc-example lint, the lockfile lint, the import-direction rules (dependency-cruiser, `.dependency-cruiser.cjs`)
 ```
 Every pull request runs the fast gate (`bun run check`: lint, types, the unit
 suite), the three architecture checks (`bun run test:architecture`) and the FTA complexity gate (no file may score over 100,
