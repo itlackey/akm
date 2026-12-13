@@ -41,11 +41,17 @@ describe("startup config file flag", () => {
   });
 
   test("dynamic commands retain their config input after command selection", () => {
+    const own: FlagScanCommand = { configFile: false };
     const dynamic: FlagScanCommand = {
       args: root.args,
-      subCommands: { task: { subCommands: { run: {}, explain: {} } }, workflow: { subCommands: { run: {} } }, run: {} },
+      subCommands: {
+        task: { subCommands: { run: own, explain: own } },
+        workflow: { subCommands: { run: own } },
+        doctor: { subCommands: { explain: own } },
+        run: own,
+      },
     };
-    for (const command of [["task", "run"], ["task", "explain"], ["workflow", "run"], ["run"]]) {
+    for (const command of [["task", "run"], ["task", "explain"], ["workflow", "run"], ["doctor", "explain"], ["run"]]) {
       expect(consumeConfigFileFlag(dynamic, [...command, "ref", "--config", "input.json"])).toEqual({
         file: undefined,
         args: [...command, "ref", "--config", "input.json"],
@@ -59,7 +65,10 @@ describe("startup config file flag", () => {
   test("inherited arity identifies dynamic paths across intermediate group flags", () => {
     const dynamic: FlagScanCommand = {
       args: { ...root.args, format: { type: "string" } },
-      subCommands: { task: { subCommands: { run: {}, explain: {} } }, workflow: { subCommands: { run: {} } } },
+      subCommands: {
+        task: { subCommands: { run: { configFile: false }, explain: { configFile: false } } },
+        workflow: { subCommands: { run: { configFile: false } } },
+      },
     };
     for (const command of [
       ["task", "run"],

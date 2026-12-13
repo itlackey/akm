@@ -59,6 +59,13 @@ export interface FlagScanCommand {
     { readonly type?: string; readonly alias?: string | readonly string[]; readonly hidden?: boolean }
   >;
   readonly subCommands?: Record<string, FlagScanCommand> | undefined;
+  /**
+   * `false` when the command owns a dynamic namespace of named inputs (a workflow's parameters, a task's inputs),
+   * which may include `config`: `--config` after the command is then an input, not the file selector, and its long
+   * options are not rejected by the generic flag scan. The command checks them against the frozen plan or task
+   * source's own contract from inside its body, where `runWithJsonErrors` renders the JSON envelope.
+   */
+  readonly configFile?: false;
 }
 
 /** The command a flag scan resolves `path` to, as the root of its tree. */
@@ -174,11 +181,10 @@ export function consumeConfigFileFlag(
 ): { file: string | undefined; args: string[] } {
   const rawArgs = invocation.ownArgs;
   const known = collectKnownArgs(root, rawArgs);
-  // These legacy commands accept arbitrary named inputs, including `config`.
+  // A command that accepts arbitrary named inputs, including `config`, owns `--config` after its name.
   // Only the prefix before the top-level command belongs to the global flag.
-  const dynamic = new Set(["task run", "task explain", "workflow run", "run"]);
   const topLevel = findCittyTopLevelCommandIndex(rawArgs, (root.args ?? {}) as CittyArgsDefinitionForScan);
-  const end = dynamic.has(known.path.join(" ")) && topLevel >= 0 ? topLevel : rawArgs.length;
+  const end = known.command.configFile === false && topLevel >= 0 ? topLevel : rawArgs.length;
   let selected: string | undefined;
   const forwarded: string[] = [];
   let index = 0;
@@ -286,23 +292,6 @@ function warnUnknownFlag(shown: string, known: KnownArgs): void {
   warn(`[akm ${known.path.join(" ")}] ignoring unknown flag "${shown}" — run with --help to see its accepted flags.`);
 }
 
-// `run` delegates flag validation to its selected executor.
-// `workflow run`, `task run`, and `task explain` each own one deliberately
-// dynamic namespace: long options become exact-name parameter/input flags
-// and are checked against the frozen plan / task source's own contract
-// before this gate would otherwise reject them (task run's
-// UNKNOWN_FLAG/INPUT_BINDING_INVALID must be raised from INSIDE the command
-// body, where runWithJsonErrors renders the JSON envelope, not from this
-// generic pre-dispatch gate; `task explain` reuses the identical
-// `parseTaskInputFlags` scanner, so it needs the identical exemption).
-const DYNAMIC_INPUT_COMMANDS: ReadonlySet<string> = new Set([
-  "workflow run",
-  "task run",
-  "task explain",
-  "doctor explain",
-  "run",
-]);
-
 /** The commands whose tokens after their target (a ref or a task id) are checked by the command, which knows what that target declares. */
 const CHECKED_AFTER_TARGET: ReadonlySet<string> = new Set(["run", "task run", "task explain", "doctor explain"]);
 
@@ -328,7 +317,7 @@ export function assertKnownFlags(
     );
     if (target >= 0) ownArgs = ownArgs.slice(0, rawArgs.length - known.commandArgs.length + target + 1);
   }
-  const dynamicWorkflowParams = DYNAMIC_INPUT_COMMANDS.has(known.path.join(" "));
+  const dynamicWorkflowParams = known.command.configFile === false;
   const tolerant = TOLERANT_COMMANDS.has(known.path.join(" "));
 
   for (let i = 0; i < ownArgs.length; i += 1) {
@@ -443,7 +432,7 @@ export function assertNoStrayPositionals(root: FlagScanCommand, rawArgs: readonl
   if (known.path[0] === "help") return;
   const command = known.path.join(" ");
   // A dynamic input's value (`--scope all`) is not a positional, and only the command knows its inputs.
-  if (DYNAMIC_INPUT_COMMANDS.has(command) || OWN_POSITIONALS.has(command)) return;
+  if (known.command.configFile === false || OWN_POSITIONALS.has(command)) return;
 
   const declared = Object.values(known.command.args ?? {}).filter((def) => def.type === "positional").length;
   const separator = known.commandArgs.indexOf("--");

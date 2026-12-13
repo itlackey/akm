@@ -269,7 +269,8 @@ export function formatUpdatePlain(r: Record<string, unknown>): string {
     lines.push(`update: ${item.id} ${status}`);
   }
   for (const item of plainSynced ?? []) {
-    const status = item.kind === "filesystem" ? "reconciled (filesystem)" : `synced (${item.kind})`;
+    const status =
+      item.kind === "git" || item.kind === "website" ? `synced (${item.kind})` : `reconciled (${item.kind})`;
     lines.push(`update: ${item.id} ${status}${formatCheckoutState(item)}`);
   }
   for (const item of skipped ?? []) {

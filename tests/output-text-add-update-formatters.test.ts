@@ -112,6 +112,14 @@ describe("formatUpdatePlain", () => {
     expect(text).toBe("update: local reconciled (filesystem)");
   });
 
+  it("renders a location as reconciled", () => {
+    const text = formatUpdatePlain({
+      processed: [],
+      plainSynced: [{ id: "keyring", kind: "location", ref: "akm" }],
+    });
+    expect(text).toBe("update: keyring reconciled (location)");
+  });
+
   it("reports skipped plain sources instead of omitting them (R-015)", () => {
     // R-015 repro: `akm bundle update --all` against a stash with only plain sources
     // returned processed: [] and rendered "nothing to update", never

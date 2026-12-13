@@ -427,7 +427,7 @@ export interface UpdateResultItem {
  */
 export interface UpdatePlainSyncedItem {
   id: string;
-  kind: "filesystem" | "git" | "website";
+  kind: "filesystem" | "git" | "website" | "location";
   ref: string;
   /** A git checkout's branch after the update. */
   branch?: string;
