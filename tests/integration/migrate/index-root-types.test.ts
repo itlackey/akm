@@ -91,3 +91,21 @@ test("indexRootTypes re-files root files an older akm typed by the bundle's fold
   expect(rootTypes()).toEqual({ agents: "knowledge", workflows: "knowledge" });
   expect(inspectIndexRootTypes().status).toBe("current");
 });
+
+test("indexRootTypes leaves a bundle nested inside another bundle's root alone", async () => {
+  const outer = path.join(storage.root, "outer");
+  const inner = path.join(outer, "agents");
+  fs.mkdirSync(path.join(outer, "knowledge"), { recursive: true });
+  fs.writeFileSync(path.join(outer, "knowledge", "m.md"), "---\ndescription: Note.\n---\n# Note\n");
+  fs.mkdirSync(inner, { recursive: true });
+  fs.writeFileSync(path.join(inner, "AGENTS.md"), "# Agents\n\nHow to work in this repository.\n");
+  fs.writeFileSync(path.join(inner, "reviewer.md"), "---\ndescription: Reviews.\nmodel: x\n---\n# Reviewer\n");
+  saveConfig({
+    semanticSearchMode: "off",
+    bundles: { main: { path: outer, adapter: "akm", writable: true }, inner: { path: inner, adapter: "akm" } },
+    defaultBundle: "main",
+  });
+  await akmIndex({ stashDir: outer, full: true });
+
+  expect(inspectIndexRootTypes().status).toBe("current");
+});

@@ -44,13 +44,16 @@ function rootFilesNamedByFolder(root: BundleRoot): string[] {
 /** Read-only: the root files of akm bundles whose index row is not what the adapter gives them. */
 export function inspectIndexRootTypes(): IndexRootTypesStatus {
   const wrong = new Map<string, number>();
-  const candidates = bundleRoots(loadConfig()).filter(
+  const all = bundleRoots(loadConfig());
+  const candidates = all.filter(
     (root) => (root.adapter ?? detectAdapterId(root.root)) === "akm" && rootFilesNamedByFolder(root).length > 0,
   );
   if (candidates.length > 0) {
+    const roots = all.map((other) => safeRealpath(other.root));
     readUsableIndex((db) => {
       for (const root of candidates) {
         const folder = path.basename(root.root);
+        const mine = safeRealpath(root.root);
         const isRootFile = (key: string) => !key.includes("/") && typedByFolder(folder, key);
         // The files the indexer gives a row: its listing keeps one file per concept.
         const expected = new Map<string, string>();
@@ -66,11 +69,22 @@ export function inspectIndexRootTypes(): IndexRootTypesStatus {
             expected.set(safeRealpath(path.join(root.root, entry.key)), recognized.type);
         }
         const stored = new Map<string, string>();
-        for (const row of getEntriesByDir(db, safeRealpath(root.root))) {
-          if (path.dirname(row.filePath) === safeRealpath(root.root) && isRootFile(path.basename(row.filePath))) {
+        for (const row of getEntriesByDir(db, mine)) {
+          if (
+            row.bundleId === root.bundleId &&
+            path.dirname(row.filePath) === mine &&
+            isRootFile(path.basename(row.filePath))
+          ) {
             stored.set(row.filePath, row.entry.type);
           }
         }
+        // Where another bundle's root contains this one, the bundle the indexer reads first indexes the directory, so a
+        // file with no row under this bundle may belong to the other.
+        const nested = roots.some((other) => {
+          const relative = path.relative(other, mine);
+          return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+        });
+        if (nested) for (const file of expected.keys()) if (!stored.has(file)) expected.delete(file);
         const disagree = [...new Set([...expected.keys(), ...stored.keys()])].filter(
           (file) => expected.get(file) !== stored.get(file),
         );
