@@ -92,7 +92,7 @@ place of `smartMdMatcher`, so the id of a file never depends on its content.
 | 19 | `type: workflow` in frontmatter | `workflow` |
 | 18 | `agent` in frontmatter | `command` |
 | 18 | `$ARGUMENTS`, `$1`, `$2`, or `$3` in the body, only when no ancestor directory declares a type and the file is not a nested skill resource | `command` |
-| 15 | immediate parent directory declares a type | that type |
+| 15 | the file's folder in the bundle declares a type | that type |
 | 10 | an ancestor directory declares a type | that type |
 | 8 | `model` in frontmatter, nothing stronger | `agent` |
 | 5 | any other `.md` | `knowledge` |
@@ -109,6 +109,8 @@ Directories that declare a type (`DIR_TYPE_MAP`) and the files they accept:
 | `tasks/` | `task` | `.yml` |
 | `env/` | `env` | `.env` and `*.env` |
 | `secrets/` | `secret` | any file except `.lock` and `.sensitive` |
+
+A bundle's own folder declares nothing: a file at the root of a bundle in a folder named `skills` or `agents` is typed like a file at the root of any bundle.
 
 A `README.md` in a typed directory is not the directory's type; it is indexed
 as `knowledge`. Body placeholders do not override directory declarations:

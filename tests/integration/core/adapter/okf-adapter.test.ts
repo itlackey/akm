@@ -52,7 +52,6 @@ function synthetic(relPath: string, content: string): FileContext {
     key: relPath,
     ext: path.extname(relPath).toLowerCase(),
     fileName: path.basename(relPath),
-    parentDir: path.basename(path.dirname(relPath)),
     parentDirAbs: path.dirname(path.join(FIXTURE_ROOT, relPath)),
     ancestorDirs: path.dirname(relPath) === "." ? [] : path.dirname(relPath).split("/"),
     stashRoot: FIXTURE_ROOT,

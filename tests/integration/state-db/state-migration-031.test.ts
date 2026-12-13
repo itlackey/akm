@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
-import { getStateMigrationSafety, STATE_MIGRATIONS } from "../../../src/core/state/migrations";
+import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
 import { openStateDatabase, openStateReadSnapshot } from "../../../src/core/state-db";
 import { BUNDLE_ID_COLUMNS } from "../../../src/storage/bundle-id-columns";
 import { openDatabase } from "../../../src/storage/database";
@@ -75,10 +75,6 @@ const bundleIds = (db: ReturnType<typeof openStateDatabase>): Record<string, str
   );
 
 describe("migration 031-bundle-id-columns", () => {
-  test("is classified so the database is copied first", () => {
-    expect(getStateMigrationSafety(MIGRATION_ID)).toBe("historical-destructive");
-  });
-
   test("a fresh database has bundle_id and no stash_dir in the three tables", () => {
     const db = openStateDatabase(statePath());
     try {

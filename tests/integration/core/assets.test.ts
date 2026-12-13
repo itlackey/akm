@@ -119,7 +119,6 @@ describe("finding an asset in one bundle — closed-form candidates (#857)", () 
         key: "vendor/tools/deploy.md",
         ext: ".md",
         fileName: "deploy.md",
-        parentDir: "tools",
         parentDirAbs: path.dirname(target),
         ancestorDirs: ["vendor", "tools"],
         stashRoot: root,

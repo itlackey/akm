@@ -4,7 +4,7 @@
 
 /**
  * `akm health` used to let the managed `openStateDatabase` call throw when
- * state.db held a pending historical-destructive migration
+ * state.db held a pending migration that dropped schema
  * (018-drop-dead-lane-schema) — the whole command crashed with a config-error
  * exit (78) instead of reporting. Bundlers (OpenPalm) grepped the refusal's
  * error text to detect this case; the `state-db-migrations` hard check is the
@@ -61,7 +61,7 @@ function findHardCheck(result: Awaited<ReturnType<typeof akmHealth>>, name: stri
   return found;
 }
 
-test("health's own open applies a pending historical-destructive migration and reports it", async () => {
+test("health's own open applies a pending 031-bundle-id-columns migration and reports it", async () => {
   const file = getStateDbPath();
   seedBefore031(file);
 

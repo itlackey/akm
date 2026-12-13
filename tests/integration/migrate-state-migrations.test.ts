@@ -7,7 +7,7 @@
  * its current shape, pending state.db migrations, then the steps over files
  * and records. These prove the two steps the CLI proper refuses to do on its
  * own -- the config rewrite (retired keys dropped), and the
- * historical-destructive state migration an ordinary open refuses (#895).
+ * `031-bundle-id-columns` state migration an ordinary open refuses (#895).
  *
  * Integration: seeds and opens a real state.db under an isolated data dir.
  */

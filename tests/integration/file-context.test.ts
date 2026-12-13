@@ -58,7 +58,6 @@ describe("buildFileContext", () => {
     expect(ctx.relPath).toBe("scripts/azure/deploy.sh");
     expect(ctx.ext).toBe(".sh");
     expect(ctx.fileName).toBe("deploy.sh");
-    expect(ctx.parentDir).toBe("azure");
     expect(ctx.ancestorDirs).toEqual(["scripts", "azure"]);
     expect(ctx.stashRoot).toBe(root);
   });
@@ -816,7 +815,6 @@ describe("walkStashFlat", () => {
     expect(deployCtx).toBeDefined();
     expect(deployCtx?.relPath).toBe("scripts/azure/deploy.sh");
     expect(deployCtx?.ext).toBe(".sh");
-    expect(deployCtx?.parentDir).toBe("azure");
     expect(deployCtx?.ancestorDirs).toEqual(["scripts", "azure"]);
     expect(deployCtx?.content()).toBe("#!/bin/bash\necho deploy\n");
   });
