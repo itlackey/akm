@@ -13,7 +13,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { getStateMigrationSafety, STATE_MIGRATIONS } from "../../../src/core/state/migrations";
+import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
 import { openStateDatabase } from "../../../src/core/state-db";
 import { openDatabase } from "../../../src/storage/database";
 import { listUsageEventRows } from "../../../src/storage/repositories/metrics-repository";
@@ -39,10 +39,6 @@ function plan(db: ReturnType<typeof openDatabase>, sql: string, ...params: strin
 }
 
 describe("migration 030-usage-events-created-at-index", () => {
-  test("is classified additive", () => {
-    expect(getStateMigrationSafety(MIGRATION_ID)).toBe("additive");
-  });
-
   test("upgrades a pre-030 database, keeps its rows, and is idempotent", () => {
     const file = statePath();
     const seeded = openDatabase(file);

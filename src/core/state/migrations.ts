@@ -9,8 +9,12 @@
 // fresh one records the same ledger. A ledger shorter than the baseline is
 // below the floor and refused (`src/core/state-db.ts`). Migrations after the
 // baseline are APPENDED and an id is NEVER renumbered or reordered (that would
-// corrupt the schema_migrations ledger on deployed databases). The shared
-// runner at src/storage/sqlite-migrations.ts applies them in array order.
+// corrupt the schema_migrations ledger on deployed databases). A migration only
+// adds: it takes away no table or column, and a column it adds to an existing
+// table is nullable or has a default, because an older akm (a plugin's bundled
+// one) keeps reading and writing a database a newer akm migrated
+// (tests/contracts/state-migrations-only-add.test.ts). The shared runner at
+// src/storage/sqlite-migrations.ts applies them in array order.
 
 import { assertMigrationRegistry, type Migration } from "../../storage/sqlite-migrations";
 
@@ -365,11 +369,10 @@ export const STATE_MIGRATIONS: readonly Migration[] = [
   // ledger's primary key and the indexes; the two indexes are recreated under
   // names that say what they hold.
   //
-  // A state.db this migration has run on cannot be read by an akm that
-  // predates it (§0.2 A14, docs/architecture/persisted-data-compat.md), so it
-  // is classified as a rebuild the operator may want to undo:
-  // `openStateDatabase` copies an existing state.db to
-  // `state.db.pre-031-bundle-id-columns.bak` first.
+  // It is the one migration that takes a column away: a state.db it has run on
+  // cannot be used for proposals or improve state by an akm that predates it
+  // (docs/architecture/persisted-data-compat.md), so `openStateDatabase` copies
+  // an existing state.db to `state.db.pre-031-bundle-id-columns.bak` first.
   {
     id: "031-bundle-id-columns",
     up: `

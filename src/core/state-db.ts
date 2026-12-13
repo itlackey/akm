@@ -35,12 +35,13 @@
  * is refused with the floor's remedy before anything is changed
  * ({@link assertStateLedger}). A ledger carrying ids this akm does not know was
  * written by a newer akm: the open continues with the schema this version knows
- * and warns once ({@link warnNewerStateLedger}). Before a migration that drops
- * schema (`031-bundle-id-columns`, which an older akm cannot read past; see
- * `STATE_MIGRATION_SAFETY_BY_ID`) runs against an existing database, the
- * database is copied beside itself to `state.db.pre-<id of the first such
- * pending migration>.bak` with `VACUUM INTO` — a plain sibling copy the
- * operator can open, nothing more. A ledger that DIVERGES from this akm's
+ * and warns once ({@link warnNewerStateLedger}): migrations only add tables and
+ * columns (`tests/contracts/state-migrations-only-add.test.ts`), so that schema
+ * is still there. Before `031-bundle-id-columns`, the one migration that took a
+ * column away (akm 0.10.261130 and older cannot read past it), runs against an
+ * existing database, the database is copied beside itself to
+ * `state.db.pre-031-bundle-id-columns.bak` with `VACUUM INTO` — a plain sibling
+ * copy the operator can open, nothing more. A ledger that DIVERGES from this akm's
  * registry is refused (`assertMigrationLedger`). Every open then rewrites a row that
  * still names its bundle by root (rows migration 031 carried over) to the
  * bundle's id, once a config can be read (`convertPathBundleIds`).

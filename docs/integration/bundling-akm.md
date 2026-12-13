@@ -45,9 +45,9 @@ In order, every run applies (or, under `status`, plans):
    each retired key becomes is the table in
    [Configuration](../reference/configuration.md#the-engines-form).
 2. **Pending `state.db` migrations** (`stateMigrations`). Any command that opens
-   `state.db` applies them; this step does it up front and reports what ran. A
-   migration that drops schema first copies the file to
-   `state.db.pre-<migrationId>.bak`. See
+   `state.db` applies them; this step does it up front and reports what ran.
+   `031-bundle-id-columns`, the one migration that takes a column away, first
+   copies the file to `state.db.pre-031-bundle-id-columns.bak`. See
    [One-way state.db](#one-way-note-statedb-migrations-are-one-way) below.
 3. **Task files** (`taskFilesV5`): every v4 task file, and a task or workflow
    file named on the command line (`akm migrate apply <file>...`), converted to
@@ -301,9 +301,14 @@ unusable file warns and indexes normally.
 ## One-way note: `state.db` migrations are one-way
 
 Once a migration has run against `state.db`, there is no downgrade path. An
-**older** akm that later opens the same file continues with the schema it knows
-and warns once that the database is newer; upgrade akm if its output looks
-incomplete. If you need the ability to roll back a bundled akm version, take
-your own backup of the whole data directory (`$AKM_DATA_DIR`) before running
-`akm upgrade`/`akm migrate apply`. The `state.db.pre-<migrationId>.bak` copy
-described above covers the one schema-dropping step, not a general rollback.
+**older** akm that later opens the same file, such as a bundled akm beside a
+newer one on `PATH`, continues with the schema it knows and warns once that the
+database is newer; upgrade akm if its output looks incomplete. It keeps working
+because a `state.db` migration only adds tables and columns. The exception is
+`031-bundle-id-columns`: on a `state.db` past it, akm 0.10.261130 and older fail
+their proposal and improve commands (exit 70, `no such column: stash_dir`), so
+a bundled akm that old must be updated. If you need the ability to roll back a
+bundled akm version, take your own backup of the whole data directory
+(`$AKM_DATA_DIR`) before running `akm upgrade`/`akm migrate apply`. The
+`state.db.pre-031-bundle-id-columns.bak` copy described above covers that one
+step, not a general rollback.
