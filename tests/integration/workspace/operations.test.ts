@@ -12,7 +12,7 @@ import { CONFLICT_CODES } from "../../../src/core/errors";
 import { readEvents } from "../../../src/core/events";
 import { acquireAssetMutationLease } from "../../../src/core/index-writer-lock";
 import { akmIndex } from "../../../src/indexer/indexer";
-import { assets, documents, proposals, sensitive } from "../../../src/workspace";
+import { assets, backups, documents, proposals, sensitive } from "../../../src/workspace";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
@@ -192,4 +192,14 @@ test("createKnowledge writes, indexes and records the import as `akm import -` d
   expect(await code(documents.createKnowledge({ bundle: "stash", name: "fresh", content: "Again.\n" }))).toBe(
     "RESOURCE_ALREADY_EXISTS",
   );
+});
+
+test("backups.prune runs `akm doctor backups prune` and returns its result", async () => {
+  expect(await backups.prune({ dryRun: true, olderThan: "7d" })).toMatchObject({
+    dryRun: true,
+    olderThan: "7d",
+    count: 0,
+    bytes: 0,
+    folders: [],
+  });
 });

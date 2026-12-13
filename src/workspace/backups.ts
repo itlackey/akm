@@ -8,13 +8,14 @@ import { UsageError } from "../core/errors";
 import { runCli } from "./cli-child";
 
 /**
- * `akm backups prune`: remove backups older than `olderThan` (a duration such as `30d`; default 30d), keeping the newest
+ * `akm doctor backups prune`: remove backups older than `olderThan` (a duration such as `30d`; default 30d), keeping the newest
  * of each folder. `dryRun` reports what would be removed and removes nothing; a real run needs `confirm`.
  */
 export async function prune(input: { olderThan?: string; dryRun?: boolean; confirm?: boolean } = {}) {
   const dryRun = input.dryRun === true;
   if (!dryRun && input.confirm !== true) throw new UsageError("Confirm removing the old backups first.");
   return runCli([
+    "doctor",
     "backups",
     "prune",
     ...(dryRun ? ["--dry-run"] : ["--yes"]),
