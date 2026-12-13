@@ -3,35 +3,18 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { Diagnostic } from "../adapter/types";
-import type { LintIssue, LintIssueType } from "./types";
+import { LINT_RULE_FACTS, type LintIssue, type LintIssueType, type LintRuleFacts } from "./types";
 
 /**
  * Every closed {@link LintIssueType} member a current adapter `validate()` can
  * legitimately emit. Anything outside this set folds onto `"adapter-diagnostic"`
  * (see `types.ts`'s doc comment on that member) rather than being dropped.
  */
-const KNOWN_ADAPTER_ISSUE_TYPES: ReadonlySet<string> = new Set<LintIssueType>([
-  "unquoted-colon",
-  "missing-updated",
-  "stale-path",
-  "missing-ref",
-  "missing-type",
-  "missing-name-or-type",
-  "missing-skill-md",
-  // The `akm-task` adapter's own code, reported by `akm lint` for a
-  // malformed or misnamed task file; without it here, a genuine
-  // task finding would arrive folded onto `adapter-diagnostic`.
-  "invalid-task-yaml",
-  "dangerous-env-key",
-  "uncited-raw",
-  "missing-description",
-  "broken-xref",
-  "broken-source",
-  "shadowed-spelling",
-  "type-from-content",
-  "invalid-workflow-structure",
-  "workflow-warning",
-]);
+const KNOWN_ADAPTER_ISSUE_TYPES: ReadonlySet<string> = new Set(
+  Object.entries<LintRuleFacts>(LINT_RULE_FACTS)
+    .filter(([, facts]) => facts.adapter)
+    .map(([rule]) => rule),
+);
 
 /** Map one adapter {@link Diagnostic} onto a {@link LintIssue} — see `types.ts`'s `"adapter-diagnostic"` doc comment for the open→closed reconciliation. */
 export function diagnosticToLintIssue({ ref, ...diag }: Diagnostic): LintIssue {

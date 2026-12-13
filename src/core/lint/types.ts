@@ -7,23 +7,49 @@ import type { StalePathFields } from "../asset/stale-path";
 import type { AkmConfig } from "../config/config";
 import type { MovedRefs, ReadMoves } from "./moved-refs";
 
-/** Every rule `akm lint` reports; a rule name in `lint.skip` or `--rule` is one of these. */
-export const LINT_RULES = [
-  "unquoted-colon",
-  "missing-updated",
-  "orphaned-stub",
-  "placeholder-stub",
-  "missing-name-or-type",
-  "missing-type",
-  "stale-path",
-  "missing-skill-md",
-  "invalid-task-yaml",
-  "missing-ref",
-  "redacted-content",
-  "dangerous-env-key",
-  "tracked-secrets",
-  "invalid-workflow-structure",
-  "missing-category",
+/** What is known about one lint rule; every field is optional and absent means "no". */
+export interface LintRuleFacts {
+  /** A non-akm adapter `validate()` may emit this rule; any other adapter code folds onto `adapter-diagnostic`. */
+  readonly adapter?: true;
+  /** Findings of this rule are ADVISORY: see {@link ADVISORY_LINT_ISSUES}. */
+  readonly advisory?: true;
+  /** Whether `--fix` repairs this rule's findings. */
+  readonly fix?: boolean;
+  /** The one-line way to fix this rule's findings. */
+  readonly how?: string;
+}
+
+/** Every rule `akm lint` reports, with what is known about it; a rule name in `lint.skip` or `--rule` is one of these keys. */
+export const LINT_RULE_FACTS = {
+  "unquoted-colon": { adapter: true, fix: true, how: "quote the description value" },
+  "missing-updated": { adapter: true, fix: true, how: "add `updated: YYYY-MM-DD` to the frontmatter" },
+  "orphaned-stub": { fix: true, how: "write the stub's derived file or delete the stub" },
+  "placeholder-stub": { fix: true, how: "replace the placeholder text or delete the file" },
+  "missing-name-or-type": {
+    adapter: true,
+    fix: false,
+    how: "add the missing `name` or `type` to the frontmatter",
+  },
+  "missing-type": { adapter: true, fix: false, how: "add `type` to the frontmatter" },
+  "stale-path": {
+    adapter: true,
+    fix: false,
+    how: 'correct the path; if the line records the past or an example, say so on the line ("formerly", "for example") or put it under a History/Examples heading',
+  },
+  "missing-skill-md": { adapter: true, fix: false, how: "add a SKILL.md to the skill directory" },
+  // The `akm-task` adapter's own code, reported by `akm lint` for a
+  // malformed or misnamed task file; without `adapter` here, a genuine
+  // task finding would arrive folded onto `adapter-diagnostic`.
+  "invalid-task-yaml": { adapter: true, fix: false, how: "use the .yml extension and valid task YAML" },
+  "missing-ref": { adapter: true, fix: false, how: "correct the ref or create the asset it names" },
+  "redacted-content": { fix: false, how: "restore the original text from version history" },
+  "dangerous-env-key": { adapter: true, fix: false, how: "remove the key from the env file" },
+  "tracked-secrets": {
+    fix: false,
+    how: "`git rm --cached` the file, or list its path under `lint.skip.tracked-secrets`",
+  },
+  "invalid-workflow-structure": { adapter: true, fix: false, how: "correct the workflow as the detail says" },
+  "missing-category": { fix: false, how: "add the fact's `category`" },
   /**
    * A file the sweep reached but could not finish checking — the per-file
    * dispatch threw (unreadable mid-run, a `--fix` write that failed in a way
@@ -32,7 +58,7 @@ export const LINT_RULES = [
    * and the caller learned neither which file failed nor which fixes had
    * already landed on disk (issue #761).
    */
-  "lint-failed",
+  "lint-failed": {},
   // ── non-akm adapter `validate()` codes (akm) ──
   //
   // These four are `llm-wiki`'s native structural checks
@@ -40,14 +66,14 @@ export const LINT_RULES = [
   // dispatches every non-akm bundle through its OWN adapter's `validate()`
   // instead of the akm-shaped per-file sweep. `missing-type` / `missing-ref`
   // above are shared with `okf` (already closed members of this union).
-  "uncited-raw",
-  "missing-description",
-  "broken-xref",
-  "broken-source",
+  "uncited-raw": { adapter: true },
+  "missing-description": { adapter: true },
+  "broken-xref": { adapter: true },
+  "broken-source": { adapter: true },
   /** A concept stored under more than one spelling: the first is used and the others ignored (`BundleAdapter.read`). */
-  "shadowed-spelling",
+  "shadowed-spelling": { adapter: true },
   /** An akm asset whose content suggests another type than its path gives: akm goes by the path. */
-  "type-from-content",
+  "type-from-content": { adapter: true },
   /**
    * Non-fatal workflow compile ADVISORY (`compileWorkflowPlan().warnings` —
    * e.g. a step with no `output:` schema, or a `params.<name>` reference to an
@@ -55,7 +81,7 @@ export const LINT_RULES = [
    * so `--fail-on-flagged` ignores it (see
    * `core/adapter/adapters/akm-lint.ts#workflowFrontendDiagnostics`).
    */
-  "workflow-warning",
+  "workflow-warning": { adapter: true, advisory: true },
   /**
    * Fallback for a `Diagnostic.issue` code this union does not (yet) name.
    * `Diagnostic.issue` (`core/adapter/types.ts`) is deliberately an OPEN
@@ -67,10 +93,13 @@ export const LINT_RULES = [
    * code in `detail` (prefixed `[<issue>] `) so nothing an adapter reports is
    * ever lost, even though the closed union can't type it precisely.
    */
-  "adapter-diagnostic",
-] as const;
+  "adapter-diagnostic": {},
+} as const satisfies Record<string, LintRuleFacts>;
 
-export type LintIssueType = (typeof LINT_RULES)[number];
+export type LintIssueType = keyof typeof LINT_RULE_FACTS;
+
+/** Every rule `akm lint` reports, in the order of {@link LINT_RULE_FACTS}. */
+export const LINT_RULES = Object.keys(LINT_RULE_FACTS) as LintIssueType[];
 
 /**
  * The issue codes that are ADVISORY: surfaced in lint output but never routed
@@ -89,7 +118,11 @@ export type LintIssueType = (typeof LINT_RULES)[number];
  * serialized verbatim by `--format json`, and a new key on every advisory
  * would change every consumer's output to restate what `issue` already says.
  */
-export const ADVISORY_LINT_ISSUES: ReadonlySet<string> = new Set<LintIssueType>(["workflow-warning"]);
+export const ADVISORY_LINT_ISSUES: ReadonlySet<string> = new Set(
+  Object.entries<LintRuleFacts>(LINT_RULE_FACTS)
+    .filter(([, facts]) => facts.advisory)
+    .map(([rule]) => rule),
+);
 
 /** True when `issue` belongs to the advisory channel — see {@link ADVISORY_LINT_ISSUES}. */
 export function isAdvisoryLintIssue(issue: { issue: string }): boolean {
