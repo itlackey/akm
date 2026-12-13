@@ -49,7 +49,7 @@
  *
  * Real, already-implemented modules (`src/tasks/source-v3.ts`,
  * `src/core/json-schema.ts`, `src/core/errors.ts`, `src/core/warn.ts`,
- * `src/workflows/resource-limits.ts`, `src/workflows/program/schema.ts`,
+ * `src/execution/resource-limits.ts`, `src/workflows/program/schema.ts`,
  * `src/workflows/exec/param-secrets.ts`, `src/execution/limits.ts`) are
  * imported for REAL, unpinned. Several assertions below call
  * `validateJsonSchemaSubset` / `checkJsonSchemaDefinition` /

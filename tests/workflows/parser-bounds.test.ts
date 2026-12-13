@@ -5,7 +5,7 @@
 /**
  * Bug 9 regression — decoder-only bounds are now enforced at the PARSER layer
  * with line-anchored, fix-in-the-message errors, from the shared constants in
- * `src/workflows/resource-limits.ts` (the frozen-plan decoder keeps enforcing
+ * `src/execution/resource-limits.ts` (the frozen-plan decoder keeps enforcing
  * the same values as the corruption gate). Before this, `akm lint` and
  * `workflow create` passed and `workflow run` failed at freeze/decode with a
  * terse, unlocated "Invalid frozen workflow plan: …".

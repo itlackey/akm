@@ -51,7 +51,7 @@ describe("schemas/akm-workflow.json stays in sync with the TS vocabulary", () =>
 
   test("dispatch-significant bounds match the shared resource-limits constants", () => {
     // The parser, the frozen-plan decoder, and this published schema all read
-    // the SAME constants (src/workflows/resource-limits.ts) — this pin keeps
+    // the SAME constants (src/execution/resource-limits.ts) — this pin keeps
     // the hand-maintained JSON mirror from drifting.
     const map = schema.definitions.map as { properties?: Record<string, { maximum?: number }> };
     expect(map.properties?.concurrency?.maximum).toBe(WORKFLOW_MAX_CONCURRENCY);
