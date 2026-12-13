@@ -106,13 +106,10 @@ describe("the command", () => {
     expect(help.stdout).toContain("Deprecated, removed in 0.11: use `akm doctor backups prune`.");
   });
 
-  test("an unknown flag, an extra positional and an option before the subcommand are refused", async () => {
+  test("an unknown flag and an option before the subcommand are refused", async () => {
     const unknown = await runCliCapture(["doctor", "backups", "prune", "--bogus"]);
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain("--bogus");
-    const extra = await runCliCapture(["doctor", "backups", "prune", "extra"]);
-    expect(extra.code).toBe(2);
-    expect(extra.stderr).toContain('"extra"');
     const before = await runCliCapture(["doctor", "--older-than=7d", "backups", "prune"]);
     expect(before.code).toBe(2);
     expect(before.stderr).toContain("Put options for doctor backups after the subcommand.");

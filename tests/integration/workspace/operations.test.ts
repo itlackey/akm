@@ -194,7 +194,7 @@ test("createKnowledge writes, indexes and records the import as `akm import -` d
   );
 });
 
-test("backups.prune runs `akm doctor backups prune` and returns its result", async () => {
+test("backups.prune returns the backups-prune result", async () => {
   expect(await backups.prune({ dryRun: true, olderThan: "7d" })).toMatchObject({
     dryRun: true,
     olderThan: "7d",

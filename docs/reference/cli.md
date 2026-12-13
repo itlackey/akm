@@ -66,9 +66,9 @@ Stdout, JSON and exit codes are unchanged, and `--quiet` silences the line. It
 is not printed for `--help`, for a scheduler row's run (`--scheduled`), or for
 commands run by a task, `improve` or an audit (`AKM_EVENT_SOURCE` of `task`,
 `improve` or `audit`). The forms covered are `health`, `metrics`, `info`, `log`,
-`judge`, `improve judge`, `backups prune`, every `workflow` command (`run`, `plan`, `status`,
-`list`, `create`, `resume`, `abandon`), `akm run` of a workflow ref or run id
-and a task that runs a workflow (workflows go in 0.11), `agent <ref>`,
+`judge`, `improve judge`, `backups prune`, every `workflow` command (`run`,
+`plan`, `status`, `list`, `create`, `resume`, `abandon`), `akm run` of a workflow
+ref or run id and a task that runs a workflow (workflows go in 0.11), `agent <ref>`,
 `command`, `task run`, `task add`, `task sync`, `task prune`, `task doctor`,
 `task explain`, `task history`, `clone`, `improve report`,
 `improve --show-prompt`, `improve --require-feedback-signal`, `curate --pack`,
@@ -533,7 +533,7 @@ reuse the existing handlers, flags, output shapes and exit codes:
 | `akm doctor prompt <ref>` | [`akm improve <ref> --show-prompt`](#improve) | Inspect the composed reflect prompt without execution or writes |
 | `akm doctor judge` | [`akm judge`](#judge) | List, inspect and evaluate the existing model judges |
 | `akm doctor scheduler sync` | [`akm task sync`](#task) / `akm task prune` | Reconcile or prune the OS scheduler entries |
-| `akm doctor backups prune` | `akm backups prune` (Deprecated) | Remove old backups from the data directory |
+| `akm doctor backups prune` | `akm backups prune` | Remove old backups from the data directory |
 | `akm doctor explain <ref>` | [`akm task explain`](#task) / [`akm workflow plan`](#workflow-plan) | Print what a task or workflow would run, without running it |
 | `akm doctor log --task <id>` | [`akm task history`](#task) | One task's run history |
 | `akm doctor metrics improve` | [`akm improve report`](#improve-report) | Improve-run LLM usage and routing report |
@@ -639,13 +639,13 @@ column above print a stderr notice naming the replacement (see
 #### doctor backups prune
 
 Remove old backups from the data directory. `akm backups prune` is the
-Deprecated form, removed in 0.11. `akm migrate apply` copies each
-file into `backups/<folder>/<timestamp>-<id>/` (`tasks`, `asset-engine-keys`,
+Deprecated form, removed in 0.11. `akm migrate apply` copies each file into
+`backups/<folder>/<timestamp>-<id>/` (`tasks`, `asset-engine-keys`,
 `asset-content-refs`, `bundle-policy`) before it rewrites it, and moves the
 descriptors of the scheduler rows it removes to `backups/scheduler-context/`;
-nothing deletes those copies later; `akm health` reports a `backups/` that has grown large (`data-dir-usage`).
-Nothing reads an old backup back at run time, so removing one only gives up
-restoring that run by hand.
+nothing deletes those copies later; `akm health` reports a `backups/` that has
+grown large (`data-dir-usage`). Nothing reads an old backup back at run time, so
+removing one only gives up restoring that run by hand.
 
 ```sh
 akm doctor backups prune --dry-run              # what would go, nothing removed

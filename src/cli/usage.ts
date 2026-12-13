@@ -98,6 +98,7 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
     info: ["doctor", "info"],
     log: ["doctor", "log"],
     judge: ["doctor", "judge"],
+    backups: ["doctor", "backups"],
   };
   const canonical = aliases[result.command[0] ?? ""];
   if (canonical) result.command = [...canonical, ...result.command.slice(1)];
