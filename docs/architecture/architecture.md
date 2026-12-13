@@ -774,6 +774,7 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/integrations/agent/request-lowering.ts` | lowers a resolved request for a harness or the runtime, reporting what the target cannot carry |
 | `src/integrations/harnesses/` | `HARNESS_REGISTRY` and one folder per harness (thin shells that turn a request into argv, env and stdin) |
 | `src/commands/targets.ts` | the table of connections, harnesses and the work on them that `akm doctor`, `akm doctor info` and `akm setup` print |
+| `src/setup/` | the `akm setup` wizard (`setup.ts`), its steps (`steps/`), the plan it applies (`setup-plan.ts`) and its prompts |
 | `src/sources/provider.ts` | minimal `SourceProvider` interface |
 | `src/sources/providers/` | filesystem / git / website / npm implementations |
 | `src/storage/repositories/` | SQL for `index.db`, `state.db`, and `logs.db` (entries, FTS, proposals, task history, workflow runs, …) |
@@ -790,7 +791,11 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/commands/sources/` | source/stash lifecycle command surface |
 | `src/commands/env/` | env/secret command surface |
 | `src/commands/tasks/` | scheduled-task command surface |
+| `src/tasks/` | task sources (`source/`, `v5/`), scheduling and the OS scheduler backends (`backends/`, `scheduler-sync.ts`), and runs (`prepare/`, `run/`) |
 | `src/commands/agent/` | contribute/agent command surface |
+| `src/workspace/` | the operations of the `akm-cli/workspace` entry, one module per namespace |
+| `src/workspace.ts` | the `akm-cli/workspace` package entry (see [API](../reference/api.md)) |
+| `src/api.ts` | the `akm-cli/api` package entry (in-process recall) |
 | `src/registry/providers/` | registry provider implementations (static-index, skills-sh) |
 | `src/output/shapes/`, `src/output/text/` | JSON-envelope and text-output registries per command — a parallel concern to `src/output/renderers.ts`'s per-asset-type `show` renderers, which register themselves when the module loads |
 | `src/workflows/authoring/` | workflow authoring |
@@ -804,6 +809,7 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/integrations/harnesses/opencode/runtime/` | akm's own runtime: the pinned OpenCode binary, fetched and run as a process |
 | `src/integrations/agent/profiles.ts` | internal spawn descriptors, built from the harness registry |
 | `src/llm/structured-call.ts` | bounded structured-LLM adapter through the common resolved/lowered execution seam |
+| `src/judges/` | the judge registry |
 | `src/integrations/agent/detect.ts` | PATH-based agent CLI detection for `akm setup` |
 
 ---
