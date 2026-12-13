@@ -84,6 +84,13 @@ In order, every run applies (or, under `status`, plans):
    that row is written, and the descriptors `--scheduler-context` rows named go
    to `<data dir>/backups/scheduler-context/`. An image with no `crontab` has no rows and is
    current. Dry run: ``scheduler: <n> per-task row(s) to move to the `akm task dispatch` row``.
+9. **Index root files** (`indexRootTypes`): files at the root of an akm bundle
+   whose folder has a type folder's name (`agents`, `commands`, `workflows`,
+   `memories`, `lessons`, `instructions`, `sessions`, `facts`, `secrets`), which
+   an akm before 0.10.261206 indexed as that type or, under `workflows`,
+   skipped. When the index holds any of them other than as the adapter files
+   them now, the index is rebuilt once (`akm index --full`). Dry run:
+   `index: <n> root file(s) in <bundles> to re-file`.
 
 ### The plan JSON
 
@@ -151,6 +158,7 @@ Key fields:
 | `bundlePolicy` | `changed` (files to rewrite plus bundles whose config gains the skip), `bundles[]` (`bundleId`, `stripped`: assets whose `lint_skip` is removed, `skipTrackedSecrets`), and `notes[]`: a bundle with the marker and no config entry. After a real apply: `applied`, and `backupPath` when files were rewritten. |
 | `proposalRecords` | `changed` (records of an older shape to rewrite; after a real apply, how many were rewritten) and `message` (`proposal records: <n> to rewrite`). After a real apply that rewrote records: `applied`, and `backupPath` (the copy of `state.db` taken first). |
 | `scheduler` | Present only when this installation has per-task rows in the OS scheduler: `rows` (their ids: to move, or after a real apply, moved), `enabled` (the refs `akm task dispatch` starts, `scheduler.enabled`), `message`, `backupPath` after a real apply that moved descriptors, and `warnings[]` when the sync has any. A failure the sync reports (an enabled `@reboot` entry, a task source it cannot read, an enabled ref whose task is gone) is a blocker, and nothing is changed. |
+| `indexRootTypes` | Present only when it has work: `changed` (root files whose index row is not what the adapter gives them), `bundles[]`, `message`. After a real apply, a fresh count, which is 0 unless the rebuild was skipped. |
 
 **Backups and their retention:**
 

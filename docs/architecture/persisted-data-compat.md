@@ -61,11 +61,14 @@ The steps, in the order `MIGRATION_STEPS` (`src/migrate/steps.ts`) runs them:
 | `bundlePolicy` | `lint_skip:` frontmatter and the `.gitignore` track-secrets marker, moved to the bundle's `lint.skip` | Neither: lint reads only `lint.skip` |
 | `proposalRecords` | Proposal records that name files | Read as converted, with one warning (`proposalRowToProposal`, `proposals-repository.ts`) |
 | `bundleCheckouts` | Each git bundle's checkout outside `$DATA/bundles/<name>`: a registry install or lockless mirror in the cache is renamed into place (a rename failure fails that bundle with the OS error), and a read-only snapshot with no `.git` is cloned there (an offline clone fails that bundle until the next apply). An existing `$DATA/bundles/<name>` is never replaced. Then the bundle's git row in `akm.lock` is deleted and the library reindexed; rows of bundles not in config are left alone | The lock row's install root, then the mirror (`gitBundleCheckout`); a read-only snapshot is read but `akm bundle update` skips it, naming `akm migrate apply` |
+| `indexRootTypes` | Root files of akm bundles in a folder named like a type folder, whose `index.db` row an akm before 0.10.261206 filed by that folder name (or, under `workflows`, dropped): the index is rebuilt once with `akm index --full` when any row differs from what the adapter gives the file now | None: an incremental `akm index` keeps the row of a file that did not change |
 | `workflowFiles` | Nothing: it reports the workflow files left in writable bundles | Workflow files, until 0.11 removes workflows |
 | `scheduler` | This installation's per-task OS scheduler rows, moved to the `akm task dispatch` row | Per-task rows keep firing; 0.11 drops them |
 
 `index.db` rows marked `fileless` have no step: `akm index` rewrites them, and
 `akm upgrade` runs it after migrating.
+
+`indexRootTypes` writes no index row either: it finds root files the index holds under an older akm's typing and has `akm index --full` rebuild them.
 
 ## Formats
 
