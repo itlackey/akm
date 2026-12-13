@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `akm doctor explain <task> --config <value>` passes `--config` to a task input named `config`, as `akm task explain` does; it failed with `INVALID_CONFIG_FILE` (exit 78).
 - `akm health` reports config version skew for a `config.json` with comments; it skipped such a file.
 - `akm bundle update <name>` on a location bundle (a keyring, for example) updates the index and reports the bundle as reconciled, with kind `location`, instead of failing with `No matching source` (`SOURCE_NOT_FOUND`, exit 1); `--all` reports a location with kind `location` and its locator, instead of as a `filesystem` source.
+- akm's git commands act on the bundle's repository when akm runs from a git hook, a `git rebase --exec` command or a shell that exports `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or another of git's repository-local variables (`git rev-parse --local-env-vars`). Those variables override the directory akm gives git, so `akm sync`'s commit, pull and push, `akm bundle update` and AKM Desktop's git status ran against the hook's repository or index instead. Git configuration in the environment (`GIT_CONFIG_COUNT` and its keys and values, `GIT_CONFIG_PARAMETERS`) still reaches git.
 
 ## [0.10.261205] - 2026-12-11
 

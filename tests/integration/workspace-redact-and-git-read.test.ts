@@ -6,10 +6,13 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { redactUrlCredentials } from "../../src/core/redaction";
 import { readBundleGitStatus, readFileRevision, readRecentCommits } from "../../src/workspace/git-read";
 import { isSecretEnvName, redactForUi, scrubUrlCredentials } from "../../src/workspace/redact";
 import { git, makeGitRepo } from "../_helpers/git";
+import { withEnv } from "../_helpers/sandbox";
 
 // biome-ignore lint/suspicious/noExplicitAny: redacted trees are asserted field by field below
 type Json = Record<string, any>;
@@ -116,5 +119,29 @@ describe("a git read that fails is reported, not read as a pristine repository",
     fs.mkdirSync(`${empty}/.git/refs/heads`);
     expect(await readBundleGitStatus(empty)).toMatchObject({ error: null, lastCommit: null });
     expect(await readRecentCommits(empty, 5)).toEqual({ commits: [], error: null });
+  });
+});
+
+describe("the workspace's git reads", () => {
+  const made: string[] = [];
+  afterEach(() => {
+    for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a GIT_DIR exported by a hook does not redirect status or history", async () => {
+    const dir = makeGitRepo({ register: (d) => made.push(d) });
+    git(dir, ["checkout", "-q", "-b", "fixture-branch"]);
+    const throwaway = fs.mkdtempSync(path.join(os.tmpdir(), "akm-git-read-hook-"));
+    made.push(throwaway);
+    git(throwaway, ["init", "--bare", "-q"]);
+
+    const [status, recent] = await withEnv(
+      { GIT_DIR: throwaway },
+      async () => [await readBundleGitStatus(dir), await readRecentCommits(dir, 1)] as const,
+    );
+
+    expect(status).toMatchObject({ error: null, branch: "fixture-branch", uncommitted: 0 });
+    expect(status?.lastCommit?.subject).toBe("fixture");
+    expect(recent?.commits[0]?.subject).toBe("fixture");
   });
 });
