@@ -1900,6 +1900,8 @@ durable usage state.
 Reports per-entry change flags for an npm bundle in `processed`:
 `changed.version`, `changed.revision`, and `changed.any`. A git bundle has no
 lock to compare, so it is listed in `plainSynced` (`{ id, kind: "git", ref }`).
+A location bundle (a keyring, for example) has nothing to fetch; it is listed in `plainSynced` as
+`{ id, kind: "location", ref }`, `ref` being its locator, once the index build has read it.
 With `--all`, each bundle is isolated: successful entries appear
 in `processed`/`plainSynced`; provider or transaction errors report
 `status: "failed"` and a code. The command continues with later bundles without

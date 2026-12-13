@@ -26,6 +26,7 @@ import { readLockfile } from "../../src/integrations/lockfile";
 import * as gitProvider from "../../src/sources/providers/git";
 import * as gitCheckout from "../../src/sources/providers/git-checkout";
 import * as syncFromRefModule from "../../src/sources/providers/sync-from-ref";
+import { withFakeSecretStores } from "../_helpers/fake-secret-stores";
 import { seedLockEntries } from "../_helpers/lockfile";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, withMockedFetch } from "../_helpers/sandbox";
 
@@ -519,6 +520,39 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
     await withEnv({ AKM_BUNDLE_DIR: fsDir }, async () => {
       expect((await akmSearch({ query: "currentnarwhalmarker", skipLogging: true })).hits).toHaveLength(1);
       expect((await akmSearch({ query: "obsoletewalrusmarker", skipLogging: true })).hits).toHaveLength(0);
+    });
+  });
+
+  describe("a location bundle", () => {
+    const KEYRING = [
+      { path: "/org/freedesktop/secrets/collection/akm/1", label: "gh", attributes: { akm: "akm/gh" }, secret: "v" },
+    ];
+    const configureKeyring = () =>
+      saveConfig({
+        semanticSearchMode: "off",
+        bundles: {
+          stash: { path: stashDir, writable: true },
+          keyring: { adapter: "secret-tool", location: "akm" },
+        },
+        defaultBundle: "stash",
+      });
+
+    test("a named update reports it synced with kind location and its locator", async () => {
+      configureKeyring();
+      await withFakeSecretStores({ keyrings: { akm: KEYRING } }, async () => {
+        const result = await akmUpdate({ target: "keyring", stashDir });
+        expect(result.plainSynced).toEqual([{ id: "keyring", kind: "location", ref: "akm" }]);
+        expect(result.skipped).toBeUndefined();
+      });
+    });
+
+    test("update --all reports it with kind location, not filesystem", async () => {
+      configureKeyring();
+      await withFakeSecretStores({ keyrings: { akm: KEYRING } }, async () => {
+        const result = await akmUpdate({ all: true, stashDir });
+        expect(result.plainSynced).toContainEqual({ id: "keyring", kind: "location", ref: "akm" });
+        expect(result.plainSynced?.some((item) => item.id === "keyring" && item.kind === "filesystem")).toBe(false);
+      });
     });
   });
 

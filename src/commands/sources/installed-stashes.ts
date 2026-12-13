@@ -385,7 +385,7 @@ export async function akmUpdate(input?: {
   let sources = configured.filter((source) => source.enabled !== false);
   if (target) {
     const key = resolveBundleTarget(config, target);
-    sources = configured.filter((source) => source.name === key && source.type !== "location");
+    sources = configured.filter((source) => source.name === key);
     if (sources.length === 0) throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
   }
   const managedByKey = managedInstalls(config);
@@ -404,46 +404,63 @@ export async function akmUpdate(input?: {
   ];
   for (const source of ordered) {
     try {
-      if (source.type === "git") {
-        const updated = updateBundleCheckout(source, resolveWritable(source), { publish: true });
-        const state = updated ? await checkoutState(updated.repoDir, updated.pulled) : {};
-        plainSynced.push({ id: source.name, kind: "git", ref: source.url ?? "", ...state });
-      } else if (source.type === "website") {
-        // The provider builds its snapshot in a staging directory and swaps it in, so a killed refresh keeps the mirror.
-        await createWebsiteProvider(source).sync({
-          force: true,
-          secrets: storeSecretResolver,
-          ensureWebsiteMirror,
-        });
-        plainSynced.push({ id: source.name, kind: "website", ref: source.url ?? "" });
-      } else if (source.type === "npm") {
-        // A lockless npm bundle has no content until a registry round-trip picks a version, so it is installed as
-        // `akm bundle add` installs one and is a managed install from then on.
-        const spec = source.path ?? "";
-        const managed = managedByKey.get(source.name) ?? {
-          id: source.name,
-          source: "npm",
-          ref: spec.startsWith("npm:") ? spec : `npm:${spec}`,
-          installId: source.name,
-        };
-        const locked = await lockedRevision(managed, force);
-        const synced = locked ?? (await syncFromRef(managed.ref, { force }));
-        if (!locked) fetched.push({ managed, synced });
-        processed.push(updatedItem(managed, synced));
-      } else if (source.path && isGitBackedStash(source.path)) {
-        // A filesystem source that is a git checkout is pulled; one marked `writable: true` is published, as bare sync
-        // publishes it (one writable by default is the person's own repository). One with nowhere to pull from is
-        // skipped with the reason.
-        const target = { name: source.name, repoDir: source.path, writable: resolveWritable(source), path: true };
-        const pulled = source.writable === true ? publishBundle(target) : pullBundle(target);
-        if ("skipped" in pulled)
-          skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason: pulled.skipped });
-        else {
-          filesystem.push(source);
-          gitStates.set(source.name, await checkoutState(source.path, pulled));
+      const sourceType = source.type as SourceKind;
+      switch (sourceType) {
+        case "git": {
+          const updated = updateBundleCheckout(source, resolveWritable(source), { publish: true });
+          const state = updated ? await checkoutState(updated.repoDir, updated.pulled) : {};
+          plainSynced.push({ id: source.name, kind: "git", ref: source.url ?? "", ...state });
+          break;
         }
-      } else {
-        filesystem.push(source);
+        case "website":
+          // The provider builds its snapshot in a staging directory and swaps it in, so a killed refresh keeps the mirror.
+          await createWebsiteProvider(source).sync({
+            force: true,
+            secrets: storeSecretResolver,
+            ensureWebsiteMirror,
+          });
+          plainSynced.push({ id: source.name, kind: "website", ref: source.url ?? "" });
+          break;
+        case "npm": {
+          // A lockless npm bundle has no content until a registry round-trip picks a version, so it is installed as
+          // `akm bundle add` installs one and is a managed install from then on.
+          const spec = source.path ?? "";
+          const managed = managedByKey.get(source.name) ?? {
+            id: source.name,
+            source: "npm",
+            ref: spec.startsWith("npm:") ? spec : `npm:${spec}`,
+            installId: source.name,
+          };
+          const locked = await lockedRevision(managed, force);
+          const synced = locked ?? (await syncFromRef(managed.ref, { force }));
+          if (!locked) fetched.push({ managed, synced });
+          processed.push(updatedItem(managed, synced));
+          break;
+        }
+        case "filesystem":
+          if (source.path && isGitBackedStash(source.path)) {
+            // A filesystem source that is a git checkout is pulled; one marked `writable: true` is published, as bare sync
+            // publishes it (one writable by default is the person's own repository). One with nowhere to pull from is
+            // skipped with the reason.
+            const target = { name: source.name, repoDir: source.path, writable: resolveWritable(source), path: true };
+            const pulled = source.writable === true ? publishBundle(target) : pullBundle(target);
+            if ("skipped" in pulled)
+              skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason: pulled.skipped });
+            else {
+              filesystem.push(source);
+              gitStates.set(source.name, await checkoutState(source.path, pulled));
+            }
+          } else {
+            filesystem.push(source);
+          }
+          break;
+        case "location":
+          filesystem.push(source);
+          break;
+        default: {
+          const unhandled: never = sourceType;
+          throw new Error(`Unhandled source type: ${String(unhandled)}`);
+        }
       }
     } catch (error) {
       if (!all) throw error;
@@ -480,15 +497,22 @@ export async function akmUpdate(input?: {
   );
   for (const { managed, synced } of fetched) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
 
-  for (const { name: id, path: root } of filesystem) {
+  for (const source of filesystem) {
+    const { name: id } = source;
+    const type = source.type as "filesystem" | "location";
     if (isSkippedIndexBuild(index)) {
-      const reason = `Another akm process is building the index; filesystem source "${id}" is reconciled by the next build.`;
-      skipped.push({ id, kind: "filesystem", status: "skipped", reason });
+      const reason = `Another akm process is building the index; ${type} source "${id}" is reconciled by the next build.`;
+      skipped.push({ id, kind: type, status: "skipped", reason });
     } else if (!index.scanComplete) {
-      const reason = `Filesystem source "${id}" was not scanned completely; preserving its last-known-good index rows.`;
-      skipped.push({ id, kind: "filesystem", status: "skipped", code: "SOURCE_SCAN_INCOMPLETE", reason });
+      const reason = `${source.type === "location" ? "Location" : "Filesystem"} source "${id}" was not scanned completely; preserving its last-known-good index rows.`;
+      skipped.push({ id, kind: type, status: "skipped", code: "SOURCE_SCAN_INCOMPLETE", reason });
     } else {
-      plainSynced.push({ id, kind: "filesystem", ref: root ?? id, ...gitStates.get(id) });
+      plainSynced.push({
+        id,
+        kind: type,
+        ref: (source.type === "location" ? source.location : source.path) ?? id,
+        ...gitStates.get(id),
+      });
     }
   }
 
