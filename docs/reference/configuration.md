@@ -1379,14 +1379,18 @@ like the default, so the network fallback still applies.
 
 A key akm no longer reads is named once, ignored, and dropped by `akm migrate
 apply`. That covers `profiles`, `llm`, `agent`, `features`, `stashes`,
-`defaults.llm`, `defaults.agent`, `defaults.improve`, `index` (the whole
-section: `index.connection`, `index.model`, `index.memory` and every other key
-under it; set memory inference with `improve.processes.memoryInference`),
+`defaults.llm`, `defaults.agent`, `defaults.improve`,
 every strategy's `processes.graphExtraction.*`, a strategy's `processes.feedbackDistillation`
 (use `processes.distill.enabled`), `processes.consolidate.incrementalSince`
 and `neighborsPerChanged`, and `embedding.chunkSize`. The strategy name
 `graph-refresh` is always refused, even when `improve.strategies["graph-refresh"]`
 holds an override; `akm migrate apply` drops the override.
+
+The `index` section is retired. A config that sets it is read with its
+memory inference settings (`connection`, `model`, `timeoutMs`, `llm`; `index.memory`'s own over the section's) as
+`improve.processes.memoryInference`, with one warning; what that block, or `improve.connection` /
+`improve.harness` for where it runs, already says is kept. `akm migrate apply` writes them there and removes the
+section. Its other keys, `index.memory.enabled` among them, are named once and dropped by `akm migrate apply`.
 
 ### The `engines` form
 
@@ -1411,7 +1415,7 @@ asset keys move as the table says.
 | `AKM_ENGINE_<NAME>_API_KEY` or `AKM_LLM_API_KEY` set in the environment | `apiKey: "$AKM_ENGINE_<NAME>_API_KEY"` (or `$AKM_LLM_API_KEY`) on that connection. Set in no variable, an engine that names no key gets none, and a note names the variables 0.9 read. |
 | `improve.strategies.<name>.engine`, `model`, `llm`, `timeoutMs` | Dropped, with a note: a strategy says which processes run, not where. |
 | `engine`, `model`, `llm`, `timeoutMs` on a strategy's process, its `qualityGate` or its `triage.judgment` | Moved to `improve.processes.<process>` or `improve.qualityGate`, with `engine` becoming `connection` or `harness` by what it named. When that place already says, the first one is kept, with a note. |
-| `index.defaults.*`, `index.<pass>.engine` | Dropped with the rest of the `index` section in the same run. |
+| `index.defaults.*`, `index.<pass>.engine`, and `index.memory`'s `connection`, `model`, `timeoutMs`, `llm` | Moved to `improve.processes.memoryInference`: `index.memory`'s own over the section's (`index.defaults`), `engine` becoming `connection` or `harness` by what it named. A setting that place, or `improve.connection` / `improve.harness`, already has is kept, with a note. The rest of `index` is dropped. |
 | `workflow.judgeEngine` | Dropped, with a note: a gate's judge runs on the default connection, else the default harness. The note says whether the engine it named is that default, or the judge has moved. With none set, 0.9 ran the judge on `defaults.engine`; a note says when that is not where it runs now. |
 | `engine:` in an asset's frontmatter, a workflow step or a task source | `connection:` or `harness:`, by what the configured target is; a name it cannot place becomes `harness:`, with a note. A bundle akm may not change, and an asset that is a symbolic link, are skipped. |
 
