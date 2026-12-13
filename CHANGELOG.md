@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `akm doctor`'s `bundle-checkouts` check warns of a git checkout `akm sync` covers that is off the branch it follows, has commits origin does not have, has files not committed while it has a remote branch, or has a merge or rebase in progress.
 
+### Fixed
+
+- A `config.json` saved as UTF-16LE with a byte-order mark, as Windows PowerShell 5.1's `>` and `Out-File` write it, loads: akm refused it with `INVALID_CONFIG_FILE` ("Unrecognized token"), and looking for the bundle directory ignored the default bundle it names. The first command that changes config writes the file back as UTF-8, as it writes every config, after backing it up.
+
 ## [0.10.261205] - 2026-12-11
 
 ### Fixed

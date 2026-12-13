@@ -7,11 +7,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { convertBundleComponents } from "../migrate/steps/config-file/convert-bundle-components";
 import { ConfigError } from "./errors";
-import { stripJsonComments } from "./jsonc";
+import { readTextFile, stripJsonComments } from "./jsonc";
 import { getConfigPath, getDefaultStashDir } from "./paths";
 import { isTerminal } from "./stdio";
 
-export { stripJsonComments } from "./jsonc";
+export { readTextFile, stripJsonComments } from "./jsonc";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -64,17 +64,6 @@ export function readTextFileDescriptorWithLimit(
     throw new ConfigError(`${label} exceeds the ${maxBytes}-byte limit: ${displayPath}.`, "INVALID_CONFIG_FILE");
   }
   return buffer.subarray(0, total).toString("utf8");
-}
-
-export function readTextFile(filePath: string, label = "File"): string {
-  const fd = fs.openSync(filePath, "r");
-  try {
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) throw new ConfigError(`${label} is not a regular file: ${filePath}.`, "INVALID_CONFIG_FILE");
-    return fs.readFileSync(fd, "utf8");
-  } finally {
-    fs.closeSync(fd);
-  }
 }
 
 /**
