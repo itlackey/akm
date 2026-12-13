@@ -824,7 +824,9 @@ A module imports from its own layer or a lower one. From top to bottom the layer
 - `R4-nothing-below-hosts-imports-workspace`: only host code imports `src/workspace/` or `src/workspace.ts`.
 - `R5-upward-import`: `src/core/adapter/` and `src/core/assets/` do not import `src/commands/`, `src/tasks/` or `src/indexer/`.
 
-The exception lists in `.dependency-cruiser.cjs` name the imports that still point the wrong way. An exception is a path in a rule's list. Remove it when the import it covers is gone; do not add one without a reason.
+The exception lists in `.dependency-cruiser.cjs` cover the imports that still point the wrong way. For R1 to R4 a list names importing files, and each one exempts every import of that rule from that file; R5's list names the imported modules. An exception is removed when the import it covers is gone; none is added.
+
+No layer or rule covers `src/assets/`, `src/runtime.ts`, `src/version.ts` or `src/globals.d.ts` yet.
 
 ---
 

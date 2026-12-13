@@ -1,8 +1,7 @@
 // Import-direction rules for src/, checked by `bun run lint`:
 //   depcruise src --config .dependency-cruiser.cjs --output-type err-long
 // Each rule's `comment` says what to do when it fires. An exception is a path in a
-// rule's list: it may be removed (when the import it covered is gone) but not added
-// without a reason.
+// rule's list. It may only be removed, when the import it covers is gone; none is added.
 const exact = (paths) => paths.map((p) => `^${p.replace(/[.]/g, "\\.")}$`);
 const HOSTS = "^src/(cli\\.ts|cli/|output/|workspace/|workspace\\.ts|api\\.ts)|-cli\\.ts$";
 const OPERATIONS = "^src/(commands|setup|migrate)/";
