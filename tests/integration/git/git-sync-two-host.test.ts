@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GitStashPushError, saveGitStash } from "../../../src/sources/providers/git";
+import { saveGitStash } from "../../../src/sources/providers/git";
 
 const tempDirs: string[] = [];
 
@@ -246,23 +246,20 @@ describe("saveGitStash across two hosts", () => {
       expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
     });
 
-    test("a rejected push throws GitStashPushError naming the unpushed head", () => {
+    test("a rejected push is not pushed and says why; the commits stay on this host", () => {
       const { remote, a } = setup();
       const hook = path.join(remote, "hooks", "pre-receive");
       fs.writeFileSync(hook, "#!/bin/sh\necho rejected >&2\nexit 1\n", { mode: 0o755 });
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
+      const head = git(a, "rev-parse", "HEAD");
 
-      let error: unknown;
-      try {
-        saveGitStash(undefined, "host A sync", true, { repoDir: a });
-      } catch (caught) {
-        error = caught;
-      }
+      const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
 
-      expect(error).toBeInstanceOf(GitStashPushError);
-      expect((error as GitStashPushError).commit).toBe(git(a, "rev-parse", "HEAD"));
       // Nothing was committed by this call, so callers must not report a new commit.
-      expect((error as GitStashPushError).committedNow).toBe(false);
+      expect(result).toMatchObject({ committed: false, pushed: false });
+      expect(result.reason).toMatch(/^not pushed: git push failed: .*rejected/s);
+      expect(git(a, "rev-parse", "HEAD")).toBe(head);
+      expect(git(remote, "rev-parse", "main")).not.toBe(head);
     });
   });
 

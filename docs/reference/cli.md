@@ -2272,7 +2272,8 @@ origin and brings in what another host pushed: a fast-forward when it can, other
 git's default merge), and pushes the commit the branch is on to the branch of the same
 name on origin, never forced. A pull that cannot be made, such as a merge that
 conflicts (which is aborted), keeps your commit, skips the push, and `reason` says why;
-the sync then fails (exit 1), since the commit is on this machine only. A git bundle's
+so does a push the remote refuses (`not pushed: git push failed: …`). The sync then fails
+(exit 1), since the commit is on this machine only. A git bundle's
 checkout on another branch than the one it follows is refused before anything is
 committed (exit 78; see [`bundle update`](#bundle-update)), and so is any akm write into it.
 

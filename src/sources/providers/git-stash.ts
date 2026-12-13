@@ -218,7 +218,8 @@ export function saveGitStash(
   };
   if (!syncWithRemote) return result;
 
-  // A branch that cannot be pulled still keeps its commit: only the push is skipped, and the result says why.
+  // A branch that cannot be pulled, or a push the remote refuses, still keeps its commit: only the push is skipped,
+  // and the result says why.
   const name = bundle?.name ?? path.basename(repoDir);
   try {
     const published = publishBundle({
@@ -237,7 +238,6 @@ export function saveGitStash(
       output: published.output ?? output,
     };
   } catch (error) {
-    if (error instanceof GitStashPushError) throw new GitStashPushError(error.message, error.commit, result.committed);
     return { ...result, reason: `${NOT_PUSHED}${error instanceof Error ? error.message : String(error)}` };
   }
 }
