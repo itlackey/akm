@@ -787,7 +787,7 @@ usage is recorded for it either.
 `connections-and-harnesses` is one table: a row for each configured connection (endpoint, whether
 its key is held, whether the endpoint answers) and harness (platform, whether
 its binary is found, and with a probe its `--version`), then a row for each kind of work
-(`improve`, `judges`, `agents`, `extract`, `enrich`, `index`, `embedding`) naming the connection or harness and the model it resolves to.
+(`improve`, `judges`, `agents`, `extract`, `enrich`, `embedding`) naming the connection or harness and the model it resolves to.
 The rows are in `evidence.rows`, each typed `connection`, `harness` or `process`;
 the text format always prints them. It is a `warn` when a key variable is unset,
 an endpoint does not answer (the probes, and the harness `--version` runs, are skipped by `--no-probe`), a harness is not

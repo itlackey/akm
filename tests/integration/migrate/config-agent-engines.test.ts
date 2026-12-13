@@ -18,7 +18,6 @@ import path from "node:path";
 import { loadUserConfig, resetConfigCache } from "../../../src/core/config/config";
 import { getConfigDir, getConfigPath } from "../../../src/core/paths";
 import { resolveTarget, retiredEngineSelection } from "../../../src/integrations/agent/resolution";
-import { resolveIndexPassExecution } from "../../../src/llm/index-passes";
 import { runMigration } from "../../../src/migrate/run";
 import {
   type IsolatedAkmStorage,
@@ -313,11 +312,9 @@ describe("a config with only an agent engine and no defaults.llmEngine", () => {
       name: "opencode",
       model: "openai/gpt-x",
     });
-    expect(resolveIndexPassExecution("memory", config).runner).toBeDefined();
 
     const off = { ...config, harnesses: { opencode: { ...config.harnesses?.opencode, modelWork: false } } };
     expect(() => resolveTarget({ config: off, modelWork: true, layers: [] })).toThrow(/modelWork: false/);
-    expect(resolveIndexPassExecution("memory", off).runner).toBeUndefined();
   });
 });
 

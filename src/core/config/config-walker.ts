@@ -79,8 +79,8 @@ function unwrap(schema: z.ZodTypeAny): z.ZodTypeAny {
 }
 
 /**
- * The schema of the keys an object takes without naming them (`index.<passName>`,
- * a connection's request fields), or `undefined` when its extra keys are not
+ * The schema of the keys an object takes without naming them (a connection's
+ * request fields), or `undefined` when its extra keys are not
  * ones akm defines. `.passthrough()` gives an object an `unknown` catchall, so
  * only `OpaqueFieldSchema` itself says "any key, contents left to the endpoint".
  */
@@ -104,7 +104,7 @@ export function resolveSchemaAt(path: Path, config?: Record<string, unknown>, ra
     if (schema instanceof z.ZodObject) {
       const next = (schema.shape as Record<string, z.ZodTypeAny>)[segment];
       if (!next) {
-        // Catchall (e.g. index.<passName>) — descend into the catchall schema.
+        // Catchall (e.g. a connection's request fields) — descend into the catchall schema.
         const catchall = namedCatchall(schema);
         if (!catchall) return undefined;
         schema = catchall;

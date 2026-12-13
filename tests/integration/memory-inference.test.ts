@@ -5,8 +5,7 @@
  * injected through the pass's `options` parameter to return deterministic
  * derived-memory drafts (no `mock.module`). These tests cover:
  *   - pending detection (parent vs already-inferred vs already-processed)
- *   - the disabled-by-default path (no index connection configured)
- *   - the `index.memory.enabled = false` opt-out
+ *   - the runner gate: a pass given no runner does nothing
  *   - derived memories written with `inferred: true` + `source:` backref
  *   - re-running the pass is idempotent (no duplicate children, parent stays
  *     processed, inferred children are not deleted when toggled off)
@@ -25,6 +24,7 @@ import type { SearchSource } from "../../src/indexer/search/search-source";
 import { compressMemoryToDerivedMemory } from "../../src/llm/memory-infer";
 import { closeDatabase, openIndexDatabase } from "../../src/storage/repositories/index-connection";
 import { computeBodyHash, upsertLlmCacheEntry } from "../../src/storage/repositories/index-llm-cache-repository";
+import { testLlmRunner } from "../_helpers/llm-runner";
 import { mutateScopedEnv, withEnv, withMockedFetch } from "../_helpers/sandbox";
 
 type Draft = {
@@ -49,9 +49,26 @@ function memoryInferenceOptions() {
   };
 }
 
+const SAMPLE_LLM = {
+  endpoint: "http://localhost:11434/v1/chat/completions",
+  models: { fast: "llama3.2" },
+};
+
+/** The runner every call gets unless it names its own (`null` for none). */
+const SAMPLE_RUNNER = testLlmRunner({ endpoint: SAMPLE_LLM.endpoint, model: SAMPLE_LLM.models.fast, request: {} });
+
+/** A runner that holds the `$VAR` reference of a required key, as a resolved connection's runner does. */
+function keyedRunner(name: string, endpoint: string, model: string, apiKey: string) {
+  return { ...testLlmRunner({ endpoint, model, request: {} }, name), apiKey };
+}
+
 function runMemoryInferencePass(...args: Parameters<typeof runMemoryInferencePassImpl>) {
   const [ctx] = args;
-  return runMemoryInferencePassImpl({ ...ctx, options: { ...ctx.options, ...memoryInferenceOptions() } });
+  return runMemoryInferencePassImpl({
+    llmRunner: SAMPLE_RUNNER,
+    ...ctx,
+    options: { ...ctx.options, ...memoryInferenceOptions() },
+  });
 }
 
 // ── Test fixtures ───────────────────────────────────────────────────────────
@@ -84,25 +101,8 @@ function writeMemory(name: string, frontmatter: Record<string, unknown>, body: s
   return filePath;
 }
 
-const SAMPLE_LLM = {
-  endpoint: "http://localhost:11434/v1/chat/completions",
-  models: { fast: "llama3.2" },
-};
-
-function configWithLlm(): AkmConfig {
-  return {
-    semanticSearchMode: "auto",
-    connections: { index: { ...SAMPLE_LLM } },
-    index: { connection: "index" },
-  };
-}
-
-function configOptedOut(): AkmConfig {
-  return {
-    semanticSearchMode: "auto",
-    connections: { index: { ...SAMPLE_LLM } },
-    index: { connection: "index", memory: { enabled: false } },
-  };
+function baseConfig(): AkmConfig {
+  return { semanticSearchMode: "auto" };
 }
 
 function sources(): SearchSource[] {
@@ -184,11 +184,19 @@ describe("collectPendingMemories", () => {
 
 // ── runMemoryInferencePass — disabled paths ─────────────────────────────────
 
-describe("runMemoryInferencePass — disabled by default", () => {
-  test("returns no-op when no index engine is configured", async () => {
-    writeMemory("plain", {}, "Plain body, needs splitting.");
-    compressor = () => sampleDraft();
-    const result = await runMemoryInferencePass({ config: { semanticSearchMode: "auto" }, sources: sources() });
+describe("runMemoryInferencePass — the runner gate", () => {
+  test("returns no-op when the caller passes no runner", async () => {
+    const filePath = writeMemory("plain", {}, "Plain body, needs splitting.");
+    let invocations = 0;
+    compressor = () => {
+      invocations += 1;
+      return sampleDraft();
+    };
+    const result = await runMemoryInferencePass({
+      config: { semanticSearchMode: "auto" },
+      llmRunner: null,
+      sources: sources(),
+    });
     expect(result).toEqual({
       considered: 0,
       cacheHits: 0,
@@ -204,103 +212,26 @@ describe("runMemoryInferencePass — disabled by default", () => {
       scopeSynced: 0,
       writtenPaths: [],
     });
+    expect(invocations).toBe(0);
+    // The parent is not mutated when the pass has no runner.
+    expect(parseFrontmatter(fs.readFileSync(filePath, "utf8")).data.inferenceProcessed).toBeUndefined();
   });
 
-  test("returns no-op when index.memory.enabled = false", async () => {
-    const filePath = writeMemory("plain", {}, "Plain body, needs splitting.");
-    compressor = () => sampleDraft();
-    const result = await runMemoryInferencePass({ config: configOptedOut(), sources: sources() });
-    expect(result.writtenFacts).toBe(0);
-    // Existing inferred children are NOT deleted — but here we just confirm
-    // the parent file is unchanged, since the toggle should not mutate state.
-    const fm = parseFrontmatter(fs.readFileSync(filePath, "utf8"));
-    expect(fm.data.inferenceProcessed).toBeUndefined();
-  });
-
-  test("toggling off after a previous run leaves existing inferred children intact", async () => {
-    // First run: enabled. Writes one derived memory.
+  test("a later run with no runner leaves existing inferred children intact", async () => {
+    // First run: with a runner. Writes one derived memory.
     writeMemory("parent", {}, "Body.");
     compressor = () => sampleDraft();
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     const derivedPath = path.join(tmpStash, "memories", "parent.derived.md");
     expect(fs.existsSync(derivedPath)).toBe(true);
 
-    // Second run: disabled. Children must remain on disk.
+    // Second run: no runner. Children must remain on disk.
     compressor = () => {
-      throw new Error("must not be called when disabled");
+      throw new Error("must not be called without a runner");
     };
-    await runMemoryInferencePass({ config: configOptedOut(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), llmRunner: null, sources: sources() });
     expect(fs.existsSync(derivedPath)).toBe(true);
-  });
-});
-
-// ── runMemoryInferencePass — orthogonal gating (§14 + #208) ─────────────────
-
-describe("runMemoryInferencePass — index pass gate and engine selection", () => {
-  test("runs when the pass is enabled and its index engine resolves", async () => {
-    writeMemory("parent", {}, "Body.");
-    compressor = () => sampleDraft();
-    const cfg: AkmConfig = {
-      semanticSearchMode: "auto",
-      connections: { index: { ...SAMPLE_LLM } },
-      index: { connection: "index", memory: { enabled: true } },
-    };
-    const result = await runMemoryInferencePass({ config: cfg, sources: sources() });
-    expect(result.writtenFacts).toBe(1);
-    expect(result.splitParents).toBe(1);
-  });
-
-  test("skipped when index.memory.enabled is false", async () => {
-    const filePath = writeMemory("parent", {}, "Body.");
-    let invocations = 0;
-    compressor = () => {
-      invocations += 1;
-      return sampleDraft();
-    };
-    const cfg: AkmConfig = {
-      semanticSearchMode: "auto",
-      connections: { index: { ...SAMPLE_LLM } },
-      index: { connection: "index", memory: { enabled: false } },
-    };
-    const result = await runMemoryInferencePass({ config: cfg, sources: sources() });
-    expect(result).toEqual({
-      considered: 0,
-      cacheHits: 0,
-      retryAttempts: 0,
-      splitParents: 0,
-      writtenFacts: 0,
-      noChange: 0,
-      skippedNoFacts: 0,
-      skippedChildExists: 0,
-      skippedAborted: 0,
-      unaccounted: 0,
-      htmlErrorCount: 0,
-      scopeSynced: 0,
-      writtenPaths: [],
-    });
-    expect(invocations).toBe(0);
-    // Parent is not mutated when the pass is disabled.
-    const fm = parseFrontmatter(fs.readFileSync(filePath, "utf8"));
-    expect(fm.data.inferenceProcessed).toBeUndefined();
-  });
-
-  test("skipped when no connection or harness is configured for the pass", async () => {
-    const filePath = writeMemory("parent", {}, "Body.");
-    let invocations = 0;
-    compressor = () => {
-      invocations += 1;
-      return sampleDraft();
-    };
-    const cfg: AkmConfig = {
-      semanticSearchMode: "auto",
-      index: { memory: { enabled: true } },
-    };
-    const result = await runMemoryInferencePass({ config: cfg, sources: sources() });
-    expect(result.writtenFacts).toBe(0);
-    expect(invocations).toBe(0);
-    const fm = parseFrontmatter(fs.readFileSync(filePath, "utf8"));
-    expect(fm.data.inferenceProcessed).toBeUndefined();
   });
 });
 
@@ -312,7 +243,7 @@ describe("runMemoryInferencePass — progress", () => {
 
     const events: Array<{ processed: number; total: number; currentRef?: string }> = [];
     const result = await runMemoryInferencePass({
-      config: configWithLlm(),
+      config: baseConfig(),
       sources: sources(),
       reEnrich: false,
       onProgress: (event) => {
@@ -336,17 +267,13 @@ describe("runMemoryInferencePass — enabled", () => {
   test("an existing child that disappears after classification leaves its parent retryable", async () => {
     const parent = writeMemory("vanishing-child", { description: "keep" }, "Parent body.");
     const child = writeMemory("vanishing-child.derived", { inferred: true }, "Transient derived body.");
-    const config: AkmConfig = {
-      semanticSearchMode: "off",
-      connections: {
-        memory: {
-          endpoint: "http://127.0.0.1:1/v1/chat/completions",
-          models: { fast: "never-dispatched" },
-          apiKey: "$AKM_MEMORY_VANISHING_CHILD_REQUIRED_KEY",
-        },
-      },
-      index: { connection: "memory", memory: { enabled: true } },
-    };
+    const config: AkmConfig = { semanticSearchMode: "off" };
+    const llmRunner = keyedRunner(
+      "memory",
+      "http://127.0.0.1:1/v1/chat/completions",
+      "never-dispatched",
+      "$AKM_MEMORY_VANISHING_CHILD_REQUIRED_KEY",
+    );
     let calls = 0;
     let removed = false;
     compressor = () => {
@@ -357,6 +284,7 @@ describe("runMemoryInferencePass — enabled", () => {
     const result = await withEnv({ AKM_MEMORY_VANISHING_CHILD_REQUIRED_KEY: undefined }, () =>
       runMemoryInferencePass({
         config,
+        llmRunner,
         sources: sources(),
         onProgress: (event) => {
           if (!removed && event.processed === 0) {
@@ -385,7 +313,7 @@ describe("runMemoryInferencePass — enabled", () => {
     };
 
     const result = await runMemoryInferencePass({
-      config: configWithLlm(),
+      config: baseConfig(),
       sources: sources(),
       onProgress: (event) => {
         if (!created && event.processed === 0) {
@@ -406,17 +334,13 @@ describe("runMemoryInferencePass — enabled", () => {
     const second = writeMemory("existing-b", { description: "second" }, "Second body.");
     writeMemory("existing-a.derived", { inferred: true }, "First derived body.");
     writeMemory("existing-b.derived", { inferred: true }, "Second derived body.");
-    const config: AkmConfig = {
-      semanticSearchMode: "off",
-      connections: {
-        memory: {
-          endpoint: "http://127.0.0.1:1/v1/chat/completions",
-          models: { fast: "never-dispatched" },
-          apiKey: "$AKM_MEMORY_EXISTING_REQUIRED_KEY",
-        },
-      },
-      index: { connection: "memory", memory: { enabled: true } },
-    };
+    const config: AkmConfig = { semanticSearchMode: "off" };
+    const llmRunner = keyedRunner(
+      "memory",
+      "http://127.0.0.1:1/v1/chat/completions",
+      "never-dispatched",
+      "$AKM_MEMORY_EXISTING_REQUIRED_KEY",
+    );
     let calls = 0;
     compressor = () => {
       calls += 1;
@@ -424,7 +348,7 @@ describe("runMemoryInferencePass — enabled", () => {
     };
 
     const result = await withEnv({ AKM_MEMORY_EXISTING_REQUIRED_KEY: undefined }, () =>
-      runMemoryInferencePass({ config, sources: sources() }),
+      runMemoryInferencePass({ config, llmRunner, sources: sources() }),
     );
 
     expect(result).toMatchObject({ considered: 2, skippedChildExists: 2, writtenFacts: 0 });
@@ -439,20 +363,16 @@ describe("runMemoryInferencePass — enabled", () => {
     const before = fs.readFileSync(parent, "utf8");
     const controller = new AbortController();
     controller.abort();
-    const config: AkmConfig = {
-      semanticSearchMode: "off",
-      connections: {
-        memory: {
-          endpoint: "http://127.0.0.1:1/v1/chat/completions",
-          models: { fast: "never-dispatched" },
-          apiKey: "$AKM_MEMORY_ABORTED_REQUIRED_KEY",
-        },
-      },
-      index: { connection: "memory", memory: { enabled: true } },
-    };
+    const config: AkmConfig = { semanticSearchMode: "off" };
+    const llmRunner = keyedRunner(
+      "memory",
+      "http://127.0.0.1:1/v1/chat/completions",
+      "never-dispatched",
+      "$AKM_MEMORY_ABORTED_REQUIRED_KEY",
+    );
 
     const result = await withEnv({ AKM_MEMORY_ABORTED_REQUIRED_KEY: undefined }, () =>
-      runMemoryInferencePass({ config, sources: sources(), signal: controller.signal }),
+      runMemoryInferencePass({ config, llmRunner, sources: sources(), signal: controller.signal }),
     );
 
     expect(result).toMatchObject({ considered: 1, skippedAborted: 1, writtenFacts: 0 });
@@ -465,17 +385,13 @@ describe("runMemoryInferencePass — enabled", () => {
     const record = collectPendingMemories(tmpStash)[0];
     if (!record) throw new Error("test fixture did not collect the pending memory");
     const db = openIndexDatabase(path.join(tmpStash, "index.db"));
-    const config: AkmConfig = {
-      semanticSearchMode: "off",
-      connections: {
-        memory: {
-          endpoint: "http://127.0.0.1:1/v1/chat/completions",
-          models: { fast: "never-dispatched" },
-          apiKey: "$AKM_MEMORY_CACHE_REQUIRED_KEY",
-        },
-      },
-      index: { connection: "memory", memory: { enabled: true } },
-    };
+    const config: AkmConfig = { semanticSearchMode: "off" };
+    const llmRunner = keyedRunner(
+      "memory",
+      "http://127.0.0.1:1/v1/chat/completions",
+      "never-dispatched",
+      "$AKM_MEMORY_CACHE_REQUIRED_KEY",
+    );
     upsertLlmCacheEntry(
       db,
       record.filePath,
@@ -491,7 +407,7 @@ describe("runMemoryInferencePass — enabled", () => {
 
     try {
       const result = await withEnv({ AKM_MEMORY_CACHE_REQUIRED_KEY: undefined }, () =>
-        runMemoryInferencePass({ config, sources: sources(), db }),
+        runMemoryInferencePass({ config, llmRunner, sources: sources(), db }),
       );
 
       expect(result).toMatchObject({ considered: 1, cacheHits: 1, splitParents: 1, writtenFacts: 1 });
@@ -508,17 +424,13 @@ describe("runMemoryInferencePass — enabled", () => {
     const secondParent = writeMemory("rotation-second", {}, "Second body.");
     const secret = "memory-original-092";
     const rotated = "memory-rotated-092";
-    const config: AkmConfig = {
-      semanticSearchMode: "off",
-      connections: {
-        memory: {
-          endpoint: "https://memory-rotation.invalid/v1/chat/completions",
-          models: { fast: "provider/exact-memory" },
-          apiKey: "$AKM_MEMORY_ROTATING_KEY",
-        },
-      },
-      index: { connection: "memory", memory: { enabled: true } },
-    };
+    const config: AkmConfig = { semanticSearchMode: "off" };
+    const llmRunner = keyedRunner(
+      "memory",
+      "https://memory-rotation.invalid/v1/chat/completions",
+      "provider/exact-memory",
+      "$AKM_MEMORY_ROTATING_KEY",
+    );
     const authorization: Array<string | null> = [];
 
     const result = await withEnv({ AKM_MEMORY_ROTATING_KEY: secret }, () =>
@@ -526,6 +438,7 @@ describe("runMemoryInferencePass — enabled", () => {
         () =>
           runMemoryInferencePassImpl({
             config,
+            llmRunner,
             sources: sources(),
             options: { compressMemoryToDerivedMemory },
           }),
@@ -557,7 +470,7 @@ describe("runMemoryInferencePass — enabled", () => {
     }
   });
 
-  test("merges standalone selection and per-call lowering notices in stable deduped order", async () => {
+  test("reports per-call lowering notices deduped", async () => {
     writeMemory("parent", {}, "Body.");
     const perCallNotice: LoweringNotice = {
       code: "untranslated-field",
@@ -566,13 +479,10 @@ describe("runMemoryInferencePass — enabled", () => {
       field: "outputSchema",
       message: "The selected adapter cannot enforce the requested output schema.",
     };
-    const cfg: AkmConfig = {
-      ...configWithLlm(),
-      index: { connection: "index", memory: { enabled: true, llm: { topP: 0.9 } } },
-    };
 
     const result = await runMemoryInferencePassImpl({
-      config: cfg,
+      config: baseConfig(),
+      llmRunner: SAMPLE_RUNNER,
       sources: sources(),
       options: {
         compressMemoryToDerivedMemory: async (...args) => {
@@ -582,14 +492,7 @@ describe("runMemoryInferencePass — enabled", () => {
       },
     });
 
-    expect(result.notices).toEqual([
-      expect.objectContaining({
-        code: "untranslated-field",
-        adapter: "connection",
-        field: "inference.topP",
-      }),
-      perCallNotice,
-    ]);
+    expect(result.notices).toEqual([perCallNotice]);
     expect(Object.isFrozen(result.notices)).toBe(true);
   });
 
@@ -602,7 +505,7 @@ describe("runMemoryInferencePass — enabled", () => {
     };
 
     const result = await runMemoryInferencePass({
-      config: configWithLlm(),
+      config: baseConfig(),
       sources: [{ bundleId: slugForPath(tmpStash), path: tmpStash, adapterId: "okf", isDefault: true }],
     });
 
@@ -622,7 +525,7 @@ describe("runMemoryInferencePass — enabled", () => {
       content: "## Root Cause\n\nThe parent had too much noise.\n\n## Reusable Insight\n\nKeep the compressed version.",
     });
 
-    const result = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const result = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     const derivedPath = path.join(tmpStash, "memories", "parent.derived.md");
 
     expect(result).toEqual({
@@ -665,7 +568,7 @@ describe("runMemoryInferencePass — enabled", () => {
     const filePath = writeMemory("parent", { description: "preserve me", tags: "[a, b]" }, "Body.");
     compressor = () => sampleDraft();
 
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     const parentFm = parseFrontmatter(fs.readFileSync(filePath, "utf8"));
     expect(parentFm.data.inferenceProcessed).toBe(true);
@@ -680,8 +583,8 @@ describe("runMemoryInferencePass — enabled", () => {
       return sampleDraft();
     };
 
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     // Second invocation must not call the splitter — the parent is already
     // marked `inferenceProcessed: true`.
@@ -693,7 +596,7 @@ describe("runMemoryInferencePass — enabled", () => {
   test("derived children are themselves filtered out — they don't get re-processed", async () => {
     writeMemory("parent", {}, "Body.");
     compressor = () => sampleDraft();
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     // Now reset the compressor to verify a second run finds no pending memories.
     let secondRunInvocations = 0;
@@ -701,7 +604,7 @@ describe("runMemoryInferencePass — enabled", () => {
       secondRunInvocations += 1;
       return sampleDraft();
     };
-    const second = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const second = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     expect(secondRunInvocations).toBe(0);
     expect(second.considered).toBe(0);
     expect(second.writtenFacts).toBe(0);
@@ -711,7 +614,7 @@ describe("runMemoryInferencePass — enabled", () => {
     const filePath = writeMemory("parent", {}, "Body.");
     compressor = () => undefined;
 
-    const result = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const result = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     expect(result.skippedNoFacts).toBe(1);
     expect(result.splitParents).toBe(0);
     expect(result.writtenFacts).toBe(0);
@@ -735,7 +638,7 @@ describe("runMemoryInferencePass — enabled", () => {
       compressor = () => sampleDraft();
 
       const result = await runMemoryInferencePass({
-        config: configWithLlm(),
+        config: baseConfig(),
         sources: [
           { bundleId: slugForPath(tmpStash), path: tmpStash, isDefault: true },
           { bundleId: slugForPath(cacheDir), path: cacheDir },
@@ -773,7 +676,7 @@ describe("runMemoryInferencePass — enabled", () => {
       return sampleDraft();
     };
 
-    const result = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const result = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     // The whole point of #588: no LLM budget spent on an already-derived parent.
     expect(calls).toBe(0);
@@ -803,7 +706,7 @@ describe("runMemoryInferencePass — enabled", () => {
       return sampleDraft();
     };
 
-    const result = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const result = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     // Only the fresh parent reached the LLM.
     expect(seenBodies).toHaveLength(1);
@@ -847,7 +750,7 @@ describe("runMemoryInferencePass — enabled", () => {
 
     // First pass: child exists → counted as skippedChildExists, and the parent
     // is now marked processed.
-    const first = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const first = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     expect(first.considered).toBe(1);
     expect(first.skippedChildExists).toBe(1);
     expect(first.writtenFacts).toBe(0);
@@ -860,7 +763,7 @@ describe("runMemoryInferencePass — enabled", () => {
     expect(parentFm.data.description).toBe("keep me");
 
     // Second pass: the parent must NOT be re-queued — no longer pending.
-    const second = await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    const second = await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
     expect(second.considered).toBe(0);
     expect(second.skippedChildExists).toBe(0);
     // The compressor was never invoked: the first pass pre-check skipped it
@@ -876,7 +779,7 @@ describe("runMemoryInferencePass — enabled", () => {
     compressor = () => sampleDraft();
 
     const result = await runMemoryInferencePass({
-      config: configWithLlm(),
+      config: baseConfig(),
       sources: sources(),
       signal: controller.signal,
     });
@@ -899,7 +802,7 @@ describe("runMemoryInferencePass — bundle selection and parent stamp", () => {
       compressor = () => sampleDraft();
 
       const result = await runMemoryInferencePass({
-        config: configWithLlm(),
+        config: baseConfig(),
         sources: [
           { bundleId: slugForPath(other), path: other, adapterId: "akm" },
           { bundleId: slugForPath(tmpStash), path: tmpStash, adapterId: "akm", isDefault: true },
@@ -923,7 +826,7 @@ describe("runMemoryInferencePass — bundle selection and parent stamp", () => {
     });
     try {
       const result = await runMemoryInferencePass({
-        config: configWithLlm(),
+        config: baseConfig(),
         sources: [{ bundleId: slugForPath(tmpStash), path: tmpStash, adapterId: "akm" }],
       });
       expect(result.considered).toBe(0);
@@ -941,7 +844,7 @@ describe("runMemoryInferencePass — bundle selection and parent stamp", () => {
       return sampleDraft();
     };
 
-    await runMemoryInferencePass({ config: configWithLlm(), sources: sources() });
+    await runMemoryInferencePass({ config: baseConfig(), sources: sources() });
 
     const { data } = parseFrontmatter(fs.readFileSync(parentPath, "utf8"));
     expect(data.inferenceProcessed).toBe(true);

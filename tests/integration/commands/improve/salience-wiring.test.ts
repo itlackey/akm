@@ -47,7 +47,6 @@ async function buildIndex(stashDir: string, bundle = "stash"): Promise<void> {
       bundles: { [bundle]: { path: stashDir, writable: true } },
       defaultBundle: bundle,
       defaultWriteTarget: bundle,
-      index: { enrichment: { enabled: false } },
     }),
   );
   await akmIndex({ stashDir, full: true });

@@ -541,6 +541,28 @@ describe("the entries the reader drops", () => {
   });
 });
 
+describe("the retired index section", () => {
+  test("a 0.10 file's memory inference settings move to improve.processes.memoryInference and index goes", () => {
+    writeConfig({
+      configVersion: "0.10.0",
+      connections: { lab: { endpoint: "http://lab:8080/v1/chat/completions", models: { fast: "qwen3-32b" } } },
+      index: { model: "m", memory: { enabled: false } },
+    });
+    const dry = normalizeConfigFile(getConfigPath(), { apply: false, resolveFromStore });
+    expect(dry.changed).toBe(true);
+    expect(dry.keys).toContain("improve");
+    expect(dry.keys).toContain("index");
+
+    expect(normalizeConfigFile(getConfigPath(), { apply: true, resolveFromStore }).changed).toBe(true);
+    const written = readConfig();
+    expect((written.improve as Dict).processes).toEqual({ memoryInference: { model: "m" } });
+    expect(written.index).toBeUndefined();
+    const bytes = fs.readFileSync(getConfigPath(), "utf8");
+    expect(normalizeConfigFile(getConfigPath(), { apply: true, resolveFromStore }).changed).toBe(false);
+    expect(fs.readFileSync(getConfigPath(), "utf8")).toBe(bytes);
+  });
+});
+
 describe("the retired models.json", () => {
   const MODELS = JSON.stringify({ version: 1, aliases: { fast: { lab: "qwen3-8b" }, balanced: { "*": "qwen3-32b" } } });
   const modelsFile = (): string => path.join(getConfigDir(), "models.json");

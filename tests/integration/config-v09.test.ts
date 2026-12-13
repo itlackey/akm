@@ -359,8 +359,7 @@ describe("0.9 config contract", () => {
     for (const key of [
       "llm",
       "agent",
-      "index.stalenessDetection",
-      "index.memory.endpoint",
+      "index",
       "improve.strategies.mine.processes.feedbackDistillation",
       "improve.strategies.mine.processes.reflect.excludeRefPrefixes",
     ]) {
@@ -369,7 +368,7 @@ describe("0.9 config contract", () => {
     }
   });
 
-  test("index.metadataEnhance is retired: a single warning, an ordinary write keeps it, only akm migrate apply drops it", () => {
+  test("index is retired: a single warning, an ordinary write keeps it, only akm migrate apply drops it", () => {
     writeConfig({
       configVersion: "0.9.0",
       connections: { index: { endpoint: "https://example.test/v1", models: { fast: "test" } } },
@@ -377,25 +376,47 @@ describe("0.9 config contract", () => {
     });
 
     const warnings = captureWarnings(() => {
-      expect(loadUserConfig().index?.connection).toBe("index");
+      expect(loadUserConfig().connections?.index?.endpoint).toBe("https://example.test/v1");
+      expect(loadUserConfig().improve?.processes?.memoryInference?.connection).toBe("index");
     });
-    const named = warnings.filter((w) => w.includes("index.metadataEnhance"));
+    const named = warnings.filter((w) => w.includes('Unknown config key "index"'));
     expect(named).toHaveLength(1);
     expect(named[0]).toContain(`remove it from ${getConfigPath()}`);
+    expect(warnings.filter((w) => w.includes("uses the retired index section"))).toHaveLength(1);
 
     // An unrelated ordinary write (`akm config set`, the adapter-detection
     // persist `akm index` does) is not the cleanup path — it must not
     // silently strip the retired key.
     mutateConfig((current) => ({ ...current, archiveRetentionDays: 30 }));
     const afterOrdinaryWrite = JSON.parse(fs.readFileSync(getConfigPath(), "utf8"));
-    expect(afterOrdinaryWrite.index.metadataEnhance).toEqual({ enabled: true });
+    expect(afterOrdinaryWrite.index).toEqual({ metadataEnhance: { enabled: true }, connection: "index" });
+    expect(afterOrdinaryWrite.improve).toBeUndefined();
     expect(afterOrdinaryWrite.archiveRetentionDays).toBe(30);
 
-    // Only an explicit `akm migrate apply` removes it.
+    // Only an explicit `akm migrate apply` moves the settings and removes it.
     expect(normalizeConfigFile(getConfigPath(), { apply: true }).applied).toBe(true);
     const afterMigrateApply = JSON.parse(fs.readFileSync(getConfigPath(), "utf8"));
-    expect(afterMigrateApply.index.metadataEnhance).toBeUndefined();
-    expect(afterMigrateApply.index.connection).toBe("index");
+    expect(afterMigrateApply.index).toBeUndefined();
+    expect(afterMigrateApply.improve.processes.memoryInference.connection).toBe("index");
+    expect(afterMigrateApply.archiveRetentionDays).toBe(30);
+  });
+
+  test("a value the reader carried from index cannot be removed until akm migrate apply", () => {
+    writeConfig({
+      configVersion: "0.9.0",
+      connections: { main: { endpoint: "https://example.test/v1", models: { fast: "test" } } },
+      index: { memory: { model: "m" } },
+    });
+    captureWarnings(() => {
+      expect(loadUserConfig().improve?.processes?.memoryInference?.model).toBe("m");
+      expect(() =>
+        mutateConfig((current) => {
+          const memoryInference = { ...current.improve?.processes?.memoryInference };
+          delete memoryInference.model;
+          return { ...current, improve: { ...current.improve, processes: { memoryInference } } };
+        }),
+      ).toThrow(/index/);
+    });
   });
 
   test("feedback.allowedFailureModes is retired: a config that sets it still loads with one warning, and only akm migrate apply drops it", () => {

@@ -464,8 +464,9 @@ describe("the defaults become the entries named default", () => {
       },
     });
     expect(Object.keys(config.connections as Dict)).toEqual(["default", "cloud"]);
-    expect((config.index as Dict).memory).toEqual({ connection: "default" });
+    expect(config.index).toBeUndefined();
     const processes = (config.improve as Dict).processes as Dict;
+    expect(processes.memoryInference).toEqual({ connection: "default" });
     expect(processes.reflect).toEqual({ connection: "default" });
     expect(processes.triage).toEqual({ connection: "cloud" });
     expect(config).not.toHaveProperty("defaults");
@@ -869,7 +870,7 @@ describe("what a strategy no longer decides, and per-process names", () => {
     }
   });
 
-  test("index.defaults is flattened into index, an index.<pass> engine becomes its connection", () => {
+  test("index.defaults is flattened and an index.memory engine becomes the memory inference connection or harness", () => {
     const { config } = convert({
       engines: { lab: llm(), claude: { kind: "agent", platform: "claude" } },
       index: {
@@ -877,20 +878,139 @@ describe("what a strategy no longer decides, and per-process names", () => {
         memory: { engine: "lab" },
       },
     });
-    expect(config.index).toEqual({
-      memory: { connection: "lab" },
-      connection: "lab",
-      model: "fast",
-      timeoutMs: 1000,
-      llm: { temperature: 0 },
+    expect(config.index).toBeUndefined();
+    expect((config.improve as Dict).processes).toEqual({
+      memoryInference: { connection: "lab", model: "fast", timeoutMs: 1000, llm: { temperature: 0 } },
     });
-    // An index pass runs on connections only; a harness there is dropped with a note.
     const withHarness = convert({
       engines: { claude: { kind: "agent", platform: "claude" } },
       index: { memory: { engine: "claude", enabled: true } },
     });
-    expect((withHarness.config.index as Dict).memory).toEqual({ enabled: true });
-    expect(withHarness.notes.join("\n")).toContain("index.memory.engine");
+    expect(withHarness.config.index).toEqual({ memory: { enabled: true } });
+    expect(((withHarness.config.improve as Dict).processes as Dict).memoryInference).toEqual({ harness: "claude" });
+    expect(withHarness.notes.join("\n")).not.toContain("connections only");
+  });
+
+  describe("the index section's memory inference settings move to improve.processes.memoryInference", () => {
+    const memoryInference = (config: Dict) =>
+      ((config.improve as Dict | undefined)?.processes as Dict | undefined)?.memoryInference;
+
+    test("a 0.10 shaped index: index.memory's own settings over the section's, llm merged per key", () => {
+      const { config, changed, notes } = convert({
+        index: {
+          connection: "a",
+          model: "fast",
+          llm: { maxTokens: 100 },
+          memory: { model: "m", llm: { temperature: 0.1 } },
+        },
+      });
+      expect(changed).toBe(true);
+      expect(config.index).toBeUndefined();
+      expect(memoryInference(config)).toEqual({
+        connection: "a",
+        model: "m",
+        llm: { maxTokens: 100, temperature: 0.1 },
+      });
+      expect(notes).toEqual([]);
+    });
+
+    test("a pass-level harness and null timeout win over the index-wide connection and timeout", () => {
+      const { config } = convert({
+        index: { connection: "a", timeoutMs: 1000, memory: { harness: "h", timeoutMs: null } },
+      });
+      expect(config.index).toBeUndefined();
+      expect(memoryInference(config)).toEqual({ harness: "h", timeoutMs: null });
+    });
+
+    test("a destination that says the same gets no note and nothing duplicated", () => {
+      const { config, notes } = convert({
+        improve: { processes: { memoryInference: { connection: "a", model: "m", llm: { temperature: 0 } } } },
+        index: { memory: { connection: "a", model: "m", llm: { temperature: 0 } } },
+      });
+      expect(config.index).toBeUndefined();
+      expect(memoryInference(config)).toEqual({ connection: "a", model: "m", llm: { temperature: 0 } });
+      expect(notes).toEqual([]);
+    });
+
+    test("a destination that says otherwise is kept, gains the missing llm keys, and a note names each conflict", () => {
+      const { config, notes } = convert({
+        improve: { processes: { memoryInference: { connection: "x", model: "y", llm: { temperature: 1 } } } },
+        index: { memory: { connection: "a", model: "m", llm: { temperature: 0, maxTokens: 5 } } },
+      });
+      expect(config.index).toBeUndefined();
+      expect(memoryInference(config)).toEqual({ connection: "x", model: "y", llm: { temperature: 1, maxTokens: 5 } });
+      expect(notes).toHaveLength(3);
+      expect(notes.join("\n")).toContain("index.memory.connection");
+      expect(notes.join("\n")).toContain("index.memory.model");
+      expect(notes.join("\n")).toContain("index.memory.llm.temperature");
+    });
+
+    test("improve.connection decides where it runs: no connection is carried, the model is, one note names improve.connection", () => {
+      const { config, notes } = convert({
+        improve: { connection: "x" },
+        index: { connection: "a", model: "m" },
+      });
+      expect(memoryInference(config)).toEqual({ model: "m" });
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain("improve.connection");
+      const onlyWhere = convert({ improve: { connection: "x" }, index: { connection: "a" } });
+      expect((onlyWhere.config.improve as Dict).processes).toBeUndefined();
+      expect(onlyWhere.config.index).toBeUndefined();
+    });
+
+    test("a value the destination does not accept is not carried and stays under index", () => {
+      const { config } = convert({ index: { model: 5, connection: "a", llm: false } });
+      expect(memoryInference(config)).toEqual({ connection: "a" });
+      expect(config.index).toEqual({ model: 5, llm: false });
+      expect(AkmConfigSchema.safeParse({ configVersion: "0.9.0", improve: config.improve }).success).toBe(true);
+      const timeout = convert({ index: { memory: { timeoutMs: "20m" }, model: "m" } });
+      expect(memoryInference(timeout.config)).toEqual({ model: "m" });
+      expect(timeout.config.index).toEqual({ memory: { timeoutMs: "20m" } });
+    });
+
+    test("a 0.9 strategy's memoryInference engine wins over index.memory", () => {
+      const { config, notes } = convert({
+        engines: { lab: llm(), other: llm() },
+        improve: { strategies: { s: { processes: { memoryInference: { engine: "lab" } } } } },
+        index: { memory: { engine: "other" } },
+      });
+      expect(config.index).toBeUndefined();
+      expect(memoryInference(config)).toEqual({ connection: "lab" });
+      expect(notes.join("\n")).toContain("index.memory.connection");
+    });
+
+    test("an index with no memory inference settings is left as it is", () => {
+      const raw = {
+        configVersion: "0.10.0",
+        index: { graph: { x: 1 }, metadataEnhance: { enabled: true }, memory: { enabled: false } },
+      };
+      const { config, changed } = convertEngineConfig(raw);
+      expect(changed).toBe(false);
+      expect(config).toBe(raw);
+    });
+
+    test("an improve that is not an object leaves index untouched", () => {
+      const { config } = convert({ improve: "oops", index: { model: "m" } });
+      expect(config.index).toEqual({ model: "m" });
+      expect(config.improve).toBe("oops");
+    });
+
+    test("an improve.processes or memoryInference that is not an object is not overwritten and index stays", () => {
+      for (const improve of [{ processes: "oops" }, { processes: { memoryInference: "oops" } }]) {
+        const { config } = convert({ improve, index: { model: "m" } });
+        expect(config.index).toEqual({ model: "m" });
+        expect(config.improve).toEqual(improve);
+      }
+    });
+
+    test("a memoryInference.llm that is not an object is kept and the index llm stays", () => {
+      const { config } = convert({
+        improve: { processes: { memoryInference: { llm: false } } },
+        index: { llm: { temperature: 0.1 }, model: "m" },
+      });
+      expect(memoryInference(config)).toEqual({ llm: false, model: "m" });
+      expect(config.index).toEqual({ llm: { temperature: 0.1 } });
+    });
   });
 
   test("a strategy process's engine becomes connection or harness by the target's kind, and moves to improve.processes with its model, llm and timeoutMs", () => {

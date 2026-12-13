@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * Memory inference pass for `akm index` (#201).
+ * Memory inference pass (#201).
  *
  * Detects memories pending inference, asks the configured LLM to compress each
  * into one higher-signal derived memory, and writes the result back as a new
@@ -16,13 +16,12 @@
  *   - Frontmatter does NOT have `inferred: true` (this is itself a child fact).
  *
  * Idempotency: after a successful split the parent's frontmatter is rewritten
- * with `inferenceProcessed: true`. A subsequent `akm index` therefore skips
- * the parent without re-running the LLM.
+ * with `inferenceProcessed: true`. A later run therefore skips the parent
+ * without re-running the LLM.
  *
- * Disabling — one gate: `index.memory.enabled = false` (or no resolvable
- * connection or harness) leaves the pass with no runner, and no model call is
- * made (#208). Existing inferred children are NEVER deleted — the user keeps
- * what was already produced.
+ * Disabling — one gate: the caller passes the runner, and a pass with no
+ * runner does nothing: no model call is made (#208). Existing inferred
+ * children are NEVER deleted — the user keeps what was already produced.
  *
  * Scope sync: on every run, an existing derived child (`<name>.derived.md`,
  * `inferred: true`, `derivedFrom` naming its parent) whose normalized scope
@@ -31,8 +30,8 @@
  * See {@link syncDerivedChildScopes}.
  *
  * Locked v1 contract:
- *   - LLM access is exclusively via the frozen runner returned by
- *     `resolveIndexPassExecution("memory", config)`.
+ *   - LLM access is exclusively via the runner the caller passes in
+ *     {@link MemoryInferencePassContext.llmRunner}.
  *   - All child memory writes go through `writeAssets` in
  *     `src/core/assets/write.ts`. The parent's frontmatter rewrite is an
  *     explicit narrow exception — see {@link markParentProcessed}.
@@ -62,7 +61,6 @@ import { writeTargetAt } from "../../core/write-source";
 import { type NoticeSink, noticeSet } from "../../execution/notices";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import type { RunnerSpec } from "../../integrations/agent/runner";
-import { type ResolvedIndexPassExecution, resolveIndexPassExecution } from "../../llm/index-passes";
 import type { DerivedMemoryDraft, MemoryInferNoChange, MemoryInferTelemetry } from "../../llm/memory-infer";
 import * as memoryInfer from "../../llm/memory-infer";
 import { computeBodyHash, getLlmCacheEntry } from "../../storage/repositories/index-llm-cache-repository";
@@ -203,7 +201,7 @@ export interface MemoryInferencePassContext extends PassContext {
   reEnrich?: boolean;
   onProgress?: (event: MemoryInferenceProgress) => void;
   options?: MemoryInferencePassOptions;
-  /** Preferred invocation-owned symbolic runner. Omit only for standalone index passes. */
+  /** The runner the pass calls. With none, the pass does nothing. */
   llmRunner?: RunnerSpec | null;
 }
 
@@ -275,16 +273,6 @@ function planPendingMemoryRecord(
     if (cached) return { kind: "cache-hit", record, decision: cached };
   }
   return { kind: "model", record };
-}
-
-function memoryExecutionForContext(
-  ctx: MemoryInferencePassContext,
-  config: MemoryInferencePassContext["config"],
-): ResolvedIndexPassExecution {
-  if (Object.hasOwn(ctx, "llmRunner")) {
-    return Object.freeze({ runner: ctx.llmRunner ?? undefined, notices: Object.freeze([]) });
-  }
-  return resolveIndexPassExecution("memory", config);
 }
 
 async function inferPendingMemoryRecord(
@@ -404,9 +392,8 @@ async function inferPendingMemoryRecord(
  *   1. **Feature gate** — the selected strategy's `processes.memoryInference.enabled`
  *      (defaults to `true`). When `false`, no network call may issue regardless
  *      of per-pass settings.
- *   2. **Per-pass gate** — `resolveIndexPassExecution("memory", config)` reads
- *      the index pass selection. Without a runner, the indexer simply skips
- *      this pass for the current run.
+ *   2. **Runner gate** — the caller passes the runner. Without one, the pass
+ *      does nothing for the current run.
  *
  * Both must allow the call for the pass to run. Either set to `false`
  * short-circuits to a no-op result.
@@ -458,11 +445,8 @@ async function runMemoryInferencePassBody(
     return result;
   };
 
-  // The one gate — per-pass opt-out (#208): no runner when `index.memory.enabled` is false or nothing is
-  // configured. A caller that owns the runner has decided to run.
-  const execution = memoryExecutionForContext(ctx, config);
-  notices.add(execution.notices);
-  const llmRunner = execution.runner;
+  // The one gate (#208): no runner, no model call. A caller that passes the runner has decided to run.
+  const llmRunner = ctx.llmRunner;
   if (!llmRunner) return completeResult();
 
   // One decision, before any model call: the bundle derived memories are written to, resolved as the write resolves

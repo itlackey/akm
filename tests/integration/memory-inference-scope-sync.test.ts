@@ -19,6 +19,7 @@ import { runMemoryInferencePass } from "../../src/indexer/passes/memory-inferenc
 import { scopeFromFrontmatter } from "../../src/indexer/passes/metadata";
 import type { SearchSource } from "../../src/indexer/search/search-source";
 import { _setChatCompletionForTests } from "../../src/llm/client";
+import { testLlmRunner } from "../_helpers/llm-runner";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 import { overrideSeam, withSeam } from "../_helpers/seams";
 import { expectSameExceptUpdated } from "../_helpers/updated-today";
@@ -37,13 +38,14 @@ beforeEach(() => {
 });
 afterEach(() => storage.cleanup());
 
+const MEMORY_ENDPOINT = "http://127.0.0.1:1/v1/chat/completions";
+
 function config(writable?: boolean) {
   return {
     semanticSearchMode: "off" as const,
     bundles: { stash: { path: storage.stashDir, ...(writable === undefined ? {} : { writable }) } },
     defaultBundle: "stash",
-    connections: { memory: { endpoint: "http://127.0.0.1:1/v1/chat/completions", models: { fast: "scripted" } } },
-    index: { connection: "memory" },
+    connections: { memory: { endpoint: MEMORY_ENDPOINT, models: { fast: "scripted" } } },
   };
 }
 function run(
@@ -52,7 +54,11 @@ function run(
   ],
   cfg = config(),
 ) {
-  return runMemoryInferencePass({ config: cfg, sources });
+  return runMemoryInferencePass({
+    config: cfg,
+    llmRunner: testLlmRunner({ endpoint: MEMORY_ENDPOINT, model: "scripted", request: {} }, "memory"),
+    sources,
+  });
 }
 function memoryFile(name: string, root = storage.stashDir): string {
   return path.join(root, "memories", `${name}.md`);
@@ -100,7 +106,7 @@ async function searchUser(user: string) {
   );
 }
 async function reindex() {
-  saveConfig({ ...config(), index: { memory: { enabled: false } } });
+  saveConfig(config());
   await akmIndex({ stashDir: storage.stashDir, full: true });
 }
 
