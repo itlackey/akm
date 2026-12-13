@@ -10,8 +10,8 @@
 
 import os from "node:os";
 import { AKM_ERROR_CODES, AkmError } from "../core/errors";
+import { resolveAgentIdentity } from "../integrations/harnesses/agent-identity";
 import type { PluginHarness, PluginUpgradeEntry, UpgradeResponse } from "../sources/types";
-import { resolveAgentIdentity } from "../workflows/runtime/agent-identity";
 import type { ArgDefinition, ArgumentUsage, InvocationUsage, UsageCommand } from "./usage";
 
 /** What an outcome calls an exit code. Any other code is "failure", a signal is "cancelled" and a program's is "child". */

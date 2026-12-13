@@ -11,10 +11,10 @@ import { getDataDir } from "../core/paths";
 import { isKnownType, KNOWN_TYPES } from "../core/recognition-util";
 import { hasSignalOwner, observeSignal } from "../core/signal-observers";
 import { isTerminal } from "../core/stdio";
+import { resolveAgentIdentity } from "../integrations/harnesses/agent-identity";
 import { DETAIL_VALUES, OUTPUT_FORMATS } from "../output/context";
 import { type Database, openDatabase } from "../storage/database";
 import { applyStandardPragmas } from "../storage/sqlite-pragmas";
-import { resolveAgentIdentity } from "../workflows/runtime/agent-identity";
 import { cittyComparableName, findCittyTopLevelCommandIndex, toAliasArray } from "./invocation";
 import {
   detailOnly,
