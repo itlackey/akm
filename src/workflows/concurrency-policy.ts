@@ -4,7 +4,7 @@
 
 import os from "node:os";
 import { isLoopbackEndpoint } from "../core/loopback";
-import { WORKFLOW_MAX_CONCURRENCY } from "./resource-limits";
+import { WORKFLOW_MAX_CONCURRENCY } from "../execution/resource-limits";
 
 /** Run-level ceiling on `workflow.maxConcurrency` (the same bound as `map.concurrency`). */
 export const WORKFLOW_MAX_CONCURRENCY_CEILING = WORKFLOW_MAX_CONCURRENCY;

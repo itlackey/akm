@@ -20,7 +20,6 @@ import {
   streamCaptureFailure,
 } from "../../core/subprocess";
 import { warn } from "../../core/warn";
-import type { WorkflowExecSpec } from "../plan";
 import {
   type ExecContextLimits,
   execContextLimits,
@@ -28,7 +27,8 @@ import {
   WORKFLOW_EXEC_OUTPUT_TRUNCATED_MARKER,
   WORKFLOW_MAX_EXEC_OUTPUT_BYTES,
   WORKFLOW_UNIT_DIAGNOSTIC_CLIP,
-} from "../resource-limits";
+} from "../../execution/resource-limits";
+import type { WorkflowExecSpec } from "../plan";
 import type { UnitDispatchResult } from "./unit-dispatch";
 
 /**

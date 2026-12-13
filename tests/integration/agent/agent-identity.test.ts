@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { readEvents } from "../../../src/core/events";
 import { HARNESS_REGISTRY } from "../../../src/integrations/harnesses";
-import { resolveAgentIdentity } from "../../../src/workflows/runtime/agent-identity";
+import { resolveAgentIdentity } from "../../../src/integrations/harnesses/agent-identity";
 import { getWorkflowStatus, listWorkflowRuns, startWorkflowRun } from "../../../src/workflows/runtime/runs";
 import {
   type Cleanup,

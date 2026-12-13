@@ -17,6 +17,7 @@ import { parseEmbeddedJsonResponse } from "../../core/parse";
 import { withSchemaInstruction } from "../../core/structured";
 import { canonicalInputJson, type TaskInputBinding, validateInputs } from "../../execution/input-contract";
 import type { LoweringNotice } from "../../execution/resolved-request";
+import { clip, WORKFLOW_UNIT_DIAGNOSTIC_CLIP } from "../../execution/resource-limits";
 import type { WorkflowRunStatus } from "../../sources/types";
 import {
   type WorkflowRunUnitAttemptRowV4,
@@ -40,7 +41,6 @@ import {
   type ResolveReferenceResult,
   resolveReferenceString,
 } from "../program/expressions";
-import { clip, WORKFLOW_UNIT_DIAGNOSTIC_CLIP } from "../resource-limits";
 import { completeWorkflowStep, type SummaryValidationFailure } from "../runtime/runs";
 import { type JudgeCallIdentity, parseJudgeVerdict, type SummaryJudge } from "../validate-summary";
 import { gateNodeId } from "./frozen-judge";
@@ -1510,8 +1510,8 @@ function safeJson(value: unknown): string {
   }
 }
 
-// `clip` lives with the bounds it applies (`workflows/resource-limits.ts`) so
+// `clip` lives with the bounds it applies (`execution/resource-limits.ts`) so
 // the write side here and the read side in `runtime/runs.ts` — which cannot
 // import this module — truncate through one implementation. Re-exported
 // because this module is where the dispatch path already reaches for it.
-export { clip } from "../resource-limits";
+export { clip } from "../../execution/resource-limits";

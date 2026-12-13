@@ -5,15 +5,15 @@
 /**
  * Bug 9 regression — decoder-only bounds are now enforced at the PARSER layer
  * with line-anchored, fix-in-the-message errors, from the shared constants in
- * `src/workflows/resource-limits.ts` (the frozen-plan decoder keeps enforcing
+ * `src/execution/resource-limits.ts` (the frozen-plan decoder keeps enforcing
  * the same values as the corruption gate). Before this, `akm lint` and
  * `workflow create` passed and `workflow run` failed at freeze/decode with a
  * terse, unlocated "Invalid frozen workflow plan: …".
  */
 
 import { describe, expect, test } from "bun:test";
+import { WORKFLOW_MAX_CONCURRENCY, WORKFLOW_MAX_TIMEOUT_MS } from "../../src/execution/resource-limits";
 import { parseWorkflow } from "../../src/workflows/parser";
-import { WORKFLOW_MAX_CONCURRENCY, WORKFLOW_MAX_TIMEOUT_MS } from "../../src/workflows/resource-limits";
 import { parseErrors, workflowDoc as workflowWith } from "../_helpers/workflow";
 
 describe("bug 9 — parser enforces the decoder's bounds with line anchors", () => {

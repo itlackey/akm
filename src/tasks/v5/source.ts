@@ -27,7 +27,7 @@ import { isSecretRefToken, parseSecretSpec, REF_TOKEN_RE } from "../../core/ref-
 import { warnOnce } from "../../core/warn";
 import type { InputContract } from "../../execution/input-contract";
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
-import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../workflows/resource-limits";
+import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";
 import { parseInputDeclarations, parseSchedule, type TaskSourceV4ScheduleBinding } from "../source/task-source-v4";
 
 /** The one beta this build reads. */

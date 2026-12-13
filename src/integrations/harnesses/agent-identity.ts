@@ -10,7 +10,7 @@
  * var (presence flags never supply one). The markers derive from
  * `HARNESS_REGISTRY`. Explicit `startWorkflowRun` values always win.
  */
-import { HARNESS_REGISTRY } from "../../integrations/harnesses";
+import { HARNESS_REGISTRY } from "./index";
 
 export interface AgentIdentity {
   harness: string | null;

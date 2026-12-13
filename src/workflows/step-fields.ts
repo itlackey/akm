@@ -3,6 +3,16 @@ import { formatExtraParamsIssue, validateExtraParams } from "../core/extra-param
 import { checkJsonSchemaDefinition, JSON_SCHEMA_SUBSET_SUPPORTED_KEYWORDS } from "../core/json-schema";
 import { warnOnce } from "../core/warn";
 import { INPUT_NAME_PATTERN } from "../execution/input-contract";
+import {
+  jsonBytes,
+  WORKFLOW_ENGINE_NAME_PATTERN,
+  WORKFLOW_ENV_VAR_NAME_PATTERN,
+  WORKFLOW_MAX_CONCURRENCY,
+  WORKFLOW_MAX_ENGINE_NAME_LENGTH,
+  WORKFLOW_MAX_EXTRA_PARAMS_BYTES,
+  WORKFLOW_MAX_SCHEMA_BYTES,
+  WORKFLOW_MAX_TIMEOUT_MS,
+} from "../execution/resource-limits";
 import { warnRetiredEngineKey } from "../execution/source";
 import { classifyTargetRef } from "../execution/target-ref";
 import type {
@@ -14,16 +24,6 @@ import type {
   WorkflowUnitSettings,
 } from "./plan";
 import { parseReference } from "./program/expressions";
-import {
-  jsonBytes,
-  WORKFLOW_ENGINE_NAME_PATTERN,
-  WORKFLOW_ENV_VAR_NAME_PATTERN,
-  WORKFLOW_MAX_CONCURRENCY,
-  WORKFLOW_MAX_ENGINE_NAME_LENGTH,
-  WORKFLOW_MAX_EXTRA_PARAMS_BYTES,
-  WORKFLOW_MAX_SCHEMA_BYTES,
-  WORKFLOW_MAX_TIMEOUT_MS,
-} from "./resource-limits";
 // ── The Markdown grammar's vocabulary (pinned against schemas/akm-workflow.json) ──
 
 export const PROGRAM_REDUCERS = ["collect", "vote"] as const;

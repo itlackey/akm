@@ -22,6 +22,11 @@ import { getCacheDir, getConfigDir, getDataDir, getStateDir } from "../../../src
 import { openStateDatabase } from "../../../src/core/state-db";
 import { readStream } from "../../../src/core/subprocess";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
+import {
+  execContextLimits,
+  WORKFLOW_EXEC_OUTPUT_TRUNCATED_MARKER,
+  WORKFLOW_MAX_EXEC_OUTPUT_BYTES,
+} from "../../../src/execution/resource-limits";
 import { formatWorkflowStatusPlain } from "../../../src/output/text/workflow-format";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
 import { runExecUnit } from "../../../src/workflows/exec/exec-unit";
@@ -34,11 +39,6 @@ import {
 import { cpuDerivedUnitConcurrency } from "../../../src/workflows/exec/scheduler";
 import type { UnitDispatcher, UnitDispatchResult } from "../../../src/workflows/exec/unit-dispatch";
 import type { WorkflowPlan, WorkflowPlanStep } from "../../../src/workflows/plan";
-import {
-  execContextLimits,
-  WORKFLOW_EXEC_OUTPUT_TRUNCATED_MARKER,
-  WORKFLOW_MAX_EXEC_OUTPUT_BYTES,
-} from "../../../src/workflows/resource-limits";
 import { getWorkflowStatus } from "../../../src/workflows/runtime/runs";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 import {
