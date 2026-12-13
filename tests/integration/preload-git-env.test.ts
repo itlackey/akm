@@ -59,3 +59,28 @@ test("bun test refuses to run when GIT_DIR names another repository", () => {
     sandbox.cleanup();
   }
 }, 60_000);
+
+test("bun test runs when only GIT_PREFIX is set", () => {
+  const sandbox = makeSandboxDir("akm-preload-git-prefix");
+  const ran = path.join(sandbox.dir, "ran");
+  const fixture = path.join(sandbox.dir, "fixture.test.ts");
+  try {
+    fs.writeFileSync(
+      fixture,
+      [
+        `import { test } from "bun:test";`,
+        `import { writeFileSync } from "node:fs";`,
+        `test("runs", () => writeFileSync(${JSON.stringify(ran)}, "ran"));`,
+      ].join("\n"),
+    );
+    const run = Bun.spawnSync([process.execPath, "test", "--timeout=30000", fixture], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, GIT_PREFIX: "" },
+      timeout: 30_000,
+    });
+    expect(run.exitCode).toBe(0);
+    expect(fs.existsSync(ran)).toBe(true);
+  } finally {
+    sandbox.cleanup();
+  }
+}, 60_000);

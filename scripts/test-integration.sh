@@ -32,7 +32,7 @@
 # matrix) can split one plan: ranges that partition 1..TEST_SHARDS run every file exactly once between them. The
 # coverage line then counts the files of the range.
 set -uo pipefail
-# A hook (or `git rebase --exec`) exports GIT_DIR and friends; git in a test would then act on that repository.
+# Git exports its repository-local variables to hooks (GIT_INDEX_FILE; GIT_DIR in a linked worktree, where rebase --exec exports it too); git in a test would then act on that repository.
 unset $(git rev-parse --local-env-vars)
 
 cores="$(nproc 2>/dev/null || echo 4)"
