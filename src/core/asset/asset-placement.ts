@@ -203,19 +203,15 @@ const BUILTIN_PLACEMENT_SPECS = {
  * annotation would widen it to `string` and defeat this check); if a future
  * edit adds a `BUILTIN_PLACEMENT_SPECS` key that is not in `KNOWN_TYPES`,
  * `_BuiltinPlacementKeysAreKnownTypes` resolves to `never` and the `= true`
- * assignment below fails to typecheck. This intentionally checks only the
- * static built-in table, NOT the mutable runtime registry mutated by
- * {@link registerAssetSpec} — the custom-asset-type extension surface is
- * allowed to register stash-resident specs for foreign (non-`KnownType`)
- * types.
+ * assignment below fails to typecheck.
  */
 type _BuiltinPlacementKeysAreKnownTypes = keyof typeof BUILTIN_PLACEMENT_SPECS extends KnownType ? true : never;
 const _placementKeysSubsetOfKnownTypes: _BuiltinPlacementKeysAreKnownTypes = true;
 void _placementKeysSubsetOfKnownTypes;
 
-const PLACEMENT_SPECS: Record<string, AssetSpec> = { ...BUILTIN_PLACEMENT_SPECS };
+const PLACEMENT_SPECS: Readonly<Record<string, AssetSpec>> = BUILTIN_PLACEMENT_SPECS;
 
-/** Live placement spec for a type, or `undefined` for an unknown type. */
+/** Placement spec for a type, or `undefined` for an unknown type. */
 export function placementSpecFor(type: string): AssetSpec | undefined {
   return PLACEMENT_SPECS[type];
 }
@@ -291,20 +287,6 @@ export function withoutTypeHead(conceptId: string): string | undefined {
   const slash = conceptId.indexOf("/");
   if (slash <= 0 || !stashDirNames().includes(conceptId.slice(0, slash))) return undefined;
   return conceptId.slice(slash + 1);
-}
-
-/**
- * Mutate the placement registry to add/replace a type's spec. Used by the
- * custom-asset-type registration surface (extension types); built-ins are
- * baked into {@link PLACEMENT_SPECS} above.
- */
-export function registerAssetSpec(type: string, spec: AssetSpec): void {
-  PLACEMENT_SPECS[type] = spec;
-}
-
-/** Remove a previously-registered type's spec. */
-export function deregisterAssetSpec(type: string): void {
-  delete PLACEMENT_SPECS[type];
 }
 
 export function isRelevantAssetFile(assetType: string, fileName: string): boolean {
