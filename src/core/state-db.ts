@@ -80,7 +80,7 @@ import { pkgVersion } from "../version";
 import { ConfigError, rethrowIfTestIsolationError } from "./errors";
 import { getDataDir } from "./paths";
 import { convertPathBundleIds, hasPathValuedRows } from "./state/bundle-id-conversion";
-import { getStateMigrationSafety, STATE_MIGRATIONS } from "./state/migrations";
+import { STATE_MIGRATIONS } from "./state/migrations";
 import { warnOnce } from "./warn";
 
 export {
@@ -133,7 +133,7 @@ function backupBeforeDestructiveMigration(
   dbPath: string,
   pending: readonly Migration[],
 ): string | undefined {
-  const destructive = pending.find((migration) => getStateMigrationSafety(migration.id) === "historical-destructive");
+  const destructive = pending.find((migration) => migration.id === "031-bundle-id-columns");
   if (!destructive) return undefined;
   const backupPath = `${dbPath}.pre-${destructive.id}.bak`;
   const partialPath = `${backupPath}.tmp`;

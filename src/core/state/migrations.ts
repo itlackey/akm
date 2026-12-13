@@ -18,8 +18,6 @@
 
 import { assertMigrationRegistry, type Migration } from "../../storage/sqlite-migrations";
 
-export type StateMigrationSafety = "additive" | "data-preserving-rebuild" | "historical-destructive";
-
 /** The ledger of a database at the migration floor: the ids akm 0.9.32 had applied, in order. */
 export const STATE_BASELINE_IDS: readonly string[] = [
   "001-initial-schema",
@@ -325,19 +323,6 @@ const STATE_BASELINE_SCHEMA = `
   );
 `;
 
-/**
- * Explicit safety classification for every state migration ID. The one consumer is `openStateDatabase`
- * (src/core/state-db.ts): before a `historical-destructive` migration runs against an existing database, the file is
- * copied beside itself first. A baseline id only ever runs on a fresh database, so it is `additive`. A runtime
- * assertion below requires this key order to match {@link STATE_MIGRATIONS} exactly, so appending a migration also
- * requires an explicit safety decision.
- */
-export const STATE_MIGRATION_SAFETY_BY_ID: Readonly<Record<string, StateMigrationSafety>> = Object.freeze({
-  ...Object.fromEntries(STATE_BASELINE_IDS.map((id): [string, StateMigrationSafety] => [id, "additive"])),
-  "030-usage-events-created-at-index": "additive",
-  "031-bundle-id-columns": "historical-destructive",
-});
-
 export const STATE_MIGRATIONS: readonly Migration[] = [
   // The first baseline id creates the whole baseline schema; the others only complete the ledger.
   ...STATE_BASELINE_IDS.map((id, index): Migration => ({ id, up: index === 0 ? STATE_BASELINE_SCHEMA : "" })),
@@ -395,22 +380,3 @@ export const STATE_MIGRATIONS: readonly Migration[] = [
 ];
 
 assertMigrationRegistry(STATE_MIGRATIONS);
-
-function assertStateMigrationSafetyRegistry(): void {
-  const migrationIds = STATE_MIGRATIONS.map((migration) => migration.id);
-  const classifiedIds = Object.keys(STATE_MIGRATION_SAFETY_BY_ID);
-  if (
-    migrationIds.length !== classifiedIds.length ||
-    migrationIds.some((migrationId, index) => classifiedIds[index] !== migrationId)
-  ) {
-    throw new Error("State migration safety classifications must match the exact ordered migration registry.");
-  }
-}
-
-assertStateMigrationSafetyRegistry();
-
-export function getStateMigrationSafety(migrationId: string): StateMigrationSafety {
-  const safety = STATE_MIGRATION_SAFETY_BY_ID[migrationId];
-  if (!safety) throw new Error(`State migration ${migrationId} has no safety classification.`);
-  return safety;
-}
