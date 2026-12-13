@@ -659,7 +659,7 @@ migration preserves the remaining processes.
 
 The tuning controls include `improve.strategies.*.processes.*` (limits,
 gates, and the CLS knobs), `improve.processes.*` and `improve.qualityGate`
-(where each process runs) and the `index.*` per-pass config. Earlier policy allowed these keys to be
+(where each process runs). Earlier policy allowed these keys to be
 added, renamed, or dropped in 0.9.x and 0.10.x. The current rollout supersedes
 that permission: add equivalent experimental aliases in 0.10.x, retain old keys
 through the series, and remove their old paths in 0.11 only after effective-value

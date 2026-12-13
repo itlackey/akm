@@ -155,7 +155,7 @@ connection's own:
 They are written `akm.inference` (and top-level `temperature` and `effort`) in
 an asset's frontmatter, `llm:` on a workflow step (`max_tokens`,
 `enable_thinking`, `reasoning_effort`), `inference` in a task, and `llm` on an
-improve process, the quality gate or an index pass. Nearest wins: the asset,
+improve process or the quality gate. Nearest wins: the asset,
 then the process, then the model entry, then the connection. A connection and
 akm's own runtime take all of them. A harness takes none: set them in the
 program's own configuration, and akm reports each as an `untranslated-field`
@@ -442,7 +442,7 @@ name:
   that its other fields are ignored.
 
 A kind of work that names no model asks for a default alias: improve's
-processes, the index passes, extraction and the Deprecated `akm remember --enrich` ask for
+processes, extraction and the Deprecated `akm remember --enrich` ask for
 `fast`; the quality and triage judges and a workflow gate ask for `balanced`;
 agent work asks for `balanced`.
 
@@ -457,7 +457,7 @@ akm's work is of two kinds, and each has a default place to run.
 - **Model work** asks a model for an answer with nobody watching: the improve
   processes (reflect, distill, consolidate, memory inference, extract, and
   validation's repair), the quality and triage judges, the judge of a workflow
-  `### gate`, the index passes, and the Deprecated `akm remember --enrich`. It runs on the
+  `### gate`, and the Deprecated `akm remember --enrich`. It runs on the
   default connection, as a direct request to the endpoint. With no connection it
   runs on the default harness, unless that harness has `modelWork: false`. On a
   harness it is akm's own process, not your use of the program ([How akm runs a
@@ -496,13 +496,9 @@ These settings, all optional, choose another place for one piece of work:
 | `improve.connection`, `improve.harness` | All of `akm improve`'s model work |
 | `improve.processes.<process>` | One improve process: `reflect`, `distill`, `consolidate`, `memoryInference`, `extract`, `validation`, or `triage` (its judgment) |
 | `improve.qualityGate` | The judge of the reflect and distill quality gates |
-| `index.connection`, `index.<pass>` | The index passes (`index.memory`) |
 
 Each takes `connection` or `harness`, `model` (an alias or a name), `llm` (the
-[settings a call asks for](#settings-a-call-asks-for)) and `timeoutMs`. A pass
-under `index` takes `connection`, not `harness` (one that names nothing runs
-where model work does: the default connection, else the default harness), and
-`enabled: false` turns it off:
+[settings a call asks for](#settings-a-call-asks-for)) and `timeoutMs`:
 
 ```jsonc
 {
@@ -513,8 +509,7 @@ where model work does: the default connection, else the default harness), and
       "memoryInference": { "model": "qwen3-8b", "llm": { "temperature": 0.1 } }
     },
     "qualityGate": { "connection": "judge", "llm": { "enableThinking": true } }
-  },
-  "index": { "connection": "default", "memory": { "enabled": false } }
+  }
 }
 ```
 
@@ -524,7 +519,7 @@ work, `improve.connection` and `improve.harness`, the process's entry in
 which reach every call in it, the judges included. The quality-gate judge is the
 exception: a process's own entry is the writer's, so `improve.qualityGate`
 replaces it, and a `reasoning` model chosen for reflect is not the one that
-judges it. An index pass reads `index.*`, then `index.<pass>`. A strategy adds no
+judges it. A strategy adds no
 layer: it says which processes run, never where.
 
 `akm doctor` and `akm doctor info` print this as a table, resolved by the same code the
@@ -1384,10 +1379,10 @@ like the default, so the network fallback still applies.
 
 A key akm no longer reads is named once, ignored, and dropped by `akm migrate
 apply`. That covers `profiles`, `llm`, `agent`, `features`, `stashes`,
-`defaults.llm`, `defaults.agent`, `defaults.improve`, the settings that sat
-under `index.<pass>` (`endpoint`, `provider`, `apiKey`, `baseUrl`,
-`temperature`, `maxTokens`, `capabilities`), `index.graph.*`, every strategy's
-`processes.graphExtraction.*`, a strategy's `processes.feedbackDistillation`
+`defaults.llm`, `defaults.agent`, `defaults.improve`, `index` (the whole
+section: `index.connection`, `index.model`, `index.memory` and every other key
+under it; set memory inference with `improve.processes.memoryInference`),
+every strategy's `processes.graphExtraction.*`, a strategy's `processes.feedbackDistillation`
 (use `processes.distill.enabled`), `processes.consolidate.incrementalSince`
 and `neighborsPerChanged`, and `embedding.chunkSize`. The strategy name
 `graph-refresh` is always refused, even when `improve.strategies["graph-refresh"]`
