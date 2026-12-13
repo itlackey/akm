@@ -51,6 +51,14 @@ test("indexRootTypes re-files root files an older akm typed by the bundle's fold
     fs.writeFileSync(path.join(root, "knowledge", "note.md"), "---\ndescription: Note.\n---\n# Note\n");
     bundles[id] = { path: root, adapter: "akm" };
   }
+  // A root file and a skill folder spell one concept: the skill wins, and the file never gets a row.
+  const agents = path.join(storage.root, "bundles", "agents");
+  fs.mkdirSync(path.join(agents, "deploy"), { recursive: true });
+  fs.writeFileSync(path.join(agents, "deploy.md"), "# Deploy\n\nHow to deploy.\n");
+  fs.writeFileSync(
+    path.join(agents, "deploy", "SKILL.md"),
+    "---\nname: deploy\ndescription: Deploys.\n---\n# Deploy\n",
+  );
   saveConfig({
     semanticSearchMode: "off",
     bundles: { primary: { path: storage.stashDir, writable: true }, ...bundles },

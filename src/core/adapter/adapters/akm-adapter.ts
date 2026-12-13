@@ -435,8 +435,8 @@ export class AkmAdapter extends AkmFormatAdapterBase {
   // re-drains it and re-files those rows, including old command refs inferred
   // from body placeholders and loose files' type-folder refs. Vectors are kept
   // when the search text is unchanged. Every akm that indexes the same data directory re-drains each directory
-  // another version stamped, so raise it only when no akm with the lower version (a harness plugin's bundled copy)
-  // still indexes there.
+  // another version stamped, so while an older akm (a harness plugin's bundled copy) may share the index, a fix that
+  // must re-file unchanged files goes through a migration step instead of a bump.
   readonly version = "0.10.1";
   override readonly writes = placementTypes();
 

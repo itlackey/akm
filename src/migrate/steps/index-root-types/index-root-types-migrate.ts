@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { classifyAkmPath } from "../../../core/adapter/adapters/akm-adapter";
 import { detectAdapterId } from "../../../core/adapter/detect-adapter";
-import { walkStashFlat } from "../../../core/adapter/directory/walker";
+import { assetBundleOf } from "../../../core/assets/bundle";
 import { recognizeContent } from "../../../core/assets/type";
 import { resolveStashDir, safeRealpath } from "../../../core/common";
 import { loadConfig } from "../../../core/config/config";
@@ -51,14 +51,30 @@ export function inspectIndexRootTypes(): IndexRootTypesStatus {
     readUsableIndex((db) => {
       for (const root of candidates) {
         const folder = path.basename(root.root);
-        const rows = new Map(getEntriesByDir(db, safeRealpath(root.root)).map((row) => [row.filePath, row.entry.type]));
-        for (const ctx of walkStashFlat(root.root)) {
-          if (ctx.ancestorDirs.length !== 0 || !typedByFolder(folder, ctx.fileName)) continue;
-          const expected = recognizeContent(root.bundleId, ctx.relPath, ctx.content());
-          const wanted = expected && !expected.dropped ? expected.type : undefined;
-          if (rows.get(safeRealpath(ctx.absPath)) !== wanted)
-            wrong.set(root.bundleId, (wrong.get(root.bundleId) ?? 0) + 1);
+        const isRootFile = (key: string) => !key.includes("/") && typedByFolder(folder, key);
+        // The files the indexer gives a row: its listing keeps one file per concept.
+        const expected = new Map<string, string>();
+        const held = assetBundleOf({
+          name: root.bundleId,
+          path: root.root,
+          ...(root.adapter ? { adapterId: root.adapter } : {}),
+        });
+        for (const { entry } of held.list().assets) {
+          if (!isRootFile(entry.key)) continue;
+          const recognized = recognizeContent(root.bundleId, entry.key, entry.content());
+          if (recognized && !recognized.dropped)
+            expected.set(safeRealpath(path.join(root.root, entry.key)), recognized.type);
         }
+        const stored = new Map<string, string>();
+        for (const row of getEntriesByDir(db, safeRealpath(root.root))) {
+          if (path.dirname(row.filePath) === safeRealpath(root.root) && isRootFile(path.basename(row.filePath))) {
+            stored.set(row.filePath, row.entry.type);
+          }
+        }
+        const disagree = [...new Set([...expected.keys(), ...stored.keys()])].filter(
+          (file) => expected.get(file) !== stored.get(file),
+        );
+        if (disagree.length > 0) wrong.set(root.bundleId, disagree.length);
       }
     }, undefined);
   }
