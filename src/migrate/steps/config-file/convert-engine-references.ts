@@ -4,29 +4,29 @@
 
 /**
  * Where the engines of improve strategies, index passes and workflow gates went: the
- * `connection` / `harness` they name now, or the process they moved to. See `convert-engines.ts`.
+ * `connection` / `harness` they name now, or the process they moved to; and where the `index` section's memory
+ * inference settings went: `improve.processes.memoryInference`. See `convert-engines.ts`.
  */
 
 import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "../../../core/common";
+import { deepMergeConfig } from "../../../core/config/deep-merge";
 import { type Conversion, type Dict, type EngineTarget, objectAt, str } from "./convert-engines-shared";
 
 /** What a strategy's process, quality gate or judgment once said about where it runs and how. */
 const EXECUTION_KEYS = ["connection", "harness", "model", "llm", "timeoutMs"] as const;
 
-export type Retarget = (holder: unknown, where: string, harnessOk?: boolean) => void;
+export type Retarget = (holder: unknown, where: string) => void;
 
 /** Rewrite the `engine` of `holder` as the `connection` or `harness` it names now, unless the holder already says. */
 export function retargeter(conversion: Conversion, target: (engine: string) => EngineTarget | undefined): Retarget {
-  return (holder, where, harnessOk = true) => {
+  return (holder, where) => {
     if (!isRecord(holder) || !("engine" in holder)) return;
     conversion.changed = true;
     const engine = str(holder.engine);
     delete holder.engine;
     const found = engine === undefined ? undefined : target(engine);
     if (found === undefined) conversion.notes.push(`${where}: engine ${JSON.stringify(engine)} is not carried over.`);
-    else if ("harness" in found && !harnessOk)
-      conversion.notes.push(`${where}: index passes run on connections only; engine "${engine}" is not carried over.`);
     else for (const [key, value] of Object.entries(found)) holder[key] ??= value;
   };
 }
@@ -120,7 +120,10 @@ export function dropJudgeEngine(
   }
 }
 
-/** `index.defaults.*` and `index.<pass>.engine`: `index.*` and `connection`; a harness cannot run an index pass. */
+/**
+ * `index.defaults.*` and `index.<pass>.engine`: `index.*` and `connection` or `harness`; then the section's memory
+ * inference settings move to `improve.processes.memoryInference`.
+ */
 export function convertIndexEngines(out: Dict, conversion: Conversion, retarget: Retarget): void {
   const index = out.index;
   if (!isRecord(index)) return;
@@ -128,10 +131,87 @@ export function convertIndexEngines(out: Dict, conversion: Conversion, retarget:
   delete index.defaults;
   if (isRecord(indexDefaults)) {
     conversion.changed = true;
-    retarget(indexDefaults, "index.defaults.engine", false);
-    for (const key of ["connection", "model", "timeoutMs", "llm"])
+    retarget(indexDefaults, "index.defaults.engine");
+    for (const key of ["connection", "harness", "model", "timeoutMs", "llm"])
       if (indexDefaults[key] !== undefined) index[key] ??= indexDefaults[key];
   }
-  for (const [pass, value] of Object.entries(index))
-    if (pass !== "connection") retarget(value, `index.${pass}.engine`, false);
+  for (const [pass, value] of Object.entries(index)) if (pass !== "connection") retarget(value, `index.${pass}.engine`);
+  if (carryIndexMemorySettings(out, conversion.notes)) conversion.changed = true;
+}
+
+/**
+ * `index`'s memory inference settings (`connection` or `harness`, `model`, `timeoutMs`, `llm`; `index.memory`'s own
+ * over the section's) move to `improve.processes.memoryInference`, which keeps what it already says, and
+ * `improve.connection` / `improve.harness` keep where it runs; a differing value left behind gets a note. Returns
+ * whether it changed `out`.
+ */
+export function carryIndexMemorySettings(out: Dict, notes: string[]): boolean {
+  const index = out.index;
+  if (!isRecord(index)) return false;
+  if (out.improve !== undefined && !isRecord(out.improve)) return false;
+  const memory: Dict = isRecord(index.memory) ? index.memory : {};
+  const pick = (key: string): { value: unknown; src: string } | undefined =>
+    memory[key] !== undefined
+      ? { value: memory[key], src: `index.memory.${key}` }
+      : index[key] !== undefined
+        ? { value: index[key], src: `index.${key}` }
+        : undefined;
+  const whereKey = ["connection", "harness"].find((key) => memory[key] !== undefined);
+  const whereHolder = whereKey === undefined ? index : memory;
+  const whereName = whereKey ?? ["connection", "harness"].find((key) => index[key] !== undefined);
+  const where =
+    whereName === undefined
+      ? undefined
+      : {
+          key: whereName,
+          value: whereHolder[whereName],
+          src: `${whereHolder === memory ? "index.memory" : "index"}.${whereName}`,
+        };
+  const model = pick("model");
+  const timeoutMs = pick("timeoutMs");
+  const llm = isRecord(index.llm) || isRecord(memory.llm);
+  if (where === undefined && model === undefined && timeoutMs === undefined && !llm) return false;
+
+  const improve = objectAt(out, "improve");
+  const destination = objectAt(objectAt(improve, "processes"), "memoryInference");
+  const into = "improve.processes.memoryInference";
+  if (where !== undefined) {
+    const placeKey = ["connection", "harness"].find((key) => key in destination);
+    const improveKey = ["connection", "harness"].find((key) => key in improve);
+    const place =
+      placeKey !== undefined
+        ? { key: placeKey, holder: destination, name: `${into}.${placeKey}` }
+        : improveKey !== undefined
+          ? { key: improveKey, holder: improve, name: `improve.${improveKey}` }
+          : undefined;
+    if (place === undefined) destination[where.key] = where.value;
+    else if (place.key !== where.key || !isDeepStrictEqual(place.holder[place.key], where.value))
+      notes.push(`${where.src}: ${place.name} already says where memory inference runs; that setting is kept.`);
+  }
+  for (const [key, found] of [
+    ["model", model],
+    ["timeoutMs", timeoutMs],
+  ] as const) {
+    if (found === undefined) continue;
+    if (!(key in destination)) destination[key] = found.value;
+    else if (!isDeepStrictEqual(destination[key], found.value))
+      notes.push(`${found.src}: ${into}.${key} is already set; that setting is kept.`);
+  }
+  if (llm) {
+    const own: Dict = isRecord(memory.llm) ? memory.llm : {};
+    const effective = deepMergeConfig(isRecord(index.llm) ? index.llm : {}, own);
+    if (isRecord(destination.llm)) {
+      for (const key of Object.keys(effective))
+        if (key in destination.llm && !isDeepStrictEqual(destination.llm[key], effective[key]))
+          notes.push(
+            `${key in own ? "index.memory" : "index"}.llm.${key}: ${into}.llm.${key} is already set; that setting is kept.`,
+          );
+      destination.llm = deepMergeConfig(effective, destination.llm);
+    } else destination.llm = effective;
+  }
+  for (const holder of [index, memory])
+    for (const key of ["connection", "harness", "model", "timeoutMs", "llm"]) delete holder[key];
+  if (isRecord(index.memory) && Object.keys(index.memory).length === 0) delete index.memory;
+  if (Object.keys(index).length === 0) delete out.index;
+  return true;
 }

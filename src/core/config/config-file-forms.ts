@@ -4,6 +4,7 @@
 
 /** How a config file is read: its retired forms lifted to the current shape, and its unknown keys named. */
 
+import { isDeepStrictEqual } from "node:util";
 import { convertBundleComponents } from "../../migrate/steps/config-file/convert-bundle-components";
 import { convertEngineConfig } from "../../migrate/steps/config-file/convert-engines";
 import { type EngineTargets, rememberedEngineTargets } from "../../migrate/steps/config-file/retired-engines";
@@ -95,13 +96,16 @@ function readRetiredEngines(raw: Record<string, unknown>, sourcePath?: string): 
       `engines.${engine}: its ${field} is not read from config any more; \`akm migrate apply\` moves it to credentials.json.`,
   );
   const retiredForm = raw.engines !== undefined || raw.defaults !== undefined;
+  const indexMoved = !retiredForm && !isDeepStrictEqual(config.index, raw.index);
   warnOnce(
     `config:retired-engines:${sourcePath ?? "inline"}`,
     `${sourcePath ?? "config.json"} ${
       retiredForm
         ? "uses the retired engines/defaults form; reading it as connections/harnesses"
-        : "is read with the retired models.json folded into its models"
-    }. \`akm migrate apply\` rewrites config.json${retiredForm ? "" : " and moves models.json aside"}.${[...notes, ...keyNotes].map((note) => `\n  - ${note}`).join("")}`,
+        : indexMoved
+          ? "uses the retired index section; reading its memory inference settings as improve.processes.memoryInference"
+          : "is read with the retired models.json folded into its models"
+    }. \`akm migrate apply\` rewrites config.json${retiredForm || indexMoved ? "" : " and moves models.json aside"}.${[...notes, ...keyNotes].map((note) => `\n  - ${note}`).join("")}`,
   );
   return config;
 }

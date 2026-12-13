@@ -45,6 +45,7 @@ import { warn, warnOnce } from "../core/warn";
 import { buildIndex, isSkippedIndexBuild } from "../indexer/index-build";
 import { checkEmbeddingAvailability } from "../llm/embedder";
 import { effectiveEmbedding } from "../llm/embedders/connection";
+import { carryIndexMemorySettings } from "../migrate/steps/config-file/convert-engine-references";
 import { cloneMissingBundles } from "../sources/providers/git-checkout";
 import { type DetectedEnvironment, detectEnvironment, renderDetectionSummary } from "./detect";
 import { bail, prompt } from "./prompt";
@@ -890,6 +891,9 @@ export async function runSetupFromConfig(opts: {
     throw new ConfigError("Setup config must contain a top-level object.", "INVALID_CONFIG_FILE");
   }
   const incoming = parsed as Partial<AkmConfig>;
+  const carried: string[] = [];
+  carryIndexMemorySettings(incoming as Record<string, unknown>, carried);
+  for (const note of carried) warn(`[akm setup] ${note}`);
 
   // Phase 2: Validate — only allow safe top-level keys
   for (const key of ["stashDir", "sources", "installed"] as const) {
@@ -909,8 +913,10 @@ export async function runSetupFromConfig(opts: {
   // `--from`; there is no key a user can set here that they
   // couldn't set by hand-editing config.json and letting `akm config set`
   // validate it. Keys that remain genuinely retired (`profiles`, `llm`,
-  // `agent`, `features`, `stashes`, `bindings`, `writable`, `index`) are not part of
-  // the schema shape, so they still fall into the warn-and-drop branch below;
+  // `agent`, `features`, `stashes`, `bindings`, `writable`) are not part of
+  // the schema shape, so they still fall into the warn-and-drop branch below, as
+  // does whatever `index` holds once its memory inference settings have moved to
+  // `improve.processes.memoryInference`;
   // `stashDir`/`sources`/`installed` get the more specific migration error above.
   const ALLOWED_KEYS = new Set(listTopLevelConfigKeys());
   for (const key of Object.keys(incoming)) {

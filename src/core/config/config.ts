@@ -648,7 +648,7 @@ function refuseRemovalFromRetiredForm(
   );
   if (fromRetiredForm.length === 0) return;
   throw new UsageError(
-    `Cannot remove ${fromRetiredForm.map((keyPath) => keyPath.join(".")).join(", ")}: it comes from a retired form (engines, bundles.<name>.components) or models.json, which this config.json still reads. ` +
+    `Cannot remove ${fromRetiredForm.map((keyPath) => keyPath.join(".")).join(", ")}: it comes from a retired form (engines, bundles.<name>.components, index) or models.json, which this config.json still reads. ` +
       "Run `akm migrate apply` to convert the file, then repeat the change.",
   );
 }

@@ -254,6 +254,40 @@ describe("runSetupFromConfig — top-level key allowlist (R-017)", () => {
     expect(warnCalls.some((m) => m.includes('Ignoring unknown or restricted config key: "index"'))).toBe(true);
     expect(warnCalls.some((m) => m.includes('Ignoring unknown or restricted config key: "profiles"'))).toBe(true);
   });
+  test("moves the input's index memory inference settings to improve.processes.memoryInference", async () => {
+    seedFullConfig();
+    const warnCalls = captureWarnings();
+
+    await runSetupFromConfig({ configJson: JSON.stringify({ index: { model: "m" } }), noInit: true });
+
+    const written = readWrittenConfig();
+    expect(
+      (written.improve as { processes: { memoryInference: { model: string } } }).processes.memoryInference.model,
+    ).toBe("m");
+    expect(written.index).toBeUndefined();
+    expect(warnCalls.some((m) => m.includes('"index"'))).toBe(false);
+  });
+
+  test("the input's own improve.processes.memoryInference wins, with one warning", async () => {
+    seedFullConfig();
+    const warnCalls = captureWarnings();
+
+    await runSetupFromConfig({
+      configJson: JSON.stringify({
+        index: { model: "m" },
+        improve: { processes: { memoryInference: { model: "own" } } },
+      }),
+      noInit: true,
+    });
+
+    const written = readWrittenConfig();
+    expect(
+      (written.improve as { processes: { memoryInference: { model: string } } }).processes.memoryInference.model,
+    ).toBe("own");
+    expect(written.index).toBeUndefined();
+    const named = warnCalls.filter((m) => m.includes("improve.processes.memoryInference.model is already set"));
+    expect(named).toHaveLength(1);
+  });
 });
 
 describe("runSetupFromConfig — backup guarantees", () => {
