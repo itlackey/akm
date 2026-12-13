@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `akm bundle update` publishes a writable git bundle, and a path bundle marked `writable: true`, after pulling it: commits origin does not have, such as the ones `akm migrate apply` makes, are pushed as `akm sync` pushes them, never forced. Before, update only pulled, so those commits stayed on the machine that made them. `akm bundle add` still only pulls.
 - Bare `akm sync` also pulls every enabled read-only git bundle (fast-forward only), and builds the index once when any bundle brought commits in, so the `core/sync` task keeps every git bundle current. `akm setup` offers the sync task checked until it has been prepared.
 - `akm bundle update` reports each git checkout's `branch`, `revision`, `outcome` (`unchanged`, `fast-forwarded`, `merged` or `pushed`), `ahead` and `uncommitted`, and its text line names work still to sync. AKM Desktop's bundle status counts ahead and behind against `origin/<branch>`, the branch akm fetches, where it used git's upstream, which akm never sets.
+- `akm backups prune` is now `akm doctor backups prune`, with the same flags, output and exit codes. `akm backups prune` is Deprecated and removed in 0.11; it keeps working until then and prints the usual deprecation notice. `akm-cli/workspace` `backups.prune` runs the new form.
 
 ### Added
 
