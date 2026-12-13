@@ -14,6 +14,7 @@ import {
   decodeResolvedExecutionRequest,
   type ResolvedExecutionRequestV1,
 } from "../../execution/resolved-request";
+import { DEFAULT_EXEC_TIMEOUT_MS } from "../../execution/resource-limits";
 import type { UnresolvedExecutionDefaults } from "../../execution/source";
 import type { RunnerSpec } from "../../integrations/agent/runner";
 import { defaultLlmEngineConcurrency } from "../concurrency-policy";
@@ -27,7 +28,6 @@ import type {
   WorkflowStepSpec,
   WorkflowUnitSettings,
 } from "../plan";
-import { DEFAULT_EXEC_TIMEOUT_MS } from "../resource-limits";
 import type { WorkflowAsset } from "../runtime/workflow-asset-loader";
 
 /** One authored step as freeze sees it: its spec plus its id. */

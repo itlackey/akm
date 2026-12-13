@@ -485,7 +485,7 @@ truncated evaluation never reports a value as valid.
 
 These are enforced identically by the parser, the published JSON Schema, and
 the frozen-plan decoder (they share one set of constants in
-`src/workflows/resource-limits.ts`), so a document that lints clean cannot
+`src/execution/resource-limits.ts`), so a document that lints clean cannot
 fail later at `akm run`:
 
 | Field | Bound |

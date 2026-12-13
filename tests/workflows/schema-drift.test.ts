@@ -11,7 +11,7 @@ import {
   WORKFLOW_MAX_CONCURRENCY,
   WORKFLOW_MAX_ENGINE_NAME_LENGTH,
   WORKFLOW_MAX_TIMEOUT_MS,
-} from "../../src/workflows/resource-limits";
+} from "../../src/execution/resource-limits";
 import {
   PROGRAM_ON_ERROR,
   PROGRAM_PARAM_NAME_PATTERN,

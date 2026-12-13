@@ -33,6 +33,7 @@ import { substituteRefTokens } from "../../core/ref-token";
 import { warn } from "../../core/warn";
 import { mergeNotices } from "../../execution/notices";
 import type { LoweringNotice } from "../../execution/resolved-request";
+import { WORKFLOW_UNIT_DIAGNOSTIC_CLIP } from "../../execution/resource-limits";
 import { type Dispatched, isRefused, jsonParser, structuredLoop } from "../../llm/structured";
 import {
   type WorkflowRunUnitAttemptRowV4,
@@ -41,7 +42,6 @@ import {
   withWorkflowRunsRepo,
 } from "../../storage/repositories/workflow-runs-repository";
 import type { WorkflowBudget, WorkflowExecSpec, WorkflowPlanStep } from "../plan";
-import { WORKFLOW_UNIT_DIAGNOSTIC_CLIP } from "../resource-limits";
 import { resolveRunBundleRoot } from "../runtime/workflow-asset-loader";
 // The ONE child-workflow drive — publishes and drives a
 // `child-workflow`-targeted unit; this module's dispatch seam is its only

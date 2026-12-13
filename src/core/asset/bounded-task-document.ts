@@ -34,7 +34,7 @@ import { timeoutMilliseconds } from "../../cli/parse-args";
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../execution/limits";
 import { type StrictRecordSnapshot, snapshotStrictRecord } from "../../execution/record";
-import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../workflows/resource-limits";
+import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";
 import { wellFormedUnicode } from "../common";
 import { UsageError } from "../errors";
 

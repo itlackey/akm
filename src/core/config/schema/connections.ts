@@ -12,7 +12,7 @@
  * override them.
  */
 import { z } from "zod";
-import { WORKFLOW_MAX_TIMEOUT_MS } from "../../../workflows/resource-limits";
+import { WORKFLOW_MAX_TIMEOUT_MS } from "../../../execution/resource-limits";
 import {
   connectionEndpoint,
   engineName,

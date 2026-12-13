@@ -12,8 +12,8 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { WORKFLOW_MAX_CONCURRENCY, WORKFLOW_MAX_TIMEOUT_MS } from "../../src/execution/resource-limits";
 import { parseWorkflow } from "../../src/workflows/parser";
-import { WORKFLOW_MAX_CONCURRENCY, WORKFLOW_MAX_TIMEOUT_MS } from "../../src/workflows/resource-limits";
 import { parseErrors, workflowDoc as workflowWith } from "../_helpers/workflow";
 
 describe("bug 9 — parser enforces the decoder's bounds with line anchors", () => {

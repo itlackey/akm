@@ -38,6 +38,13 @@ import { bundleRefToString, parseBundleRef } from "../core/asset/asset-ref";
 import { parseFrontmatterBlock } from "../core/asset/frontmatter";
 import { parseMarkdownToc } from "../core/asset/markdown";
 import { isRecord, toErrorMessage } from "../core/common";
+import {
+  jsonBytes,
+  utf8Bytes,
+  WORKFLOW_MAX_INSTRUCTION_BYTES,
+  WORKFLOW_MAX_SCHEMA_BYTES,
+  WORKFLOW_MAX_SOURCE_BYTES,
+} from "../execution/resource-limits";
 import { warnRetiredEngineKey } from "../execution/source";
 import {
   type SourceRef,
@@ -49,13 +56,6 @@ import {
   type WorkflowPlanStep,
   type WorkflowStepSpec,
 } from "./plan";
-import {
-  jsonBytes,
-  utf8Bytes,
-  WORKFLOW_MAX_INSTRUCTION_BYTES,
-  WORKFLOW_MAX_SCHEMA_BYTES,
-  WORKFLOW_MAX_SOURCE_BYTES,
-} from "./resource-limits";
 import {
   type Ctx,
   checkSchemaDefinition,

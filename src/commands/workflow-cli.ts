@@ -17,9 +17,9 @@ import { assertFlatAssetName, combineCreatePath, normalizeCreateSubPath } from "
 import { NotFoundError, TransientError, type TransientErrorCode, UsageError } from "../core/errors";
 import { stdout } from "../core/stdio";
 import { warn } from "../core/warn";
+import { WORKFLOW_MAX_TIMEOUT_MS } from "../execution/resource-limits";
 import { assertWorkflowMarkdownName, createWorkflowAsset, getWorkflowTemplate } from "../workflows/authoring/authoring";
 import type { WorkflowParameterFlag } from "../workflows/ir/params";
-import { WORKFLOW_MAX_TIMEOUT_MS } from "../workflows/resource-limits";
 import {
   abandonWorkflowRun,
   getWorkflowStatus,

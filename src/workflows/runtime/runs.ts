@@ -8,6 +8,7 @@ import { loadConfig } from "../../core/config/config";
 import { ConfigError, NotFoundError, UsageError } from "../../core/errors";
 import { appendEvent } from "../../core/events";
 import { warn } from "../../core/warn";
+import { clip, WORKFLOW_UNIT_DIAGNOSTIC_CLIP } from "../../execution/resource-limits";
 import { resolveAgentIdentity } from "../../integrations/harnesses/agent-identity";
 import type {
   WorkflowRunStatus,
@@ -37,7 +38,6 @@ import {
 import { canonicalPlanJson, computePlanHash } from "../ir/plan-hash";
 import type { WorkflowPlan, WorkflowRuntimeKind } from "../plan";
 import { resolveOrchestrationRefs, summarizeStepOrchestration } from "../renderer";
-import { clip, WORKFLOW_UNIT_DIAGNOSTIC_CLIP } from "../resource-limits";
 import { type SummaryJudge, validateStepSummary } from "../validate-summary";
 import { decodeWorkflowPlan, frozenStepRows, readRunPlan } from "./run-plan";
 import { canonicalizeWorkflowRefInput, loadWorkflowAsset } from "./workflow-asset-loader";

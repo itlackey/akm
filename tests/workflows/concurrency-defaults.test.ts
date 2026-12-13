@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { AkmConfig } from "../../src/core/config/config";
+import { WORKFLOW_MAX_CONCURRENCY } from "../../src/execution/resource-limits";
 import {
   DEFAULT_LOCAL_LLM_ENGINE_CONCURRENCY,
   DEFAULT_MAP_CONCURRENCY,
@@ -15,7 +16,6 @@ import {
 } from "../../src/workflows/concurrency-policy";
 import { scheduleUnits } from "../../src/workflows/exec/scheduler";
 import type { WorkflowMapNode, WorkflowPlan } from "../../src/workflows/plan";
-import { WORKFLOW_MAX_CONCURRENCY } from "../../src/workflows/resource-limits";
 import { freezeWorkflow } from "../_helpers/workflow";
 
 const BASE_CONFIG = {

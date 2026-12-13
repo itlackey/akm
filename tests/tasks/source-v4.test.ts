@@ -93,13 +93,13 @@ import {
 } from "../../src/core/json-schema";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../src/execution/limits";
+import { WORKFLOW_MAX_SCHEMA_BYTES } from "../../src/execution/resource-limits";
 import { belowFloorRemedy } from "../../src/migrate/floor";
 import * as ParseTaskSourceModule from "../../src/tasks/source/parse-task-source";
 import * as TaskSourceV4Module from "../../src/tasks/source/task-source-v4";
 import { TASK_V3_MAX_SCHEDULES } from "../../src/tasks/source-v3";
 import { TASK_RUN_RESERVED_FLAG_NAMES } from "../../src/tasks/task-run-reserved-flags";
 import { detectSecretShapedParams } from "../../src/workflows/exec/param-secrets";
-import { WORKFLOW_MAX_SCHEMA_BYTES } from "../../src/workflows/resource-limits";
 import { PROGRAM_PARAM_NAME_PATTERN } from "../../src/workflows/step-fields";
 import { overrideSeam } from "../_helpers/seams";
 
