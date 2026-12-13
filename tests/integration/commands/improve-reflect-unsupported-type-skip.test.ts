@@ -8,7 +8,7 @@
  * they burned a reflect slot and recorded `reflect-failed` actions. In the
  * 2026-05-22T05:10 run, 2 of 4 reflect-failed actions were script-type rejections.
  *
- * The fix exports REFLECT_ALLOWED_TYPES from reflect.ts and adds a pre-check
+ * The fix exports REFLECT_ALLOWED_TYPES from improve-strategies.ts and adds a pre-check
  * in the improve loop at the reflect dispatch site: refs whose type is NOT in
  * the set are short-circuited with mode `reflect-skipped` and reason
  * `"unsupported-type"` instead of calling akmReflect.

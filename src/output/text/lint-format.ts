@@ -50,11 +50,7 @@ function renderIssueSection(title: string, issues: readonly LintIssue[]): string
   return [`${title} (${issues.length})`, ...renderStatusEntries(issues.map(issueEntry))];
 }
 
-/** A rule's `--fix` and how-to-fix facts, or undefined when the rule has no one-line fix to give. */
-function ruleHelp(rule: string): LintRuleFacts | undefined {
-  const facts = (LINT_RULE_FACTS as Record<string, LintRuleFacts>)[rule];
-  return facts?.how === undefined ? undefined : facts;
-}
+const RULE_FACTS: Readonly<Record<string, LintRuleFacts>> = LINT_RULE_FACTS;
 
 /** Up to three folders (two directory levels at most) holding most of `files`, with their counts. */
 function topFolders(files: readonly string[]): string {
@@ -82,7 +78,7 @@ function renderRuleSummary(
   return [
     `flagged (${flagged.length}); list one rule with \`akm lint --rule <rule>\``,
     ...rules.map(([rule, { findings, assets }]) => {
-      const help = ruleHelp(rule);
+      const help = RULE_FACTS[rule]?.help;
       const folders = topFolders(flagged.filter((issue) => issue.issue === rule).map((issue) => issue.file));
       return (
         `  ${rule}: ${count(findings, "finding")} in ${count(assets, "asset")}; ${folders}; ` +
@@ -104,7 +100,7 @@ function renderRuleListing(rule: string, flagged: readonly LintIssue[]): string[
   if (flagged.length === 0) return [`${rule}: no findings`];
   const byFile = new Map<string, LintIssue[]>();
   for (const issue of flagged) byFile.set(issue.file, [...(byFile.get(issue.file) ?? []), issue]);
-  const help = ruleHelp(rule);
+  const help = RULE_FACTS[rule]?.help;
   const lines = [`${rule}: ${count(flagged.length, "finding")} in ${count(byFile.size, "asset")}`];
   if (help) lines.push(`how to fix: ${help.how}`);
   for (const [file, issues] of byFile) {

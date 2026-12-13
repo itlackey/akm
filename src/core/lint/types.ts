@@ -13,43 +13,41 @@ export interface LintRuleFacts {
   readonly adapter?: true;
   /** Findings of this rule are ADVISORY: see {@link ADVISORY_LINT_ISSUES}. */
   readonly advisory?: true;
-  /** Whether `--fix` repairs this rule's findings. */
-  readonly fix?: boolean;
-  /** The one-line way to fix this rule's findings. */
-  readonly how?: string;
+  /** Whether `--fix` repairs this rule's findings, and the one-line way to fix them otherwise. */
+  readonly help?: { readonly fix: boolean; readonly how: string };
 }
 
 /** Every rule `akm lint` reports, with what is known about it; a rule name in `lint.skip` or `--rule` is one of these keys. */
 export const LINT_RULE_FACTS = {
-  "unquoted-colon": { adapter: true, fix: true, how: "quote the description value" },
-  "missing-updated": { adapter: true, fix: true, how: "add `updated: YYYY-MM-DD` to the frontmatter" },
-  "orphaned-stub": { fix: true, how: "write the stub's derived file or delete the stub" },
-  "placeholder-stub": { fix: true, how: "replace the placeholder text or delete the file" },
+  "unquoted-colon": { adapter: true, help: { fix: true, how: "quote the description value" } },
+  "missing-updated": { adapter: true, help: { fix: true, how: "add `updated: YYYY-MM-DD` to the frontmatter" } },
+  "orphaned-stub": { help: { fix: true, how: "write the stub's derived file or delete the stub" } },
+  "placeholder-stub": { help: { fix: true, how: "replace the placeholder text or delete the file" } },
   "missing-name-or-type": {
     adapter: true,
-    fix: false,
-    how: "add the missing `name` or `type` to the frontmatter",
+    help: { fix: false, how: "add the missing `name` or `type` to the frontmatter" },
   },
-  "missing-type": { adapter: true, fix: false, how: "add `type` to the frontmatter" },
+  "missing-type": { adapter: true, help: { fix: false, how: "add `type` to the frontmatter" } },
   "stale-path": {
     adapter: true,
-    fix: false,
-    how: 'correct the path; if the line records the past or an example, say so on the line ("formerly", "for example") or put it under a History/Examples heading',
+    help: {
+      fix: false,
+      how: 'correct the path; if the line records the past or an example, say so on the line ("formerly", "for example") or put it under a History/Examples heading',
+    },
   },
-  "missing-skill-md": { adapter: true, fix: false, how: "add a SKILL.md to the skill directory" },
+  "missing-skill-md": { adapter: true, help: { fix: false, how: "add a SKILL.md to the skill directory" } },
   // The `akm-task` adapter's own code, reported by `akm lint` for a
   // malformed or misnamed task file; without `adapter` here, a genuine
   // task finding would arrive folded onto `adapter-diagnostic`.
-  "invalid-task-yaml": { adapter: true, fix: false, how: "use the .yml extension and valid task YAML" },
-  "missing-ref": { adapter: true, fix: false, how: "correct the ref or create the asset it names" },
-  "redacted-content": { fix: false, how: "restore the original text from version history" },
-  "dangerous-env-key": { adapter: true, fix: false, how: "remove the key from the env file" },
+  "invalid-task-yaml": { adapter: true, help: { fix: false, how: "use the .yml extension and valid task YAML" } },
+  "missing-ref": { adapter: true, help: { fix: false, how: "correct the ref or create the asset it names" } },
+  "redacted-content": { help: { fix: false, how: "restore the original text from version history" } },
+  "dangerous-env-key": { adapter: true, help: { fix: false, how: "remove the key from the env file" } },
   "tracked-secrets": {
-    fix: false,
-    how: "`git rm --cached` the file, or list its path under `lint.skip.tracked-secrets`",
+    help: { fix: false, how: "`git rm --cached` the file, or list its path under `lint.skip.tracked-secrets`" },
   },
-  "invalid-workflow-structure": { adapter: true, fix: false, how: "correct the workflow as the detail says" },
-  "missing-category": { fix: false, how: "add the fact's `category`" },
+  "invalid-workflow-structure": { adapter: true, help: { fix: false, how: "correct the workflow as the detail says" } },
+  "missing-category": { help: { fix: false, how: "add the fact's `category`" } },
   /**
    * A file the sweep reached but could not finish checking — the per-file
    * dispatch threw (unreadable mid-run, a `--fix` write that failed in a way
@@ -99,7 +97,7 @@ export const LINT_RULE_FACTS = {
 export type LintIssueType = keyof typeof LINT_RULE_FACTS;
 
 /** Every rule `akm lint` reports, in the order of {@link LINT_RULE_FACTS}. */
-export const LINT_RULES = Object.keys(LINT_RULE_FACTS) as LintIssueType[];
+export const LINT_RULES = Object.keys(LINT_RULE_FACTS) as readonly LintIssueType[];
 
 /**
  * The issue codes that are ADVISORY: surfaced in lint output but never routed
