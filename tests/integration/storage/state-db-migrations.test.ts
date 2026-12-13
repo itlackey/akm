@@ -7,11 +7,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  getStateMigrationSafety,
-  STATE_MIGRATION_SAFETY_BY_ID,
-  STATE_MIGRATIONS,
-} from "../../../src/core/state/migrations";
+import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
 import { openStateDatabase, upgradeHistoricalStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
 import { type Database, openDatabase } from "../../../src/storage/database";
@@ -298,19 +294,6 @@ describe("state.db automatic migration boundary", () => {
     );
     expect(current.prepare("SELECT bundle_id FROM proposals").get()).toEqual({ bundle_id: "/recoverable" });
     current.close();
-  });
-
-  test("every ordered migration ID has an explicit safety classification", () => {
-    expect(Object.keys(STATE_MIGRATION_SAFETY_BY_ID)).toEqual(STATE_MIGRATIONS.map((migration) => migration.id));
-    expect(getStateMigrationSafety("001-initial-schema")).toBe("additive");
-    expect(getStateMigrationSafety("031-bundle-id-columns")).toBe("historical-destructive");
-
-    for (const migration of STATE_MIGRATIONS) {
-      const executableSql = migration.up.replaceAll(/--.*$/gm, "");
-      if (/\bDROP\b|\bRENAME\s+TO\b/i.test(executableSql)) {
-        expect(getStateMigrationSafety(migration.id)).not.toBe("additive");
-      }
-    }
   });
 
   // #915-adjacent: two akm versions sharing one data directory is a supported

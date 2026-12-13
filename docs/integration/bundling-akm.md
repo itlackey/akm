@@ -45,9 +45,9 @@ In order, every run applies (or, under `status`, plans):
    each retired key becomes is the table in
    [Configuration](../reference/configuration.md#the-engines-form).
 2. **Pending `state.db` migrations** (`stateMigrations`). Any command that opens
-   `state.db` applies them; this step does it up front and reports what ran. A
-   migration that drops schema first copies the file to
-   `state.db.pre-<migrationId>.bak`. See
+   `state.db` applies them; this step does it up front and reports what ran.
+   `031-bundle-id-columns`, the one migration that takes a column away, first
+   copies the file to `state.db.pre-031-bundle-id-columns.bak`. See
    [One-way state.db](#one-way-note-statedb-migrations-are-one-way) below.
 3. **Task files** (`taskFilesV5`): every v4 task file, and a task or workflow
    file named on the command line (`akm migrate apply <file>...`), converted to
@@ -143,7 +143,7 @@ Key fields:
 
 | Field | Meaning |
 | --- | --- |
-| `stateMigrations` | `{ pending: string[] }` under `status`; `{ applied: string[], safetyCopyPath?: string }` after a real `apply`. `safetyCopyPath` is present only when a historical-destructive migration ran — see below. |
+| `stateMigrations` | `{ pending: string[] }` under `status`; `{ applied: string[], safetyCopyPath?: string }` after a real `apply`. `safetyCopyPath` is present only when `031-bundle-id-columns` ran against an existing database — see below. |
 | `taskFilesV5` | Present when a v4 task file was found or files were named (`status <file>...`, `apply <file>...`): one entry per v4 task file and per named task or workflow file with `filePath`, `status` (`converted`, `skipped`, `blocked`), `reason`, `notes[]` (what version 5 does not keep, to change by hand), `taskFile` (the task a workflow file becomes) and, when blocked, `detail` and `guidance`. A v4 file that was not named and cannot convert is `skipped`, with its `reason` and `detail`, and does not change `status`. `taskFilesV5BackupPath` is the backup directory after a real apply. |
 | `workflowFiles` | Present when workflow files remain in enabled, writable bundles: `bundles[]` (`bundle`: the bundle's root, `files[]`) and `message`, the files part of the line `akm doctor` prints for its `workflow-files` advisory. Reported only: a workflow file is converted when it is named, and it does not change `status`. |
 | `assetEngineKeys` | `changed`/`skipped` counts and a `files[]` array with each rewritten file's `rewrites` (`at`, `from`, `to`). |
@@ -301,9 +301,14 @@ unusable file warns and indexes normally.
 ## One-way note: `state.db` migrations are one-way
 
 Once a migration has run against `state.db`, there is no downgrade path. An
-**older** akm that later opens the same file continues with the schema it knows
-and warns once that the database is newer; upgrade akm if its output looks
-incomplete. If you need the ability to roll back a bundled akm version, take
-your own backup of the whole data directory (`$AKM_DATA_DIR`) before running
-`akm upgrade`/`akm migrate apply`. The `state.db.pre-<migrationId>.bak` copy
-described above covers the one schema-dropping step, not a general rollback.
+**older** akm that later opens the same file, such as a bundled akm beside a
+newer one on `PATH`, continues with the schema it knows and warns once that the
+database is newer; upgrade akm if its output looks incomplete. It keeps working
+because a `state.db` migration only adds tables and columns. The exception is
+`031-bundle-id-columns`: on a `state.db` past it, akm 0.10.261130 and older fail
+their proposal and improve commands (exit 70, `no such column: stash_dir`), so
+a bundled akm that old must be updated. If you need the ability to roll back a
+bundled akm version, take your own backup of the whole data directory
+(`$AKM_DATA_DIR`) before running `akm upgrade`/`akm migrate apply`. The
+`state.db.pre-031-bundle-id-columns.bak` copy described above covers that one
+step, not a general rollback.

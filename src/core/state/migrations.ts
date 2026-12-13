@@ -9,12 +9,14 @@
 // fresh one records the same ledger. A ledger shorter than the baseline is
 // below the floor and refused (`src/core/state-db.ts`). Migrations after the
 // baseline are APPENDED and an id is NEVER renumbered or reordered (that would
-// corrupt the schema_migrations ledger on deployed databases). The shared
-// runner at src/storage/sqlite-migrations.ts applies them in array order.
+// corrupt the schema_migrations ledger on deployed databases). A migration only
+// adds: it takes away no table or column, and a column it adds to an existing
+// table is nullable or has a default, because an older akm (a plugin's bundled
+// one) keeps reading and writing a database a newer akm migrated
+// (tests/contracts/state-migrations-only-add.test.ts). The shared runner at
+// src/storage/sqlite-migrations.ts applies them in array order.
 
 import { assertMigrationRegistry, type Migration } from "../../storage/sqlite-migrations";
-
-export type StateMigrationSafety = "additive" | "data-preserving-rebuild" | "historical-destructive";
 
 /** The ledger of a database at the migration floor: the ids akm 0.9.32 had applied, in order. */
 export const STATE_BASELINE_IDS: readonly string[] = [
@@ -321,19 +323,6 @@ const STATE_BASELINE_SCHEMA = `
   );
 `;
 
-/**
- * Explicit safety classification for every state migration ID. The one consumer is `openStateDatabase`
- * (src/core/state-db.ts): before a `historical-destructive` migration runs against an existing database, the file is
- * copied beside itself first. A baseline id only ever runs on a fresh database, so it is `additive`. A runtime
- * assertion below requires this key order to match {@link STATE_MIGRATIONS} exactly, so appending a migration also
- * requires an explicit safety decision.
- */
-export const STATE_MIGRATION_SAFETY_BY_ID: Readonly<Record<string, StateMigrationSafety>> = Object.freeze({
-  ...Object.fromEntries(STATE_BASELINE_IDS.map((id): [string, StateMigrationSafety] => [id, "additive"])),
-  "030-usage-events-created-at-index": "additive",
-  "031-bundle-id-columns": "historical-destructive",
-});
-
 export const STATE_MIGRATIONS: readonly Migration[] = [
   // The first baseline id creates the whole baseline schema; the others only complete the ledger.
   ...STATE_BASELINE_IDS.map((id, index): Migration => ({ id, up: index === 0 ? STATE_BASELINE_SCHEMA : "" })),
@@ -365,11 +354,10 @@ export const STATE_MIGRATIONS: readonly Migration[] = [
   // ledger's primary key and the indexes; the two indexes are recreated under
   // names that say what they hold.
   //
-  // A state.db this migration has run on cannot be read by an akm that
-  // predates it (§0.2 A14, docs/architecture/persisted-data-compat.md), so it
-  // is classified as a rebuild the operator may want to undo:
-  // `openStateDatabase` copies an existing state.db to
-  // `state.db.pre-031-bundle-id-columns.bak` first.
+  // It is the one migration that takes a column away: a state.db it has run on
+  // cannot be used for proposals or improve state by an akm that predates it
+  // (docs/architecture/persisted-data-compat.md), so `openStateDatabase` copies
+  // an existing state.db to `state.db.pre-031-bundle-id-columns.bak` first.
   {
     id: "031-bundle-id-columns",
     up: `
@@ -392,22 +380,3 @@ export const STATE_MIGRATIONS: readonly Migration[] = [
 ];
 
 assertMigrationRegistry(STATE_MIGRATIONS);
-
-function assertStateMigrationSafetyRegistry(): void {
-  const migrationIds = STATE_MIGRATIONS.map((migration) => migration.id);
-  const classifiedIds = Object.keys(STATE_MIGRATION_SAFETY_BY_ID);
-  if (
-    migrationIds.length !== classifiedIds.length ||
-    migrationIds.some((migrationId, index) => classifiedIds[index] !== migrationId)
-  ) {
-    throw new Error("State migration safety classifications must match the exact ordered migration registry.");
-  }
-}
-
-assertStateMigrationSafetyRegistry();
-
-export function getStateMigrationSafety(migrationId: string): StateMigrationSafety {
-  const safety = STATE_MIGRATION_SAFETY_BY_ID[migrationId];
-  if (!safety) throw new Error(`State migration ${migrationId} has no safety classification.`);
-  return safety;
-}
