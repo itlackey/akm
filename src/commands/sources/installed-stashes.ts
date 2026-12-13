@@ -394,7 +394,7 @@ export async function akmUpdate(input?: {
   const plainSynced: UpdatePlainSyncedItem[] = [];
   const skipped: UpdateSkippedItem[] = [];
   const fetched: { managed: ManagedInstall; synced: SourceLockData }[] = [];
-  const filesystem: typeof sources = [];
+  const readInPlace: typeof sources = [];
   const gitStates = new Map<string, Partial<UpdatePlainSyncedItem>>();
 
   // Registry-managed installs first, then the rest, each in config order.
@@ -447,15 +447,15 @@ export async function akmUpdate(input?: {
             if ("skipped" in pulled)
               skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason: pulled.skipped });
             else {
-              filesystem.push(source);
+              readInPlace.push(source);
               gitStates.set(source.name, await checkoutState(source.path, pulled));
             }
           } else {
-            filesystem.push(source);
+            readInPlace.push(source);
           }
           break;
         case "location":
-          filesystem.push(source);
+          readInPlace.push(source);
           break;
         default: {
           const unhandled: never = sourceType;
@@ -497,20 +497,20 @@ export async function akmUpdate(input?: {
   );
   for (const { managed, synced } of fetched) pruneOlderRevisions(managed.localRoot, synced.cacheDir);
 
-  for (const source of filesystem) {
+  for (const source of readInPlace) {
     const { name: id } = source;
     const type = source.type as "filesystem" | "location";
     if (isSkippedIndexBuild(index)) {
       const reason = `Another akm process is building the index; ${type} source "${id}" is reconciled by the next build.`;
       skipped.push({ id, kind: type, status: "skipped", reason });
     } else if (!index.scanComplete) {
-      const reason = `${source.type === "location" ? "Location" : "Filesystem"} source "${id}" was not scanned completely; preserving its last-known-good index rows.`;
+      const reason = `${type === "location" ? "Location" : "Filesystem"} source "${id}" was not scanned completely; preserving its last-known-good index rows.`;
       skipped.push({ id, kind: type, status: "skipped", code: "SOURCE_SCAN_INCOMPLETE", reason });
     } else {
       plainSynced.push({
         id,
         kind: type,
-        ref: (source.type === "location" ? source.location : source.path) ?? id,
+        ref: (type === "location" ? source.location : source.path) ?? id,
         ...gitStates.get(id),
       });
     }

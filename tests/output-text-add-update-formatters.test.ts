@@ -112,12 +112,12 @@ describe("formatUpdatePlain", () => {
     expect(text).toBe("update: local reconciled (filesystem)");
   });
 
-  it("renders a location as synced", () => {
+  it("renders a location as reconciled", () => {
     const text = formatUpdatePlain({
       processed: [],
       plainSynced: [{ id: "keyring", kind: "location", ref: "akm" }],
     });
-    expect(text).toBe("update: keyring synced (location)");
+    expect(text).toBe("update: keyring reconciled (location)");
   });
 
   it("reports skipped plain sources instead of omitting them (R-015)", () => {

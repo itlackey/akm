@@ -260,10 +260,9 @@ export function withoutHelpHiddenArgs<T extends object>(command: T): T {
  */
 export function defineJsonCommand<const T extends ArgsDef = ArgsDef>(def: JsonCommandDef<T>): CommandDef<T> {
   const { run, ...rest } = def;
-  const { configFile } = def;
   // Dynamic task/workflow inputs already own `--config` after the command.
   const { config, ...dynamicGlobals } = GLOBAL_OUTPUT_ARGS;
-  const globals = configFile === false ? dynamicGlobals : { config, ...dynamicGlobals };
+  const globals = rest.configFile === false ? dynamicGlobals : { config, ...dynamicGlobals };
   const withGlobals = { ...rest, args: { ...globals, ...rest.args } };
   if (!run) return defineCommand(withGlobals as CommandDef<T>);
   return defineCommand({

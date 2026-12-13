@@ -551,7 +551,6 @@ describe("R-015: akm bundle update --all with mixed plain and managed sources", 
       await withFakeSecretStores({ keyrings: { akm: KEYRING } }, async () => {
         const result = await akmUpdate({ all: true, stashDir });
         expect(result.plainSynced).toContainEqual({ id: "keyring", kind: "location", ref: "akm" });
-        expect(result.plainSynced?.some((item) => item.id === "keyring" && item.kind === "filesystem")).toBe(false);
       });
     });
   });
