@@ -342,7 +342,6 @@ function buildOverlayContext(root: string, relPathInput: string, raw: string): F
   const ext = path.extname(absPath).toLowerCase();
   const fileName = path.basename(absPath);
   const parentDirAbs = path.dirname(absPath);
-  const parentDir = path.basename(parentDirAbs);
   const relDir = path.dirname(relPath).replace(/\\/g, "/");
   const ancestorDirs = relDir === "." ? [] : relDir.split("/").filter((seg) => seg.length > 0);
 
@@ -356,7 +355,6 @@ function buildOverlayContext(root: string, relPathInput: string, raw: string): F
     key: relPath,
     ext,
     fileName,
-    parentDir,
     parentDirAbs,
     ancestorDirs,
     stashRoot: root,
@@ -432,12 +430,13 @@ export class AkmAdapter extends AkmFormatAdapterBase {
   // Bump when a change to the matchers (or `describe`) can retype or re-ref a
   // file that has not changed, or when the document records new fields from it
   // (0.9.4: frontmatter dates, #1228; 0.9.5: path refs, #1432; 0.9.7: selection frontmatter, #1453; 0.10.0: a wiki's
-  // raw/ is no longer wiki-source; 0.10.1: a loose .md is typed by its content again): the version is
+  // raw/ is no longer wiki-source; 0.10.1: a loose .md is typed by its content again; 0.10.2: the bundle's own
+  // folder name no longer types its root files): the version is
   // folded into each directory's freshness, so the next incremental `akm index`
   // re-drains it and re-files those rows, including old command refs inferred
   // from body placeholders and loose files' type-folder refs. Vectors are kept
   // when the search text is unchanged.
-  readonly version = "0.10.1";
+  readonly version = "0.10.2";
   override readonly writes = placementTypes();
 
   contentType(b: Bundle, entry: AssetEntry): string | undefined {

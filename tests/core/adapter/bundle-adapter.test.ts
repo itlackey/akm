@@ -46,7 +46,6 @@ function makeFileContext(overrides: Partial<FileContext> = {}): FileContext {
     key: "notes/example.md",
     ext: ".md",
     fileName: "example.md",
-    parentDir: "notes",
     parentDirAbs: "/bundle/notes",
     ancestorDirs: ["notes"],
     stashRoot: "/bundle",
