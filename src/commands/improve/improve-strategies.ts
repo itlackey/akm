@@ -35,8 +35,23 @@ export interface SelectedStrategy {
   config: ImproveStrategyConfig;
 }
 
+/**
+ * Types reflect may patch: its output is frontmatter + markdown, which would
+ * break a script or env file. Another type is allowed only when its current
+ * content already has that shape; secrets are never read.
+ */
+export const REFLECT_ALLOWED_TYPES: ReadonlySet<string> = new Set([
+  "knowledge",
+  "memory",
+  "lesson",
+  "skill",
+  "agent",
+  "command",
+  "workflow",
+]);
+
 export const DEFAULT_ALLOWED_TYPES: Record<"reflect" | "distill" | "consolidate", string[]> = {
-  reflect: ["agent", "command", "knowledge", "lesson", "memory", "skill", "workflow"],
+  reflect: [...REFLECT_ALLOWED_TYPES],
   distill: ["memory"],
   consolidate: ["memory"],
 };
