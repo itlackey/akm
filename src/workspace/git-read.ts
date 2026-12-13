@@ -14,6 +14,7 @@
 
 import { execFileChild } from "../core/children";
 import { isGitBackedStash } from "../core/git-path-safety";
+import { gitEnvironment } from "../core/git-run";
 import { pathsSyncWouldCommit } from "../sources/providers/git-stash";
 
 const GIT_TIMEOUT_MS = 10_000;
@@ -35,7 +36,7 @@ function git(repoDir: string, args: string[]): Promise<GitResult> {
         timeout: GIT_TIMEOUT_MS,
         // Not capped, as `runGit` is not: a cap ends git on a large log or file and reports a failure.
         maxBuffer: Number.POSITIVE_INFINITY,
-        env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
+        env: gitEnvironment({ GIT_OPTIONAL_LOCKS: "0" }),
       },
       (error, stdout, stderr) => {
         if (!error) return resolve({ ok: true, out: stdout });

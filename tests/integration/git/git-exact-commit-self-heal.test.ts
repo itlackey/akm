@@ -19,7 +19,7 @@ import { _setWarnSinkForTests } from "../../../src/core/warn";
 import { formatSyncPlain } from "../../../src/output/text/command-format";
 import { _setGitExactCommitHookForTests, saveGitStash } from "../../../src/sources/providers/git";
 import { runCliCapture } from "../../_helpers/cli";
-import { withEnv } from "../../_helpers/sandbox";
+import { withEnv, withEnvSync } from "../../_helpers/sandbox";
 import { overrideSeam, withSeam } from "../../_helpers/seams";
 
 const tempDirs: string[] = [];
@@ -112,6 +112,22 @@ describe("the real index is updated before the branch moves", () => {
     expect(git(remote, "rev-parse", "main")).toBe(second.commit as string);
     expect(git(repo, "show", "HEAD:f.md")).toBe("two");
     expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  test("a GIT_INDEX_FILE exported by a hook: the commit stages through its own index into the bundle's, and the hook's index is untouched", () => {
+    const { remote, repo } = setup({ "f.md": "one\n" });
+    fs.writeFileSync(path.join(repo, "f.md"), "two\n");
+    const hook = tempDir("akm-self-heal-hook-");
+    git(hook, "init", "-q");
+    const hookIndex = path.join(hook, ".git", "index");
+
+    const result = withEnvSync({ GIT_INDEX_FILE: hookIndex }, () => sync(repo, "akm under a hook"));
+
+    expect(result).toMatchObject({ committed: true, pushed: true });
+    expect(git(remote, "rev-parse", "main")).toBe(result.commit ?? "no commit");
+    expect(git(repo, "show", "HEAD:f.md")).toBe("two");
+    expect(git(repo, "status", "--porcelain")).toBe("");
+    expect(fs.existsSync(hookIndex)).toBe(false);
   });
 
   test("plain-text `akm sync` with index.lock held fails and names the reason", async () => {

@@ -70,14 +70,14 @@ describe("gitCredentialEnvironment", () => {
       () => gitCredentialEnvironment("secret-value"),
     );
 
-    expect(env.GIT_CONFIG_COUNT).toBe("1");
-    expect(env.GIT_CONFIG_KEY_0).toBe("http.extraHeader");
-    expect(env.GIT_CONFIG_VALUE_0).toBe(
-      `Authorization: Basic ${Buffer.from("x-access-token:secret-value").toString("base64")}`,
-    );
+    expect(env).toEqual({
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "http.extraHeader",
+      GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from("x-access-token:secret-value").toString("base64")}`,
+    });
   });
 
-  test("appends to existing process-scoped Git config instead of replacing it", () => {
+  test("appends after the Git config already in the environment, which git still gets from there", () => {
     const env = withEnvSync(
       {
         GIT_CONFIG_COUNT: "1",
@@ -87,13 +87,15 @@ describe("gitCredentialEnvironment", () => {
       () => gitCredentialEnvironment("secret-value"),
     );
 
-    expect(env.GIT_CONFIG_COUNT).toBe("2");
-    expect(env.GIT_CONFIG_KEY_0).toBe("url.file:///fixture/.insteadOf");
-    expect(env.GIT_CONFIG_VALUE_0).toBe("https://fixture.invalid/repo.git");
-    expect(env.GIT_CONFIG_KEY_1).toBe("http.extraHeader");
-    expect(env.GIT_CONFIG_VALUE_1).toBe(
-      `Authorization: Basic ${Buffer.from("x-access-token:secret-value").toString("base64")}`,
-    );
+    expect(env).toEqual({
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_1: "http.extraHeader",
+      GIT_CONFIG_VALUE_1: `Authorization: Basic ${Buffer.from("x-access-token:secret-value").toString("base64")}`,
+    });
+  });
+
+  test("adds nothing without a credential", () => {
+    expect(gitCredentialEnvironment()).toEqual({});
   });
 
   test("sends the form GitHub's Git endpoint accepts: Basic x-access-token:<token>", () => {

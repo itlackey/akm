@@ -5,13 +5,17 @@
 /**
  * `runGit` reads git's whole output. spawnSync's default 1 MB cap killed git on a large repository and reported
  * it as a failure with empty stderr (a bundle with thousands of ignored files failed its update on
- * `ls-files --others --ignored`).
+ * `ls-files --others --ignored`). It also starts git on the repository `-C` names, whatever repository-local
+ * variables the caller exported.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runGit } from "../../../src/core/git-run";
+import { gitCredentialEnvironment } from "../../../src/registry/resolve";
+import { makeGitRepo } from "../../_helpers/git";
+import { withEnvSync } from "../../_helpers/sandbox";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -35,5 +39,44 @@ describe("runGit", () => {
     expect(result.status).toBe(0);
     expect(result.stdout.length).toBeGreaterThan(1024 * 1024);
     expect(result.stdout.split("\0").filter(Boolean)).toHaveLength(20_000);
+  });
+
+  test("a GIT_DIR exported by a hook does not redirect it, with or without a bundle credential", () => {
+    const fixture = makeGitRepo({ register: (dir) => dirs.push(dir) });
+    const throwaway = fs.mkdtempSync(path.join(os.tmpdir(), "akm-git-run-hook-"));
+    dirs.push(throwaway);
+    expect(runGit(["init", "--bare", "-q", throwaway]).status).toBe(0);
+    const before = fs.readFileSync(path.join(throwaway, "config"));
+
+    const [plain, withCredential] = withEnvSync({ GIT_DIR: throwaway }, () => {
+      const plainRun = runGit(["-C", fixture, "rev-parse", "--absolute-git-dir"]);
+      const credentialRun = runGit(["-C", fixture, "rev-parse", "--absolute-git-dir"], {
+        env: gitCredentialEnvironment("token"),
+      });
+      runGit(["-C", fixture, "config", "akm.probe", "fixture"]);
+      return [plainRun, credentialRun] as const;
+    });
+
+    const own = fs.realpathSync(path.join(fixture, ".git"));
+    expect(fs.realpathSync(plain.stdout.trim())).toBe(own);
+    expect(fs.realpathSync(withCredential.stdout.trim())).toBe(own);
+    expect(runGit(["-C", fixture, "config", "--get", "akm.probe"]).stdout.trim()).toBe("fixture");
+    expect(fs.readFileSync(path.join(throwaway, "config")).equals(before)).toBe(true);
+  });
+
+  test("git configuration in the environment still reaches it, before a bundle credential", () => {
+    const fixture = makeGitRepo({ register: (dir) => dirs.push(dir) });
+
+    const [plain, withCredential] = withEnvSync(
+      { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "akm.probe", GIT_CONFIG_VALUE_0: "from-environment" },
+      () =>
+        [
+          runGit(["-C", fixture, "config", "--get", "akm.probe"]),
+          runGit(["-C", fixture, "config", "--get", "akm.probe"], { env: gitCredentialEnvironment("token") }),
+        ] as const,
+    );
+
+    expect(plain.stdout.trim()).toBe("from-environment");
+    expect(withCredential.stdout.trim()).toBe("from-environment");
   });
 });

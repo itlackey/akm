@@ -5,6 +5,26 @@
 import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from "node:child_process";
 import { spawnSync } from "node:child_process";
 
+/** Git's repository-local variables less its configuration ones; asked of git once, on akm's first git command. */
+let repositoryVariables: string[] | undefined;
+
+/**
+ * The environment akm starts git with: `process.env` without git's repository-local variables (`GIT_DIR`,
+ * `GIT_WORK_TREE`, `GIT_INDEX_FILE`, ...: `git rev-parse --local-env-vars`), then `env`, then no terminal prompt.
+ * Git exports those variables to hooks and `rebase --exec` commands, and they override `-C`; without them git acts on
+ * the repository akm names, not the caller's. `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_COUNT` (with its keys and
+ * values) are kept, as git keeps them when it runs a command in another repository (`sanitize_repo_env`). A variable
+ * in `env` is set on purpose and kept.
+ */
+export function gitEnvironment(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  repositoryVariables ??= (spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).stdout ?? "")
+    .split(/\r?\n/)
+    .filter((name) => name !== "" && name !== "GIT_CONFIG_PARAMETERS" && name !== "GIT_CONFIG_COUNT");
+  const inherited = { ...process.env };
+  for (const name of repositoryVariables) delete inherited[name];
+  return { ...inherited, ...env, GIT_TERMINAL_PROMPT: "0" };
+}
+
 /**
  * Shared subprocess wrapper for `git` invocations. Disables git's interactive
  * terminal prompt so a missing credential never hangs the process. Output is
@@ -19,7 +39,7 @@ export function runGit(
     encoding: "utf8",
     ...options,
     maxBuffer: Number.POSITIVE_INFINITY,
-    env: { ...process.env, ...options?.env, GIT_TERMINAL_PROMPT: "0" },
+    env: gitEnvironment(options?.env),
   });
 }
 
