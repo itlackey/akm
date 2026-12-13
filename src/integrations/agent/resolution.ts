@@ -23,7 +23,6 @@
  */
 
 import path from "node:path";
-import { timeoutMilliseconds } from "../../cli/parse-args";
 import { closestMatch } from "../../core/closest-match";
 import {
   type AkmConfig,
@@ -41,6 +40,7 @@ import { type ModelEntry, STANDARD_ALIASES } from "../../core/config/model-alias
 import { ConnectionSchema } from "../../core/config/schema/connections";
 import { ConfigError } from "../../core/errors";
 import { type LlmInference, mergeRequestFields } from "../../core/llm-inference";
+import { timeoutMilliseconds } from "../../core/time";
 import { warnOnce } from "../../core/warn";
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../execution/limits";

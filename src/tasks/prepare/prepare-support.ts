@@ -7,10 +7,10 @@
  * function body calls is exported here.
  */
 
-import { timeoutMilliseconds } from "../../cli/parse-args";
 import type { PreparedCommandInvocation } from "../../commands/command/command-execution";
 import { type BundleRef, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { COMPOSITION_INVALID_MULTI_JOB_HINT, ConfigError, NotFoundError, UsageError } from "../../core/errors";
+import { timeoutMilliseconds } from "../../core/time";
 import { warn } from "../../core/warn";
 import { isPortableExecutionAgentSelector, type UnresolvedExecutionDefaults } from "../../execution/source";
 import { buildExecution } from "../../integrations/agent/execution";
