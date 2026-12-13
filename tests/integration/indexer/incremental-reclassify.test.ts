@@ -22,6 +22,7 @@ import { getDbPath } from "../../../src/core/paths";
 import { akmIndex, lookupBundleRef } from "../../../src/indexer/indexer";
 import { computeDirFingerprint } from "../../../src/indexer/passes/dir-staleness";
 import { openIndexDatabase } from "../../../src/storage/repositories/index-connection";
+import { bundleVariantKey, getMeta, setMeta } from "../../../src/storage/repositories/index-meta-repository";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
@@ -115,6 +116,45 @@ test("an incremental index re-files an unchanged file the older matcher typed as
     });
     const variants = check.prepare("SELECT DISTINCT index_variant AS v FROM index_dir_state").all() as { v: string }[];
     expect(variants.map((v) => v.v)).toEqual([`akm@${akmAdapter.version}+content${CONTENT_PROJECTION_VERSION}`]);
+  } finally {
+    check.close();
+  }
+});
+
+test("an index leaves alone what the shipped stable indexed", async () => {
+  for (const dir of ["skills/demo", "knowledge"]) fs.mkdirSync(path.join(storage.stashDir, dir), { recursive: true });
+  fs.writeFileSync(path.join(storage.stashDir, "skills", "demo", "SKILL.md"), "---\nname: demo\n---\n# Demo\n");
+  fs.writeFileSync(path.join(storage.stashDir, "knowledge", "note.md"), "---\ndescription: Note.\n---\n# Note\n");
+  await akmIndex({ stashDir: storage.stashDir, full: true });
+
+  // The literal is what akm 0.10.261205 stamps; it must not be built from akmAdapter.version. When this build stamps
+  // another one, an akm 0.10.261205 that shares the index re-drains every directory, and so does this one after it.
+  const SHIPPED_VARIANT = "akm@0.10.1+content3";
+  const db = openIndexDatabase(getDbPath());
+  try {
+    const stamp = db.prepare("UPDATE index_dir_state SET index_variant = ?, file_set_hash = ? WHERE dir_path = ?");
+    const dirs = db.prepare("SELECT dir_path FROM index_dir_state").all() as { dir_path: string }[];
+    expect(dirs.length).toBeGreaterThanOrEqual(2);
+    for (const { dir_path } of dirs) {
+      const files = fs
+        .readdirSync(dir_path, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => path.join(dir_path, e.name));
+      stamp.run(SHIPPED_VARIANT, computeDirFingerprint(dir_path, files, SHIPPED_VARIANT).fileSetHash, dir_path);
+    }
+    setMeta(db, bundleVariantKey("primary"), SHIPPED_VARIANT);
+  } finally {
+    db.close();
+  }
+
+  const result = await akmIndex({ stashDir: storage.stashDir });
+  expect(result.directoriesScanned).toBe(0);
+
+  const check = openIndexDatabase(getDbPath());
+  try {
+    const variants = check.prepare("SELECT DISTINCT index_variant AS v FROM index_dir_state").all() as { v: string }[];
+    expect(variants.map((v) => v.v)).toEqual([SHIPPED_VARIANT]);
+    expect(getMeta(check, bundleVariantKey("primary"))).toBe(SHIPPED_VARIANT);
   } finally {
     check.close();
   }

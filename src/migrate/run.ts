@@ -16,6 +16,7 @@ import type { BundleCheckoutsMigrationStatus } from "./steps/bundle-checkouts/bu
 import type { BundlePolicyMigrationStatus } from "./steps/bundle-policy/bundle-policy-migrate";
 import type { ContentRefsMigrationStatus } from "./steps/content-refs/content-ref-migrate";
 import type { EngineKeysMigrationStatus } from "./steps/engine-keys/engine-key-migrate";
+import type { IndexRootTypesStatus } from "./steps/index-root-types/index-root-types-migrate";
 import type { ProposalRecordsMigrationStatus } from "./steps/proposal-records/proposal-records-migrate";
 import type { SchedulerMigrationSection } from "./steps/scheduler/scheduler-migrate";
 import type { TaskFilesV5MigrationStatus } from "./steps/task-v5/task-v5-migrate";
@@ -46,6 +47,8 @@ export interface MigrationPlanSections {
   proposalRecords?: ProposalRecordsMigrationStatus["proposalRecords"];
   /** Git bundles an older akm kept in its cache, and their move or clone to `$DATA/bundles/<name>`. */
   bundleCheckouts?: BundleCheckoutsMigrationStatus["bundleCheckouts"];
+  /** Root files of akm bundles that an older akm indexed by the bundle's folder name, and the rebuild that re-files them. */
+  indexRootTypes?: IndexRootTypesStatus["indexRootTypes"];
   /** Present when task files were named for conversion to version 5: each file's outcome, and what to change by hand. */
   taskFilesV5?: TaskFilesV5MigrationStatus["files"];
   taskFilesV5BackupPath?: string;
