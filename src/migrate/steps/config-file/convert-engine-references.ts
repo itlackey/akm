@@ -11,6 +11,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "../../../core/common";
 import { deepMergeConfig } from "../../../core/config/deep-merge";
+import { ImproveWhereSchema } from "../../../core/config/schema/improve";
 import { type Conversion, type Dict, type EngineTarget, objectAt, str } from "./convert-engines-shared";
 
 /** What a strategy's process, quality gate or judgment once said about where it runs and how. */
@@ -149,68 +150,71 @@ export function carryIndexMemorySettings(out: Dict, notes: string[]): boolean {
   const index = out.index;
   if (!isRecord(index)) return false;
   if (out.improve !== undefined && !isRecord(out.improve)) return false;
+  const improve: Dict = isRecord(out.improve) ? out.improve : {};
+  if (improve.processes !== undefined && !isRecord(improve.processes)) return false;
+  const processes: Dict = isRecord(improve.processes) ? improve.processes : {};
+  if (processes.memoryInference !== undefined && !isRecord(processes.memoryInference)) return false;
+  const existing: Dict = isRecord(processes.memoryInference) ? processes.memoryInference : {};
+  const destination = (): Dict => objectAt(objectAt(objectAt(out, "improve"), "processes"), "memoryInference");
   const memory: Dict = isRecord(index.memory) ? index.memory : {};
-  const pick = (key: string): { value: unknown; src: string } | undefined =>
+  const into = "improve.processes.memoryInference";
+  const accepted = (key: "connection" | "harness" | "model" | "timeoutMs" | "llm", value: unknown): boolean =>
+    ImproveWhereSchema.shape[key].safeParse(value).success;
+  const carried: Array<[Dict, string]> = [];
+  const take = (...keys: string[]): void => {
+    for (const holder of [index, memory]) for (const key of keys) if (key in holder) carried.push([holder, key]);
+  };
+  const pick = (key: "model" | "timeoutMs"): { value: unknown; src: string } | undefined =>
     memory[key] !== undefined
       ? { value: memory[key], src: `index.memory.${key}` }
       : index[key] !== undefined
         ? { value: index[key], src: `index.${key}` }
         : undefined;
-  const whereKey = ["connection", "harness"].find((key) => memory[key] !== undefined);
-  const whereHolder = whereKey === undefined ? index : memory;
-  const whereName = whereKey ?? ["connection", "harness"].find((key) => index[key] !== undefined);
-  const where =
-    whereName === undefined
-      ? undefined
-      : {
-          key: whereName,
-          value: whereHolder[whereName],
-          src: `${whereHolder === memory ? "index.memory" : "index"}.${whereName}`,
-        };
-  const model = pick("model");
-  const timeoutMs = pick("timeoutMs");
-  const llm = isRecord(index.llm) || isRecord(memory.llm);
-  if (where === undefined && model === undefined && timeoutMs === undefined && !llm) return false;
 
-  const improve = objectAt(out, "improve");
-  const destination = objectAt(objectAt(improve, "processes"), "memoryInference");
-  const into = "improve.processes.memoryInference";
-  if (where !== undefined) {
-    const placeKey = ["connection", "harness"].find((key) => key in destination);
+  const whereKey = (["connection", "harness"] as const).find((key) => memory[key] !== undefined);
+  const whereHolder = whereKey === undefined ? index : memory;
+  const whereName = whereKey ?? (["connection", "harness"] as const).find((key) => index[key] !== undefined);
+  if (whereName !== undefined && accepted(whereName, whereHolder[whereName])) {
+    const value = whereHolder[whereName];
+    const src = `${whereHolder === memory ? "index.memory" : "index"}.${whereName}`;
+    const placeKey = ["connection", "harness"].find((key) => key in existing);
     const improveKey = ["connection", "harness"].find((key) => key in improve);
     const place =
       placeKey !== undefined
-        ? { key: placeKey, holder: destination, name: `${into}.${placeKey}` }
+        ? { key: placeKey, holder: existing, name: `${into}.${placeKey}` }
         : improveKey !== undefined
           ? { key: improveKey, holder: improve, name: `improve.${improveKey}` }
           : undefined;
-    if (place === undefined) destination[where.key] = where.value;
-    else if (place.key !== where.key || !isDeepStrictEqual(place.holder[place.key], where.value))
-      notes.push(`${where.src}: ${place.name} already says where memory inference runs; that setting is kept.`);
+    if (place === undefined) destination()[whereName] = value;
+    else if (place.key !== whereName || !isDeepStrictEqual(place.holder[place.key], value))
+      notes.push(`${src}: ${place.name} already says where memory inference runs; that setting is kept.`);
+    take("connection", "harness");
   }
-  for (const [key, found] of [
-    ["model", model],
-    ["timeoutMs", timeoutMs],
-  ] as const) {
-    if (found === undefined) continue;
-    if (!(key in destination)) destination[key] = found.value;
-    else if (!isDeepStrictEqual(destination[key], found.value))
+  for (const key of ["model", "timeoutMs"] as const) {
+    const found = pick(key);
+    if (found === undefined || !accepted(key, found.value)) continue;
+    if (!(key in existing)) destination()[key] = found.value;
+    else if (!isDeepStrictEqual(existing[key], found.value))
       notes.push(`${found.src}: ${into}.${key} is already set; that setting is kept.`);
+    take(key);
   }
-  if (llm) {
+  if (isRecord(index.llm) || isRecord(memory.llm)) {
     const own: Dict = isRecord(memory.llm) ? memory.llm : {};
     const effective = deepMergeConfig(isRecord(index.llm) ? index.llm : {}, own);
-    if (isRecord(destination.llm)) {
-      for (const key of Object.keys(effective))
-        if (key in destination.llm && !isDeepStrictEqual(destination.llm[key], effective[key]))
-          notes.push(
-            `${key in own ? "index.memory" : "index"}.llm.${key}: ${into}.llm.${key} is already set; that setting is kept.`,
-          );
-      destination.llm = deepMergeConfig(effective, destination.llm);
-    } else destination.llm = effective;
+    if (accepted("llm", effective) && (existing.llm === undefined || isRecord(existing.llm))) {
+      if (isRecord(existing.llm)) {
+        for (const key of Object.keys(effective))
+          if (key in existing.llm && !isDeepStrictEqual(existing.llm[key], effective[key]))
+            notes.push(
+              `${key in own ? "index.memory" : "index"}.llm.${key}: ${into}.llm.${key} is already set; that setting is kept.`,
+            );
+        destination().llm = deepMergeConfig(effective, existing.llm);
+      } else destination().llm = effective;
+      for (const holder of [index, memory]) if (isRecord(holder.llm)) carried.push([holder, "llm"]);
+    }
   }
-  for (const holder of [index, memory])
-    for (const key of ["connection", "harness", "model", "timeoutMs", "llm"]) delete holder[key];
+  if (carried.length === 0) return false;
+  for (const [holder, key] of carried) delete holder[key];
   if (isRecord(index.memory) && Object.keys(index.memory).length === 0) delete index.memory;
   if (Object.keys(index).length === 0) delete out.index;
   return true;

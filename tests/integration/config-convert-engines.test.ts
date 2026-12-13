@@ -893,7 +893,7 @@ describe("what a strategy no longer decides, and per-process names", () => {
 
   describe("the index section's memory inference settings move to improve.processes.memoryInference", () => {
     const memoryInference = (config: Dict) =>
-      (((config.improve as Dict) ?? {}).processes as Dict | undefined)?.memoryInference;
+      ((config.improve as Dict | undefined)?.processes as Dict | undefined)?.memoryInference;
 
     test("a 0.10 shaped index: index.memory's own settings over the section's, llm merged per key", () => {
       const { config, changed, notes } = convert({
@@ -953,6 +953,19 @@ describe("what a strategy no longer decides, and per-process names", () => {
       expect(memoryInference(config)).toEqual({ model: "m" });
       expect(notes).toHaveLength(1);
       expect(notes[0]).toContain("improve.connection");
+      const onlyWhere = convert({ improve: { connection: "x" }, index: { connection: "a" } });
+      expect((onlyWhere.config.improve as Dict).processes).toBeUndefined();
+      expect(onlyWhere.config.index).toBeUndefined();
+    });
+
+    test("a value the destination does not accept is not carried and stays under index", () => {
+      const { config } = convert({ index: { model: 5, connection: "a", llm: false } });
+      expect(memoryInference(config)).toEqual({ connection: "a" });
+      expect(config.index).toEqual({ model: 5, llm: false });
+      expect(AkmConfigSchema.safeParse({ configVersion: "0.9.0", improve: config.improve }).success).toBe(true);
+      const timeout = convert({ index: { memory: { timeoutMs: "20m" }, model: "m" } });
+      expect(memoryInference(timeout.config)).toEqual({ model: "m" });
+      expect(timeout.config.index).toEqual({ memory: { timeoutMs: "20m" } });
     });
 
     test("a 0.9 strategy's memoryInference engine wins over index.memory", () => {
@@ -980,6 +993,23 @@ describe("what a strategy no longer decides, and per-process names", () => {
       const { config } = convert({ improve: "oops", index: { model: "m" } });
       expect(config.index).toEqual({ model: "m" });
       expect(config.improve).toBe("oops");
+    });
+
+    test("an improve.processes or memoryInference that is not an object is not overwritten and index stays", () => {
+      for (const improve of [{ processes: "oops" }, { processes: { memoryInference: "oops" } }]) {
+        const { config } = convert({ improve, index: { model: "m" } });
+        expect(config.index).toEqual({ model: "m" });
+        expect(config.improve).toEqual(improve);
+      }
+    });
+
+    test("a memoryInference.llm that is not an object is kept and the index llm stays", () => {
+      const { config } = convert({
+        improve: { processes: { memoryInference: { llm: false } } },
+        index: { llm: { temperature: 0.1 }, model: "m" },
+      });
+      expect(memoryInference(config)).toEqual({ llm: false, model: "m" });
+      expect(config.index).toEqual({ llm: { temperature: 0.1 } });
     });
   });
 
