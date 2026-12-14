@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261206] - 2026-12-14
+
 ### Changed
 
 - `akm improve`'s memory inference runs on the connection or harness, model, timeout and request settings a config names under `index`, where `improve.processes.memoryInference` names none. Before, those settings reached nothing. A 0.9 index engine that names a harness moves as `harness:`; `akm migrate apply` dropped it with a note.
