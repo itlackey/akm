@@ -114,7 +114,7 @@ export interface AkmHarness extends LowerTarget {
   readonly models?: Readonly<Record<string, string>>;
   /**
    * Env vars that carry this harness's session id when a process runs under it
-   * (workflow agent-identity detection reads them). Only session-id-bearing
+   * (`agent-identity.ts` reads them). Only session-id-bearing
    * names belong here: the value is persisted as `workflow_runs.agent_session_id`.
    */
   readonly identityEnv?: readonly string[];

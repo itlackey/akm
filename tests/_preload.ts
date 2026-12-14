@@ -41,6 +41,7 @@
  */
 
 import { afterAll, afterEach, beforeEach, mock, spyOn } from "bun:test";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -111,7 +112,27 @@ function removeSuiteRoot(): void {
   }
 }
 
+/**
+ * Git's repository-local variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, ...), which git exports to
+ * hooks (and `GIT_DIR` to `rebase --exec` commands in a linked worktree), make every git command a test starts act on that repository instead of its fixture. A child started by
+ * `Bun.spawn` keeps the environment the process started with, so deleting them here would not reach it: refuse to
+ * run instead. The runner scripts unset them before Bun starts.
+ */
+function refuseCallerGitRepository(): void {
+  // `GIT_PREFIX`, which git exports to every alias and `rebase --exec` command, only names the caller's subdirectory; git does not read it.
+  const set = execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" })
+    .split(/\r?\n/)
+    .filter((key) => key !== "" && key !== "GIT_PREFIX" && process.env[key] !== undefined);
+  if (set.length > 0) {
+    throw new Error(
+      `[harness-safety] ${set.join(", ")} set: git in a test would act on that repository, not its fixture. ` +
+        "Unset them first: unset $(git rev-parse --local-env-vars)",
+    );
+  }
+}
+
 function installSuiteWideSandbox(): void {
+  refuseCallerGitRepository();
   suiteSandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), "akm-test-suite-"));
   registerTestRoot(suiteSandboxRoot);
   const home = path.join(suiteSandboxRoot, "home");

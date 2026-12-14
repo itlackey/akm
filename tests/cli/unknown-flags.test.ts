@@ -240,7 +240,8 @@ describe("a command takes only the positionals it declares", () => {
   });
 
   test.each([
-    ["a command that writes", ["backups", "prune", "old"]],
+    ["a command that writes", ["doctor", "backups", "prune", "old"]],
+    ["its Deprecated top-level form", ["backups", "prune", "old"]],
     ["a nested leaf", ["doctor", "metrics", "usage", "extra"]],
     ["a leaf under a group that takes a positional", ["improve", "report", "extra"]],
     ["a subcommand only `doctor metrics` has", ["metrics", "usage"]],

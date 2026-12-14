@@ -963,7 +963,7 @@ describe("previous-release corpus — retired index.graph.lazyGraphExtraction ke
     resetConfigCache();
   });
 
-  test("a 0.9.17-alpha.5 config that sets it still loads; alpha.9 retiring the whole pass supersedes the old per-field warning, sub-fields stay kept in memory", () => {
+  test("a 0.9.17-alpha.5 config that sets it still loads; the retired `index` section is named once, sub-fields stay kept in memory", () => {
     const configPath = getConfigPath();
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(
@@ -980,20 +980,18 @@ describe("previous-release corpus — retired index.graph.lazyGraphExtraction ke
 
     const config = loadConfig();
 
-    // 0.9.17-alpha.9 retires the whole `index.graph` pass (see the describe
-    // block below), not just these two alpha.5-era sub-fields. The unknown-
-    // key walk now stops at `index.graph` itself, so the coarser whole-key
-    // warning supersedes the old per-field "lazyGraphExtraction" message —
-    // one warning, not two.
-    expect(warnings.filter((w) => w.includes("index.graph"))).toHaveLength(1);
+    // The whole `index` section is retired, so the unknown-key walk stops at
+    // `index` itself: one warning for it, none for its sub-fields.
+    expect(warnings.filter((w) => w.includes('Unknown config key "index"'))).toHaveLength(1);
+    expect(warnings.filter((w) => w.includes("index.graph"))).toHaveLength(0);
     expect(warnings.filter((w) => w.includes("lazyGraphExtraction"))).toHaveLength(0);
-    const graph = config.index?.graph as Record<string, unknown> | undefined;
+    const graph = (config as { index?: { graph?: Record<string, unknown> } }).index?.graph;
     expect(graph?.graphExtractionBatchSize).toBe(2);
     expect(graph?.lazyGraphExtraction).toBe(true);
   });
 });
 
-describe("previous-release corpus — retired index.graph key (whole pass, 0.9.17-alpha.9)", () => {
+describe("previous-release corpus — retired index section", () => {
   beforeEach(() => {
     resetConfigCache();
     _resetWarnOnceForTests();
@@ -1004,7 +1002,7 @@ describe("previous-release corpus — retired index.graph key (whole pass, 0.9.1
     resetConfigCache();
   });
 
-  test("a config that still sets index.graph loads with exactly one warning naming it", () => {
+  test("a config that still sets index loads with exactly one warning naming it", () => {
     const configPath = getConfigPath();
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(
@@ -1021,11 +1019,36 @@ describe("previous-release corpus — retired index.graph key (whole pass, 0.9.1
 
     const config = loadConfig();
 
-    expect(warnings.filter((w) => w.includes("index.graph"))).toHaveLength(1);
-    expect((config.index?.graph as Record<string, unknown> | undefined)?.lazyGraphExtraction).toBe(true);
+    expect(warnings.filter((w) => w.includes("Unknown config key"))).toHaveLength(1);
+    expect(warnings.filter((w) => w.includes('Unknown config key "index"'))).toHaveLength(1);
+    expect((config as { index?: { graph?: Record<string, unknown> } }).index?.graph?.lazyGraphExtraction).toBe(true);
   });
 
-  test("index.graph survives an unrelated ordinary config write", () => {
+  test.each([
+    [
+      "every index-wide key and a pass",
+      { connection: "x", model: "fast", timeoutMs: 5, llm: { temperature: 0.2 }, memory: { enabled: false } },
+    ],
+    ["an array", [{ llm: false }]],
+    ["a pass entry that is not an object", { enrichment: false }],
+    ["a boolean llm selector under a pass", { enrichment: { llm: false } }],
+  ])("%s under index loads with one warning, and the rest of the file still takes effect", (_shape, index) => {
+    const configPath = getConfigPath();
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify({ configVersion: "0.9.0", archiveRetentionDays: 30, index }));
+    const warnings: string[] = [];
+    _setWarnSinkForTests((level, args) => {
+      if (level === "warn") warnings.push(args.map(String).join(" "));
+    });
+
+    const config = loadConfig();
+
+    expect(warnings.filter((w) => w.includes("Unknown config key"))).toHaveLength(1);
+    expect(warnings.filter((w) => w.includes('Unknown config key "index"'))).toHaveLength(1);
+    expect(config.archiveRetentionDays).toBe(30);
+  });
+
+  test("index survives an unrelated ordinary config write", () => {
     const configPath = getConfigPath();
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(
@@ -1047,7 +1070,7 @@ describe("previous-release corpus — retired index.graph key (whole pass, 0.9.1
     expect((raw.bundles as Record<string, unknown> | undefined)?.extra).toEqual({ path: "/tmp/extra-bundle" });
   });
 
-  test("only `akm migrate apply` drops index.graph from config.json", () => {
+  test("only `akm migrate apply` drops index from config.json", () => {
     const configPath = getConfigPath();
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(

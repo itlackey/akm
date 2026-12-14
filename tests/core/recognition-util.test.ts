@@ -72,9 +72,9 @@ describe("recognition-util — relocated symbol values (behavior-preserving move
 // Owner ruling 11 (R-045 / Q-18 second half): `asset-placement.ts`'s
 // PLACEMENT_SPECS registry and this file's KNOWN_TYPES tuple are two
 // independently maintained registries. `asset-placement.ts` also enforces
-// this at COMPILE time (`_BuiltinPlacementKeysAreKnownTypes`), but that check
-// only covers the static built-in table; this runtime test is the executable
-// contract the guardrail asked for and pins `instruction`'s placement
+// this at COMPILE time (`_BuiltinPlacementKeysAreKnownTypes`); this runtime
+// test is the executable contract the guardrail asked for and pins
+// `instruction`'s placement
 // (the type this ruling registers) specifically.
 describe("placementTypes() ⊆ KNOWN_TYPES (owner ruling 11 — registries must never drift apart)", () => {
   test("every placement type key is a recognized KnownType", () => {

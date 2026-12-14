@@ -5,6 +5,26 @@
 import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from "node:child_process";
 import { spawnSync } from "node:child_process";
 
+/** Git's repository-local variables less its configuration ones; asked of git once, on akm's first git command. */
+let repositoryVariables: string[] | undefined;
+
+/**
+ * The environment akm starts git with: `process.env` without git's repository-local variables (`GIT_DIR`,
+ * `GIT_WORK_TREE`, `GIT_INDEX_FILE`, ...: `git rev-parse --local-env-vars`), then `env`, then no terminal prompt.
+ * Git exports those variables to hooks and `rebase --exec` commands, and they override `-C`; without them git acts on
+ * the repository akm names, not the caller's. `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_COUNT` (with its keys and
+ * values) are kept, as git keeps them when it runs a command in another repository (`sanitize_repo_env`). A variable
+ * in `env` is set on purpose and kept.
+ */
+export function gitEnvironment(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  repositoryVariables ??= (spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).stdout ?? "")
+    .split(/\r?\n/)
+    .filter((name) => name !== "" && name !== "GIT_CONFIG_PARAMETERS" && name !== "GIT_CONFIG_COUNT");
+  const inherited = { ...process.env };
+  for (const name of repositoryVariables) delete inherited[name];
+  return { ...inherited, ...env, GIT_TERMINAL_PROMPT: "0" };
+}
+
 /**
  * Shared subprocess wrapper for `git` invocations. Disables git's interactive
  * terminal prompt so a missing credential never hangs the process. Output is
@@ -19,7 +39,7 @@ export function runGit(
     encoding: "utf8",
     ...options,
     maxBuffer: Number.POSITIVE_INFINITY,
-    env: { ...process.env, ...options?.env, GIT_TERMINAL_PROMPT: "0" },
+    env: gitEnvironment(options?.env),
   });
 }
 
@@ -34,14 +54,17 @@ export function isAncestor(repoDir: string, ancestor: string, descendant: string
   return runGit(["-C", repoDir, "merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
 }
 
-type Integration = { integrated?: string } | { blocked: string };
+/** What bringing a branch onto its upstream did. */
+export type PullOutcome = "unchanged" | "fast-forwarded" | "merged";
+
+type Integration = { outcome: PullOutcome } | { blocked: string };
 
 /**
  * Bring the branch at `head` onto `upstream`, the commit its upstream names after a fetch: nothing to do, a
  * fast-forward or a merge. `blocked` says why it could not; the branch is then where it was.
  */
 export function integrateFetchedUpstream(repoDir: string, remote: string, head: string, upstream: string): Integration {
-  if (isAncestor(repoDir, upstream, head)) return {};
+  if (isAncestor(repoDir, upstream, head)) return { outcome: "unchanged" };
   const fastForward = isAncestor(repoDir, head, upstream);
   const args = fastForward
     ? ["merge", "--ff-only", "--no-overwrite-ignore", upstream]
@@ -59,7 +82,7 @@ export function integrateFetchedUpstream(repoDir: string, remote: string, head: 
   const doing = fastForward ? "fast-forwarding to the upstream" : "merging the upstream";
   const cause = whyFailed(repoDir, upstream, runGit(["-C", repoDir, ...args]));
   if (cause) return { blocked: `${doing} ${cause}; the branch was left where it was` };
-  return { integrated: fastForward ? "fast-forwarded to upstream" : "merged upstream" };
+  return { outcome: fastForward ? "fast-forwarded" : "merged" };
 }
 
 /** Undefined when `run` succeeded; otherwise why not, after aborting the merge akm started onto `upstream`. */

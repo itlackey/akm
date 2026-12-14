@@ -271,7 +271,7 @@ describe("config CLI helpers", () => {
           models: { fast: { model: "qwen3-8b", reasoning: { effort: "low" } } },
         },
       },
-      index: { llm: { extraParams: { top: { k: 1 } } } },
+      improve: { processes: { reflect: { llm: { extraParams: { top: { k: 1 } } } } } },
     } as unknown as AkmConfig;
     const plugins = (config: AkmConfig) => (config as unknown as { plugins: unknown }).plugins;
 
@@ -289,7 +289,7 @@ describe("config CLI helpers", () => {
     const kwargs = setConfigValue(base, "connections.lab.chat_template_kwargs.enable_thinking", "true");
     expect(kwargs.connections?.lab?.chat_template_kwargs).toEqual({ enable_thinking: true });
     expect(getConfigValue(base, "connections.lab.models.fast.reasoning.effort")).toBe("low");
-    expect(getConfigValue(base, "index.llm.extraParams.top.k")).toBe(1);
+    expect(getConfigValue(base, "improve.processes.reflect.llm.extraParams.top.k")).toBe(1);
 
     // Below a value akm does define, a key is still unknown.
     expect(() => setConfigValue(base, "connections.lab.endpoint.host", "x")).toThrow("Unknown config key");

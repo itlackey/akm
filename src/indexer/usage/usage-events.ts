@@ -10,9 +10,9 @@
  */
 
 import { rethrowIfTestIsolationError } from "../../core/errors";
+import { resolveAgentIdentity } from "../../integrations/harnesses/agent-identity";
 import type { Database } from "../../storage/database";
 import { SQLITE_CHUNK_SIZE } from "../../storage/repositories/index-sql";
-import { resolveAgentIdentity } from "../../workflows/runtime/agent-identity";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 

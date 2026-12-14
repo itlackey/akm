@@ -49,7 +49,6 @@ import { resolveEntryContent, resolveSourceEntries } from "../../indexer/search/
 import { installLlmUsagePersistence } from "../../llm/usage-persist";
 import { type LlmUsageRecord, withLlmStage } from "../../llm/usage-telemetry";
 import {
-  GitStashPushError,
   isGitBackedStash,
   listGitChangedPaths,
   listIgnoredExactPaths,
@@ -1012,10 +1011,8 @@ function runStashSync(
   } catch (syncErr) {
     const reason = errMessage(syncErr);
     warn(`improve: stash sync failed (non-fatal): ${reason}`);
-    // A push that failed after the commit landed still left the commit in the repo.
-    const committed = syncErr instanceof GitStashPushError && syncErr.committedNow;
-    record({ committed, pushed: false, skipped: true, reason });
-    return { committed, pushed: false, skipped: true, reason };
+    record({ committed: false, pushed: false, skipped: true, reason });
+    return { committed: false, pushed: false, skipped: true, reason };
   }
 }
 

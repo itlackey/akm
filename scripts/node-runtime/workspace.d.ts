@@ -158,7 +158,7 @@ export namespace assets {
   function updateMovedLinks(input: { bundle: string }): Promise<{ bundle: string; rewritten: number; files: string[] }>;
 }
 export namespace backups {
-  /** `akm backups prune`: remove backups older than `olderThan` (default 30d), keeping the newest of each folder. A real run needs `confirm`; `dryRun` removes nothing. */
+  /** `akm doctor backups prune`: remove backups older than `olderThan` (default 30d), keeping the newest of each folder. A real run needs `confirm`; `dryRun` removes nothing. */
   function prune(input?: { olderThan?: string; dryRun?: boolean; confirm?: boolean }): Promise<Record<string, unknown>>;
 }
 export namespace bundles {

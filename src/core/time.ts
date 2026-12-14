@@ -114,3 +114,24 @@ export function parseSinceToIso(since: string): string {
   }
   return parsed.toISOString();
 }
+
+/**
+ * The one timeout grammar, for `--timeout` flags and asset `timeout:` fields: bare N
+ * is milliseconds, or N with `ms`, `s`, `m`, `h` or `d`. `--since`/`--expires` use the
+ * shared duration grammar, {@link parseDuration}.
+ */
+const TIMEOUT_UNITS: Readonly<Record<string, number>> = {
+  ms: 1,
+  s: 1000,
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+};
+
+/** A timeout in the `--timeout` grammar as milliseconds, or null when it is not in the grammar. Zero is read as zero. */
+export function timeoutMilliseconds(raw: string): number | null {
+  const match = /^(\d+)(ms|s|m|h|d)?$/.exec(raw.trim());
+  if (!match) return null;
+  const milliseconds = Number(match[1]) * (TIMEOUT_UNITS[match[2] ?? "ms"] as number);
+  return Number.isSafeInteger(milliseconds) ? milliseconds : null;
+}

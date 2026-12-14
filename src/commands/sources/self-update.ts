@@ -286,10 +286,6 @@ export async function checkForUpdate(
  * Verification is the default and is not optional in normal use. The recovery
  * hatch for a genuinely broken `checksums.txt` is `akm upgrade --skip-checksum`;
  * the `AKM_UPGRADE_SKIP_CHECKSUM=1` env var it replaces keeps working in 0.10.
- *
- * Extracted rather than read inline so `performUpgrade` stays under the
- * function-size bar (`scripts/lint-src-fn-size.ts`), whose baseline only
- * shrinks.
  */
 function checksumBypassRequested(flag: boolean | undefined): boolean {
   return flag === true || process.env.AKM_UPGRADE_SKIP_CHECKSUM === "1";

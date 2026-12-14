@@ -47,6 +47,13 @@ describe("preload safety invariants", () => {
     }
   });
 
+  test("both broad shard runners unset git's repository-local variables before Bun starts", () => {
+    for (const runner of ["scripts/test-unit.sh", "scripts/test-integration.sh"]) {
+      const source = fs.readFileSync(path.join(repoRoot, runner), "utf8");
+      expect(source).toContain("unset $(git rev-parse --local-env-vars)");
+    }
+  });
+
   test("AKM_*_DIR overrides, if set, are always live dirs under the temp root (heal drops leaked ones)", () => {
     // The cross-file leak signature is an AKM_*_DIR pointing at a now-deleted
     // /tmp dir. The beforeEach self-heal drops any such dangling pointer before

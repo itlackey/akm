@@ -113,11 +113,15 @@ export function inspectMigrationLedger(db: Database, migrations: readonly Migrat
  *
  * A `newer` ledger — an exact ordered prefix of this binary's registry plus
  * migrations a later akm added — is NOT rejected. Two akm versions sharing one
- * data directory is a supported deployment (a bundled CLI alongside a newer
- * global install), and refusing the open bricked the older one for every
- * command while protecting nothing: its entire registry is already applied, so
- * it has no pending migration to run. Callers that want to tell an operator
- * about the skew read {@link MigrationLedgerState.status}.
+ * data directory is a supported deployment (a plugin's bundled CLI beside a
+ * global install of another version), and refusing the open bricked the older
+ * one for every command: its entire registry is already applied, so it has no
+ * pending migration to run. On state.db it keeps working because state.db's
+ * migrations only add tables and columns, so everything it reads and writes is
+ * still there (`tests/contracts/state-migrations-only-add.test.ts`); the one
+ * exception, `031-bundle-id-columns`, renamed a column akm 0.10.261130 and
+ * older use. Callers that want to tell an operator about the skew read
+ * {@link MigrationLedgerState.status}.
  *
  * An `inconsistent` ledger is different: this binary has a migration that was
  * never applied and something else was applied in its place, so running the

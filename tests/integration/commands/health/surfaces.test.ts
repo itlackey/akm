@@ -32,6 +32,16 @@ describe("collectConfigSkewAdvisory (08-F3)", () => {
     expect(adv?.message).toContain("99.0.0");
   });
 
+  test("warns for a config.json that carries comments", () => {
+    const dir = makeTempDir("akm-surfaces-skew-");
+    const configPath = path.join(dir, "config.json");
+    fs.writeFileSync(configPath, '{\n  // written by a newer akm\n  "configVersion": "99.0.0"\n}\n');
+
+    const adv = collectConfigSkewAdvisory(configPath);
+    expect(adv?.status).toBe("warn");
+    expect(adv?.message).toContain("99.0.0");
+  });
+
   test("warns on an unorderable configVersion written by a foreign akm", () => {
     const dir = makeTempDir("akm-surfaces-skew-");
     const configPath = path.join(dir, "config.json");

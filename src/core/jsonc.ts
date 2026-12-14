@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import fs from "node:fs";
+import { ConfigError } from "./errors";
+
 /**
  * Strip JavaScript-style comments from a JSON string (JSONC support).
  * Handles `//` line comments, which end at a line feed or a carriage return,
@@ -46,4 +49,19 @@ export function stripJsonComments(text: string): string {
     i++;
   }
   return result;
+}
+
+export function readTextFile(filePath: string, label = "File"): string {
+  // asset-io: config
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw new ConfigError(`${label} is not a regular file: ${filePath}.`, "INVALID_CONFIG_FILE");
+    // asset-io: config
+    const bytes = fs.readFileSync(fd);
+    // Windows PowerShell 5.1's `>` and `Out-File` write UTF-16LE with a byte-order mark.
+    return bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.toString("utf16le", 2) : bytes.toString("utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
 }

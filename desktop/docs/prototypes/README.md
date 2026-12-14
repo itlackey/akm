@@ -35,7 +35,7 @@ Render the map with a small hand-written WebGL2 renderer checked into Desktop, n
 
 **Agent activity. Events exist; they do not say which agent.**
 - `events` and `usage_events` in state.db record every search (query, hit count, result refs), show, select, feedback and write, with timestamps.
-- Gap: these rows carry only `source` (`user`, `improve`, `task`, `audit`, `unknown`). Harness and session id are recorded on workflow runs but not on search, show or feedback. `resolveAgentIdentity()` already exists (`src/workflows/runtime/agent-identity.ts:55`); stamping its result on those events is the change that makes "activity per agent" possible.
+- Gap: these rows carry only `source` (`user`, `improve`, `task`, `audit`, `unknown`). Harness and session id are recorded on workflow runs but not on search, show or feedback. `resolveAgentIdentity()` already exists (`src/integrations/harnesses/agent-identity.ts`); stamping its result on those events is the change that makes "activity per agent" possible.
 
 **Workflows. Rich run data, shown nowhere.**
 - A workflow is a sequence of steps, not a general dependency graph. Parallelism is map fan-out inside a step; a gate is a judge's check that can loop; a unit can start a child run.

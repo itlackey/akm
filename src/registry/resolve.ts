@@ -27,10 +27,11 @@ import type {
  * included in diagnostics. It is sent as HTTP Basic auth with the token as the
  * password: GitHub's Git endpoint accepts a personal access token only that
  * way (it rejects `Bearer`), and Gitea, GitLab and Azure DevOps take a token
- * as the Basic password whatever the username.
+ * as the Basic password whatever the username. It returns only the variables it adds; `runGit` starts git with them
+ * over the rest of the environment.
  */
 export function gitCredentialEnvironment(credential?: string): NodeJS.ProcessEnv {
-  if (!credential) return { ...process.env };
+  if (!credential) return {};
   if (/[\r\n\0]/.test(credential)) {
     throw new UsageError("Git credential contains an invalid control character.");
   }
@@ -40,7 +41,6 @@ export function gitCredentialEnvironment(credential?: string): NodeJS.ProcessEnv
     throw new UsageError("GIT_CONFIG_COUNT must be a non-negative integer before a Git credential can be added.");
   }
   return {
-    ...process.env,
     GIT_CONFIG_COUNT: String(nextIndex + 1),
     [`GIT_CONFIG_KEY_${nextIndex}`]: "http.extraHeader",
     [`GIT_CONFIG_VALUE_${nextIndex}`]: `Authorization: Basic ${Buffer.from(`x-access-token:${credential}`).toString("base64")}`,

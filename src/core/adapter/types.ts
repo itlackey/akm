@@ -60,8 +60,6 @@ export interface FileContext extends AssetEntry {
   ext: string;
   /** File name including extension, e.g. "deploy.sh" */
   fileName: string;
-  /** Immediate parent directory name, e.g. "azure" */
-  parentDir: string;
   /** Absolute path to the immediate parent directory */
   parentDirAbs: string;
   /**

@@ -5,9 +5,9 @@
 /**
  * `akm task` command family. Handlers whose body is a plain
  * `runWithJsonErrors(...) + output(...)` are `defineJsonCommand`s, which emit
- * the JSON envelope (stdout/stderr/exit-code). `task run` keeps a plain
- * `defineCommand` because it forwards the task's own exit code via
- * `process.exitCode` (not `process.exit()`, which would skip pending cleanup).
+ * the JSON envelope (stdout/stderr/exit-code). `task run` forwards the task's
+ * own exit code via `process.exitCode` (not `process.exit()`, which would skip
+ * pending cleanup).
  *
  * The default improve-schedule task set ships as embedded templates under
  * src/assets/tasks/improve/ (see src/tasks/embedded.ts), seeded through the
@@ -16,7 +16,7 @@
  * shares one `--bundle <bundle>` axis.
  */
 
-import { type ArgsDef, defineCommand, parseArgs } from "citty";
+import { type ArgsDef, parseArgs } from "citty";
 import { getParsedInvocation } from "../../cli/invocation";
 import { parsePositiveIntFlag, parseTimeoutFlags } from "../../cli/parse-args";
 import { RETIRED_ENGINE_ARG, SELECTION_ARGS, selectionFromArgs } from "../../cli/selection";
@@ -24,11 +24,9 @@ import {
   defineGroupCommand,
   defineJsonCommand,
   EXIT_CODES,
-  GLOBAL_OUTPUT_ARGS,
   output,
   outputWithExitCode,
   reportChildExit,
-  runWithJsonErrors,
 } from "../../cli/shared";
 import { assertKnownFlags, type FlagScanCommand, scanRoot } from "../../cli/unknown-flags";
 import { UsageError } from "../../core/errors";
@@ -313,40 +311,34 @@ const tasksAddCommand = defineJsonCommand({
   },
 });
 
-const { config: _configFileArg, ...taskRunGlobalArgs } = GLOBAL_OUTPUT_ARGS;
-
-export const tasksRunCommand = defineCommand({
+export const tasksRunCommand = defineJsonCommand({
+  configFile: false,
   meta: {
     name: "run",
     description:
       "Deprecated, removed in 0.11: use `akm run <qualified-task-ref>`. Execute a task now (this is what cron / launchd / schtasks invoke at the scheduled time)",
   },
-  // Raw defineCommand (it forwards the task's exit code), so the global output
-  // flags are declared here or `--format md nightly` loses the task id.
   args: {
-    ...taskRunGlobalArgs,
     id: { type: "positional", description: "Task id", required: true },
     ...bundleArg,
     scheduled: { type: "boolean", description: "Internal marker for scheduler-generated runs", default: false },
   },
   async run({ args, rawArgs }) {
-    await runWithJsonErrors(async () => {
-      const id = taskIdInStart(rawArgs) ?? args.id;
-      const envelope = await akmTasksRun(id, {
-        scheduled: args.scheduled === true,
-        ...(args.bundle !== undefined ? { target: args.bundle } : {}),
-        ...taskInputReaders({ path: ["task", "run"], schema: tasksRunCommand as FlagScanCommand }, rawArgs, id),
-      });
-      output("task-run", envelope);
-      // Set `process.exitCode` rather than calling `process.exit`, which would
-      // skip pending cleanup (this command forwards a run task's own exit code,
-      // so it can be any value, not just 0/1). output() has already run and
-      // this is the last statement.
-      // A process the task ran that exited non-zero is that program's failure (usage counts it as `child`).
-      const ran = envelope.result.status === "failed" ? envelope.result.detail?.exitCode : undefined;
-      if (typeof ran === "number" && ran !== 0) reportChildExit(envelope.exitCode);
-      else if (envelope.exitCode !== 0) process.exitCode = envelope.exitCode;
+    const id = taskIdInStart(rawArgs) ?? args.id;
+    const envelope = await akmTasksRun(id, {
+      scheduled: args.scheduled === true,
+      ...(args.bundle !== undefined ? { target: args.bundle } : {}),
+      ...taskInputReaders({ path: ["task", "run"], schema: tasksRunCommand as FlagScanCommand }, rawArgs, id),
     });
+    output("task-run", envelope);
+    // Set `process.exitCode` rather than calling `process.exit`, which would
+    // skip pending cleanup (this command forwards a run task's own exit code,
+    // so it can be any value, not just 0/1). output() has already run and
+    // this is the last statement.
+    // A process the task ran that exited non-zero is that program's failure (usage counts it as `child`).
+    const ran = envelope.result.status === "failed" ? envelope.result.detail?.exitCode : undefined;
+    if (typeof ran === "number" && ran !== 0) reportChildExit(envelope.exitCode);
+    else if (envelope.exitCode !== 0) process.exitCode = envelope.exitCode;
   },
 });
 

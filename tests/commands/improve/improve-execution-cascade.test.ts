@@ -4,7 +4,7 @@
 
 /**
  * Improve's cascade picks where model work runs, farther to nearer:
- * `improve.connection` / `improve.harness`, then `index.<pass>`, then
+ * `improve.connection` / `improve.harness`, then
  * `improve.processes.<name>`, then the call's own settings, then what the run selected
  * (`--connection`, `--harness`, `--model`). The nearest layer that names a connection or
  * harness decides, whichever of the two keys each layer used.

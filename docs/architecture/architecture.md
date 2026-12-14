@@ -48,7 +48,7 @@ written are in [Core Principles](akm-core-principles.md).
   `tests/integration/contracts/ref-resolver-contract.test.ts`.
 - **Execution happens only through named surfaces.** Workflow runs, tasks,
   agent and command dispatch, `akm exec`, the improve and
-  proposal processes, index passes, and fetcher modules in the working
+  proposal processes, and fetcher modules in the working
   bundle's `scripts/wiki-fetchers/` directory during website sync. `search`
   and `show` execute nothing; a script runs only through `akm run`, a task
   step or a workflow target. Held by review.
@@ -172,9 +172,10 @@ indexing pipeline as filesystem sources. There is no parallel scoring system
 for "remote" content.
 
 A cache-backed source is fetched when it is added and when `akm bundle update`
-forces a sync. `akm index` calls `sync()` without `force`, so it fetches a
-source only if it has never been materialized on this host; nothing refreshes
-on a timer. A git or npm install recorded in the lockfile whose files are
+forces a sync. A git bundle's checkout is also pulled by bare `akm sync`, which
+the `core/sync` task runs on a schedule. `akm index` calls `sync()` without
+`force`, so it fetches a source only if it has never been materialized on this
+host; index itself refreshes nothing on a timer. A git or npm install recorded in the lockfile whose files are
 missing is reported with a warning that names `akm bundle update`; index does
 not fetch it. A configured npm bundle with no lock entry has no walkable path,
 so index skips it with a warning that names `akm bundle update` instead of
@@ -251,15 +252,24 @@ taken. The fused score is then multiplied by
 feedback for the asset (`applyFeedback` in `src/indexer/search/ranking.ts`;
 [`akm feedback`](../reference/cli.md#feedback) says which feedback counts, and
 an asset with none keeps its fused score), and the list is re-sorted, equal
-scores by fully qualified ref (`<bundle>//<conceptId>`). A hit's `score` is
-that adjusted score. One-hit-per-file deduplication, and keeping only
-the highest-ranked of entries with identical indexed content, then drop entries
-from the sorted list without reordering it. The one exception is a memory and
-the `.derived` twin memory inference wrote beside it: they take one slot, the
-twin is dropped when its parent is among the candidates, and a parent ranked
-below its twin takes the twin's place, so the list can then stop being in
-descending `score` order (a promoted parent keeps its own, lower score; this
-matters only to a minimum-score floor such as `AKM_CURATE_MIN_SCORE`). Nothing else — name, type, tag,
+scores by fully qualified ref (`<bundle>//<conceptId>`). With `--prefer`, the
+score of a preferred hit is then multiplied by 1.02 (`PREFER_WEIGHT`) and the
+list is re-sorted again. Recency then breaks near-ties among dated hits: a
+hit is dated by its `observed` date, else its `updated` date, and each dated
+hit is weighed by `1 + 0.04 × 0.5^(age / 365 days)`, age measured from the
+newest dated hit, and the dated hits are reordered by that weighted score,
+equal ones by ref, among the places dated hits already hold; every place keeps
+its score, undated hits do not move, and fewer than two distinct dates change
+nothing (`applyRecency`). A hit's `score`
+is its score after the feedback and `--prefer` steps, unless recency moved it:
+a hit that recency moves takes the score that was at the place it moves to.
+One-hit-per-file deduplication, and keeping only the highest-ranked of entries
+with identical indexed content, then drop entries from the sorted list without
+reordering it. The one exception is a memory and the `.derived` twin memory
+inference wrote beside it: they take one slot, the twin is dropped when its
+parent is among the candidates, and a parent ranked below its twin takes the
+twin's place, so the list can then stop being in descending `score` order (a
+promoted parent keeps its own, lower score). Nothing else — name, type, tag,
 graph, utility score or belief-state signals — changes the order.
 
 Notes:
@@ -350,8 +360,7 @@ a lint rule. Where a step is meaningful only for a publication-backed target,
 `write-source.ts` exposes a kind-neutral wrapper that does the work for a git
 target and does nothing otherwise:
 `prepareWriteTargetForMutation` and `commitWriteTargetBoundary` (`git add`
-exactly the recorded paths, commit, push with `--force-with-lease` when
-configured). Recording a
+exactly the recorded paths and commit; publishing them is left to `akm sync`). Recording a
 kind for display (`targetKind: target.source.kind`) is not branching and stays
 in the command layer.
 
@@ -376,8 +385,16 @@ Git-backed targets are committed in a single batch at the operation boundary via
 boundary, which stages and commits only those files (so unrelated staged work,
 including work under the same asset directory, is not included). Improve
 auto-sync similarly subtracts the Git dirty-path baseline captured at invocation
-start. Push happens when the target is writable, has an upstream, and `push` is
-not `false`. `options.pushOnCommit` is not supported: config load reports it
+start. The boundary commit never pushes. `akm sync` (and `akm bundle update`, for a
+writable git bundle) publishes: when the bundle is writable, has a remote, and `push`
+is not `false`, the branch is pulled first, then its commit is pushed to the branch of
+the same name on origin, never forced.
+
+A git bundle's checkout follows one branch, its locator's `#ref`, else origin's
+default branch (`assertFollowedBranch`, `src/sources/providers/git-pull.ts`). A write
+(`checkWriteTarget`), a commit, a pull and a push all refuse a checkout on any other
+branch, and akm never switches it back. A path bundle's repository is the person's, so it follows whatever branch is
+checked out. `options.pushOnCommit` is not supported: config load reports it
 (`src/core/config/schema/sources-bundles.ts`).
 
 `writable` is a config flag, not an interface concern. Defaults: `true` for
@@ -524,7 +541,7 @@ names a connection or a harness, never a profile, and
 
 What runs where follows from the kind of work:
 
-- **Model work** (the improve processes, judges, index passes, extraction,
+- **Model work** (the improve processes, judges, extraction,
   the Deprecated `remember --enrich`) runs on the default connection as a direct request to its
   endpoint; with no connection, on the default harness, with its tools restricted
   where the harness can be.
@@ -536,8 +553,8 @@ What runs where follows from the kind of work:
   command that needs one says so and points at `akm setup`. There is no fallback
   and nothing hidden.
 
-Every execution — direct commands, tasks, workflows, improve, proposals, and
-index passes — takes the same steps
+Every execution — direct commands, tasks, workflows, improve, and
+proposals — takes the same steps
 (`src/integrations/agent/resolution.ts`, `execution.ts`, `runner-dispatch.ts`):
 
 ```text
@@ -624,7 +641,7 @@ Every helper under `src/llm/` is a **bounded, single-shot, stateless** call.
 Concretely:
 
 - Each public export is either a stateless function (`chatCompletion` performs
-  one HTTP request and keeps nothing between calls; `resolveIndexPassExecution`,
+  one HTTP request and keeps nothing between calls;
   `parseJsonResponse` in `src/core/parse.ts`, …) or a factory that returns a
   one-shot client tied to the symbolic runner/config the caller passes in.
 - No module under `src/llm/` keeps session, conversation, or response state at
@@ -636,9 +653,9 @@ Concretely:
   structured-LLM seam: it adapts an already-resolved symbolic runner into an
   inline resolved request, lowers it, and dispatches it through `runExecution`,
   which materializes the connection's key at dispatch like every other dispatch
-  and re-runs no alias resolution. Index callers use
-  `resolveIndexPassExecution()` (`src/llm/index-passes.ts`) to freeze the typed
-  `{ runner, notices }` selection once per invocation; there is no separate
+  and re-runs no alias resolution. Improve uses
+  `resolveImproveExecution()` (`src/commands/improve/execution.ts`) to freeze the
+  typed `{ runner, notices }` selection once per invocation; there is no separate
   readiness projection. Which improve processes run is chosen by
   `improve.strategies`, and where each runs by `improve.processes`; see
   `docs/reference/configuration.md` for canonical config paths.
@@ -764,8 +781,9 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/integrations/agent/execution.ts` | `resolveExecution` (target, layers, model alias, persona) and `buildExecution` / `buildExecutionFromWire` |
 | `src/integrations/agent/runner-dispatch.ts` | `runExecution`: reads credentials at dispatch, runs harness / runtime / chat, redacts the result |
 | `src/integrations/agent/request-lowering.ts` | lowers a resolved request for a harness or the runtime, reporting what the target cannot carry |
-| `src/integrations/harnesses/` | `HARNESS_REGISTRY` and one folder per harness (thin shells that turn a request into argv, env and stdin) |
+| `src/integrations/harnesses/` | `HARNESS_REGISTRY` and one folder per harness (thin shells that turn a request into argv, env and stdin) and the agent identity read from the environment (`agent-identity.ts`) |
 | `src/commands/targets.ts` | the table of connections, harnesses and the work on them that `akm doctor`, `akm doctor info` and `akm setup` print |
+| `src/setup/` | the `akm setup` wizard (`setup.ts`), its steps (`steps/`), the plan it applies (`setup-plan.ts`) and its prompts |
 | `src/sources/provider.ts` | minimal `SourceProvider` interface |
 | `src/sources/providers/` | filesystem / git / website / npm implementations |
 | `src/storage/repositories/` | SQL for `index.db`, `state.db`, and `logs.db` (entries, FTS, proposals, task history, workflow runs, …) |
@@ -782,21 +800,47 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/commands/sources/` | source/stash lifecycle command surface |
 | `src/commands/env/` | env/secret command surface |
 | `src/commands/tasks/` | scheduled-task command surface |
+| `src/tasks/` | task sources (`source/`, `v5/`), scheduling and the OS scheduler backends (`backends/`, `scheduler-sync.ts`), and runs (`prepare/`, `run/`) |
 | `src/commands/agent/` | contribute/agent command surface |
+| `src/workspace/` | the modules behind the namespaces of the `akm-cli/workspace` entry, and their helpers |
+| `src/workspace.ts` | the `akm-cli/workspace` package entry (see [API](../reference/api.md)) |
+| `src/api.ts` | the `akm-cli/api` package entry (in-process recall) |
 | `src/registry/providers/` | registry provider implementations (static-index, skills-sh) |
 | `src/output/shapes/`, `src/output/text/` | JSON-envelope and text-output registries per command — a parallel concern to `src/output/renderers.ts`'s per-asset-type `show` renderers, which register themselves when the module loads |
 | `src/workflows/authoring/` | workflow authoring |
 | `src/workflows/runtime/runs.ts` | workflow run persistence (raw SQL lives in `src/storage/repositories/workflow-runs-repository.ts`) |
-| `src/workflows/runtime/` | run lifecycle: runs, run-plan decoding, run outputs, agent-identity |
+| `src/workflows/runtime/` | run lifecycle: runs, run-plan decoding, run outputs |
 | `src/llm/client.ts` | OpenAI-compatible chat completions client (stateless, single request/response) |
-| `src/llm/index-passes.ts` | per-pass connection or harness resolution for `akm index` (`index.*`) |
-| `src/llm/memory-infer.ts` | atomic-fact split helper (runs where `improve.processes.memoryInference` or `index.memory` says) |
+| `src/llm/memory-infer.ts` | atomic-fact split helper (runs where `improve.processes.memoryInference` says) |
 | `src/llm/embedder.ts` | local + remote embedder facade with cached pipeline |
 | `src/integrations/agent/spawn.ts` | agent CLI shell-out entry point (`runAgent`) |
 | `src/integrations/harnesses/opencode/runtime/` | akm's own runtime: the pinned OpenCode binary, fetched and run as a process |
 | `src/integrations/agent/profiles.ts` | internal spawn descriptors, built from the harness registry |
 | `src/llm/structured-call.ts` | bounded structured-LLM adapter through the common resolved/lowered execution seam |
+| `src/judges/` | the judge registry |
 | `src/integrations/agent/detect.ts` | PATH-based agent CLI detection for `akm setup` |
+
+### Import direction
+
+A module imports from its own layer or a lower one. From top to bottom the layers are:
+
+1. hosts: `src/cli.ts`, `src/cli/`, the `*-cli.ts` files, `src/output/`, `src/workspace/`, `src/workspace.ts`, `src/api.ts`
+2. operations: `src/commands/` (apart from its `*-cli.ts` files, which are hosts), `src/setup/`, `src/migrate/`
+3. domain: `src/core/adapter/`, `src/core/assets/`, `src/sources/`, `src/registry/`, `src/indexer/`, `src/llm/`, `src/integrations/`, `src/execution/`, `src/tasks/`, `src/judges/`, `src/workflows/`
+4. storage: `src/storage/`
+5. the rest of `src/core/`
+
+`bun run lint` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) with `.dependency-cruiser.cjs`. Five rules check part of this order today, not all of it:
+
+- `R1-storage-points-down`: `src/storage/` imports nothing from hosts, operations or domain.
+- `R2-cli-files-only-from-cli`: only CLI composition (`src/cli.ts`, `src/cli/`, other `*-cli.ts` files) imports a `*-cli.ts` file.
+- `R3-domain-not-commands`: domain modules do not import `src/commands/`.
+- `R4-nothing-below-hosts-imports-workspace`: only host code imports `src/workspace/` or `src/workspace.ts`.
+- `R5-upward-import`: `src/core/adapter/` and `src/core/assets/` do not import `src/commands/`, `src/tasks/` or `src/indexer/`.
+
+The exception lists in `.dependency-cruiser.cjs` cover the imports that still point the wrong way. For R1 to R4 a list names importing files, and each one exempts every import of that rule from that file; R5's list names the imported modules. An exception is removed when the import it covers is gone; none is added.
+
+No layer or rule covers `src/assets/`, `src/runtime.ts`, `src/version.ts` or `src/globals.d.ts` yet.
 
 ---
 

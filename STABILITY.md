@@ -101,11 +101,13 @@ check the [migration guide](docs/migration/v0.10-to-v0.11.md) for availability.
 | `akm doctor info` | Evolving | Reuses `info`, preserving its existing fields and broken-config recovery behavior; `learning` remains Experimental. |
 | `akm doctor log` | Evolving | Reuses the existing event-stream command and output. |
 | `akm doctor prompt` | Evolving | Reuses `improve --show-prompt`, preserving task, bundle, strategy and runner selection, output, and read-only behavior. The old form remains. |
+| `akm doctor backups prune` | Evolving | First in 0.10.261206. Removes the backups under the data directory's `backups/` older than `--older-than` (default 30d), keeping the newest entry of each folder; `--dry-run` removes nothing. Same flags, output and exit codes as `akm backups prune`. |
 | `akm doctor judge` | Evolving | Reuses registered judges, runner selection, JSON stdin, and versioned verdicts; invoking a judge can make model calls. |
 | `akm health` | Deprecated | Removed in 0.11: use `akm doctor` for checks and `doctor metrics` for reporting. Current exit codes are Evolving; report content and rendered `md` layout are Experimental. |
 | `akm metrics` | Deprecated | Removed in 0.11: use `akm doctor metrics`. Current report content and JSON shape are Experimental. |
 | `akm info` | Deprecated | Removed in 0.11: use `akm doctor info`. The current `learning` field is Experimental. |
 | `akm log` | Deprecated | Removed in 0.11: use `akm doctor log`. |
+| `akm backups` | Deprecated | Removed in 0.11: use `akm doctor backups prune`, first in 0.10.261206. |
 | `akm lint` | Evolving | `akm lint <file>` checks one file, first in 0.10.261122; a file outside every bundle needs `--type`. `--auto-fix` is Deprecated, removed in 0.11: use `--fix`; prints a notice since 0.10.261122. |
 | `akm improve` | Evolving | `--require-feedback-signal`, `--show-prompt` and `--timeout-ms` are Deprecated, removed in 0.11 (replacements: a strategy with `processes.proactiveMaintenance.enabled: false` selected with `--strategy`, `doctor prompt`, `--timeout`). `--json-to-stdout` stays in 0.11: stdout is empty for a live run without it. Gate-passed proposals are accepted and committed by default. The [three named autonomous lanes](#akm-improve-autonomy) require `experimental.improveAutonomy`; other documented writes do not. |
 | `akm improve report` | Deprecated | Removed in 0.11: use `akm doctor metrics improve` (`--run`, `--since`), first in 0.10.261120, retaining run/window selection and usage, routing, and cost data. |
@@ -659,8 +661,9 @@ migration preserves the remaining processes.
 
 The tuning controls include `improve.strategies.*.processes.*` (limits,
 gates, and the CLS knobs), `improve.processes.*` and `improve.qualityGate`
-(where each process runs) and the `index.*` per-pass config. Earlier policy allowed these keys to be
-added, renamed, or dropped in 0.9.x and 0.10.x. The current rollout supersedes
+(where each process runs). The retired `index` section's memory inference
+settings are read as `improve.processes.memoryInference`, and `akm migrate
+apply` moves them there. Earlier policy allowed these keys to be added, renamed, or dropped in 0.9.x and 0.10.x. The current rollout supersedes
 that permission: add equivalent experimental aliases in 0.10.x, retain old keys
 through the series, and remove their old paths in 0.11 only after effective-value
 and behavior parity is verified. The `experimental.learning.{strategies,qualityGate}` aliases first ship in 0.10.261120 (see the [configuration reference](docs/reference/configuration.md#experimental-learning-aliases)). The `akm improve` command remains Evolving;

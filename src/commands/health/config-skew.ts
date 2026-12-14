@@ -11,7 +11,7 @@
  * reports its own errors).
  */
 
-import { readTextFile } from "../../core/common";
+import { parseConfigText, readConfigText } from "../../core/config/config-io";
 import { CURRENT_CONFIG_VERSION } from "../../core/config/config-schema";
 import { compareConfigVersion } from "../../core/config/config-version";
 import type { HealthCheckResult } from "./types";
@@ -19,8 +19,9 @@ import type { HealthCheckResult } from "./types";
 export function collectConfigSkewAdvisory(configPath: string): HealthCheckResult | undefined {
   let raw: Record<string, unknown>;
   try {
-    // asset-io: config
-    raw = JSON.parse(readTextFile(configPath, "Config file")) as Record<string, unknown>;
+    const text = readConfigText(configPath);
+    if (text === undefined) return undefined;
+    raw = parseConfigText(text, configPath);
   } catch {
     return undefined;
   }

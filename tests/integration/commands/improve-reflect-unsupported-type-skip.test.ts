@@ -8,7 +8,7 @@
  * they burned a reflect slot and recorded `reflect-failed` actions. In the
  * 2026-05-22T05:10 run, 2 of 4 reflect-failed actions were script-type rejections.
  *
- * The fix exports REFLECT_ALLOWED_TYPES from reflect.ts and adds a pre-check
+ * The fix exports REFLECT_ALLOWED_TYPES from improve-strategies.ts and adds a pre-check
  * in the improve loop at the reflect dispatch site: refs whose type is NOT in
  * the set are short-circuited with mode `reflect-skipped` and reason
  * `"unsupported-type"` instead of calling akmReflect.
@@ -28,8 +28,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { akmImprove } from "../../../src/commands/improve/improve";
+import { REFLECT_ALLOWED_TYPES } from "../../../src/commands/improve/improve-strategies";
 import type { AkmReflectOptions } from "../../../src/commands/improve/reflect";
-import { REFLECT_ALLOWED_TYPES } from "../../../src/commands/improve/reflect";
 import { saveConfig } from "../../../src/core/config/config";
 import { appendEvent } from "../../../src/core/events";
 import type { AkmDistillResult, AkmReflectResult } from "../../../src/core/improve-types";
@@ -59,7 +59,6 @@ async function indexStash(stashDir: string): Promise<void> {
         bundles: { stash: { path: stashDir, writable: true } },
         defaultBundle: "stash",
         defaultWriteTarget: "stash",
-        index: { enrichment: { enabled: false } },
       }),
     ),
   );

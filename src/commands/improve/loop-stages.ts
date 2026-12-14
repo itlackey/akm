@@ -603,7 +603,7 @@ export async function runMemoryInferenceMaintenancePass(
     attributeStage(resolvedPlan, "memoryInference", () =>
       ctx.memoryInferenceFn({
         config,
-        ...(resolvedPlan ? { llmRunner: resolvedPlan.processes.memoryInference.runner } : {}),
+        llmRunner: resolvedPlan?.processes.memoryInference.runner,
         sources,
         signal: ctx.budgetSignal,
         db: dbCell.current,

@@ -985,6 +985,15 @@ test("an unknown flag akm declares on another command is named; any other unknow
   expect(JSON.stringify(report())).not.toContain("PRIVATE_");
 });
 
+test("the Deprecated backups prune is recorded as doctor backups prune, with the typed command kept", () => {
+  sandbox();
+  expect(cli(["backups", "prune", "--dry-run"]).status).toBe(0);
+  const row = report().details.find(
+    (detail: { invokedCommand: string[] }) => detail.invokedCommand.join(" ") === "backups prune",
+  );
+  expect(row).toMatchObject({ command: ["doctor", "backups", "prune"], invokedCommand: ["backups", "prune"] });
+});
+
 test("Deprecated use and the running task's ref are kept on the invocation only, and grouped by task", () => {
   sandbox();
   const env = { ...process.env, AKM_TASK_REF: "fixture//tasks/nightly" };

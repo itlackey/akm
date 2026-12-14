@@ -19,6 +19,7 @@ import { slugForPath } from "../../../src/core/bundle-id";
 import type { AkmConfig } from "../../../src/core/config/config";
 import type { SearchSource } from "../../../src/indexer/search/search-source";
 import type { Database } from "../../../src/storage/database";
+import { testLlmRunner } from "../../_helpers/llm-runner";
 import { type Cleanup, makeSandboxDir, sandboxXdgDataHome, sandboxXdgStateHome } from "../../_helpers/sandbox";
 
 // ── Local LLM server (stub endpoint) ──────────────────────────────────────────
@@ -78,7 +79,15 @@ function memoryInferenceOptions() {
 
 function runMemoryInferencePass(...args: Parameters<typeof runMemoryInferencePassImpl>) {
   const [ctx] = args;
-  return runMemoryInferencePassImpl({ ...ctx, options: { ...ctx.options, ...memoryInferenceOptions() } });
+  return runMemoryInferencePassImpl({
+    llmRunner: testLlmRunner({
+      endpoint: `http://localhost:${llmServer.port}/v1/chat/completions`,
+      model: "test-model",
+      request: {},
+    }),
+    ...ctx,
+    options: { ...ctx.options, ...memoryInferenceOptions() },
+  });
 }
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -103,13 +112,11 @@ function configWithLlm(overrides?: Partial<AkmConfig>): AkmConfig {
         models: { fast: "test-model" },
       },
     },
-    index: { connection: "test" },
   };
   return {
     ...base,
     ...overrides,
     connections: { ...base.connections, ...overrides?.connections },
-    index: { ...base.index, ...overrides?.index },
   };
 }
 

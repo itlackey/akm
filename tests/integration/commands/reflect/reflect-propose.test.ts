@@ -569,37 +569,6 @@ describe("akm propose", () => {
     expect(listProposals(stash).length).toBe(0);
   });
 
-  // ── #284 GAP-HIGH 3: registered custom type ──────────────────────────────
-  test("akmPropose accepts a custom type registered via registerAssetSpec", async () => {
-    const { registerAssetSpec, deregisterAssetSpec } = await import("../../../../src/core/asset/asset-placement");
-    registerAssetSpec("widget", {
-      stashDir: "widgets",
-      isRelevantFile: (f: string) => f.endsWith(".md"),
-      toCanonicalName: (_root: string, fp: string) => fp,
-      toAssetPath: (root: string, name: string) => `${root}/${name}.md`,
-    } as never);
-    try {
-      const stash = makeStashDir();
-      fs.mkdirSync(path.join(stash, "widgets"), { recursive: true });
-      const widgetPayload = JSON.stringify({
-        ref: "widgets/gear",
-        content: "---\ndescription: a gear widget\nwhen_to_use: when grinding\n---\n\nbody.\n",
-      });
-      const result = await akmPropose({
-        type: "widget",
-        name: "gear",
-        task: "Build a gear widget",
-        stashDir: stash,
-        agentConfig: quietQualityGateConfig(agent([widgetPayload])),
-      });
-      expect(result.ok).toBe(true);
-      if (!result.ok) throw new Error("expected ok");
-      expect(result.proposal.ref).toBe(durableItemRef(stash, "widget", "gear"));
-    } finally {
-      deregisterAssetSpec("widget");
-    }
-  });
-
   test("never writes to live stash content (only proposal queue)", async () => {
     const stash = makeStashDir();
     const result = await akmPropose({

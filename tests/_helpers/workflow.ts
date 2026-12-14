@@ -10,6 +10,7 @@ import {
   decodeResolvedExecutionRequest,
   type ResolvedExecutionRequestV1,
 } from "../../src/execution/resolved-request";
+import { DEFAULT_EXEC_TIMEOUT_MS } from "../../src/execution/resource-limits";
 import type { UnresolvedExecutionDefaults } from "../../src/execution/source";
 import { buildExecution, currentLayer, resolveExecution } from "../../src/integrations/agent/execution";
 import { checkWorkflowPlan, compileWorkflowSource, workflowStepInstructions } from "../../src/workflows/compile";
@@ -41,7 +42,6 @@ import {
   type WorkflowUnitNode,
   type WorkflowUnitSettings,
 } from "../../src/workflows/plan";
-import { DEFAULT_EXEC_TIMEOUT_MS } from "../../src/workflows/resource-limits";
 import { decodeWorkflowPlan, frozenStepRows } from "../../src/workflows/runtime/run-plan";
 import { spawnLiveHolder } from "./live-holder";
 

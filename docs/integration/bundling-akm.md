@@ -45,9 +45,9 @@ In order, every run applies (or, under `status`, plans):
    each retired key becomes is the table in
    [Configuration](../reference/configuration.md#the-engines-form).
 2. **Pending `state.db` migrations** (`stateMigrations`). Any command that opens
-   `state.db` applies them; this step does it up front and reports what ran. A
-   migration that drops schema first copies the file to
-   `state.db.pre-<migrationId>.bak`. See
+   `state.db` applies them; this step does it up front and reports what ran.
+   `031-bundle-id-columns`, the one migration that takes a column away, first
+   copies the file to `state.db.pre-031-bundle-id-columns.bak`. See
    [One-way state.db](#one-way-note-statedb-migrations-are-one-way) below.
 3. **Task files** (`taskFilesV5`): every v4 task file, and a task or workflow
    file named on the command line (`akm migrate apply <file>...`), converted to
@@ -79,7 +79,14 @@ In order, every run applies (or, under `status`, plans):
    in one transaction after a copy of the database
    (`state.db.pre-proposal-records.bak`). Until then every command reads them as
    converted and warns once. Dry run: `proposal records: <n> to rewrite`.
-8. **Scheduler rows** (`scheduler`): this installation's per-task rows in the
+8. **Index root files** (`indexRootTypes`): files at the root of an akm bundle
+   whose folder has a type folder's name (`agents`, `commands`, `workflows`,
+   `memories`, `lessons`, `instructions`, `sessions`, `facts`, `secrets`), which
+   an akm before 0.10.261206 indexed as that type or, under `workflows`,
+   skipped. When the index holds any of them other than as the adapter files
+   them now, the index is rebuilt once (`akm index --full`). Dry run:
+   `index: <n> root file(s) in <bundles> to re-file`.
+9. **Scheduler rows** (`scheduler`): this installation's per-task rows in the
    OS scheduler move to the one `akm task dispatch` row: they are removed, then
    that row is written, and the descriptors `--scheduler-context` rows named go
    to `<data dir>/backups/scheduler-context/`. An image with no `crontab` has no rows and is
@@ -143,13 +150,14 @@ Key fields:
 
 | Field | Meaning |
 | --- | --- |
-| `stateMigrations` | `{ pending: string[] }` under `status`; `{ applied: string[], safetyCopyPath?: string }` after a real `apply`. `safetyCopyPath` is present only when a historical-destructive migration ran — see below. |
+| `stateMigrations` | `{ pending: string[] }` under `status`; `{ applied: string[], safetyCopyPath?: string }` after a real `apply`. `safetyCopyPath` is present only when `031-bundle-id-columns` ran against an existing database — see below. |
 | `taskFilesV5` | Present when a v4 task file was found or files were named (`status <file>...`, `apply <file>...`): one entry per v4 task file and per named task or workflow file with `filePath`, `status` (`converted`, `skipped`, `blocked`), `reason`, `notes[]` (what version 5 does not keep, to change by hand), `taskFile` (the task a workflow file becomes) and, when blocked, `detail` and `guidance`. A v4 file that was not named and cannot convert is `skipped`, with its `reason` and `detail`, and does not change `status`. `taskFilesV5BackupPath` is the backup directory after a real apply. |
 | `workflowFiles` | Present when workflow files remain in enabled, writable bundles: `bundles[]` (`bundle`: the bundle's root, `files[]`) and `message`, the files part of the line `akm doctor` prints for its `workflow-files` advisory. Reported only: a workflow file is converted when it is named, and it does not change `status`. |
 | `assetEngineKeys` | `changed`/`skipped` counts and a `files[]` array with each rewritten file's `rewrites` (`at`, `from`, `to`). |
 | `assetContentRefs` | `changed`/`skipped` file counts, `refs` (old-spelling refs found), a `files[]` array with each file's `refs`, and `shadowed[]` (`bundleId`, `from`, `to`): old spellings another file holds as its ref, not rewritten; and `reconcile[]`, present after an apply that rewrote files inside a git checkout: the checkout path and how to review, commit or restore the edits. Only asset files, `index.md` and wiki `schema.md` are rewritten. |
 | `bundlePolicy` | `changed` (files to rewrite plus bundles whose config gains the skip), `bundles[]` (`bundleId`, `stripped`: assets whose `lint_skip` is removed, `skipTrackedSecrets`), and `notes[]`: a bundle with the marker and no config entry. After a real apply: `applied`, and `backupPath` when files were rewritten. |
 | `proposalRecords` | `changed` (records of an older shape to rewrite; after a real apply, how many were rewritten) and `message` (`proposal records: <n> to rewrite`). After a real apply that rewrote records: `applied`, and `backupPath` (the copy of `state.db` taken first). |
+| `indexRootTypes` | Present only when the step has work, including after an apply whose rebuild was skipped: `changed` (root files whose index row is not what the adapter gives them), `bundles[]`, `message`. |
 | `scheduler` | Present only when this installation has per-task rows in the OS scheduler: `rows` (their ids: to move, or after a real apply, moved), `enabled` (the refs `akm task dispatch` starts, `scheduler.enabled`), `message`, `backupPath` after a real apply that moved descriptors, and `warnings[]` when the sync has any. A failure the sync reports (an enabled `@reboot` entry, a task source it cannot read, an enabled ref whose task is gone) is a blocker, and nothing is changed. |
 
 **Backups and their retention:**
@@ -301,9 +309,14 @@ unusable file warns and indexes normally.
 ## One-way note: `state.db` migrations are one-way
 
 Once a migration has run against `state.db`, there is no downgrade path. An
-**older** akm that later opens the same file continues with the schema it knows
-and warns once that the database is newer; upgrade akm if its output looks
-incomplete. If you need the ability to roll back a bundled akm version, take
-your own backup of the whole data directory (`$AKM_DATA_DIR`) before running
-`akm upgrade`/`akm migrate apply`. The `state.db.pre-<migrationId>.bak` copy
-described above covers the one schema-dropping step, not a general rollback.
+**older** akm that later opens the same file, such as a bundled akm beside a
+newer one on `PATH`, continues with the schema it knows and warns once that the
+database is newer; upgrade akm if its output looks incomplete. It keeps working
+because a `state.db` migration only adds tables and columns. The exception is
+`031-bundle-id-columns`: on a `state.db` past it, akm 0.10.261130 and older fail
+their proposal and improve commands (exit 70, `no such column: stash_dir`), so
+a bundled akm that old must be updated. If you need the ability to roll back a
+bundled akm version, take your own backup of the whole data directory
+(`$AKM_DATA_DIR`) before running `akm upgrade`/`akm migrate apply`. The
+`state.db.pre-031-bundle-id-columns.bak` copy described above covers that one
+step, not a general rollback.

@@ -39,6 +39,8 @@ import { prompt } from "../prompt";
  * `registerDefaultTasks`/`akm tasks init` path.
  */
 const SERVER_SUGGESTED_TASK_ID = "improve";
+/** The sync template (`core/sync`): `akm sync` keeps every git bundle current, so a setup that has not prepared it offers it checked. */
+const SYNC_TASK_ID = "sync";
 
 // ── Test seam ────────────────────────────────────────────────────────────────
 // Swap-and-restore override for the two environment probes below. Inert in
@@ -315,6 +317,7 @@ export async function stepScheduledTasks(
   ) {
     preChecked.push(SERVER_SUGGESTED_TASK_ID);
   }
+  if (!byId.has(SYNC_TASK_ID) && embedded.some((task) => task.id === SYNC_TASK_ID)) preChecked.push(SYNC_TASK_ID);
   const selected = await prompt(() =>
     p.multiselect({
       message: "Which task definitions should be enabled? (scheduler activation is confirmed separately)",

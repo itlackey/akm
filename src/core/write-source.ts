@@ -29,6 +29,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { isGitBackedStash, runGit, saveGitStash } from "../sources/providers/git";
 import { gitBundleCheckout } from "../sources/providers/git-checkout";
+import { parseGitRepoUrl } from "../sources/providers/git-provider";
+import { assertFollowedBranch } from "../sources/providers/git-pull";
 import { listIgnoredExactPaths } from "../sources/providers/git-stash";
 import type { AssetRef } from "./asset/resolve-ref";
 import { conceptIdFromTypeName } from "./asset/resolve-ref";
@@ -274,6 +276,8 @@ function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
     type: runtime.type,
     name: runtime.name,
     path: root,
+    // A git bundle's locator, whose `#ref` names the branch its checkout follows.
+    ...(runtime.source.type === "git" ? { url: runtime.source.url } : {}),
     ...(runtime.writable !== undefined ? { writable: runtime.writable } : {}),
     ...(runtime.options ? { options: runtime.options } : {}),
   };
@@ -337,6 +341,8 @@ function checkWriteTarget(
       "INVALID_FLAG_VALUE",
     );
   }
+  const ref = target.config.url ? parseGitRepoUrl(target.config.url).ref : undefined;
+  assertFollowedBranch({ name: target.source.name, repoDir: repoPath, ref });
   return { target, repoPath };
 }
 

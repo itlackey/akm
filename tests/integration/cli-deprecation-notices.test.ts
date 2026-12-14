@@ -302,6 +302,16 @@ test("each form 0.11 removes prints one notice naming its replacement; --quiet s
   }
 }, 120000);
 
+test("backups prune names akm doctor backups prune; --quiet silences it and the new path prints nothing", () => {
+  sandbox();
+  const lines = formNotices(run(["backups", "prune", "--dry-run"]).stderr);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("akm backups prune");
+  expect(lines[0]).toContain("`akm doctor backups prune`");
+  expect(formNotices(run(["backups", "prune", "--dry-run", "--quiet"]).stderr)).toHaveLength(0);
+  expect(formNotices(run(["doctor", "backups", "prune", "--dry-run"]).stderr)).toHaveLength(0);
+}, 60000);
+
 test("--output <file> says to redirect stdout, and still writes the file", () => {
   sandbox();
   const file = path.join(process.env.XDG_CACHE_HOME ?? ".", "out.json");

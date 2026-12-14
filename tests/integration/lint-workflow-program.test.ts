@@ -236,7 +236,7 @@ describe("akm lint --type workflows", () => {
 // Engine names were only bounded by the strict current frozen-plan decoder,
 // so `akm lint` passed and `workflow run` later failed with an unlocated
 // "Invalid frozen workflow plan: …". The parser now enforces the shared
-// engine-name grammar (src/workflows/resource-limits.ts) with line-anchored
+// engine-name grammar (src/execution/resource-limits.ts) with line-anchored
 // messages, which lint surfaces as `invalid-workflow-structure` findings.
 // `gate.max_loops` and `map.concurrency` no longer have an authoring-time
 // ceiling (v096/caps): the former is unbounded, the latter clamps instead of

@@ -521,6 +521,7 @@ const doctorSubCommands = {
   log: doctorLogCommand,
   judge: judgeCommand,
   scheduler: doctorSchedulerCommand,
+  backups: backupsCommand,
   explain: doctorExplainCommand,
 };
 const doctorScanArgs = Object.assign({}, healthArgs, ...Object.values(doctorSubCommands).map((cmd) => cmd.args));
@@ -656,7 +657,6 @@ const commands = {
   health: healthCommand,
   ...DOCTOR_ALIASES,
   bundle: bundleCommand,
-  backups: backupsCommand,
   upgrade: upgradeCommand,
   search: searchCommand,
   curate: curateCommand,

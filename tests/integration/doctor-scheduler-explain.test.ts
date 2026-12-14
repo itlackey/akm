@@ -135,6 +135,28 @@ describe.skipIf(process.platform !== "linux")("doctor scheduler and explain", ()
     expect(run(["doctor", "explain", "missing"]).status).toBe(run(["task", "explain", "missing"]).status);
   });
 
+  test("doctor explain <task> passes --config to a task input named config, as task explain does", () => {
+    write(
+      "tasks/demo.yml",
+      [
+        "version: 4",
+        "name: Demo",
+        "inputs:",
+        "  config:",
+        "    type: string",
+        "    default: a",
+        "uses: commands/note",
+        "",
+      ].join("\n"),
+    );
+    write("commands/note.md", "Say hi.\n");
+    const old = run(["task", "explain", "demo", "--config", "x"]);
+    const replacement = run(["doctor", "explain", "demo", "--config", "x"]);
+    expect(old.status).toBe(0);
+    expect(replacement.status).toBe(0);
+    expect(replacement.stdout).toBe(old.stdout);
+  });
+
   test("doctor explain <version 5 task> runs the check a start makes with the flags given, and lists the steps", () => {
     write("env/lab.env", "REGION=eu\n");
     write("scripts/look.sh", "#!/bin/sh\necho hi\n");

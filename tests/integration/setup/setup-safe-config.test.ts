@@ -215,13 +215,12 @@ describe("runSetupFromConfig — top-level key allowlist (R-017)", () => {
     seedFullConfig();
     const warnCalls = captureWarnings();
 
-    // These six sections are all valid `AkmConfigShape` keys that a
+    // These five sections are all valid `AkmConfigShape` keys that a
     // hand-maintained `ALLOWED_KEYS` copy had fallen out of sync with (R-017):
     // each was silently stripped with only a warning, while the command still
     // exited 0.
     await runSetupFromConfig({
       configJson: JSON.stringify({
-        index: { memory: { enabled: false } },
         search: { defaultExcludeTypes: ["session"] },
         feedback: { requireReason: true },
         archiveRetentionDays: 30,
@@ -232,7 +231,6 @@ describe("runSetupFromConfig — top-level key allowlist (R-017)", () => {
     });
 
     const written = readWrittenConfig();
-    expect(written.index).toEqual({ memory: { enabled: false } });
     expect(written.search).toEqual({ defaultExcludeTypes: ["session"] });
     expect(written.feedback).toEqual({ requireReason: true });
     expect(written.archiveRetentionDays).toBe(30);
@@ -246,13 +244,49 @@ describe("runSetupFromConfig — top-level key allowlist (R-017)", () => {
     const warnCalls = captureWarnings();
 
     await runSetupFromConfig({
-      configJson: JSON.stringify({ profiles: { legacy: {} } }),
+      configJson: JSON.stringify({ profiles: { legacy: {} }, index: { memory: { enabled: false } } }),
       noInit: true,
     });
 
     const written = readWrittenConfig();
     expect(written.profiles).toBeUndefined();
+    expect(written.index).toBeUndefined();
+    expect(warnCalls.some((m) => m.includes('Ignoring unknown or restricted config key: "index"'))).toBe(true);
     expect(warnCalls.some((m) => m.includes('Ignoring unknown or restricted config key: "profiles"'))).toBe(true);
+  });
+  test("moves the input's index memory inference settings to improve.processes.memoryInference", async () => {
+    seedFullConfig();
+    const warnCalls = captureWarnings();
+
+    await runSetupFromConfig({ configJson: JSON.stringify({ index: { model: "m" } }), noInit: true });
+
+    const written = readWrittenConfig();
+    expect(
+      (written.improve as { processes: { memoryInference: { model: string } } }).processes.memoryInference.model,
+    ).toBe("m");
+    expect(written.index).toBeUndefined();
+    expect(warnCalls.some((m) => m.includes('"index"'))).toBe(false);
+  });
+
+  test("the input's own improve.processes.memoryInference wins, with one warning", async () => {
+    seedFullConfig();
+    const warnCalls = captureWarnings();
+
+    await runSetupFromConfig({
+      configJson: JSON.stringify({
+        index: { model: "m" },
+        improve: { processes: { memoryInference: { model: "own" } } },
+      }),
+      noInit: true,
+    });
+
+    const written = readWrittenConfig();
+    expect(
+      (written.improve as { processes: { memoryInference: { model: string } } }).processes.memoryInference.model,
+    ).toBe("own");
+    expect(written.index).toBeUndefined();
+    const named = warnCalls.filter((m) => m.includes("improve.processes.memoryInference.model is already set"));
+    expect(named).toHaveLength(1);
   });
 });
 

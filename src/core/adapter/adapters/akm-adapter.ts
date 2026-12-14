@@ -342,7 +342,6 @@ function buildOverlayContext(root: string, relPathInput: string, raw: string): F
   const ext = path.extname(absPath).toLowerCase();
   const fileName = path.basename(absPath);
   const parentDirAbs = path.dirname(absPath);
-  const parentDir = path.basename(parentDirAbs);
   const relDir = path.dirname(relPath).replace(/\\/g, "/");
   const ancestorDirs = relDir === "." ? [] : relDir.split("/").filter((seg) => seg.length > 0);
 
@@ -356,7 +355,6 @@ function buildOverlayContext(root: string, relPathInput: string, raw: string): F
     key: relPath,
     ext,
     fileName,
-    parentDir,
     parentDirAbs,
     ancestorDirs,
     stashRoot: root,
@@ -436,7 +434,9 @@ export class AkmAdapter extends AkmFormatAdapterBase {
   // folded into each directory's freshness, so the next incremental `akm index`
   // re-drains it and re-files those rows, including old command refs inferred
   // from body placeholders and loose files' type-folder refs. Vectors are kept
-  // when the search text is unchanged.
+  // when the search text is unchanged. Every akm that indexes the same data directory re-drains each directory
+  // another version stamped, so while an older akm (a harness plugin's bundled copy) may share the index, a fix that
+  // must re-file unchanged files goes through a migration step instead of a bump.
   readonly version = "0.10.1";
   override readonly writes = placementTypes();
 

@@ -191,6 +191,12 @@ owns the process state that crosses test boundaries:
   rely on `HOME` alone. The preload points `CODEX_HOME` and `CLAUDE_CONFIG_DIR` at
   the sandbox for the Codex and Claude Code session readers, and
   `OPENCODE_TEST_HOME` for OpenCode.
+- Both runner scripts unset git's repository-local variables (`git rev-parse
+  --local-env-vars`) before Bun starts, because git exports them to hooks (and
+  `GIT_DIR` to `rebase --exec` commands in a linked worktree) and a git command in
+  a test would act on that repository. The preload refuses to run when one other
+  than `GIT_PREFIX` is set, since a `Bun.spawn` child keeps the environment the process
+  started with.
 - Before each test it snapshots the harnessed environment (`HARNESSED` in the
   preload: `HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `OPENCODE_TEST_HOME`, the
   four `XDG_*_HOME` variables, `AKM_BUNDLE_DIR`, `AKM_CONFIG_DIR`,

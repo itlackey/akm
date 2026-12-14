@@ -21,6 +21,7 @@ import { _setChatCompletionForTests } from "../../src/llm/client";
 import { formatShowPlain } from "../../src/output/text/show-format";
 import { closeDatabase, openExistingDatabase } from "../../src/storage/repositories/index-connection";
 import { pkgVersion } from "../../src/version";
+import { testLlmRunner } from "../_helpers/llm-runner";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 import { overrideSeam } from "../_helpers/seams";
 
@@ -56,13 +57,14 @@ afterEach(() => {
   storage.cleanup();
 });
 
+const MEMORY_ENDPOINT = "http://127.0.0.1:1/v1/chat/completions";
+
 function config() {
   return {
     semanticSearchMode: "off" as const,
     bundles: { stash: { path: storage.stashDir } },
     defaultBundle: "stash",
-    connections: { memory: { endpoint: "http://127.0.0.1:1/v1/chat/completions", models: { fast: "scripted" } } },
-    index: { connection: "memory" },
+    connections: { memory: { endpoint: MEMORY_ENDPOINT, models: { fast: "scripted" } } },
   };
 }
 const parentFile = () => path.join(storage.stashDir, "memories", "tunnel.md");
@@ -76,6 +78,7 @@ function writeParent(
 function runPass() {
   return runMemoryInferencePass({
     config: config(),
+    llmRunner: testLlmRunner({ endpoint: MEMORY_ENDPOINT, model: "scripted", request: {} }, "memory"),
     sources: [{ bundleId: slugForPath(storage.stashDir), path: storage.stashDir, isDefault: true }],
   });
 }
@@ -85,7 +88,7 @@ async function infer() {
 }
 /** The child as the index stores it. */
 async function indexedChild() {
-  saveConfig({ ...config(), index: { memory: { enabled: false } } });
+  saveConfig(config());
   await akmIndex({ stashDir: storage.stashDir, full: true });
   const db = openExistingDatabase(getDbPath());
   try {

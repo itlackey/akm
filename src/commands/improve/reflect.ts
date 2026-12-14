@@ -57,6 +57,7 @@ import { isValidDescription } from "../proposal/validators/proposal-quality-vali
 import { CHARS_PER_TOKEN, DEFAULT_CONTEXT_LENGTH_TOKENS } from "./consolidate/chunking";
 import { contentHash } from "./content-hash";
 import { resolveImproveExecution } from "./execution";
+import { REFLECT_ALLOWED_TYPES } from "./improve-strategies";
 import { recordLedgerAttempt, stateKey } from "./ledger";
 import { enrichesMemory, proposeMemoryTags, withEnrichedPatch } from "./memory-enrichment";
 import {
@@ -155,21 +156,6 @@ function readRecentFeedback(ref?: string, eventsCtx?: EventsContext, assetConten
     return [];
   }
 }
-
-/**
- * Types reflect may patch: its output is frontmatter + markdown, which would
- * break a script or env file. Another type is allowed only when its current
- * content already has that shape; secrets are never read.
- */
-export const REFLECT_ALLOWED_TYPES: ReadonlySet<string> = new Set([
-  "knowledge",
-  "memory",
-  "lesson",
-  "skill",
-  "agent",
-  "command",
-  "workflow",
-]);
 
 const REFLECT_REFUSED_TYPES: ReadonlySet<string> = new Set(["secret"]);
 

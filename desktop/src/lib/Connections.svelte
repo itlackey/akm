@@ -293,7 +293,7 @@
       </p>{/if}
     {#if !rows.length}<div class="state">
         <h2>No connections</h2>
-        <p>A connection is an OpenAI-compatible endpoint akm uses for model work such as improve and index passes.</p>
+        <p>A connection is an OpenAI-compatible endpoint akm uses for model work such as improve.</p>
         <a class="btn" href={appHref(`${LIST}?add`)}>Add connection</a>
       </div>{:else}<ul class="conn-list">
         {#each rows as r (r.name)}<li>
