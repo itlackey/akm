@@ -434,7 +434,7 @@ export interface UpdatePlainSyncedItem {
   /** The commit the checkout is at after the update. */
   revision?: string;
   /** What the update did to the checkout: a writable one is pushed when origin lacked its commits. */
-  outcome?: "unchanged" | "fast-forwarded" | "merged" | "pushed";
+  outcome?: "unchanged" | "fast-forwarded" | "merged";
   /** Commits on the branch that origin does not have. */
   ahead?: number;
   /** Files `akm sync` would commit now. */

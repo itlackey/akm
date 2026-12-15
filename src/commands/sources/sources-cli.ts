@@ -29,12 +29,11 @@ import {
 } from "../../cli/shared";
 import { noteUpgrade } from "../../cli/usage-kinds";
 import { toErrorMessage } from "../../core/common";
-import { NOT_PUSHED } from "../../sources/providers/git-stash";
 import { pkgVersion } from "../../version";
 import { runUpgrade } from "./plugin-upgrade";
 import { checkForUpdate, performUpgrade } from "./self-update";
 import { akmClone } from "./source-clone";
-import { akmSync, akmSyncAll } from "./sync";
+import { akmSyncAll, syncOne } from "./sync";
 
 export const upgradeCommand = defineJsonCommand({
   meta: {
@@ -104,9 +103,10 @@ async function runSyncBody(args: { name?: string; message?: string; push?: boole
     // The optional `name` positional is safe to trust: the global output flags
     // are declared on the command (GLOBAL_OUTPUT_ARGS), so `akm sync --format
     // json` parses `json` as the flag's value, never as a stash name.
-    const result = args.name === undefined && args.push !== false ? await akmSyncAll(args) : akmSync(args);
+    const result = args.name === undefined && args.push !== false ? await akmSyncAll(args) : await syncOne(args);
     // A writable bundle with a remote that committed but could not push has not synced: its work is on this host only.
-    const notPushed = (entry: object) => "reason" in entry && String(entry.reason).startsWith(NOT_PUSHED);
+    const notPushed = (entry: object) =>
+      "publication" in entry && entry.publication !== "pushed" && entry.publication !== "up-to-date";
     if (!("bundles" in result)) {
       return notPushed(result) ? outputWithExitCode("sync", result, EXIT_CODES.GENERAL) : output("sync", result);
     }
@@ -125,7 +125,7 @@ export const syncCommand = defineCommand({
   meta: {
     name: "sync",
     description:
-      "Sync changes in a git-backed bundle: commits every unignored change inside the bundle (and pushes when writable + remote is configured, using the bundle's configured credential). No-op for non-git bundles.",
+      "Commit eligible edits, pull and push. With no name, sync the primary and other enabled explicitly writable bundles and pull read-only Git bundles. --no-push commits locally in one bundle.",
   },
   // Raw defineCommand (not defineJsonCommand), so the global output flags are
   // spread in explicitly — without them the optional `name` positional would
@@ -134,7 +134,7 @@ export const syncCommand = defineCommand({
     ...GLOBAL_OUTPUT_ARGS,
     name: {
       type: "positional",
-      description: "Name of the git bundle to sync (default: primary bundle directory)",
+      description: "Limit sync to one Git bundle",
       required: false,
     },
     message: {

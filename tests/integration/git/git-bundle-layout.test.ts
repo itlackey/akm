@@ -18,7 +18,7 @@ import { closeDatabase, openReadonlyExistingDatabase } from "../../../src/storag
 import { runCliCapture } from "../../_helpers/cli";
 import { type GitDaemon, startGitDaemon } from "../../_helpers/git-daemon";
 import { seedLockEntries } from "../../_helpers/lockfile";
-import { type IsolatedAkmStorage, withIsolatedAkmStorage, withTTY } from "../../_helpers/sandbox";
+import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, withTTY } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
 let daemon: GitDaemon;
@@ -102,6 +102,30 @@ describe("a git bundle's checkout is $DATA/bundles/<name>", () => {
     expect(fs.existsSync(path.join(getCacheDir(), "registry"))).toBe(false);
     expect(indexedFiles()).toContain(path.join(own("team"), "knowledge", "note.md"));
   }, 60_000);
+
+  test.each([
+    "add",
+    "pull",
+    "update",
+    "update --all",
+  ])("%s recovers a missing managed default checkout", async (command) => {
+    await withEnv({ AKM_BUNDLE_DIR: undefined, HOME: storage.root }, async () => {
+      const added = await cli("bundle", "add", url, "--name", "team");
+      expect(added.code, added.stderr).toBe(0);
+      expect(loadConfig().defaultBundle).toBe("team");
+      fs.renameSync(own("team"), path.join(storage.root, "offline"));
+      const args =
+        command === "add"
+          ? ["add", url, "--name", "team"]
+          : command === "update"
+            ? ["update", "team"]
+            : command.split(" ");
+      const result = await cli("bundle", ...args);
+      expect(result.code, result.stderr).toBe(0);
+      expect(fs.readFileSync(path.join(own("team"), "knowledge", "note.md"), "utf8")).toBe(NOTE);
+      expect(indexedFiles()).toContain(path.join(own("team"), "knowledge", "note.md"));
+    });
+  });
 
   test("bundle update clones a configured bundle with no checkout, then pulls it in place", async () => {
     saveConfig({ semanticSearchMode: "off", bundles: { team: { git: url } } });

@@ -32,9 +32,9 @@ import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { ParsedNpmRef } from "../../registry/types";
-import { gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
+import { beforeGitRefresh, gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
-import { type PullResult, publishBundle, pullBundle } from "../../sources/providers/git-pull";
+import { type PullResult, pullBundle } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
@@ -360,7 +360,7 @@ async function checkoutState(repoDir: string, pulled: PullResult): Promise<Parti
   return {
     ...(status?.branch ? { branch: status.branch } : {}),
     ...(status?.lastCommit ? { revision: status.lastCommit.sha } : {}),
-    ...("outcome" in pulled ? { outcome: pulled.pushed ? "pushed" : pulled.outcome } : {}),
+    ...("outcome" in pulled ? { outcome: pulled.outcome } : {}),
     ...(typeof status?.ahead === "number" ? { ahead: status.ahead } : {}),
     ...(typeof status?.uncommitted === "number" ? { uncommitted: status.uncommitted } : {}),
   };
@@ -370,9 +370,9 @@ export async function akmUpdate(input?: {
   target?: string;
   all?: boolean;
   force?: boolean;
+  pull?: "ff-only" | "merge";
   stashDir?: string;
 }): Promise<UpdateResponse> {
-  const stashDir = input?.stashDir ?? resolveStashDir();
   const target = input?.target?.trim();
   const all = input?.all === true;
   const force = input?.force === true;
@@ -388,6 +388,23 @@ export async function akmUpdate(input?: {
     sources = configured.filter((source) => source.name === key);
     if (sources.length === 0) throw new NotFoundError(`No matching source for target: ${target}`, "SOURCE_NOT_FOUND");
   }
+  const fastForwardOnly = input?.pull === "ff-only";
+  if (input?.pull) {
+    const source = sources[0];
+    if (!target || !source || (source.type !== "git" && source.type !== "filesystem")) {
+      throw new UsageError("Pull requires a git-backed bundle.");
+    }
+    if (source.enabled === false) throw new UsageError(`Bundle "${target}" is disabled and cannot be pulled.`);
+    if (input.pull === "merge" && !resolveWritable(source)) {
+      throw new UsageError("Pull --merge requires a writable bundle.");
+    }
+  }
+  const initialDir =
+    input?.stashDir ??
+    beforeGitRefresh(
+      config,
+      sources.map((source) => source.name),
+    );
   const managedByKey = managedInstalls(config);
 
   const processed: UpdateResultItem[] = [];
@@ -407,7 +424,7 @@ export async function akmUpdate(input?: {
       const sourceType = source.type as SourceKind;
       switch (sourceType) {
         case "git": {
-          const updated = updateBundleCheckout(source, resolveWritable(source), { publish: true });
+          const updated = updateBundleCheckout(source, resolveWritable(source), fastForwardOnly);
           const state = updated ? await checkoutState(updated.repoDir, updated.pulled) : {};
           plainSynced.push({ id: source.name, kind: "git", ref: source.url ?? "", ...state });
           break;
@@ -439,11 +456,13 @@ export async function akmUpdate(input?: {
         }
         case "filesystem":
           if (source.path && isGitBackedStash(source.path)) {
-            // A filesystem source that is a git checkout is pulled; one marked `writable: true` is published, as bare sync
-            // publishes it (one writable by default is the person's own repository). One with nowhere to pull from is
-            // skipped with the reason.
-            const target = { name: source.name, repoDir: source.path, writable: resolveWritable(source), path: true };
-            const pulled = source.writable === true ? publishBundle(target) : pullBundle(target);
+            const pulled = pullBundle({
+              name: source.name,
+              repoDir: source.path,
+              writable: resolveWritable(source),
+              fastForwardOnly,
+              path: true,
+            });
             if ("skipped" in pulled)
               skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason: pulled.skipped });
             else {
@@ -451,6 +470,7 @@ export async function akmUpdate(input?: {
               gitStates.set(source.name, await checkoutState(source.path, pulled));
             }
           } else {
+            if (input?.pull) throw new UsageError("Pull requires a git-backed bundle.");
             readInPlace.push(source);
           }
           break;
@@ -471,6 +491,7 @@ export async function akmUpdate(input?: {
     }
   }
 
+  const stashDir = initialDir ?? resolveStashDir();
   const index = await withIndexBuildLock((build) =>
     withAssetMutationLease("source-update", async () => {
       for (const { managed, synced } of fetched) {

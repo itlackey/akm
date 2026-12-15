@@ -162,11 +162,55 @@ export namespace backups {
   function prune(input?: { olderThan?: string; dryRun?: boolean; confirm?: boolean }): Promise<Record<string, unknown>>;
 }
 export namespace bundles {
+  function status(input?: { bundle?: string; fetch?: boolean }): Promise<{
+    name: string;
+    path: string;
+    changes: string[];
+    branch: string | null;
+    upstream: string | null;
+    ahead: number | null;
+    behind: number | null;
+    uncommitted: number | null;
+    error: string | null;
+  }>;
+  function pull(input?: { bundle?: string; merge?: boolean }): Promise<unknown>;
+  function push(input?: { bundle?: string }): Promise<{
+    name: string;
+    pushed: boolean;
+    publication: "pushed" | "up-to-date" | "rejected" | "push-failed";
+    reason?: string;
+    commit?: string;
+  }>;
+  function sync(input: Parameters<typeof commit>[0]): ReturnType<typeof commit>;
+  function checkouts(): Promise<
+    Array<{
+      name: string;
+      path: string;
+      registered: boolean;
+      blocker: string | null;
+      git: {
+        branch: string | null;
+        ahead: number | null;
+        behind: number | null;
+        uncommitted: number | null;
+        error: string | null;
+      } | null;
+    }>
+  >;
+  function removeCheckout(input: { bundle: string; confirm: boolean }): Promise<{ removed: string }>;
   /** `akm sync` for one bundle: commit every unignored change, and push when writable with a remote. Reports the commit and the push, or why nothing was committed (`output`, and `reason` when the push was skipped). */
   function commit(input: { bundle: string; message?: string; push?: boolean }): Promise<{
     bundle: string;
     committed: boolean;
     pushed: boolean;
+    publication?:
+      | "pushed"
+      | "up-to-date"
+      | "rejected"
+      | "push-failed"
+      | "fetch-failed"
+      | "integration-failed"
+      | "blocked";
     skipped: boolean;
     reason?: string;
     output: string;
@@ -349,6 +393,11 @@ export namespace proposals {
   function revert(input: { id: string }): Promise<unknown>;
 }
 export namespace sensitive {
+  /** Trusted hosts only. Expand authored env refs then overlay literal values in memory. */
+  function resolveEnvironment(input: {
+    env?: readonly string[];
+    literal?: Record<string, string>;
+  }): Record<string, string>;
   function describe(input: SensitiveSelector): {
     ref: string;
     type: "env" | "secret";
@@ -361,7 +410,7 @@ export namespace sensitive {
     revision: string;
     location: { bundle: string; path: string; parent: string };
   };
-  /** The one result that carries a value; the host decides who may call it. */
+  /** Returns a sensitive value; the host decides who may call it. */
   function readValue(input: SensitiveSelector): { content: string; revision: string };
   function remove(input: SensitiveSelector & { revision: string }): Promise<SensitiveWriteResult & { removed: true }>;
   /** Create (no `revision`; an existing file is refused) or replace (the `revision` last seen). */

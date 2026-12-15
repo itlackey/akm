@@ -203,3 +203,17 @@ test("backups.prune returns the backups-prune result", async () => {
     folders: [],
   });
 });
+
+test("a host can mix expanded authored env refs with literal values outside the bundle", async () => {
+  await sensitive.save({
+    bundle: "stash",
+    file: "env/runtime.env",
+    content: "NOTE=${knowledge/note.md}\nNAME=authored\n",
+  });
+  const name = 'Alice "${secrets/missing}"';
+  expect(sensitive.resolveEnvironment({ env: ["stash//env/runtime"], literal: { NAME: name } })).toEqual({
+    NOTE: note(),
+    NAME: name,
+  });
+  expect(sensitive.readValue({ ref: "stash//env/runtime" }).content).not.toContain(name);
+});

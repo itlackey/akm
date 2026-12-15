@@ -12,6 +12,7 @@
 
 import os from "node:os";
 import path from "node:path";
+import { isBundleSlug } from "./asset/asset-ref";
 import { shortHash } from "./bundle-id";
 import { ConfigError } from "./errors";
 import { IS_WINDOWS } from "./platform";
@@ -313,6 +314,11 @@ export function getLockfileLockPath(): string {
 /** Where every git bundle akm clones lives: `$DATA/bundles/<name>`. */
 export function getBundlesDir(): string {
   return path.join(getDataDir(), "bundles");
+}
+
+/** A configured working directory, before applying the bundle's optional root. */
+export function workingBundleDir(name: string, entry?: { path?: string; git?: string }): string | undefined {
+  return entry?.path ?? (entry?.git && isBundleSlug(name) ? bundleCheckoutDir(name) : undefined);
 }
 
 /** The one place a git bundle akm clones lives: `$DATA/bundles/<name>`. */

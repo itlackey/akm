@@ -14,17 +14,26 @@
  * `UpdateResponse` shapes.
  */
 
-import { defineGroupCommand, defineJsonCommand, failResult, output } from "../../cli/shared";
+import {
+  defineGroupCommand,
+  defineJsonCommand,
+  EXIT_CODES,
+  failResult,
+  output,
+  outputWithExitCode,
+} from "../../cli/shared";
 import { renameBundle } from "../../core/bundle-rename";
 import { NotFoundError, TransientError, UsageError } from "../../core/errors";
 import { appendEvent } from "../../core/events";
 import { stderr } from "../../core/stdio";
 import { warn } from "../../core/warn";
 import type { SourceKind } from "../../sources/types";
+import { pull, push, status } from "../../workspace/bundle-git";
 import { akmTasksSync } from "../tasks/tasks";
 import { addCommand } from "./add-cli";
 import { akmInit } from "./init";
 import { akmListSources, akmRemove, akmUpdate } from "./installed-stashes";
+import { syncCommand } from "./sources-cli";
 
 const VALID_SOURCE_KINDS = new Set<SourceKind>(["filesystem", "git", "npm", "website", "location"]);
 
@@ -216,6 +225,48 @@ export function isSkippableBundleUpdateLock(error: unknown): error is TransientE
   return error instanceof TransientError && ["INDEX_DB_CONTENDED", "STATE_DB_CONTENDED"].includes(error.code);
 }
 
+const bundleName = {
+  type: "positional",
+  description: "Bundle name (defaults to defaultBundle)",
+  required: false,
+} as const;
+
+const statusCommand = defineJsonCommand({
+  meta: { name: "status", description: "Show Git changes and ahead/behind counts against the last fetch" },
+  args: {
+    name: bundleName,
+    fetch: { type: "boolean", description: "Fetch origin before checking status", default: false },
+  },
+  async run({ args }) {
+    output("bundle-status", await status({ bundle: args.name, fetch: args.fetch }));
+  },
+});
+
+const pullCommand = defineJsonCommand({
+  meta: { name: "pull", description: "Fetch, fast-forward and reindex one Git bundle without pushing" },
+  args: {
+    name: bundleName,
+    merge: { type: "boolean", description: "Allow a local merge on a writable bundle", default: false },
+  },
+  async run({ args }) {
+    output("update", await pull({ bundle: args.name, merge: args.merge }));
+  },
+});
+
+const pushCommand = defineJsonCommand({
+  meta: { name: "push", description: "Push existing commits to origin without committing or pulling" },
+  args: { name: bundleName },
+  async run({ args }) {
+    const result = await push({ bundle: args.name });
+    outputWithExitCode(
+      "bundle-push",
+      result,
+      "reason" in result ? EXIT_CODES.GENERAL : undefined,
+      "BUNDLE_PUSH_FAILED",
+    );
+  },
+});
+
 export const bundleCommand = defineGroupCommand({
   meta: {
     name: "bundle",
@@ -227,7 +278,11 @@ export const bundleCommand = defineGroupCommand({
     list: listCommand,
     show: showCommand,
     remove: removeCommand,
+    status: statusCommand,
     update: updateCommand,
+    pull: pullCommand,
+    push: pushCommand,
+    sync: syncCommand,
     rename: renameCommand,
   },
 });

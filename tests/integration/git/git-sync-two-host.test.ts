@@ -14,7 +14,10 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { saveConfig } from "../../../src/core/config/config";
 import { saveGitStash } from "../../../src/sources/providers/git";
+import { runCliCapture } from "../../_helpers/cli";
+import { withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 const tempDirs: string[] = [];
 
@@ -130,6 +133,7 @@ describe("saveGitStash across two hosts", () => {
 
     expect(result).toMatchObject({ committed: true, pushed: false, skipped: false });
     expect(result.reason).toContain("not pushed:");
+    expect(result.publication).toBe("integration-failed");
     expect(result.reason).toContain("conflict");
     expect(result.reason).toContain("shared.md");
     expect(git(a, "log", "-1", "--format=%s")).toBe("host A sync");
@@ -148,6 +152,7 @@ describe("saveGitStash across two hosts", () => {
 
     expect(result).toMatchObject({ committed: true, pushed: false, skipped: false });
     expect(result.reason).toContain("not pushed:");
+    expect(result.publication).toBe("fetch-failed");
     expect(result.reason).toContain("fetch");
   });
 
@@ -258,6 +263,7 @@ describe("saveGitStash across two hosts", () => {
       // Nothing was committed by this call, so callers must not report a new commit.
       expect(result).toMatchObject({ committed: false, pushed: false });
       expect(result.reason).toMatch(/^not pushed: git push failed: .*rejected/s);
+      expect(result.publication).toBe("rejected");
       expect(git(a, "rev-parse", "HEAD")).toBe(head);
       expect(git(remote, "rev-parse", "main")).not.toBe(head);
     });
@@ -365,4 +371,43 @@ describe("saveGitStash never loses work it did not write", () => {
     expect(fs.existsSync(path.join(a, ".git", "MERGE_HEAD"))).toBe(false);
     expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
   });
+});
+
+test("bundle pull and push keep draft commits separate from working edits", async () => {
+  const { remote, a, b } = setup();
+  const storage = withIsolatedAkmStorage({ AKM_BUNDLE_DIR: a });
+  try {
+    saveConfig({
+      semanticSearchMode: "off",
+      defaultBundle: "project",
+      bundles: { project: { path: a, writable: true } },
+    });
+    const invoke = (...args: string[]) => runCliCapture(["bundle", ...args, "--format", "json"]);
+    commitFile(a, "draft", "first", "draft one");
+    commitFile(a, "draft", "second", "draft two");
+    fs.writeFileSync(path.join(a, "shared.md"), "work");
+    commitFile(b, "ui", "published", "ui");
+    git(b, "push", "origin", "main");
+    const ui = git(remote, "rev-parse", "main");
+    const drafts = git(a, "rev-parse", "HEAD");
+    expect(JSON.parse((await invoke("status")).stdout)).toMatchObject({ ahead: 2, behind: 0, uncommitted: 1 });
+    expect(JSON.parse((await invoke("status", "--fetch")).stdout)).toMatchObject({ ahead: 2, behind: 1 });
+    const rejected = await invoke("push");
+    expect(rejected.code).toBe(1);
+    expect(JSON.parse(rejected.stdout).publication).toBe("rejected");
+    expect((await invoke("pull")).code).not.toBe(0);
+    expect(git(a, "rev-parse", "HEAD")).toBe(drafts);
+    expect((await invoke("pull", "project", "--merge")).code).toBe(0);
+    expect(git(remote, "rev-parse", "main")).toBe(ui);
+    expect(git(a, "rev-parse", "HEAD^1")).toBe(drafts);
+    expect(git(a, "rev-parse", "HEAD^2")).toBe(ui);
+    expect((await invoke("push")).code).toBe(0);
+    expect(git(remote, "rev-parse", "main")).toBe(git(a, "rev-parse", "HEAD"));
+    expect(git(a, "status", "--porcelain")).toBe(" M shared.md");
+    expect((await invoke("sync", "project", "--no-push", "-m", "local only")).code).toBe(0);
+    expect(git(a, "log", "-1", "--format=%s")).toBe("local only");
+    expect(git(remote, "rev-parse", "main")).toBe(git(a, "rev-parse", "HEAD^"));
+  } finally {
+    storage.cleanup();
+  }
 });

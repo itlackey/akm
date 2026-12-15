@@ -385,10 +385,10 @@ Git-backed targets are committed in a single batch at the operation boundary via
 boundary, which stages and commits only those files (so unrelated staged work,
 including work under the same asset directory, is not included). Improve
 auto-sync similarly subtracts the Git dirty-path baseline captured at invocation
-start. The boundary commit never pushes. `akm sync` (and `akm bundle update`, for a
-writable git bundle) publishes: when the bundle is writable, has a remote, and `push`
-is not `false`, the branch is pulled first, then its commit is pushed to the branch of
-the same name on origin, never forced.
+start. Neither the boundary commit nor `akm bundle update` pushes.
+When the bundle is writable, has a remote, and `push` is not `false`, `akm sync`
+pulls the branch first, then pushes its commit to the branch of the same
+name on origin, never forced.
 
 A git bundle's checkout follows one branch, its locator's `#ref`, else origin's
 default branch (`assertFollowedBranch`, `src/sources/providers/git-pull.ts`). A write
