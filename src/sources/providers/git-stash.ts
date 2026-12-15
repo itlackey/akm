@@ -24,6 +24,7 @@ export { GitStashPushError };
 export interface SaveGitStashResult {
   committed: boolean;
   pushed: boolean;
+  publication?: ReturnType<typeof publishBundle>["publication"];
   skipped: boolean;
   reason?: string;
   output: string;
@@ -36,7 +37,7 @@ export interface SaveGitStashResult {
 }
 
 /** How a result's `reason` starts when the sync committed but could not push: `akm sync` then fails. */
-export const NOT_PUSHED = "not pushed: ";
+const NOT_PUSHED = "not pushed: ";
 
 interface GitExactPathState {
   oid: string;
@@ -213,33 +214,20 @@ export function saveGitStash(
     skipped: false,
     output,
     ...(commit ? { commit } : {}),
-    ...(credentialFailure ? { reason: credentialFailure } : {}),
+    ...(credentialFailure ? { reason: credentialFailure, publication: "blocked" as const } : {}),
     ...(partiallyStaged.length > 0 ? { partiallyStaged } : {}),
   };
   if (!syncWithRemote) return result;
 
-  // A branch that cannot be pulled, or a push the remote refuses, still keeps its commit: only the push is skipped,
-  // and the result says why.
-  const name = bundle?.name ?? path.basename(repoDir);
-  try {
-    const published = publishBundle({
-      name,
-      repoDir,
-      writable: true,
-      path: owner?.type !== "git",
-      ref,
-      env: remoteEnv,
-    });
-    if ("skipped" in published) return { ...result, reason: `${NOT_PUSHED}${published.skipped}` };
-    return {
-      ...result,
-      pushed: published.pushed === true,
-      outcome: published.outcome,
-      output: published.output ?? output,
-    };
-  } catch (error) {
-    return { ...result, reason: `${NOT_PUSHED}${error instanceof Error ? error.message : String(error)}` };
-  }
+  const published = publishBundle({
+    name: bundle?.name ?? path.basename(repoDir),
+    repoDir,
+    writable: true,
+    path: owner?.type !== "git",
+    ref,
+    env: remoteEnv,
+  });
+  return { ...result, ...published };
 }
 
 /** Whether the repository has `origin`, the one remote akm pulls from and pushes to. */

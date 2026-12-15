@@ -249,7 +249,12 @@ another branch than the one it follows (its `#ref`, else origin's default branch
 followed branch out again.
 
 ```sh
-akm sync                                      # Sync primary bundle (timestamp message)
+akm bundle status project --fetch               # Inspect changes and check origin
+akm bundle pull project                        # Fast-forward and reindex without pushing
+akm bundle pull project --merge                # Allow a local merge
+akm bundle push project                        # Publish committed history only
+akm bundle sync project                        # Commit, integrate and publish one bundle
+akm sync                                      # Sync primary and other eligible bundles
 akm sync -m "Add deploy skill"               # Sync with explicit message
 akm sync --no-push                            # Commit only; never push
 akm sync my-skills                            # Sync a named writable git bundle
@@ -294,7 +299,7 @@ akm bundle update --all --skip-if-locked             # Scheduled refresh; exit 0
 ```
 
 The scheduled `core/sync` task (`akm sync` every 15 minutes) keeps every git bundle current. `akm bundle update`
-also pulls a git bundle, and pushes a writable one's commits that origin does not have.
+pulls a git bundle without pushing any commits.
 
 ## Registries
 

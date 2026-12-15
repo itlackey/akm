@@ -1809,6 +1809,47 @@ upstream. The error names the checkout, the paths and the commits. Push, move or
 discard them, then remove again; there is no flag that bypasses the refusal.
 Ignored files are not local work: they are deleted with the clone.
 
+### bundle status
+
+`akm bundle status [name]` shows the checkout path, changed paths and branch.
+Ahead and behind use the last fetched `origin/<branch>` and are null when
+that reference is missing. Use `--fetch` to check origin without integrating.
+Status, pull and push each select `defaultBundle` when you omit the name.
+
+### bundle pull
+
+`akm bundle pull [name]` fetches and fast-forwards a Git bundle, then
+reindexes. Local commits stay local. Divergence stops the pull.
+Use `--merge` on a writable bundle to integrate divergent history locally.
+For background jobs that must never create a merge commit, use plain pull.
+Both modes leave origin unchanged. Resolve blocking files before retrying.
+
+### bundle push
+
+`akm bundle push [name]` publishes the checked-out branch of a writable
+bundle to the same branch on origin without pulling, staging or committing.
+A regular push sends all commits reachable from the tip that origin lacks.
+Prepare selective history separately in Git. If origin has diverged, the
+push fails with exit 1. Inspect `publication` for `pushed`, `up-to-date`,
+`rejected` or `push-failed`.
+
+To integrate a UI commit and publish drafts while leaving unrelated edits alone,
+run the second command only if the first succeeds.
+
+```sh
+akm bundle pull project --merge
+akm bundle push project
+```
+
+### bundle sync
+
+`akm bundle sync [name]` commits eligible edits, integrates upstream and pushes.
+`akm sync` is the same command. **In 0.10, omitting the name can publish multiple
+bundles.** Use `akm bundle sync project --no-push` for a local commit only.
+See [sync](#sync) for flags and selection rules. For remote sync, the
+`publication` field also distinguishes `blocked`, `fetch-failed` and
+`integration-failed`. A failed publication keeps the local commit.
+
 ### bundle update
 
 Update one bundle, or refresh every configured bundle with `--all`. A git
@@ -1848,11 +1889,8 @@ upstream is pulled too, and origin is fetched however its URL is spelled.
   too, until a branch is checked out.
 - A writable checkout is fast-forwarded, or merged when it has commits of its
   own. A read-only checkout is only fast-forwarded: commits of its own refuse.
-- A writable git bundle, and a path bundle marked `writable: true`, is then
-  published: commits origin does not have, such as
-  the ones `akm migrate apply` or a write into the bundle made, are pushed to the
-  branch of the same name on origin, never forced, as `akm sync` pushes them. A
-  push git refuses fails the update.
+- Updates never push, including `--all`. Local commits, including those made
+  by `akm migrate apply`, stay local until you publish them.
 - A git bundle's checkout follows one branch: its locator's `#ref`, else
   origin's default branch. A checkout on any other branch is refused (exit 78,
   `SOURCE_HAS_LOCAL_WORK`, `... is on branch <b>; the bundle follows <main>`)
@@ -1875,7 +1913,7 @@ re-add with `akm bundle add` pulls the checkout the same way, with or without
 `--writable`, and does not push.
 
 Each git checkout under `plainSynced` reports `branch`, `revision` (the commit it
-is at), `outcome` (`unchanged`, `fast-forwarded`, `merged` or `pushed`), `ahead`
+is at), `outcome` (`unchanged`, `fast-forwarded`, or `merged`), `ahead`
 (commits origin does not have) and `uncommitted` (files `akm sync` would commit). A re-add at another ref (`#v1`, then `#v2`) deletes a read-only
 bundle's clone and clones the new ref; for a writable bundle it is refused,
 naming both refs, and the config is left as it was. For an npm bundle, a real revision change installs the new revision
@@ -2349,7 +2387,7 @@ Git's own helpers and SSH setup apply as before.
 > **Note:** there is no `akm save` command — use `akm sync`.
 
 ```sh
-akm sync                            # Sync primary bundle (auto timestamp message)
+akm sync                            # Sync primary and other eligible bundles
 akm sync -m "Add deploy skill"     # Sync with custom message
 akm sync --no-push                  # Commit only; never push even when writable
 akm sync --format json             # Explicit format (both --format json and --format=json work)
@@ -2360,13 +2398,12 @@ akm sync my-skills -m "Update"     # Sync named bundle with message
 
 | Argument / Flag | Description |
 | --- | --- |
-| `[name]` | Optional git-backed bundle selector, resolved as [`bundle update`](#bundle-update) and [`bundle remove`](#bundle-remove) resolve theirs: the bundle's name or registry id, its lock ref, its locator (including GitHub aliases such as `owner/repo`, `github:owner/repo`, and branch-ref forms like `github:owner/repo#branch`), or its path. Forward slashes are allowed. Defaults to the primary bundle |
+| `[name]` | Optional git-backed bundle selector, resolved as [`bundle update`](#bundle-update) and [`bundle remove`](#bundle-remove) resolve theirs: the bundle's name or registry id, its lock ref, its locator (including GitHub aliases such as `owner/repo`, `github:owner/repo`, and branch-ref forms like `github:owner/repo#branch`), or its path. Forward slashes are allowed. Omit for the bulk behavior above |
 | `-m`, `--message` | Commit message. Defaults to `akm save <timestamp>` |
 | `--no-push` | Commit only; never push even when the bundle is writable with a remote configured |
 | `--format` | Output format (any of the six global values). Both `--format json` and `--format=json` are accepted |
 
-If no positional selector is provided, `akm sync --format json` still targets
-the primary bundle. If a positional selector is provided, it wins even when the
+Without a selector, `akm sync --format json` uses the same bulk selection. If a positional selector is provided, it wins even when the
 value also looks like a format token.
 
 **Behaviour by repo state:**

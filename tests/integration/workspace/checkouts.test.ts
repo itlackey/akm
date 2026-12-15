@@ -1,0 +1,72 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Integration: real Git checkouts in the host's managed directory.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
+import { resetConfigCache } from "../../../src/core/config/config";
+import { bundleCheckoutDir, getBundlesDir } from "../../../src/core/paths";
+import { bundles } from "../../../src/workspace";
+import { git, makeGitRepo } from "../../_helpers/git";
+import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
+
+let storage: IsolatedAkmStorage;
+let repo: string;
+
+beforeEach(() => {
+  storage = withIsolatedAkmStorage();
+  makeGitRepo({ dir: storage.stashDir });
+  repo = bundleCheckoutDir("kept");
+  fs.mkdirSync(getBundlesDir(), { recursive: true });
+  git(storage.root, ["clone", "-q", storage.stashDir, repo]);
+});
+afterEach(() => {
+  resetConfigCache();
+  storage.cleanup();
+});
+
+const remove = () => bundles.removeCheckout({ bundle: "kept", confirm: true });
+
+test("only a confirmed, unregistered managed checkout can be removed", async () => {
+  fs.symlinkSync(storage.stashDir, bundleCheckoutDir("link"), "junction");
+  expect(await bundles.checkouts()).toMatchObject([
+    { name: "kept", path: repo, registered: false, blocker: null, git: { ahead: 0, uncommitted: 0 } },
+  ]);
+  await expect(bundles.removeCheckout({ bundle: "link", confirm: true })).rejects.toThrow();
+  await expect(bundles.removeCheckout({ bundle: "../kept", confirm: true })).rejects.toThrow();
+  await expect(bundles.removeCheckout({ bundle: "kept", confirm: false })).rejects.toThrow(/confirm/i);
+  expect(await remove()).toEqual({ removed: repo });
+  expect(fs.existsSync(repo)).toBe(false);
+  expect(fs.existsSync(storage.stashDir)).toBe(true);
+});
+
+test("a path bundle using a checkout under a different name also protects it", async () => {
+  writeSandboxConfig({ bundles: { other: { path: repo } } });
+  resetConfigCache();
+  expect(await bundles.checkouts()).toMatchObject([{ name: "kept", registered: true }]);
+  await expect(remove()).rejects.toThrow(/registered/);
+});
+
+test("untracked files, ignored files and unpublished side branches block deletion", async () => {
+  const draft = path.join(repo, "draft");
+  fs.writeFileSync(draft, "work");
+  await expect(remove()).rejects.toThrow(/draft/);
+  fs.appendFileSync(path.join(repo, ".git", "info", "exclude"), "draft\n");
+  await expect(remove()).rejects.toThrow(/draft/);
+  const branch = git(repo, ["branch", "--show-current"]).trim();
+  git(repo, ["checkout", "-b", "side"]);
+  git(repo, ["add", "-f", "draft"]);
+  git(repo, ["-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-m", "draft"]);
+  git(repo, ["checkout", branch]);
+  await expect(remove()).rejects.toThrow(/origin/);
+  expect(git(repo, ["show", "side:draft"])).toBe("work");
+});
+
+test("edits hidden from status by assume-unchanged cannot be deleted", async () => {
+  git(repo, ["update-index", "--assume-unchanged", "README.md"]);
+  fs.writeFileSync(path.join(repo, "README.md"), "hidden draft");
+  await expect(remove()).rejects.toThrow(/hidden/);
+  expect(fs.readFileSync(path.join(repo, "README.md"), "utf8")).toBe("hidden draft");
+});

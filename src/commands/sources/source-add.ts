@@ -67,38 +67,32 @@ export async function akmAdd(
         "Examples: `akm bundle add @scope/stash`, `akm bundle add github:owner/repo`, `akm bundle add ./local/path`",
     );
 
-  const stashDir = resolveStashDir();
-
   // An adapter that reads a store (a keyring, a vault) takes the store's name, not a directory or a package.
   if (input.adapter !== undefined && adapterAddressedBy(input.adapter) === "location") {
-    return addLocationSource(ref, stashDir, input.name, input.adapter, input);
+    return addLocationSource(ref, resolveStashDir(), input.name, input.adapter, input);
   }
 
   if (shouldAddAsWebsiteUrl(ref)) {
-    return addWebsiteSource(ref, stashDir, input.name, input.options, input);
+    return addWebsiteSource(ref, resolveStashDir(), input.name, input.options, input);
   }
 
   // Local directories become filesystem bundles; registry refs use the
   // registry-backed bundle installer below.
-  try {
-    const parsed = parseRegistryRef(ref);
-    if (parsed.source === "local") {
-      return addLocalSource({
-        ref,
-        sourcePath: parsed.sourcePath,
-        stashDir,
-        explicitName: input.name,
-        explicitAdapter: input.adapter,
-        position: input,
-      });
-    }
-  } catch {
-    // Not a local ref — fall through to registry install
+  const parsed = parseRegistryRef(ref);
+  if (parsed.source === "local") {
+    return addLocalSource({
+      ref,
+      sourcePath: parsed.sourcePath,
+      stashDir: resolveStashDir(),
+      explicitName: input.name,
+      explicitAdapter: input.adapter,
+      position: input,
+    });
   }
 
   return addRegistryStash({
     ref,
-    stashDir,
+    parsedRef: parsed,
     explicitName: input.name,
     writable: input.writable,
     credentialRef: input.credential,
@@ -313,20 +307,19 @@ async function addWebsiteSource(
  */
 async function addRegistryStash({
   ref,
-  stashDir,
+  parsedRef,
   explicitName,
   writable,
   credentialRef,
   position,
 }: {
   ref: string;
-  stashDir: string;
+  parsedRef: ReturnType<typeof parseRegistryRef>;
   explicitName?: string;
   writable?: boolean;
   credentialRef?: string;
   position: BundleInsertPosition;
 }): Promise<AddResponse> {
-  const parsedRef = parseRegistryRef(ref);
   const git = parsedRef.source === "git" || parsedRef.source === "github";
   assertSourceOptionsSupported({ writable, credential: credentialRef, git, filesystem: false });
 
@@ -342,6 +335,14 @@ async function addRegistryStash({
   }
   const existingBundle = existingBundleKey ? currentConfig.bundles?.[existingBundleKey] : undefined;
   if (parsedRef.source === "git" || parsedRef.source === "github") {
+    let stashDir: string | undefined;
+    try {
+      stashDir = resolveStashDir();
+    } catch (error) {
+      // Without an existing working directory, the first clone becomes the working bundle.
+      if (currentConfig.defaultBundle || !(error instanceof ConfigError && error.code === "STASH_DIR_NOT_FOUND"))
+        throw error;
+    }
     return addGitBundle({
       ref,
       parsedRef,
@@ -356,6 +357,7 @@ async function addRegistryStash({
       previous: existingBundle,
     });
   }
+  const stashDir = resolveStashDir();
   const priorLock = existingBundleKey ? readLockfile().find((entry) => entry.id === existingBundleKey) : undefined;
   // The install directory this re-add moves off is deleted below.
   const priorDir = priorLock?.localRoot ? deletableSnapshotDir(priorLock.localRoot) : undefined;
@@ -429,7 +431,7 @@ async function addGitBundle(input: {
   ref: string;
   parsedRef: ParsedGitRef | ParsedGithubRef;
   bundleId: string;
-  stashDir: string;
+  stashDir?: string;
   credential?: string;
   writable: boolean;
   position: BundleInsertPosition;
@@ -459,11 +461,19 @@ async function addGitBundle(input: {
     writable: input.writable,
   };
   const root = path.relative(checkout.contentRoot, installed.stashRoot);
-  const { config } = upsertInstalledRegistryEntry(installed, input.position, input.credential, bundleId, root);
-  const index = await buildIndex({ stashDir: input.stashDir });
+  const { config } = upsertInstalledRegistryEntry(
+    installed,
+    input.position,
+    input.credential,
+    bundleId,
+    root,
+    !input.stashDir,
+  );
+  const stashDir = input.stashDir ?? resolveStashDir();
+  const index = await buildIndex({ stashDir });
   return {
     schemaVersion: 1,
-    bundleDir: input.stashDir,
+    bundleDir: stashDir,
     ref,
     bundleId,
     registryId: parsedRef.id,
@@ -488,6 +498,7 @@ function upsertInstalledRegistryEntry(
   credential?: string,
   explicitName?: string,
   root?: string,
+  bootstrap = false,
 ): { config: AkmConfig; bundleId: string } {
   let bundleId = entry.id;
   const config = mutateConfig((current) => {
@@ -504,7 +515,11 @@ function upsertInstalledRegistryEntry(
       adapter: existing?.adapter ?? detectBundleAdapter(path.resolve(entry.stashRoot)),
       ...(existing?.root !== undefined ? { root: existing.root } : root ? { root } : {}),
     };
-    return { ...current, bundles: placeBundle(bundles, bundleId, nextEntry, position) };
+    return {
+      ...current,
+      ...(bootstrap && !current.defaultBundle ? { defaultBundle: bundleId } : {}),
+      bundles: placeBundle(bundles, bundleId, nextEntry, position),
+    };
   }).config;
   return { config, bundleId };
 }

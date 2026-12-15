@@ -7,7 +7,7 @@
 import { setConfigValue } from "../commands/config-cli";
 import { assembleInfo } from "../commands/sources/info";
 import { akmListSources } from "../commands/sources/installed-stashes";
-import { akmSync } from "../commands/sources/sync";
+import { syncOne } from "../commands/sources/sync";
 import { loadConfig, mutateConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
 import { getDbPath } from "../core/paths";
@@ -208,6 +208,10 @@ export async function commit(input: { bundle: string; message?: string; push?: b
   const message = typeof input.message === "string" && input.message.trim() ? input.message.trim() : undefined;
   return interactive("ui-bundle-commit", async () => ({
     bundle,
-    ...akmSync({ name: bundle, message, push: input.push }),
+    ...(await syncOne({ name: bundle, message, push: input.push })),
   }));
 }
+
+export { pull, push, status } from "./bundle-git";
+export { checkouts, removeCheckout } from "./checkouts";
+export { commit as sync };

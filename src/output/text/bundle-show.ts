@@ -7,4 +7,19 @@ import type { TextFormatterEntry } from "./registry";
 
 export const bundleShowFormatters: TextFormatterEntry[] = [
   { command: "bundle-show", handler: (r) => formatBundleShowPlain(r) },
+  {
+    command: "bundle-status",
+    handler: (r) => {
+      if (r.error) return `${r.name}: ${r.error}`;
+      const tracking = `${r.upstream ?? "no tracking ref"} (ahead ${r.ahead ?? "?"}, behind ${r.behind ?? "?"})`;
+      return [
+        `${r.name} on ${r.branch ?? "detached HEAD"} — ${tracking}`,
+        ...(Array.isArray(r.changes) ? r.changes : []),
+      ].join("\n");
+    },
+  },
+  {
+    command: "bundle-push",
+    handler: (r) => `${r.name}: ${r.reason ? `${r.publication} (${r.reason})` : (r.output ?? r.publication)}`,
+  },
 ];

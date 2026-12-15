@@ -7,7 +7,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadConfig, saveConfig } from "../../../src/core/config/config";
+import { resolveStashDir } from "../../../src/core/common";
+import { loadConfig, primaryBundlePath, saveConfig } from "../../../src/core/config/config";
 import { getDataDir } from "../../../src/core/paths";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../../_helpers/sandbox";
@@ -45,6 +46,32 @@ afterEach(() => {
 });
 
 describe("akm bundle add --provider git", () => {
+  test("the first remote can become the working bundle without a local directory", async () => {
+    const remote = "https://fixture.invalid/project.git";
+    await withEnv(
+      {
+        HOME: storage.root,
+        AKM_BUNDLE_DIR: undefined,
+        GIT_ALLOW_PROTOCOL: "file",
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: `url.${pathToFileURL(createRemoteFixture()).href}.insteadOf`,
+        GIT_CONFIG_VALUE_0: remote,
+      },
+      async () => {
+        const added = await runCliCapture(["bundle", "add", remote, "--name", "project", "--writable"]);
+        expect(added.code, added.stderr).toBe(0);
+        const checkout = path.join(getDataDir(), "bundles", "project");
+        expect(loadConfig().defaultBundle).toBe("project");
+        expect(resolveStashDir()).toBe(checkout);
+        expect(primaryBundlePath(loadConfig())).toBe(checkout);
+        expect(JSON.parse(added.stdout).index.totalEntries).toBeGreaterThan(0);
+        const write = await runCliCapture(["remember", "Project-specific setup instructions"]);
+        expect(write.code, write.stderr).toBe(0);
+        expect(fs.readdirSync(path.join(checkout, "memories")).length).toBeGreaterThan(0);
+      },
+    );
+  });
+
   test("materializes, indexes, and preserves writable/auth settings before reporting success (#968/#970/#977)", async () => {
     const fixture = createRemoteFixture();
     const remoteUrl = "https://fixture.invalid/private-team.git";
@@ -81,6 +108,7 @@ describe("akm bundle add --provider git", () => {
     expect(output.added).toBe(true);
     expect(output.index?.totalEntries).toBeGreaterThan(0);
 
+    expect(loadConfig().defaultBundle).toBeUndefined();
     const bundle = loadConfig().bundles?.["private-team"];
     expect(bundle?.writable).toBe(true);
     expect(bundle?.credential).toBe("$AKM_TEST_GIT_TOKEN");

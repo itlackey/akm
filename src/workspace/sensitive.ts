@@ -4,12 +4,13 @@
 
 /**
  * Environment files and secrets for the owner, read and written through their bundle's adapter. Values appear in no
- * result except `readValue`'s; a write names the `revision` (sha256 of the content) the owner last saw, and the write
- * checks it with the content it then replaces. A host decides who may call `readValue`.
+ * result except `readValue` and `resolveEnvironment`. A host decides who may call these. A write names the `revision`
+ * (sha256 of the content) the owner last saw and checks it against the content it replaces.
  */
 
 import fs from "node:fs";
 import path from "node:path";
+import { resolveInjectionRefs } from "../commands/env/injection";
 import { deriveCanonicalAssetName } from "../core/asset/asset-placement";
 import { protectedTypeOf } from "../core/assets/files";
 import { assetRevision as digest } from "../core/assets/read";
@@ -226,4 +227,13 @@ function sensitiveWriteError(error: unknown): unknown {
       "ASSET_CONTENT_CHANGED",
     );
   return error;
+}
+
+/** Trusted hosts only. Expand authored refs before overlaying host values verbatim, entirely in memory. */
+export function resolveEnvironment(input: {
+  env?: readonly string[];
+  literal?: Record<string, string>;
+}): Record<string, string> {
+  const { values } = resolveInjectionRefs({ env: input.env });
+  return { ...values, ...input.literal };
 }

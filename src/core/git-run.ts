@@ -67,7 +67,7 @@ export function integrateFetchedUpstream(repoDir: string, remote: string, head: 
   if (isAncestor(repoDir, upstream, head)) return { outcome: "unchanged" };
   const fastForward = isAncestor(repoDir, head, upstream);
   const args = fastForward
-    ? ["merge", "--ff-only", "--no-overwrite-ignore", upstream]
+    ? ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", upstream]
     : [
         "-c",
         "user.name=akm",
@@ -75,6 +75,8 @@ export function integrateFetchedUpstream(repoDir: string, remote: string, head: 
         "user.email=akm@local",
         "merge",
         "--no-edit",
+        "--no-autostash",
+        "--no-overwrite-ignore",
         "-m",
         `akm sync: merge ${remote} upstream`,
         upstream,

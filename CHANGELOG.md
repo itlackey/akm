@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `akm bundle update` no longer pushes commits from writable Git or path bundles, including with `--all`. This restores the refresh behavior from before 0.10.261206. Use `akm bundle push <name>` to publish existing commits, including migration commits.
+- Git refresh protects ignored files and staged work when upstream changes conflict. A failed sync retains local commits and reports the publication outcome.
+
+### Added
+
+- `akm bundle status [--fetch]`, `pull [--merge]`, `push` and `sync` expose Git operations alongside `update`. The `akm sync` shortcut keeps its 0.10 bulk behavior. Plain pull only fast-forwards.
+- The workspace SDK exposes Git operations, retained checkout inventory and explicit removal, and literal in-memory environment bindings. A fresh host can add its first Git bundle as the default without a temporary working directory.
+
 ## [0.10.261206] - 2026-12-14
 
 ### Changed

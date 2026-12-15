@@ -9,11 +9,12 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { collectBundleCheckoutsCheck } from "../../../src/commands/health/bundle-checkouts-check";
+import { akmUpdate } from "../../../src/commands/sources/installed-stashes";
 import { loadConfig, saveConfig } from "../../../src/core/config/config";
 import { getDataDir } from "../../../src/core/paths";
 import { inspectWriteTarget } from "../../../src/core/write-source";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
-import { pullBundle } from "../../../src/sources/providers/git-pull";
+import { pullBundle, pushBundle } from "../../../src/sources/providers/git-pull";
 import { saveGitStash } from "../../../src/sources/providers/git-stash";
 import { runCliCapture } from "../../_helpers/cli";
 import { type GitDaemon, startGitDaemon } from "../../_helpers/git-daemon";
@@ -73,6 +74,59 @@ beforeEach(() => {
 afterEach(() => storage.cleanup());
 
 describe("pullBundle", () => {
+  test.each([
+    ["scope.env", "scope.env"],
+    ["env/scope.env", "env"],
+    ["env", "env/scope.env"],
+  ])("a true merge protects ignored %s from incoming %s", (local, incoming) => {
+    const repoDir = clone("checkout");
+    const head = commit(repoDir, ".gitignore", `${local}\n`);
+    fs.mkdirSync(path.dirname(path.join(repoDir, local)), { recursive: true });
+    fs.writeFileSync(path.join(repoDir, local), "private");
+    pushUpstream(incoming, "public");
+
+    expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(local);
+    expect(fs.readFileSync(path.join(repoDir, local), "utf8")).toBe("private");
+    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(head);
+  });
+
+  test("a blocked fast-forward restores staging even when another edit matches upstream", () => {
+    const repoDir = clone("checkout");
+    const peer = clone("peer");
+    commit(peer, "knowledge/hello.md", "identical");
+    commit(peer, "blocked", "incoming", true);
+    fs.writeFileSync(path.join(repoDir, "knowledge/hello.md"), "identical");
+    fs.writeFileSync(path.join(repoDir, "blocked"), "mine");
+    fs.writeFileSync(path.join(repoDir, "draft"), "staged");
+    git(["-C", repoDir, "add", "draft"]);
+    fs.writeFileSync(path.join(repoDir, "draft"), "unstaged");
+    const before = git(["-C", repoDir, "ls-files", "--stage"]);
+
+    expect(() => pullBundle({ name: "b", repoDir, writable: true })).toThrow(/blocked/);
+    expect(git(["-C", repoDir, "ls-files", "--stage"])).toBe(before);
+    expect(fs.readFileSync(path.join(repoDir, "draft"), "utf8")).toBe("unstaged");
+    expect(fs.readFileSync(path.join(repoDir, "blocked"), "utf8")).toBe("mine");
+  });
+
+  test("a standalone push refuses stale history, then publishes the merge without committing drafts", () => {
+    const repoDir = clone("checkout");
+    const target = { name: "b", repoDir, writable: true };
+    commit(repoDir, "one", "1");
+    const head = commit(repoDir, "two", "2");
+    fs.writeFileSync(path.join(repoDir, "draft"), "unstaged");
+    const remote = pushUpstream("theirs", "theirs");
+
+    expect(() => pushBundle(target)).toThrow(/git push failed/);
+    expect(() => pullBundle({ ...target, fastForwardOnly: true })).toThrow(/diverged/);
+    expect(git(["-C", repoDir, "rev-parse", "HEAD"])).toBe(head);
+    expect(pullBundle(target)).toEqual({ outcome: "merged" });
+    expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(remote);
+    expect(pushBundle(target).pushed).toBe(true);
+    expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(git(["-C", repoDir, "rev-parse", "HEAD"]));
+    expect(git(["-C", repoDir, "status", "--porcelain"])).toBe("?? draft");
+    expect(pushBundle(target).pushed).toBe(false);
+  });
+
   test("a dirty tracked file already holding the upstream's bytes is staged, then fast-forwarded", () => {
     const repoDir = clone("checkout");
     const upstream = pushUpstream("knowledge/hello.md", "the same edit\n");
@@ -83,8 +137,12 @@ describe("pullBundle", () => {
     expect(git(["-C", repoDir, "status", "--porcelain"])).toBe("");
   });
 
-  test("a dirty tracked file with other bytes than the upstream's refuses and keeps both", () => {
+  test.each([
+    "true",
+    "false",
+  ])("a dirty tracked file refuses incoming changes even with merge.autoStash=%s", (setting) => {
     const repoDir = clone("checkout");
+    git(["-C", repoDir, "config", "merge.autoStash", setting]);
     const head = git(["-C", repoDir, "rev-parse", "HEAD"]);
     pushUpstream("knowledge/hello.md", "upstream\n");
     fs.writeFileSync(path.join(repoDir, "knowledge", "hello.md"), "mine\n");
@@ -161,6 +219,16 @@ describe("akm bundle update", () => {
   });
 
   afterEach(() => daemon.stop());
+
+  test("explicit pull requires a Git checkout and only merges writable bundles", async () => {
+    const dir = clone("readonly");
+    saveConfig({
+      semanticSearchMode: "off",
+      bundles: { ro: { path: dir, writable: false }, files: { path: path.join(storage.root, "files") } },
+    });
+    await expect(akmUpdate({ target: "ro", pull: "merge" })).rejects.toThrow("requires a writable bundle");
+    await expect(akmUpdate({ target: "files", pull: "ff-only" })).rejects.toThrow("requires a git-backed bundle");
+  });
 
   test("pulls a path bundle whose directory is a git checkout", async () => {
     const dir = clone("mine");
@@ -274,7 +342,7 @@ describe("akm bundle update", () => {
     expect(git(["-C", own, "rev-parse", "origin/feature"])).toBe(git(["-C", own, "rev-parse", "main"]));
   }, 60_000);
 
-  test("update publishes a path bundle marked writable, and only pulls one that is writable by default", async () => {
+  test("update never publishes path bundles, including explicitly writable ones", async () => {
     const marked = clone("marked");
     const plain = clone("plain");
     saveConfig({
@@ -292,7 +360,10 @@ describe("akm bundle update", () => {
     ]);
     expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(published);
     expect((await bundleCli("update", "marked")).code).toBe(0);
-    expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(markedHead);
+    expect(git(["-C", marked, "rev-parse", "HEAD"])).toBe(markedHead);
+    expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(published);
+    expect((await bundleCli("update", "--all")).code).toBe(0);
+    expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(published);
   }, 60_000);
 
   test("sync commits a writable path bundle with no origin and succeeds; there is nowhere akm pushes", async () => {

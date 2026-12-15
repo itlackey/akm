@@ -881,3 +881,21 @@ describe("--detail agent", () => {
     expect(() => resolveOutputMode(["--detail", "huge"])).toThrow(/brief\|normal\|full\|agent/);
   });
 });
+
+describe("Git bundle output", () => {
+  test("status shows local changes and unknown tracking counts", () => {
+    const result = { name: "notes", branch: "main", upstream: null, ahead: null, behind: null, changes: ["a.md"] };
+    const shaped = shapeForCommand("bundle-status", result, "normal");
+    expect(shaped).toEqual({ ...result, shape: "bundle-status", ok: true, schemaVersion: 1 });
+    const text = formatPlain("bundle-status", shaped, "normal");
+    expect(text).toContain("ahead ?, behind ?");
+    expect(text).toContain("a.md");
+  });
+
+  test("push preserves the unsuccessful envelope and explains the rejection", () => {
+    const result = { name: "notes", ok: false, publication: "rejected", reason: "non-fast-forward" };
+    const shaped = shapeForCommand("bundle-push", result, "normal");
+    expect(shaped).toEqual({ ...result, shape: "bundle-push", schemaVersion: 1 });
+    expect(formatPlain("bundle-push", shaped, "normal")).toContain("rejected (non-fast-forward)");
+  });
+});

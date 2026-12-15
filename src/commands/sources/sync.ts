@@ -46,6 +46,13 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
   return result;
 }
 
+/** Sync one selection and refresh the index after incoming commits. */
+export async function syncOne(args: Parameters<typeof akmSync>[0]) {
+  const result = akmSync(args);
+  if (broughtCommits(result)) await rebuildIndex();
+  return result;
+}
+
 /**
  * Bare `akm sync`, the one command that keeps every git bundle current: {@link akmSync} for the primary bundle, then
  * for every other enabled bundle marked `writable: true`, then every enabled read-only git bundle is pulled
@@ -58,9 +65,7 @@ export async function akmSyncAll(args: { message?: string }) {
   const others = otherWritableBundles(config);
   const readOnly = readOnlyGitBundles(config);
   if (others.length === 0 && readOnly.length === 0) {
-    const result = akmSync(args);
-    if (broughtCommits(result)) await rebuildIndex();
-    return result;
+    return syncOne(args);
   }
   const [primary, ...rest] = [
     attempt(config.defaultBundle, () => akmSync(args)),
