@@ -4,19 +4,63 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { chromium, expect } from "@playwright/test";
-import { launchFixture } from "./support.mjs";
+import { createFixture } from "../scripts/fixture.mjs";
 
 test("the packaged hosted page uses only its frame's request function", { timeout: 120000 }, async (t) => {
   const { stage } = JSON.parse(execFileSync(process.execPath, ["scripts/package-web.mjs"], { encoding: "utf8" }));
   t.after(() => rm(stage, { recursive: true, force: true }));
-  const server = await launchFixture({ login: false });
-  t.after(() => server.stop());
+
   const browser = await chromium.launch();
   t.after(() => browser.close());
+  const fixture = await createFixture();
+  const original = process.env;
+  process.env = fixture.env;
+  t.after(() => {
+    process.env = original;
+    return fixture.cleanup();
+  });
+  await symlink(path.resolve("node_modules"), path.join(stage, "node_modules"), "junction");
+  const listeners = process.listenerCount("message");
+  const { operations, apiVersion } = await import(pathToFileURL(path.join(stage, "operations.js")).href);
+  const {
+    catalog,
+    resolveOperation,
+    apiVersion: version,
+  } = await import(pathToFileURL(path.join(stage, "catalog.js")).href);
+  assert.equal(process.listenerCount("message"), listeners);
+  assert.equal(apiVersion, 1);
+  assert.equal(version, apiVersion);
+  assert.deepEqual(catalog, JSON.parse(JSON.stringify(operations)));
+  assert.equal(catalog.postDesktopUsagePage.kind, "read");
+  assert.equal(catalog.postDocumentsCheck.kind, "read");
+  assert.equal(catalog.postDesktopFileSave.kind, "write");
+  assert.throws(() => resolveOperation("/api/session/link", { method: "POST" }));
+  assert.throws(() => resolveOperation("https://example.org/api/desktop", { method: "GET" }));
+  assert.deepEqual(resolveOperation("/api/proposals/a%20b?id=other", { method: "GET" }), {
+    name: "getProposalsId",
+    params: { id: "a b" },
+  });
+  assert.deepEqual(
+    resolveOperation("/api/proposals/a/reject", { method: "POST", body: '{"id":"other","reason":"test"}' }),
+    {
+      name: "postProposalsIdReject",
+      params: { id: "a", reason: "test" },
+    },
+  );
+  assert.equal((await operations.getProposalsId.run({})).status, 400);
+  assert.equal((await operations.postDesktopPreferences.run({ theme: "x".repeat(65536) })).status, 413);
+  await assert.rejects(operations.postDesktopFileSave.run({}, { signal: AbortSignal.abort() }), { name: "AbortError" });
+  const literal = "https://user:synthetic@example.test/";
+  await mkdir(path.join(fixture.root, "personal/env"));
+  await writeFile(path.join(fixture.root, "personal/env/example.env"), literal);
+  const revealed = await operations.postDesktopSensitiveReveal.run({ bundle: "personal", file: "env/example.env" });
+  assert.equal(revealed.data.content, literal);
+  let saved;
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
   const origin = "https://site.example";
@@ -41,17 +85,13 @@ test("the packaged hosted page uses only its frame's request function", { timeou
   let deny = true;
   await page.exposeFunction("hostCall", async (target, method, body, hasSignal) => {
     calls.push({ target, method, hasSignal });
-    const url = new URL(target, server.origin);
-    assert.equal(url.origin, server.origin);
     assert.ok(target.startsWith("/api/"));
     if (deny && target === "/api/desktop/file/save")
       return { status: 401, body: { error: "Access revoked", code: "DENIED" } };
-    const response = await fetch(url, {
-      method,
-      body,
-      headers: { ...server.headers, Origin: server.origin, "Content-Type": "application/json" },
-    });
-    return { status: response.status, body: await response.json() };
+    const { name, params } = resolveOperation(target, { method, body });
+    if (name === "postDesktopFileSave") saved = params;
+    const result = await operations[name].run(params);
+    return { status: result.ok ? 200 : result.status, body: result };
   });
   await page.goto(origin);
   const frame = page.frameLocator("iframe");
@@ -105,7 +145,10 @@ test("the packaged hosted page uses only its frame's request function", { timeou
   await expect(editor).toHaveValue(draft);
   await save.click();
   await expect(frame.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
-  assert.match(await readFile(server.documentPath, "utf8"), /Edited through the host/);
+  assert.match(await readFile(fixture.documentPath, "utf8"), /Edited through the host/);
+  const conflict = await operations.postDesktopFileSave.run(saved);
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.code, "ASSET_CONTENT_CHANGED");
   assert.ok(calls.some((c) => c.target.startsWith("/api/search?") && c.method === "GET"));
   assert.ok(calls.some((c) => c.target.startsWith("/api/desktop/file?") && c.hasSignal));
   assert.ok(calls.every((c) => !c.target.startsWith("/api/session")));

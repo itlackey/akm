@@ -57,3 +57,37 @@ type HostedRequest = (
 - Authenticate every operation and resolve the selected instance server-side. Never accept a browser-selected upstream URL. Only expose operations the caller is authorized to perform. Test the startup requests as well as the editor. The page loads the same views as standalone Web and has no restricted profile.
 
 The [browser test](../tests/hosted-client.test.mjs) uses the packaged page, a simulated parent and a real AKM fixture. It demonstrates search, edit, denial, recovery and save without publishing an assistant endpoint.
+
+## Run operations inside a trusted process
+
+A host with an existing RPC connection can use the same Web handlers without starting a Web server. Pin the same package on both ends. Use the catalog on the calling side and load the operations **only inside the selected owner's environment**. Each process uses one AKM configuration. The operations provide full owner access without an HTTP login. Authorize every caller before dispatch, including callers with direct access to the RPC connection.
+
+```js
+// Calling side, after the host authorizes the selected owner and instance.
+import { apiVersion, resolveOperation } from "akm-web/catalog";
+
+async function request(path, init) {
+  const { name, params } = resolveOperation(path, init);
+  const result = await callOwnerOperation(apiVersion, name, params, init.signal);
+  return Response.json(result, {
+    status: result.ok ? 200 : result.status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+```
+
+`callOwnerOperation` is the host's authenticated transport. The resolver checks the method and path against the packaged catalog, decodes the query or JSON body and gives a matched proposal ID precedence. Unknown routes, including session endpoints, throw. Never fall back to a different connection.
+
+```js
+// Inside the owner's process. The host supplies registerOwnerMethod.
+import { apiVersion, operations } from "akm-web/operations";
+
+for (const [name, operation] of Object.entries(operations)) {
+  registerOwnerMethod(apiVersion, name, (params, signal) => operation.run(params, { signal }));
+}
+```
+
+- Require version 1 on both sides. The `catalog` export of `akm-web/catalog` contains each method's `path`, `method` and `kind`. Generate registrations from the installed package. Review changes to the available operations when upgrading.
+- Use `kind` for lifecycle tracking only. Keep writes alive until they settle. Reads include page telemetry, document checks and explicit secret reveal. Never grant access based on this flag.
+- Pass a JSON object. The handler returns `{ ok: true, data }` or `{ ok: false, status, code, error }`. Preserve file contents and error codes. Keep sensitive results out of logs and caches.
+- A pre-aborted signal prevents dispatch. Disconnecting after dispatch may still leave a completed write. Read the current revision before retrying.

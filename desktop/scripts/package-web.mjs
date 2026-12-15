@@ -10,6 +10,7 @@ import { chmod, cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/pr
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "vite";
 import { releaseRefusal } from "./release-guard.mjs";
 
 /** The published package name; the one place to change it. */
@@ -62,6 +63,34 @@ await writeFile(
   path.join(stage, "hosted.html"),
   shell.replace("%sveltekit.head%", '<meta name="akm-hosted">').replace("%sveltekit.body%", start),
 );
+// Bundle the route handlers without a SvelteKit server or launcher. Resolve the same
+// workspace dependency as the installed Web package.
+const output = await mkdtemp(path.join(root, ".svelte-kit/operations-"));
+try {
+  await build({
+    root,
+    configFile: false,
+    logLevel: "error",
+    build: {
+      ssr: path.join(root, "src/lib/server/operations.ts"),
+      outDir: output,
+      rolldownOptions: { output: { entryFileNames: "operations.js" } },
+    },
+  });
+  const module = path.join(output, "operations.js");
+  const { apiVersion, operations } = await import(pathToFileURL(module).href);
+  await cp(output, stage, { recursive: true });
+  await writeFile(
+    path.join(stage, "catalog.js"),
+    `import { createResolver } from "./server/catalog.mjs";
+export const apiVersion = ${apiVersion};
+export const catalog = ${JSON.stringify(operations, null, 2)};
+export const resolveOperation = createResolver(catalog);
+`,
+  );
+} finally {
+  await rm(output, { recursive: true, force: true });
+}
 await chmod(path.join(stage, "server/server.mjs"), 0o755);
 await writeFile(
   path.join(stage, "package.json"),
@@ -73,6 +102,7 @@ await writeFile(
       license: "MPL-2.0",
       type: "module",
       repository: { type: "git", url: "git+https://github.com/itlackey/akm.git", directory: "desktop" },
+      exports: { "./operations": "./operations.js", "./catalog": "./catalog.js", "./*": "./*" },
       bin: { "akm-web": "server/server.mjs" },
       dependencies: { "akm-cli": version, "jsonc-parser": manifest.dependencies["jsonc-parser"] },
       engines: { node: manifest.engines.node },
@@ -105,6 +135,7 @@ prints one JSON line, \`{"type":"ready","origin":"…"}\`, which carries no cred
 
 For a same-origin iframe using a host request function, serve \`hosted.html\` and the matching
 \`build/client/_app/\` assets as described in the [hosted client guide](https://github.com/itlackey/akm/blob/main/desktop/docs/hosted-client.md).
+Trusted hosts can use \`akm-web/catalog\` for routing and \`akm-web/operations\` for in-process owner access.
 Keep the server files private.
 
 There are three ways in:
