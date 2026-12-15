@@ -70,3 +70,34 @@ test("edits hidden from status by assume-unchanged cannot be deleted", async () 
   await expect(remove()).rejects.toThrow(/hidden/);
   expect(fs.readFileSync(path.join(repo, "README.md"), "utf8")).toBe("hidden draft");
 });
+
+test("a redirected core.worktree cannot hide drafts in the selected checkout", async () => {
+  const other = path.join(storage.root, "other");
+  fs.mkdirSync(other);
+  fs.copyFileSync(path.join(repo, "README.md"), path.join(other, "README.md"));
+  fs.writeFileSync(path.join(repo, "draft"), "local draft");
+  git(repo, ["config", "core.worktree", other]);
+  expect(git(repo, ["status", "--porcelain"])).toBe("");
+  await expect(remove()).rejects.toThrow(/checkout root/);
+  expect(fs.readFileSync(path.join(repo, "draft"), "utf8")).toBe("local draft");
+});
+
+test("a detached draft reachable only via the reflog blocks deletion", async () => {
+  const branch = git(repo, ["branch", "--show-current"]).trim();
+  git(repo, ["checkout", "--detach"]);
+  fs.writeFileSync(path.join(repo, "README.md"), "detached draft");
+  git(repo, ["-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-am", "draft"]);
+  git(repo, ["checkout", branch]);
+  await expect(remove()).rejects.toThrow(/origin/);
+  expect(git(repo, ["show", "HEAD@{1}:README.md"])).toBe("detached draft");
+});
+
+test("an embedded submodule with no .git/modules directory blocks deletion", async () => {
+  const nested = path.join(repo, "nested");
+  makeGitRepo({ dir: nested });
+  git(repo, ["add", "nested"]);
+  git(repo, ["-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-m", "gitlink"]);
+  git(repo, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+  await expect(remove()).rejects.toThrow(/submodule/);
+  expect(fs.existsSync(path.join(nested, ".git"))).toBe(true);
+});

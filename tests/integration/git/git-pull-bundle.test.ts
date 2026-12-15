@@ -14,7 +14,7 @@ import { loadConfig, saveConfig } from "../../../src/core/config/config";
 import { getDataDir } from "../../../src/core/paths";
 import { inspectWriteTarget } from "../../../src/core/write-source";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
-import { pullBundle, pushBundle } from "../../../src/sources/providers/git-pull";
+import { publishBundle, pullBundle, pushBundle } from "../../../src/sources/providers/git-pull";
 import { saveGitStash } from "../../../src/sources/providers/git-stash";
 import { runCliCapture } from "../../_helpers/cli";
 import { type GitDaemon, startGitDaemon } from "../../_helpers/git-daemon";
@@ -106,6 +106,67 @@ describe("pullBundle", () => {
     expect(git(["-C", repoDir, "ls-files", "--stage"])).toBe(before);
     expect(fs.readFileSync(path.join(repoDir, "draft"), "utf8")).toBe("unstaged");
     expect(fs.readFileSync(path.join(repoDir, "blocked"), "utf8")).toBe("mine");
+  });
+
+  test.each([
+    "checkout -qb other",
+    "reset -q --hard HEAD~1",
+  ])("sync refuses a checkout changed during fetch by %s", (command) => {
+    const repoDir = clone("checkout");
+    commit(repoDir, "private", "mine");
+    const remote = pushUpstream("theirs", "upstream");
+    // Git runs this command in the checkout before serving the bare remote.
+    git(["-C", repoDir, "config", "remote.origin.uploadpack", `git ${command} && git-upload-pack`]);
+    const result = publishBundle({ name: "b", repoDir, writable: true, path: true });
+    expect(result).toMatchObject({ reason: expect.stringContaining("changed during fetch") });
+    expect(fs.existsSync(path.join(repoDir, "theirs"))).toBe(false);
+    expect(git(["--git-dir", bare, "branch", "--format=%(refname:short)"])).toBe("main");
+    expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(remote);
+  });
+
+  test.each([true, false])("sync does not publish a later commit from a post-merge hook (diverged=%s)", (diverged) => {
+    const repoDir = clone("checkout");
+    if (diverged) commit(repoDir, "private", "mine");
+    const remote = pushUpstream("theirs", "upstream");
+    fs.writeFileSync(
+      path.join(repoDir, ".git", "hooks", "post-merge"),
+      "#!/bin/sh\ngit -c user.name=test -c user.email=test@example.org commit --allow-empty -qm draft\n",
+      { mode: 0o755 },
+    );
+    const result = publishBundle({ name: "b", repoDir, writable: true, path: true });
+    expect(git(["-C", repoDir, "log", "-1", "--format=%s"])).toBe("draft");
+    expect(git(["--git-dir", bare, "rev-parse", "main"])).toBe(remote);
+    expect(result.publication).toBe("integration-failed");
+  });
+
+  test("a repository named origin cannot stand in for a missing remote", () => {
+    const repoDir = clone("checkout");
+    git(["-C", repoDir, "remote", "remove", "origin"]);
+    git(["-C", repoDir, "init", "-q", "--bare", "origin"]);
+    expect(() => pushBundle({ name: "b", repoDir, writable: true, path: true })).toThrow(/no origin/);
+    expect(git(["-C", repoDir, "--git-dir", "origin", "branch"])).toBe("");
+  });
+
+  test("push only sends the branch even with push.followTags enabled", () => {
+    const repoDir = clone("checkout");
+    commit(repoDir, "mine", "mine");
+    git(["-C", repoDir, "tag", "-a", "draft", "-m", "draft"]);
+    git(["-C", repoDir, "config", "push.followTags", "true"]);
+    expect(pushBundle({ name: "b", repoDir, writable: true }).pushed).toBe(true);
+    expect(git(["--git-dir", bare, "tag"])).toBe("");
+  });
+
+  test.each([
+    ["merge.ff", "only"],
+    ["branch.main.mergeOptions", "--no-commit"],
+    ["branch.main.mergeOptions", "--squash"],
+  ])("a divergent merge commits both parents despite %s=%s", (key, value) => {
+    const repoDir = clone("checkout");
+    const own = commit(repoDir, "mine", "mine");
+    const remote = pushUpstream("theirs", "upstream");
+    git(["-C", repoDir, "config", key, value]);
+    expect(pullBundle({ name: "b", repoDir, writable: true })).toEqual({ outcome: "merged" });
+    expect(git(["-C", repoDir, "log", "-1", "--format=%P"])).toBe(`${own} ${remote}`);
   });
 
   test("a standalone push refuses stale history, then publishes the merge without committing drafts", () => {

@@ -32,7 +32,7 @@ import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { ParsedNpmRef } from "../../registry/types";
-import { gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
+import { beforeGitRefresh, gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
 import { type PullResult, pullBundle } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
@@ -373,7 +373,6 @@ export async function akmUpdate(input?: {
   pull?: "ff-only" | "merge";
   stashDir?: string;
 }): Promise<UpdateResponse> {
-  const stashDir = input?.stashDir ?? resolveStashDir();
   const target = input?.target?.trim();
   const all = input?.all === true;
   const force = input?.force === true;
@@ -400,6 +399,12 @@ export async function akmUpdate(input?: {
       throw new UsageError("Pull --merge requires a writable bundle.");
     }
   }
+  const initialDir =
+    input?.stashDir ??
+    beforeGitRefresh(
+      config,
+      sources.map((source) => source.name),
+    );
   const managedByKey = managedInstalls(config);
 
   const processed: UpdateResultItem[] = [];
@@ -486,6 +491,7 @@ export async function akmUpdate(input?: {
     }
   }
 
+  const stashDir = initialDir ?? resolveStashDir();
   const index = await withIndexBuildLock((build) =>
     withAssetMutationLease("source-update", async () => {
       for (const { managed, synced } of fetched) {

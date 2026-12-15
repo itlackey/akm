@@ -8,6 +8,8 @@ import { bundles, sensitive } from "akm-cli/workspace";
 await bundles.add({ source: "https://example.org/team/project.git", name: "project", writable: true });
 ```
 
+If a host already has the registration but lacks its checkout, `akm bundle pull project` clones the missing checkout and rebuilds the index. To publish a writable bundle, name it explicitly with `akm bundle sync project`. Bare sync can publish other writable bundles in 0.10.
+
 Keep host metadata outside the checkout. A trusted host can supply a literal map for a child process without writing an env file.
 
 ```ts

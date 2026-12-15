@@ -117,3 +117,55 @@ describe("akm bundle add --provider git", () => {
     expect(fs.existsSync(path.join(checkout, "skills", "private-demo", "SKILL.md"))).toBe(true);
   });
 });
+
+describe("sync of a managed Git default", () => {
+  const remote = "https://fixture.invalid/project.git";
+
+  test("a read-only default is pulled once without attempting a commit", async () => {
+    const fixture = createRemoteFixture();
+    await withEnv(
+      {
+        HOME: storage.root,
+        AKM_BUNDLE_DIR: undefined,
+        GIT_ALLOW_PROTOCOL: "file",
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: `url.${pathToFileURL(fixture).href}.insteadOf`,
+        GIT_CONFIG_VALUE_0: remote,
+      },
+      async () => {
+        const added = await runCliCapture(["bundle", "add", remote, "--name", "project"]);
+        expect(added.code, added.stderr).toBe(0);
+        fs.writeFileSync(path.join(fixture, "incoming"), "remote");
+        git(["-C", fixture, "add", "incoming"]);
+        git(["-C", fixture, "commit", "-m", "incoming"]);
+        const sync = await runCliCapture(["sync"]);
+        expect(sync.code, sync.stderr).toBe(0);
+        expect(JSON.parse(sync.stdout).bundles).toEqual([
+          { name: "project", readOnly: true, outcome: "fast-forwarded" },
+        ]);
+        expect(fs.readFileSync(path.join(resolveStashDir(), "incoming"), "utf8")).toBe("remote");
+      },
+    );
+  });
+
+  test("unnamed local sync commits a nested Git default and respects the working directory override", async () => {
+    const checkout = path.join(getDataDir(), "bundles", "project");
+    git(["clone", createRemoteFixture(), checkout]);
+    git(["-C", checkout, "config", "user.name", "AKM Test"]);
+    git(["-C", checkout, "config", "user.email", "akm@example.test"]);
+    saveConfig({
+      semanticSearchMode: "off",
+      defaultBundle: "project",
+      bundles: { project: { git: remote, root: "skills", writable: true } },
+    });
+    fs.writeFileSync(path.join(checkout, "skills", "draft"), "work");
+    const override = await withEnv({ AKM_BUNDLE_DIR: storage.stashDir }, () =>
+      runCliCapture(["bundle", "sync", "--no-push"]),
+    );
+    expect(JSON.parse(override.stdout).committed).toBe(false);
+    const sync = await withEnv({ AKM_BUNDLE_DIR: undefined }, () => runCliCapture(["bundle", "sync", "--no-push"]));
+    expect(sync.code, sync.stderr).toBe(0);
+    expect(JSON.parse(sync.stdout).committed).toBe(true);
+    git(["-C", checkout, "show", "HEAD:skills/draft"]);
+  });
+});

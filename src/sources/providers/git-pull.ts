@@ -60,6 +60,13 @@ const GIT_PUSH_TIMEOUT_MS = 120_000;
 export function pullBundle(target: PullTarget): PullResult {
   const fetched = fetchBundle(target);
   if ("skipped" in fetched) return fetched;
+  return integrateBundle(target, fetched);
+}
+
+function integrateBundle(
+  target: PullTarget,
+  fetched: Exclude<ReturnType<typeof fetchBundle>, { skipped: string }>,
+): { outcome: PullOutcome } {
   const { repoDir } = target;
   const { head, branch, upstream, subject } = fetched;
   if (isAncestor(repoDir, upstream, head)) return { outcome: "unchanged" };
@@ -73,6 +80,10 @@ export function pullBundle(target: PullTarget): PullResult {
     );
   }
   return withAssetMutationLeaseSync("source-update", () => {
+    // Fetch and waiting for the lease both leave time for a different writer.
+    const current = checkedBranch(target);
+    if (current.branch !== branch || current.head !== head)
+      throw localWorkError(`${subject}: checkout changed during fetch; retry`);
     const staged = stageAlreadyUpstream(repoDir, subject, upstream);
     const result = integrateFetchedUpstream(repoDir, "origin", head, upstream);
     if ("blocked" in result) {
@@ -135,11 +146,20 @@ export function fetchBundle(target: PullTarget) {
 export function publishBundle(target: PullTarget) {
   let outcome: PullOutcome | undefined;
   try {
-    const pulled = pullBundle(target);
-    if ("skipped" in pulled) return { publication: "blocked", reason: `not pushed: ${pulled.skipped}` } as const;
-    outcome = pulled.outcome;
+    const fetched = fetchBundle(target);
+    if ("skipped" in fetched) return { publication: "blocked", reason: `not pushed: ${fetched.skipped}` } as const;
+    outcome = integrateBundle(target, fetched).outcome;
     const { branch, head } = checkedBranch(target);
-    if (head === readOptionalHead(target.repoDir, `refs/remotes/origin/${branch}`)) {
+    // Only publish the original tip or the merge of the two checked commits. A
+    // post-merge hook or a concurrent writer can already have made another commit.
+    const expected =
+      outcome === "merged"
+        ? runGit(["-C", target.repoDir, "log", "-1", "--format=%P", head]).stdout.trim() ===
+          `${fetched.head} ${fetched.upstream}`
+        : head === (outcome === "unchanged" ? fetched.head : fetched.upstream);
+    if (branch !== fetched.branch || !expected)
+      throw localWorkError(`${fetched.subject}: checkout changed during fetch; retry`);
+    if (head === fetched.upstream) {
       return {
         outcome,
         publication: "up-to-date",
@@ -166,10 +186,15 @@ export function pushBundle(target: PullTarget) {
 function pushCommit(target: PullTarget, head: string, branch: string) {
   if (!target.writable) throw localWorkError(`Git bundle "${target.name}" is read-only`);
   const { repoDir } = target;
-  const push = runGit(["-C", repoDir, "push", "--porcelain", "origin", `${head}:refs/heads/${branch}`], {
-    timeout: GIT_PUSH_TIMEOUT_MS,
-    env: target.env,
-  });
+  if (runGit(["-C", repoDir, "remote", "get-url", "--push", "origin"]).status !== 0)
+    throw new ConfigError(`Git bundle "${target.name}" has no origin to push to.`);
+  const push = runGit(
+    ["-C", repoDir, "push", "--porcelain", "--no-follow-tags", "origin", `${head}:refs/heads/${branch}`],
+    {
+      timeout: GIT_PUSH_TIMEOUT_MS,
+      env: target.env,
+    },
+  );
   if (push.status !== 0) {
     const rejected = push.stdout?.split("\n").find((line) => line.startsWith("!\t"));
     const reason = rejected?.split("\t")[2] || push.stderr?.trim() || "unknown error";

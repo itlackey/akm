@@ -4,10 +4,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { isWithin } from "../core/common";
+import { isWithin, safeRealpath } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
-import { findGitRepoRoot, operationInProgress } from "../core/git-path-safety";
+import { operationInProgress } from "../core/git-path-safety";
 import { runGit } from "../core/git-run";
 import { bundleCheckoutDir, getBundlesDir, workingBundleDir } from "../core/paths";
 import { readBundleGitStatus } from "./git-read";
@@ -48,16 +48,20 @@ function inspect(name: string, paths: string[]) {
 }
 
 function removalBlocker(dir: string): string | null {
-  if (findGitRepoRoot(dir, dir) !== dir) return "Cannot verify the checkout root.";
+  const root = runGit(["-C", dir, "rev-parse", "--show-toplevel"]);
+  if (root.status !== 0 || safeRealpath(root.stdout.replace(/\n$/, "")) !== safeRealpath(dir))
+    return "Cannot verify the checkout root.";
   const operation = operationInProgress(dir);
   if (operation) return operation;
   // asset-io: install Git worktree metadata
   if (["worktrees", "modules"].some((child) => fs.existsSync(path.join(dir, ".git", child))))
     return "This checkout owns linked worktrees or submodules.";
   // A clean status misses assume-unchanged and skip-worktree files.
-  const tracked = runGit(["-C", dir, "ls-files", "-v", "-z"]);
-  if (tracked.status !== 0 || tracked.stdout.split("\0").some((entry) => /^[a-zS] /.test(entry)))
-    return "Cannot rule out edits hidden from Git status.";
+  const tracked = runGit(["-C", dir, "ls-files", "-v", "--stage", "-z"]);
+  if (tracked.status !== 0) return "Cannot inspect tracked files.";
+  const entries = tracked.stdout.split("\0");
+  if (entries.some((entry) => /^. 160000 /.test(entry))) return "This checkout contains submodules.";
+  if (entries.some((entry) => /^[a-zS] /.test(entry))) return "Cannot rule out edits hidden from Git status.";
   const status = runGit([
     "-C",
     dir,
@@ -69,8 +73,8 @@ function removalBlocker(dir: string): string | null {
   ]);
   if (status.status !== 0) return "Cannot inspect the checkout.";
   if (status.stdout) return `Uncommitted or ignored files remain: ${status.stdout.trim()}`;
-  // Include detached HEAD, side branches and stashes. Only cached origin refs count as published.
-  const local = runGit(["-C", dir, "rev-list", "-1", "HEAD", "--all", "--not", "--remotes=origin"]);
+  // Include detached HEAD, side branches, stashes and reflog-only drafts. Only cached origin refs count as published.
+  const local = runGit(["-C", dir, "rev-list", "-1", "HEAD", "--all", "--reflog", "--not", "--remotes=origin"]);
   if (local.status !== 0) return "Cannot verify the checkout's history.";
   return local.stdout ? "Commits are missing from the last fetched origin." : null;
 }

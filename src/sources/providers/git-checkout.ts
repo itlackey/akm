@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isBundleSlug } from "../../core/asset/asset-ref";
-import { toErrorMessage } from "../../core/common";
+import { resolveStashDir, toErrorMessage } from "../../core/common";
 import { type AkmConfig, getSources, resolveSecret, type SourceConfigEntry } from "../../core/config/config";
 import { ConfigError, UsageError } from "../../core/errors";
 import { findGitRepoRoot } from "../../core/git-path-safety";
@@ -19,6 +19,20 @@ import { assertCheckoutHasNoLocalWork, classifyCloneFailure } from "./git-instal
 import { getCachePaths, parseGitRepoUrl } from "./git-provider";
 import { currentBranch, type PullResult, pullBundle } from "./git-pull";
 import { deletableSnapshotDir } from "./install-dir";
+
+/** A managed default can be missing on a fresh host. Resolve its directory after the operation clones it. */
+export function beforeGitRefresh(config: AkmConfig, targets: (string | undefined)[]): string | undefined {
+  const key = config.defaultBundle;
+  if (
+    key &&
+    targets.includes(key) &&
+    config.bundles?.[key]?.git &&
+    !process.env.AKM_BUNDLE_DIR?.trim() &&
+    !fs.existsSync(bundleCheckoutDir(key))
+  )
+    return undefined;
+  return resolveStashDir();
+}
 
 /** Where a git bundle's checkout is on disk. */
 interface GitBundleCheckout {

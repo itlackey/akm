@@ -2348,10 +2348,11 @@ so does a push the remote refuses (`not pushed: git push failed: …`). The sync
 checkout on another branch than the one it follows is refused before anything is
 committed (exit 78; see [`bundle update`](#bundle-update)), and so is any akm write into it.
 
-A read-only git bundle is refused (exit 2, `Git bundle "<name>" is read-only; only
+A named read-only git bundle is refused (exit 2, `Git bundle "<name>" is read-only; only
 writable bundles are synced.`) and nothing is committed in its clone: a commit there
 would make every later `bundle update` of it refuse.
 
+If the default is a read-only Git bundle, bare sync pulls it once and skips the commit step for it.
 Without a name, `akm sync` also syncs every other enabled bundle marked
 `writable: true`, git or path, exactly as `akm sync <name>` would: it commits every unignored change, pulls, and
 pushes. What akm's own writes committed there (a write into a writable git bundle

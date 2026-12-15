@@ -26,7 +26,12 @@ import { deriveBundleId } from "../../indexer/installations";
 import { readLockfile, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, toReadableLocalId } from "../../registry/resolve";
 import type { InstalledBundle, ParsedGithubRef, ParsedGitRef } from "../../registry/types";
-import { dropCheckoutForRef, gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
+import {
+  beforeGitRefresh,
+  dropCheckoutForRef,
+  gitBundleCheckout,
+  updateBundleCheckout,
+} from "../../sources/providers/git-checkout";
 import { parseGitRepoUrl } from "../../sources/providers/git-provider";
 import { currentBranch } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir } from "../../sources/providers/install-dir";
@@ -337,7 +342,7 @@ async function addRegistryStash({
   if (parsedRef.source === "git" || parsedRef.source === "github") {
     let stashDir: string | undefined;
     try {
-      stashDir = resolveStashDir();
+      stashDir = beforeGitRefresh(currentConfig, [existingBundleKey]);
     } catch (error) {
       // Without an existing working directory, the first clone becomes the working bundle.
       if (currentConfig.defaultBundle || !(error instanceof ConfigError && error.code === "STASH_DIR_NOT_FOUND"))
