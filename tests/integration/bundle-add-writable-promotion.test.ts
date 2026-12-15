@@ -189,7 +189,7 @@ describe("bundle add --writable on an existing read-only Git bundle (#1296)", ()
     expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(upstream);
   }, 60_000);
 
-  test("bundle update publishes a writable bundle's local-ahead HEAD to origin", async () => {
+  test("bundle update keeps a writable bundle's local-ahead HEAD private", async () => {
     await promote();
     const root = checkout();
     git(["-C", root, "config", "user.name", "akm-test"]);
@@ -198,18 +198,19 @@ describe("bundle add --writable on an existing read-only Git bundle (#1296)", ()
     fs.writeFileSync(path.join(root, "knowledge", "local.md"), "local commit\n");
     git(["-C", root, "add", "knowledge/local.md"]);
     git(["-C", root, "commit", "-m", "local"]);
+    const upstream = git(["--git-dir", originDir, "rev-parse", "main"]).trim();
     const localHead = git(["-C", root, "rev-parse", "HEAD"]).trim();
 
     const result = await update();
     expect(result.code, result.stderr).toBe(0);
     expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(localHead);
-    expect(git(["--git-dir", originDir, "rev-parse", "main"]).trim()).toBe(localHead);
+    expect(git(["--git-dir", originDir, "rev-parse", "main"]).trim()).toBe(upstream);
     expect(JSON.parse(result.stdout).plainSynced).toEqual([
-      expect.objectContaining({ branch: "main", revision: localHead, outcome: "pushed", ahead: 0, uncommitted: 0 }),
+      expect.objectContaining({ branch: "main", revision: localHead, outcome: "unchanged", ahead: 1, uncommitted: 0 }),
     ]);
   }, 60_000);
 
-  test("each bundle update publishes the commits made since the last one", async () => {
+  test("bundle update --all merges writable bundles without publishing local commits", async () => {
     await promote();
     const root = checkout();
     git(["-C", root, "config", "user.name", "akm-test"]);
@@ -218,16 +219,13 @@ describe("bundle add --writable on an existing read-only Git bundle (#1296)", ()
     fs.writeFileSync(path.join(root, "knowledge", "local.md"), "first local commit\n");
     git(["-C", root, "add", "knowledge/local.md"]);
     git(["-C", root, "commit", "-m", "first local"]);
-    const first = await update();
-    expect(first.code, first.stderr).toBe(0);
-    fs.appendFileSync(path.join(root, "knowledge", "local.md"), "second local commit\n");
-    git(["-C", root, "commit", "-am", "second local"]);
     const head = git(["-C", root, "rev-parse", "HEAD"]).trim();
-
-    const result = await update();
+    const upstream = pushUpstream({ "knowledge/new.md": "new\n" });
+    const result = await withTTY(false, () => runCliCapture(["bundle", "update", "--all"]));
     expect(result.code, result.stderr).toBe(0);
-    expect(git(["-C", root, "rev-parse", "HEAD"]).trim()).toBe(head);
-    expect(git(["--git-dir", originDir, "rev-parse", "main"]).trim()).toBe(head);
+    expect(git(["-C", root, "rev-parse", "HEAD^1"]).trim()).toBe(head);
+    expect(git(["-C", root, "rev-parse", "HEAD^2"]).trim()).toBe(upstream);
+    expect(git(["--git-dir", originDir, "rev-parse", "main"]).trim()).toBe(upstream);
   }, 60_000);
 
   test("bundle update refuses safely when a live edit overlapping the update lands just before the fast-forward", async () => {

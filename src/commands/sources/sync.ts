@@ -37,12 +37,21 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
   if (bundle?.type === "git" && !resolveWritable(bundle)) {
     throw new UsageError(`Git bundle "${bundle.name}" is read-only; only writable bundles are synced.`);
   }
-  const target = args.name === undefined ? undefined : bundle;
+  // A managed Git default can have a nested content root. Sync the checkout as a named sync would.
+  const managedDefault = bundle?.type === "git" && !process.env.AKM_BUNDLE_DIR?.trim();
+  const target = args.name !== undefined || managedDefault ? bundle : undefined;
   const result = saveGitStash(target, args.message, bundle && resolveWritable(bundle), { push: args.push !== false });
   appendEvent({
     eventType: "sync",
     metadata: { name: args.name ?? null, message: args.message ?? null },
   });
+  return result;
+}
+
+/** Sync one selection and refresh the index after incoming commits. */
+export async function syncOne(args: Parameters<typeof akmSync>[0]) {
+  const result = akmSync(args);
+  if (broughtCommits(result)) await rebuildIndex();
   return result;
 }
 
@@ -58,14 +67,15 @@ export async function akmSyncAll(args: { message?: string }) {
   const others = otherWritableBundles(config);
   const readOnly = readOnlyGitBundles(config);
   if (others.length === 0 && readOnly.length === 0) {
-    const result = akmSync(args);
-    if (broughtCommits(result)) await rebuildIndex();
-    return result;
+    return syncOne(args);
   }
+  const primaryReadOnly = readOnly.find((bundle) => bundle.name === config.defaultBundle);
   const [primary, ...rest] = [
-    attempt(config.defaultBundle, () => akmSync(args)),
+    attempt(config.defaultBundle, () => (primaryReadOnly ? pullReadOnly(primaryReadOnly) : akmSync(args))),
     ...others.map((name) => attempt(name, () => akmSync({ name, message: args.message }))),
-    ...readOnly.map((bundle) => attempt(bundle.name, () => pullReadOnly(bundle))),
+    ...readOnly
+      .filter((bundle) => bundle !== primaryReadOnly)
+      .map((bundle) => attempt(bundle.name, () => pullReadOnly(bundle))),
   ];
   if ([primary, ...rest].some((entry) => "result" in entry && broughtCommits(entry.result))) await rebuildIndex();
   const bundles = [primary, ...rest].map((entry) => ("error" in entry ? entry : { name: entry.name, ...entry.result }));

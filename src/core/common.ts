@@ -8,7 +8,7 @@ import path from "node:path";
 import { convertBundleComponents } from "../migrate/steps/config-file/convert-bundle-components";
 import { ConfigError } from "./errors";
 import { readTextFile, stripJsonComments } from "./jsonc";
-import { getConfigPath, getDefaultStashDir } from "./paths";
+import { getConfigPath, getDefaultStashDir, workingBundleDir } from "./paths";
 import { isTerminal } from "./stdio";
 
 export { readTextFile, stripJsonComments } from "./jsonc";
@@ -267,19 +267,20 @@ function readStashDirFromConfig(): string | undefined {
     if (typeof parsed !== "object" || parsed === null) return undefined;
     const raw = parsed as Record<string, unknown>;
     // The primary stash is the
-    // `defaultBundle`'s filesystem `path`. Read it directly (no config module
+    // `defaultBundle`'s path or managed Git checkout. Read it directly (no config module
     // import) so the primary-stash location survives the stashDir → bundles
     // migration without a runtime rewire.
     // TODO(0.11:reader-conversions): `components` is lifted in memory; `akm migrate apply` rewrites it
     // (configFile). Removed in 0.11.
     const bundles = convertBundleComponents(raw).config.bundles as
-      | Record<string, { path?: string; root?: string }>
+      | Record<string, { path?: string; root?: string; git?: string }>
       | undefined;
     const defaultBundle = raw.defaultBundle;
-    const selectedBundle = typeof defaultBundle === "string" ? bundles?.[defaultBundle] : undefined;
-    const selectedBundlePath = typeof selectedBundle?.path === "string" ? selectedBundle.path : undefined;
-    if (bundles && typeof bundles === "object" && typeof defaultBundle === "string" && selectedBundlePath?.trim()) {
-      const bundlePath = selectedBundlePath.trim();
+    if (typeof defaultBundle !== "string") return undefined;
+    const selectedBundle = bundles?.[defaultBundle];
+    const dir = workingBundleDir(defaultBundle, selectedBundle);
+    if (typeof dir === "string" && dir.trim()) {
+      const bundlePath = dir.trim();
       if (typeof selectedBundle?.root !== "string") return bundlePath;
       const bundleRoot = path.resolve(bundlePath);
       const root = path.resolve(bundleRoot, selectedBundle.root);

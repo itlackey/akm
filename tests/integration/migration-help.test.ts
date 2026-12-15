@@ -61,6 +61,7 @@ describe("migration help", () => {
       "0.9.0",
       "0.9.2",
       "0.10.261022",
+      "0.10.261207",
     ]) {
       expect(bundled).toContain(version);
       const result = renderMigrationHelp(version, undefined);

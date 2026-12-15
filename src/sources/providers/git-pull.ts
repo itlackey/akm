@@ -15,6 +15,7 @@ export interface PullTarget {
   /** The checkout's top level. */
   repoDir: string;
   writable: boolean;
+  fastForwardOnly?: boolean;
   /**
    * A path bundle: its repository is the person's, so it follows whatever branch is checked out, and one with no branch
    * on origin to follow is skipped, not a failure.
@@ -28,16 +29,18 @@ export interface PullTarget {
 
 export class GitStashPushError extends Error {
   readonly commit: string;
+  readonly rejected: boolean;
 
-  constructor(message: string, commit: string) {
+  constructor(message: string, commit: string, rejected = false) {
     super(message);
     this.name = "GitStashPushError";
     this.commit = commit;
+    this.rejected = rejected;
   }
 }
 
-/** What {@link pullBundle} or {@link publishBundle} did: skipped (a path bundle with nothing to follow), or pulled and maybe pushed. */
-export type PullResult = { skipped: string } | { outcome: PullOutcome; pushed?: boolean; output?: string };
+/** What {@link pullBundle} did, including a path bundle with nothing to follow. */
+export type PullResult = { skipped: string } | { outcome: PullOutcome };
 
 const FETCH_TIMEOUT_MS = 120_000;
 const GIT_PUSH_TIMEOUT_MS = 120_000;
@@ -54,16 +57,64 @@ const GIT_PUSH_TIMEOUT_MS = 120_000;
  *   A dirty tracked file already holding exactly what the upstream brings is staged first, so git takes it as merged;
  *   any other local change in the way refuses.
  */
-export function pullBundle(target: PullTarget): { skipped: string } | { outcome: PullOutcome } {
+export function pullBundle(target: PullTarget): PullResult {
+  const fetched = fetchBundle(target);
+  if ("skipped" in fetched) return fetched;
+  return integrateBundle(target, fetched);
+}
+
+function integrateBundle(
+  target: PullTarget,
+  fetched: Exclude<ReturnType<typeof fetchBundle>, { skipped: string }>,
+): { outcome: PullOutcome } {
+  const { repoDir } = target;
+  const { head, branch, upstream, subject } = fetched;
+  if (isAncestor(repoDir, upstream, head)) return { outcome: "unchanged" };
+  if ((!target.writable || target.fastForwardOnly) && !isAncestor(repoDir, head, upstream)) {
+    if (target.writable) throw localWorkError(`${subject}: ${branch} diverged from origin/${branch}; use pull --merge`);
+    const own = runGit(["-C", repoDir, "log", "--oneline", `${upstream}..${head}`])
+      .stdout.trim()
+      .split("\n");
+    throw localWorkError(
+      `${subject}: ${branch} has commits its upstream does not (${listShown(own)}), and a read-only bundle is only fast-forwarded`,
+    );
+  }
+  return withAssetMutationLeaseSync("source-update", () => {
+    // Fetch and waiting for the lease both leave time for a different writer.
+    const current = checkedBranch(target);
+    if (current.branch !== branch || current.head !== head)
+      throw localWorkError(`${subject}: checkout changed during fetch; retry`);
+    const staged = stageAlreadyUpstream(repoDir, subject, upstream);
+    const result = integrateFetchedUpstream(repoDir, "origin", head, upstream);
+    if ("blocked" in result) {
+      if (staged.length) {
+        const undo = stagePaths(repoDir, ["restore", "--staged", "--source", head], staged);
+        if (undo.status !== 0)
+          throw localWorkError(`${subject}: ${result.blocked}; restoring staging failed: ${undo.stderr.trim()}`);
+      }
+      throw localWorkError(`${subject}: ${result.blocked}.`);
+    }
+    return result;
+  });
+}
+
+function checkedBranch(target: PullTarget) {
   const { repoDir } = target;
   const subject = `Git bundle "${target.name}" (${repoDir})`;
   const head = readOptionalHead(repoDir);
-  if (!head) throw new ConfigError(`${subject} has no commit to pull onto.`);
+  if (!head) throw new ConfigError(`${subject} has no commit.`);
   const operation = operationInProgress(repoDir);
   if (operation) throw localWorkError(`${subject}: ${operation}`);
   const branch = currentBranch(repoDir);
   if (!branch) throw localWorkError(`${subject}: HEAD is detached; check out a branch, then update again`);
   assertFollowedBranch(target);
+  return { subject, head, branch };
+}
+
+/** Fetch just the followed branch, leaving the checkout and its index alone. */
+export function fetchBundle(target: PullTarget) {
+  const { repoDir } = target;
+  const { subject, head, branch } = checkedBranch(target);
   const notFollowed = (reason: string, error: Error) => {
     if (target.path) return { skipped: reason };
     throw error;
@@ -88,57 +139,70 @@ export function pullBundle(target: PullTarget): { skipped: string } | { outcome:
     const error = new ConfigError(`${subject}: ${branch} is not on origin; nothing pulled.`);
     return notFollowed(`${branch} is not on origin`, error);
   }
-  if (isAncestor(repoDir, upstream, head)) return { outcome: "unchanged" };
-  if (!target.writable && !isAncestor(repoDir, head, upstream)) {
-    const own = runGit(["-C", repoDir, "log", "--oneline", `${upstream}..${head}`])
-      .stdout.trim()
-      .split("\n");
-    throw localWorkError(
-      `${subject}: ${branch} has commits its upstream does not (${listShown(own)}), and a read-only bundle is only fast-forwarded`,
-    );
-  }
-  return withAssetMutationLeaseSync("source-update", () => {
-    stageAlreadyUpstream(repoDir, subject, upstream);
-    const result = integrateFetchedUpstream(repoDir, "origin", head, upstream);
-    if ("blocked" in result) throw localWorkError(`${subject}: ${result.blocked}.`);
-    return result;
-  });
+  return { subject, head, branch, upstream };
 }
 
-/**
- * Publish a writable checkout: pull it ({@link pullBundle}), then push the commit HEAD is on to the same branch on
- * origin when origin does not have it yet. The push is never forced: git refuses it when the remote has moved since, so
- * published commits are never rewritten. Throws when the pull fails, and {@link GitStashPushError} when git refuses the
- * push.
- */
-export function publishBundle(target: PullTarget): PullResult {
+/** Preserve the local commit on failure. Report incoming changes even if the push fails so sync can reindex. */
+export function publishBundle(target: PullTarget) {
+  let outcome: PullOutcome | undefined;
+  try {
+    const fetched = fetchBundle(target);
+    if ("skipped" in fetched) return { publication: "blocked", reason: `not pushed: ${fetched.skipped}` } as const;
+    outcome = integrateBundle(target, fetched).outcome;
+    const { branch, head } = checkedBranch(target);
+    // Only publish the original tip or the merge of the two checked commits. A
+    // post-merge hook or a concurrent writer can already have made another commit.
+    const expected =
+      outcome === "merged"
+        ? runGit(["-C", target.repoDir, "log", "-1", "--format=%P", head]).stdout.trim() ===
+          `${fetched.head} ${fetched.upstream}`
+        : head === (outcome === "unchanged" ? fetched.head : fetched.upstream);
+    if (branch !== fetched.branch || !expected)
+      throw localWorkError(`${fetched.subject}: checkout changed during fetch; retry`);
+    if (head === fetched.upstream) {
+      return {
+        outcome,
+        publication: "up-to-date",
+        ...(outcome === "fast-forwarded" ? { output: "fast-forwarded to upstream" } : {}),
+      } as const;
+    }
+    const result = pushCommit(target, head, branch);
+    return { outcome, ...result, publication: result.pushed ? "pushed" : "up-to-date" } as const;
+  } catch (error) {
+    const reason = `not pushed: ${error instanceof Error ? error.message : String(error)}`;
+    if (error instanceof GitStashPushError)
+      return { reason, outcome, publication: error.rejected ? "rejected" : "push-failed" } as const;
+    const fetchFailed = error instanceof TransientError && error.code === "GIT_REMOTE_UNREACHABLE";
+    return { reason, outcome, publication: fetchFailed ? "fetch-failed" : "integration-failed" } as const;
+  }
+}
+
+/** Push the checked tip even if the cached origin branch looks current. */
+export function pushBundle(target: PullTarget) {
+  const { branch, head } = checkedBranch(target);
+  return pushCommit(target, head, branch);
+}
+
+function pushCommit(target: PullTarget, head: string, branch: string) {
+  if (!target.writable) throw localWorkError(`Git bundle "${target.name}" is read-only`);
   const { repoDir } = target;
-  const pulled = pullBundle(target);
-  if ("skipped" in pulled) return pulled;
-  // The head is read once: the push publishes the commit whose ancestry was checked, never a later HEAD.
-  const head = readOptionalHead(repoDir) as string;
-  const branch = currentBranch(repoDir) as string;
-  const upstream = readOptionalHead(repoDir, `refs/remotes/origin/${branch}`);
-  // At origin's branch there is nothing to push; a HEAD that moved there was fast-forwarded.
-  if (head === upstream) {
-    return {
-      ...pulled,
-      pushed: false,
-      ...(pulled.outcome === "fast-forwarded" ? { output: "fast-forwarded to upstream" } : {}),
-    };
-  }
-  const push = runGit(["-C", repoDir, "push", "origin", `${head}:refs/heads/${branch}`], {
-    timeout: GIT_PUSH_TIMEOUT_MS,
-    env: target.env,
-  });
+  if (runGit(["-C", repoDir, "remote", "get-url", "--push", "origin"]).status !== 0)
+    throw new ConfigError(`Git bundle "${target.name}" has no origin to push to.`);
+  const push = runGit(
+    ["-C", repoDir, "push", "--porcelain", "--no-follow-tags", "origin", `${head}:refs/heads/${branch}`],
+    {
+      timeout: GIT_PUSH_TIMEOUT_MS,
+      env: target.env,
+    },
+  );
   if (push.status !== 0) {
-    throw new GitStashPushError(`git push failed: ${push.stderr?.trim() || "unknown error"}`, head);
+    const rejected = push.stdout?.split("\n").find((line) => line.startsWith("!\t"));
+    const reason = rejected?.split("\t")[2] || push.stderr?.trim() || "unknown error";
+    throw new GitStashPushError(`git push failed: ${reason}`, head, Boolean(rejected));
   }
-  return {
-    ...pulled,
-    pushed: true,
-    output: push.stdout.trim() || `pushed ${upstream?.slice(0, 7)}..${head.slice(0, 7)}`,
-  };
+  // Porcelain also contains the remote URL, which may carry credentials.
+  const pushed = !/^=\t/m.test(push.stdout);
+  return { pushed, output: pushed ? `pushed ${head.slice(0, 7)}` : "already up to date" };
 }
 
 /** The branch HEAD is on; undefined when HEAD is detached. */
@@ -177,22 +241,47 @@ export function assertFollowedBranch(target: Pick<PullTarget, "name" | "repoDir"
 
 /**
  * Stage each dirty tracked path that already holds, in bytes and mode, what `upstream` brings: git's fast-forward or
- * merge then takes it as done. The working tree is not touched, so a step that fails after this reverts nothing. A path
- * whose index holds a third version (staged in part) is left alone.
+ * merge then takes it as done. Return only the paths staged here, so a refusal can unstage
+ * them without touching existing staged or partially staged work.
  */
-function stageAlreadyUpstream(repoDir: string, subject: string, upstream: string): void {
-  const incoming = new Set(namesOf(repoDir, ["diff", "--name-only", "-z", "HEAD", upstream]));
+function stageAlreadyUpstream(repoDir: string, subject: string, upstream: string): string[] {
+  const incoming = new Set(namesOf(repoDir, ["diff", "--name-only", "--no-renames", "-z", "HEAD", upstream]));
+  refuseIgnoredCollisions(repoDir, subject, incoming);
   const dirty = namesOf(repoDir, ["diff", "--name-only", "-z", "HEAD"]).filter((file) => incoming.has(file));
-  if (dirty.length === 0) return;
+  if (dirty.length === 0) return [];
   const differs = new Set(namesOf(repoDir, ["diff", "--name-only", "-z", upstream]));
   const stagedOffHead = new Set(namesOf(repoDir, ["diff", "--cached", "--name-only", "-z", "HEAD"]));
-  const stagedOffUpstream = new Set(namesOf(repoDir, ["diff", "--cached", "--name-only", "-z", upstream]));
-  const same = dirty.filter((file) => !differs.has(file) && !(stagedOffHead.has(file) && stagedOffUpstream.has(file)));
-  if (same.length === 0) return;
-  const add = runGit(["-C", repoDir, "add", "--pathspec-from-file=-", "--pathspec-file-nul"], {
-    input: `${same.join("\0")}\0`,
-  });
+  const same = dirty.filter((file) => !differs.has(file) && !stagedOffHead.has(file));
+  if (same.length === 0) return [];
+  const add = stagePaths(repoDir, ["add"], same);
   if (add.status !== 0) throw localWorkError(`${subject}: could not stage ${same.join(", ")} (${add.stderr.trim()})`);
+  return same;
+}
+
+function stagePaths(repoDir: string, args: string[], paths: string[]) {
+  return runGit(["-C", repoDir, "--literal-pathspecs", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"], {
+    input: `${paths.join("\0")}\0`,
+  });
+}
+
+// Git's true merge can overwrite ignored files even with --no-overwrite-ignore.
+// Check file vs directory collisions in both directions as well as exact paths.
+function refuseIgnoredCollisions(repoDir: string, subject: string, incoming: Set<string>) {
+  const ignored = namesOf(repoDir, ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"]);
+  if (!ignored.length) return;
+  const directories = new Set<string>();
+  for (const file of incoming) {
+    for (let i = file.indexOf("/"); i !== -1; i = file.indexOf("/", i + 1)) directories.add(file.slice(0, i));
+  }
+  const collisions = ignored.filter((file) => {
+    if (incoming.has(file) || directories.has(file)) return true;
+    for (let i = file.indexOf("/"); i !== -1; i = file.indexOf("/", i + 1)) {
+      if (incoming.has(file.slice(0, i))) return true;
+    }
+    return false;
+  });
+  if (collisions.length)
+    throw localWorkError(`${subject}: ignored files would be overwritten: ${listShown(collisions)}`);
 }
 
 function namesOf(repoDir: string, args: string[]): string[] {

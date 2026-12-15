@@ -123,11 +123,11 @@ are ignored) and returns plain JSON-safe data without a CLI envelope; failures r
 | `assets` | `search`, `projectOverview`, `ruleChoices`, `searchMisses`, `show`, `history`, `related`, `improvement`, `graph`, `bundleFiles`, `copyEntry`, `movedLinks`, `updateMovedLinks` |
 | `documents` | `readSource`, `save`, `createKnowledge`, `createFile`, `check`, `frontmatter`, `applyFrontmatter`, `copy`, `retire` |
 | `proposals` | `list`, `get`, `recentChanges`, `accept`, `reject`, `revert`, `reopen`, `acceptMany`, `rejectMany` |
-| `bundles` | `list`, `add`, `remove`, `update`, `index`, `rename`, `setSettings`, `commit` |
+| `bundles` | `list`, `add`, `remove`, `update`, `index`, `rename`, `setSettings`, `commit`, `status`, `pull`, `push`, `sync`, `checkouts`, `removeCheckout` |
 | `config` | `get`, `change`, `changeProjects`, `saveConnection`, `removeConnection`, `saveEmbedding`, `webSettings` |
 | `feedback` | `record` |
 | `setup` | `detect`, `apply` (first-run setup: the library, and the agent programs akm may use; `akm bundle create`, `akm setup --yes --harness`) |
-| `sensitive` | `describe`, `readValue`, `save`, `remove` (env files and secrets; only `readValue` returns a value) |
+| `sensitive` | `describe`, `readValue`, [`resolveEnvironment`](../guides/hosted-bundles.md), `save`, `remove` (the two read operations `readValue` and `resolveEnvironment` can return secrets) |
 | `activity` | `overview`, `pulse`, `health`, `retrievalTrend`, `improveImpact`, `improveRun`, `taskHistory`, `taskRunLog`, `taskRuns`, `workflowRuns`, `workflowRun`, `events`, `reportUsage`, `meta` |
 | `tasks` | `list`, `enable`, `disable` |
 | `backups` | `prune` |

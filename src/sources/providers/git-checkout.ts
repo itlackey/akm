@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isBundleSlug } from "../../core/asset/asset-ref";
-import { toErrorMessage } from "../../core/common";
+import { resolveStashDir, toErrorMessage } from "../../core/common";
 import { type AkmConfig, getSources, resolveSecret, type SourceConfigEntry } from "../../core/config/config";
 import { ConfigError, UsageError } from "../../core/errors";
 import { findGitRepoRoot } from "../../core/git-path-safety";
@@ -17,8 +17,22 @@ import { gitCredentialEnvironment } from "../../registry/resolve";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
 import { assertCheckoutHasNoLocalWork, classifyCloneFailure } from "./git-install";
 import { getCachePaths, parseGitRepoUrl } from "./git-provider";
-import { currentBranch, type PullResult, publishBundle, pullBundle } from "./git-pull";
+import { currentBranch, type PullResult, pullBundle } from "./git-pull";
 import { deletableSnapshotDir } from "./install-dir";
+
+/** A managed default can be missing on a fresh host. Resolve its directory after the operation clones it. */
+export function beforeGitRefresh(config: AkmConfig, targets: (string | undefined)[]): string | undefined {
+  const key = config.defaultBundle;
+  if (
+    key &&
+    targets.includes(key) &&
+    config.bundles?.[key]?.git &&
+    !process.env.AKM_BUNDLE_DIR?.trim() &&
+    !fs.existsSync(bundleCheckoutDir(key))
+  )
+    return undefined;
+  return resolveStashDir();
+}
 
 /** Where a git bundle's checkout is on disk. */
 interface GitBundleCheckout {
@@ -76,14 +90,13 @@ export function gitCredentialFor(bundle: Pick<SourceConfigEntry, "credential">):
 
 /**
  * Bring a configured git bundle's checkout up to date where it is ({@link pullBundle}), or clone it when it has none.
- * With `publish`, a writable checkout is published instead ({@link publishBundle}), so commits made in it reach origin.
  * A checkout HEAD keeps detached at the tag or commit its locator names is left as it is: `unchanged`.
  * Returns the checkout and what the pull did; undefined when it cloned.
  */
 export function updateBundleCheckout(
   bundle: SourceConfigEntry,
   writable: boolean,
-  options?: { publish?: boolean },
+  fastForwardOnly = false,
 ): { repoDir: string; pulled: PullResult } | undefined {
   const name = bundle.name ?? "";
   const checkout = gitBundleCheckout(bundle);
@@ -99,8 +112,15 @@ export function updateBundleCheckout(
     );
   const { ref } = parseGitRepoUrl(bundle.url ?? "");
   if (ref && !currentBranch(repoDir)) return { repoDir, pulled: { outcome: "unchanged" } };
-  const target = { name, repoDir, writable, ref, env: gitCredentialEnvironment(gitCredentialFor(bundle)) };
-  return { repoDir, pulled: writable && options?.publish ? publishBundle(target) : pullBundle(target) };
+  const target = {
+    name,
+    repoDir,
+    writable,
+    fastForwardOnly,
+    ref,
+    env: gitCredentialEnvironment(gitCredentialFor(bundle)),
+  };
+  return { repoDir, pulled: pullBundle(target) };
 }
 
 /**

@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { ConfigError } from "../errors";
-import { bundleCheckoutDir } from "../paths";
+import { bundleCheckoutDir, workingBundleDir } from "../paths";
 import type { AkmConfig, BundleConfigEntry, ConfiguredSource, SourceConfigEntry, SourceSpec } from "./config-types";
 
 /**
@@ -111,17 +111,17 @@ function hashBundleSourceIdentity(identity: Readonly<Record<string, unknown>>): 
 }
 
 /**
- * The resolved primary stash path — the `defaultBundle`'s filesystem `path`
- * — or `undefined` when no filesystem primary is configured.
+ * The working bundle's filesystem path or managed Git checkout, including its configured root.
  */
 export function primaryBundlePath(config: AkmConfig): string | undefined {
   const bundles = config.bundles;
   const key = config.defaultBundle;
   if (!bundles || !key) return undefined;
   const entry = bundles[key];
-  if (!entry || typeof entry.path !== "string" || entry.path.length === 0) return undefined;
-  const root = entry.root;
-  const bundleRoot = path.resolve(entry.path);
+  const dir = workingBundleDir(key, entry);
+  if (!dir) return undefined;
+  const root = entry?.root;
+  const bundleRoot = path.resolve(dir);
   if (!root || root === ".") return bundleRoot;
   const resolved = path.resolve(bundleRoot, root);
   const relative = path.relative(bundleRoot, resolved);
