@@ -4,7 +4,7 @@
 
 // The UI served under a path (`https://app.example/akm/`) by a proxy that removes the prefix before forwarding
 // (issue #1801, "Under a path"). The proxy here records every URL the browser asks it for and answers 404 to anything
-// outside `/akm/`, so a link, an asset or an API call that assumes the root of the site shows up as a failure.
+// outside the mounted paths, so a link, an asset or an API call that assumes the root of the site shows up as a failure.
 
 import assert from "node:assert/strict";
 import { readdir, readFile, writeFile } from "node:fs/promises";
@@ -21,13 +21,13 @@ const FRAME_HOST = "/frame-host.html"; // a page of the proxy's own origin (the 
  * A prefix-stripping proxy and the server behind it, as a broker serving the UI under `/akm/` would run them. The
  * server's origin is the proxy's, it listens on a port of its own, and the proxy reaches it under another name
  * (`allowedHosts`). `header` makes the proxy add the secret (a broker); without it the browser logs in itself.
- * Every URL the browser asks the proxy for is recorded, and anything outside `/akm/` answers 404, so a link, an asset
+ * Every URL the browser asks the proxy for is recorded, and anything outside the mounted paths answers 404, so a link, an asset
  * or an API call that assumes the root of the site shows up as a failure.
  */
 async function startProxied(t, { header = true, ...options } = {}) {
   const requests = [];
-  let server;
-  let serverPort;
+  const mounts = [];
+  const mountFor = (url) => mounts.find(({ prefix }) => url === prefix || url.startsWith(`${prefix}/`));
   const proxy = http.createServer((req, res) => {
     const url = req.url ?? "/";
     requests.push({ method: req.method, url });
@@ -37,20 +37,22 @@ async function startProxied(t, { header = true, ...options } = {}) {
         `<!doctype html><title>app</title><iframe id="akm" src="${PREFIX}/" width="1200" height="800"></iframe>`,
       );
     }
-    if (url === PREFIX) {
-      res.writeHead(308, { location: `${PREFIX}/` });
-      return res.end();
-    }
-    if (!url.startsWith(`${PREFIX}/`)) {
+    const mount = mountFor(url);
+    if (!mount) {
       res.writeHead(404, { "content-type": "text/plain" });
       return res.end("outside the prefix");
+    }
+    const { prefix, server, serverPort } = mount;
+    if (url === prefix) {
+      res.writeHead(308, { location: `${prefix}/` });
+      return res.end();
     }
     // The browser's own Origin and cookies pass through; the proxy names the server by its private host.
     const headers = { ...req.headers, host: `127.0.0.1:${serverPort}` };
     if (header) headers.authorization = server.headers.Authorization;
     else delete headers.authorization;
     const upstream = http.request(
-      { host: "127.0.0.1", port: serverPort, method: req.method, path: url.slice(PREFIX.length), headers },
+      { host: "127.0.0.1", port: serverPort, method: req.method, path: url.slice(prefix.length), headers },
       (response) => {
         res.writeHead(response.statusCode ?? 502, response.headers);
         response.pipe(res); // streamed, not buffered
@@ -64,24 +66,31 @@ async function startProxied(t, { header = true, ...options } = {}) {
   });
   await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${proxy.address().port}`;
-  server = await withFreePort((port) => {
-    serverPort = port;
-    return launchFixture({
-      ...options,
-      login: false,
-      configureFixture: async (fixture) => {
-        await options.configureFixture?.(fixture);
-        const file = path.join(fixture.root, "config/config.json");
-        const config = JSON.parse(await readFile(file, "utf8"));
-        config.experimental = {
-          ...config.experimental,
-          web: { port, origin, allowedHosts: ["127.0.0.1"], frameParents: [origin] },
-        };
-        await writeFile(file, JSON.stringify(config));
-      },
+  async function mount(prefix) {
+    let serverPort;
+    const server = await withFreePort((port) => {
+      serverPort = port;
+      return launchFixture({
+        ...options,
+        login: false,
+        configureFixture: async (fixture) => {
+          await options.configureFixture?.(fixture);
+          const file = path.join(fixture.root, "config/config.json");
+          const config = JSON.parse(await readFile(file, "utf8"));
+          config.experimental = {
+            ...config.experimental,
+            web: { port, origin, allowedHosts: ["127.0.0.1"], frameParents: [origin] },
+          };
+          await writeFile(file, JSON.stringify(config));
+        },
+      });
     });
-  });
-  t.after(() => server.stop());
+    t.after(() => server.stop());
+    assert.equal(server.origin, origin);
+    const instance = { prefix, server, serverPort, at: (route) => `${origin}${prefix}${route}` };
+    mounts.push(instance);
+    return instance;
+  }
   t.after(
     () =>
       new Promise((resolve) => {
@@ -89,14 +98,12 @@ async function startProxied(t, { header = true, ...options } = {}) {
         proxy.close(resolve);
       }),
   );
-  assert.equal(server.origin, origin);
   return {
-    server,
-    serverPort,
+    ...(await mount(PREFIX)),
+    mount,
     origin,
     requests,
-    at: (route) => `${origin}${PREFIX}${route}`,
-    outside: () => requests.filter((r) => r.url !== FRAME_HOST && !r.url.startsWith(`${PREFIX}/`) && r.url !== PREFIX),
+    outside: () => requests.filter((r) => r.url !== FRAME_HOST && !mountFor(r.url)),
   };
 }
 
@@ -241,6 +248,42 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
 });
 
 // Framed on a page of the proxy's origin, which `frameParents` names: the response allows exactly that parent.
+test("two framed instances on one origin keep drafts of the same document separate", async (t) => {
+  const first = await startProxied(t);
+  const second = await first.mount("/other");
+  assert.equal(first.server.refs.document, second.server.refs.document);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`${first.origin}${FRAME_HOST}`);
+  const frame = page.frameLocator("#akm");
+  const editor = frame.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
+  const route = `/library/edit?${new URLSearchParams({ ref: first.server.refs.document })}`;
+  // Replace the iframe as a host would when switching instances, keeping the same tab.
+  async function open(instance) {
+    await page.locator("#akm").evaluate((old, src) => {
+      const next = old.cloneNode();
+      next.src = src;
+      old.replaceWith(next);
+    }, instance.at(route));
+    await expect(editor).toBeVisible();
+  }
+
+  await open(first);
+  const original = await editor.inputValue();
+  await editor.fill("First draft");
+  await open(second);
+  await expect(editor).toHaveValue(original);
+  await editor.fill("Second draft");
+  await open(first);
+  await expect(editor).toHaveValue("First draft");
+  await frame.getByRole("button", { name: "Discard draft…", exact: true }).click();
+  await frame.getByRole("button", { name: "Discard draft", exact: true }).click();
+  await expect(editor).toHaveValue(original);
+  await open(second);
+  await expect(editor).toHaveValue("Second draft");
+});
+
 test("the UI works under a path prefix in a frame, as served", { timeout: 120000 }, async (t) => {
   const proxy = await startProxied(t);
   const browser = await chromium.launch();
