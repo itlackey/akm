@@ -298,7 +298,8 @@ A request without a session or the header gets the structured `401`; a browser n
 
 #### Show the UI inside another app
 
-There are two ways. Both trust whoever holds the secret with the owner's full authority (see
+If your app supplies its own authenticated request function, use the [packaged hosted page](docs/hosted-client.md).
+To frame the running server, choose one of the two options below. Both trust whoever holds the secret with the owner's full authority (see
 [Limits](#limits-stated-plainly)).
 
 ##### Through the app's own server, under a path

@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { chmod, cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { releaseRefusal } from "./release-guard.mjs";
 
 /** The published package name; the one place to change it. */
@@ -38,6 +38,30 @@ const removeMaps = async (/** @type {string} */ dir) => {
   }
 };
 await removeMaps(path.join(stage, "build"));
+// The same client as the Node adapter. Stage the shell separately so the standalone server
+// never exposes a hosted entry. Keep Kit's split-bundle bootstrap here, covered by the package browser test.
+const { client } = (await import(pathToFileURL(path.join(stage, "build/server/manifest.js")).href)).manifest;
+const appVersion = JSON.parse(await readFile(path.join(stage, "build/client/_app/version.json"), "utf8")).version;
+if (!client.start || !client.app || !appVersion) throw new Error("Expected a split AKM Web client build.");
+const shell = await readFile(path.join(root, "src/app.html"), "utf8");
+const start = `<script type="module">
+  const frame = window.frameElement;
+  const mount = frame?.src && new URL(frame.src);
+  if (!mount || mount.origin !== location.origin || !mount.pathname.endsWith("/") ||
+      !location.pathname.startsWith(mount.pathname) || typeof frame.akmRequest !== "function") {
+    document.body.textContent = "Open AKM Web from its host application.";
+  } else {
+    const base = mount.pathname.slice(0, -1);
+    const kit = await import(new URL(${JSON.stringify(client.start)}, mount));
+    kit.init({ base, version: ${JSON.stringify(appVersion)} });
+    const app = await import(new URL(${JSON.stringify(client.app)}, mount));
+    await kit.start(app, document.querySelector("body > div"));
+  }
+</script>`;
+await writeFile(
+  path.join(stage, "hosted.html"),
+  shell.replace("%sveltekit.head%", '<meta name="akm-hosted">').replace("%sveltekit.body%", start),
+);
 await chmod(path.join(stage, "server/server.mjs"), 0o755);
 await writeFile(
   path.join(stage, "package.json"),
@@ -78,6 +102,10 @@ akm-web --host 0.0.0.0 --port 4444 --origin http://my-server:4444
 It needs one secret of at least 32 characters and does not start without it. Give it in \`AKM_WEB_SECRET\`, or name it
 in the akm config as \`experimental.web.secret\` (a reference such as \`$NAME\`, never the value). When it is ready it
 prints one JSON line, \`{"type":"ready","origin":"…"}\`, which carries no credential.
+
+For a same-origin iframe using a host request function, serve \`hosted.html\` and the matching
+\`build/client/_app/\` assets as described in the [hosted client guide](https://github.com/itlackey/akm/blob/main/desktop/docs/hosted-client.md).
+Keep the server files private.
 
 There are three ways in:
 
