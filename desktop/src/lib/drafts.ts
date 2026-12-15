@@ -3,7 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /** Editor drafts: the stored copy in sessionStorage, keyed by the document, and the in-memory "unsaved" flag. */
-const PREFIX = "akm-desktop-editor:";
+import { appBase } from "./client.ts";
+
+// Same-origin apps share tab storage. Keep the original key at the site root.
+const draftPrefix = () => `akm-desktop-editor${encodeURIComponent(appBase)}:`;
 
 let unsaved = false;
 /** The editor marks a draft that leaving the page would lose; the navigation guard asks before discarding it. */
@@ -22,7 +25,7 @@ export interface Draft {
 
 /** A draft belongs to a bundle file or an asset ref. */
 export function draftKey(target: { file?: { bundle: string; path: string }; ref?: string }): string {
-  return PREFIX + (target.file ? `${target.file.bundle}/${target.file.path}` : (target.ref ?? ""));
+  return draftPrefix() + (target.file ? `${target.file.bundle}/${target.file.path}` : (target.ref ?? ""));
 }
 
 /** Storage may be unavailable; the draft then stays in memory only. */
@@ -54,7 +57,8 @@ export function clearDraft(key: string) {
 /** Any stored draft means a reload or close would lose work. */
 export function hasStoredDrafts(): boolean {
   try {
-    return Object.keys(sessionStorage).some((key) => key.startsWith(PREFIX));
+    const prefix = draftPrefix();
+    return Object.keys(sessionStorage).some((key) => key.startsWith(prefix));
   } catch {
     return false;
   }
@@ -65,9 +69,11 @@ export function hasStoredDrafts(): boolean {
  */
 export function renameBundle(oldName: string, name: string) {
   try {
-    const from = `${PREFIX}${oldName}/`;
-    for (const key of Object.keys(sessionStorage).filter((key) => key.startsWith(PREFIX))) {
-      const next = key.startsWith(from) ? `${PREFIX}${name}/${key.slice(from.length)}` : key;
+    const prefix = draftPrefix();
+    const from = `${prefix}${oldName}/`;
+    for (const key of Object.keys(sessionStorage)) {
+      if (!key.startsWith(from)) continue;
+      const next = `${prefix}${name}/${key.slice(from.length)}`;
       if (next === key) continue;
       sessionStorage.setItem(next, sessionStorage.getItem(key) ?? "");
       sessionStorage.removeItem(key);

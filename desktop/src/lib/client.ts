@@ -18,6 +18,8 @@ import type { Asset, AssetSummary } from "./types";
 // before forwarding. Kit works it out from the page's address (`$app/paths`); `hooks.client.ts` (the first module Kit loads in
 // the browser, before any load function or component) hands it over, so that this module needs no Kit import. Links, navigation and API calls keep app paths ("/library/search") and add it here.
 let root = "";
+
+export { root as appBase };
 export function setRoot(base: string) {
   root = base;
 }
