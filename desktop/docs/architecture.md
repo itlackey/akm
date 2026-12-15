@@ -13,6 +13,8 @@ bundled engine through Electron's Node runtime. They never substitute a global
 `akm` or require a sibling checkout. The separate Software view discovers the
 host CLI/harnesses strictly for explicit installation and upgrade management.
 
+For a host-supplied transport see the [hosted client contract](hosted-client.md). For new Svelte controls follow the [component boundaries and examples](svelte-components.md).
+
 ## Responsibilities
 
 | Layer | Owns |

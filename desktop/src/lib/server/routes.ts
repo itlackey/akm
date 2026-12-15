@@ -57,6 +57,7 @@ export type Route =
       name: string;
       path: RegExp;
       limit?: "document";
+      background?: boolean;
       literal?: boolean;
       run: (body: unknown, params: Params) => unknown;
     };
@@ -75,7 +76,7 @@ const get = (path: string, run: (query: URLSearchParams, params: Params) => unkn
 const post = (
   path: string,
   run: (body: unknown, params: Params) => unknown,
-  options: { limit?: "document"; literal?: boolean } = {},
+  options: { limit?: "document"; literal?: boolean; background?: boolean } = {},
 ): Route => ({
   method: "POST",
   name: nameOf(path),
@@ -120,11 +121,15 @@ export const routes: Route[] = [
   })),
   get("/api/desktop/preferences", () => preferencesView()),
   // A page opened, counted by its name in the usage counts; a name that is not one of Desktop's pages is not counted.
-  post(USAGE_PAGE_ROUTE, (value) => {
-    const { page } = fields<{ page?: unknown }>(value, ["page"], "usage page");
-    if (typeof page === "string" && USAGE_PAGES.has(page)) activity.recordUse(`page ${page}`);
-    return {};
-  }),
+  post(
+    USAGE_PAGE_ROUTE,
+    (value) => {
+      const { page } = fields<{ page?: unknown }>(value, ["page"], "usage page");
+      if (typeof page === "string" && USAGE_PAGES.has(page)) activity.recordUse(`page ${page}`);
+      return {};
+    },
+    { background: true },
+  ),
   post("/api/desktop/preferences", async (value) => {
     const { theme, updateChannel, pluginChannel } = fields<{
       theme?: unknown;
@@ -235,7 +240,7 @@ export const routes: Route[] = [
   post("/api/desktop/files/folder", (value) => makeFolder(value)),
   post("/api/desktop/files/delete", (value) => deleteEntry(value)),
   get("/api/desktop/sensitive", (query) => sensitive.describe(Object.fromEntries(query))),
-  post("/api/desktop/sensitive/reveal", (value) => reveal(value), { literal: true }),
+  post("/api/desktop/sensitive/reveal", (value) => reveal(value), { literal: true, background: true }),
   post(
     "/api/desktop/sensitive/create",
     (value) => {
@@ -354,15 +359,18 @@ export const routes: Route[] = [
   ),
   post("/api/documents/check", body(documents.check, ["bundle", "path", "content"], "document check"), {
     limit: "document",
+    background: true,
   }),
   post("/api/documents/frontmatter", body(documents.frontmatter, ["bundle", "path", "content"], "frontmatter"), {
     limit: "document",
+    background: true,
   }),
   post(
     "/api/documents/apply-frontmatter",
     body(documents.applyFrontmatter, ["content", "changes"], "frontmatter change"),
     {
       limit: "document",
+      background: true,
     },
   ),
   post("/api/bundles/commit", body(bundles.commit, ["bundle", "message", "push"], "bundle commit")),

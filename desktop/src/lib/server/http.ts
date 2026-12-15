@@ -90,16 +90,23 @@ export async function dispatch(request: Request, url: URL): Promise<Response> {
     return failure(405, "METHOD_NOT_ALLOWED", "Use GET or an explicit POST action.");
   const found = find(read ? "GET" : "POST", url.pathname);
   if (!found) return failure(404, "NOT_FOUND", read ? "No such API route." : "No such action.");
-  const { route, params } = found;
+  return execute(found.route, found.params, read ? url.searchParams : request);
+}
+
+export async function execute(route: Route, params: Record<string, string>, input: unknown) {
   // What akm read of a keyring or vault lives for one request.
   clearAdapterCaches();
   // Each call is counted by the route's name in the usage counts; the app's report of a page it opened is not a call.
   let ok = false;
   try {
-    let input: unknown = url.searchParams;
     if (route.method === "POST") {
-      input = await readBody(request, route.limit === "document" ? DOCUMENT_LIMIT : DEFAULT_LIMIT);
-      if (input instanceof Response) return input;
+      const limit = route.limit === "document" ? DOCUMENT_LIMIT : DEFAULT_LIMIT;
+      if (input instanceof Request) {
+        input = await readBody(input, limit);
+        if (input instanceof Response) return input;
+      } else if (Buffer.byteLength(JSON.stringify(input)) > limit) {
+        return failure(413, "BODY_TOO_LARGE", `Body exceeds ${limit} bytes.`);
+      }
     }
     const data = await route.run(input as never, params);
     ok = true;
@@ -107,7 +114,7 @@ export async function dispatch(request: Request, url: URL): Promise<Response> {
   } catch (error) {
     return failed(error);
   } finally {
-    if (url.pathname !== USAGE_PAGE_ROUTE) activity.recordUse(`${route.method} ${route.name}`, !ok);
+    if (`/api/${route.name}` !== USAGE_PAGE_ROUTE) activity.recordUse(`${route.method} ${route.name}`, !ok);
     // The vectors of the rows this request's writes recorded, before the request ends (fail-open).
     await embedPendingWrites();
   }

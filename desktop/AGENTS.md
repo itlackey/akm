@@ -31,6 +31,13 @@ Desktop replaces `akm ui` and akm's HTML output, which are removed; the CLI keep
 It stays in `dependencies` anyway: the packager stages a production-only install, so a devDependency would be missing
 from the packaged app. `akm-web` (`scripts/package-web.mjs`) is that web-process-only distribution and leaves it out of its manifest.
 
+## Writing UI components
+
+- Keep reusable controls independent of the page. Accept typed values and callbacks through Svelte props. Keep focus, keyboard behavior and transient display state in the control.
+- Keep routing, workspace stores, requests, storage, credentials and native bridges in the containing feature or page. Use the shared client for API calls so hosted and standalone Web follow the same behavior.
+- Scope styles to the component and use existing design tokens with sensible defaults. Preserve keyboard access, accessible names and visible focus.
+- For a reusable control, exercise its props and callbacks without a running AKM server. Test the feature’s integration separately. Avoid speculative public exports or broad rewrites. See [component guidance](docs/svelte-components.md).
+
 ## Editing files
 
 The owner may read and write any text file inside a configured bundle with plain file operations.
