@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261207] - 2026-12-15
+
 ### Fixed
 
 - `akm bundle update` no longer pushes commits from writable Git or path bundles, including with `--all`. This restores the refresh behavior from before 0.10.261206. Use `akm bundle push <name>` to publish existing commits, including migration commits.
