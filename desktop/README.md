@@ -298,7 +298,8 @@ A request without a session or the header gets the structured `401`; a browser n
 
 #### Show the UI inside another app
 
-There are two ways. Both trust whoever holds the secret with the owner's full authority (see
+If your app supplies its own authenticated request function, use the [packaged hosted page](docs/hosted-client.md).
+To frame the running server, choose one of the two options below. Both trust whoever holds the secret with the owner's full authority (see
 [Limits](#limits-stated-plainly)).
 
 ##### Through the app's own server, under a path
@@ -347,6 +348,49 @@ restarts and more than one replica do not log anyone out.
 
 If a person's session ends while they use the UI (idle, a restart, a logout elsewhere), the page reloads once and shows
 the login form. Under the header a `401` is shown as an error, because the person has no session to lose.
+
+##### Two instances behind one authenticated proxy
+
+Suppose the app at `https://app.example` serves two private AKM Web instances. Give each instance a stable path.
+Configure the first instance in `config.json` as follows, and use the second instance's private host for the other.
+
+```json
+{
+  "experimental": {
+    "web": {
+      "host": "0.0.0.0",
+      "port": 4444,
+      "origin": "https://app.example",
+      "allowedHosts": ["first.internal:4444"],
+      "frameParents": ["https://app.example"]
+    }
+  }
+}
+```
+
+Limit network access to the proxy and set a different `AKM_WEB_SECRET` on each instance. After checking the signed-in user's access on **every request**,
+the proxy strips the matching prefix and sets the corresponding instance's bearer header.
+
+| Browser path | Private destination |
+| --- | --- |
+| `/first/library/search` | `http://first.internal:4444/library/search` |
+| `/second/api/bundles` | `http://second.internal:4444/api/bundles` |
+
+Forward the whole site under each prefix, including scripts, styles and API calls. Preserve the browser's
+`Origin` on writes. Use a website session the proxy can verify on iframe requests. An iframe navigation won't
+attach a bearer header that the parent normally adds to its own JavaScript requests.
+
+```html
+<iframe title="Knowledge library" src="/first/"></iframe>
+```
+
+Switch the frame to `/second/` to open the other instance. In the same tab, AKM keeps unsaved drafts separate
+by path even when both instances have the same bundle and filename. Keep the paths stable and never reuse a
+path for a different owner. Drafts made before this change have no path and are only visible at the site root.
+Save pending edits before upgrading a path-based deployment.
+
+Paths do not isolate scripts or storage from other pages on the same origin. Only serve trusted UI code this
+way. Each authorized user has the [owner's full access](#limits-stated-plainly) to the selected instance.
 
 ##### In a frame pointed at the server
 

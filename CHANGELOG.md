@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261208] - 2026-12-15
+
+### Added
+
+- AKM Web ships a hosted client for trusted same-origin frames and a catalog of existing owner operations for authorized in-process hosts.
+
+### Fixed
+
+- Editor drafts are scoped to the application's base path so instances on one origin keep separate drafts.
+
 ## [0.10.261207] - 2026-12-15
 
 ### Fixed

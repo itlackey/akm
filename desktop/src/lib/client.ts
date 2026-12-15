@@ -18,6 +18,8 @@ import type { Asset, AssetSummary } from "./types";
 // before forwarding. Kit works it out from the page's address (`$app/paths`); `hooks.client.ts` (the first module Kit loads in
 // the browser, before any load function or component) hands it over, so that this module needs no Kit import. Links, navigation and API calls keep app paths ("/library/search") and add it here.
 let root = "";
+
+export { root as appBase };
 export function setRoot(base: string) {
   root = base;
 }
@@ -29,6 +31,27 @@ export function appHref(path: string): string {
 export function appPath(pathname: string): string {
   return root && pathname.startsWith(`${root}/`) ? pathname.slice(root.length) : pathname;
 }
+export type HostedRequest = (
+  path: string,
+  init: { method: "GET" | "POST"; body?: string; signal?: AbortSignal },
+) => Promise<Response>;
+
+// The hosted page is marked independently of the adapter. A missing host must never select fetch.
+export const hosted = typeof document !== "undefined" && document.querySelector('meta[name="akm-hosted"]') !== null;
+const frame = hosted ? (window.frameElement as (Element & { akmRequest?: HostedRequest }) | null) : null;
+const hostRequest = frame?.akmRequest;
+
+export async function request(path: string, init: { body?: string; signal?: AbortSignal } = {}): Promise<Response> {
+  if (hosted) {
+    if (typeof hostRequest !== "function") throw new Error("Open AKM Web from its host application.");
+    return hostRequest(path, { method: init.body === undefined ? "GET" : "POST", ...init });
+  }
+  return fetch(
+    appHref(path),
+    init.body === undefined ? init : { ...init, method: "POST", headers: { "content-type": "application/json" } },
+  );
+}
+
 // True for a person logged in with a session cookie (the layout asks `GET /api/session`). When that session ends, a 401
 // means the login form is due: one reload shows it. Under the header (Desktop, a proxy) a 401 is only an error.
 let cookieSession = false;
@@ -43,15 +66,9 @@ export function sessionEnded(status: number) {
 }
 export async function api<T = unknown>(path: string, query: Record<string, string> = {}, body?: unknown): Promise<T> {
   const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== ""));
-  const response = await fetch(
-    appHref(`/api${path}${params.size ? `?${params}` : ""}`),
-    body === undefined
-      ? {}
-      : {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        },
+  const response = await request(
+    `/api${path}${params.size ? `?${params}` : ""}`,
+    body === undefined ? {} : { body: JSON.stringify(body) },
   );
   const data = await response.json();
   if (!response.ok) {

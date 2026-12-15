@@ -13,16 +13,17 @@ interface Waiting {
   timer?: NodeJS.Timeout;
 }
 const pending = new Map<string, Waiting>();
-process.on("message", (message: { type?: string; id?: string; error?: string; data?: unknown }) => {
-  if (message?.type !== "desktop-response" || !message.id) return;
-  const item = pending.get(message.id);
-  if (!item) return;
-  if (item.timer) clearTimeout(item.timer);
-  pending.delete(message.id);
-  if (message.error) item.reject(new Error(message.error));
-  else item.resolve(message.data);
-});
 const native = () => Boolean(process.send) && process.env.AKM_DESKTOP_NATIVE === "1";
+if (native())
+  process.on("message", (message: { type?: string; id?: string; error?: string; data?: unknown }) => {
+    if (message?.type !== "desktop-response" || !message.id) return;
+    const item = pending.get(message.id);
+    if (!item) return;
+    if (item.timer) clearTimeout(item.timer);
+    pending.delete(message.id);
+    if (message.error) item.reject(new Error(message.error));
+    else item.resolve(message.data);
+  });
 /**
  * Ask Electron's main process for the app's version and menu-entry state, to install the menu entry, to pick a folder,
  * to show a file in the file manager, or to follow a release line for its own updates.

@@ -46,6 +46,13 @@ try {
   execFileSync("npm", ["install", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs], {
     stdio: "inherit",
   });
+  const checkOperations = `
+    import { resolveOperation } from "akm-web/catalog";
+    import { operations } from "akm-web/operations";
+    const { name, params } = resolveOperation("/api/desktop", { method: "GET" });
+    if (!(await operations[name].run(params)).ok) throw new Error("Installed Web operation failed");
+  `;
+  execFileSync(process.execPath, ["--input-type=module", "-e", checkOperations], { cwd: prefix, env: fixture.env });
   const bin = path.join(prefix, "node_modules/.bin/akm-web");
   const secret = randomBytes(32).toString("hex");
   child = spawn(process.execPath, [bin], {

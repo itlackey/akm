@@ -4,7 +4,8 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { draftKey, readDraft, renameBundle, storeDraft } from "../src/lib/drafts.ts";
+import { setRoot } from "../src/lib/client.ts";
+import { clearDraft, draftKey, hasStoredDrafts, readDraft, renameBundle, storeDraft } from "../src/lib/drafts.ts";
 
 // Session storage as the browser exposes it: stored keys are the object's own keys.
 const storage = Object.create({
@@ -36,4 +37,26 @@ test("a bundle rename re-keys its file and ref drafts and leaves the drafts of o
   assert.equal(readDraft(draftKey({ file: { bundle: "team", path: "knowledge/note.md" } }))?.draft, "file text");
   assert.equal(readDraft(draftKey({ ref: "team//knowledge/note" }))?.draft, "ref text");
   assert.equal(readDraft(other)?.draft, "other text");
+});
+
+test("the same file under two app paths has independent drafts", (t) => {
+  t.after(() => setRoot(""));
+  const key = () => draftKey({ file: { bundle: "personal", path: "notes/today.md" } });
+  assert.equal(key(), "akm-desktop-editor:personal/notes/today.md");
+
+  setRoot("/akm/a");
+  storeDraft(key(), { draft: "A" });
+
+  setRoot("/akm/b");
+  assert.equal(readDraft(key()), null);
+  assert.equal(hasStoredDrafts(), false);
+  storeDraft(key(), { draft: "B" });
+  renameBundle("personal", "team");
+  const renamed = draftKey({ file: { bundle: "team", path: "notes/today.md" } });
+  assert.equal(readDraft(renamed)?.draft, "B");
+  clearDraft(renamed);
+  assert.equal(hasStoredDrafts(), false);
+
+  setRoot("/akm/a");
+  assert.equal(readDraft(key())?.draft, "A");
 });
