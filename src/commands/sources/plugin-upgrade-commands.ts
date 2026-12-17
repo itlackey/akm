@@ -30,6 +30,7 @@ export function runCommand(command: string, args: string[], timeoutMs: number, o
     timeout: timeoutMs,
     killSignal: "SIGKILL",
     cwd: opts?.cwd,
+    windowsHide: true,
   });
   return commandResult(`${command} ${args.join(" ")}`, result, timeoutMs);
 }

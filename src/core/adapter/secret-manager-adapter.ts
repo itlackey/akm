@@ -430,6 +430,7 @@ export function runClient(
     env: process.env,
     timeout: timeoutMs,
     killSignal: "SIGKILL",
+    windowsHide: true,
   });
   if (result.error) {
     const missing = (result.error as NodeJS.ErrnoException).code === "ENOENT";

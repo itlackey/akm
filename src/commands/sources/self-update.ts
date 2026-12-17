@@ -520,6 +520,7 @@ function runPostUpgradeTasks(akmBin: string, opts: { skip: boolean }): NonNullab
       stdin: "pipe",
       stdout: "pipe",
       stderr: "inherit",
+      windowsHide: true,
     });
     if (result.exitCode !== 0) {
       const detail = result.stdout.toString("utf8").trim() || `exit code ${result.exitCode}`;
@@ -570,6 +571,7 @@ async function runPackageManagerUpgrade(input: {
     encoding: "utf8",
     env: process.env,
     stdio: "pipe",
+    windowsHide: true,
   });
 
   if (result.error) {
@@ -635,6 +637,7 @@ function readInstalledCliVersion(akmBin: string): string | undefined {
     encoding: "utf8",
     env: process.env,
     stdio: "pipe",
+    windowsHide: true,
   });
   if (result.error || result.status !== 0) return undefined;
   const match = (result.stdout ?? "").match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/);

@@ -105,6 +105,7 @@ function copyFileOutsideThisProcess(source: string, destination: string): void {
   const result = spawnSync("cp", ["--", source, destination], {
     encoding: "utf8",
     stdio: ["ignore", "ignore", "pipe"],
+    windowsHide: true,
   });
   if (result.error) {
     throw new SqliteReadSnapshotUnavailableError(`cannot run cp to copy ${source}: ${result.error.message}`);

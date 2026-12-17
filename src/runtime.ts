@@ -82,6 +82,8 @@ export interface SpawnOptions {
    * top of it. No-op on other platforms.
    */
   windowsVerbatimArguments?: boolean;
+  /** Windows only: suppress the console window for the child (CREATE_NO_WINDOW). */
+  windowsHide?: boolean;
 }
 
 /** Result shape of {@link spawnSync}, mirroring Bun's `SyncSubprocess`. */
@@ -99,6 +101,8 @@ export interface SpawnSyncOptions {
   stdin?: "inherit" | "pipe" | "ignore";
   stdout?: "inherit" | "pipe" | "ignore";
   stderr?: "inherit" | "pipe" | "ignore";
+  /** Windows only: suppress the console window for the child (CREATE_NO_WINDOW). */
+  windowsHide?: boolean;
 }
 
 // ── Subprocess ──────────────────────────────────────────────────────────────
@@ -111,7 +115,9 @@ export interface SpawnSyncOptions {
 export function spawn(cmd: string[], options: SpawnOptions = {}): Subprocess {
   if (isBun) {
     const detached = childDetached(options.detached);
-    const proc = bunGlobal().spawn(cmd, { ...options, detached }) as unknown as Subprocess;
+    // `windowsHide` maps to CREATE_NO_WINDOW on Windows so a GUI-hosted AKM
+    // does not flash console windows per child (Node ignores it elsewhere).
+    const proc = bunGlobal().spawn(cmd, { ...options, detached, windowsHide: true }) as unknown as Subprocess;
     recordChild(proc.pid, cmd, detached, proc.exited);
     return proc;
   }
@@ -125,7 +131,9 @@ export function spawn(cmd: string[], options: SpawnOptions = {}): Subprocess {
  */
 export function spawnSync(cmd: string[], options: SpawnSyncOptions = {}): SpawnSyncResult {
   if (isBun) {
-    const r = bunGlobal().spawnSync(cmd, options);
+    // `windowsHide` maps to CREATE_NO_WINDOW on Windows so a GUI-hosted AKM
+    // does not flash console windows per child (Node ignores it elsewhere).
+    const r = bunGlobal().spawnSync(cmd, { ...options, windowsHide: true });
     return {
       success: r.success,
       exitCode: r.exitCode ?? null,
@@ -139,6 +147,7 @@ export function spawnSync(cmd: string[], options: SpawnSyncOptions = {}): SpawnS
     env: options.env ?? process.env,
     stdio: [stdioFor(options.stdin), stdioFor(options.stdout), stdioFor(options.stderr)],
     maxBuffer: Number.POSITIVE_INFINITY,
+    windowsHide: true,
   });
   // Bun.spawnSync throws when the program cannot be started; both builds do.
   if (r.error) throw r.error;
@@ -159,6 +168,7 @@ function nodeSpawnAdapter(cmd: string[], options: SpawnOptions): Subprocess {
     detached: options.detached,
     stdio: [stdioFor(options.stdin), stdioFor(options.stdout), stdioFor(options.stderr)],
     windowsVerbatimArguments: options.windowsVerbatimArguments,
+    windowsHide: true,
   });
   // Node's 'exit' fires (null, signal) when the child dies from a signal.
   // Resolving `code ?? 0` reported that as SUCCESS, so an OOM-killed or

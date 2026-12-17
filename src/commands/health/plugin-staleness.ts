@@ -196,6 +196,7 @@ function detectInstalledPlugins(pluginsRoot: string): DetectedPlugin[] | undefin
     const listed = spawnSync("claude", ["plugin", "list", "--json"], {
       encoding: "utf8",
       timeout: 30_000,
+      windowsHide: true,
       env: {
         ...process.env,
         ...(process.env.AKM_CLAUDE_PLUGINS_DIR
