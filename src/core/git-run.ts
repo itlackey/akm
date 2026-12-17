@@ -17,7 +17,10 @@ let repositoryVariables: string[] | undefined;
  * in `env` is set on purpose and kept.
  */
 export function gitEnvironment(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  repositoryVariables ??= (spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).stdout ?? "")
+  // windowsHide keeps Windows from flashing a console window for the probe.
+  repositoryVariables ??= (
+    spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8", windowsHide: true }).stdout ?? ""
+  )
     .split(/\r?\n/)
     .filter((name) => name !== "" && name !== "GIT_CONFIG_PARAMETERS" && name !== "GIT_CONFIG_COUNT");
   const inherited = { ...process.env };
@@ -37,6 +40,8 @@ export function runGit(
 ): SpawnSyncReturns<string> {
   return spawnSync("git", args, {
     encoding: "utf8",
+    // windowsHide keeps Windows from flashing a console window per call.
+    windowsHide: true,
     ...options,
     maxBuffer: Number.POSITIVE_INFINITY,
     env: gitEnvironment(options?.env),

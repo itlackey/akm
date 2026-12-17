@@ -23,6 +23,7 @@ function readGithubTokenFromGhCli(): string | undefined {
     encoding: "utf8",
     timeout: 5_000,
     stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
   });
   if (result.status !== 0) return undefined;
   const token = result.stdout.trim();

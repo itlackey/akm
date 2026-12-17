@@ -233,6 +233,7 @@ export function unlockWithPassword(keyring: string, collection: string, password
     env: { ...process.env, BUN_BE_BUN: "1" },
     timeout: UNLOCK_TIMEOUT_MS,
     killSignal: "SIGKILL",
+    windowsHide: true,
   });
   const answer = readAnswer(result.stdout);
   if (result.error || result.status !== 0 || answer === undefined) {

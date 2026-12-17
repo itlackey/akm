@@ -583,10 +583,12 @@ function defaultCronExec(): CronExec {
   const run = (args: string[], input?: string): CronExecResult => {
     // `env` is passed explicitly: Bun 1.3 resolves a bare command against the PATH the process started with
     // unless it is given the env, so a PATH set later (a test's fake `crontab`) would reach the real crontab.
+    // windowsHide keeps Windows from flashing a console window per crontab call.
     const r = spawnSync("crontab", args, {
       encoding: "utf8",
       env: process.env,
       ...(input !== undefined ? { input } : {}),
+      windowsHide: true,
     });
     return {
       status: r.status ?? 1,
