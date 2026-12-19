@@ -95,10 +95,12 @@ release/<version> -f stage=<stage>`), which, on the branch's head:
    smoke, the upgrade rehearsals, Desktop's tests and Gated CI run only for a
    release: on a prerelease dispatch, on the release pull request into `main`,
    and on the push to `main` when the merged tree has not already passed them;
-2. runs `tests/release-check.sh --skip-docker`: the packaged artifact's bin
-   targets and migrator, and package acceptance;
-3. builds the package and the standalone binaries as `<version>-<stage>.N`,
-   `N` one above the highest already on npm for that release and stage;
+2. resolves `<version>-<stage>.N` once, with `N` one above the highest already
+   on npm for that release and stage, then builds and tests the standalone
+   binaries on their native runners;
+3. checks the package's bin targets, migrator and package acceptance with
+   `tests/release-check.sh --skip-docker`, then packs the npm tarball and
+   checksums it with the five binaries and both installers;
 4. publishes them to npm `next` (or to the line's tag, `next-0.10`, when a
    newer line's prerelease already holds `next`) and creates a GitHub
    prerelease;
@@ -240,6 +242,27 @@ passed), and on demand from the Actions tab on any ref (`workflow_dispatch`).
 Only a run on the push to `main` saves the Hugging Face model and ONNX Runtime
 caches, so they are saved only when that push runs Gated CI.
 
+### Native standalone builds
+
+Releases ship one trimmed, minified ESM bytecode executable per target. Build
+one with `bun scripts/build-standalone.ts --outfile ./akm` (`./akm.exe` on
+Windows). Bytecode supports cross-compilation with `--target`.
+
+The `standalone.yml` matrix covers Linux and macOS on x64 and arm64, plus
+Windows x64. Each runner checks the embedded version, runs both worker APIs
+and built-in overrides in frozen scripts, and checks the Markdown saved by
+a custom wiki fetcher. Only those tested bytecode executables are uploaded
+for releases. The PR check also runs the compiled tests on Linux.
+
+For a local experiment, add `--aot` on the target host. This also builds
+`akm.aot` (`akm.aot.exe` on Windows). Keep both files together. Run the
+preview explicitly for native `search`, `show`, `curate`, `hints`, `--help`
+and `--version`. Other invocations go directly to the matching bytecode
+binary so scripts and fetchers can override built-ins before they run.
+The preview disables trimming because AOT trimming removes worker threads.
+Gated CI exercises both entry points on all five hosts. AOT alone cannot
+replace bytecode until it can run user code with writable built-ins.
+
 ## Versions
 
 The scheme depends on the line's minor ([`STABILITY.md`](../../STABILITY.md)).
@@ -330,7 +353,8 @@ plan). Target branch `main`, enforcement active, no bypass list:
   `integration`, each `node-smoke` and `upgrade-rehearsal` matrix entry,
   `desktop-tests`, `desktop-e2e`, `desktop-usability`, and Gated CI's jobs
   (`gated / Gated / Semantic Search`, `gated / Gated / Docker Install`,
-  `gated / Gated / Native Scheduler / <platform>`). A required check that is
+  `gated / Gated / Native Scheduler / <platform>`,
+  `gated / standalone / Bytecode / <asset>`). A required check that is
   skipped counts as passing, which is why a draft pull request, which cannot
   merge, runs none of them.
 

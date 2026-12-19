@@ -35,6 +35,14 @@ describe("CI workflow", () => {
     expect(workflow.jobs.check?.steps?.some((step) => step.run === "bun run check")).toBe(true);
   });
 
+  test("runs script and fetcher regressions against the compiled release default", () => {
+    const step = workflow.jobs.check?.steps?.find((step) => step.run?.includes("scripts/build-standalone.ts"));
+    expect(step?.run).toContain('bun scripts/build-standalone.ts --outfile "$RUNNER_TEMP/akm"');
+    expect(step?.run).toContain(
+      'AKM_STANDALONE_TEST_BIN="$RUNNER_TEMP/akm" bun test tests/integration/standalone-script-entry.test.ts',
+    );
+  });
+
   test("the desktop job runs Desktop's check and build, and none of its tests: they gate releases, from release.yml", () => {
     const steps = workflow.jobs.desktop?.steps ?? [];
     expect(steps.some((step) => step.run === "bun run desktop:setup")).toBe(true);

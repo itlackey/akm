@@ -49,11 +49,13 @@ if (process.argv[2] === STANDALONE_KEYRING_ARG) {
   // standalone wrapper remains Bun's entry module. Temporarily make the
   // frozen snapshot the runtime's main path so conventional Bun scripts using
   // `if (import.meta.main)` retain their normal entry-module semantics.
+  // Bun resolves parent symlinks (including /var on macOS) when importing the module.
+  const main = fs.realpathSync(file);
   const originalMain = Bun.main;
-  if (!Reflect.set(Bun, "main", file))
+  if (!Reflect.set(Bun, "main", main))
     throw new Error("Unable to set the standalone frozen script as Bun's main module.");
   try {
-    await import(pathToFileURL(file).href);
+    await import(pathToFileURL(main).href);
   } finally {
     Reflect.set(Bun, "main", originalMain);
   }

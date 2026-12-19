@@ -8,11 +8,20 @@ name: Gated CI
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release_build:
+        description: Release builds and tests the versioned binaries separately.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  standalone:
+    if: ${{ !inputs.release_build }}
+    uses: ./.github/workflows/standalone.yml
+
   semantic-search:
     name: Gated / Semantic Search
     runs-on: ubuntu-24.04
