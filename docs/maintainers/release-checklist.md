@@ -244,16 +244,24 @@ caches, so they are saved only when that push runs Gated CI.
 
 ### Native standalone builds
 
-Bun AOT requires a matching build host. The `standalone.yml` matrix covers
-Linux and macOS on x64 and arm64, plus Windows x64. Each runner verifies the
-embedded version and executes frozen scripts from disk. A manual Gated CI
-run or release pull request exercises this matrix without publishing.
-For a release or dry run the Release workflow supplies the resolved version
-and collects the five tested binaries as workflow artifacts.
+Releases ship one trimmed, minified ESM bytecode executable per target. Build
+one with `bun scripts/build-standalone.ts --outfile ./akm` (`./akm.exe` on
+Windows). Bytecode supports cross-compilation with `--target`.
 
-To build for the current host, use `bun scripts/build-standalone.ts --outfile ./akm`
-(`./akm.exe` on Windows). The optional `--target` checks the host. Docker
-binary tests that request `bun-linux-x64` need a Linux x64 host.
+The `standalone.yml` matrix covers Linux and macOS on x64 and arm64, plus
+Windows x64. Each runner checks the embedded version, runs both worker APIs
+and built-in overrides in frozen scripts, and checks the Markdown saved by
+a custom wiki fetcher. Only those tested bytecode executables are uploaded
+for releases. The PR check also runs the compiled tests on Linux.
+
+For a local experiment, add `--aot` on the target host. This also builds
+`akm.aot` (`akm.aot.exe` on Windows). Keep both files together. Run the
+preview explicitly for native `search`, `show`, `curate`, `hints`, `--help`
+and `--version`. Other invocations go directly to the matching bytecode
+binary so scripts and fetchers can override built-ins before they run.
+The preview disables trimming because AOT trimming removes worker threads.
+Gated CI exercises both entry points on all five hosts. AOT alone cannot
+replace bytecode until it can run user code with writable built-ins.
 
 ## Versions
 
@@ -346,7 +354,7 @@ plan). Target branch `main`, enforcement active, no bypass list:
   `desktop-tests`, `desktop-e2e`, `desktop-usability`, and Gated CI's jobs
   (`gated / Gated / Semantic Search`, `gated / Gated / Docker Install`,
   `gated / Gated / Native Scheduler / <platform>`,
-  `gated / standalone / AOT / <asset>`). A required check that is
+  `gated / standalone / Bytecode / <asset>`). A required check that is
   skipped counts as passing, which is why a draft pull request, which cannot
   merge, runs none of them.
 

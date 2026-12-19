@@ -369,9 +369,14 @@ describe("release workflow", () => {
     expect(steps[build]?.run).toContain(
       'AKM_STANDALONE_TEST_BIN="$ASSET" bun test tests/integration/standalone-script-entry.test.ts',
     );
+    expect(steps[build]?.run).toContain('if [[ -z "$VERSION" ]]; then options+=(--aot); fi');
+    expect(steps[build]?.run).toContain(
+      'AKM_STANDALONE_TEST_BIN="$preview" bun test tests/integration/standalone-script-entry.test.ts',
+    );
     const upload = steps.findIndex((step) => step.uses?.startsWith("actions/upload-artifact@"));
     expect(upload).toBeGreaterThan(build);
     expect(steps[upload]?.with?.name).toBe("standalone-$" + "{{ matrix.asset }}");
+    expect(steps[upload]?.with?.path).toBe("$" + "{{ matrix.asset }}");
 
     expect(workflow.jobs.binaries?.uses).toBe("./.github/workflows/standalone.yml");
     expect(workflow.jobs.binaries?.with?.version).toBe("$" + "{{ needs.version.outputs.version }}");

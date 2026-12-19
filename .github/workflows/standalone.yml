@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: AOT / ${{ matrix.asset }}
+    name: Bytecode / ${{ matrix.asset }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -49,9 +49,17 @@ jobs:
         run: |
           version="${VERSION:-$(node -p "require('./package.json').version")}"
           target="${ASSET#akm-}"
-          bun scripts/build-standalone.ts --target "bun-${target%.exe}" --outfile "$ASSET" --version "$version"
+          options=()
+          if [[ -z "$VERSION" ]]; then options+=(--aot); fi
+          bun scripts/build-standalone.ts --target "bun-${target%.exe}" --outfile "$ASSET" --version "$version" "${options[@]}"
           test "$("./$ASSET" --version)" = "$version"
           AKM_STANDALONE_TEST_BIN="$ASSET" bun test tests/integration/standalone-script-entry.test.ts
+          if [[ -z "$VERSION" ]]; then
+            preview="$ASSET.aot"
+            if [[ "$ASSET" == *.exe ]]; then preview="${ASSET%.exe}.aot.exe"; fi
+            test "$("./$preview" --version)" = "$version"
+            AKM_STANDALONE_TEST_BIN="$preview" bun test tests/integration/standalone-script-entry.test.ts
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: inputs.version != ''
         with:
