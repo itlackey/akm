@@ -21,6 +21,7 @@ type Step = {
   with?: Record<string, string>;
 };
 type Job = {
+  with?: Record<string, string>;
   uses?: string;
   needs?: string | string[];
   if?: string;
@@ -54,7 +55,7 @@ const GATE_IF =
   "$" +
   "{{ !cancelled() && !inputs.dry_run && needs.proven.outputs.skip != 'true' && " +
   "(github.event_name != 'pull_request' || (!github.event.pull_request.draft && startsWith(github.head_ref, 'release/'))) }}";
-const resolve = workflow.jobs.release?.steps?.find((step) => step.name === "Resolve version");
+const resolve = workflow.jobs.version?.steps?.find((step) => step.name === "Resolve version");
 
 describe("release workflow", () => {
   test("a stable release is the push that merges a release branch into main; a prerelease is a dispatch with a stage", () => {
@@ -89,7 +90,7 @@ describe("release workflow", () => {
     expect(workflow.concurrency["cancel-in-progress"]).toBe("$" + "{{ github.event_name == 'pull_request' }}");
   });
 
-  test("runs the gates as its own jobs, then one release job, then Desktop and akm-web", () => {
+  test("gates version resolution, standalone builds, publication, then Desktop and akm-web", () => {
     expect(Object.keys(workflow.jobs)).toEqual([
       "ci",
       "proven",
@@ -101,6 +102,8 @@ describe("release workflow", () => {
       "desktop-e2e",
       "desktop-usability",
       "gated",
+      "version",
+      "binaries",
       "release",
       "desktop",
       "akm-web",
@@ -108,7 +111,7 @@ describe("release workflow", () => {
     expect(workflow.jobs.ci?.uses).toBe("./.github/workflows/ci.yml");
     expect(workflow.jobs.gated?.uses).toBe("./.github/workflows/gated-ci.yml");
     expect(workflow.jobs.integration?.steps?.some((step) => step.run === "bun run test:integration")).toBe(true);
-    expect(workflow.jobs.release?.needs).toEqual([
+    expect(workflow.jobs.version?.needs).toEqual([
       "ci",
       "integration",
       "node-smoke",
@@ -119,6 +122,10 @@ describe("release workflow", () => {
       "desktop-usability",
       "gated",
     ]);
+    expect(workflow.jobs.binaries?.needs).toBe("version");
+    expect(workflow.jobs.binaries?.if).toContain("needs.version.result == 'success'");
+    expect(workflow.jobs.release?.needs).toEqual(["version", "binaries"]);
+    expect(workflow.jobs.release?.if).toContain("needs.binaries.result == 'success'");
     expect(workflow.jobs.desktop?.needs).toBe("release");
     expect(workflow.jobs["akm-web"]?.needs).toBe("release");
     // The merge that makes a stable passed CI on its pull request: only a dispatch runs it here.
@@ -147,8 +154,8 @@ describe("release workflow", () => {
     expect(source).toContain("tests/integration/upgrade-rehearsal/");
     // A skipped gate (CI for a stable, every gate for a dry run) lets the release go on; a failed or cancelled one
     // stops it.
-    expect(workflow.jobs.release?.if).toContain("!contains(needs.*.result, 'failure')");
-    expect(workflow.jobs.release?.if).toContain("!contains(needs.*.result, 'cancelled')");
+    expect(workflow.jobs.version?.if).toContain("!contains(needs.*.result, 'failure')");
+    expect(workflow.jobs.version?.if).toContain("!contains(needs.*.result, 'cancelled')");
     // Nothing polls another workflow's run.
     expect(source).not.toContain("gh run list");
     expect(source).toContain("bun install --frozen-lockfile");
@@ -226,6 +233,7 @@ describe("release workflow", () => {
   });
 
   test("the gates run on the release pull request only, and the release job never runs there", () => {
+    expect(workflow.jobs.version?.if).toContain("github.event_name != 'pull_request'");
     expect(workflow.jobs.release?.if).toContain("github.event_name != 'pull_request'");
     // Nothing is built for publishing, tagged or published on a pull request: release, desktop and akm-web all hang
     // off the release job.
@@ -270,7 +278,8 @@ describe("release workflow", () => {
     expect(source).toContain("bun scripts/release-version.ts resolve");
     // Only a stage changes the version the artifacts carry; it is stamped into this run's package.json.
     expect(source).toContain('npm pkg set version="$CANDIDATE_VERSION"');
-    expect(source).toContain('echo "CANDIDATE_VERSION=$CANDIDATE_VERSION" >> "$GITHUB_ENV"');
+    expect(resolve?.run).toContain('echo "version=$CANDIDATE_VERSION" >> "$GITHUB_OUTPUT"');
+    expect(source).toContain("CANDIDATE_VERSION: $" + "{{ needs.version.outputs.version }}");
   });
 
   test("a stable is `latest`; a prerelease is `next` unless a newer line's prerelease already holds it", () => {
@@ -343,17 +352,37 @@ describe("release workflow", () => {
     ).toBe(version);
   });
 
-  test("builds all supported standalone binaries", () => {
-    for (const artifact of [
-      "akm-linux-x64",
-      "akm-linux-arm64",
-      "akm-darwin-x64",
-      "akm-darwin-arm64",
-      "akm-windows-x64.exe",
-    ]) {
-      expect(source).toContain(artifact);
-    }
-    expect(source).toContain("sha256sum akm-* install.sh install.ps1");
+  test("builds and exercises every executable on its native runner before checksumming it", () => {
+    const read = (name: string) =>
+      YAML.parse(fs.readFileSync(path.resolve(import.meta.dir, "../.github/workflows", name), "utf8"));
+    const native = read("standalone.yml").jobs.build;
+    expect(native.strategy.matrix.include).toEqual([
+      { runner: "ubuntu-24.04", asset: "akm-linux-x64" },
+      { runner: "ubuntu-24.04-arm", asset: "akm-linux-arm64" },
+      { runner: "macos-15-intel", asset: "akm-darwin-x64" },
+      { runner: "macos-15", asset: "akm-darwin-arm64" },
+      { runner: "windows-2022", asset: "akm-windows-x64.exe" },
+    ]);
+    const steps: Step[] = native.steps;
+    const build = steps.findIndex((step) => step.run?.includes("bun scripts/build-standalone.ts"));
+    expect(steps[build]?.run).toContain("--target");
+    expect(steps[build]?.run).toContain(
+      'AKM_STANDALONE_TEST_BIN="$ASSET" bun test tests/integration/standalone-script-entry.test.ts',
+    );
+    const upload = steps.findIndex((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    expect(upload).toBeGreaterThan(build);
+    expect(steps[upload]?.with?.name).toBe("standalone-$" + "{{ matrix.asset }}");
+
+    expect(workflow.jobs.binaries?.uses).toBe("./.github/workflows/standalone.yml");
+    expect(workflow.jobs.binaries?.with?.version).toBe("$" + "{{ needs.version.outputs.version }}");
+    expect(read("gated-ci.yml").jobs.standalone.uses).toBe(workflow.jobs.binaries?.uses);
+    expect(workflow.jobs.gated?.with?.release_build).toBe("$" + "{{ github.event_name != 'pull_request' }}");
+    const publish = workflow.jobs.release?.steps ?? [];
+    const download = publish.findIndex((step) => step.with?.pattern === "standalone-akm-*");
+    const checksum = publish.findIndex((step) => step.run?.includes("sha256sum akm-* install.sh install.ps1"));
+    expect(download).toBeGreaterThanOrEqual(0);
+    expect(download).toBeLessThan(checksum);
+    for (const { asset } of native.strategy.matrix.include) expect(publish[checksum]?.run).toContain(asset);
   });
 
   test("a dry run builds everything and publishes nothing", () => {
@@ -404,7 +433,7 @@ describe("release workflow", () => {
   });
 
   test("keeps the dispatch inputs out of shell source", () => {
-    for (const step of workflow.jobs.release?.steps ?? []) {
+    for (const step of [...(workflow.jobs.version?.steps ?? []), ...(workflow.jobs.release?.steps ?? [])]) {
       expect(step.run ?? "").not.toContain("$" + "{{ inputs.");
     }
   });

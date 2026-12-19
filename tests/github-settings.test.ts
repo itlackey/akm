@@ -47,6 +47,11 @@ describe("scripts/github-settings.ts required checks", () => {
       "desktop-tests",
       "desktop-e2e",
       "desktop-usability",
+      "gated / standalone / AOT / akm-linux-x64",
+      "gated / standalone / AOT / akm-linux-arm64",
+      "gated / standalone / AOT / akm-darwin-x64",
+      "gated / standalone / AOT / akm-darwin-arm64",
+      "gated / standalone / AOT / akm-windows-x64.exe",
       "gated / Gated / Semantic Search",
       "gated / Gated / Docker Install",
       "gated / Gated / Native Scheduler / Linux",
@@ -64,14 +69,14 @@ describe("scripts/github-settings.ts required checks", () => {
   });
 
   test("nothing release.yml builds or publishes is required, and no name repeats", () => {
-    for (const name of ["ci", "proven", "release", "desktop (ubuntu-latest)", "akm-web"]) {
+    for (const name of ["ci", "proven", "version", "binaries", "release", "desktop (ubuntu-latest)", "akm-web"]) {
       expect(checks, name).not.toContain(name);
     }
     expect(new Set(checks).size).toBe(checks.length);
   });
 
   test("every release.yml job is either a pull request gate or one of the jobs that never run on a pull request", () => {
-    const notGates = ["ci", "proven", "release", "desktop", "akm-web"];
+    const notGates = ["ci", "proven", "version", "binaries", "release", "desktop", "akm-web"];
     expect([...RELEASE_GATES].sort()).toEqual(releaseJobs.filter((job) => !notGates.includes(job)).sort());
   });
 });

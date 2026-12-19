@@ -95,10 +95,12 @@ release/<version> -f stage=<stage>`), which, on the branch's head:
    smoke, the upgrade rehearsals, Desktop's tests and Gated CI run only for a
    release: on a prerelease dispatch, on the release pull request into `main`,
    and on the push to `main` when the merged tree has not already passed them;
-2. runs `tests/release-check.sh --skip-docker`: the packaged artifact's bin
-   targets and migrator, and package acceptance;
-3. builds the package and the standalone binaries as `<version>-<stage>.N`,
-   `N` one above the highest already on npm for that release and stage;
+2. resolves `<version>-<stage>.N` once, with `N` one above the highest already
+   on npm for that release and stage, then builds and tests the standalone
+   binaries on their native runners;
+3. checks the package's bin targets, migrator and package acceptance with
+   `tests/release-check.sh --skip-docker`, then packs the npm tarball and
+   checksums it with the five binaries and both installers;
 4. publishes them to npm `next` (or to the line's tag, `next-0.10`, when a
    newer line's prerelease already holds `next`) and creates a GitHub
    prerelease;
@@ -240,6 +242,19 @@ passed), and on demand from the Actions tab on any ref (`workflow_dispatch`).
 Only a run on the push to `main` saves the Hugging Face model and ONNX Runtime
 caches, so they are saved only when that push runs Gated CI.
 
+### Native standalone builds
+
+Bun AOT requires a matching build host. The `standalone.yml` matrix covers
+Linux and macOS on x64 and arm64, plus Windows x64. Each runner verifies the
+embedded version and executes frozen scripts from disk. A manual Gated CI
+run or release pull request exercises this matrix without publishing.
+For a release or dry run the Release workflow supplies the resolved version
+and collects the five tested binaries as workflow artifacts.
+
+To build for the current host, use `bun scripts/build-standalone.ts --outfile ./akm`
+(`./akm.exe` on Windows). The optional `--target` checks the host. Docker
+binary tests that request `bun-linux-x64` need a Linux x64 host.
+
 ## Versions
 
 The scheme depends on the line's minor ([`STABILITY.md`](../../STABILITY.md)).
@@ -330,7 +345,8 @@ plan). Target branch `main`, enforcement active, no bypass list:
   `integration`, each `node-smoke` and `upgrade-rehearsal` matrix entry,
   `desktop-tests`, `desktop-e2e`, `desktop-usability`, and Gated CI's jobs
   (`gated / Gated / Semantic Search`, `gated / Gated / Docker Install`,
-  `gated / Gated / Native Scheduler / <platform>`). A required check that is
+  `gated / Gated / Native Scheduler / <platform>`,
+  `gated / standalone / AOT / <asset>`). A required check that is
   skipped counts as passing, which is why a draft pull request, which cannot
   merge, runs none of them.
 

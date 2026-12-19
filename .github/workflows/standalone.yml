@@ -1,0 +1,62 @@
+name: Standalone binaries
+
+# Called from Gated CI for smoke tests and from Release with the exact version to ship.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: AOT / ${{ matrix.asset }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            asset: akm-linux-x64
+          - runner: ubuntu-24.04-arm
+            asset: akm-linux-arm64
+          - runner: macos-15-intel
+            asset: akm-darwin-x64
+          - runner: macos-15
+            asset: akm-darwin-arm64
+          - runner: windows-2022
+            asset: akm-windows-x64.exe
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6  # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Compile and exercise the native executable
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          version="${VERSION:-$(node -p "require('./package.json').version")}"
+          target="${ASSET#akm-}"
+          bun scripts/build-standalone.ts --target "bun-${target%.exe}" --outfile "$ASSET" --version "$version"
+          test "$("./$ASSET" --version)" = "$version"
+          AKM_STANDALONE_TEST_BIN="$ASSET" bun test tests/integration/standalone-script-entry.test.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: inputs.version != ''
+        with:
+          name: standalone-${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
