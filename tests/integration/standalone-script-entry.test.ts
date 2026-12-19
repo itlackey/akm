@@ -59,6 +59,22 @@ describe("standalone frozen script entry", () => {
     }
   });
 
+  test.skipIf(process.platform === "win32")("preserves import.meta.main through a linked directory", async () => {
+    const sandbox = makeSandboxDir("akm-standalone-linked-dir");
+    try {
+      const dir = path.join(sandbox.dir, "snapshots");
+      const link = path.join(sandbox.dir, "linked");
+      fs.mkdirSync(dir);
+      fs.symlinkSync(dir, link, "dir");
+      fs.writeFileSync(path.join(dir, "snapshot.ts"), "console.log(import.meta.main);");
+      const result = await runFrozenScript(path.join(link, "snapshot.ts"));
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout.trim()).toBe("true");
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
   test.each(["ts", "js", "mjs"] as const)("passes a .%s script its arguments", async (extension) => {
     const sandbox = makeSandboxDir("akm-standalone-script-args");
     const script = path.join(sandbox.dir, `args.${extension}`);
