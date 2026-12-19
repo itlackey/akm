@@ -26,6 +26,7 @@ export async function runInstalledAkm(args: readonly string[]): Promise<Installe
     encoding: "utf8",
     env: process.env,
     maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
   });
   if (result.error) throw new Error(`Cannot start the installed akm (${command}): ${result.error.message}`);
   return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };

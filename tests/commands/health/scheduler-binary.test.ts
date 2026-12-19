@@ -9,7 +9,7 @@
  * `tests/commands/health/version-drift.test.ts`'s injected-seam pattern.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { collectSchedulerBinaryAdvisory } from "../../../src/commands/health/scheduler-binary";
 
 function fakeBackend(binding: string[]) {
@@ -55,12 +55,18 @@ describe("collectSchedulerBinaryAdvisory (#953)", () => {
     expect(result.message.toLowerCase()).toContain("no scheduled task");
   });
 
-  test("matching versions pass", async () => {
+  test("matching versions pass without opening a console for the probe", async () => {
+    const probe = mock(() => ({ status: 0, stdout: "0.9.15\n", stderr: "" }));
     const result = await collectSchedulerBinaryAdvisory(true, {
       cliVersion: "0.9.15",
       backend: fakeBackend(["/usr/bin/node", "/opt/akm/dist/akm"]),
-      spawnSync: (() => ({ status: 0, stdout: "0.9.15\n", stderr: "" })) as never,
+      spawnSync: probe as never,
     });
+    expect(probe).toHaveBeenCalledWith(
+      "/usr/bin/node",
+      ["/opt/akm/dist/akm", "--version"],
+      expect.objectContaining({ windowsHide: true }),
+    );
     expect(result.status).toBe("pass");
     expect(result.evidence).toMatchObject({ scheduledVersion: "0.9.15", cliVersion: "0.9.15" });
   });

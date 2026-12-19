@@ -73,6 +73,7 @@ export function unlockWithPassword(keyring: string, collection: string, password
     input: JSON.stringify({ socket, collection, password }),
     timeout: UNLOCK_TIMEOUT_MS,
     killSignal: "SIGKILL",
+    windowsHide: true,
   });
   const answer = readAnswer(result.stdout);
   if (result.error || result.status !== 0 || answer === undefined) {

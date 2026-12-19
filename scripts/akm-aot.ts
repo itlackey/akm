@@ -19,6 +19,11 @@ if (
     throw new Error("Keep the .aot executable beside its matching bytecode build.");
   }
   if (process.platform !== "win32" && process.execve) process.execve(binary, [binary, ...args], process.env);
-  const child = Bun.spawnSync([binary, ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+  const child = Bun.spawnSync([binary, ...args], {
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+    windowsHide: true,
+  });
   process.exit(child.exitCode);
 }

@@ -546,6 +546,10 @@ function runPostUpgradeTasks(akmBin: string, opts: { skip: boolean }): NonNullab
   }
 }
 
+function upgradeSpawnOptions() {
+  return { encoding: "utf8", env: process.env, stdio: "pipe", windowsHide: true } as const;
+}
+
 /**
  * The package-manager arm of {@link performUpgrade}: install → post-install
  * version verification → post-upgrade tasks.
@@ -566,11 +570,11 @@ async function runPackageManagerUpgrade(input: {
     );
   }
 
-  const result = childProcess.spawnSync(packageManagerCommand.command, packageManagerCommand.args, {
-    encoding: "utf8",
-    env: process.env,
-    stdio: "pipe",
-  });
+  const result = childProcess.spawnSync(
+    packageManagerCommand.command,
+    packageManagerCommand.args,
+    upgradeSpawnOptions(),
+  );
 
   if (result.error) {
     throw new Error(`Failed to run '${packageManagerCommand.displayCommand}': ${result.error.message}`);
@@ -631,11 +635,7 @@ async function runPackageManagerUpgrade(input: {
  * gate).
  */
 function readInstalledCliVersion(akmBin: string): string | undefined {
-  const result = childProcess.spawnSync(akmBin, ["--version"], {
-    encoding: "utf8",
-    env: process.env,
-    stdio: "pipe",
-  });
+  const result = childProcess.spawnSync(akmBin, ["--version"], upgradeSpawnOptions());
   if (result.error || result.status !== 0) return undefined;
   const match = (result.stdout ?? "").match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/);
   return match?.[0];

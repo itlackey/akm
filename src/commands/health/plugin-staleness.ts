@@ -193,16 +193,13 @@ function detectInstalledPlugins(pluginsRoot: string): DetectedPlugin[] | undefin
   )
     return [];
   try {
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CODE_PLUGIN_CACHE_DIR: pluginsRoot };
+    if (env.AKM_CLAUDE_PLUGINS_DIR) env.CLAUDE_CONFIG_DIR ??= path.dirname(pluginsRoot);
     const listed = spawnSync("claude", ["plugin", "list", "--json"], {
       encoding: "utf8",
       timeout: 30_000,
-      env: {
-        ...process.env,
-        ...(process.env.AKM_CLAUDE_PLUGINS_DIR
-          ? { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? path.dirname(pluginsRoot) }
-          : {}),
-        CLAUDE_CODE_PLUGIN_CACHE_DIR: pluginsRoot,
-      },
+      windowsHide: true,
+      env,
     });
     if (listed.status !== 0) return undefined;
     const rows: unknown = JSON.parse(listed.stdout);

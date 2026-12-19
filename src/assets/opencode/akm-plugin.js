@@ -117,7 +117,7 @@ function runAkm([executable, ...prefix], args) {
     execFile(
       executable,
       [...prefix, ...args],
-      { encoding: "utf8", maxBuffer: OUTPUT_LIMIT_BYTES, env: process.env },
+      { encoding: "utf8", maxBuffer: OUTPUT_LIMIT_BYTES, env: process.env, windowsHide: true },
       (error, stdout, stderr) => {
         if (error) reject(new Error((stderr || error.message).trim()));
         else resolve(stdout);
