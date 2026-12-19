@@ -29,7 +29,11 @@ const result = await Bun.build({
   // bundle hoists its imports even for a dynamic import, and clack's `node:process` import would make an
   // inherited pipe non-blocking at startup.
   splitting: true,
-  compile: { outfile: values.outfile, ...(values.target ? { target: values.target as never } : {}) },
+  // Bytecode defaults to CommonJS. The standalone entry uses top-level await.
+  format: "esm",
+  bytecode: true,
+  minify: true,
+  compile: { trim: true, outfile: values.outfile, ...(values.target ? { target: values.target as never } : {}) },
   ...(values.version ? { define: { AKM_VERSION: JSON.stringify(values.version) } } : {}),
 });
 if (!result.success) {

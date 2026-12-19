@@ -326,7 +326,7 @@ describe("akm improve CLI result storage", () => {
           `import { openSqliteReadSnapshot } from ${JSON.stringify(sqliteSnapshotPath)};`,
           `_setAkmImproveForTests(async () => {`,
           `  const db = openSqliteReadSnapshot(${JSON.stringify(snapshotSourcePath)});`,
-          `  try { await new Promise(() => {}); } finally { db?.close(); }`,
+          `  try { await Bun.sleep(30_000); } finally { db?.close(); }`,
           `  throw new Error("unreachable");`,
           `});`,
           `process.env.AKM_NODE_ENTRY = "1";`,

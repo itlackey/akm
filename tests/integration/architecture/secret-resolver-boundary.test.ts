@@ -20,7 +20,7 @@ const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 const LINT_SCRIPT = path.join(REPO_ROOT, "scripts", "lint-secret-resolver-boundary.ts");
 const UPDATE_COMMAND = path.join(REPO_ROOT, "src", "commands", "sources", "installed-stashes.ts");
 
-function runBoundaryLint(files: Record<string, string>): { exitCode: number; stdout: string; stderr: string } {
+function runBoundaryLint(files: Record<string, string>): { exitCode: number | null; stdout: string; stderr: string } {
   const sandbox = makeSandboxDir("akm-secret-boundary");
   try {
     const script = path.join(sandbox.dir, "scripts", "lint-secret-resolver-boundary.ts");
