@@ -40,9 +40,8 @@ export function runGit(
 ): SpawnSyncReturns<string> {
   return spawnSync("git", args, {
     encoding: "utf8",
-    // windowsHide keeps Windows from flashing a console window per call.
-    windowsHide: true,
     ...options,
+    windowsHide: true,
     maxBuffer: Number.POSITIVE_INFINITY,
     env: gitEnvironment(options?.env),
   });

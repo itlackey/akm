@@ -2,7 +2,8 @@
  * `src/core/children.ts`: the record of asynchronous child starts, and `execFileChild`'s `execFile` contract.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as childProcess from "node:child_process";
 import { execFileChild, runningChildren, spawnChild } from "../../src/core/children";
 
 const run = (file: string, args: string[], options: Parameters<typeof execFileChild>[2] = {}) =>
@@ -16,6 +17,18 @@ const errorOf = (error: (Error & { code?: unknown; killed?: boolean }) | null) =
 const posix = process.platform === "win32" ? test.skip : test;
 
 describe("execFileChild", () => {
+  test("workspace commands hide the child console on Windows", async () => {
+    const spawn = spyOn(childProcess, "spawn");
+    try {
+      const args = ["-e", "console.log('ok')"];
+      const result = await run(process.execPath, args);
+      expect(result.stdout.trim()).toBe("ok");
+      expect(spawn).toHaveBeenCalledWith(process.execPath, args, expect.objectContaining({ windowsHide: true }));
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
   posix("gives the output of a command that succeeds", async () => {
     expect(await run("sh", ["-c", "echo out; echo err >&2"])).toEqual({
       error: null,
