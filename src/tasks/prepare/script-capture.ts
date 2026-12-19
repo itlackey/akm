@@ -13,7 +13,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { UsageError } from "../../core/errors";
-import { isBunStandaloneMain } from "../resolve-akm-bin";
+import { isBunStandaloneMain } from "../../runtime";
 import { STANDALONE_FROZEN_SCRIPT_ARG } from "../standalone-script-entry";
 
 /** The program and leading arguments a script with no `#!` first line is started with, by extension. */

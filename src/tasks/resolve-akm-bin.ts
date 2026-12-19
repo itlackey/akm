@@ -28,7 +28,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError } from "../core/errors";
-import { mainPath as runtimeMainPath } from "../runtime";
+import { isBunStandaloneMain, mainPath as runtimeMainPath } from "../runtime";
 
 export interface ResolvedAkmInvocation {
   /** Argv prefix the OS scheduler should execute (one shell-safe path per element). */
@@ -39,13 +39,6 @@ export interface ResolvedAkmInvocation {
 
 /** A source entry or local build run by a runtime: `src/cli.ts`, `dist/cli.js`, `dist/cli-node.mjs`. */
 const CHECKOUT_ENTRY = /(?:^|[\\/])src[\\/]cli\.ts$|(?:^|[\\/])dist[\\/](?:cli\.js|cli-node\.mjs)$/i;
-
-/** True only for Bun's virtual main path inside a compiled standalone executable. */
-export function isBunStandaloneMain(mainPath: string | undefined = runtimeMainPath): boolean {
-  return (
-    mainPath?.startsWith("/$bunfs/") === true || (mainPath !== undefined && /^[A-Za-z]:[\\/]~BUN[\\/]/i.test(mainPath))
-  );
-}
 
 export function resolveAkmInvocation(
   options: {

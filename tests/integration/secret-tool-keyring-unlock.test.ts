@@ -96,6 +96,43 @@ async function warningsOf(body: () => void | Promise<void>): Promise<string[]> {
 }
 
 describe("a secret-tool bundle with a credential", () => {
+  test.skipIf(process.platform !== "linux")(
+    "the trimmed standalone unlocks a keyring without an external runtime",
+    async () => {
+      const build = makeSandboxDir("akm-keyring-standalone");
+      try {
+        const binary = process.env.AKM_STANDALONE_TEST_BIN ?? path.join(build.dir, "akm");
+        if (!process.env.AKM_STANDALONE_TEST_BIN) {
+          const built = spawnSync(process.execPath, ["scripts/build-standalone.ts", "--outfile", binary], {
+            cwd: path.resolve(import.meta.dir, "../.."),
+            encoding: "utf8",
+          });
+          expect(built.status, built.stderr).toBe(0);
+        }
+        fs.writeFileSync(path.join(storage.stashDir, "scripts", "check.sh"), '#!/bin/sh\n[ "$WIFI" = hunter2 ]\n', {
+          mode: 0o755,
+        });
+        await withKeyring({ passwords: { akm: PASSWORD } }, async (state) => {
+          expect(state().locked).toEqual(["akm"]);
+          const run = spawnSync(binary, ["run", "--secret", "keyring//secrets/wifi:WIFI", "scripts/check.sh"], {
+            cwd: build.dir,
+            env: { ...process.env, PATH: path.dirname(process.env.AKM_FAKE_STORE_STATE!) },
+            encoding: "utf8",
+            timeout: 30_000,
+          });
+          expect(run.stdout + run.stderr).not.toContain(PASSWORD);
+          expect(run.stdout + run.stderr).not.toContain("hunter2");
+          expect(run.status, run.stderr).toBe(0);
+          expect(unlocks(state())).toEqual([["secret-bus", "UnlockWithMasterPassword", COLLECTION]]);
+          expect(state().prompted ?? []).toEqual([]);
+        });
+      } finally {
+        build.cleanup();
+      }
+    },
+    120_000,
+  );
+
   test("a read from its locked keyring unlocks it with the password, shows no prompt and succeeds", async () => {
     await withKeyring({ passwords: { akm: PASSWORD } }, async (state) => {
       const warnings = await warningsOf(() => {
