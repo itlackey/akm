@@ -154,7 +154,7 @@ jobs:
             AKM_STANDALONE_TEST_BIN="$binary" \
             AKM_CANDIDATE_ARCH="$candidate_arch" \
             AKM_CANDIDATE_VERSION="$candidate_version" \
-            bun test --timeout=180000 tests/integration/linux-standalone-scheduler.test.ts
+            bun test --timeout=180000 tests/integration/linux-standalone-scheduler.test.ts tests/integration/secret-tool-keyring-unlock.test.ts
 
       - name: Build and test the macOS launchd candidate
         if: matrix.runtime_platform == 'darwin'

@@ -18,6 +18,9 @@ import path from "node:path";
 import { realNodeExecutable } from "../_helpers/node-runtime";
 import { makeSandboxDir } from "../_helpers/sandbox";
 
+// Bun 1.5 exits with code 13 on an unsettled top-level await. Keep the event loop alive until the signal arrives.
+const WAIT_FOR_SIGNAL = "setTimeout(() => process.exit(1), 30_000);";
+
 function launcherFixture(root: string): { launcher: string; readyFile: string; signalFile: string } {
   const dist = path.join(root, "package", "dist");
   const launcher = path.join(dist, "akm");
@@ -37,7 +40,7 @@ function launcherFixture(root: string): { launcher: string; readyFile: string; s
       "  process.exit(0);",
       "});",
       `fs.writeFileSync(${JSON.stringify(readyFile)}, String(process.pid));`,
-      "await new Promise(() => {});",
+      WAIT_FOR_SIGNAL,
     ].join("\n"),
   );
   return { launcher, readyFile, signalFile };
@@ -120,7 +123,7 @@ for (const [runtimeName, runtime] of runtimes)
             `  setTimeout(() => { fs.writeFileSync(${JSON.stringify(doneFile)}, "1"); process.exit(0); }, 300);`,
             "});",
             `fs.writeFileSync(${JSON.stringify(readyFile)}, String(process.pid));`,
-            "await new Promise(() => {});",
+            WAIT_FOR_SIGNAL,
           ].join("\n"),
         );
         launcherProc = spawn(runtime(), [launcher, "sentinel"], {
@@ -152,7 +155,7 @@ for (const [runtimeName, runtime] of runtimes)
           [
             'import fs from "node:fs";',
             `fs.writeFileSync(${JSON.stringify(readyFile)}, String(process.pid));`,
-            "await new Promise(() => {});",
+            WAIT_FOR_SIGNAL,
           ].join("\n"),
         );
         launcherProc = spawn(runtime(), [launcher, "sentinel"], { stdio: ["ignore", "ignore", "ignore"] });

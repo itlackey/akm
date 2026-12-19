@@ -436,6 +436,11 @@ export function sleep(ms: number): Promise<void> {
  */
 export const mainPath: string | undefined = isBun ? bunGlobal().main : process.argv[1];
 
+/** True only for Bun's virtual main path inside a compiled standalone executable. */
+export function isBunStandaloneMain(entry: string | undefined = mainPath): boolean {
+  return entry?.startsWith("/$bunfs/") === true || (entry !== undefined && /^[A-Za-z]:[\\/]~BUN[\\/]/i.test(entry));
+}
+
 // ── Internals ───────────────────────────────────────────────────────────────
 
 interface BunGlobal {
