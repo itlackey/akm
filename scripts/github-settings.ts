@@ -63,7 +63,7 @@ function checkNames(workflow: Workflow, only?: string[]): string[] {
   for (const [id, job] of Object.entries(workflow.jobs)) {
     if (only && !only.includes(id)) continue;
     if (job.uses) {
-      if (only) names.push(...checkNames(readWorkflow(path.basename(job.uses))).map((name) => `${id} / ${name}`));
+      names.push(...checkNames(readWorkflow(path.basename(job.uses))).map((name) => `${id} / ${name}`));
       continue;
     }
     const matrix = job.strategy?.matrix;

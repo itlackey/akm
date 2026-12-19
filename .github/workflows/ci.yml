@@ -42,6 +42,10 @@ jobs:
           node-version: 22
       - run: bun install --frozen-lockfile
       - run: bun run check
+      - name: Check compiled scripts and wiki imports
+        run: |
+          bun scripts/build-standalone.ts --outfile "$RUNNER_TEMP/akm"
+          AKM_STANDALONE_TEST_BIN="$RUNNER_TEMP/akm" bun test tests/integration/standalone-script-entry.test.ts
       # Three integration tests guard module boundaries and stored fields cheaply, so they run on every pull request,
       # not only at release; the FTA complexity report goes to the job summary, and on a pull request it fails the
       # step when a file scores higher than at the base branch and over 75. Both run even if the first fails.

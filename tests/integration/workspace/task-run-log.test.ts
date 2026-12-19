@@ -23,7 +23,9 @@ afterEach(() => {
   storage.cleanup();
 });
 
-const startedAt = "2026-11-16T10:00:00.000Z";
+const durationMs = 60_000;
+const completedAt = new Date();
+const startedAt = new Date(completedAt.getTime() - durationMs).toISOString();
 
 test("a task that ran a command: its history names the target and its log lines are listed in order", async () => {
   const db = openStateDatabase();
@@ -31,12 +33,12 @@ test("a task that ran a command: its history names the target and its log lines 
     task_id: "improve-nightly",
     status: "completed",
     started_at: startedAt,
-    completed_at: "2026-11-16T10:01:00.000Z",
+    completed_at: completedAt.toISOString(),
     failed_at: null,
     log_path: null,
     target_kind: "command",
     target_ref: null,
-    metadata_json: JSON.stringify({ metadataVersion: 2, durationMs: 60000, detail: null, engine: "claude" }),
+    metadata_json: JSON.stringify({ metadataVersion: 2, durationMs, detail: null, engine: "claude" }),
   });
   db.close();
   const logs = openLogsDatabase();
