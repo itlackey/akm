@@ -8,9 +8,14 @@ import path from "node:path";
 import { resolveStashDir } from "../../core/common";
 import type { SourceConfigEntry } from "../../core/config/config";
 import { getSources, loadConfig } from "../../core/config/config";
-import { UsageError } from "../../core/errors";
+import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
-import { findGitRepoRoot, isGitBackedStash, tryListGitChangedPaths } from "../../core/git-path-safety";
+import {
+  findGitRepoRoot,
+  type GitPathQueryResult,
+  isGitBackedStash,
+  tryListGitChangedPaths,
+} from "../../core/git-path-safety";
 import { type PullOutcome, readOptionalHead, runGit } from "../../core/git-run";
 import { getCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
@@ -150,12 +155,6 @@ export function saveGitStash(
   const ref = owner?.type === "git" ? parseGitRepoUrl(owner.url ?? "").ref : undefined;
   if (owner?.type === "git") assertFollowedBranch({ name: owner.name ?? "", repoDir, ref });
 
-  const statusResult = runGit(["-C", repoDir, "status", "--porcelain"]);
-  if (statusResult.error || statusResult.status !== 0) {
-    throw new Error(
-      `git status failed: ${statusResult.error?.message || statusResult.stderr?.trim() || "unknown error"}`,
-    );
-  }
   const hasRemote = readHasOrigin(repoDir);
   // `--no-push`, a read-only bundle and a bundle without a remote never touch the network.
   let syncWithRemote = hasRemote && writable === true && allowPush;
@@ -184,29 +183,29 @@ export function saveGitStash(
   let output = "nothing to commit, working tree clean";
   let commit: string | null = null;
   let partiallyStaged: string[] = [];
-  if (statusResult.stdout.trim() || options?.paths !== undefined) {
+  const managedRelativeRoot = managedContentRoot
+    ? path.relative(repoDir, managedContentRoot).replaceAll(path.sep, "/")
+    : "";
+  const selection: GitPathQueryResult = options?.paths
+    ? { paths: options.paths, ok: true }
+    : pathsSyncWouldCommit(repoDir, managedRelativeRoot);
+  if (!selection.ok)
+    throw new NotFoundError(`git status failed: ${selection.error || "unknown error"}`, "BUNDLE_SYNC_FAILED");
+  const requestedPaths = normalizeExactPaths(repoDir, selection.paths);
+  if (requestedPaths.length > 0) {
     output = "nothing to commit";
-    const managedRelativeRoot = managedContentRoot
-      ? path.relative(repoDir, managedContentRoot).replaceAll(path.sep, "/")
-      : "";
-    const requestedPaths = normalizeExactPaths(
-      repoDir,
-      options?.paths ?? pathsSyncWouldCommit(repoDir, managedRelativeRoot).paths,
-    );
-    if (requestedPaths.length > 0) {
-      assertNoIgnoredExactPaths(repoDir, requestedPaths);
-      ({ commit, partiallyStaged } = createExactPathCommit(repoDir, {
-        baseHead: readOptionalHead(repoDir),
-        commitMessage,
-        paths: requestedPaths,
-      }));
-      if (partiallyStaged.length > 0) {
-        warn(
-          `warning: Git bundle ${bundle ? `"${bundle.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
-        );
-      }
-      if (commit) output = `commit ${commit}`;
+    assertNoIgnoredExactPaths(repoDir, requestedPaths);
+    ({ commit, partiallyStaged } = createExactPathCommit(repoDir, {
+      baseHead: readOptionalHead(repoDir),
+      commitMessage,
+      paths: requestedPaths,
+    }));
+    if (partiallyStaged.length > 0) {
+      warn(
+        `warning: Git bundle ${bundle ? `"${bundle.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
+      );
     }
+    if (commit) output = `commit ${commit}`;
   }
   const result: SaveGitStashResult = {
     committed: commit !== null,
@@ -244,8 +243,9 @@ function readHasOrigin(repoDir: string): boolean {
  * the bundle that is not a directory (a nested repository) or ignored. `ok` is false when git could not list the changes, and
  * the paths are then not to be trusted.
  */
-export function pathsSyncWouldCommit(repoDir: string, managedRelativeRoot = ""): { paths: string[]; ok: boolean } {
+export function pathsSyncWouldCommit(repoDir: string, managedRelativeRoot = ""): GitPathQueryResult {
   const changed = tryListGitChangedPaths(repoDir);
+  if (!changed.ok) return changed;
   const inside =
     managedRelativeRoot && managedRelativeRoot !== ".." && !managedRelativeRoot.startsWith("../")
       ? changed.paths.filter(
