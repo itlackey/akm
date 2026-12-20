@@ -17,6 +17,7 @@ import { type AkmConfig, getSources, loadConfig } from "../../core/config/config
 import { rethrowIfTestIsolationError, UsageError } from "../../core/errors";
 import { appendEvent } from "../../core/events";
 import { type IncludeSelectors, includedTypes, includesProposed, normalizeInclude } from "../../core/include";
+import type { ResolvedProject } from "../../core/projects";
 import { redactCredentialPatterns } from "../../core/redaction";
 import { withStateDbTelemetry } from "../../core/state-db";
 import { indexLibraryForSource } from "../../indexer/index-persist";
@@ -73,11 +74,17 @@ interface SearchEventLoggingInput {
   attributionProjection?: AttributionProjection;
 }
 
+export interface ProjectSources {
+  names: string[];
+  warning: string;
+}
+
 export async function akmSearch(input: {
   query: string;
   type?: AkmSearchType;
   limit?: number;
   source?: SearchSource | string | string[];
+  projectSources?: ProjectSources;
   /**
    * Optional scope filter. Each present field narrows local hits to entries
    * whose `entry.scope.<key>` exactly equals the supplied value. Unfiltered
@@ -152,7 +159,8 @@ export async function akmSearch(input: {
   const query = byUsage ? "" : input.query.trim();
   const searchType = input.type ?? "any";
   const limit = normalizeLimit(input.limit);
-  const parsedSource = parseSearchSource(input.source ?? "local");
+  // An empty resolved project scope must stay empty. Parsing an absent --from defaults to local.
+  const parsedSource = input.projectSources?.names ?? parseSearchSource(input.source);
   const config = loadConfig();
 
   // Named-source filter: when --from is not a standard enum value, treat it
@@ -181,7 +189,8 @@ export async function akmSearch(input: {
   // STASH_DIR_NOT_FOUND via `resolveStashDir()`) would make registry-only
   // search fail on a machine with no stash ever configured.
   const needsLocalSources = source !== "registry" || namedSourceNames !== undefined;
-  let allSources = needsLocalSources ? resolveReadSources(undefined, config).sources : [];
+  let allSources =
+    needsLocalSources && namedSourceNames?.length !== 0 ? resolveReadSources(undefined, config).sources : [];
 
   // When a named source was requested, narrow the sources list to just that entry.
   if (namedSourceNames !== undefined) {
@@ -197,7 +206,10 @@ export async function akmSearch(input: {
       bundleDir: "",
       source,
       hits: [],
-      warnings: ["No bundles configured. Run `akm bundle create` to create your working bundle."],
+      warnings: [
+        input.projectSources?.warning ??
+          "No bundles configured. Run `akm bundle create` to create your working bundle.",
+      ],
       timing: { totalMs: Date.now() - t0 },
     };
     maybeLogSearchEvent(input, query, response);
@@ -244,6 +256,7 @@ export async function akmSearch(input: {
   if (source === "local") {
     const localHits = localResult?.hits ?? [];
     const warnings = [
+      ...(input.projectSources ? [input.projectSources.warning] : []),
       ...(localResult?.warnings ?? []),
       ...duplicateConceptWarnings(localHits, config.defaultBundle),
       ...(byUsage && input.query.trim() ? ["--by-usage lists by use and ignores the query."] : []),
@@ -446,6 +459,26 @@ function logSearchEvent(
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
+function configuredSource(sources: ReturnType<typeof getSources>, name: string) {
+  return sources.find((source) => source.name === name || source.path === name);
+}
+
+/** Only project defaults can skip disabled bundles. Unknown names still go through normal validation. */
+export function readSources(project: ResolvedProject | undefined, explicit?: string | string[]) {
+  const from = explicit ?? project?.from;
+  const source = parseSearchSource(from);
+  if (explicit !== undefined || !project || source === "local" || source === "registry" || source === "all") {
+    return { from, source };
+  }
+  const sources = getSources(loadConfig());
+  const names = Array.isArray(source) ? source : [source];
+  const disabled = names.filter((name) => configuredSource(sources, name)?.enabled === false);
+  if (!disabled.length) return { from, source };
+  const enabled = names.filter((name) => !disabled.includes(name));
+  const warning = `Skipped disabled bundles in projects.${project.name}.from: ${disabled.join(", ")}.`;
+  return { from: enabled, projectSources: { names: enabled, warning } };
+}
+
 /**
  * Validate a named `--from` against the bundle-derived source list (a named
  * source is a `bundles` key, matched via its derived
@@ -454,9 +487,7 @@ function logSearchEvent(
  */
 export function assertNamedSourceExists(config: AkmConfig, namedSourceName: string): void {
   const configSources = getSources(config);
-  const foundInConfig = configSources.find(
-    (source) => source.name === namedSourceName || source.path === namedSourceName,
-  );
+  const foundInConfig = configuredSource(configSources, namedSourceName);
   if (foundInConfig?.enabled === false) {
     throw new UsageError(`Source "${namedSourceName}" is disabled.`, "INVALID_SOURCE_VALUE");
   }

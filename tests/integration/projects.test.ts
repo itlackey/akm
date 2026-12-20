@@ -229,6 +229,87 @@ describe("config", () => {
   });
 });
 
+describe("disabled project sources", () => {
+  let work = "";
+  beforeEach(async () => {
+    work = tmp("proj-work");
+    const team = tmp("proj-team");
+    const off = tmp("proj-off");
+    note(stashDir, "outside", {});
+    note(team, "inside", {});
+    note(off, "disabled", {});
+    saveConfig({
+      semanticSearchMode: "off",
+      defaultBundle: "main",
+      bundles: { main: { path: stashDir }, team: { path: team }, off: { path: off, enabled: false } },
+      projects: {
+        mixed: { paths: [work], from: ["team", "off"] },
+        closed: { from: "off" },
+        typo: { from: ["team", "missing"] },
+      },
+    });
+    await akmIndex({ stashDir, full: true });
+  });
+
+  for (const [command, field] of [
+    ["search", "hits"],
+    ["curate", "items"],
+  ] as const) {
+    const run = (project: string, ...args: string[]) =>
+      runCliCapture([command, "widget", "--project", project, ...args, "--format", "json"]);
+
+    test(`${command} skips disabled project defaults without broadening scope`, async () => {
+      for (const project of ["mixed", "closed"]) {
+        const result = await run(project);
+        expect(result.code).toBe(0);
+        const body = JSON.parse(result.stdout);
+        expect(body.project.from).toEqual(project === "mixed" ? ["team"] : []);
+        expect(body[field].map((item: { name: string }) => item.name)).toEqual(project === "mixed" ? ["inside"] : []);
+        expect(body.warnings.join(" ")).toContain("off");
+      }
+      const text = await runCliCapture([command, "widget", "--project", "closed", "--format", "text"]);
+      expect(text.stdout).toContain("from no enabled bundles");
+      expect(text.stderr).toContain("projects.closed.from");
+    });
+
+    test(`${command} keeps explicit source validation and rejects unknown project sources`, async () => {
+      const explicit = await run("closed", "--from", "main");
+      expect(explicit.code).toBe(0);
+      expect(JSON.parse(explicit.stdout).project.from).toBe("main");
+      expect(JSON.parse(explicit.stdout).warnings).toBeUndefined();
+      for (const result of [await run("mixed", "--from", "team", "--from", "off"), await run("typo")]) {
+        expect(result.code).toBe(2);
+        expect(result.stderr).toContain("INVALID_SOURCE_VALUE");
+      }
+    });
+  }
+
+  test("packed curate keeps its array format and warns separately", async () => {
+    const result = await runCliCapture([
+      "curate",
+      "widget",
+      "--project",
+      "mixed",
+      "--max-tokens",
+      "1000",
+      "--format",
+      "json",
+    ]);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toHaveLength(1);
+    expect(result.stderr).toContain("projects.mixed.from");
+  });
+
+  test("directory-selected curate and workspace search use the same enabled sources", async () => {
+    const result = await runCurate({ query: "widget", cwd: work }, { detail: "normal", shape: "human" });
+    expect(result.items.map((item) => item.name)).toEqual(["inside"]);
+    const workspace = await workspaceSearch({ q: "widget", project: "mixed" });
+    expect(workspace.project?.from).toEqual(["team"]);
+    expect(workspace.hits.map((hit) => hit.name)).toEqual(["inside"]);
+    expect((await workspaceSearch({ q: "widget", project: "closed" })).hits).toEqual([]);
+  });
+});
+
 describe("curate", () => {
   let work = "";
 

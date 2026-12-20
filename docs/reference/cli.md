@@ -2510,7 +2510,9 @@ akm rules --filter team=platform --format text
 named supply them. With `--from`, those bundles; else the project's `from`; else, with a
 project, the default bundle and the project's `write.bundle`; with no project, the default
 bundle. A bundle installed from a registry or a git URL supplies rules only when it is the
-default bundle or you name it in `from`. A disabled bundle is never read.
+default bundle or you name it in `from`. When using the project's `from` list, akm warns
+and skips disabled bundles. If all listed bundles are disabled, no rules are returned.
+Naming a disabled bundle explicitly with `--from` remains a usage error.
 
 **Which rules.** Files the index walker types as `rule` in those bundles (a Markdown file in
 the top-level `rules/` folder, `README.md` excepted), read from the files: no index is needed,
