@@ -10,7 +10,7 @@
   import { navigate } from "./navigation";
   import ActivityChart from "./ActivityChart.svelte";
   import { verticalBars, lines, stepLine } from "./ui/chart-view.js";
-  import { number, percent, rollingSearch, outcomeClasses } from "./activity-presenter";
+  import { number, percent, outcomeClasses } from "./activity-presenter";
   import type { ActivityImpact, ActivityRetrieval } from "./activity-types";
   import type { Proposal } from "./types";
   let {
@@ -25,14 +25,15 @@
     retrievalNote?: string;
     selectedProcess?: string;
   } = $props();
+  const recorded = $derived(impact.available ? impact : null);
   let drillPanel = $state<HTMLElement>(),
     drillTrigger: HTMLElement | null = null;
-  const availableProcesses = $derived((impact.outcomes ?? []).map((row) => row.source));
+  const availableProcesses = $derived((recorded?.outcomes ?? []).map((row) => row.source));
   // The process shown: the selection when the data has it, else the first one.
   const activeProcess = $derived(
     availableProcesses.includes(selectedProcess) ? selectedProcess : (availableProcesses[0] ?? ""),
   );
-  const weeklyOutcomes = $derived(impact.outcomes.find((row) => row.source === activeProcess)?.weeks ?? []);
+  const weeklyOutcomes = $derived(recorded?.outcomes.find((row) => row.source === activeProcess)?.weeks ?? []);
   // A chart is drawn again when it is given another builder, so this one is made anew whenever its weeks change.
   const weeklyOption = $derived.by(() => {
     const weeks = weeklyOutcomes;
@@ -53,13 +54,24 @@
     drillError = $state(""),
     drilling = $state(false),
     generation = 0;
-  const flow = $derived(impact.reviewFlow ?? []);
-  const cost = $derived(impact.cost ?? []);
-  const library = $derived(impact.library ?? []);
+  const flow = $derived(recorded?.reviewFlow ?? []);
+  const cost = $derived(recorded?.cost ?? []);
+  const library = $derived(recorded?.library ?? []);
   const processes = $derived([...new Set(cost.flatMap((row) => Object.keys(row.byProcess)))].sort());
-  const rolling = $derived(retrieval ? rollingSearch(retrieval, impact.changedAssets ?? []) : null);
+  const rolling = $derived(retrieval?.rolling ?? null);
+  const marked = $derived(
+    new Set(
+      (recorded?.changedAssets ?? [])
+        .filter((item) => item.outcome !== "reverted")
+        .map((item) => item.decidedAt.slice(0, 10)),
+    ),
+  );
+  const floor = $derived.by(() => {
+    const known = rolling?.rates.filter((rate): rate is number => rate !== null) ?? [];
+    return known.length ? Math.max(0, Math.floor((Math.min(...known) - 10) / 10) * 10) : 0;
+  });
   const outcomeRows = $derived(
-    (impact.outcomes ?? []).flatMap((process) =>
+    (recorded?.outcomes ?? []).flatMap((process) =>
       process.weeks
         .filter((row) => outcomeClasses.some((item) => row[item.key] > 0))
         .map((row) => ({ source: process.source, ...row })),
@@ -118,7 +130,7 @@
     proposals = [];
     drillError = "";
     try {
-      const result = await apiState<{ proposals: Proposal[] }>("/proposals", {
+      const result = await apiState("/proposals", {
         status: "recent",
         source,
         week,
@@ -290,7 +302,7 @@
             { name: "Improve changes kept", index: 0, marker: true },
           ]}
           heading="Did improve help search?"
-          description={`Rolling seven-day share of searches that returned something over 90 days; five searches required. Visible percent axis: ${rolling.floor}% to 100%. Markers show days when changes were kept; retrieval does not measure answer correctness.`}
+          description={`Rolling ${rolling.windowDays}-day share of searches that returned something over ${rolling.days} days. Requires ${rolling.minimumSearches} searches. Visible percent axis: ${floor}% to 100%. Markers show days when changes were kept; retrieval does not measure answer correctness.`}
           option={(token) => ({
             xAxis: {
               type: "category",
@@ -300,7 +312,7 @@
             yAxis: {
               type: "value",
               name: "Found something",
-              min: rolling?.floor ?? 0,
+              min: floor,
               max: 100,
               axisLabel: { formatter: "{value}%" },
             },
@@ -321,7 +333,7 @@
                 barWidth: 2,
                 z: 1,
                 itemStyle: { color: token("--marker") },
-                data: (rolling?.labels ?? []).map((day) => (rolling?.marked.has(day) ? 100 : null)),
+                data: (rolling?.labels ?? []).map((day) => (marked.has(day) ? 100 : null)),
               },
             ],
           })}
@@ -332,7 +344,7 @@
             ><tbody
               >{#each rolling.labels as day, i}<tr
                   ><th>{day}</th><td>{rolling.rates[i] === null ? "Insufficient searches" : `${rolling.rates[i]}%`}</td
-                  ><td>{rolling.marked.has(day) ? "Yes" : "No"}</td></tr
+                  ><td>{marked.has(day) ? "Yes" : "No"}</td></tr
                 >{/each}</tbody
             >
           </table>
@@ -340,7 +352,7 @@
           <h2>Did improve help search?</h2>
           <p>
             {retrieval
-              ? "Too few searches to show a rolling trend. It needs at least five searches in a week."
+              ? "Too few searches to show a rolling trend."
               : `Search measurements unavailable.${retrievalNote ? ` ${retrievalNote}` : ""}`}
           </p>
         </section>{/if}

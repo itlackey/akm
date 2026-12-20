@@ -93,8 +93,8 @@
       ? `${type === "env" ? "env" : "secrets"}/${name.trim()}${type === "env" && !name.trim().endsWith(".env") ? ".env" : ""}`
       : file;
     try {
-      const result = await api<SensitiveWriteResult>(
-        "/desktop/sensitive/" + (creating ? "create" : "save"),
+      const result = await api(
+        creating ? "/desktop/sensitive/create" : "/desktop/sensitive/save",
         {},
         {
           bundle,
@@ -124,7 +124,7 @@
       if (creating) {
         bundle = writable.find((item) => item.name === bundle)?.name ?? writable[0]?.name ?? "";
       } else {
-        const result = await api<SensitiveValue>("/desktop/sensitive/reveal", {}, { bundle, file });
+        const result = await api("/desktop/sensitive/reveal", {}, { bundle, file });
         if (!alive) return;
         original = result.content;
         content = original.replace(/\r\n?/g, "\n");

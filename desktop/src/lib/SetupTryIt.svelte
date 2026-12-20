@@ -9,12 +9,12 @@
   import { api, title } from "./client";
   import Icon from "./Icon.svelte";
   import { checkPrompt, searchCount, type AgentCard } from "./setup-model";
-  import type { AssetSummary } from "./types";
+  import { localSearchResults, type SearchHit } from "./library-model";
 
   let { connected }: { connected: AgentCard[] } = $props();
   const TIPS_AFTER_MS = 120_000;
   let query = $state("deploy"),
-    hits = $state<AssetSummary[] | null>(null),
+    hits = $state<SearchHit[] | null>(null),
     searchError = $state(""),
     searching = $state(false),
     copied = $state(""),
@@ -29,7 +29,7 @@
     searching = true;
     searchError = "";
     try {
-      hits = (await api<{ hits?: AssetSummary[] }>("/search", { q: query, limit: "5" })).hits ?? [];
+      hits = localSearchResults(await api("/search", { q: query, limit: "5" })).hits;
     } catch (cause) {
       searchError = (cause as Error).message;
     } finally {
@@ -47,7 +47,8 @@
   /** Searches so far today. The baseline is the first reading, so a search made before this page opened is not counted. */
   async function poll() {
     try {
-      latest = searchCount(await api("/retrieval", { since: "1d" }));
+      const retrieval = await api("/retrieval", { since: "1d" });
+      latest = searchCount(retrieval.available ? retrieval : null);
       baseline ??= latest;
       if (observed && !seenAt) seenAt = new Date().toLocaleTimeString();
     } catch {
@@ -56,7 +57,7 @@
   }
   onMount(() => {
     // A sample query from what the library holds, so the first search is likely to find something.
-    void api<{ hits?: AssetSummary[] }>("/search", { q: "", limit: "1" })
+    void api("/search", { q: "", limit: "1" })
       .then((first) => {
         const hit = first.hits?.[0];
         if (hit) query = title(hit).split(/\s+/).slice(0, 2).join(" ");

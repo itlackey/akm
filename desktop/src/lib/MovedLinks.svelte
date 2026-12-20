@@ -30,11 +30,7 @@
       let rewritten = 0;
       const files: string[] = [];
       for (const entry of fixable) {
-        const result = await api<{ rewritten: number; files: string[] }>(
-          "/assets/update-moved-links",
-          {},
-          { bundle: entry.bundle },
-        );
+        const result = await api("/assets/update-moved-links", {}, { bundle: entry.bundle });
         rewritten += result.rewritten;
         files.push(...result.files);
       }

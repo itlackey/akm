@@ -9,7 +9,7 @@
   import Icon from "./Icon.svelte";
   import ReviewEvidence from "./ReviewEvidence.svelte";
   import { appHref, title } from "./client";
-  import { proposalHref, type ReviewProposal } from "./review-model";
+  import { proposalHref } from "./review-model";
   import type { ProposalDetail } from "./types";
 
   let {
@@ -18,7 +18,7 @@
     query,
     heading = $bindable(),
   }: { detail: ProposalDetail; noop: boolean; query: URLSearchParams; heading?: HTMLHeadingElement } = $props();
-  const current = $derived(detail.proposal as ReviewProposal);
+  const current = $derived(detail.proposal);
 </script>
 
 <!-- Reading order, visual and DOM, at every window size: what it is, what to watch for, why it was proposed, the change

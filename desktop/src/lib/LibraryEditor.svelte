@@ -9,7 +9,7 @@
   import { api, ApiError, appHref, saveContent } from "./client";
   import { libraryRead, documentTitle } from "./library-model";
   import { clearDraft, draftKey, readDraft, setUnsaved, storeDraft } from "./drafts";
-  import type { Bundle, FrontmatterRead, Json, Source, TextCheck, WriteResult } from "./types";
+  import type { Bundle, FrontmatterRead, Json, Source, TextCheck } from "./types";
   import PropertiesForm from "./PropertiesForm.svelte";
   import Markdown from "./Markdown.svelte";
   import Diff from "./Diff.svelte";
@@ -93,7 +93,7 @@
     error = "";
     setUnsaved(false);
     try {
-      source = await libraryRead<Source>("/desktop/file", sourceParams, controller.signal);
+      source = await libraryRead("/desktop/file", sourceParams, controller.signal);
       draft = source.content.replace(/\r\n?/g, "\n");
       initialDraft = draft;
       const stored = readDraft(key());
@@ -137,7 +137,7 @@
       // not check at all is saved and said so by the findings beside the editor.
       if (where && !anyway) {
         try {
-          const verdict = await api<TextCheck>("/documents/check", {}, { ...where, content: toSave(base) });
+          const verdict = await api("/documents/check", {}, { ...where, content: toSave(base) });
           check = verdict;
           checkFailure = "";
           if (!verdict.readable) {
@@ -150,11 +150,7 @@
       }
       blocked = null;
       const content = toSave(base);
-      const result = await api<WriteResult & { revision: string }>(
-        "/desktop/file/save",
-        {},
-        { ...sourceParams, revision: base.revision, content },
-      );
+      const result = await api("/desktop/file/save", {}, { ...sourceParams, revision: base.revision, content });
       // Leaving an in-flight writer must not redirect or clear a newer editor's unsaved state.
       if (!alive) return;
       writeCompleted = true;
@@ -169,8 +165,8 @@
         return;
       }
       const savedRef = result.ref ?? ref;
-      const savedBundle = (result.bundle as string | undefined) ?? where?.bundle,
-        savedFile = (result.file as string | undefined) ?? where?.path;
+      const savedBundle = result.bundle ?? where?.bundle,
+        savedFile = result.file ?? where?.path;
       if (onSaved)
         await onSaved(
           savedRef,
@@ -191,7 +187,7 @@
         : (e as Error).message;
       if (e instanceof ApiError && e.code === "ASSET_CONTENT_CHANGED") {
         try {
-          latest = await libraryRead<Source>("/desktop/file", sourceParams);
+          latest = await libraryRead("/desktop/file", sourceParams);
         } catch (e) {
           error += ` ${(e as Error).message}`;
         }
@@ -267,8 +263,8 @@
     if (!where) return;
     const run = ++analysisRun;
     const [front, checked] = await Promise.allSettled([
-      api<FrontmatterRead>("/documents/frontmatter", {}, { ...where, content: draft }),
-      api<TextCheck>("/documents/check", {}, { ...where, content: toSave(source!) }),
+      api("/documents/frontmatter", {}, { ...where, content: draft }),
+      api("/documents/check", {}, { ...where, content: toSave(source!) }),
     ]);
     if (run !== analysisRun || !alive) return;
     properties = front.status === "fulfilled" ? front.value : null;
@@ -278,11 +274,7 @@
   }
   async function applyChange(change: { key: string; value?: Json; remove?: true }) {
     try {
-      const result = await api<{ content: string; bodyStart: number }>(
-        "/documents/apply-frontmatter",
-        {},
-        { content: draft, changes: [change] },
-      );
+      const result = await api("/documents/apply-frontmatter", {}, { content: draft, changes: [change] });
       draft = result.content;
       if (properties) properties = { ...properties, bodyStart: result.bodyStart };
       error = "";

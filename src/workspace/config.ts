@@ -20,6 +20,7 @@ import {
 } from "../core/config/config";
 import { parseConfigText, readConfigText } from "../core/config/config-io";
 import { storedCredential, writeCredential } from "../core/config/credentials";
+import { ConnectionSchema } from "../core/config/schema/connections";
 import { dropUnusableProjects, NO_PROJECT, type ProjectConfig } from "../core/config/schema/projects";
 import { UsageError } from "../core/errors";
 import { getConfigPath } from "../core/paths";
@@ -77,7 +78,8 @@ const redactEndpoint = (endpoint: string | undefined) =>
 
 export function get() {
   const live = loadConfig();
-  const effective = redactForUi(listConfig(live)) as Record<string, unknown>;
+  const redacted = redactForUi(listConfig(live));
+  const effective: Record<string, unknown> & { projects?: typeof live.projects } = isRecord(redacted) ? redacted : {};
   // The report switch is read from the config file by the report itself; show that answer, not the loaded config's.
   effective.usage = { ...(isRecord(effective.usage) ? effective.usage : {}), report: usageReportEnabled() };
   // Projects hold no credentials; redaction would turn a value such as `filters.env` into "[redacted]" and a save would write that back.
@@ -113,15 +115,17 @@ export function get() {
     embeddingKeyEndpoint: redactEndpoint(storedCredential({ service: "embedding" })?.endpoint),
     automaticWriteTarget: automaticWriteTarget(live),
     entries,
-    connections: named(effective.connections).map((connection) => ({
-      ...connection,
-      // Only an `extends` base defines it: it cannot be removed here, and a local save overrides it.
-      inherited: inheritedConnectionsOf(live).has(connection.name),
-      // The configured keys that name it, so a reader can say what depends on it.
-      usedBy: connectionReferences(live, connection.name),
-      // `file` (this install's config.json), or `extends:<ref>` naming the config this one extends that defines it.
-      source: configSource(["connections", connection.name]),
-    })),
+    connections: named(effective.connections).map(({ name, ...entry }) => {
+      // Decode the redacted connection with the same schema that owns the configuration.
+      const connection = ConnectionSchema.safeParse(entry);
+      return {
+        ...(connection.success ? connection.data : {}),
+        name,
+        inherited: inheritedConnectionsOf(live).has(name),
+        usedBy: connectionReferences(live, name),
+        source: configSource(["connections", name]),
+      };
+    }),
     // The connection named `default`, else the only one, else none: the rule every consumer without a `connection` follows.
     defaultConnection: defaultConnection(live)?.name ?? null,
     harnesses: named(effective.harnesses),

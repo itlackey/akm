@@ -7,7 +7,7 @@
 <script lang="ts">
   import { appHref } from "./client";
   import { onMount, tick } from "svelte";
-  import { classifyEngineSkew, holdReason, skewAdvice, updateHeld } from "./engine-skew";
+  import { holdReason, skewAdvice } from "./engine-skew";
   import Icon from "./Icon.svelte";
   import { harnessLabel, pluginChannel, pluginLine, pluginPlan } from "./setup-model";
   import {
@@ -29,11 +29,11 @@
   );
   const hostBusy = $derived(submitting || Boolean(data && data.host.phase !== "idle"));
   const updateBusy = $derived(submitting || Boolean(data?.desktop.menu?.busy));
-  const skew = $derived(classifyEngineSkew(data?.engine, data?.host.cli?.version));
+  const skew = $derived(data?.hostVersion?.skew);
   const upgrade = $derived(data?.host.upgrade);
   const planned = $derived(planIsFor(upgrade, channel));
-  const held = $derived(planned && updateHeld(data?.engine, upgrade));
-  const advice = $derived(skewAdvice(data?.engine, data?.host.cli?.version));
+  const held = $derived(planned && data?.hostVersion?.updateHeld);
+  const advice = $derived(skewAdvice(data?.engine, data?.host.cli?.version, data?.hostVersion));
   const channelName = (value: string) => (value === "next" ? "prerelease" : "stable");
   const outcomes = $derived((data?.host.action?.upgrade?.plugins ?? []).filter((item) => item.outcome));
   // Desktop's own update state, from the main process (electron-updater).
@@ -310,8 +310,8 @@
           </p>{/if}
       </div>
       {#if held}<p class="notice notice-warn" role="status" id="host-cli-behind">
-          {holdReason(data.engine, upgrade)} Update AKM Desktop (Check for updates above){data.host.cliManaged &&
-          skew === "host-older"
+          {holdReason(data.engine, upgrade?.latestVersion)} Update AKM Desktop (Check for updates above){data.host
+            .cliManaged && skew === "host-older"
             ? ", or use Match this app's version"
             : ""}.
         </p>

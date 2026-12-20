@@ -4,26 +4,11 @@
 
 /** First-run setup as a view model. Every state here is derived from what akm and the host report; none is stored. */
 
+import type { GetResult } from "./client";
 import type { Bundle } from "./types";
 
-/** The official starter bundle as akm reports it: the address `bundle add` takes (a git source, so adding it downloads from GitHub) and its identity. */
-export interface Starter {
-  source: string;
-  identity: string | null;
-}
-
-/** What `setup.detect` reports, and `setup.apply` returns once it has run. */
-export interface Detected {
-  stashDir: string;
-  harnesses: Array<{ platform: string; path: string; modelWorkReadOnly: boolean; modelWorkNote: string }>;
-  /** The platforms akm's config already enables. */
-  enabled: string[];
-  modelCalls: { platform: string | null; description: string };
-  /** The connection that takes akm's model calls when no agent does; null when none is configured. */
-  connection: string | null;
-  /** Background learning: the host-wide switch, the platform improve runs on (null: a connection, or nowhere) and whether its task is scheduled. */
-  learning: { on: boolean; harness: string | null; scheduled: boolean };
-}
+export type Starter = GetResult<"/bundles">["starter"];
+export type Detected = GetResult<"/setup/detect">;
 
 /** Background learning is switched on and has somewhere to run. `learning.on` alone is only the switch. */
 export const learningRuns = (d: Detected) => d.learning.on && (d.learning.harness !== null || d.connection !== null);
@@ -61,8 +46,11 @@ export const harnessLabel = (harness: { id: string; major?: number }) =>
 export const pluginChannel = (
   engine: string | undefined,
   saved?: "latest" | "next",
-  reported?: "latest" | "next",
-): "latest" | "next" => saved ?? reported ?? (engine && /^\d+\.\d+\.\d+-/.test(engine) ? "next" : "latest");
+  reported?: string,
+): "latest" | "next" =>
+  saved ??
+  (reported === "latest" || reported === "next" ? reported : undefined) ??
+  (engine && /^\d+\.\d+\.\d+-/.test(engine) ? "next" : "latest");
 
 /** What the harness says about the akm plugin, in words. */
 export function pluginLine(harness: HostHarness): string {

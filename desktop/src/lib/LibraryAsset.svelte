@@ -7,11 +7,19 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { afterNavigate } from "$app/navigation";
-  import { api, appHref, assetSource, date, type StateUnavailable, stateUnavailableText } from "./client";
+  import {
+    api,
+    type PostResult,
+    appHref,
+    assetSource,
+    date,
+    type StateUnavailable,
+    stateUnavailableText,
+  } from "./client";
   import { documentTitle, libraryRead, typedLinks } from "./library-model";
   import type { AssetRead, Improvement, SearchHit } from "./library-model";
   import type { FileRequest } from "./library-files-model";
-  import type { Bundle, FrontmatterRead, History, Retirement, Source, WriteResult } from "./types";
+  import type { Bundle, FrontmatterRead, History, Retirement, Source } from "./types";
   import { headingId } from "./ui/markdown.js";
   import { sparkline } from "./ui/lib.js";
   import Markdown from "./Markdown.svelte";
@@ -81,7 +89,7 @@
     fixReason = $state(""),
     fixSource = $state("");
   let copyRequest = $state<FileRequest | null>(null),
-    receipt = $state<WriteResult | null>(null);
+    receipt = $state<PostResult<"/feedback"> | null>(null);
   let more = $state<HTMLElement>(),
     moreTrigger = $state<HTMLButtonElement>();
   let heading = $state<HTMLHeadingElement>(),
@@ -176,17 +184,13 @@
     fixReason = "";
     fixSource = "";
     try {
-      const read = await libraryRead<AssetRead>("/asset", { ref: selected }, controller.signal);
+      const read = await libraryRead("/asset", { ref: selected }, controller.signal);
       if (request !== generation) return;
       data = read;
       onLoaded?.(read);
       if (!read.redacted) {
         if (read.location) void loadFile(read, request);
-        libraryRead<Improvement | StateUnavailable>(
-          "/asset/improve",
-          { ref: read.durableRef ?? selected },
-          controller.signal,
-        )
+        libraryRead("/asset/improve", { ref: read.durableRef ?? selected }, controller.signal)
           .then((next) => {
             if (request !== generation) return;
             if ("reason" in next) improveNote = stateUnavailableText(next);
@@ -213,12 +217,12 @@
   async function loadFile(read: AssetRead, request: number) {
     const location = read.location!;
     try {
-      const text = await libraryRead<Source>("/desktop/file", { ref: read.durableRef ?? ref }, controller.signal);
+      const text = await libraryRead("/desktop/file", { ref: read.durableRef ?? ref }, controller.signal);
       if (request !== generation) return;
       file = text;
       if (read.actions?.retire.allowed) retireRevision = text.revision;
       try {
-        const found = await api<FrontmatterRead>(
+        const found = await api(
           "/documents/frontmatter",
           {},
           { bundle: location.bundle, path: location.path, content: text.content },
@@ -234,7 +238,7 @@
   async function loadHistory(revision = "") {
     const request = generation;
     try {
-      const read = await libraryRead<History>("/asset/history", { ref: canonical, revision }, controller?.signal);
+      const read = await libraryRead("/asset/history", { ref: canonical, revision }, controller?.signal);
       if (request === generation) history = read;
     } catch (e) {
       if ((e as Error).name !== "AbortError" && request === generation) error = (e as Error).message;
@@ -259,7 +263,7 @@
     const request = generation,
       selected = canonical;
     try {
-      const result = await api<Retirement>("/asset/retire", {}, { ref: selected, revision: retireRevision });
+      const result = await api("/asset/retire", {}, { ref: selected, revision: retireRevision });
       if (request === generation) retired = result;
       onChanged?.();
     } catch (cause) {
@@ -273,7 +277,7 @@
     busy = true;
     error = "";
     try {
-      await api("/proposals/" + encodeURIComponent(retired.proposalId) + "/revert", {}, {});
+      await api(`/proposals/${encodeURIComponent(retired.proposalId)}/revert`, {}, {});
       await load(ref);
       notice = "Asset restored.";
       onChanged?.();
@@ -291,7 +295,7 @@
     notice = "";
     receipt = null;
     try {
-      const outcome = await api<WriteResult>(
+      const outcome = await api(
         "/feedback",
         {},
         fix
@@ -317,7 +321,7 @@
       receipt = outcome;
       notice = fix ? "Suggested fix recorded for review." : "Feedback recorded.";
       if (!fix) reason = "";
-      const refreshed = await libraryRead<AssetRead>("/asset", { ref: selected });
+      const refreshed = await libraryRead("/asset", { ref: selected });
       if (request === generation) data = refreshed;
     } catch (e) {
       error = (e as Error).message;
@@ -572,7 +576,6 @@
               after={history.diff.after}
               unified={history.diff.unified ?? ""}
               truncated={history.diff.truncated ?? false}
-              redacted={history.diff.redacted ?? false}
             />{/if}
         {/if}
       {:else if tab === "Feedback"}

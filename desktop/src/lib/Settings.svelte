@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
-  import { api, type ApiError, appHref, date, pickFolder } from "./client";
+  import { api, type ApiError, type PostResponses, appHref, date, pickFolder } from "./client";
   import SettingsBundleCard from "./SettingsBundle.svelte";
   import SettingsFieldControl from "./SettingsField.svelte";
   import Connections from "./Connections.svelte";
@@ -222,10 +222,7 @@
     error = "";
     errorCode = "";
     try {
-      const [nextConfig, nextListing] = await Promise.all([
-        api<SettingsConfig>("/config"),
-        api<SettingsBundleResponse>("/bundles"),
-      ]);
+      const [nextConfig, nextListing] = await Promise.all([api("/config"), api("/bundles")]);
       if (mine === generation) {
         listing = nextListing;
         config = nextConfig;
@@ -240,7 +237,7 @@
       if (mine === generation) loading = false;
     }
   }
-  async function action(path: string, body: unknown) {
+  async function action(path: keyof PostResponses, body: unknown) {
     busy = true;
     error = "";
     errorCode = "";
@@ -248,16 +245,10 @@
     savedKeys = [];
     renameNotes = [];
     try {
-      const result = await api<{
-        saved?: boolean;
-        oldId?: string;
-        newId?: string;
-        contentRefs?: string[];
-        activeWorkflowRuns?: unknown[];
-        taskSync?: { ok: boolean };
-      }>(path, {}, body);
+      const result = path === "/bundles/rename" ? await api(path, {}, body) : null;
+      const changed = path === "/bundles/rename" ? result : await api(path, {}, body);
       receipt =
-        result.saved === false
+        changed && typeof changed === "object" && "saved" in changed && changed.saved === false
           ? "No configuration change was needed."
           : path === "/config/set"
             ? "Settings saved."
@@ -272,7 +263,7 @@
       await refreshBundles();
       await load();
       if (path === "/bundles/remove") await navigate("/settings/bundles");
-      if (path === "/bundles/rename" && result.oldId && result.newId) {
+      if (result?.oldId && result.newId) {
         receipt = `Renamed ${result.oldId} to ${result.newId}. The folder has not moved.`;
         renameNotes = [
           ...(result.contentRefs ?? []).map((file) => `Old references need review: ${file}`),
@@ -640,7 +631,9 @@
               <table>
                 <caption>Harnesses</caption><thead><tr><th>Name</th><th>Platform</th></tr></thead><tbody
                   >{#each config.harnesses as harness}<tr
-                      ><th>{harness.name}</th><td>{harness.platform ?? "Not recorded"}</td></tr
+                      ><th>{harness.name}</th><td
+                        >{("platform" in harness ? harness.platform : undefined) ?? "Not recorded"}</td
+                      ></tr
                     >{/each}</tbody
                 >
               </table>

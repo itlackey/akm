@@ -22,9 +22,9 @@ import { resolveStashDir } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { AkmError, NotFoundError, UsageError } from "../core/errors";
 import { resolveWriteTarget } from "../core/write-source";
+import { readRecentCommits } from "../sources/providers/git-read";
 import { listStateProposals } from "../storage/repositories/proposals-repository";
 import { classifyOutcome, decidedAt, weekOf } from "./derive";
-import { readRecentCommits } from "./git-read";
 import { interactive } from "./lease";
 import { PROPOSAL_AGE_BANDS, proposalAgeBand, proposalBacklog } from "./metrics";
 import { capSide, clampLimit, stateDbUnavailable, withReadonlyStateDb } from "./readers";
@@ -284,7 +284,10 @@ export async function rejectMany(input: { ids: string[]; reason: string }) {
   const ids = batchIds(input.ids);
   const reason = rejectReason(input.reason);
   return interactive("ui-proposal-reject", async () => {
-    const results: Array<Record<string, unknown>> = [];
+    const results: Array<
+      | { ok: true; id: string; ref: string; proposal: ReturnType<typeof summary> }
+      | { ok: false; id: string; error: string; code: string }
+    > = [];
     for (const id of ids) {
       try {
         const result = await akmProposalReject({ id, reason });

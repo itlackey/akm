@@ -18,7 +18,7 @@
     hidden = false,
   }: {
     bundle: SettingsBundle;
-    action: (path: string, body: unknown) => Promise<void>;
+    action: (path: keyof import("./client").PostResponses, body: unknown) => Promise<void>;
     busy?: boolean;
     managing?: boolean;
     hidden?: boolean;

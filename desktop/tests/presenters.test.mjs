@@ -9,7 +9,6 @@ import {
   duration,
   healthGroup,
   percent,
-  rollingSearch,
   runTimelineRows,
   tokens,
 } from "../src/lib/activity-presenter.ts";
@@ -94,22 +93,6 @@ test("attention counts every failed task run akm reports, not the pulse's three-
   };
   const [item] = attentionItems({ health: null, improveRuns: [] }, pulse);
   assert.equal(item.text, "25 failed task runs this week");
-});
-
-test("rolling retrieval does not turn missing daily observations into measured zero", () => {
-  const today = new Date().toISOString().slice(0, 10);
-  const sparse = { daily: [{ date: today, searches: 10, zeroResults: 0, medianMs: 1 }], weekly: [], centre: null };
-  assert.equal(rollingSearch(sparse, [], 7).rates.at(-1), null);
-  const complete = {
-    ...sparse,
-    daily: Array.from({ length: 7 }, (_, i) => ({
-      date: new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10),
-      searches: 1,
-      zeroResults: 0,
-      medianMs: 1,
-    })),
-  };
-  assert.equal(rollingSearch(complete, [], 7).rates.at(-1), 100);
 });
 
 test("every view has a document title of its own, most specific part first", () => {

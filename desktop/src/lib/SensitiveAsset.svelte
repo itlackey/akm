@@ -58,7 +58,7 @@
     busy = true;
     error = "";
     try {
-      const result = await api<{ warnings: string[] }>(
+      const result = await api(
         "/desktop/sensitive/delete",
         {},
         { bundle: info.bundle, file: info.location.path, revision: info.revision },
@@ -86,7 +86,7 @@
     busy = true;
     error = "";
     try {
-      const result = await api<SensitiveValue>("/desktop/sensitive/reveal", {}, selector());
+      const result = await api("/desktop/sensitive/reveal", {}, selector());
       if (generation === request) content = result.content;
     } catch (cause) {
       if (generation === request) error = (cause as Error).message;

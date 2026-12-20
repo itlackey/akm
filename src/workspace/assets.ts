@@ -32,12 +32,12 @@ import type { ScopeFilters } from "../indexer/passes/metadata";
 import { resolveReadSources } from "../indexer/read-preflight";
 import { countBrowseEntries } from "../indexer/search/db-search";
 import { findSourceForPath, resolveSourceEntries } from "../indexer/search/search-source";
+import { readFileRevision, readRecentCommits } from "../sources/providers/git-read";
 import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/index-entries-repository";
 import { countFeedbackBySignal, listFeedbackEventRows } from "../storage/repositories/metrics-repository";
 import { assetImprove } from "./asset-improve";
 import { bundleFileLocation, listBundleFiles } from "./bundle-files";
 import { bundleWriteBlockers, fileActions } from "./file-actions";
-import { readFileRevision, readRecentCommits } from "./git-read";
 import { capSide, clampLimit, DIFF_SIDE_MAX_CHARS, durableRefForPath, withReadonlyStateDb } from "./readers";
 
 export { ruleChoices } from "../commands/read/rules";
@@ -159,7 +159,8 @@ export function projectOverview(input: { project: string }) {
 }
 
 function feedbackFor(durableRef: string | null) {
-  const empty = { counts: {}, history: [] };
+  const counts: Record<string, number> = {};
+  const empty = { counts, history: [] };
   if (!durableRef) return empty;
   return withReadonlyStateDb((db) => {
     const history = listFeedbackEventRows(db, durableRef, 50).map((row) => {
@@ -189,7 +190,7 @@ export async function show(input: { ref: string }) {
   const type = owner ? assetType(owner) : undefined;
   if (type === "env" || type === "secret") {
     // Values never leave the machine's own files through the UI, whatever the renderers would show.
-    return { redacted: true, type, ref, note: "Env and secret values are never shown in the UI." };
+    return { redacted: true as const, type, ref, note: "Env and secret values are never shown in the UI." };
   }
   const shown = await akmShowUnified({ ref, readOnly: true });
   const durableRef = shown.path ? durableRefForPath(shown.path) : null;
@@ -221,7 +222,7 @@ export async function show(input: { ref: string }) {
   }
   const location = shown.path ? bundleFileLocation(shown.path) : null;
   return {
-    redacted: false,
+    redacted: false as const,
     durableRef,
     bundle: durableRef ? parseBundleRef(durableRef).bundle : null,
     asset: shown,
@@ -245,7 +246,7 @@ export async function show(input: { ref: string }) {
     feedback: feedbackFor(durableRef),
     feedbackRequireReason: loadConfig().feedback?.requireReason !== false,
     links,
-    headings: headings.map((heading, i) => ({ ...heading, slug: slugs[i] })),
+    headings: headings.map((heading, i) => ({ ...heading, slug: slugs[i]! })),
   };
 }
 

@@ -28,9 +28,9 @@ that.
 - **Reads.** A read operation opens `state.db` and `index.db` read-only and never creates or migrates them. A missing or
   behind-on-migrations `state.db` is reported, never read as empty: the operations that need it return
   `{ "available": false, "reason": "absent" | "needs-migration" }` (`proposals.list`, `activity.pulse`,
-  `assets.improvement`, `assets.searchMisses`, `activity.retrievalTrend`, `activity.improveImpact`, and `taskRuns`,
-  `workflowRuns` and `events` with their usual shape); `activity.overview` names it in `errors.state` and `health` reports
-  it as a failing check. `activity.pulse` and `assets.improvement` raise the error that names an unresolvable bundle
+  `assets.improvement`, `assets.searchMisses`, `activity.retrievalTrend`, `activity.improveImpact`, and `taskRuns` and
+  `workflowRuns` with their usual shape). `events` reports `available: false` with its usual shape. `activity.overview`
+  names it in `errors.state` and `health` reports it as a failing check. `activity.pulse` and `assets.improvement` raise the error that names an unresolvable bundle
   directory, and `activity.improveImpact` names it in `errors.proposals`, as `proposals.list` raises it. Searching and showing record no usage events and build no index. Reads write nothing to a bundle, config
   or database.
 
@@ -52,6 +52,13 @@ The running akm version, the machine's host name and the runtime.
 ```
 
 `runtime` is `bun` or `node`. `hostname` identifies the machine running akm.
+
+## `activity.hostVersion`
+
+Compares the installed CLI version (`installed`) and an upgrade candidate (`latestVersion`, `updateAvailable`)
+with the version of AKM serving the workspace. The result reports `skew`, `sameReleaseLine` and the server's
+`releaseLine`. The candidate is `within` when it is no newer than the serving version. An absent or unreadable
+candidate leaves `within` unset. `updateHeld` says the plan would upgrade the CLI past the serving version.
 
 ## `activity.overview`
 
@@ -219,11 +226,12 @@ them, in column form, so 30,000 assets stay a few megabytes:
   "bundles": ["team-wiki"],
   "beliefs": ["superseded"],
   "use": { "since": "2026-08-15T08:00:00.000Z", "source": "user" },
+  "usePolicy": { "recentDays": 30, "oldDays": 180 },
   "feedback": { "since": "2026-08-15T08:00:00.000Z", "source": "user" },
   "kinds": ["xref", "links_to"],
   "tags": ["deploy"],
   "nodes": { "ref": ["team-wiki//knowledge/a"], "type": [0], "bundle": [0], "belief": [-1], "shows": [12],
-             "lastShownAt": ["2026-11-02T09:14:03Z"], "modifiedAt": ["2026-03-30T17:02:11.000Z"],
+             "lastShownAt": ["2026-11-02T09:14:03Z"], "useClass": ["recent"], "modifiedAt": ["2026-03-30T17:02:11.000Z"],
              "positive": [2], "negative": [0], "tags": [[0]] },
   "links": { "from": [0], "to": [3], "kind": [1] },
   "duplicates": { "threshold": 0.96, "a": [0], "b": [9], "cosine": [0.9871], "truncated": false },
@@ -243,6 +251,9 @@ usage history is available. `lastShownAt` is the latest of those shows (UTC), `n
 answered by an accepted fix does not count). `feedback` is `null`, and every count zero, when the state store could not
 be read: zeros then are not measurements, and a reader shows feedback as unavailable. `modifiedAt` is the file's modification time, `null` when it cannot be
 read; in a Git checkout it is when the file was last written there, not its last commit.
+`nodes.useClass` reports recent or earlier reads (`recent`, `earlier`), or unread assets edited within or before the
+configured classification window (`new`, `unread`). The time windows are reported in `usePolicy`. A class is
+`null` when usage is unavailable or an unread asset's edit date could not be read.
 
 `groups` and `duplicates` are computed by `akm index` at the end of each build whose vectors changed, over every
 embedded asset, and stored in `index.db`; the read only looks them up. The embedded assets are grouped by meaning
@@ -900,6 +911,11 @@ the days of (the window opens or ends inside it, or the data starts inside it): 
 `signal`. `centre` is the pooled share of the whole weeks, and `enoughHistory` says whether there are four whole weeks
 with searches: without it `centre` and every limit are `null`. When the state database cannot be read the response is
 `{ "available": false, "reason" }`.
+
+`rolling` reports daily labels and trailing rates in percent for the last `days` UTC dates.
+A rate is `null` when a date in its trailing `windowDays` has no recorded row or fewer than `minimumSearches`
+were recorded in the window.
+
 
 ## `assets.searchMisses`
 

@@ -10,8 +10,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { findSimilarity } from "../../workspace/graph-duplicates";
 import type { Database } from "../database";
+import { findSimilarity } from "../graph-duplicates";
 import { getMeta, setMeta } from "./index-meta-repository";
 import { listCurrentEmbeddings } from "./index-vec-repository";
 

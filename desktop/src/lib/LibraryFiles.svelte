@@ -21,7 +21,9 @@
     FileEntry,
     FileListing,
     FileLocation,
+    FileActionResult,
     FileRequest,
+    Placement,
     FilesViewState,
   } from "./library-files-model";
   import { FileTreeState } from "./file-tree-state.svelte";
@@ -295,7 +297,7 @@
     if (!name || name === node.name) return;
     failure = "";
     try {
-      const result = await api<Record<string, unknown>>(
+      const result = await api(
         "/desktop/files/move",
         {},
         { bundle: node.bundle, from: node.path, folder: parentPath(node.path), name },
@@ -308,19 +310,18 @@
   /** A move, rename or copy happened: follow the open file to its new place and say what akm did. */
   function moved(
     node: { bundle: string; path: string; name: string },
-    result: Record<string, unknown>,
+    result: Placement,
     message: string,
     follow = true,
   ) {
     notice = message;
     if (result.indexError) failure = `The change was made, but akm could not index it: ${result.indexError}`;
-    else if (Array.isArray(result.warnings) && result.warnings.length) failure = result.warnings.join(" ");
-    const to = String(result.to ?? ""),
-      toBundle = String(result.toBundle ?? node.bundle);
+    else if ("warnings" in result && result.warnings?.length) failure = result.warnings.join(" ");
+    const { to, toBundle } = result;
     const next = follow && bundleName === node.bundle ? followMove(file, node.path, to) : null;
     onChanged?.({ moved: result });
     if (next !== null && file) {
-      const assets = (result.assets as FileEntry["assets"] | undefined) ?? [];
+      const assets = "assets" in result ? (result.assets ?? []) : [];
       onNavigate?.({
         bundle: toBundle,
         path: parentPath(next),
@@ -340,8 +341,8 @@
     }
     try {
       const ref = entry.assets[0].ref;
-      const { revision: current } = await api<{ revision: string }>("/desktop/file", { ref });
-      const receipt = await api<Retirement>("/asset/retire", {}, { ref, revision: current });
+      const { revision: current } = await api("/desktop/file", { ref });
+      const receipt = await api("/asset/retire", {}, { ref, revision: current });
       notice = `Retired ${entry.name}. Restore it from Review (proposal ${receipt.proposalId}).`;
       onChanged?.();
       if (file === filePath) onNavigate?.({ bundle, path: parentPath(filePath) });
@@ -359,7 +360,7 @@
   }
   async function requestDone(
     done: FileRequest,
-    result: Record<string, unknown>,
+    result: FileActionResult,
     destination: { bundle: string; path: string },
   ) {
     request = null;
@@ -368,7 +369,7 @@
       notice = `Deleted ${done.name}.`;
       onChanged?.();
       if (followMove(file, done.path, "") !== null) onNavigate?.({ bundle: done.bundle, path: parentPath(done.path) });
-    } else {
+    } else if ("to" in result) {
       const where = destination.path || destination.bundle;
       moved(
         done,
@@ -461,7 +462,7 @@
         creating = null;
         onChanged?.();
       } else {
-        const result = await api<{ ref: string | null; file: string }>(
+        const result = await api(
           "/documents/create-file",
           {},
           { bundle: made.bundle, folder: made.path, name: createName.trim() },

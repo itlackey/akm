@@ -4,6 +4,7 @@
 
 /** The configured bundles and their settings, and the actions that add, remove, update, rename or configure one. */
 
+import { z } from "zod";
 import { setConfigValue } from "../commands/config";
 import { assembleInfo } from "../commands/sources/info";
 import { akmListSources } from "../commands/sources/installed-stashes";
@@ -16,11 +17,11 @@ import { deriveSemanticProviderFingerprint } from "../indexer/materialize-embedd
 import { effectiveEmbedding } from "../llm/embedders/connection";
 import { parseRegistryRef } from "../registry/resolve";
 import { STARTER_SOURCE } from "../setup/registry-stash-loader";
+import { readBundleGitStatus } from "../sources/providers/git-read";
 import { closeDatabase, openReadonlyExistingDatabase } from "../storage/repositories/index-connection";
 import { getEmbeddableEntryCount } from "../storage/repositories/index-entries-repository";
 import { getEmbeddingCount } from "../storage/repositories/index-vec-repository";
-import { runCli } from "./cli-child";
-import { readBundleGitStatus } from "./git-read";
+import { InvalidCommandResponse, runCli } from "./cli-child";
 import { interactive } from "./lease";
 import { configSource, preserveUnrelatedConfig, tryStashDir, workingStashDir } from "./readers";
 
@@ -165,10 +166,22 @@ export async function index() {
   };
 }
 
+// The child may have committed the rename before it prints its plan. Keep the full result, but check
+// the fields a host uses to find the renamed bundle and report the follow-up it needs.
+const renameResponse = z.looseObject({
+  oldId: z.string(),
+  newId: z.string(),
+  index: z.looseObject({ entries: z.number() }),
+  contentRefs: z.array(z.string()),
+  activeWorkflowRuns: z.array(z.looseObject({ id: z.string() })),
+  nativeSchedulerRows: z.array(z.string()),
+  taskSync: z.looseObject({ ok: z.boolean() }).optional(),
+});
+
 /** A dry run returns the plan and writes nothing. */
 export async function rename(input: { bundle: string; name: string; dryRun?: boolean }) {
   if (input.dryRun !== true) preserveUnrelatedConfig();
-  return runCli([
+  const result = await runCli([
     "bundle",
     "rename",
     ...(input.dryRun === true ? ["--dry-run"] : []),
@@ -176,6 +189,9 @@ export async function rename(input: { bundle: string; name: string; dryRun?: boo
     name(input.bundle, "bundle"),
     name(input.name, "name"),
   ]);
+  const parsed = renameResponse.safeParse(result);
+  if (!parsed.success) throw new InvalidCommandResponse();
+  return parsed.data;
 }
 
 export function setSettings(input: { bundle?: string; enabled?: boolean; writable?: boolean }) {

@@ -35,7 +35,7 @@
   // counts them on each group's name, and lists exactly those beside the map with the figure that decides each one.
   // Choosing a group scopes the filters to it; choosing an asset shows what is wrong with it, what it is joined to and
   // the content closest to it in meaning. Where the map was left is remembered while the app is open.
-  import { api, appHref } from "./client";
+  import { api, type GetResult, appHref } from "./client";
   import Icon from "./Icon.svelte";
   import { FAMILIES } from "./graph-model";
   import {
@@ -52,13 +52,11 @@
     mindMap,
     OUTDATED_LINKS,
     type Overview,
-    type OverviewPayload,
     type Pair,
     PROBLEMS,
     relations,
     tally,
     unplaced,
-    USE_CLASSES,
     VIEWS,
   } from "./library-overview";
   import { joinsOf, LEVEL_CAP, LEVEL_STYLES, reach } from "./link-levels";
@@ -71,7 +69,7 @@
   /** `?select=<ref>`: open the tag this asset is under. */
   let { select: wanted = "" }: { select?: string } = $props();
 
-  type Similar = { ref: string; title: string; cosine: number };
+  type Similar = GetResult<"/asset/related">["matches"][number];
 
   let o = $state.raw<Overview | null>(null);
   let error = $state("");
@@ -125,7 +123,7 @@
   async function load() {
     error = "";
     try {
-      const payload = await api<OverviewPayload>("/graph");
+      const payload = await api("/graph");
       if (!payload.available) {
         notice = payload.note;
         return;
@@ -189,11 +187,7 @@
   });
 
   const useOf = (members: readonly number[]) =>
-    tally(
-      members,
-      (i) => o!.use[i] ?? null,
-      USE_CLASSES.map((u) => u.id),
-    );
+    tally(members, (i) => o!.use[i] ?? null, o?.useClasses.map((u) => u.id) ?? []);
   function problemsOf(members: readonly number[]) {
     return members.filter((i) => o!.problems[i]!.length > 0).length;
   }
@@ -208,7 +202,7 @@
   function bar(members: number[]): Segment[] {
     if (view === "use" && o!.useKnown) {
       const u = useOf(members);
-      return USE_CLASSES.map((c) => ({ n: u[c.id], token: c.token }));
+      return o?.useClasses.map((c) => ({ n: u[c.id], token: c.token })) ?? [];
     }
     if (view === "problems") {
       const p = tally(
@@ -494,7 +488,7 @@
     }
     near = { ref, matches: null, error: "" };
     try {
-      const result = await libraryRead<{ matches: Similar[] }>("/asset/related", { ref, scope: "all" });
+      const result = await libraryRead("/asset/related", { ref, scope: "all" });
       if (near?.ref === ref) near = { ref, matches: result.matches.slice(0, 6), error: "" };
     } catch (cause) {
       if (near?.ref === ref) near = { ref, matches: [], error: (cause as Error).message };
@@ -504,7 +498,7 @@
   // ---- The 3D map ----
   /** Contents colours a point by its group (hues spaced by the golden angle), Use by its use, Problems by its problem. */
   const colourOf = (i: number) => {
-    if (view === "use" && o!.useKnown) return USE_CLASSES.find((u) => u.id === o!.use[i])?.token ?? "--border";
+    if (view === "use" && o!.useKnown) return o!.useClasses.find((u) => u.id === o!.use[i])?.token ?? "--border";
     if (view === "problems") return PROBLEMS.find((p) => p.id === firstProblem(o!, i))?.token ?? "--border";
     return `--map-${o!.family[i]! + 1}`;
   };
@@ -632,7 +626,7 @@
 
 {#snippet colourKey(none: string)}
   {#if view !== "contents"}<ul class="colour-key">
-      {#if view === "use"}{#each USE_CLASSES as u}<li>
+      {#if view === "use"}{#each o?.useClasses ?? [] as u}<li>
             <span class="swatch" style={`background:var(${u.token})`}></span>{u.label}
           </li>{/each}
       {:else}{#each PROBLEMS as p}<li>

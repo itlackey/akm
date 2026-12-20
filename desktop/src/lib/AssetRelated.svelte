@@ -7,6 +7,7 @@
 <script lang="ts">
   import { appHref } from "./client";
   import { onDestroy } from "svelte";
+  import type { GetResult } from "./client";
   import { libraryRead, typedLinks } from "./library-model";
   import type { Json } from "./types";
   import Icon from "./Icon.svelte";
@@ -19,7 +20,7 @@
     onCompare,
   }: {
     ref: string;
-    links: Json | undefined;
+    links: unknown;
     href: (ref: string) => string;
     /** Compare this asset with the one chosen. */
     onCompare?: (refs: string[]) => void;
@@ -29,11 +30,7 @@
     scope = $state("all"),
     loading = $state(false),
     error = $state("");
-  let result = $state<{
-    available: boolean;
-    note?: string;
-    matches: Array<{ ref: string; title: string; type: string; cosine: number }>;
-  } | null>(null);
+  let result = $state<GetResult<"/asset/related"> | null>(null);
   let controller: AbortController;
   const connections = $derived(typedLinks(links));
   const label = (value: string) => value.split("//").at(-1) ?? value;
@@ -45,7 +42,7 @@
     error = "";
     result = null;
     try {
-      const next = await libraryRead<NonNullable<typeof result>>("/asset/related", { ref, scope }, signal);
+      const next = await libraryRead("/asset/related", { ref, scope }, signal);
       if (!signal.aborted) result = next;
     } catch (cause) {
       if (!signal.aborted) error = (cause as Error).message;

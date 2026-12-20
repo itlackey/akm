@@ -21,7 +21,7 @@
     busy = true;
     error = "";
     try {
-      const result = await api<BackupsPrune>("/backups/prune", {}, { olderThan: OLDER_THAN, dryRun, confirm: !dryRun });
+      const result = await api("/backups/prune", {}, { olderThan: OLDER_THAN, dryRun, confirm: !dryRun });
       if (dryRun) preview = result;
       else {
         preview = null;

@@ -29,11 +29,7 @@
     try {
       if (workspace.unconfigured) {
         try {
-          const result = await api<{ stashDir: string }>(
-            "/setup/apply",
-            {},
-            { dir: dir || stashDir, learning: { on: false } },
-          );
+          const result = await api("/setup/apply", {}, { dir: dir || stashDir, learning: { on: false } });
           outcomes.push({ ok: true, text: `Library created at ${result.stashDir}.` });
         } catch (cause) {
           outcomes.push({ ok: false, text: `The library could not be created. ${message(cause)}` });

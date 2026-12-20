@@ -10,7 +10,7 @@ import { UsageError } from "../core/errors";
 import { operationInProgress } from "../core/git-path-safety";
 import { runGit } from "../core/git-run";
 import { bundleCheckoutDir, getBundlesDir, workingBundleDir } from "../core/paths";
-import { readBundleGitStatus } from "./git-read";
+import { readBundleGitStatus } from "../sources/providers/git-read";
 import { interactive } from "./lease";
 import { tryStashDir } from "./readers";
 

@@ -10,6 +10,7 @@
   import { navigate } from "./navigation";
   import { plural } from "./review-model";
   import { assetCounts, COUNTS_UNKNOWN, scopeText, type Overview, type ProjectRow } from "./projects-model";
+  import { localSearchResults } from "./library-model";
   import type { SearchResult } from "./library-model";
 
   let { row, query }: { row: ProjectRow; query: URLSearchParams } = $props();
@@ -34,7 +35,7 @@
 
   onMount(async () => {
     try {
-      overview = await api<Overview>("/projects/overview", { project: name });
+      overview = await api("/projects/overview", { project: name });
     } catch (cause) {
       error = (cause as Error).message;
     }
@@ -58,9 +59,9 @@
     loading = true;
     error = "";
     try {
-      const next = await api<SearchResult>("/search", { ...params, project: name });
+      const next = await api("/search", { ...params, project: name });
       if (mine !== generation) return;
-      result = next;
+      result = localSearchResults(next);
       const first = previousShown;
       previousShown = next.hits.length;
       if (first > 0 && next.hits.length > first) {

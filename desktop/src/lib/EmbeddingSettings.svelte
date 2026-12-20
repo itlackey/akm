@@ -13,7 +13,7 @@
     embeddingErrors,
     keyStatus,
     reembeds,
-    type EmbeddingBlock,
+    embeddingBlock,
     type EmbeddingDraft,
     type EmbeddingSource,
   } from "./embedding-model";
@@ -21,7 +21,7 @@
 
   let { config, saved }: { config: SettingsConfig; saved: () => Promise<void> } = $props();
 
-  const original = $derived(config.config.embedding as EmbeddingBlock | undefined);
+  const original = $derived(embeddingBlock(config.config.embedding));
   const base = $derived(embeddingDraft(original));
   const hasConnection = $derived(config.defaultConnection !== null);
   let draft = $state<EmbeddingDraft>(embeddingDraft(undefined));

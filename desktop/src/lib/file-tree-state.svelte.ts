@@ -38,7 +38,7 @@ export class FileTreeState {
     this.errors = new Map(this.errors);
     const request = (async () => {
       try {
-        const result = await libraryRead<FileListing>(
+        const result = await libraryRead(
           "/bundles/files",
           { bundle, path: directory, ...(this.showHidden ? { hidden: "1" } : {}) },
           signal,

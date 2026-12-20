@@ -107,7 +107,7 @@
       return;
     }
     try {
-      const run = await api<ActivityRun>("/improve/run", { id });
+      const run = await api("/improve/run", { id });
       if (mine !== improveLookups) return;
       selectedRun = run;
       improveMissing = "";
@@ -198,10 +198,7 @@
     const mine = ++runsFor;
     runsReading = true;
     runsFailure = "";
-    void Promise.all([
-      apiState<{ runs: ActivityTaskRun[]; truncated: boolean }>("/tasks/runs", { since }),
-      apiState<{ runs: ActivityWorkflowRun[] }>("/workflows/runs", { since }),
-    ]).then(
+    void Promise.all([apiState("/tasks/runs", { since }), apiState("/workflows/runs", { since })]).then(
       ([tasks, workflows]) => {
         if (mine !== runsFor) return;
         taskRuns = tasks.runs;
@@ -261,7 +258,7 @@
     history = null;
     openRun = at;
     try {
-      const result = await api<ActivityTaskHistory>("/tasks/history", {
+      const result = await api("/tasks/history", {
         taskId: id,
         since: metrics?.window.since ?? "30d",
       });

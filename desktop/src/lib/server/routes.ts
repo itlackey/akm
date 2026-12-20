@@ -17,7 +17,6 @@ import {
   setup,
   UsageError,
 } from "akm-cli/workspace";
-import { compareVersions } from "../engine-skew.js";
 import { USAGE_PAGES } from "../page-names.js";
 import { copyEntry, deleteEntry, makeFolder, moveEntry, revealEntry } from "./features/file-operations.js";
 import { readFile, saveFile } from "./features/files.js";
@@ -49,6 +48,7 @@ export type Route =
       method: "GET";
       name: string;
       path: RegExp;
+      url: string;
       literal?: boolean;
       run: (query: URLSearchParams, params: Params) => unknown;
     }
@@ -56,6 +56,7 @@ export type Route =
       method: "POST";
       name: string;
       path: RegExp;
+      url: string;
       limit?: "document";
       background?: boolean;
       literal?: boolean;
@@ -66,19 +67,25 @@ const exact = (path: string) => new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/
 const pattern = (path: string) => new RegExp(`^${path.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`);
 /** A route's name in the usage counts: its path as this table writes it, without `/api/` (`proposals/:id/accept`). */
 const nameOf = (path: string) => path.replace(/^\/api\//, "");
-const get = (path: string, run: (query: URLSearchParams, params: Params) => unknown, literal = false): Route => ({
-  method: "GET",
+const get = <Path extends string, Result>(
+  path: Path,
+  run: (query: URLSearchParams, params: Params) => Result,
+  literal = false,
+) => ({
+  method: "GET" as const,
+  url: path,
   name: nameOf(path),
   path: path.includes(":") ? pattern(path) : exact(path),
   run,
   literal,
 });
-const post = (
-  path: string,
-  run: (body: unknown, params: Params) => unknown,
+const post = <Path extends string, Result>(
+  path: Path,
+  run: (body: unknown, params: Params) => Result,
   options: { limit?: "document"; literal?: boolean; background?: boolean } = {},
-): Route => ({
-  method: "POST",
+) => ({
+  method: "POST" as const,
+  url: path,
   name: nameOf(path),
   path: path.includes(":") ? pattern(path) : exact(path),
   run,
@@ -110,7 +117,7 @@ function fix(value: { replace?: unknown; with?: unknown }) {
 const sensitiveKeys = ["ref", "bundle", "file", "content", "revision"] as const;
 const sensitiveBody = <T>(value: unknown, where: string) => fields<T>(value, sensitiveKeys, where);
 
-export const routes: Route[] = [
+export const routes = [
   // Desktop's own.
   get("/api/desktop", () => ({
     hostname: os.hostname(),
@@ -156,16 +163,20 @@ export const routes: Route[] = [
       ...(validPluginChannel(pluginChannel) ? { pluginChannel } : {}),
     });
     // The choice is saved either way; `applied` says whether the running updater has it yet.
-    return updateChannel === undefined
-      ? saved
-      : { ...saved, ...(await tryApply(() => followUpdateChannel(saved.updateChannel))) };
+    const applied: { applied?: boolean; applyError?: string } =
+      updateChannel === undefined ? {} : await tryApply(() => followUpdateChannel(saved.updateChannel));
+    return { ...saved, ...applied };
   }),
-  get("/api/desktop/software", async () => ({
-    host: hostTools.snapshot(),
-    desktop: await desktopApp(),
-    engine: akmPackage.version,
-    preferences: await preferencesView(),
-  })),
+  get("/api/desktop/software", async () => {
+    const host = hostTools.snapshot();
+    return {
+      host,
+      desktop: await desktopApp(),
+      engine: akmPackage.version,
+      hostVersion: activity.hostVersion({ ...host.upgrade, installed: host.cli?.version }),
+      preferences: await preferencesView(),
+    };
+  }),
   post("/api/desktop/software", async (value) => {
     const request = fields<{ action?: unknown; harness?: unknown; consent?: unknown }>(
       value,
@@ -192,10 +203,7 @@ export const routes: Route[] = [
               (await readPreferences()).pluginChannel,
               {
                 consent: request.consent === true,
-                within: (version) => {
-                  const order = compareVersions(version, akmPackage.version);
-                  return order === null ? undefined : order <= 0;
-                },
+                within: (version) => activity.hostVersion({ latestVersion: version }).within,
               },
             );
     } catch (error) {
@@ -211,7 +219,8 @@ export const routes: Route[] = [
     if (start !== undefined && typeof start !== "string")
       throw new HttpFailure(400, "INVALID_FOLDER_DIALOG", "The folder dialog start must be a path.");
     try {
-      return { path: await desktopApp("pick-folder", start === undefined ? {} : { start }) };
+      const path = await desktopApp("pick-folder", start === undefined ? {} : { start });
+      return { path: typeof path === "string" ? path : null };
     } catch (error) {
       throw new HttpFailure(
         400,
@@ -385,4 +394,4 @@ export const routes: Route[] = [
   ),
   post("/api/proposals/:id/revert", (_value, params) => proposals.revert({ id: params.id! })),
   post("/api/proposals/:id/reopen", (_value, params) => proposals.reopen({ id: params.id! })),
-];
+] as const satisfies readonly Route[];

@@ -8,7 +8,7 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { api } from "./client";
   import { ancestorPaths, directoryKey } from "./library-files-model";
-  import type { FileRequest, TreeNode } from "./library-files-model";
+  import type { FileActionResult, FileRequest, TreeNode } from "./library-files-model";
   import { FileTreeState } from "./file-tree-state.svelte";
   import FileTree from "./FileTree.svelte";
   let {
@@ -19,11 +19,7 @@
   }: {
     request: FileRequest;
     bundles: string[];
-    onDone: (
-      request: FileRequest,
-      result: Record<string, unknown>,
-      destination: { bundle: string; path: string },
-    ) => void;
+    onDone: (request: FileRequest, result: FileActionResult, destination: { bundle: string; path: string }) => void;
     onCancel: () => void;
   } = $props();
   const tree = new FileTreeState();
@@ -89,12 +85,8 @@
     try {
       const result =
         request.kind === "delete"
-          ? await api<Record<string, unknown>>(
-              "/desktop/files/delete",
-              {},
-              { bundle: request.bundle, path: request.path },
-            )
-          : await api<Record<string, unknown>>(
+          ? await api("/desktop/files/delete", {}, { bundle: request.bundle, path: request.path })
+          : await api(
               `/desktop/files/${request.kind === "copy" ? "copy" : "move"}`,
               {},
               {
