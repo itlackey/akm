@@ -33,12 +33,14 @@
  *      hash the design asks for instead of whole documents.
  *   9. the path of a file a tracked bundle's case changed is normalised like any other text (a retirement's archive
  *      directory carries its time), and two paths that then agree are told apart by their order (` (2)`).
+ *  10. the local OS username in a run-stamped top-level Markdown `verified[].by` becomes `human:<LOCAL-USER>`.
  * JSON objects are compared as parsed values, so key order is not compared; array order is.
  */
 
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { SCENARIOS, type Scenario } from "./scenarios";
 import { dumpState, seedState } from "./seed-state";
@@ -516,7 +518,28 @@ function sha(text: string): string {
   return `sha256:${createHash("sha256").update(text).digest("hex")}`;
 }
 
+/** Keep verifier type and provenance structure while removing the host's identity from a new stamp. */
+export function normalizeLocalVerifier(input: string, username: string): string {
+  const header = /^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/.exec(input);
+  if (!header) return input;
+  const frontmatter = header[0].replace(/^verified:\r?\n(?:[ \t]+[^\r\n]*\r?\n)+/m, (verified) =>
+    verified.replace(/^( {2}- by: )([^\r\n]+)(?=\r?\n {4}at: <TIME>\r?$)/gm, (line, prefix, by) =>
+      by === `human:${username}` ? `${prefix}human:<LOCAL-USER>` : line,
+    ),
+  );
+  return frontmatter + input.slice(header[0].length);
+}
+
+function localUsername(): string {
+  try {
+    return os.userInfo().username?.trim() || "local";
+  } catch {
+    return "local";
+  }
+}
+
 function normaliser(sandbox: Sandbox, port?: number) {
+  const username = localUsername();
   const literals: Array<[string, string]> = [
     [sandbox.root, "<SANDBOX>"],
     [sandbox.tree, "<TREE>"],
@@ -553,7 +576,7 @@ function normaliser(sandbox: Sandbox, port?: number) {
     s = s.replace(durationRe, "<DURATION>");
     s = s.replace(storedHashRe, '"contentHash":"<HASH>"');
     s = s.replace(versionRe, "<VERSION>");
-    return s;
+    return normalizeLocalVerifier(s, username);
   };
   const value = (input: unknown, key = ""): unknown => {
     if (typeof input === "string" && /^(?:planHash|childPlanHash)$/.test(key)) return "<HASH>";
