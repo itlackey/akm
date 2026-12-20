@@ -10,7 +10,7 @@ import { countDesktopUse } from "../cli/desktop-usage";
 import { reportUsageIfDue } from "../cli/usage-report";
 import { akmHealth, parseHealthSince } from "../commands/health";
 import { buildTasks } from "../commands/metrics/collect";
-import { akmMetrics, metricsWindow, readUsageRows } from "../commands/metrics/metrics-cli";
+import { akmMetrics, metricsWindow, readUsageRows } from "../commands/metrics/metrics";
 import { NotFoundError, UsageError } from "../core/errors";
 import { buildTaskRunId, getLogsDbPath, queryTaskLogs } from "../core/logs-db";
 import { openDatabase } from "../storage/database";

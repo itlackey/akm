@@ -40,17 +40,7 @@ module.exports = {
         pathNot: [
           CLI_COMPOSITION,
           ...exact([
-            "src/api.ts",
             "src/commands/doctor-aliases.ts",
-            "src/commands/read/rules.ts",
-            "src/setup/learning.ts",
-            "src/workspace/activity.ts",
-            "src/workspace/asset-improve.ts",
-            "src/workspace/bundles.ts",
-            "src/workspace/config.ts",
-            "src/workspace/impact.ts",
-            "src/workspace/misses.ts",
-            "src/workspace/pulse.ts",
           ]),
         ],
       },

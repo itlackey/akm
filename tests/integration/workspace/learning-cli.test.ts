@@ -16,6 +16,7 @@ import { resolveAkmInvocation } from "../../../src/tasks/resolve-akm-bin";
 import { setup } from "../../../src/workspace";
 import { runCli } from "../../../src/workspace/cli-child";
 import { change } from "../../../src/workspace/config";
+import { withEnv } from "../../_helpers/sandbox";
 import { ctx, type Json, useSandbox } from "./workspace-behaviour-helpers";
 
 useSandbox();
@@ -152,7 +153,9 @@ describe("akm info", () => {
     await setup.apply({ dir: library() });
     connect();
     const before = snapshot();
-    expect((await runCli(["info"])).learning).toEqual({ on: true, harness: null, scheduled: false });
+    // This can be the first CLI process in the fixture, so keep Bun's transpiler cache out of the state check.
+    const info = await withEnv({ BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, () => runCli(["info"]));
+    expect(info.learning).toEqual({ on: true, harness: null, scheduled: false });
     expect(fs.statSync(path.join(ctx.storage.dataDir, "akm", "metrics.db")).isFile()).toBe(true);
     expect(snapshot()).toEqual(before);
   });

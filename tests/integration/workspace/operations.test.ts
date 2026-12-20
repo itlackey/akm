@@ -12,7 +12,7 @@ import { CONFLICT_CODES } from "../../../src/core/errors";
 import { readEvents } from "../../../src/core/events";
 import { acquireAssetMutationLease } from "../../../src/core/index-writer-lock";
 import { akmIndex } from "../../../src/indexer/indexer";
-import { assets, backups, documents, proposals, sensitive } from "../../../src/workspace";
+import { assets, backups, children, documents, proposals, sensitive } from "../../../src/workspace";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
@@ -194,14 +194,21 @@ test("createKnowledge writes, indexes and records the import as `akm import -` d
   );
 });
 
-test("backups.prune returns the backups-prune result", async () => {
-  expect(await backups.prune({ dryRun: true, olderThan: "7d" })).toMatchObject({
-    dryRun: true,
-    olderThan: "7d",
-    count: 0,
-    bytes: 0,
-    folders: [],
-  });
+test("backups.prune returns the backups-prune result without a CLI child", async () => {
+  const launched: string[] = [];
+  const unsubscribe = children.onChildStarted(({ name }) => launched.push(name));
+  try {
+    expect(await backups.prune({ dryRun: true, olderThan: "7d" })).toMatchObject({
+      dryRun: true,
+      olderThan: "7d",
+      count: 0,
+      bytes: 0,
+      folders: [],
+    });
+    expect(launched).toEqual([]);
+  } finally {
+    unsubscribe();
+  }
 });
 
 test("a host can mix expanded authored env refs with literal values outside the bundle", async () => {

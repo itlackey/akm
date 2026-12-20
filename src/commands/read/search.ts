@@ -17,7 +17,7 @@ import { type AkmConfig, getSources, loadConfig } from "../../core/config/config
 import { rethrowIfTestIsolationError, UsageError } from "../../core/errors";
 import { appendEvent } from "../../core/events";
 import { type IncludeSelectors, includedTypes, includesProposed, normalizeInclude } from "../../core/include";
-import type { ResolvedProject } from "../../core/projects";
+import { projectView, type ResolvedProject } from "../../core/projects";
 import { redactCredentialPatterns } from "../../core/redaction";
 import { withStateDbTelemetry } from "../../core/state-db";
 import { indexLibraryForSource } from "../../indexer/index-persist";
@@ -608,4 +608,49 @@ export function parseScopeFilterFlags(values: string[], flagName = "--filter"): 
     out[key] = [...(out[key] ?? []), value];
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** The value a project's writes carry as `project`: what its rules and usage are matched against. */
+export function stampedProject(project: ResolvedProject | undefined): string | undefined {
+  const value = project?.write.metadata.project;
+  return value === undefined ? undefined : String(value);
+}
+
+/** The project a search or curate runs under; a `project` filter in force has already decided eligibility. */
+export function projectContext(
+  project: ResolvedProject | undefined,
+  filters: ScopeFilters | undefined,
+): ProjectContext {
+  return {
+    name: stampedProject(project),
+    ...(filters && Object.hasOwn(filters, "project") ? { byFilter: true } : {}),
+  };
+}
+
+/**
+ * The read defaults a call runs with: each kind the caller gave replaces the
+ * project's value for that kind, and a kind neither gave stays at today's default.
+ * `view` is the project as applied: the same effective values, for the response to report.
+ */
+export function withProjectDefaults(
+  project: ResolvedProject | undefined,
+  explicit: { source?: string | string[]; filters?: ScopeFilters; prefer?: ScopeFilters; include?: IncludeSelectors },
+) {
+  const include = explicit.include ?? project?.include;
+  const { source, projectSources, from } = readSources(project, explicit.source);
+  const filters = explicit.filters ?? project?.filters;
+  const prefer = explicit.prefer ?? project?.prefer;
+  return {
+    source,
+    projectSources,
+    include,
+    filters,
+    prefer,
+    view: project && projectView({ ...project, from, filters, include, prefer: prefer ?? project.prefer }),
+  };
+}
+
+export function parseIncludeFlags(tokens: string[] | undefined): IncludeSelectors | undefined {
+  if (tokens === undefined) return undefined;
+  return normalizeInclude(parseScopeFilterFlags(tokens, "--include") ?? {});
 }

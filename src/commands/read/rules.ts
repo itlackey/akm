@@ -12,6 +12,7 @@
 
 import path from "node:path";
 import { getStringArg, PROJECT_ARG } from "../../cli/parse-args";
+import { fromValues, scopeFilterArg } from "../../cli/search-args";
 import { defineJsonCommand, output, parseAllFlagValues } from "../../cli/shared";
 import type { IndexDocument } from "../../core/adapter/types";
 import { stashDirFor } from "../../core/asset/asset-placement";
@@ -41,8 +42,10 @@ import {
   normalizeScopeFilters,
   parseScopeFilterFlags,
   parseSearchSource,
+  projectContext,
+  stampedProject,
+  withProjectDefaults,
 } from "./search";
-import { fromValues, projectContext, scopeFilterArg, stampedProject, withProjectDefaults } from "./search-cli";
 
 export interface RuleItem {
   ref: string;

@@ -168,6 +168,33 @@ describe("feedback", () => {
     await feedback.record({ ref: "stash//knowledge/guide", signal: "negative" });
   });
 
+  test("records in process, omits a blank reason and masks URL credentials in the result and errors", async () => {
+    await seed();
+    const ref = "knowledge/guide";
+    const url = "https://example.test/guide?token=private-token";
+    const resolve = spyOn(akmBin, "resolveAkmInvocation").mockImplementation(() => {
+      throw new Error("Feedback tried to launch akm.");
+    });
+    try {
+      await withEnv({ AKM_EVENT_SOURCE: undefined }, async () => {
+        expect(await feedback.record({ ref, signal: "positive", reason: "  " })).toMatchObject({
+          reason: null,
+          rankingUpdate: { applied: true },
+        });
+        expect(process.env.AKM_EVENT_SOURCE).toBeUndefined();
+      });
+      const result = await feedback.record({ ref, signal: "positive", reason: url });
+      expect(result.reason).toContain("example.test/guide");
+      expect(result.reason).not.toContain("private-token");
+      const error = await expectUsage(() => feedback.record({ ref, signal: "positive", tags: [`bad-key:${url}`] }));
+      expect(error.message).toContain("example.test/guide");
+      expect(error.message).not.toContain("private-token");
+      expect(resolve).not.toHaveBeenCalled();
+    } finally {
+      resolve.mockRestore();
+    }
+  });
+
   test("a suggested fix needs at least one pair and at most ten", async () => {
     await seed();
     const ref = "stash//knowledge/guide";

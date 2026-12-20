@@ -4,8 +4,10 @@
 
 /** The old backups akm keeps in its data directory. */
 
+import { pruneBackups } from "../commands/backups";
 import { UsageError } from "../core/errors";
-import { runCli } from "./cli-child";
+import { getDataDir } from "../core/paths";
+import { runAction } from "./action";
 
 /**
  * `akm doctor backups prune`: remove backups older than `olderThan` (a duration such as `30d`; default 30d), keeping the newest
@@ -14,11 +16,11 @@ import { runCli } from "./cli-child";
 export async function prune(input: { olderThan?: string; dryRun?: boolean; confirm?: boolean } = {}) {
   const dryRun = input.dryRun === true;
   if (!dryRun && input.confirm !== true) throw new UsageError("Confirm removing the old backups first.");
-  return runCli([
-    "doctor",
-    "backups",
-    "prune",
-    ...(dryRun ? ["--dry-run"] : ["--yes"]),
-    ...(input.olderThan ? [`--older-than=${input.olderThan}`] : []),
-  ]);
+  return runAction(() =>
+    pruneBackups({
+      dataDir: getDataDir(),
+      olderThan: input.olderThan || undefined,
+      dryRun,
+    }),
+  );
 }
