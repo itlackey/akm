@@ -14,7 +14,6 @@
  */
 
 import path from "node:path";
-import { spawnFailure } from "../../commands/env/injection";
 import { assertNever } from "../../core/assert";
 import type { TaskLogLineInput } from "../../core/logs-db";
 import { childProcessEnv } from "../../core/paths";
@@ -24,6 +23,7 @@ import {
   type SpawnFn,
   streamCaptureFailure,
 } from "../../core/subprocess";
+import { spawnFailure } from "../../execution/env/injection";
 import { cleanupFrozenScript, frozenScriptCommand, materializeFrozenScript } from "../frozen-script";
 import type { ExecutionProvenanceContext } from "../model/invocation";
 import type { PreparedTaskV3Script, PreparedTaskV3Shell } from "../prepare/prepared-execution";

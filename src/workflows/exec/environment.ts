@@ -10,7 +10,7 @@
  * run` uses — and nothing is returned until every read has succeeded.
  */
 
-import { resolveEnvBinding } from "../../commands/env/env-binding";
+import { resolveEnvBinding } from "../../execution/env/env-binding";
 import type { FrozenWorkflowEnvironmentBinding } from "../plan";
 
 export interface MaterializedFrozenWorkflowEnvironment {

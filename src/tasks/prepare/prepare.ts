@@ -22,10 +22,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { prepareCommandInvocation } from "../../commands/command/command-execution";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { UsageError } from "../../core/errors";
 import { warn } from "../../core/warn";
+import { prepareCommandInvocation } from "../../execution/command-execution";
 import type { TaskV3SourceDocument } from "../source-v3";
 import { requireAssetIn } from "../task-ref";
 import { prepareSteps } from "./prepare-steps";

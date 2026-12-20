@@ -345,3 +345,19 @@ function wasHelpMigrateFlagValueConsumedAsVersion(
   if (relevant.slice(0, flagIndex).includes(version)) return false;
   return relevant[flagIndex] === flagName ? relevant[flagIndex + 1] === version : true;
 }
+
+/** `rawArgs` without the given flags and their values (`booleanFlags` take none); a `--` tail is kept as it is. */
+export function withoutFlags(
+  rawArgs: readonly string[],
+  valueFlags: readonly string[],
+  booleanFlags: readonly string[] = [],
+): string[] {
+  const kept: string[] = [];
+  for (let i = 0; i < rawArgs.length; i++) {
+    const arg = rawArgs[i] as string;
+    if (arg === "--") return [...kept, ...rawArgs.slice(i)];
+    if (valueFlags.includes(arg)) i++;
+    else if (!booleanFlags.includes(arg) && !valueFlags.some((flag) => arg.startsWith(`${flag}=`))) kept.push(arg);
+  }
+  return kept;
+}

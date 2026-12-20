@@ -10,7 +10,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { resolveInjectionRefs } from "../commands/env/injection";
 import { deriveCanonicalAssetName } from "../core/asset/asset-placement";
 import { protectedTypeOf } from "../core/assets/files";
 import { assetRevision as digest } from "../core/assets/read";
@@ -23,6 +22,7 @@ import {
   writeEnvSecret,
 } from "../core/env-secret-ref";
 import { AkmError, UsageError } from "../core/errors";
+import { resolveInjectionRefs } from "../execution/env/injection";
 import { interactive } from "./lease";
 
 /** The file: its ref, or its bundle-relative path in a named bundle. */

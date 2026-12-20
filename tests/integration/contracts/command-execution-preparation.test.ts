@@ -3,15 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { describe, expect, test } from "bun:test";
+import type { AkmConfig } from "../../../src/core/config/config-types";
+import { effectiveRequestFields } from "../../../src/core/llm-inference";
 import {
   type CommandExecutionSourceLoader,
   dispatchPreparedCommandInvocation,
   inspectPreparedCommandInvocation,
   prepareCommandInvocation,
-} from "../../../src/commands/command/command-execution";
-import type { ExecutionSourceLookup } from "../../../src/commands/command/execution-source-loader";
-import type { AkmConfig } from "../../../src/core/config/config-types";
-import { effectiveRequestFields } from "../../../src/core/llm-inference";
+} from "../../../src/execution/command-execution";
+import type { ExecutionSourceLookup } from "../../../src/execution/execution-source-loader";
 import {
   canonicalResolvedExecutionRequest,
   decodeResolvedExecutionRequest,

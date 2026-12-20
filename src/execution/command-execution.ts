@@ -2,28 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { parseBundleRef } from "../../core/asset/asset-ref";
-import { parseBuiltinCommandAction } from "../../core/builtin-action";
-import type { AkmConfig } from "../../core/config/config-types";
-import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
-import { UsageError } from "../../core/errors";
-import { mergeNotices } from "../../execution/notices";
-import {
-  createInlineResolvedCommand,
-  createResolvedCommand,
-  createResolvedPersona,
-  type LoweringNotice,
-  type ResolvedCommandContent,
-} from "../../execution/resolved-request";
-import {
-  type AdapterRenderedCommandSource,
-  type AdapterRenderedExecutionSource,
-  type AdapterRenderedPersonaSource,
-  isPortableExecutionAgentSelector,
-  type UnresolvedExecutionDefaults,
-} from "../../execution/source";
-import { recordIndexedShowUsage } from "../../indexer/usage/show-usage";
-import { resolveUsageEventSource, type UsageEventSource } from "../../indexer/usage/usage-events";
+import { parseBundleRef } from "../core/asset/asset-ref";
+import { parseBuiltinCommandAction } from "../core/builtin-action";
+import type { AkmConfig } from "../core/config/config-types";
+import { SHIPPED_ALIAS } from "../core/config/model-aliases";
+import { UsageError } from "../core/errors";
+import { recordIndexedShowUsage } from "../indexer/usage/show-usage";
+import { resolveUsageEventSource, type UsageEventSource } from "../indexer/usage/usage-events";
 import {
   buildExecution,
   currentLayer,
@@ -32,15 +17,30 @@ import {
   type ResolvedExecution,
   resolveExecution,
   shippedAlias,
-} from "../../integrations/agent/execution";
-import { type RunExecutionOptions, runExecution } from "../../integrations/agent/runner-dispatch";
-import type { AgentRunResult } from "../../integrations/agent/spawn";
+} from "../integrations/agent/execution";
+import { type RunExecutionOptions, runExecution } from "../integrations/agent/runner-dispatch";
+import type { AgentRunResult } from "../integrations/agent/spawn";
 import {
   type ExecutionSourceLookup,
   type LoadAdapterExecutionSourceOptions,
   loadAdapterExecutionSource,
 } from "./execution-source-loader";
+import { mergeNotices } from "./notices";
 import { applyPortableCommandArguments } from "./portable-template";
+import {
+  createInlineResolvedCommand,
+  createResolvedCommand,
+  createResolvedPersona,
+  type LoweringNotice,
+  type ResolvedCommandContent,
+} from "./resolved-request";
+import {
+  type AdapterRenderedCommandSource,
+  type AdapterRenderedExecutionSource,
+  type AdapterRenderedPersonaSource,
+  isPortableExecutionAgentSelector,
+  type UnresolvedExecutionDefaults,
+} from "./source";
 
 export type CommandExecutionSourceLoader = (
   ref: string,

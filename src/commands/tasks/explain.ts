@@ -73,6 +73,7 @@ import { toErrorMessage } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { ConfigError } from "../../core/errors";
+import { prepareCommandInvocation } from "../../execution/command-execution";
 import {
   applyInputDefaults,
   type InputContract,
@@ -100,7 +101,6 @@ import { checkTaskV5 } from "../../tasks/v5/check";
 import type { TaskV5Start } from "../../tasks/v5/flags";
 import { type TASK_SOURCE_V5_VERSION, type TaskSourceV5Document, taskV5StepKey } from "../../tasks/v5/source";
 import { detectSecretShapedParams } from "../../workflows/exec/param-secrets";
-import { prepareCommandInvocation } from "../command/command-execution";
 import { parseTaskRef, resolveTaskReadBundle } from "./tasks";
 
 export interface TaskExplainOptions {

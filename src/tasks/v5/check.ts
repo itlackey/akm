@@ -14,14 +14,14 @@
  */
 
 import path from "node:path";
-import { resolveEnvBinding } from "../../commands/env/env-binding";
-import { assertWorkingFolderCanBeMade } from "../../commands/env/injection";
 import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import type { Asset } from "../../core/assets/read";
 import { loadConfig } from "../../core/config/config";
 import { resolveSecretPath } from "../../core/env-secret-ref";
 import { NotFoundError, UsageError } from "../../core/errors";
 import { parseSecretSpec } from "../../core/ref-token";
+import { resolveEnvBinding } from "../../execution/env/env-binding";
+import { assertWorkingFolderCanBeMade } from "../../execution/env/injection";
 import {
   applyInputDefaults,
   type InputContract,

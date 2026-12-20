@@ -6,23 +6,23 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 // asset-io: base the file the index row names, read as the row's adapter indexed it (not the facade's winner for the ref, which assetAtKey would give when two rows share a ref); the facade may not build a file context (facade-fs)
-import { buildFileContext } from "../../core/adapter/directory/file-context";
-import type { Bundle } from "../../core/adapter/types";
-import { type BundleRef, parseBundleRef } from "../../core/asset/asset-ref";
-import { renderIndexedExecutionSource } from "../../core/assets/gate";
-import { isContainedResolvedPath, isWithin } from "../../core/common";
-import { loadConfig } from "../../core/config/config";
-import { bundlesToSourceEntries } from "../../core/config/config-sources";
-import type { AkmConfig } from "../../core/config/config-types";
-import { ConfigError, NotFoundError, UsageError } from "../../core/errors";
-import { warnOnce } from "../../core/warn";
+import { buildFileContext } from "../core/adapter/directory/file-context";
+import type { Bundle } from "../core/adapter/types";
+import { type BundleRef, parseBundleRef } from "../core/asset/asset-ref";
+import { renderIndexedExecutionSource } from "../core/assets/gate";
+import { isContainedResolvedPath, isWithin } from "../core/common";
+import { loadConfig } from "../core/config/config";
+import { bundlesToSourceEntries } from "../core/config/config-sources";
+import type { AkmConfig } from "../core/config/config-types";
+import { ConfigError, NotFoundError, UsageError } from "../core/errors";
+import { warnOnce } from "../core/warn";
+import { type IndexEntry, lookupBundleRef } from "../indexer/indexer";
+import { resolveEntryContent, resolveSourceEntries } from "../indexer/search/search-source";
 import type {
   AdapterRenderedCommandSource,
   AdapterRenderedExecutionSource,
   AdapterRenderedPersonaSource,
-} from "../../execution/source";
-import { type IndexEntry, lookupBundleRef } from "../../indexer/indexer";
-import { resolveEntryContent, resolveSourceEntries } from "../../indexer/search/search-source";
+} from "./source";
 
 export type ExecutionSourceLookup = (ref: BundleRef) => Promise<IndexEntry | null>;
 

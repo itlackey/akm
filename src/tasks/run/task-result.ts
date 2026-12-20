@@ -119,7 +119,7 @@ export interface RunTaskOptions {
   beforeNativeDispatch?: (task: PreparedTaskV3Shell | PreparedTaskV3Script) => void;
   /**
    * Reads the raw, exact-name `akm task run` input flags, once the task's declared value inputs are known: Stage 1
-   * (`parseTaskInputFlags`, in `tasks-cli.ts`). `load-task.ts`'s Stage 2 materializes these
+   * (`parseTaskInputFlags`, in `cli/run/task.ts`). `load-task.ts`'s Stage 2 materializes these
    * against the task's contract (task source v4: its `inputs:` declarations;
    * v3: the empty contract, so ANY flag on a v3 task is `UNKNOWN_FLAG`) and attaches
    * the result to the constructed `TaskInvocation.inputs`. Optional — a caller

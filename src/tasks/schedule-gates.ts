@@ -13,12 +13,12 @@ import { UsageError } from "../core/errors";
 import type { InputContract } from "../execution/input-contract";
 import { applyInputDefaults, validateInputs } from "../execution/input-contract";
 import { parseSchedule, type ScheduleBackend } from "./schedule";
-import type { TaskSourceV4ScheduleBinding } from "./source/task-source-v4";
+import type { TaskScheduleBinding } from "./source/input-and-schedule";
 
 /** What the two gates read of a task source, whichever version it is. */
 export interface TaskScheduleSource {
   readonly inputs?: InputContract;
-  readonly schedule: readonly TaskSourceV4ScheduleBinding[];
+  readonly schedule: readonly TaskScheduleBinding[];
 }
 
 /**

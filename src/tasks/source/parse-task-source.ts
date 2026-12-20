@@ -42,19 +42,15 @@ import {
   TASK_SOURCE_V5_VERSION_PATTERN,
   type TaskSourceV5Document,
 } from "../v5/source";
-import {
-  parseTaskSourceV4Document,
-  TASK_SOURCE_V4_VERSION,
-  type TaskSourceV4Document,
-  type TaskSourceV4ScheduleBinding,
-} from "./task-source-v4";
+import type { TaskScheduleBinding } from "./input-and-schedule";
+import { parseTaskSourceV4Document, TASK_SOURCE_V4_VERSION, type TaskSourceV4Document } from "./task-source-v4";
 
 /** `schedule` and `description` are what a reader that does not run the task needs, whichever version the file is. */
 export type ParsedTaskSource =
   | Readonly<{
       version: 4;
       v4: TaskSourceV4Document;
-      schedule: readonly TaskSourceV4ScheduleBinding[];
+      schedule: readonly TaskScheduleBinding[];
       description: string | undefined;
     }>
   | Readonly<{

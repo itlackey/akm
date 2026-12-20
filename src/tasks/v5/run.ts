@@ -19,14 +19,6 @@ import os from "node:os";
 import path from "node:path";
 import { parseTimeoutValue } from "../../cli/parse-args";
 import { selectionFromArgs } from "../../cli/selection";
-import { akmAgentDispatch } from "../../commands/agent/agent-dispatch";
-import {
-  dispatchPreparedCommandInvocation,
-  executeCommandInvocation,
-  prepareCommandInvocation,
-} from "../../commands/command/command-execution";
-import { buildChildEnv } from "../../commands/env/child-env";
-import { ensureWorkingFolder, resolveInjectionRefs, runProgram } from "../../commands/env/injection";
 import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import type { Asset } from "../../core/assets/read";
 import { loadConfig } from "../../core/config/config";
@@ -38,6 +30,14 @@ import { collectInferredSecretValues, collectSensitiveValues, redactSensitiveVal
 import { REF_TOKEN_RE } from "../../core/ref-token";
 import { formatLockHolderPid, tryAcquireRunLock } from "../../core/run-lock";
 import { streamCaptureFailure } from "../../core/subprocess";
+import { akmAgentDispatch } from "../../execution/agent-dispatch";
+import {
+  dispatchPreparedCommandInvocation,
+  executeCommandInvocation,
+  prepareCommandInvocation,
+} from "../../execution/command-execution";
+import { buildChildEnv } from "../../execution/env/child-env";
+import { ensureWorkingFolder, resolveInjectionRefs, runProgram } from "../../execution/env/injection";
 import {
   applyInputDefaults,
   type InputFlag,

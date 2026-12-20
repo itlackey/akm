@@ -11,13 +11,13 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { prepareCommandInvocation } from "../../src/commands/command/command-execution";
 import { resolveStandaloneExtractPlan } from "../../src/commands/improve/extract";
 import { resolveImprovePlan } from "../../src/commands/improve/improve-strategies";
 import { resolveQualityGateJudge } from "../../src/commands/improve/stage";
 import { type AkmConfig, loadConfig, resetConfigCache } from "../../src/core/config/config";
 import { SHIPPED_ALIAS } from "../../src/core/config/model-aliases";
 import { getConfigPath } from "../../src/core/paths";
+import { prepareCommandInvocation } from "../../src/execution/command-execution";
 import { asLlmRunner } from "../_helpers/llm-runner";
 
 const EXAMPLES = path.join(import.meta.dir, "..", "fixtures", "config-examples");

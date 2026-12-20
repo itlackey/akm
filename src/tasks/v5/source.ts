@@ -28,7 +28,7 @@ import { warnOnce } from "../../core/warn";
 import type { InputContract } from "../../execution/input-contract";
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
 import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";
-import { parseInputDeclarations, parseSchedule, type TaskSourceV4ScheduleBinding } from "../source/task-source-v4";
+import { parseInputDeclarations, parseSchedule, type TaskScheduleBinding } from "../source/input-and-schedule";
 
 /** The one beta this build reads. */
 export const TASK_SOURCE_V5_BETA = 1;
@@ -117,7 +117,7 @@ export interface TaskSourceV5Step {
   readonly options: TaskV5Options;
 }
 
-export interface TaskSourceV5ScheduleBinding extends TaskSourceV4ScheduleBinding {
+export interface TaskSourceV5ScheduleBinding extends TaskScheduleBinding {
   readonly env?: readonly TaskV5EnvEntry[];
   readonly secret?: readonly string[];
   readonly timeout?: string | number;

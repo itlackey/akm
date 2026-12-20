@@ -140,7 +140,7 @@ export async function loadPreparedTask(
   const config = requiresCommandConfig ? loadConfig() : CONFIG_FREE_TASK_RUNTIME;
   const bundleName = options.bundleName ?? config.defaultBundle ?? DEFAULT_BUNDLE_NAME;
   // Stage 2: materialize akm task run's raw input flags (Stage 1,
-  // src/commands/tasks/tasks-cli.ts) against the task's own declared
+  // src/cli/run/task.ts) against the task's own declared
   // inputs: contract (empty when the document declares none, so any input
   // flag on such a task fails UNKNOWN_FLAG — there is nothing declared to
   // match against).

@@ -32,9 +32,9 @@ import {
 import { NotFoundError, UsageError } from "../../core/errors";
 import { stderr, stdout } from "../../core/stdio";
 import { assertWritePathsInsideSource, requireWriteTargetPath } from "../../core/write-source";
+import { buildChildEnv } from "../../execution/env/child-env";
+import { runProgram } from "../../execution/env/injection";
 import { readStdin } from "../../runtime";
-import { buildChildEnv } from "./child-env";
-import { runProgram } from "./injection";
 
 const envListCommand = defineJsonCommand({
   meta: { name: "list", description: "List all env files across all bundles with their key names (no values)" },
@@ -184,7 +184,7 @@ const envExportCommand = defineJsonCommand({
       );
     }
     const { written, asset } = resolveEnvPath(args.ref);
-    const { buildShellExportScript } = await import("./env.js");
+    const { buildShellExportScript } = await import("../../execution/env/env.js");
     const resolvedOut = path.resolve(outPath);
     // asset-io: user-input --from-file, --out
     writeFileAtomic(resolvedOut, buildShellExportScript(asset.entry.content()), 0o600);
@@ -236,7 +236,7 @@ async function runEnvInjected(
   // Load → filter → secret-substitute → keys-only
   // audit event. Shared with the workflow engine's per-unit env bindings —
   // see env-binding.ts for the extracted core and its safety invariants.
-  const { resolveEnvBinding } = await import("./env-binding.js");
+  const { resolveEnvBinding } = await import("../../execution/env/env-binding.js");
   const { values: envValues } = resolveEnvBinding(target, {
     only: opts.only,
     except: opts.except,
