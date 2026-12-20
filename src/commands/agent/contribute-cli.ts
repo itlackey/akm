@@ -17,28 +17,12 @@
  * Asset authoring is `akm proposal new` (src/commands/proposal/propose-cli.ts).
  */
 
-import fs from "node:fs";
 import { defineCommand } from "citty";
-import {
-  getExactStringArg,
-  getStringArg,
-  parseNonNegativeIntFlag,
-  parsePositiveIntFlag,
-  parseTimeoutFlags,
-} from "../../cli/parse-args";
-import { RETIRED_ENGINE_ARG, SELECTION_ARGS, selectionFromArgs } from "../../cli/selection";
+import { getStringArg } from "../../cli/parse-args";
+import { AGENT_RUN_ARGS, executeAgent } from "../../cli/run/agent";
 import { failResult, GLOBAL_OUTPUT_ARGS, output, runWithJsonErrors } from "../../cli/shared";
-import { loadConfig } from "../../core/config/config";
-import { agentFailureCode, UsageError } from "../../core/errors";
-import { retryDispatch } from "../../execution/retry";
 import { getHyphenatedBoolean } from "../../output/context";
 import { akmLint } from "../lint/index";
-import { akmAgentDispatch } from "./agent-dispatch";
-
-// asset-io: user-input stdin
-export function readPromptStdin(read: () => string = () => fs.readFileSync(0, "utf8")): string {
-  return read();
-}
 
 export const agentCommand = defineCommand({
   meta: {
@@ -46,88 +30,8 @@ export const agentCommand = defineCommand({
     description:
       "Deprecated, removed in 0.11: use `akm run <ref>` for agent assets, or the agent's own CLI. Dispatch an agent CLI (opencode, claude, …) with an optional agent persona and model defaults. Use --prompt for work; without one the harness starts interactively. Stored commands run through akm command run.",
   },
-  args: {
-    ...GLOBAL_OUTPUT_ARGS,
-    "agent-ref": {
-      type: "positional",
-      description: "Agent asset ref (e.g. agents/code-reviewer)",
-      required: false,
-    },
-    prompt: { type: "string", description: "Task prompt to pass to the agent" },
-    "prompt-stdin": {
-      type: "boolean",
-      description: "Read the task prompt from stdin (mutually exclusive with --prompt)",
-      default: false,
-    },
-    ...SELECTION_ARGS,
-    ...RETIRED_ENGINE_ARG,
-    model: {
-      ...SELECTION_ARGS.model,
-      description: `${SELECTION_ARGS.model.description}. Overrides the model specified in the agent asset.`,
-    },
-    timeout: {
-      type: "string",
-      description: "Timeout as a duration (30s, 2m) or milliseconds",
-    },
-    "timeout-ms": {
-      type: "string",
-      description: "Deprecated: use `--timeout`. Override the agent CLI timeout in milliseconds",
-    },
-    "max-retries": { type: "string", hidden: true, description: "Run again up to N times when the agent fails" },
-    cwd: {
-      type: "string",
-      description: "Working directory for the spawned agent (defaults to the current directory)",
-    },
-  },
-  async run({ args }) {
-    await runWithJsonErrors(async () => {
-      const timeoutMs = parseTimeoutFlags(args.timeout, parsePositiveIntFlag(args["timeout-ms"], "--timeout-ms"));
-
-      const config = loadConfig();
-      const agentConfig = config;
-
-      // Preserve the selector; the common execution-source adapter resolves it.
-      const agentRef = getStringArg(args, "agent-ref");
-
-      const promptText = getExactStringArg(args, "prompt");
-      const promptStdin = args["prompt-stdin"] === true;
-      if (promptStdin && promptText !== undefined) {
-        throw new UsageError("--prompt-stdin cannot be combined with --prompt.", "INVALID_FLAG_VALUE");
-      }
-      const cwd = getStringArg(args, "cwd");
-
-      // The common invocation resolver loads a selected agent through its
-      // owning bundle adapter. This CLI never re-reads/show-projects the file.
-      const selection = selectionFromArgs(args);
-
-      const stdinPrompt = promptStdin ? readPromptStdin() : undefined;
-
-      const result = await retryDispatch(
-        parseNonNegativeIntFlag(getExactStringArg(args, "max-retries"), "--max-retries") ?? 0,
-        () =>
-          akmAgentDispatch({
-            prompt: stdinPrompt ?? promptText,
-            ...(agentRef === undefined ? {} : { agentRef }),
-            agentConfig,
-            ...(Object.keys(selection).length === 0 ? {} : { selection }),
-            ...(cwd ? { cwd } : {}),
-            ...(timeoutMs !== undefined && Number.isFinite(timeoutMs) ? { timeoutMs } : {}),
-          }),
-      );
-
-      output("agent-result", result);
-
-      if (!result.ok) {
-        // Set `process.exitCode` and return rather than calling
-        // `process.exit(EXIT_GENERAL)`, which would skip pending
-        // `finally`/cleanup up the call stack (including the dispatched agent
-        // process' own bookkeeping). `output()` has already run above, so the
-        // process can exit naturally once the event loop drains.
-        failResult(agentFailureCode(result.reason));
-        return;
-      }
-    });
-  },
+  args: AGENT_RUN_ARGS,
+  run: ({ args }) => runWithJsonErrors(() => executeAgent(args)),
 });
 
 export const lintCommand = defineCommand({

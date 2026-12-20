@@ -31,7 +31,7 @@
  *
  * Every v4 assertion is derived from task source v4's exported constants
  * (`TASK_SOURCE_V4_VERSION`, `TASK_SOURCE_V4_TOP_LEVEL_KEYS`,
- * `TASK_SOURCE_V4_SCHEDULE_KEYS`, `TASK_INPUT_DECLARATION_KEYS`) or from
+ * `TASK_SCHEDULE_KEYS`, `TASK_INPUT_DECLARATION_KEYS`) or from
  * existing shared bounds (`TASK_V3_MAX_SCHEDULES`) —
  * never restated as literals — per the task brief's binding instruction. The
  * `TASK_V3_MAX_*` bound constants keep that name (they are shared,
@@ -51,11 +51,10 @@ import {
   TASK_V3_MAX_STRING_BYTES,
 } from "../src/core/asset/bounded-task-document";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../src/execution/limits";
+import { TASK_INPUT_DECLARATION_KEYS, TASK_SCHEDULE_KEYS } from "../src/tasks/source/input-and-schedule";
 import {
   classifyTaskSourceV4Uses,
   parseTaskSourceV4,
-  TASK_INPUT_DECLARATION_KEYS,
-  TASK_SOURCE_V4_SCHEDULE_KEYS,
   TASK_SOURCE_V4_TOP_LEVEL_KEYS,
   TASK_SOURCE_V4_VERSION,
 } from "../src/tasks/source/task-source-v4";
@@ -229,7 +228,7 @@ test("published task schema rejects a github-action uses: shape (B-13)", () => {
   ).toBe(true);
 });
 
-test("published task schema's schedule: bounds at TASK_V3_MAX_SCHEDULES and closes each entry to TASK_SOURCE_V4_SCHEDULE_KEYS (D2-N5)", () => {
+test("published task schema's schedule: bounds at TASK_V3_MAX_SCHEDULES and closes each entry to TASK_SCHEDULE_KEYS (D2-N5)", () => {
   const schema = readTaskSchema();
   const validate = new Ajv({ allErrors: true, strict: false }).compile(schema);
   const base = { version: TASK_SOURCE_V4_VERSION, run: "echo hi" };
@@ -243,10 +242,10 @@ test("published task schema's schedule: bounds at TASK_V3_MAX_SCHEDULES and clos
   // String shorthand (D2): one enabled binding, no inputs.
   expect(validate({ ...base, schedule: "0 8 * * 1" })).toBe(true);
 
-  // Every TASK_SOURCE_V4_SCHEDULE_KEYS key is accepted on one entry...
+  // Every TASK_SCHEDULE_KEYS key is accepted on one entry...
   const fullEntry: Record<string, unknown> = { cron: "0 8 * * 1" };
-  if (TASK_SOURCE_V4_SCHEDULE_KEYS.includes("inputs")) fullEntry.inputs = { scope: "all" };
-  expect(Object.keys(fullEntry).sort()).toEqual([...TASK_SOURCE_V4_SCHEDULE_KEYS].sort());
+  if (TASK_SCHEDULE_KEYS.includes("inputs")) fullEntry.inputs = { scope: "all" };
+  expect(Object.keys(fullEntry).sort()).toEqual([...TASK_SCHEDULE_KEYS].sort());
   expect(validate({ ...base, schedule: [fullEntry] }), JSON.stringify(validate.errors)).toBe(true);
 
   // ...but a key outside that closed set is rejected.
@@ -452,7 +451,7 @@ test("published task schema's akm: options bag equivalents (timeout/redact) stay
 });
 
 test("published task schema's inputs: rejects every name akm task run reserves for its own flags (code-review finding)", () => {
-  // `parseInputDeclarations` (src/tasks/source/task-source-v4.ts) rejects any
+  // `parseInputDeclarations` (src/tasks/source/input-and-schedule.ts) rejects any
   // declared input name in TASK_RUN_RESERVED_FLAG_NAMES with
   // TASK_SOURCE_INVALID — the CLI would always treat that flag as its own,
   // never as this input's (src/tasks/task-run-reserved-flags.ts's header).

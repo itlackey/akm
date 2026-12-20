@@ -4,7 +4,7 @@
 
 /**
  * `akm task run`'s own declared flag names, exposed as a dependency-free leaf
- * module so `src/tasks/source/task-source-v4.ts` (the parser) can reject a
+ * module so `src/tasks/source/input-and-schedule.ts` (the parser) can reject a
  * declared `inputs:` name that collides with one, without creating an import
  * cycle back through the CLI layer.
  *
@@ -12,7 +12,7 @@
  * `akm task run <id> --<name> <value>` both let an authored/declared input
  * NAME collide with a flag `akm task run` already binds to itself
  * (`--bundle`, `--scheduled`, …). `parseTaskInputFlags`
- * (`../commands/tasks/tasks-cli.ts`) always treats those names as its OWN
+ * (`../cli/run/task.ts`) always treats those names as its OWN
  * flags, never as input flags — so a colliding name is either silently
  * absorbed into the wrong flag (`--bundle other-bundle` re-targets which
  * bundle the task loads from) or left as an orphaned positional token that
@@ -23,14 +23,7 @@
  * checked against the declared contract, so a name banned here can never
  * appear there either) — instead of special-casing each caller separately.
  *
- * `src/commands/tasks/tasks-cli.ts` re-exports `TASK_RUN_VALUE_FLAGS` /
- * `TASK_RUN_BOOLEAN_FLAGS` from here unchanged, so this module is the single
- * source of truth both the CLI's own argv scanner and the source parser read
- * — the two can never drift apart. This file imports
- * nothing, and nothing it
- * exports depends on IO, config, or any other `src/tasks/**` module, so it
- * can be imported from either side of that boundary without participating in
- * a cycle.
+ * The CLI scanner and the task source parser both use these flags.
  */
 
 /** Every VALUE-taking flag `akm task run` declares (GLOBAL_OUTPUT_ARGS' value flags plus `--bundle`). */

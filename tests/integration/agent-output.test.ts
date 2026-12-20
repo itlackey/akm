@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { readPromptStdin } from "../../src/commands/agent/contribute-cli";
+import { readPromptStdin } from "../../src/cli/run/agent";
 import { runCliCapture } from "../_helpers/cli";
 import { withEnv } from "../_helpers/sandbox";
 

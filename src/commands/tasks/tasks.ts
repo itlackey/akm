@@ -342,7 +342,7 @@ export async function akmTasksRun(
   // own meaning (activation policy, scheduler env), never selecting the event
   // source.
   const provenance = createExecutionProvenanceContext(scheduled);
-  // The raw, exact-name input flags `tasks-cli.ts`'s Stage 1 captures ride
+  // The raw, exact-name input flags `cli/run/task.ts`'s Stage 1 captures ride
   // through unchanged to `runTask` -> `loadPreparedTask`'s Stage 2 materializer,
   // which owns declaring `inputFlags` on `RunTaskOptions` and attaching the
   // materialized literals to the constructed `TaskInvocation`. This is only

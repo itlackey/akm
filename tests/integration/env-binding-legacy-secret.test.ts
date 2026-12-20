@@ -10,8 +10,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEnvBinding } from "../../src/commands/env/env-binding";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
+import { resolveEnvBinding } from "../../src/execution/env/env-binding";
 import { materializeFrozenWorkflowEnvironment } from "../../src/workflows/exec/environment";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 

@@ -25,12 +25,12 @@
  *    when crossed, regardless of `on_error`.
  */
 
-import { resolveRefToken } from "../../commands/env/env-binding";
 import { isInstalledBundle } from "../../core/env-secret-ref";
 import { NotFoundError } from "../../core/errors";
 import { validateJsonSchemaSubset } from "../../core/json-schema";
 import { substituteRefTokens } from "../../core/ref-token";
 import { warn } from "../../core/warn";
+import { resolveRefToken } from "../../execution/env/env-binding";
 import { mergeNotices } from "../../execution/notices";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import { WORKFLOW_UNIT_DIAGNOSTIC_CLIP } from "../../execution/resource-limits";

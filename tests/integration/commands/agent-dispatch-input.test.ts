@@ -10,8 +10,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { akmAgentDispatch } from "../../../src/commands/agent/agent-dispatch";
 import { loadConfig } from "../../../src/core/config/config";
+import { akmAgentDispatch } from "../../../src/execution/agent-dispatch";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { harnessCalls, writeFakeHarness } from "../../_helpers/engine-stubs";
 import {

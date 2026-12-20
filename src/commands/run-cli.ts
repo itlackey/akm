@@ -4,8 +4,17 @@
 
 import { type ArgsDef, type CommandDef, parseArgs, runCommand } from "citty";
 import { warnWorkflowUse } from "../cli/deprecations";
-import { createParsedInvocation, findCittyTopLevelCommandIndex, getParsedInvocation } from "../cli/invocation";
+import { INJECTION_ARGS, resolveInjections, withoutInjectionFlags } from "../cli/injection-flags";
+import {
+  createParsedInvocation,
+  findCittyTopLevelCommandIndex,
+  getParsedInvocation,
+  withoutFlags,
+} from "../cli/invocation";
 import { parseNonNegativeIntFlag, parseTimeoutValue } from "../cli/parse-args";
+import { AGENT_RUN_ARGS, executeAgent } from "../cli/run/agent";
+import { COMMAND_RUN_ARGS, executeCommand } from "../cli/run/command";
+import { executeTask, TASK_RUN_SCHEMA } from "../cli/run/task";
 import { defineJsonCommand, GLOBAL_OUTPUT_ARGS, reportChildExit } from "../cli/shared";
 import { assertKnownFlags, type FlagScanCommand, scanRoot } from "../cli/unknown-flags";
 import { setResolvedUsageAssetType } from "../cli/usage";
@@ -14,30 +23,44 @@ import { type Asset, lookupAsset } from "../core/assets/read";
 import { assetTypeFresh } from "../core/assets/type";
 import { AkmError, NotFoundError, UsageError } from "../core/errors";
 import { registerInjectedSecretValues } from "../core/redaction";
+import { childEnvFromFlags } from "../execution/env/child-env";
+import { runProgram } from "../execution/env/injection";
 import { scriptProgram } from "../tasks/frozen-script";
 import { parseTaskSource } from "../tasks/source/parse-task-source";
 import { resolveWorkflowRunTarget } from "../workflows/runtime/runs";
-import { agentCommand } from "./agent/contribute-cli";
-import { commandRunCommand } from "./command/command-cli";
-import { childEnvFromFlags } from "./env/child-env";
-import { INJECTION_ARGS, resolveInjections, runProgram, withoutFlags, withoutInjectionFlags } from "./env/injection";
-import { tasksRunCommand } from "./tasks/tasks-cli";
 import { workflowRunCommand } from "./workflow-cli";
 
 const EXECUTORS = {
-  agent: { command: agentCommand, path: ["agent"] },
-  command: { command: commandRunCommand, path: ["command", "run"] },
-  task: { command: tasksRunCommand, path: ["task", "run"] },
-  workflow: { command: workflowRunCommand, path: ["workflow", "run"] },
+  agent: {
+    schema: { args: AGENT_RUN_ARGS },
+    path: ["agent"],
+    run: (tokens: string[]) => executeAgent(parseArgs<typeof AGENT_RUN_ARGS>(tokens, AGENT_RUN_ARGS)),
+  },
+  command: {
+    schema: { args: COMMAND_RUN_ARGS },
+    path: ["command", "run"],
+    run: (tokens: string[]) => executeCommand(parseArgs<typeof COMMAND_RUN_ARGS>(tokens, COMMAND_RUN_ARGS)),
+  },
+  task: {
+    schema: TASK_RUN_SCHEMA,
+    path: ["task", "run"],
+    run: (tokens: string[]) =>
+      executeTask(parseArgs<typeof TASK_RUN_SCHEMA.args>(tokens, TASK_RUN_SCHEMA.args), tokens),
+  },
+  workflow: {
+    schema: workflowRunCommand as FlagScanCommand,
+    path: ["workflow", "run"],
+    run: (tokens: string[]) => runCommand(workflowRunCommand as CommandDef, { rawArgs: tokens }),
+  },
 } as const;
 
 type ExecutableType = keyof typeof EXECUTORS;
 
-// Parse the union only to find the ref. The selected legacy command then owns
-// its own flags, defaults and exact-name task/workflow input namespace.
+// Parse the union only to find the ref. The selected executor then reads its
+// own flags, defaults and exact-name task/workflow input namespace.
 const args: ArgsDef = {};
 for (const executor of Object.values(EXECUTORS)) {
-  for (const [name, definition] of Object.entries(executor.command.args ?? {})) {
+  for (const [name, definition] of Object.entries(executor.schema.args ?? {})) {
     if (definition.type !== "positional") args[name] = definition;
   }
 }
@@ -186,8 +209,8 @@ export const runAssetCommand = defineJsonCommand({
       return;
     }
     if (resolved.kind === "scheduled") {
-      setResolvedUsageAssetType("task", { args: tasksRunCommand.args as ArgsDef });
-      await runCommand(tasksRunCommand, { rawArgs: [...own, ...rawArgs.slice(own.length)] });
+      setResolvedUsageAssetType("task", TASK_RUN_SCHEMA);
+      await EXECUTORS.task.run([...own, ...rawArgs.slice(own.length)]);
       return;
     }
     const { ref, target } = resolved;
@@ -196,7 +219,7 @@ export const runAssetCommand = defineJsonCommand({
     const type = resolved.kind === "asset" ? resolved.type : "workflow";
     setResolvedUsageAssetType(
       type,
-      Object.hasOwn(EXECUTORS, type) ? { args: EXECUTORS[type as ExecutableType].command.args as ArgsDef } : undefined,
+      Object.hasOwn(EXECUTORS, type) ? { args: EXECUTORS[type as ExecutableType].schema.args as ArgsDef } : undefined,
     );
     if (!Object.hasOwn(EXECUTORS, type)) {
       throw new UsageError(
@@ -232,11 +255,11 @@ export const runAssetCommand = defineJsonCommand({
     if (type === "workflow" && own.some((token) => /^--(?:no-)?new(?:=|$)/.test(token))) {
       throw new UsageError("akm run does not accept --new; a workflow ref always starts a new run.", "UNKNOWN_FLAG");
     }
-    const schema = scanRoot(executor.path, executor.command as FlagScanCommand);
+    const schema = scanRoot(executor.path, executor.schema);
     // A task reads and checks the tokens after its ref itself, once it knows the inputs it declares.
     if (type !== "task") assertKnownFlags(schema, [...executor.path, ...withoutRunFlags(retarget(own))]);
     if (type === "agent" || type === "command") {
-      const selectedArgs = parseArgs(forwarded, executor.command.args as ArgsDef);
+      const selectedArgs = parseArgs(forwarded, executor.schema.args as ArgsDef);
       if (selectedArgs.config !== undefined) {
         throw new UsageError("--config must come before run: akm --config <file> run <ref>.", "INVALID_FLAG_VALUE");
       }
@@ -259,7 +282,7 @@ export const runAssetCommand = defineJsonCommand({
     registerInjectedSecretValues(injected.secretValues);
     // Bun ignores `process.exitCode = undefined`; 0 is the reset it honours.
     process.exitCode = 0;
-    await runCommand(executor.command as CommandDef, { rawArgs: forwarded });
+    await executor.run(forwarded);
   },
 });
 

@@ -6,13 +6,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  type ExecutionSourceLookup,
-  loadAdapterExecutionSource,
-} from "../../../src/commands/command/execution-source-loader";
 import { slugForPath } from "../../../src/core/bundle-id";
 import type { AkmConfig } from "../../../src/core/config/config-types";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
+import { type ExecutionSourceLookup, loadAdapterExecutionSource } from "../../../src/execution/execution-source-loader";
 import { createAdapterRenderedExecutionSource } from "../../../src/execution/source";
 import type { IndexEntry } from "../../../src/indexer/indexer";
 import { withEnv } from "../../_helpers/sandbox";

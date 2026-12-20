@@ -6,7 +6,7 @@
  * `akm agent [--connection <name> | --harness <name>] [--prompt <text>]`
  *
  * Dispatch an agent on a named harness (or connection), optionally injecting an inline prompt.
- * Stored commands execute only through `akm command run`; workflows execute
+ * Stored commands have their own executor; workflows execute
  * only through the workflow runtime.
  *
  * With a prompt the agent runs it and its reply is printed. Without one the harness
@@ -17,18 +17,18 @@
  * the harness itself (`executeInteractiveAgentInvocation`).
  */
 
-import type { AkmConfig } from "../../core/config/config";
-import { UsageError } from "../../core/errors";
-import { warn } from "../../core/warn";
-import type { LoweringNotice } from "../../execution/resolved-request";
-import { isPortableExecutionAgentSelector, type UnresolvedExecutionDefaults } from "../../execution/source";
-import { executeInteractiveAgentInvocation } from "../../integrations/agent/runner-dispatch";
+import type { AkmConfig } from "../core/config/config";
+import { UsageError } from "../core/errors";
+import { warn } from "../core/warn";
+import { executeInteractiveAgentInvocation } from "../integrations/agent/runner-dispatch";
 import {
   type DispatchPreparedCommandOptions,
   executeCommandInvocation,
   type PrepareCommandInvocationOptions,
-} from "../command/command-execution";
-import { ensureWorkingFolder } from "../env/injection";
+} from "./command-execution";
+import { ensureWorkingFolder } from "./env/injection";
+import type { LoweringNotice } from "./resolved-request";
+import { isPortableExecutionAgentSelector, type UnresolvedExecutionDefaults } from "./source";
 
 export interface AkmAgentDispatchOptions {
   prompt?: string;

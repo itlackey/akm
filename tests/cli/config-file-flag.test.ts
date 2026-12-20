@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createParsedInvocation } from "../../src/cli/invocation";
+import { parseTaskInputFlags } from "../../src/cli/run/task";
 import { consumeConfigFileFlag as consume, type FlagScanCommand } from "../../src/cli/unknown-flags";
-import { parseTaskInputFlags } from "../../src/commands/tasks/tasks-cli";
 import { parseWorkflowParameterFlags } from "../../src/commands/workflow-cli";
 
 const consumeConfigFileFlag = (root: FlagScanCommand, args: readonly string[]) =>

@@ -4,9 +4,9 @@
 
 import { describe, expect, test } from "bun:test";
 import { renderUsage } from "citty";
-import { akmAgentDispatch } from "../../../src/commands/agent/agent-dispatch";
 import { agentCommand } from "../../../src/commands/agent/contribute-cli";
 import type { AkmConfig } from "../../../src/core/config/config-types";
+import { akmAgentDispatch } from "../../../src/execution/agent-dispatch";
 import { executeInteractiveAgentInvocation } from "../../../src/integrations/agent/runner-dispatch";
 import { harnessCalls, writeFakeHarness } from "../../_helpers/engine-stubs";
 import { makeSandboxDir } from "../../_helpers/sandbox";

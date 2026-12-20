@@ -11,7 +11,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEnvBinding } from "../../src/commands/env/env-binding";
+import { resolveEnvBinding } from "../../src/execution/env/env-binding";
 import { makeSandboxDir, makeStashDir, type SandboxedDir, withEnv } from "../_helpers/sandbox";
 
 const disposers: SandboxedDir[] = [];

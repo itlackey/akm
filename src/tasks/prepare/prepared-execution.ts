@@ -8,12 +8,12 @@
  * these shapes.
  */
 
+import type { AkmConfig } from "../../core/config/config-types";
 import type {
   PrepareCommandInvocationOptions,
   PreparedCommandInvocation,
   prepareCommandInvocation,
-} from "../../commands/command/command-execution";
-import type { AkmConfig } from "../../core/config/config-types";
+} from "../../execution/command-execution";
 import type { SCHEDULED_TASK_CONTEXT_KEYS } from "../scheduler-invocation";
 import type { TaskV3HostShell, TaskV3SourceDocument } from "../source-v3";
 

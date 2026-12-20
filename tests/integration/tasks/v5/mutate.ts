@@ -22,17 +22,17 @@ const ROOT = path.resolve(import.meta.dir, "../../../..");
 const SOURCE = "src/tasks/v5/source.ts";
 const CHECK = "src/tasks/v5/check.ts";
 const ROUTER = "src/tasks/source/parse-task-source.ts";
-const OWNER_V4 = "src/tasks/source/task-source-v4.ts";
+const OWNER_TASK_DECLARATIONS = "src/tasks/source/input-and-schedule.ts";
 const OWNER_INPUTS = "src/execution/input-contract.ts";
 const OWNER_TIMEOUT = "src/cli/parse-args.ts";
 const RUN = "src/tasks/v5/run.ts";
 const OWNER_REDACTION = "src/core/redaction.ts";
-const OWNER_CLEAN_ENV = "src/commands/env/child-env.ts";
+const OWNER_CLEAN_ENV = "src/execution/env/child-env.ts";
 const OWNER_RETRY = "src/execution/retry.ts";
 const OWNER_SUBPROCESS = "src/core/subprocess.ts";
 const LOADER = "src/tasks/run/load-task.ts";
 const LIFECYCLE = "src/tasks/run/attempt-lifecycle.ts";
-const ENV_BINDING = "src/commands/env/env-binding.ts";
+const ENV_BINDING = "src/execution/env/env-binding.ts";
 const REF_TOKEN = "src/core/ref-token.ts";
 
 interface Mutation {
@@ -251,19 +251,19 @@ const MUTATIONS: readonly Mutation[] = [
   ),
   m(
     "an input may be something other than a map",
-    OWNER_V4,
+    OWNER_TASK_DECLARATIONS,
     "const declInput = asRecord(raw, ctx, declPath);",
     "const declInput = raw as ExecutionJsonObject;",
   ),
   m(
     "required: may be any value",
-    OWNER_V4,
+    OWNER_TASK_DECLARATIONS,
     'if (own(declInput, "required") && typeof declInput.required !== "boolean") {',
     "if (false) {",
   ),
   m(
     "an input may be named like a flag of akm run",
-    OWNER_V4,
+    OWNER_TASK_DECLARATIONS,
     "if (TASK_RUN_RESERVED_FLAG_NAMES.has(name)) {",
     "if (false) {",
   ),
