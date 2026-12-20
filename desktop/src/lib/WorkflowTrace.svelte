@@ -26,7 +26,7 @@
     trace = null;
     error = "";
     selected = null;
-    api<WorkflowTrace>("/workflows/run", { id: runId }).then(
+    api("/workflows/run", { id: runId }).then(
       (next) => {
         if (mine === request) trace = next;
       },

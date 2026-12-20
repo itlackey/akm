@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { api, type ApiError } from "./client";
+  import { apiPost, type ApiError } from "./client";
   import {
     embeddingAnswer,
     embeddingChanges,
@@ -13,7 +13,7 @@
     embeddingErrors,
     keyStatus,
     reembeds,
-    type EmbeddingBlock,
+    embeddingBlock,
     type EmbeddingDraft,
     type EmbeddingSource,
   } from "./embedding-model";
@@ -21,7 +21,7 @@
 
   let { config, saved }: { config: SettingsConfig; saved: () => Promise<void> } = $props();
 
-  const original = $derived(config.config.embedding as EmbeddingBlock | undefined);
+  const original = $derived(embeddingBlock(config.config.embedding));
   const base = $derived(embeddingDraft(original));
   const hasConnection = $derived(config.defaultConnection !== null);
   let draft = $state<EmbeddingDraft>(embeddingDraft(undefined));
@@ -51,7 +51,7 @@
     busy = true;
     failure = "";
     try {
-      await api("/config/embedding", {}, embeddingAnswer(draft));
+      await apiPost("/config/embedding", embeddingAnswer(draft));
       await saved();
     } catch (cause) {
       failure = `Nothing was saved: ${(cause as ApiError).message}`;

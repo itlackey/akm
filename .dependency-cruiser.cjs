@@ -64,14 +64,7 @@ module.exports = {
       comment: "Only host code may import src/workspace.",
       severity: "error",
       from: {
-        pathNot: [
-          HOSTS,
-          ...exact([
-            "src/commands/health/bundle-checkouts-check.ts",
-            "src/commands/sources/installed-stashes.ts",
-            "src/storage/repositories/index-layout-repository.ts",
-          ]),
-        ],
+        pathNot: HOSTS,
       },
       to: { path: "^src/workspace(/|\\.ts$)" },
     },

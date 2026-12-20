@@ -345,6 +345,17 @@ describe("reads", () => {
       const insert = db.prepare(
         "INSERT INTO usage_events (event_type, query, entry_ref, metadata, source, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       );
+      for (let i = 0; i < 5; i++) {
+        insert.run("search", "unmeasured", null, null, "user", `${day(12)} 00:00:00`);
+        insert.run(
+          "search",
+          "measured",
+          null,
+          JSON.stringify({ resultCount: i === 0 ? 0 : 1 }),
+          "user",
+          `${day(11)} 00:00:00`,
+        );
+      }
       insert.run("search", "old miss", null, JSON.stringify({ resultCount: 0 }), "user", `${day(60)} 00:00:00`);
       insert.run("search", "old hit", null, JSON.stringify({ resultCount: 3 }), "user", `${day(60)} 00:00:00`);
       insert.run("search", "new hit", null, JSON.stringify({ resultCount: 1 }), "user", `${day(1)} 00:00:00`);
@@ -360,7 +371,11 @@ describe("reads", () => {
       [day(60), 2, 1],
       [day(1), 1, 0],
     ]);
-    // Two recorded days are not four whole weeks: no usual range, and the weeks at either end are partial.
+    const { labels, rates } = trend.rolling;
+    expect(trend.daily.find((d: { date: string }) => d.date === day(12))?.searches).toBe(5);
+    expect(rates[labels.indexOf(day(12))]).toBeNull();
+    expect(rates[labels.indexOf(day(11))]).toBe(80);
+    // Sparse recorded days are not four whole weeks: no usual range, and the weeks at either end are partial.
     expect(trend.enoughHistory).toBe(false);
     expect(trend.centre).toBeNull();
     expect(trend.weekly.at(-1)).toMatchObject({ partial: true, lower: null, upper: null, signal: false });

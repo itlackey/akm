@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { api, appHref, pickFolder } from "./client";
+  import { apiPost, appHref, pickFolder } from "./client";
   import { hasStarter } from "./setup-model";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
 
@@ -29,11 +29,7 @@
     try {
       if (workspace.unconfigured) {
         try {
-          const result = await api<{ stashDir: string }>(
-            "/setup/apply",
-            {},
-            { dir: dir || stashDir, learning: { on: false } },
-          );
+          const result = await apiPost("/setup/apply", { dir: dir || stashDir, learning: { on: false } });
           outcomes.push({ ok: true, text: `Library created at ${result.stashDir}.` });
         } catch (cause) {
           outcomes.push({ ok: false, text: `The library could not be created. ${message(cause)}` });
@@ -44,7 +40,7 @@
       }
       if (wantsStarter) {
         try {
-          await api("/bundles/add", {}, { source: workspace.starter!.source });
+          await apiPost("/bundles/add", { source: workspace.starter!.source });
           outcomes.push({ ok: true, text: "Starter bundle added and indexed." });
         } catch (cause) {
           outcomes.push({ ok: false, text: `The starter bundle could not be added. ${message(cause)}` });

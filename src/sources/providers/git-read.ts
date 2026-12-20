@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * Read-only git queries for the workspace: a bundle's branch, ahead/behind and last
+ * Read-only git queries: a bundle's branch, ahead/behind and last
  * commit, and the write-target stash's recent commits.
  *
  * Nothing here fetches, and nothing takes a lock: `GIT_OPTIONAL_LOCKS=0` keeps
@@ -12,10 +12,10 @@
  * a slow repository stalls only its own request, not the server.
  */
 
-import { execFileChild } from "../core/children";
-import { isGitBackedStash } from "../core/git-path-safety";
-import { gitEnvironment } from "../core/git-run";
-import { pathsSyncWouldCommit } from "../sources/providers/git-stash";
+import { execFileChild } from "../../core/children";
+import { isGitBackedStash } from "../../core/git-path-safety";
+import { gitEnvironment } from "../../core/git-run";
+import { pathsSyncWouldCommit } from "./git-stash";
 
 const GIT_TIMEOUT_MS = 10_000;
 /** Paths listed per commit; `pathCount` still counts them all. */

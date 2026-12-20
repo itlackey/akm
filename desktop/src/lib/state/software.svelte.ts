@@ -2,78 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { api } from "../client";
-import type { HostHarness, HostSnapshot } from "../setup-model";
+import { api, apiPost, type GetResult } from "../client";
 import { snapshotFeed, waitUntilIdle } from "../software-model";
-import type { PluginEntry } from "../upgrade-outcome";
 
-export type Harness = HostHarness & { path?: string };
-/** Desktop's own update state, from the main process (electron-updater); absent in the web process. */
-export interface UpdateState {
-  state: string;
-  version?: string;
-  error?: string;
-  /** Download progress, 0 to 100, while a release downloads. */
-  percent?: number;
-  /** What the error interrupted. */
-  during?: "check" | "download";
-  /** Why this run never checks. */
-  reason?: "development" | "off" | "not-appimage";
-  /** The release line followed: the saved choice, else the stage of the embedded version. */
-  channel: "stable" | "prerelease";
-}
-interface UpgradeView {
-  latestVersion?: string;
-  currentVersion?: string;
-  updateAvailable?: boolean;
-  installMethod?: string;
-  /** The channel this check was made for, and the one akm reports the installed CLI follows. */
-  channel?: "latest" | "next";
-  currentChannel?: "latest" | "next";
-  /** Each harness plugin akm found: the channel it follows and what the run did, or under `--check` would do, with it. */
-  plugins?: PluginEntry[];
-}
-export interface SoftwareSnapshot {
-  engine: string;
-  /** The saved Desktop choices that Software offers, or `unreadable` when the file holding them could not be read. */
-  preferences?: {
-    updateChannel?: "stable" | "prerelease";
-    pluginChannel?: "latest" | "next";
-    unreadable?: { file: string; error: string };
-  };
-  desktop: {
-    version?: string;
-    update?: UpdateState;
-    menu?: {
-      supported: boolean;
-      installed: boolean;
-      busy: boolean;
-      runningInstalledCopy?: boolean;
-      replacesExistingCopy?: boolean;
-      appImage?: string;
-      error?: string;
-    };
-  };
-  host: HostSnapshot & {
-    phase: string;
-    cliDirectory: string;
-    harnesses: Harness[];
-    error?: string;
-    errorDetail?: string;
-    receipt?: string;
-    checkedAt?: string;
-    command?: string;
-    upgrade?: UpgradeView;
-    /** The last action's own command and result, apart from the check that followed it. */
-    action?: { command: string; upgrade?: UpgradeView };
-    /** akm is where Install AKM CLI puts it, so Desktop may repair it with consent. */
-    cliManaged?: boolean;
-    /** What is waiting for consent after its action stopped to ask: `cli` or a harness id. */
-    consent?: string;
-    /** An action that timed out: its outcome is unknown until a check confirms it. */
-    unsettled?: string;
-  };
-}
+export type SoftwareSnapshot = GetResult<"/desktop/software">;
 export interface Outcome {
   error?: string;
   errorDetail?: string;
@@ -83,7 +15,7 @@ export interface Outcome {
 /** Host software as the server reports it, shared by Settings → Software and first-run setup. */
 export const software = $state({ data: null as SoftwareSnapshot | null, error: "", submitting: false });
 
-const feed = snapshotFeed(() => api<SoftwareSnapshot>("/desktop/software"));
+const feed = snapshotFeed(() => api("/desktop/software"));
 /** Fetch the snapshot; false when the server could not be reached. A transport error clears once a refresh succeeds. */
 export async function refreshSoftware(): Promise<boolean> {
   const result = await feed();
@@ -99,7 +31,7 @@ export async function actSoftware(action: string, details: Record<string, unknow
   software.submitting = true;
   software.error = "";
   try {
-    await api("/desktop/software", {}, { action, ...details });
+    await apiPost("/desktop/software", { action, ...details });
     await refreshSoftware();
   } catch (cause) {
     software.error = (cause as Error).message;
@@ -115,7 +47,7 @@ export async function actSoftware(action: string, details: Record<string, unknow
 export async function savePreference(key: "updateChannel" | "pluginChannel", value: string) {
   software.error = "";
   try {
-    const saved = await api<{ applied?: boolean; applyError?: string }>("/desktop/preferences", {}, { [key]: value });
+    const saved = await apiPost("/desktop/preferences", { [key]: value });
     await refreshSoftware();
     return saved;
   } catch (cause) {

@@ -24,6 +24,8 @@ import { change } from "./config";
 import { preserveUnrelatedConfig } from "./readers";
 import * as tasks from "./tasks";
 
+export type Detected = Awaited<ReturnType<typeof detect>>;
+
 const APPLY_FIELDS = ["dir", "harness", "learning", "connection"];
 /** The scheduled task that runs `akm improve`: akm's background learning. */
 const LEARNING_TASK = "improve";

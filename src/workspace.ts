@@ -6,8 +6,9 @@
 // docs/reference/api.md). Each namespace groups the operations of one capability; every operation takes one typed
 // input and returns plain JSON-safe data, and throws an `AkmError` with a stable `code`. Transport (authentication,
 // HTTP, status codes) belongs to the host.
-// Declarations: scripts/node-runtime/workspace.d.ts, kept in step by tests/contracts/workspace-surface.test.ts.
+// The TypeScript build emits the workspace declaration and its referenced types.
 
+export type { CloneResponse } from "./commands/sources/source-clone";
 export { indexFiles } from "./core/assets/files";
 export { clearAdapterCaches } from "./core/assets/gate";
 export { embedPendingWrites } from "./core/assets/type";
@@ -30,6 +31,7 @@ export * as documents from "./workspace/documents";
 export * as feedback from "./workspace/feedback";
 export * as proposals from "./workspace/proposals";
 export { scrubUrlCredentials } from "./workspace/redact";
+export type { SensitiveSelector, SensitiveWriteResult } from "./workspace/sensitive";
 export * as sensitive from "./workspace/sensitive";
 export * as setup from "./workspace/setup";
 export * as tasks from "./workspace/tasks";

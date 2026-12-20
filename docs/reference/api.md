@@ -182,11 +182,11 @@ The [workspace reference](workspace.md) lists what each operation returns and ac
 
 The package maps this namespace to `dist/workspace.js` under Bun and
 `dist/workspace-node.mjs` under Node. The Node entry registers the existing
-embedded-text loader before importing the graph. `dist/workspace.d.ts` is
-hand-written (the build emits no declarations; read models are declared `unknown`), copied like `dist/api.d.ts`, and
-`tests/contracts/workspace-surface.test.ts` keeps it in step with `src/workspace.ts`; a strict
-Node TypeScript consumer of the tarball checks it too. The existing `akm-cli/api` contract is
-unchanged.
+embedded-text loader before importing the graph. The TypeScript build generates
+`dist/workspace.d.ts` and the declarations it references from the workspace source.
+The Node entry's exports are checked against the source, and a strict Node
+TypeScript consumer checks the packed declarations. The existing `akm-cli/api`
+contract is unchanged.
 
 After `bun run build`, `bun run test:workspace-package` runs
 `tests/integration/install/workspace-package.test.ts`, which packs

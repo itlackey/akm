@@ -22,7 +22,7 @@
 
   onMount(() => {
     const stop = watchSoftware();
-    Promise.all([api<Detected>("/setup/detect"), refreshBundles()])
+    Promise.all([api("/setup/detect"), refreshBundles()])
       .then(([found]) => (detected = found))
       .catch((cause) => (error = (cause as Error).message));
     return stop;

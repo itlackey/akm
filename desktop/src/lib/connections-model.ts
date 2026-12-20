@@ -26,7 +26,7 @@ export interface ConnectionRow extends ConnectionEntry {
   inherited?: boolean;
   usedBy?: string[];
   /** `file` (this install's config.json) or `extends:<ref>`: the config that defines it. */
-  source?: string;
+  source?: string | null;
 }
 /** The configured entry of a row: `config.get()` adds the name, provenance and consumers, which are not the entry's. */
 export function entryOf(row: ConnectionRow): ConnectionEntry {

@@ -1,3 +1,4 @@
+import type { CloneResponse, children, SensitiveSelector, SensitiveWriteResult, setup, tasks } from "akm-cli/workspace";
 import { AkmError, CONFLICT_CODES, documents, proposals, sensitive, UsageError } from "akm-cli/workspace";
 
 const copied = documents.copy({ sourceRef: "catalog//knowledge/reference", target: "stash" });
@@ -12,3 +13,14 @@ function conflict(value: unknown): boolean {
 }
 const failure: AkmError = new UsageError("test", "PROPOSAL_STALE");
 void [copied, source, saved, accepted, created, removed, conflict, failure];
+
+type PublishedTypes = [
+  children.StartedChild,
+  CloneResponse,
+  SensitiveSelector,
+  SensitiveWriteResult,
+  setup.Detected,
+  tasks.Task,
+];
+const assertTypes = (value: PublishedTypes): PublishedTypes => value;
+void assertTypes;

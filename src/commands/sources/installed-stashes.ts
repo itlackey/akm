@@ -35,6 +35,7 @@ import type { ParsedNpmRef } from "../../registry/types";
 import { beforeGitRefresh, gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
 import { type PullResult, pullBundle } from "../../sources/providers/git-pull";
+import { readBundleGitStatus } from "../../sources/providers/git-read";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir, leaveCheckout } from "../../sources/providers/install-dir";
 import type { SourceLockData } from "../../sources/providers/install-types";
 import { installRevisionDir, isDirectory } from "../../sources/providers/provider-utils";
@@ -57,7 +58,6 @@ import type {
 import type { Database } from "../../storage/database";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../storage/repositories/index-connection";
 import { getAllEntries } from "../../storage/repositories/index-entries-repository";
-import { readBundleGitStatus } from "../../workspace/git-read";
 import { removeBundleFromConfig } from "./bundle-config-ops";
 import { resolveBundleTarget } from "./source-manage";
 

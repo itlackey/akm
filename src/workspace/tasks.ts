@@ -10,6 +10,8 @@ import { UsageError } from "../core/errors";
 import { listSetupTaskDefinitions } from "../setup/steps/tasks";
 import { runAction } from "./action";
 
+export type Task = ReturnType<typeof list>["tasks"][number];
+
 /** The tasks the default bundle holds that have a schedule, and whether this host has enabled each. Nothing is written. */
 export function list() {
   if (!loadConfig().defaultBundle) return { tasks: [] as ReturnType<typeof listSetupTaskDefinitions> };

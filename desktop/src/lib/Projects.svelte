@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { api, type ApiError, appHref } from "./client";
+  import { api, apiPost, type GetResult, type ApiError, appHref } from "./client";
   import { navigate } from "./navigation";
   import LibraryAsset from "./LibraryAsset.svelte";
   import ProjectAssets from "./ProjectAssets.svelte";
@@ -14,18 +14,13 @@
   import ProjectList from "./ProjectList.svelte";
   import ProjectOverview from "./ProjectOverview.svelte";
   import { documentTitle } from "./library-model";
-  import { projectRows, type ProjectEntry, type ProjectRow, type projectChange } from "./projects-model";
+  import { projectRows, type ProjectRow, type projectChange } from "./projects-model";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
 
   let { name = "", sub = "", query }: { name?: string; sub?: string; query: URLSearchParams } = $props();
 
-  let config = $state<{
-    path: string;
-    config: { projects?: Record<string, ProjectEntry> };
-    localProjects?: string[];
-    projectWarnings?: string[];
-  } | null>(null);
+  let config = $state<GetResult<"/config"> | null>(null);
   let loadError = $state(""),
     loading = $state(true),
     busy = $state(false),
@@ -65,7 +60,7 @@
     busy = true;
     failure = "";
     try {
-      const result = await api<{ saved?: boolean }>("/config/projects", {}, body);
+      const result = await apiPost("/config/projects", body);
       await load();
       return result.saved !== false ? "saved" : "unchanged";
     } catch (cause) {
