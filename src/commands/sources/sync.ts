@@ -5,12 +5,12 @@
 import { resolveStashDir, toErrorMessage } from "../../core/common";
 import { type AkmConfig, getSources, loadConfig, type SourceConfigEntry } from "../../core/config/config";
 import { NotFoundError, UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { warn } from "../../core/warn";
 import { resolveWritable } from "../../core/write-source";
 import { buildIndex, isSkippedIndexBuild } from "../../indexer/index-build";
 import { saveGitStash } from "../../sources/providers/git";
 import { updateBundleCheckout } from "../../sources/providers/git-checkout";
+import { appendEvent } from "../../storage/events";
 import { INDEX_NOT_REFRESHED } from "./installed-stashes";
 import { resolveBundleTarget } from "./source-manage";
 

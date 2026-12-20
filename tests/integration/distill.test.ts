@@ -26,14 +26,14 @@ import {
 import { parseFrontmatter } from "../../src/core/asset/frontmatter";
 import { stateBundleId } from "../../src/core/bundle-at-dir";
 import { type AkmConfig, saveConfig } from "../../src/core/config/config";
-import { readEvents } from "../../src/core/events";
 import { validateJsonSchemaSubset } from "../../src/core/json-schema";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { _setWarnSinkForTests } from "../../src/core/warn";
 import { deriveEntryProvenance, slugForPath } from "../../src/indexer/installations";
 import type { RunnerSpec } from "../../src/integrations/agent/runner";
 import { LlmCallError } from "../../src/llm/client";
+import { readEvents } from "../../src/storage/events";
 import { listImproveLedgerRows } from "../../src/storage/repositories/improve-ledger-repository";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { byFile } from "../_helpers/asset-at-file";
 import { testLlmRunner } from "../_helpers/llm-runner";
 import {

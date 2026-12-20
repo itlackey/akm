@@ -17,6 +17,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../../core/config/config";
 import { rethrowIfTestIsolationError } from "../../core/errors";
+import { getRunLogDir, getTaskLogDir } from "../../core/paths";
+import { redactCredentialPatterns, redactSensitiveText } from "../../core/redaction";
+import { lastOutputLine } from "../../integrations/agent/spawn";
 import {
   buildTaskRunId,
   insertTaskLogLines,
@@ -24,10 +27,7 @@ import {
   type TaskLogLevel,
   type TaskLogLineInput,
   type TaskLogStream,
-} from "../../core/logs-db";
-import { getRunLogDir, getTaskLogDir } from "../../core/paths";
-import { redactCredentialPatterns, redactSensitiveText } from "../../core/redaction";
-import { lastOutputLine } from "../../integrations/agent/spawn";
+} from "../../storage/logs-db";
 import { collectTaskLogSensitiveValues } from "../log-redaction";
 import type { PreparedTaskV3Execution } from "../prepare/prepared-execution";
 

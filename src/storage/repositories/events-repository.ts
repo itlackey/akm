@@ -165,7 +165,7 @@ export interface ReadStateEventsOptions {
    * (documented below) holds regardless of whether `limit` was supplied.
    *
    * Callers that also need to filter on event `metadata.tags` (not a SQL
-   * column — see `readEvents` in `src/core/events.ts`) must NOT pass `limit`
+   * column — see `readEvents` in `src/storage/events.ts`) must NOT pass `limit`
    * here: a SQL-level LIMIT is applied BEFORE any JS-side post-filter, so
    * rows a tag filter would later drop still count against the cap, silently
    * returning fewer than `limit` (or the wrong — oldest-in-the-SQL-window —

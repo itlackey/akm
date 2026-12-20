@@ -22,7 +22,7 @@ import {
   recordImproveRunResult,
   recordTerminatedImproveRun,
 } from "../../../src/commands/improve/improve-result-file";
-import * as stateDbModule from "../../../src/core/state-db";
+import * as stateDbModule from "../../../src/storage/state-db";
 import { type SandboxedDir, makeStashDir as sandboxMakeStashDir, sandboxXdgDataHome } from "../../_helpers/sandbox";
 
 // The buildImproveRunId and recordImproveRunResult tests run in-process;

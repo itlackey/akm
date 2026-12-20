@@ -16,8 +16,8 @@ import {
   usageCreatedAtToIso,
 } from "../src/commands/metrics/collect";
 import type { EventEnvelope } from "../src/core/events-types";
-import type { UsageEventRow } from "../src/indexer/usage/usage-events";
 import type { TaskHistoryRow } from "../src/storage/repositories/task-history-repository";
+import type { UsageEventRow } from "../src/storage/repositories/usage-events-repository";
 
 let nextId = 1;
 function usage(partial: Partial<UsageEventRow> & Pick<UsageEventRow, "event_type" | "created_at">): UsageEventRow {

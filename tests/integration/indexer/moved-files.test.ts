@@ -15,12 +15,12 @@ import { akmRules } from "../../../src/commands/read/rules";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { listEnvsRecursive } from "../../../src/core/env-secret-ref";
-import { appendEvent, readEvents } from "../../../src/core/events";
 import { getDbPath } from "../../../src/core/paths";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { insertUsageEvent } from "../../../src/indexer/usage/usage-events";
+import { appendEvent, readEvents } from "../../../src/storage/events";
 import { closeDatabase, openIndexDatabase } from "../../../src/storage/repositories/index-connection";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

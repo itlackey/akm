@@ -16,9 +16,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { TransientError } from "../../../src/core/errors";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { resolveStorageLocations } from "../../../src/storage/locations";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { runWorkflowSteps, workflowRunLockPath } from "../../../src/workflows/exec/run-workflow";
 import {
   abandonWorkflowRun,

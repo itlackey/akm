@@ -4,9 +4,9 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import path from "node:path";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { _setWarnSinkForTests, type WarnSinkForTests } from "../../../src/core/warn";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import {
   executeStepPlan as executeStepPlanWithoutFixtureRoot,
   type StepExecutionContext,

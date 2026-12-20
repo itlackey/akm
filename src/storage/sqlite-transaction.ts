@@ -29,7 +29,7 @@
  * database passes `reportContention` to name its own, as the index build does):
  * `openStateDatabase`'s migration transaction, every repository write and the
  * shared migration runner (`engines/sqlite-migrations.ts`) all go through it.
- * `core/state-db.ts` re-exports these helpers for its callers.
+ * `storage/state-db.ts` re-exports these helpers for its callers.
  *
  * @module storage/sqlite-transaction
  */

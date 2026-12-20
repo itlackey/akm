@@ -15,11 +15,11 @@ import path from "node:path";
 import { createProposal, listProposals } from "../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { resetConfigCache } from "../../../src/core/config/config";
-import { openStateDatabase } from "../../../src/core/state-db";
 import {
   listImproveLedgerRows,
   recordImproveLedger,
 } from "../../../src/storage/repositories/improve-ledger-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 

@@ -26,8 +26,8 @@ import { akmProposalReject } from "../../../../src/commands/proposal/proposal";
 import { createProposal } from "../../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import { getImproveLedgerRow } from "../../../../src/storage/repositories/improve-ledger-repository";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, withMockedFetch } from "../../../_helpers/sandbox";
 
 const DAY_MS = 86_400_000;

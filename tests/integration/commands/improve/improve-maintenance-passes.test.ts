@@ -23,12 +23,12 @@ import {
   runRetentionPurgePass,
 } from "../../../../src/commands/improve/loop-stages";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { getStateDbPath, openStateDatabase } from "../../../../src/core/state-db";
 import { collectPendingMemories, type MemoryInferenceResult } from "../../../../src/indexer/passes/memory-inference";
 import type { Database } from "../../../../src/storage/database";
 import { insertEventStrict } from "../../../../src/storage/repositories/events-repository";
 import { closeDatabase, openIndexDatabase } from "../../../../src/storage/repositories/index-connection";
 import { computeBodyHash, upsertLlmCacheEntry } from "../../../../src/storage/repositories/index-llm-cache-repository";
+import { getStateDbPath, openStateDatabase } from "../../../../src/storage/state-db";
 import { STATE_DB_VACUUMED_EVENT } from "../../../../src/storage/state-db-integrity";
 import { makeStashDir, type SandboxedDir, sandboxXdgCacheHome, sandboxXdgDataHome } from "../../../_helpers/sandbox";
 

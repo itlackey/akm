@@ -21,8 +21,8 @@ import { akmReflect } from "../../../../src/commands/improve/reflect";
 import { listProposals } from "../../../../src/commands/proposal/repository";
 import { type AkmConfig, saveConfig } from "../../../../src/core/config/config";
 import { NotFoundError } from "../../../../src/core/errors";
-import { appendEvent } from "../../../../src/core/events";
 import { akmIndex } from "../../../../src/indexer/indexer";
+import { appendEvent } from "../../../../src/storage/events";
 import { withTestImproveLlm } from "../../../_helpers/improve-config";
 import { type IsolatedAkmStorage, mutateScopedEnv, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 

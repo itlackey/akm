@@ -8,7 +8,7 @@ import type { AkmConfig } from "../core/config/config-types";
 import { SHIPPED_ALIAS } from "../core/config/model-aliases";
 import { UsageError } from "../core/errors";
 import { recordIndexedShowUsage } from "../indexer/usage/show-usage";
-import { resolveUsageEventSource, type UsageEventSource } from "../indexer/usage/usage-events";
+import { resolveUsageEventSource } from "../indexer/usage/usage-events";
 import {
   buildExecution,
   currentLayer,
@@ -20,6 +20,7 @@ import {
 } from "../integrations/agent/execution";
 import { type RunExecutionOptions, runExecution } from "../integrations/agent/runner-dispatch";
 import type { AgentRunResult } from "../integrations/agent/spawn";
+import type { UsageEventSource } from "../storage/repositories/usage-events-repository";
 import {
   type ExecutionSourceLookup,
   type LoadAdapterExecutionSourceOptions,

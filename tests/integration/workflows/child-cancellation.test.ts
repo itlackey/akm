@@ -37,9 +37,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import type { TaskInputBinding } from "../../../src/execution/input-contract";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { driveChildWorkflowUnit } from "../../../src/workflows/exec/child-workflow";
 import { workflowRunLockPath } from "../../../src/workflows/exec/run-workflow";
 import { canonicalJson, computePlanHash } from "../../../src/workflows/ir/plan-hash";

@@ -3,18 +3,22 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { stashDirNames } from "../core/asset/asset-placement";
 import { peekConfigValue } from "../core/config/peek";
-import { getDataDir } from "../core/paths";
 import { isKnownType, KNOWN_TYPES } from "../core/recognition-util";
 import { hasSignalOwner, observeSignal } from "../core/signal-observers";
 import { isTerminal } from "../core/stdio";
 import { resolveAgentIdentity } from "../integrations/harnesses/agent-identity";
 import { DETAIL_VALUES, OUTPUT_FORMATS } from "../output/context";
-import { type Database, openDatabase } from "../storage/database";
-import { applyStandardPragmas } from "../storage/sqlite-pragmas";
+import type { Database } from "../storage/database";
+import {
+  checkpointUsage,
+  completeUsage,
+  openUsage,
+  readUsageInstance,
+  recordUsageAttempt,
+  usagePath,
+} from "../storage/repositories/cli-usage-repository";
 import { cittyComparableName, findCittyTopLevelCommandIndex, toAliasArray } from "./invocation";
 import {
   DOCTOR_ALIAS_PATHS,
@@ -208,41 +212,6 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
   return result;
 }
 
-const RETENTION_MS = 30 * 86400_000;
-function usagePath(): string {
-  return path.join(getDataDir(), "metrics.db");
-}
-// The CLI usage tables share metrics.db with 0.11's rollup tables and its
-// `schema_migrations` ledger, so they use their own `cli_usage_` names and a
-// version in `cli_usage_meta` (never PRAGMA user_version or schema_migrations).
-const USAGE_SCHEMA = 1;
-export function openUsage(filename: string = usagePath()): Database {
-  fs.mkdirSync(path.dirname(filename), { recursive: true });
-  const db = openDatabase(filename);
-  try {
-    // akm's journal mode (WAL), so concurrent invocations' commits do not wait on each other's reads; then
-    // capture's own short wait, so a contended store never stalls a command.
-    applyStandardPragmas(db, { dataDir: path.dirname(filename) });
-    db.exec("PRAGMA busy_timeout=250;");
-    db.exec(`
-    CREATE TABLE IF NOT EXISTS cli_usage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS cli_usage_invocations (id TEXT PRIMARY KEY, ts TEXT NOT NULL, aggregate_key TEXT NOT NULL, data TEXT NOT NULL, duration_ms INTEGER, exit_code INTEGER, category TEXT, asset_type TEXT, signal TEXT);
-    CREATE INDEX IF NOT EXISTS cli_usage_invocations_ts ON cli_usage_invocations(ts);
-    CREATE TABLE IF NOT EXISTS cli_usage_aggregates (key TEXT PRIMARY KEY, dimensions TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, cancelled INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, max_duration_ms INTEGER NOT NULL DEFAULT 0, outcomes TEXT NOT NULL DEFAULT '{}');`);
-    db.prepare("INSERT OR IGNORE INTO cli_usage_meta VALUES ('schema', ?)").run(String(USAGE_SCHEMA));
-    const schema = Number(
-      (db.prepare("SELECT value FROM cli_usage_meta WHERE key='schema'").get() as { value: string }).value,
-    );
-    if (schema > USAGE_SCHEMA) throw new Error("Newer usage schema");
-    db.prepare("INSERT OR IGNORE INTO cli_usage_meta VALUES ('instance', ?)").run(randomUUID());
-    db.prepare("INSERT OR IGNORE INTO cli_usage_meta VALUES ('collectionStart', ?)").run(new Date().toISOString());
-    return db;
-  } catch (error) {
-    db.close();
-    throw error;
-  }
-}
-
 let activeResolution: ((type: string, executor?: UsageCommand) => void) | undefined;
 export function setResolvedUsageAssetType(type: string, executor?: UsageCommand): void {
   if (isKnownType(type)) activeResolution?.(type, executor);
@@ -295,28 +264,14 @@ export function startUsage(
     filename = usagePath();
     const db = openUsage(filename);
     try {
-      const instance = (db.prepare("SELECT value FROM cli_usage_meta WHERE key='instance'").get() as { value: string })
-        .value;
+      const instance = readUsageInstance(db);
       const ts = new Date(started).toISOString();
 
       dimensions = { day: ts.slice(0, 10), version, source, ...harnessField, instance, ...usage };
       const detail = detailOnly(root, usage, process.env);
       data = { schemaVersion: 1, id, ts, version, source, ...harnessField, instance, ...usage, ...detail };
       key = JSON.stringify(dimensions);
-      db.transaction(() => {
-        db.prepare("INSERT INTO cli_usage_invocations(id,ts,aggregate_key,data) VALUES (?,?,?,?)").run(
-          id,
-          ts,
-          key!,
-          JSON.stringify(data),
-        );
-        db.prepare(
-          "INSERT INTO cli_usage_aggregates(key,dimensions,attempts) VALUES (?,?,1) ON CONFLICT(key) DO UPDATE SET attempts=attempts+1",
-        ).run(key!, key!);
-        db.prepare("DELETE FROM cli_usage_invocations WHERE ts < ?").run(
-          new Date(started - RETENTION_MS).toISOString(),
-        );
-      })();
+      recordUsageAttempt(db, { id, ts, key, data: JSON.stringify(data) });
       stored = true;
     } finally {
       db.close();
@@ -335,16 +290,7 @@ export function startUsage(
     const nextDimensions = usage ? { ...dimensions, ...usage } : dimensions;
     const nextData = usage ? { ...data, ...usage } : data;
     const nextKey = JSON.stringify(nextDimensions);
-    const updated = db
-      .prepare("UPDATE cli_usage_invocations SET aggregate_key=?,data=?,asset_type=? WHERE id=? AND category IS NULL")
-      .run(nextKey, JSON.stringify(nextData), resolvedAssetType ?? null, id);
-    if (updated.changes && nextKey !== key) {
-      db.prepare("UPDATE cli_usage_aggregates SET attempts=attempts-1 WHERE key=?").run(key!);
-      db.prepare("DELETE FROM cli_usage_aggregates WHERE key=? AND attempts=0 AND completed=0").run(key!);
-      db.prepare(
-        "INSERT INTO cli_usage_aggregates(key,dimensions,attempts) VALUES (?,?,1) ON CONFLICT(key) DO UPDATE SET attempts=attempts+1",
-      ).run(nextKey, nextKey);
-    }
+    checkpointUsage(db, { id, key: key!, nextKey, data: JSON.stringify(nextData), assetType: resolvedAssetType });
     return nextKey;
   };
   const resolve = (type: string, executor?: UsageCommand) => {
@@ -382,21 +328,18 @@ export function startUsage(
       try {
         const nextKey = db.transaction(() => {
           const resolvedKey = checkpoint(db);
-          const updated = db
-            .prepare(
-              "UPDATE cli_usage_invocations SET duration_ms=?,exit_code=?,category=?,asset_type=?,signal=?,data=json_patch(data,?) WHERE id=? AND category IS NULL",
-            )
-            .run(duration, exitCode, category, resolvedAssetType ?? null, signal ?? null, errorPatch, id);
-          if (!updated.changes) return resolvedKey;
-          const row = db.prepare("SELECT outcomes FROM cli_usage_aggregates WHERE key=?").get(resolvedKey) as {
-            outcomes: string;
-          };
-          const outcomes = JSON.parse(row.outcomes) as Record<string, number>;
-          const outcome = outcomeKey(category, exitCode, resolvedAssetType ?? "unresolved", code, notes);
-          outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
-          db.prepare(
-            "UPDATE cli_usage_aggregates SET completed=completed+1, failures=failures+?,cancelled=cancelled+?,duration_ms=duration_ms+?,max_duration_ms=MAX(max_duration_ms,?),outcomes=? WHERE key=?",
-          ).run(failed, signal ? 1 : 0, duration, duration, JSON.stringify(outcomes), resolvedKey);
+          completeUsage(db, {
+            id,
+            key: resolvedKey,
+            duration,
+            exitCode,
+            category,
+            assetType: resolvedAssetType ?? null,
+            signal: signal ?? null,
+            errorPatch,
+            failed,
+            outcome: outcomeKey(category, exitCode, resolvedAssetType ?? "unresolved", code, notes),
+          });
           return resolvedKey;
         })();
         key = nextKey;
@@ -423,137 +366,4 @@ export function startUsage(
   const stopInt = observeSignal("SIGINT", onInt);
   const stopTerm = observeSignal("SIGTERM", onTerm);
   return finish;
-}
-
-/**
- * Why the usage store cannot be read, or `undefined` when it is absent or readable. A store that cannot be opened
- * stops collection silently (capture is fail-open), so `akm doctor` reports it.
- */
-export function usageStoreProblem(): string | undefined {
-  // asset-io: state usage log
-  if (!fs.existsSync(usagePath())) return undefined;
-  let db: Database | undefined;
-  try {
-    db = openDatabase(usagePath(), { readonly: true, create: false });
-    db.exec("PRAGMA busy_timeout=250; PRAGMA query_only=ON;");
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cli_usage_meta'").get()) return undefined;
-    for (const table of ["cli_usage_meta", "cli_usage_invocations", "cli_usage_aggregates"]) {
-      db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get();
-    }
-    return undefined;
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  } finally {
-    db?.close();
-  }
-}
-
-export interface UsageFilter {
-  since?: string;
-  until?: string;
-  version?: string;
-  source?: string;
-  /** Skip the retained per-invocation rows and read the durable aggregates only. */
-  aggregatesOnly?: boolean;
-}
-export function readUsage(filter: UsageFilter = {}) {
-  const gaps = [
-    "Before collectionStart is unmeasured; direct SDK calls and failures before the CLI module loads are not observed.",
-    "SIGKILL, runtime crashes and power loss cannot be finalized; pending attempts are not successes.",
-    "Unavailable storage can prevent recording an attempt; the number of completely unrecorded attempts is unknown.",
-    "Aggregates use UTC days; window filters select whole days. Details expire after 30 days; aggregates are retained.",
-  ];
-  const empty = {
-    schemaVersion: 1,
-    generatedAt: new Date().toISOString(),
-    kind: "cli-usage",
-    collectionStart: null as string | null,
-    filters: filter,
-    retentionDays: 30,
-    gaps,
-    aggregates: [] as Record<string, unknown>[],
-    details: [] as Record<string, unknown>[],
-    /**
-     * The daily usage report's own rows (src/cli/usage-report.ts), per surface: `last_day` (the day it last tried),
-     * `through` (the last day whose counts the server accepted), `last_outcome` and `last_detail`.
-     */
-    report: {} as Record<string, Record<string, string>>,
-  };
-  // asset-io: state usage log
-  if (!fs.existsSync(usagePath())) {
-    gaps.push("Usage storage is absent: this is unmeasured, not zero usage.");
-    return empty;
-  }
-  let db: Database | undefined;
-  try {
-    db = openDatabase(usagePath(), { readonly: true, create: false });
-    db.exec("PRAGMA busy_timeout=250; PRAGMA query_only=ON;");
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cli_usage_meta'").get()) {
-      // A metrics.db written by 0.11 before any CLI usage was captured.
-      gaps.push("Usage storage is absent: this is unmeasured, not zero usage.");
-      return empty;
-    }
-    const schema = Number(
-      (db.prepare("SELECT value FROM cli_usage_meta WHERE key='schema'").get() as { value: string } | undefined)
-        ?.value ?? 1,
-    );
-    if (schema > USAGE_SCHEMA) {
-      gaps.push("Usage storage was written by a newer release; upgrade akm to read it.");
-      return empty;
-    }
-    empty.collectionStart =
-      (
-        db.prepare("SELECT value FROM cli_usage_meta WHERE key='collectionStart'").get() as
-          | { value: string }
-          | undefined
-      )?.value ?? null;
-    for (const { key, value } of db
-      .prepare("SELECT key,value FROM cli_usage_meta WHERE key LIKE 'report.%' ORDER BY key")
-      .all() as Array<{ key: string; value: string }>) {
-      const [, surface, field] = key.split(".");
-      if (!surface || !field) continue;
-      empty.report[surface] ??= {};
-      empty.report[surface][field] = value;
-    }
-    const selected = (dimensions: Record<string, unknown>) =>
-      (!filter.since || String(dimensions.day) >= filter.since.slice(0, 10)) &&
-      (!filter.until || String(dimensions.day) <= filter.until.slice(0, 10)) &&
-      (!filter.version || dimensions.version === filter.version) &&
-      (!filter.source || dimensions.source === filter.source);
-    // The instance id leaves this store only as the daily usage report's install id (src/cli/usage-report.ts): no
-    // command prints it, so what is read here carries it nowhere: not in a row, and not in an aggregate's key.
-    for (const row of db.prepare("SELECT * FROM cli_usage_aggregates ORDER BY key").all() as Array<
-      Record<string, unknown>
-    >) {
-      const { instance: _instance, ...dimensions } = JSON.parse(String(row.dimensions)) as Record<string, unknown>;
-      if (selected(dimensions))
-        empty.aggregates.push({
-          ...row,
-          key: JSON.stringify(dimensions),
-          dimensions,
-          outcomes: JSON.parse(String(row.outcomes)),
-          unfinished: Number(row.attempts) - Number(row.completed),
-        });
-    }
-    const detailRows = filter.aggregatesOnly
-      ? []
-      : db.prepare("SELECT * FROM cli_usage_invocations ORDER BY ts,id").all();
-    for (const row of detailRows as Array<Record<string, unknown>>) {
-      const { instance: _instance, ...data } = JSON.parse(String(row.data)) as Record<string, unknown>;
-      if (selected({ ...data, day: String(data.ts).slice(0, 10) }))
-        empty.details.push({
-          ...data,
-          durationMs: row.duration_ms,
-          exitCode: row.exit_code,
-          category: row.category ?? "unfinished",
-          assetType: row.asset_type,
-          signal: row.signal,
-        });
-    }
-  } catch {
-    gaps.push("Usage storage could not be read; counts are unavailable.");
-  } finally {
-    db?.close();
-  }
-  return empty;
 }

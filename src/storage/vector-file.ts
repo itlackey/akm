@@ -13,8 +13,8 @@
  */
 
 import { sha256Hex } from "../runtime";
-import type { Database } from "../storage/database";
-import { openDatabase } from "../storage/database";
+import type { Database } from "./database";
+import { openDatabase } from "./database";
 
 export function vectorTextHash(embeddingInput: string): string {
   return sha256Hex(embeddingInput);

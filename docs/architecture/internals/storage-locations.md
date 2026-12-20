@@ -193,7 +193,7 @@ including skills.sh results.
 ### `$DATA/state.db` (durable state)
 
 Opening `state.db` creates it and applies every pending migration in one
-`BEGIN IMMEDIATE` transaction (`src/core/state-db.ts`, `src/core/state/migrations.ts`).
+`BEGIN IMMEDIATE` transaction (`src/storage/state-db.ts`, `src/storage/state/migrations.ts`).
 Before a pending migration that drops schema (`018-drop-dead-lane-schema`,
 `028-improve-ledger`) runs against an existing database, the file is copied to
 `state.db.pre-<migration id>.bak` with `VACUUM INTO`. A ledger that diverges from the
@@ -211,7 +211,7 @@ by migration 020; no current code reads or writes it).
 | Column | Type | Notes |
 |---|---|---|
 | `id` | INTEGER PRIMARY KEY AUTOINCREMENT | Monotonic cursor |
-| `event_type` | TEXT NOT NULL | Open string (`EventType`, `src/core/events.ts`) |
+| `event_type` | TEXT NOT NULL | Open string (`EventType`, `src/storage/events.ts`) |
 | `ts` | TEXT NOT NULL | ISO-8601 |
 | `ref` | TEXT | Asset ref, or a synthetic ref such as `proposals/_expiration` |
 | `metadata_json` | TEXT NOT NULL DEFAULT '{}' | |
@@ -333,7 +333,7 @@ Candidate selection in each improve stage reads it before any model call
 
 Run state lives in four tables; no retention pass deletes a run. Column definitions are in migrations `020-three-db-cutover`,
 `022-workflow-unit-attempts`, `023-child-workflow-runs`, and
-`024-workflow-run-outputs` (`src/core/state/migrations.ts`); run semantics are
+`024-workflow-run-outputs` (`src/storage/state/migrations.ts`); run semantics are
 in [Workflow Engine](../workflow-engine.md).
 
 - `workflow_runs`: one row per run. `status` is `active`, `completed`, `blocked`, or `failed`. It holds the frozen plan (`plan_json`, `plan_hash`, `plan_ir_version`; the version is `WORKFLOW_PLAN_VERSION` in `src/workflows/plan.ts`, currently 8), `params_json`, the invoking `agent_harness` and `agent_session_id`, child-run links (`parent_run_id`, `parent_unit_id`, `invocation_key`), and `outputs_json`. `scope_key` (a directory hash) and `workflow_entry_id` (an `index.db entries.id`) are legacy: written by releases before 0.10, never written or read now (NULL on new rows), and the columns and their index stay so older rows load. The engine lease columns are legacy too; the lease is the per-run lock file under [Locks and sentinels](#locks-and-sentinels). New starts persist `irVersion` 8, the sole executable plan format. A stored plan from before `irVersion` 5 is rejected rather than upgraded or replayed through another runtime, and so is any earlier plan with a model step, which froze an engine where 8 freezes a connection or harness.
@@ -343,7 +343,7 @@ in [Workflow Engine](../workflow-engine.md).
 
 ### `$DATA/logs.db` (task log lines)
 
-`src/core/logs-db.ts` (`getLogsDbPath`). One table, `task_logs`: `id`, `ts`,
+`src/storage/logs-db.ts` (`getLogsDbPath`). One table, `task_logs`: `id`, `ts`,
 `task_id`, `run_id` (`buildTaskRunId`, joins to `task_history`), `stream`
 (`stdout`/`stderr`), `level` (`info`/`warn`/`error`), `line`. Indexes on `ts`,
 `task_id`, `run_id`. `akm improve`'s retention pass deletes rows older than

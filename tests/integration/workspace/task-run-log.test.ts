@@ -7,9 +7,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import { resetConfigCache } from "../../../src/core/config/config";
-import { buildTaskRunId, getLogsDbPath, insertTaskLogLines, openLogsDatabase } from "../../../src/core/logs-db";
-import { openStateDatabase } from "../../../src/core/state-db";
+import { buildTaskRunId, getLogsDbPath, insertTaskLogLines, openLogsDatabase } from "../../../src/storage/logs-db";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { activity } from "../../../src/workspace";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 

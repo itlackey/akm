@@ -11,22 +11,13 @@
  * failure is swallowed: counting never changes what Desktop answers.
  */
 
-import { captureDisabledByConfig, openUsage } from "./usage";
+import { type DesktopUseCount, storeDesktopUse } from "../storage/repositories/desktop-usage-repository";
+import { captureDisabledByConfig } from "./usage";
 
 const NAME = /^(page [a-z-]+(\/[a-z-]+)?|(GET|POST) [a-z][a-z0-9_-]*(\/:?[a-z][a-z0-9_-]*)*)$/;
 const FLUSH_MS = 60_000;
 
-/** The usage store, with Desktop's table in it. */
-function openDesktopUsage() {
-  const db = openUsage();
-  db.exec(
-    "CREATE TABLE IF NOT EXISTS desktop_usage_daily (day TEXT NOT NULL, name TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, name))",
-  );
-  return db;
-}
-
-type Count = { day: string; name: string; count: number; failures: number };
-const pending = new Map<string, Count>();
+const pending = new Map<string, DesktopUseCount>();
 let flushedAt = 0;
 let flushOnExit = false;
 
@@ -53,32 +44,8 @@ export function flushDesktopUse(now = new Date()): void {
   pending.clear();
   if (rows.length === 0 || captureDisabledByConfig()) return;
   try {
-    const db = openDesktopUsage();
-    try {
-      const add = db.prepare(
-        "INSERT INTO desktop_usage_daily(day,name,count,failures) VALUES (?,?,?,?) ON CONFLICT(day,name) DO UPDATE SET count=count+excluded.count, failures=failures+excluded.failures",
-      );
-      db.exec("BEGIN IMMEDIATE");
-      for (const row of rows) add.run(row.day, row.name, row.count, row.failures);
-      db.exec("COMMIT");
-    } finally {
-      db.close();
-    }
+    storeDesktopUse(rows);
   } catch {
     // A locked or unwritable store loses these counts, as a CLI invocation's capture would.
-  }
-}
-
-/** The counts of the UTC days `since`..`until`, summed per name. */
-export function readDesktopUse(since: string, until: string): Array<{ name: string; count: number; failures: number }> {
-  const db = openDesktopUsage();
-  try {
-    return db
-      .prepare(
-        "SELECT name, SUM(count) AS count, SUM(failures) AS failures FROM desktop_usage_daily WHERE day >= ? AND day <= ? GROUP BY name ORDER BY name",
-      )
-      .all(since, until) as Array<{ name: string; count: number; failures: number }>;
-  } finally {
-    db.close();
   }
 }

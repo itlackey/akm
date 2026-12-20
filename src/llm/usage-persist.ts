@@ -21,7 +21,7 @@
  * swallowing in `emitLlmUsage`, telemetry can never break a real run.
  */
 
-import { appendEvent, type EventsContext } from "../core/events";
+import { appendEvent, type EventsContext } from "../storage/events";
 import {
   clearLlmUsageSink,
   getLlmUsageSink,

@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main } from "../../src/cli";
 import { reportChildExit } from "../../src/cli/shared";
-import { describeUsage, readUsage, startUsage, type UsageCommand } from "../../src/cli/usage";
+import { describeUsage, startUsage, type UsageCommand } from "../../src/cli/usage";
 import {
   crashCause,
   noteUpgrade,
@@ -21,6 +21,7 @@ import {
 import { ConfigError } from "../../src/core/errors";
 import { getConfigDir, getDataDir } from "../../src/core/paths";
 import { openDatabase } from "../../src/storage/database";
+import { readUsage } from "../../src/storage/repositories/cli-usage-repository";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 
 const CLI = path.resolve(import.meta.dir, "../../src/cli.ts");

@@ -38,7 +38,7 @@
  *   enforced at save time via `superRefine` on the top-level schema.
  */
 import { z } from "zod";
-import { belowFloorRemedy, PRE_FLOOR_CONFIG_KEYS } from "../../migrate/floor";
+import { belowFloorRemedy, PRE_FLOOR_CONFIG_KEYS } from "../../core/migration-floor";
 import { BUILTIN_IMPROVE_STRATEGY_NAMES, REMOVED_IMPROVE_STRATEGY_NAMES } from "./engine-semantics";
 import { ConnectionsSchema } from "./schema/connections";
 import { EmbeddingConnectionConfigSchema } from "./schema/embedding";

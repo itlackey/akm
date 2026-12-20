@@ -9,8 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { getDbPath } from "../../src/core/paths";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../src/storage/repositories/index-connection";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { runCliCapture } from "../_helpers/cli";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, withTTY } from "../_helpers/sandbox";
 

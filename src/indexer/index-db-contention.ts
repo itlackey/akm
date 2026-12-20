@@ -14,7 +14,7 @@
  */
 
 import { AkmError, TransientError } from "../core/errors";
-import { isSqliteContentionError } from "../core/state-db";
+import { isSqliteContentionError } from "../storage/state-db";
 import { describeLockHolder, heldRebuildLock } from "./index-rebuild-lock";
 
 /** Names the live rebuild-lock holder, when there is one (read-only: safe in an error path). */
@@ -31,7 +31,7 @@ function holderSentence(): string {
  * locked") would otherwise exit 70 (internal/unclassified) instead of the
  * "retry shortly" contract exit 75 that gives a scheduler something to
  * branch on — mirroring `STATE_DB_CONTENDED`'s
- * precedent for state.db (`core/state-db.ts`). Reuses the ONE shared
+ * precedent for state.db (`storage/state-db.ts`). Reuses the ONE shared
  * classifier, `isSqliteContentionError`, rather than a second one. An error
  * that is already a classified akm error (e.g. a `STATE_DB_CONTENDED`
  * TransientError from an inner state.db write) is never re-wrapped — only a

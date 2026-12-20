@@ -12,10 +12,10 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { readUsage } from "../../src/cli/usage";
 import { takeUsageOutcome } from "../../src/cli/usage-kinds";
 import * as pluginUpgrade from "../../src/commands/sources/plugin-upgrade";
 import { getDataDir } from "../../src/core/paths";
+import { readUsage } from "../../src/storage/repositories/cli-usage-repository";
 import { runCliStatus } from "../_helpers/cli";
 import {
   type IsolatedAkmStorage,

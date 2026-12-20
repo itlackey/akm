@@ -19,14 +19,12 @@ import { defineJsonCommand, output } from "../../cli/shared";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
-import { readEvents } from "../../core/events";
 import { getDbPath } from "../../core/paths";
-import { getStateDbPath, listPendingStateMigrations } from "../../core/state-db";
 import { lookupBundleRefsReadonly } from "../../indexer/indexer";
-import { USAGE_EVENT_RETENTION_DAYS } from "../../indexer/usage/usage-events";
 import { LLM_USAGE_EVENT } from "../../llm/usage-persist";
 import { getOutputMode, type OutputMode } from "../../output/context";
 import { type Database, openDatabase } from "../../storage/database";
+import { readEvents } from "../../storage/events";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../storage/repositories/index-connection";
 import { listUtilityWithRefs, type UtilityWithRef } from "../../storage/repositories/index-utility-repository";
 import {
@@ -40,7 +38,9 @@ import {
   summarizeWorkflowRuns,
 } from "../../storage/repositories/metrics-repository";
 import { queryTaskHistory } from "../../storage/repositories/task-history-repository";
+import { USAGE_EVENT_RETENTION_DAYS } from "../../storage/repositories/usage-events-repository";
 import { applyReadonlyPragmas } from "../../storage/sqlite-pragmas";
+import { getStateDbPath, listPendingStateMigrations } from "../../storage/state-db";
 import { parseHealthSince } from "../health";
 import { computeAcceptRateBySource } from "../health/accept-rate";
 import { emptyLlmUsageAggregate, summarizeLlmUsage } from "../health/llm-usage";

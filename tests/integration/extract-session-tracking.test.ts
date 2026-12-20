@@ -23,7 +23,6 @@ import { akmExtract } from "../../src/commands/improve/extract";
 import { hashSessionContent } from "../../src/commands/improve/extract-sessions";
 import type { AkmConfig } from "../../src/core/config/config";
 import { tryAcquireLockSync } from "../../src/core/file-lock";
-import { openStateDatabase } from "../../src/core/state-db";
 import type {
   InlineRefMention,
   SessionData,
@@ -40,6 +39,7 @@ import {
   shouldSkipAlreadyExtractedSession,
   upsertExtractedSession,
 } from "../../src/storage/repositories/extract-sessions-repository";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { rejectJsonSchemaOn } from "../_helpers/json-schema-endpoint";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 

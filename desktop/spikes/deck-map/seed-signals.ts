@@ -13,7 +13,7 @@
 //                                                            every usage event in that (synthetic) state.db
 import fs from "node:fs";
 import path from "node:path";
-import { openStateDatabase } from "../../../src/core/state-db";
+import { openStateDatabase } from "../../../src/storage/state-db";
 
 const [step, a, b] = process.argv.slice(2);
 let seed = 11;

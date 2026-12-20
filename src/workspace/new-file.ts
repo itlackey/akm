@@ -22,7 +22,6 @@ import { writeAssets } from "../core/assets/write";
 import { isWithin } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
-import { appendEvent } from "../core/events";
 import { resolveBundleWriteTarget } from "../core/mutation-target";
 import {
   assertPlainWritable,
@@ -32,6 +31,7 @@ import {
   requireWriteTargetPath,
   writeSourceFile,
 } from "../core/write-source";
+import { appendEvent } from "../storage/events";
 import { renderTaskYaml } from "../tasks/v5/authoring";
 import { buildWorkflowTemplate } from "../workflows/authoring/authoring";
 import { type FileVerdict, folderBlocker, plainWriteBlocker, type WriteBlockers } from "./file-actions";

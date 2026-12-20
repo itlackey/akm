@@ -7,8 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { AkmConfig } from "../../../src/core/config/config";
 import { ConfigError, UsageError } from "../../../src/core/errors";
-import { readEvents } from "../../../src/core/events";
-import { openStateDatabase } from "../../../src/core/state-db";
+import { readEvents } from "../../../src/storage/events";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import {
   completeWorkflowStep,
   getWorkflowStatus,

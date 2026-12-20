@@ -5,9 +5,9 @@
 import { toErrorMessage } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
 import { EXTRACT_INFRASTRUCTURE_SKIP_REASONS } from "../../core/improve-types";
-import { listPendingStateMigrations, type StateDatabaseMigrationReport } from "../../core/state-db";
 import { learningStatus } from "../../setup/learning";
 import type { ExtractOutcomeCount } from "../../storage/repositories/extract-sessions-repository";
+import { listPendingStateMigrations, type StateDatabaseMigrationReport } from "../../storage/state-db";
 import {
   STATE_DB_FREELIST_WARN_RATIO,
   type StateDbFreelistInfo,

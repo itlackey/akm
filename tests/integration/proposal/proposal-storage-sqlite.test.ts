@@ -33,7 +33,7 @@ import {
   resolveProposalId,
 } from "../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { makeConfig } from "../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 

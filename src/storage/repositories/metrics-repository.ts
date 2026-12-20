@@ -15,9 +15,9 @@
  * already and compares directly.
  */
 
-import type { UsageEventRow } from "../../indexer/usage/usage-events";
 import type { Database } from "../database";
 import type { AssetOutcomeRow } from "./outcome-repository";
+import type { UsageEventRow } from "./usage-events-repository";
 
 /** The half-open window `[sinceIso, untilIso)` plus the source every usage query shares. */
 export interface MetricsQueryFilter {

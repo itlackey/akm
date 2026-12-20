@@ -31,9 +31,9 @@ import { akmImprove } from "../../../src/commands/improve/improve";
 import { REFLECT_ALLOWED_TYPES } from "../../../src/commands/improve/improve-strategies";
 import type { AkmReflectOptions } from "../../../src/commands/improve/reflect";
 import { saveConfig } from "../../../src/core/config/config";
-import { appendEvent } from "../../../src/core/events";
 import type { AkmDistillResult, AkmReflectResult } from "../../../src/core/improve-types";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { appendEvent } from "../../../src/storage/events";
 import { withImproveAutonomy, withTestImproveLlm } from "../../_helpers/improve-config";
 import {
   type IsolatedAkmStorage,

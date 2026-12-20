@@ -10,10 +10,10 @@ import { akmSearch } from "../../src/commands/read/search";
 import { akmShowUnified } from "../../src/commands/read/show";
 import { resetConfigCache, saveConfig } from "../../src/core/config/config";
 import { getDbPath } from "../../src/core/paths";
-import { openStateDatabase } from "../../src/core/state-db";
 import { akmIndex } from "../../src/indexer/indexer";
 import { getSearchHitAttribution } from "../../src/indexer/search/search-attribution";
 import { openExistingDatabase } from "../../src/storage/repositories/index-connection";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { runCliCapture } from "../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 

@@ -4,13 +4,13 @@
 
 import { randomUUID } from "node:crypto";
 import { NotFoundError, UsageError } from "../../core/errors";
-import { openStateDatabase, withImmediateTransaction } from "../../core/state-db";
-import { borrowScopedStateDb, withStateDbScope } from "../../core/state-db-scope";
 import type { WorkflowRunStatus, WorkflowRunStepStatus } from "../../sources/types";
 import { WORKFLOW_PLAN_VERSION } from "../../workflows/plan";
 import type { Database } from "../database";
 import { escapeLikePattern } from "../like-pattern";
 import { resolveStorageLocations } from "../locations";
+import { openStateDatabase, withImmediateTransaction } from "../state-db";
+import { borrowScopedStateDb, withStateDbScope } from "../state-db-scope";
 import { insertEventOnce, insertEventStrict } from "./events-repository";
 
 /**
@@ -52,7 +52,7 @@ export type WorkflowRunRow = {
    * on a top-level run. NOT the same concept as
    * `workflow_run_units.parent_unit_id` (map fan-out template parentage
    * within one run) — see migration 023's comment in
-   * `src/core/state/migrations.ts`. The repository's own input/accessor API
+   * `src/storage/state/migrations.ts`. The repository's own input/accessor API
    * spells this `spawnedByUnitId`, never `parentUnitId`.
    */
   parent_unit_id: string | null;
@@ -561,7 +561,7 @@ export class WorkflowRunsRepository {
    *
    * This method's serialization guarantee holds only when it is the
    * OUTERMOST transaction on the connection. `withImmediateTransaction`
-   * (src/core/state-db.ts) has a re-entrancy guard: if a transaction is
+   * (src/storage/state-db.ts) has a re-entrancy guard: if a transaction is
    * already open on the connection, it SILENTLY JOINS that transaction
    * instead of issuing its own `BEGIN IMMEDIATE`.
    * `WorkflowRunsRepository.transaction()` is DEFERRED (`db.transaction(fn)()`)
@@ -997,7 +997,7 @@ export async function withWorkflowRunsRepo<T>(fn: (repo: WorkflowRunsRepository)
 
 /**
  * Run `fn` with ONE state.db connection shared by every `withWorkflowRunsRepo`
- * call (and every {@link import("../../core/events").appendEvent}) inside its
+ * call (and every {@link import("../events").appendEvent}) inside its
  * async extent. The handle opens on first use and closes when `fn` settles;
  * nesting joins the outer scope.
  *
@@ -1006,7 +1006,7 @@ export async function withWorkflowRunsRepo<T>(fn: (repo: WorkflowRunsRepository)
  * logically concurrent units cannot interleave statements on the shared handle
  * in a single-threaded event loop — sharing REMOVES in-process writer
  * contention instead of creating it. Cross-process arbitration (WAL,
- * `busy_timeout`, the per-run lock file) is untouched. See `core/state-db-scope.ts` for
+ * `busy_timeout`, the per-run lock file) is untouched. See `storage/state-db-scope.ts` for
  * the escaped-async-work guard.
  */
 export function withWorkflowRunsConnection<T>(fn: () => Promise<T>): Promise<T> {

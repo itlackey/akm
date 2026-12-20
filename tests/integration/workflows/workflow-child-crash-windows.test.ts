@@ -69,7 +69,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { readStateEvents } from "../../../src/storage/repositories/events-repository";
 import {
   type PublishChildWorkflowRunInput,
@@ -77,6 +76,7 @@ import {
   WorkflowRunsRepository,
   withWorkflowRunsRepo,
 } from "../../../src/storage/repositories/workflow-runs-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { computeChildInvocationKey } from "../../../src/workflows/exec/child-invocation";
 import type { UnitDispatchResult } from "../../../src/workflows/exec/native-executor";
 import { runWorkflowSteps } from "../../../src/workflows/exec/run-workflow";

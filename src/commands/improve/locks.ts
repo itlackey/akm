@@ -4,10 +4,10 @@
 
 import path from "node:path";
 import { TransientError } from "../../core/errors";
-import { appendEvent, type EventsContext } from "../../core/events";
 import { type LockOwnership, releaseLock } from "../../core/file-lock";
 import { formatLockHolderPid, tryAcquireRunLock } from "../../core/run-lock";
 import { warn } from "../../core/warn";
+import { appendEvent, type EventsContext } from "../../storage/events";
 
 export type ImproveLockAcquisition = { state: "acquired"; ownership: LockOwnership } | { state: "skipped" };
 

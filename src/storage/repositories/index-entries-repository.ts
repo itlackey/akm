@@ -17,13 +17,13 @@ import { getMarkdownFragmentContent, hasMarkdownFragmentContent } from "../../co
 import { conceptIdFromTypeName } from "../../core/asset/resolve-ref";
 import { bestEffort } from "../../core/best-effort";
 import { isPathAbsent } from "../../core/path-access";
-import { getStateDbPath, withStateDb } from "../../core/state-db";
 import { warn } from "../../core/warn";
 import type { IndexDocument } from "../../indexer/passes/metadata";
 import { buildSearchText } from "../../indexer/search/search-fields";
 import { capEmbeddingText, DEFAULT_MAX_INPUT_TOKENS } from "../../llm/embedders/remote";
 import { sha256Hex } from "../../runtime";
 import type { Database, SqlValue } from "../database";
+import { getStateDbPath, withStateDb } from "../state-db";
 import { ENTRY_COLUMNS, type EntryRow, rowToIndexedEntry, storedFilePath } from "./index-entry-mapper";
 import type { DbIndexedEntry, EntryProvenance, RekeyEntryOptions } from "./index-entry-types";
 import { deleteFtsEntries, replaceFtsEntry } from "./index-fts-repository";

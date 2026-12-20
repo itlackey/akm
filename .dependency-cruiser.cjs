@@ -25,7 +25,6 @@ module.exports = {
           "src/storage/repositories/index-links-repository.ts",
           "src/storage/repositories/index-meta-repository.ts",
           "src/storage/repositories/index-vec-repository.ts",
-          "src/storage/repositories/metrics-repository.ts",
           "src/storage/repositories/proposals-repository.ts",
           "src/storage/repositories/workflow-runs-repository.ts",
         ]),

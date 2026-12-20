@@ -40,14 +40,10 @@
  */
 
 import path from "node:path";
-import type { Database, SqlValue } from "../storage/database";
-import { openManagedDatabase } from "../storage/managed-db";
-import {
-  assertMigrationRegistry,
-  type Migration,
-  runMigrations as runSqliteMigrations,
-} from "../storage/sqlite-migrations";
-import { getDataDir } from "./paths";
+import { getDataDir } from "../core/paths";
+import type { Database, SqlValue } from "./database";
+import { openManagedDatabase } from "./managed-db";
+import { assertMigrationRegistry, type Migration, runMigrations as runSqliteMigrations } from "./sqlite-migrations";
 
 // Re-export the boundary Database type so consumers can type their handles
 // against this owner module rather than the runtime boundary directly.

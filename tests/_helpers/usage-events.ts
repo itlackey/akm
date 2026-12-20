@@ -1,5 +1,5 @@
-import { ensureUsageEventsSchema } from "../../src/indexer/usage/usage-events";
 import type { Database } from "../../src/storage/database";
+import { ensureUsageEventsSchema } from "../../src/storage/repositories/usage-events-repository";
 
 /**
  * Record a usage event (test-only helper for M-2 utility scoring tests).

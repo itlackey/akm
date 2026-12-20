@@ -18,13 +18,13 @@ import {
   tryAcquireLockSync,
 } from "../../core/file-lock";
 import type { ExtractedSessionResult } from "../../core/improve-types";
-import { getStateDbPath } from "../../core/state-db";
 import { preFilterSession } from "../../integrations/session-logs/pre-filter";
 import type { SessionData, SessionLogHarness, SessionRef, SessionSummary } from "../../integrations/session-logs/types";
 import {
   type ExtractedSessionRow,
   shouldSkipAlreadyExtractedSession,
 } from "../../storage/repositories/extract-sessions-repository";
+import { getStateDbPath } from "../../storage/state-db";
 import { contentHash } from "./content-hash";
 import type { AkmExtractOptions } from "./extract";
 

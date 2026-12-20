@@ -11,7 +11,7 @@
  * report is handled rather than either crashing the CLI or silently serving an
  * empty index (indistinguishable from "found nothing").
  *
- * `index.db` is documented (src/core/state-db.ts, "Why a separate database
+ * `index.db` is documented (src/storage/state-db.ts, "Why a separate database
  * from index.db") as fully regenerable from the stash on disk, so a corrupt
  * index is recovered by deleting it and rebuilding — but nothing actually did
  * that delete before this fix (see `openIndexDatabase` in

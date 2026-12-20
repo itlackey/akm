@@ -10,9 +10,9 @@ import os from "node:os";
 import path from "node:path";
 import { recomputeUtilityScores } from "../../src/indexer/indexer";
 import { deriveEntryProvenance } from "../../src/indexer/installations";
-import { ensureUsageEventsSchema } from "../../src/indexer/usage/usage-events";
 import { closeDatabase, openIndexDatabase } from "../../src/storage/repositories/index-connection";
 import { getItemRefById, upsertEntry } from "../../src/storage/repositories/index-entries-repository";
+import { ensureUsageEventsSchema } from "../../src/storage/repositories/usage-events-repository";
 import { recordUsageEvent } from "../_helpers/usage-events";
 
 const tmpDirs: string[] = [];

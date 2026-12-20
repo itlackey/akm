@@ -9,7 +9,7 @@
  */
 
 import { nonTaskInput } from "../../core/non-task-input";
-import { listRetrievalQueries } from "../../indexer/usage/usage-events";
+import { listRetrievalQueries } from "../../storage/repositories/usage-events-repository";
 import { type LedgerAccess, readLedgerDb, stripBundle } from "./ledger";
 
 /** Queries kept per asset. */

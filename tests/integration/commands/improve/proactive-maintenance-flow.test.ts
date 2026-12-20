@@ -17,10 +17,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { akmImprove } from "../../../../src/commands/improve/improve";
 import { saveConfig } from "../../../../src/core/config/config";
-import { appendEvent, readEvents } from "../../../../src/core/events";
 import type { AkmDistillResult, AkmReflectResult } from "../../../../src/core/improve-types";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import { akmIndex } from "../../../../src/indexer/indexer";
+import { appendEvent, readEvents } from "../../../../src/storage/events";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { writeSkill } from "../../../_helpers/assets";
 import { withTestImproveLlm } from "../../../_helpers/improve-config";
 import { withIsolatedAkmStorage } from "../../../_helpers/sandbox";

@@ -42,7 +42,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
-import type { Database } from "../storage/database";
+import type { Database } from "./database";
 import { getStateDbPath, openStateDatabase } from "./state-db";
 
 interface StateDbScope {

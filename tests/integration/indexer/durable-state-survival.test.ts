@@ -17,12 +17,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { slugForPath } from "../../../src/core/bundle-id";
 import { getDbPath } from "../../../src/core/paths";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { insertUsageEvent } from "../../../src/indexer/usage/usage-events";
 import { closeDatabase, openExistingDatabase } from "../../../src/storage/repositories/index-connection";
 import { findEntryIdByRef, getItemRefById } from "../../../src/storage/repositories/index-entries-repository";
 import { getRetrievalCounts } from "../../../src/storage/repositories/index-utility-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

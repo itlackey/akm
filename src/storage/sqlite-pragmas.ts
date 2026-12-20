@@ -123,8 +123,8 @@ export const SQLITE_BUSY_TIMEOUT_MS = 30_000;
  * the network-filesystem fallback and `AKM_SQLITE_JOURNAL_MODE` can select,
  * where readers do block.
  */
-export function applyReadonlyPragmas(db: Database): void {
-  db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);
+export function applyReadonlyPragmas(db: Database, busyTimeoutMs = SQLITE_BUSY_TIMEOUT_MS): void {
+  db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
 }
 
 /** Options for {@link applyStandardPragmas}. */

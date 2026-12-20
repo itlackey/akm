@@ -25,7 +25,6 @@ import type { AkmConfig } from "../../core/config/config";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { generatedContentRejection } from "../../core/content-safety";
 import { UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { resolveStandardsContext } from "../../core/standards/resolve-standards-context";
 import { warn } from "../../core/warn";
 import { requireWriteTargetPath, resolveWriteTarget } from "../../core/write-source";
@@ -43,6 +42,7 @@ import {
 import { runExecution } from "../../integrations/agent/runner-dispatch";
 import { isRefused, jsonParser, type StructuredLoopResult, structuredLoop } from "../../llm/structured";
 import { outcomeOf } from "../../llm/structured-call";
+import { appendEvent } from "../../storage/events";
 import { baseFailureFields, enoentHintMessage, isEnoentFailure } from "../agent/agent-support";
 import {
   type CreateProposalInput,

@@ -7,45 +7,11 @@
  * before any step runs, so it is never half-migrated. Raising it: docs/maintainers/release-checklist.md.
  */
 
-import fs from "node:fs";
 import { parseConfigText, readConfigText } from "../core/config/config-io";
 import { rethrowIfTestIsolationError } from "../core/errors";
+import { belowFloorRemedy, MIGRATION_FLOOR, PRE_FLOOR_CONFIG_KEYS } from "../core/migration-floor";
 import { getConfigPath, getStateDbPathInDataDir } from "../core/paths";
-import { openDatabase } from "../storage/database";
-import { migrationLedgerExists } from "../storage/sqlite-migrations";
-import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
-
-export const MIGRATION_FLOOR = {
-  version: "0.9.32",
-  /** The last release that migrates an older install up to the floor. */
-  bridge: "0.9.32",
-  /** How many state.db migrations an install at the floor has applied: 29 from 0.9.17 on, 27 in 0.9.15 and 0.9.16. */
-  stateLedgerLength: 29,
-} as const;
-
-/** The config keys of the source layout akm wrote before the floor. */
-export const PRE_FLOOR_CONFIG_KEYS = ["stashDir", "sources", "installed"] as const;
-
-/** The one remedy text. Every refusal of data older than the floor uses it. */
-export function belowFloorRemedy(what: string): string {
-  const { version, bridge } = MIGRATION_FLOOR;
-  return (
-    `${what} was written by an akm older than ${version}, which this akm does not migrate. ` +
-    `Install akm ${bridge} (npm i -g akm-cli@${bridge}), run \`akm migrate apply\`, then upgrade again.`
-  );
-}
-
-function stateLedgerLength(dbPath: string): number {
-  if (!fs.existsSync(dbPath)) return 0;
-  const db = openDatabase(dbPath, { readonly: true, create: false });
-  try {
-    applyReadonlyPragmas(db);
-    if (!migrationLedgerExists(db)) return 0;
-    return (db.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count;
-  } finally {
-    db.close();
-  }
-}
+import { stateLedgerLength } from "../storage/state-db";
 
 function hasPreFloorConfigKey(configPath: string): boolean {
   const text = readConfigText(configPath);

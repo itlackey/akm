@@ -9,14 +9,6 @@ import { loadConfig } from "../core/config/config";
 import { ConfigError, rethrowIfTestIsolationError, UsageError } from "../core/errors";
 import { classifyPathAccess, describeInaccessiblePath } from "../core/path-access";
 import { getConfigPath, getDataDir, getStateDbPathInDataDir } from "../core/paths";
-import {
-  classifyStateDbError,
-  isStateDbCorruption,
-  listExistingTableNames,
-  listPendingStateMigrations,
-  openStateDatabaseWithReport,
-  withStateDb,
-} from "../core/state-db";
 import { DURATION_UNITS, parseDuration, parseSinceToIso } from "../core/time";
 import { resolveSourceEntries, sourcePaths } from "../indexer/search/search-source";
 import { probeLlmEndpoint } from "../llm/client";
@@ -26,6 +18,14 @@ import { getExtractOutcomeCountsSince } from "../storage/repositories/extract-se
 import { getAllEntries, itemRefLookup } from "../storage/repositories/index-entries-repository";
 import { queryTaskHistory } from "../storage/repositories/task-history-repository";
 import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
+import {
+  classifyStateDbError,
+  isStateDbCorruption,
+  listExistingTableNames,
+  listPendingStateMigrations,
+  openStateDatabaseWithReport,
+  withStateDb,
+} from "../storage/state-db";
 import { getStateDbFreelistInfo, runStateDbIntegrityCheck } from "../storage/state-db-integrity";
 import { pkgVersion } from "../version";
 import { collectArchiveUsageAdvisory } from "./health/archive-usage";

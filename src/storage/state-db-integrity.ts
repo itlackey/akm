@@ -11,7 +11,7 @@
  * a read-only `PRAGMA integrity_check` and a read-only freelist/page-count read.
  * Both open their own short-lived read-only connection via the plain
  * {@link openDatabase} opener rather than `openStateDatabase`
- * (src/core/state-db.ts), since a corrupt database must not need a clean
+ * (src/storage/state-db.ts), since a corrupt database must not need a clean
  * migration-ledger read, let alone a migration, just to report itself as
  * corrupt.
  *
@@ -26,8 +26,8 @@
  * @module storage/state-db-integrity
  */
 
-import { appendEvent, type EventsContext } from "../core/events";
 import { type Database, openDatabase } from "./database";
+import { appendEvent, type EventsContext } from "./events";
 import { applyReadonlyPragmas } from "./sqlite-pragmas";
 
 /** How many corruption errors `PRAGMA integrity_check` collects before it stops scanning and returns. */

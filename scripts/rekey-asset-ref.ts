@@ -50,14 +50,14 @@ import { parseArgs } from "node:util";
 import { conceptIdFromTypeName, parsePlacementRef } from "../src/core/asset/resolve-ref";
 import { resolveStashDir } from "../src/core/common";
 import { loadConfig } from "../src/core/config/config";
-import { appendEvent } from "../src/core/events";
 import { refToRelPath } from "../src/core/lint/base-linter";
 import { getDbPath } from "../src/core/paths";
-import { getStateDbPath, withStateDb } from "../src/core/state-db";
 import { resolveSourceEntries } from "../src/indexer/search/search-source";
 import type { Database } from "../src/storage/database";
+import { appendEvent } from "../src/storage/events";
 import { closeDatabase, openExistingDatabase } from "../src/storage/repositories/index-connection";
 import { rekeyEntryInPlace } from "../src/storage/repositories/index-entries-repository";
+import { getStateDbPath, withStateDb } from "../src/storage/state-db";
 
 /** Durable source identity for a working stash with no configured bundle owner. */
 const DEFAULT_SOURCE_NAME = "stash";

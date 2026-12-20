@@ -24,9 +24,9 @@ import { getConfigValueSource } from "../../src/core/config/config-extends";
 import { backupExistingConfig, copyToConfigBackups } from "../../src/core/config/config-io";
 import { EmbeddingConnectionConfigSchema } from "../../src/core/config/config-schema";
 import { ConfigError } from "../../src/core/errors";
+import { belowFloorRemedy } from "../../src/core/migration-floor";
 import { getCacheDir, getConfigDir, getConfigPath } from "../../src/core/paths";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
-import { belowFloorRemedy } from "../../src/migrate/floor";
 import { schedulerEnabledRefs } from "../../src/tasks/activation-config";
 import {
   type Cleanup,

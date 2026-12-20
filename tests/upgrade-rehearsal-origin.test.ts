@@ -10,7 +10,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { CommandRunner } from "../scripts/package-install";
-import { MIGRATION_FLOOR } from "../src/migrate/floor";
+import { MIGRATION_FLOOR } from "../src/core/migration-floor";
 import { resolveUpgradeOriginVersion, upgradeOrigins } from "./integration/upgrade-rehearsal/previous-release";
 
 describe("upgradeOrigins / resolveUpgradeOriginVersion", () => {

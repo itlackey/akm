@@ -16,9 +16,7 @@ import { bundleAt } from "../core/bundle-at-dir";
 import { isWithin, resolveStashDir, safeRealpath } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { assetNotFound, ConfigError, NotFoundError, TransientError, UsageError } from "../core/errors";
-import { appendEvent } from "../core/events";
 import { resolveMutationTarget } from "../core/mutation-target";
-import { getStateDbPath, withStateDb } from "../core/state-db";
 import { warn } from "../core/warn";
 import { requireWriteTargetPath } from "../core/write-source";
 import { openSourceIndex } from "../indexer/index-readiness";
@@ -28,6 +26,7 @@ import { findSourceForPath, resolveSourceEntries } from "../indexer/search/searc
 import { insertUsageEventStrict, resolveUsageEventSource } from "../indexer/usage/usage-events";
 import { resolveSourcesForOrigin } from "../registry/origin-resolve";
 import type { Database } from "../storage/database";
+import { appendEvent } from "../storage/events";
 import {
   closeDatabase,
   indexDbIsDamaged,
@@ -42,6 +41,7 @@ import {
   getItemRefById,
 } from "../storage/repositories/index-entries-repository";
 import { getUtilityScore } from "../storage/repositories/index-utility-repository";
+import { getStateDbPath, withStateDb } from "../storage/state-db";
 import { contentHash } from "./improve/content-hash";
 import { readEdgeList } from "./improve/memory/memory-belief";
 import { akmProposalAccept } from "./proposal/proposal";

@@ -16,7 +16,7 @@ import path from "node:path";
 import { akmReflect } from "../../../../src/commands/improve/reflect";
 import { listProposals } from "../../../../src/commands/proposal/repository";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { readEvents } from "../../../../src/core/events";
+import { readEvents } from "../../../../src/storage/events";
 import { writeFakeHarness } from "../../../_helpers/engine-stubs";
 import { quietQualityGateConfig } from "../../../_helpers/factories";
 import {

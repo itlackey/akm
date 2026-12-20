@@ -20,15 +20,21 @@
 import os from "node:os";
 import { loadConfig } from "../core/config/config";
 import { AKM_ERROR_CODES } from "../core/errors";
-import { getDbPath } from "../core/paths";
 import { isKnownType, KNOWN_TYPES } from "../core/recognition-util";
 import { HARNESS_REGISTRY } from "../integrations/harnesses";
 import { DETAIL_VALUES, OUTPUT_FORMATS } from "../output/context";
-import { openDatabase } from "../storage/database";
-import { getEntryCountByType } from "../storage/repositories/index-entries-repository";
+import {
+  claimUsageReportDay,
+  type ReportSurface,
+  readUsage,
+  recordUsageReport,
+  type SendOutcome,
+} from "../storage/repositories/cli-usage-repository";
+import { readDesktopUse } from "../storage/repositories/desktop-usage-repository";
+import { readIndexUsageCounts } from "../storage/repositories/index-db";
 import { pkgVersion } from "../version";
-import { flushDesktopUse, readDesktopUse } from "./desktop-usage";
-import { openUsage, readUsage, type UsageCommand } from "./usage";
+import { flushDesktopUse } from "./desktop-usage";
+import type { UsageCommand } from "./usage";
 import {
   CLI_USAGE_SOURCES,
   declaredFlags,
@@ -62,8 +68,6 @@ type Counts = Record<string, number>;
 function add(counts: Counts, key: string, n: number) {
   if (n && key.length <= KEY_MAX) counts[key] = (counts[key] ?? 0) + n;
 }
-
-export type ReportSurface = "cli" | "desktop";
 
 export interface ReportDeps {
   fetch?: typeof fetch;
@@ -108,63 +112,6 @@ function period(through: string | undefined, started: string, today: string) {
   if (since > until) return undefined;
   const days = (Date.parse(`${until}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) / DAY_MS + 1;
   return { since, until, days, end: Number(until.replaceAll("-", "")) };
-}
-
-/** Set a meta row only forward: a day that is not later than the stored one changes nothing. */
-const SET_LATER =
-  "INSERT INTO cli_usage_meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE cli_usage_meta.value < excluded.value";
-
-/**
- * Take today's attempt for `surface` (`report.<surface>.last_day`): true for exactly one caller per UTC day, across
- * concurrent processes (one atomic upsert). A store created today claims nothing, so a fresh install or sandbox
- * reports from its next UTC day. Returns the last day whose counts the server accepted (`report.<surface>.through`;
- * undefined before the first accepted report), the day collection started, and the install id: the store's
- * `instance`, a random UUID made with the store and derived from nothing on the machine.
- */
-function claimDay(
-  surface: ReportSurface,
-  today: string,
-): { through: string | undefined; started: string; install: string } | undefined {
-  const db = openUsage();
-  try {
-    const meta = (key: string) =>
-      (db.prepare("SELECT value FROM cli_usage_meta WHERE key=?").get(key) as { value: string } | undefined)?.value;
-    const started = meta("collectionStart");
-    if (started === undefined || started.slice(0, 10) >= today) return undefined;
-    const key = `report.${surface}.last_day`;
-    const last = meta(key);
-    // Already tried today (every command after the first): a read only, no write lock on the shared store.
-    if (last !== undefined && last >= today) return undefined;
-    if (!db.prepare(SET_LATER).run(key, today).changes) return undefined;
-    return {
-      through: meta(`report.${surface}.through`),
-      started: started.slice(0, 10),
-      install: meta("instance") as string,
-    };
-  } finally {
-    db.close();
-  }
-}
-
-type SendOutcome = { outcome: "sent" | "rejected" | "failed"; detail: string };
-
-/**
- * Keep what this attempt came to, for `akm doctor metrics usage`, and on an accepted report the last day its counts
- * reach, so the next report starts after it. A failed send leaves that day where it was: the next day's
- * report counts the days this one missed.
- */
-function record(surface: ReportSurface, outcome: SendOutcome, through: string | undefined) {
-  const db = openUsage();
-  try {
-    const set = db.prepare(
-      "INSERT INTO cli_usage_meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    );
-    set.run(`report.${surface}.last_outcome`, outcome.outcome);
-    set.run(`report.${surface}.last_detail`, outcome.detail);
-    if (through !== undefined) db.prepare(SET_LATER).run(`report.${surface}.through`, through);
-  } finally {
-    db.close();
-  }
 }
 
 type ArgDefinition = NonNullable<UsageCommand["args"]>[string];
@@ -330,18 +277,12 @@ function harnessPlatforms(harnesses: Record<string, { platform?: string }>): Cou
 function librarySnapshot(): Counts {
   const props: Counts = {};
   try {
-    const db = openDatabase(getDbPath(), { readonly: true, create: false });
-    try {
-      db.exec("PRAGMA busy_timeout=250; PRAGMA query_only=ON;");
-      const byType = getEntryCountByType(db);
-      props.assets = Object.values(byType).reduce((sum, n) => sum + n, 0);
-      // A type outside akm's own set is named by a bundle's adapter or the user: it is counted, never named.
-      for (const [type, n] of Object.entries(byType)) {
-        const key = isKnownType(type) ? `assets_${type}` : "assets_other";
-        props[key] = (props[key] ?? 0) + n;
-      }
-    } finally {
-      db.close();
+    const byType = readIndexUsageCounts();
+    props.assets = Object.values(byType).reduce((sum, n) => sum + n, 0);
+    // A type outside akm's own set is named by a bundle's adapter or the user: it is counted, never named.
+    for (const [type, n] of Object.entries(byType)) {
+      const key = isKnownType(type) ? `assets_${type}` : "assets_other";
+      props[key] = (props[key] ?? 0) + n;
     }
   } catch {
     // No index, or one that cannot be read: the snapshot omits the asset counts.
@@ -426,7 +367,7 @@ export async function reportUsageIfDue(
     if (underTestOrCi(env) || !usageReportEnabled()) return false;
     const now = deps.now ?? new Date();
     const today = day(now);
-    const claim = claimDay(surface, today);
+    const claim = claimUsageReportDay(surface, today);
     if (!claim) return false;
     const counts =
       surface === "cli"
@@ -447,7 +388,7 @@ export async function reportUsageIfDue(
       ],
       deps,
     );
-    record(surface, outcome, outcome.outcome === "sent" ? addDays(today, -1) : undefined);
+    recordUsageReport(surface, outcome, outcome.outcome === "sent" ? addDays(today, -1) : undefined);
     return outcome.outcome === "sent";
   } catch {
     return false;

@@ -151,7 +151,7 @@ function scanFile(abs: string, rel: string, offenses: Offense[]): void {
  * Scan one string/template-literal piece's decoded text for dead tokens,
  * reporting each match at its true line (the piece's start line plus any
  * newlines the match itself is preceded by - matters for multi-line template
- * literals, e.g. the SQL migration text in `src/core/state/migrations.ts`).
+ * literals, e.g. the SQL migration text in `src/storage/state/migrations.ts`).
  */
 function scanLiteralPiece(sf: ts.SourceFile, node: ts.Node, content: string, rel: string, offenses: Offense[]): void {
   const startLine = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;

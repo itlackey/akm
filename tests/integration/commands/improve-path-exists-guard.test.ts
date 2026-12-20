@@ -26,9 +26,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmImprove } from "../../../src/commands/improve/improve";
 import { saveConfig } from "../../../src/core/config/config";
-import { readEvents } from "../../../src/core/events";
 import type { AkmDistillResult, AkmReflectResult } from "../../../src/core/improve-types";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { readEvents } from "../../../src/storage/events";
 import { writeLesson } from "../../_helpers/assets";
 import { makeProposal } from "../../_helpers/factories";
 import { withTestImproveLlm } from "../../_helpers/improve-config";
@@ -152,7 +152,7 @@ describe("akmImprove final pathExists guard", () => {
 
     // Inject a negative feedback signal (the one that plans a reflect) so both
     // lessons pass the signal filter and arrive at the final guard.
-    const { appendEvent } = await import("../../../src/core/events");
+    const { appendEvent } = await import("../../../src/storage/events");
     appendEvent({
       eventType: "feedback",
       ref: durableRef("lessons/alpha"),
@@ -199,7 +199,7 @@ describe("akmImprove final pathExists guard", () => {
     await buildIndex(stashDir);
 
     // Negative feedback so all three pass the signal filter and reach the guard.
-    const { appendEvent } = await import("../../../src/core/events");
+    const { appendEvent } = await import("../../../src/storage/events");
     appendEvent({
       eventType: "feedback",
       ref: durableRef("lessons/kept"),

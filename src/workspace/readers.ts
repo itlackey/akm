@@ -11,13 +11,13 @@ import { type AkmConfig, loadConfig, sanitizeConfigForWrite } from "../core/conf
 import { getConfigValueSource } from "../core/config/config-extends";
 import { bundleAtDir } from "../core/config/config-sources";
 import { UsageError } from "../core/errors";
-import { getStateDbPath } from "../core/state-db";
 import { resolveWorkingStashTarget } from "../core/write-source";
 import { readUsableIndex } from "../indexer/index-readiness";
 import { implicitStashDir } from "../indexer/search/search-source";
 import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/index-entries-repository";
+import { getStateDbPath } from "../storage/state-db";
 
-export { withReadonlyStateDb } from "../core/state-db";
+export { withReadonlyStateDb } from "../storage/state-db";
 
 /** Why `withReadonlyStateDb` could not read: there is no state.db yet, or akm has migrations to apply to it. */
 export type StateDbUnavailable = { available: false; reason: "absent" | "needs-migration" };

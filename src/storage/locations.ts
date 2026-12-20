@@ -11,7 +11,7 @@ import {
   getLockfileLockPath,
   getLockfilePath,
 } from "../core/paths";
-import { getStateDbPath } from "../core/state-db";
+import { getStateDbPath } from "./state-db";
 
 /**
  * Single source of truth for "where akm stores things".

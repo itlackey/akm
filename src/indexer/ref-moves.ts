@@ -14,9 +14,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { groupBy } from "../core/common";
-import { withStateDb } from "../core/state-db";
 import type { Database } from "../storage/database";
 import type { EntryProvenance } from "../storage/repositories/index-entry-types";
+import { withStateDb } from "../storage/state-db";
 
 /** state.db tables that store a full `bundle//conceptId` ref, with the column that holds it. */
 const STATE_REF_COLUMNS = [

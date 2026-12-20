@@ -27,7 +27,7 @@ import {
 } from "../../../../src/commands/improve/distill";
 import { listProposals } from "../../../../src/commands/proposal/repository";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import type { readEvents } from "../../../../src/core/events";
+import type { readEvents } from "../../../../src/storage/events";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 
 // ── Scaffolding ─────────────────────────────────────────────────────────────

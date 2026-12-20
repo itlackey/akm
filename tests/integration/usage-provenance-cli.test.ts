@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { slugForPath } from "../../src/core/bundle-id";
-import { openStateDatabase } from "../../src/core/state-db";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { runCliCapture } from "../_helpers/cli";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 

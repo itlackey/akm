@@ -7,9 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { runCurate } from "../../src/commands/read/search-cli";
 import { resetConfigCache, saveConfig } from "../../src/core/config/config";
-import { getStateDbPath } from "../../src/core/state-db";
 import { akmIndex } from "../../src/indexer/indexer";
 import { openDatabase } from "../../src/storage/database";
+import { getStateDbPath } from "../../src/storage/state-db";
 import { runCliCapture } from "../_helpers/cli";
 import {
   type Cleanup,

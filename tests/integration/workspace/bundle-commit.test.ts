@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
-import { readEvents } from "../../../src/core/events";
+import { readEvents } from "../../../src/storage/events";
 import { bundles } from "../../../src/workspace";
 import { makeConfig } from "../../_helpers/factories";
 import { git, makeGitRepo } from "../../_helpers/git";

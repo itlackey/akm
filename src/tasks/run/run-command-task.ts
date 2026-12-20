@@ -15,11 +15,11 @@
  * The result's `target` is `{kind:"command", engine}`.
  */
 
-import type { TaskLogLineInput } from "../../core/logs-db";
 import type { CommandDispatchResult, DispatchPreparedCommandOptions } from "../../execution/command-execution";
 import { dispatchPreparedCommandInvocation } from "../../execution/command-execution";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import type { RunExecutionOptions } from "../../integrations/agent/runner-dispatch";
+import type { TaskLogLineInput } from "../../storage/logs-db";
 import type { ExecutionProvenanceContext } from "../model/invocation";
 import type { PreparedTaskV3Command } from "../prepare/prepared-execution";
 import { finishAttempt } from "./attempt-lifecycle";

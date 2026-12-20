@@ -770,7 +770,7 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/core/assets/` | the asset facade: the only way code outside `src/core/adapter/` finds, lists, types, validates, reads and writes assets, whichever adapter holds them (`read.ts`, `type.ts`, `write.ts`, `validate.ts`, `gate.ts`). `scripts/lint-asset-io.ts` fails `bun run lint` on asset I/O anywhere else (see [Adapters](adapters.md#the-facade-srccoreassets)) |
 | `src/core/config/config.ts` | config loading, validation, env resolution; the default connection and harness |
 | `src/core/config/credentials.ts` | `credentials.json` and the dispatch-time resolution of a connection's key (`$VAR`, else the stored entry) |
-| `src/migrate/` | `akm migrate`: the migration floor (`floor.ts`), the ordered step list (`steps.ts`, `MIGRATION_STEPS`) and its runner (`run.ts`), one folder per step under `steps/`. `akm migrate` loads the runner on first use; the readers import the floor's remedy (`belowFloorRemedy`) and the config step's converters from here (see [Persisted-Data Compatibility](persisted-data-compat.md#what-akm-migrate-apply-converts)) |
+| `src/migrate/` | `akm migrate`: the migration preflight (`floor.ts`), the ordered step list (`steps.ts`, `MIGRATION_STEPS`) and its runner (`run.ts`), one folder per step under `steps/`. `akm migrate` loads the runner on first use; readers share the release floor and remedy from `src/core/migration-floor.ts` and the config step's converters from here (see [Persisted-Data Compatibility](persisted-data-compat.md#what-akm-migrate-apply-converts)) |
 | `src/migrate/steps/config-file/convert-engines.ts` | the one conversion of the older `engines` / `defaults` form to `connections` / `harnesses`, called by the loader and by `akm migrate apply` |
 | `src/core/errors.ts` | error classes with stable codes and hints |
 | `src/core/parse.ts` | shared JSON parsing: think/fence stripping, balanced-brace extraction |
@@ -786,13 +786,14 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/setup/` | the `akm setup` wizard (`setup.ts`), its steps (`steps/`), the plan it applies (`setup-plan.ts`) and its prompts |
 | `src/sources/provider.ts` | minimal `SourceProvider` interface |
 | `src/sources/providers/` | filesystem / git / website / npm implementations |
-| `src/storage/repositories/` | SQL for `index.db`, `state.db`, and `logs.db` (entries, FTS, proposals, task history, workflow runs, …) |
+| `src/storage/` | Database openers, migration registries, event storage and vector files. `scripts/lint-asset-io.ts` requires SQL here and records the remaining legacy callers by file. |
+| `src/storage/repositories/` | SQL and row mapping for the index and state databases and the CLI and Desktop usage tables in `metrics.db` |
 | `src/indexer/indexer.ts` | walking, metadata generation, index rebuilds, embeddings, utility recompute |
 | `src/core/adapter/directory/` | the directory adapters' walk: walker, matchers, file context, place rules; `scripts/lint-asset-io.ts` flags an import of it from outside the adapter layer and the facade |
 | `src/indexer/db/` | `llm-cache` — the persistence phase (entries/embeddings persistence lives in `src/storage/repositories/`) |
 | `src/indexer/search/` | `db-search`, `fts-query`, ranking, search-fields, search-source, enrichers — the search phase |
 | `src/indexer/passes/` | memory-inference, dir-staleness, metadata — LLM/metadata passes |
-| `src/indexer/usage/` | usage-events |
+| `src/indexer/usage/` | Retrieval telemetry and agent attribution |
 | `src/commands/read/search.ts` | `akm search` orchestration |
 | `src/commands/read/show.ts` | `akm show` orchestration |
 | `src/commands/improve/` | knowledge-evolution slice (improve/consolidate/distill/extract/reflect + `memory/`) |

@@ -7,10 +7,8 @@ import { type Asset, lookupAsset, scanBundle } from "../core/assets/read";
 import { indexedPathOf } from "../core/assets/type";
 import { isHttpUrl, safeRealpath } from "../core/common";
 import type { AkmConfig } from "../core/config/config";
-import { appendEvent } from "../core/events";
 import { classifyPathAccess, describeInaccessiblePath } from "../core/path-access";
 import { getDbPath } from "../core/paths";
-import { withStateDb } from "../core/state-db";
 import { isVerbose, warn } from "../core/warn";
 import { localEmbeddingRuntime } from "../llm/embedder";
 import { effectiveEmbedding } from "../llm/embedders/connection";
@@ -36,6 +34,7 @@ import { resolveSourcesForOrigin } from "../registry/origin-resolve";
  * unchanged rows. Nothing is wiped to be rebuilt.
  */
 import type { Database } from "../storage/database";
+import { appendEvent } from "../storage/events";
 import {
   closeDatabase,
   deleteIndexDatabase,
@@ -60,6 +59,8 @@ import { deleteMeta, getMeta, setMeta } from "../storage/repositories/index-meta
 import { VACUUM_PENDING_META } from "../storage/repositories/index-schema";
 import { upsertUtilityScore } from "../storage/repositories/index-utility-repository";
 import { getEmbeddingCount } from "../storage/repositories/index-vec-repository";
+import { purgeOldUsageEvents, USAGE_EVENT_RETENTION_DAYS } from "../storage/repositories/usage-events-repository";
+import { withStateDb } from "../storage/state-db";
 import { INDEX_DB_VACUUMED_EVENT, readFreelistInfo, vacuumIfReclaimable } from "../storage/state-db-integrity";
 import {
   assertIndexedWorkflowSourceIdentity,
@@ -85,7 +86,6 @@ import { type EmbeddingGenerationResult, embeddingInputCap, generateEmbeddingsFo
 import { type IndexDocument, isWorkflowSkipWarning } from "./passes/metadata";
 import type { SearchSource } from "./search/search-source";
 import { scanSourceDirs } from "./source-scan";
-import { purgeOldUsageEvents, USAGE_EVENT_RETENTION_DAYS } from "./usage/usage-events";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 

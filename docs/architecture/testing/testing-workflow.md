@@ -487,7 +487,7 @@ orchestration, checksum, and failure paths.
 
 `tests/integration/upgrade-rehearsal/` runs once per origin in
 `upgradeOrigins()` (`previous-release.ts`): the migration floor
-(`MIGRATION_FLOOR.version` in `src/migrate/floor.ts`, 0.9.32 today), the
+(`MIGRATION_FLOOR.version` in `src/core/migration-floor.ts`, 0.9.32 today), the
 milestone releases above it (`MILESTONES`, each with the shape only it still
 writes: `0.10.261134`, the last release whose scheduler rows run
 `task run <ref> --scheduled`), and

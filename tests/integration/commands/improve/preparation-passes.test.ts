@@ -29,10 +29,10 @@ import { typeForStashDir } from "../../../../src/core/asset/asset-placement";
 import { listAssets } from "../../../../src/core/assets/read";
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { appendEvent } from "../../../../src/core/events";
 import type { ImproveEligibleRef } from "../../../../src/core/improve-types";
-import { openStateDatabase } from "../../../../src/core/state-db";
+import { appendEvent } from "../../../../src/storage/events";
 import { nextEligibleAt, recordImproveLedger } from "../../../../src/storage/repositories/improve-ledger-repository";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { type SandboxedDir, sandboxStashDir, sandboxXdgDataHome } from "../../../_helpers/sandbox";
 
 const disposers: Array<{ cleanup: () => void }> = [];

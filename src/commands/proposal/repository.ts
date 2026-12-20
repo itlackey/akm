@@ -26,15 +26,14 @@ import { toErrorMessage } from "../../core/common";
 import { type AkmConfig, loadConfig } from "../../core/config/config";
 import { bundleAtDir } from "../../core/config/config-sources";
 import { ConfigError, NotFoundError, rethrowIfTestIsolationError, UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { resolveBundleWriteTarget } from "../../core/mutation-target";
-import { getStateDbPath, openStateReadSnapshot, withImmediateTransaction, withStateDb } from "../../core/state-db";
 import { warn } from "../../core/warn";
 import { type ResolvedWriteTarget, requireWriteTargetPath } from "../../core/write-source";
 import { resolveSourceEntries, sourceAtPath } from "../../indexer/search/search-source";
 import { resolveSourcesForOrigin } from "../../registry/origin-resolve";
 import { sha256Hex } from "../../runtime";
 import type { Database } from "../../storage/database";
+import { appendEvent } from "../../storage/events";
 import { insertEventOnce } from "../../storage/repositories/events-repository";
 import {
   CONSOLIDATE_LEDGER_SOURCE,
@@ -50,6 +49,7 @@ import {
   listStateProposals,
   upsertProposal,
 } from "../../storage/repositories/proposals-repository";
+import { getStateDbPath, openStateReadSnapshot, withImmediateTransaction, withStateDb } from "../../storage/state-db";
 import { contentHash } from "../improve/content-hash";
 import {
   ASSET_MISSING_GATE_REASON,

@@ -5,9 +5,9 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { exportWorkflowHistory } from "../../../src/migrate/steps/workflow-history/export";
 import { type Database, openDatabase } from "../../../src/storage/database";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { makeSandboxDir } from "../../_helpers/sandbox";
 
 const script = path.resolve(import.meta.dir, "../../../scripts/export-workflow-history.ts");

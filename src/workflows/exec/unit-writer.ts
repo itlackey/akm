@@ -12,7 +12,7 @@
  */
 
 import { serializeByKey } from "../../core/concurrent";
-import { getStateDbPath } from "../../core/state-db";
+import { getStateDbPath } from "../../storage/state-db";
 
 /** One promise chain per database path, pruned when it drains ({@link serializeByKey}). */
 const chains = new Map<string, Promise<unknown>>();

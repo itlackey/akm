@@ -9,10 +9,10 @@ import { resolveSupersedesForWrite, writeMarkdownAsset } from "../../src/command
 import { akmSearch } from "../../src/commands/read/search";
 import { showLocal } from "../../src/commands/read/show";
 import { loadConfig, resetConfigCache } from "../../src/core/config/config";
-import { readEvents } from "../../src/core/events";
 import { getDbPath } from "../../src/core/paths";
 import { akmIndex } from "../../src/indexer/indexer";
 import { resolveSourceEntries } from "../../src/indexer/search/search-source";
+import { readEvents } from "../../src/storage/events";
 import { closeDatabase, openExistingDatabase } from "../../src/storage/repositories/index-connection";
 import { upsertEmbedding } from "../../src/storage/repositories/index-vec-repository";
 import { createWorkflowAsset, getWorkflowTemplate } from "../../src/workflows/authoring/authoring";

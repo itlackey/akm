@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readImproveRows, summarizeImproveRuns } from "../../../src/commands/health/improve-metrics";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import type { ImproveResultEnvelope } from "../../../src/core/improve-result";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { type Cleanup, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let cleanup: Cleanup = () => {};

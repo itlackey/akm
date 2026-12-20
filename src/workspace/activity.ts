@@ -12,8 +12,8 @@ import { akmHealth, parseHealthSince } from "../commands/health";
 import { buildTasks } from "../commands/metrics/collect";
 import { akmMetrics, metricsWindow, readUsageRows } from "../commands/metrics/metrics-cli";
 import { NotFoundError, UsageError } from "../core/errors";
-import { buildTaskRunId, getLogsDbPath, queryTaskLogs } from "../core/logs-db";
 import { openDatabase } from "../storage/database";
+import { buildTaskRunId, getLogsDbPath, queryTaskLogs } from "../storage/logs-db";
 import {
   getImproveRunById,
   type ImproveRunRow,

@@ -12,8 +12,8 @@ import {
   getLockfileLockPath,
   getLockfilePath,
 } from "../src/core/paths";
-import { getStateDbPath } from "../src/core/state-db";
 import { resolveStorageLocations } from "../src/storage/locations";
+import { getStateDbPath } from "../src/storage/state-db";
 import { withEnv } from "./_helpers/sandbox";
 
 // ── Environment sandbox ──────────────────────────────────────────────────────

@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse as parseSemver, gt as semverGt } from "semver";
 import { type CommandRunner, parsePackedTarball, runCommand } from "../../../scripts/package-install";
-import { MIGRATION_FLOOR } from "../../../src/migrate/floor";
+import { MIGRATION_FLOOR } from "../../../src/core/migration-floor";
 import { withNpmNetworkRetry } from "../../_helpers/npm-network-retry";
 
 const PACKAGE_NAME = "akm-cli";
@@ -30,7 +30,7 @@ const MILESTONES = [
 ] as const;
 
 /**
- * Every upgrade origin the rehearsal drives against the candidate: the migration floor (`src/migrate/floor.ts`), the
+ * Every upgrade origin the rehearsal drives against the candidate: the migration floor (`src/core/migration-floor.ts`), the
  * milestones above it, then `"previous"`, the highest stable release below the candidate. Raising the floor drops the
  * origins below it; the Release workflow's matrix and the required checks (`scripts/github-settings.ts`) follow.
  */

@@ -9,9 +9,9 @@ import path from "node:path";
 import { createProposal } from "../../../src/commands/proposal/repository";
 import { saveConfig } from "../../../src/core/config/config";
 import { CONFLICT_CODES } from "../../../src/core/errors";
-import { readEvents } from "../../../src/core/events";
 import { acquireAssetMutationLease } from "../../../src/core/index-writer-lock";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { readEvents } from "../../../src/storage/events";
 import { assets, backups, documents, proposals, sensitive } from "../../../src/workspace";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 

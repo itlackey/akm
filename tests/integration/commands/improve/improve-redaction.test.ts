@@ -4,7 +4,7 @@
 
 import { expect, test } from "bun:test";
 import { akmImprove } from "../../../../src/commands/improve/improve";
-import { readEvents } from "../../../../src/core/events";
+import { readEvents } from "../../../../src/storage/events";
 import { sandboxStashDir, sandboxXdgDataHome, withEnv } from "../../../_helpers/sandbox";
 
 test("improve failure events redact materialized engine credentials", async () => {

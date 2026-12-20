@@ -25,10 +25,11 @@ import { projectView, type ResolvedProject, resolveProject, withProjectLine } fr
 import { isoDay } from "../../core/time";
 import { warn } from "../../core/warn";
 import type { ProjectContext } from "../../indexer/search/db-search";
-import { resolveUsageEventSource, type UsageEventSource } from "../../indexer/usage/usage-events";
+import { resolveUsageEventSource } from "../../indexer/usage/usage-events";
 import { getOutputMode, type OutputMode } from "../../output/context";
 import { deliverRendered } from "../../output/stdout";
 import type { FragmentContextMode, ShowDetailLevel } from "../../sources/types";
+import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
 import { akmCurate, type CuratePackResult, type CurateResponse, packCuratedHits } from "./curate";
 import { akmSearch, parseBeliefFilterMode, parseScopeFilterFlags, readSources } from "./search";
 import { akmShowUnified } from "./show";

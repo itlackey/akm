@@ -17,7 +17,6 @@ import { main } from "../../../scripts/akm-migrate/main";
 import { collectWorkflowFilesAdvisory } from "../../../src/commands/health/workflow-files";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getDataDir } from "../../../src/core/paths";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { taskFileBackupPath } from "../../../src/migrate/files";
 import {
   applyTaskFilesV5Migration,
@@ -26,6 +25,7 @@ import {
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git-provider";
 import type { Database } from "../../../src/storage/database";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { checkTaskV5 } from "../../../src/tasks/v5/check";
 import { TASK_SOURCE_V5_VERSION } from "../../../src/tasks/v5/source";
 import { harnessCalls, promptOf, writeFakeHarness } from "../../_helpers/engine-stubs";

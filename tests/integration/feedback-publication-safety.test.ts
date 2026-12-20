@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { readEvents } from "../../src/core/events";
 import { _setAssetMutationLeaseSyncTimingForTests, acquireAssetMutationLease } from "../../src/core/index-writer-lock";
 import { akmIndex } from "../../src/indexer/indexer";
 import { getCachePaths, parseGitRepoUrl } from "../../src/sources/providers/git";
+import { readEvents } from "../../src/storage/events";
 import { runCliCapture } from "../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 

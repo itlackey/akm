@@ -9,11 +9,16 @@ import { loadConfig } from "../core/config/config";
 import { ConfigError } from "../core/errors";
 import { applyEntryFilters } from "../indexer/search/db-search";
 import { resolveSourceEntries } from "../indexer/search/search-source";
-import { countFeedbackSignalsByRef, countUseByRef, usageRetentionSince } from "../indexer/usage/usage-events";
 import { closeDatabase, openReadonlyExistingDatabase } from "../storage/repositories/index-connection";
 import { getAllEntries } from "../storage/repositories/index-entries-repository";
+import { tableExists } from "../storage/repositories/index-entry-schema";
 import { readLayout } from "../storage/repositories/index-layout-repository";
 import { listDeclaredLinks } from "../storage/repositories/index-links-repository";
+import {
+  countFeedbackSignalsByRef,
+  countUseByRef,
+  usageRetentionSince,
+} from "../storage/repositories/usage-events-repository";
 import type { Duplicates, Groups } from "./graph-duplicates";
 import { withReadonlyStateDb } from "./readers";
 
@@ -83,7 +88,7 @@ async function readGraph() {
   let closed = false;
   try {
     // An index still being built for the first time has its meta table but not yet its entries.
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'entries'").get())
+    if (!tableExists(db, "entries"))
       return { available: false, note: "The index is still being built. Try again when it finishes.", ...empty };
     const sources = resolveSourceEntries(undefined, loadConfig()).filter((source) => !source.unresolved);
     const rows = applyEntryFilters(getAllEntries(db, undefined, HIDDEN_TYPES), {

@@ -170,7 +170,7 @@ const workflowCreateCommand = defineJsonCommand({
  * a `workflow run` failure into a graceful skip — `RUN_LEASE_HELD` (another
  * live akm process holds THIS run's lock file, `exec/run-workflow.ts`) and
  * `STATE_DB_CONTENDED` (an unrelated akm process is
- * writing state.db right now, `core/state-db.ts`'s BEGIN IMMEDIATE retry
+ * writing state.db right now, `storage/state-db.ts`'s BEGIN IMMEDIATE retry
  * exhaustion). Every other error — a bad flag, an unresolvable target —
  * still fails loudly.
  */

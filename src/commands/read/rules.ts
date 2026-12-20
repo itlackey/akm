@@ -24,17 +24,18 @@ import { compareCodePoints } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
 import { NotFoundError } from "../../core/errors";
 import { type ProjectView, type ResolvedProject, resolveProject } from "../../core/projects";
-import { withStateDbTelemetry } from "../../core/state-db";
 import { warn, warnOnce } from "../../core/warn";
 import { isProposedQuality } from "../../indexer/passes/entry-normalize";
 import { scopeMatchesFilters } from "../../indexer/passes/metadata";
 import { resolveReadSources } from "../../indexer/read-preflight";
 import { indexRowEntry } from "../../indexer/scan/drain-dir";
 import { appliesUnder } from "../../indexer/search/db-search";
-import { insertUsageEvent, resolveUsageEventSource, type UsageEventSource } from "../../indexer/usage/usage-events";
+import { insertUsageEvent, resolveUsageEventSource } from "../../indexer/usage/usage-events";
 import { registerMdRenderer } from "../../output/render-registry";
 import { formatRulesText } from "../../output/text/rules";
 import { TELEMETRY_BUSY_TIMEOUT_MS } from "../../storage/repositories/index-db";
+import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
+import { withStateDbTelemetry } from "../../storage/state-db";
 import {
   assertNamedSourceExists,
   narrowSourcesToName,

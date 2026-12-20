@@ -12,8 +12,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { computeChildInvocationKey } from "../../../src/workflows/exec/child-invocation";
 import { runWorkflowSteps } from "../../../src/workflows/exec/run-workflow";
 import { computeStepWorkList } from "../../../src/workflows/exec/step-work";

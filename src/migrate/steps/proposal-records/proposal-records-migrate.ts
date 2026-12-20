@@ -11,6 +11,7 @@
 
 import fs from "node:fs";
 import { convertLegacyProposalMetadata, isLegacyProposalMetadata } from "../../../commands/proposal/legacy-records";
+import type { Database } from "../../../storage/database";
 import {
   classifyStateDbError,
   getStateDbPath,
@@ -18,8 +19,7 @@ import {
   openStateReadSnapshot,
   withImmediateTransaction,
   withStateDb,
-} from "../../../core/state-db";
-import type { Database } from "../../../storage/database";
+} from "../../../storage/state-db";
 
 export interface ProposalRecordsSummary {
   schemaVersion: 1;

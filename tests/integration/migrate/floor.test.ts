@@ -11,11 +11,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
-import { getStateDbPath } from "../../../src/core/state-db";
-import { belowFloorRemedy, MIGRATION_FLOOR } from "../../../src/migrate/floor";
+import { belowFloorRemedy, MIGRATION_FLOOR } from "../../../src/core/migration-floor";
 import { openDatabase } from "../../../src/storage/database";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
+import { STATE_MIGRATIONS } from "../../../src/storage/state/migrations";
+import { getStateDbPath } from "../../../src/storage/state-db";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 

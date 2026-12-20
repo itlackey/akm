@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { isSqliteContentionError } from "../../src/core/state-db";
+import { isSqliteContentionError } from "../../src/storage/state-db";
 
 describe("isSqliteContentionError (pure, no DB)", () => {
   test("SQLITE_BUSY code is contention", () => {

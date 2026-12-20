@@ -65,29 +65,30 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { belowFloorRemedy, MIGRATION_FLOOR } from "../migrate/floor";
-import { type Database, openDatabase, type SqlValue } from "../storage/database";
-import { openManagedDatabase, withManagedDb } from "../storage/managed-db";
+import { ConfigError, rethrowIfTestIsolationError } from "../core/errors";
+import { belowFloorRemedy, MIGRATION_FLOOR } from "../core/migration-floor";
+import { getDataDir } from "../core/paths";
+import { warnOnce } from "../core/warn";
+import { pkgVersion } from "../version";
+import { type Database, openDatabase, type SqlValue } from "./database";
+import { openManagedDatabase, withManagedDb } from "./managed-db";
 import {
   assertMigrationLedger,
   type Migration,
   type MigrationLedgerState,
+  migrationLedgerExists,
   runMigrations,
-} from "../storage/sqlite-migrations";
-import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
-import { openSqliteReadSnapshot } from "../storage/sqlite-read-snapshot";
-import { pkgVersion } from "../version";
-import { ConfigError, rethrowIfTestIsolationError } from "./errors";
-import { getDataDir } from "./paths";
+} from "./sqlite-migrations";
+import { applyReadonlyPragmas } from "./sqlite-pragmas";
+import { openSqliteReadSnapshot } from "./sqlite-read-snapshot";
 import { convertPathBundleIds, hasPathValuedRows } from "./state/bundle-id-conversion";
 import { STATE_MIGRATIONS } from "./state/migrations";
-import { warnOnce } from "./warn";
 
 export {
   beginImmediateTransaction,
   isSqliteContentionError,
   withImmediateTransaction,
-} from "../storage/sqlite-transaction";
+} from "./sqlite-transaction";
 
 // ── Path helper ──────────────────────────────────────────────────────────────
 
@@ -389,4 +390,17 @@ export function listExistingTableNames(db: Database, names: readonly string[]): 
   return db
     .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${placeholders}) ORDER BY name`)
     .all(...(names as SqlValue[])) as Array<{ name: string }>;
+}
+
+/** Read the migration ledger for the preflight check without running any migrations. */
+export function stateLedgerLength(dbPath: string): number {
+  if (!fs.existsSync(dbPath)) return 0;
+  const db = openDatabase(dbPath, { readonly: true, create: false });
+  try {
+    applyReadonlyPragmas(db);
+    if (!migrationLedgerExists(db)) return 0;
+    return (db.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count;
+  } finally {
+    db.close();
+  }
 }

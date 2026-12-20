@@ -8,8 +8,8 @@
  * carries the new ref, and `--fix` rewrites it: only a ref with a recorded move is ever rewritten.
  */
 
+import { readEvents } from "../../storage/events";
 import { rewritePathTokens } from "../asset/ref-rewrite";
-import { readEvents } from "../events";
 import type { EventEnvelope } from "../events-types";
 import { findFenceRegions } from "./markdown-insertion";
 

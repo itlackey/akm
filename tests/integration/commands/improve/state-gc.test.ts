@@ -35,10 +35,9 @@ import {
   STATE_GC_GRACE_MS,
 } from "../../../../src/commands/improve/loop-stages";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { readEvents } from "../../../../src/core/events";
 import { getDbPath } from "../../../../src/core/paths";
-import { getStateDbPath, openStateDatabase, withStateDb } from "../../../../src/core/state-db";
 import type { Database } from "../../../../src/storage/database";
+import { readEvents } from "../../../../src/storage/events";
 import { closeDatabase, openIndexDatabase } from "../../../../src/storage/repositories/index-connection";
 import { upsertEntry } from "../../../../src/storage/repositories/index-entries-repository";
 import { countAssetOutcomeMissing, upsertAssetOutcome } from "../../../../src/storage/repositories/outcome-repository";
@@ -48,6 +47,7 @@ import {
   stampAssetSalienceMissing,
   upsertAssetSalience,
 } from "../../../../src/storage/repositories/salience-repository";
+import { getStateDbPath, openStateDatabase, withStateDb } from "../../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

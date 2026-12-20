@@ -14,12 +14,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { openDatabase } from "../../../src/storage/database";
 import { closeDatabase, openIndexDatabase } from "../../../src/storage/repositories/index-connection";
 import { getMeta, setMeta } from "../../../src/storage/repositories/index-meta-repository";
 import { VACUUM_PENDING_META } from "../../../src/storage/repositories/index-schema";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { INDEX_DB_VACUUMED_EVENT, readFreelistInfo } from "../../../src/storage/state-db-integrity";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 

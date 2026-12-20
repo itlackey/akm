@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { akmEventsList } from "../../../src/commands/log";
 import { saveConfig } from "../../../src/core/config/config";
-import { appendEvent, readEvents } from "../../../src/core/events";
-import { getStateDbPath } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests } from "../../../src/core/warn";
+import { appendEvent, readEvents } from "../../../src/storage/events";
+import { getStateDbPath } from "../../../src/storage/state-db";
 import { runCliCapture } from "../../_helpers/cli";
 import { type Cleanup, sandboxStashDir, sandboxXdgDataHome } from "../../_helpers/sandbox";
 
