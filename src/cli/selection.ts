@@ -13,9 +13,8 @@
  */
 
 import type { ArgsDef } from "citty";
-import { UsageError } from "../core/errors";
 import { warnOnce } from "../core/warn";
-import type { ConfiguredExecutionSettings } from "../execution/source";
+import { type ExecutionSelection, parseExecutionSelection } from "../execution/flag-values";
 import { getStringArg } from "./parse-args";
 
 export const SELECTION_ARGS = {
@@ -29,27 +28,13 @@ export const RETIRED_ENGINE_ARG = {
   engine: { type: "string", hidden: true, description: "Retired: use --connection or --harness." },
 } as const;
 
-/** What those flags name; a flag that was not passed says nothing. */
-export type SelectionFlags = Pick<ConfiguredExecutionSettings, "connection" | "harness" | "model" | "engine">;
-
-export function selectionFromArgs(args: unknown): SelectionFlags {
-  const connection = getStringArg(args, "connection");
-  const harness = getStringArg(args, "harness");
-  if (connection !== undefined && harness !== undefined) {
-    throw new UsageError("--connection and --harness are mutually exclusive. Pick one.", "INVALID_FLAG_VALUE");
-  }
+export function selectionFromArgs(args: Record<string, unknown>): ExecutionSelection {
+  const selection = parseExecutionSelection(args);
   const engine = getStringArg(args, "engine");
-  if (engine !== undefined) {
-    warnOnce(
-      "retired-flag:--engine",
-      "--engine is retired: use --connection or --harness. For now it names a connection by that name, else a harness.",
-    );
-  }
-  const model = getStringArg(args, "model");
-  return {
-    ...(connection !== undefined ? { connection } : {}),
-    ...(harness !== undefined ? { harness } : {}),
-    ...(engine !== undefined ? { engine } : {}),
-    ...(model !== undefined ? { model } : {}),
-  };
+  if (engine === undefined) return selection;
+  warnOnce(
+    "retired-flag:--engine",
+    "--engine is retired: use --connection or --harness. For now it names a connection by that name, else a harness.",
+  );
+  return { ...selection, engine };
 }

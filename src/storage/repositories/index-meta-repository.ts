@@ -10,7 +10,7 @@
  * layer, not the indexer, so the storage layer owns these primitives.
  */
 
-import type { Diagnostic } from "../../core/adapter/types";
+import type { Diagnostic } from "../../core/lint/diagnostic";
 import type { Database } from "../database";
 import type { IndexDirState } from "./index-entry-types";
 

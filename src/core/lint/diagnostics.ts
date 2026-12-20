@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import type { Diagnostic } from "../adapter/types";
+import type { Diagnostic } from "./diagnostic";
 import { LINT_RULE_FACTS, type LintIssue, type LintIssueType, type LintRuleFacts } from "./types";
 
 /**

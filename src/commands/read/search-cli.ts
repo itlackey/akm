@@ -10,7 +10,6 @@
  * `defineJsonCommand`s, which emit the JSON envelope (stdout/stderr/exit-code).
  */
 
-import { getParsedInvocation } from "../../cli/invocation";
 import { getStringArg, PROJECT_ARG, parsePositiveIntFlag } from "../../cli/parse-args";
 import { fromValues, scopeFilterArg } from "../../cli/search-args";
 import { defineJsonCommand, output, parseAllFlagValues } from "../../cli/shared";
@@ -20,6 +19,7 @@ import { parseBundleRef } from "../../core/asset/asset-ref";
 import { parseMetaRef } from "../../core/asset/stash-meta";
 import { loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
+import { getParsedInvocation } from "../../core/invocation";
 import { resolveProject, withProjectLine } from "../../core/projects";
 import { isoDay } from "../../core/time";
 import { warn } from "../../core/warn";

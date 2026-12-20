@@ -3,18 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { INJECTION_ARGS, resolveInjections } from "../cli/injection-flags";
-import { getParsedInvocation } from "../cli/invocation";
-import { getExactStringArg, parseNonNegativeIntFlag, parseTimeoutValue } from "../cli/parse-args";
+import { getExactStringArg } from "../cli/parse-args";
 import { readPromptStdin } from "../cli/run/agent";
 import { SELECTION_ARGS, selectionFromArgs } from "../cli/selection";
 import { defineJsonCommand, failResult, reportChildExit } from "../cli/shared";
 import { loadConfig } from "../core/config/config";
 import { EXEC_CONFIG_KEY, isExecEnabled } from "../core/config/experimental";
 import { agentFailureCode, ConfigError, UsageError } from "../core/errors";
+import { getParsedInvocation } from "../core/invocation";
 import { stdout } from "../core/stdio";
 import { akmAgentDispatch } from "../execution/agent-dispatch";
 import { childEnvFromFlags } from "../execution/env/child-env";
 import { runProgram } from "../execution/env/injection";
+import { parseNonNegativeIntFlag, parseTimeoutValue } from "../execution/flag-values";
 import { withRetries } from "../execution/retry";
 import { shellCommand } from "../tasks/run/run-native-task";
 

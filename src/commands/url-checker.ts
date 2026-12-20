@@ -3,11 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { concurrentMap } from "../core/concurrent";
-import type { DeadUrl, DeadUrlCoverage } from "../core/improve-types";
 import { systemErrorCode } from "../core/system-error";
 import { urlsInText } from "../core/urls";
-
-export type { DeadUrl, DeadUrlCoverage };
 
 /**
  * URLs are checked `URL_CHECK_CONCURRENCY` at a time via {@link concurrentMap}
@@ -43,6 +40,20 @@ const NETWORK_ERROR_CODES = new Set([
   "ENOTFOUND",
   "EAI_AGAIN",
 ]);
+
+/** A URL reported as dead, with the HTTP status or failure that ended the check. */
+export interface DeadUrl {
+  ref: string;
+  url: string;
+  status: number | "error" | "timeout";
+}
+
+/** URL checks with a result (checked) or a connectivity failure (skipped). Both counts sum to total. */
+export interface DeadUrlCoverage {
+  checked: number;
+  total: number;
+  skipped: number;
+}
 
 export interface DeadUrlCheckResult {
   deadUrls: DeadUrl[];

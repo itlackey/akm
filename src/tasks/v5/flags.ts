@@ -10,8 +10,8 @@
  */
 
 import path from "node:path";
-import { createParsedInvocation, withoutFlags } from "../../cli/invocation";
-import { parseNonNegativeIntFlag } from "../../cli/parse-args";
+import { createParsedInvocation, withoutFlags } from "../../core/invocation";
+import { parseNonNegativeIntFlag } from "../../execution/flag-values";
 import type { InputFlag } from "../../execution/input-contract";
 import { TASK_RUN_VALUE_FLAGS } from "../task-run-reserved-flags";
 import type { TaskV5StartFlags } from "./check";

@@ -23,7 +23,6 @@ import { stateBundleId } from "../../core/bundle-at-dir";
 import { groupBy, toErrorMessage } from "../../core/common";
 import { type AkmConfig, loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
-import type { MemoryPruneCandidate } from "../../core/improve-types";
 import { withAssetMutationLease } from "../../core/index-writer-lock";
 import { runBaseChecks } from "../../core/lint/base-linter";
 import type { LintIssue, LintIssueType } from "../../core/lint/types";
@@ -56,6 +55,7 @@ import { schedulerEnabledRefs, setSchedulerRefEnabled } from "../../tasks/activa
 import { withSchedulerLock } from "../../tasks/scheduler-lock";
 import { pkgVersion } from "../../version";
 import { contentHash } from "../improve/content-hash";
+import type { MemoryPruneCandidate } from "../improve/improve-types";
 import { writeSupersededEdge } from "../improve/memory/memory-belief";
 import { derivedTwinOf, retireCleanupCandidate } from "../improve/memory/memory-improve";
 import { akmTasksDisable, akmTasksEnable, inspectTaskSchedulerBindings } from "../tasks/tasks";

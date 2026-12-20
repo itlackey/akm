@@ -12,8 +12,8 @@
  */
 
 import { conceptIdFromTypeName } from "../../core/asset/resolve-ref";
-import type { ImproveEligibleRef, ImproveExecutionPlan, ImprovePlanGate } from "../../core/improve-types";
 import type { ProcessRoutingRow } from "./improve-strategies";
+import type { ImproveEligibleRef, ImproveExecutionPlan, ImprovePlanGate } from "./improve-types";
 import { parseMemoryName } from "./memory/derived-ref";
 
 export interface EffectiveRefSelection {

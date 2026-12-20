@@ -20,15 +20,7 @@ import { collectCredentialValues } from "../../core/config/credentials";
 import { ConfigError, rethrowIfTestIsolationError, UsageError } from "../../core/errors";
 import { appendEvent, type EventsContext } from "../../core/events";
 import type { LockOwnership } from "../../core/file-lock";
-import type {
-  AkmImproveResult,
-  ImproveActionMode,
-  ImproveActionResult,
-  ImproveEligibleRef,
-  ImproveIndexSnapshot,
-  ImproveMemoryCleanupResult,
-} from "../../core/improve-types";
-import { classifyImproveAction, foldDistillSkipped } from "../../core/improve-types";
+import { classifyImproveAction, type ImproveActionMode } from "../../core/improve-action";
 import { resolveMutationTarget } from "../../core/mutation-target";
 import { getDbPath, getStashLocksDir, getStateDbPathInDataDir } from "../../core/paths";
 import { redactSensitiveText } from "../../core/redaction";
@@ -85,6 +77,14 @@ import {
   resolveImprovePlan,
   resolveImproveStrategy,
 } from "./improve-strategies";
+import type {
+  AkmImproveResult,
+  ImproveActionResult,
+  ImproveEligibleRef,
+  ImproveIndexSnapshot,
+  ImproveMemoryCleanupResult,
+} from "./improve-types";
+import { foldDistillSkipped } from "./improve-types";
 import { buildImproveUsageReport } from "./improve-usage-report";
 import { improveLockPath, releaseImproveLock, tryAcquireImproveLock } from "./locks";
 import { runImproveLoopStage, runImprovePostLoopStage } from "./loop-stages";

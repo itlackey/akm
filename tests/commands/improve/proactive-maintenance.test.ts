@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import type { ImproveEligibleRef } from "../../../src/commands/improve/improve-types";
 import {
   DEFAULT_DUE_DAYS,
   DEFAULT_MAX_PER_RUN,
@@ -16,7 +17,6 @@ import {
 } from "../../../src/commands/improve/proactive-maintenance";
 import { computeSalience, DEFAULT_TYPE_ENCODING_WEIGHTS } from "../../../src/commands/improve/salience";
 import { typeForStashDir } from "../../../src/core/asset/asset-placement";
-import type { ImproveEligibleRef } from "../../../src/core/improve-types";
 
 const NOW = Date.parse("2026-06-14T00:00:00.000Z");
 const DAY = 86_400_000;

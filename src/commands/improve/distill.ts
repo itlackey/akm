@@ -31,7 +31,6 @@ import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
 import { getImproveProcessConfig, loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { appendEvent, type EventsContext, readEvents } from "../../core/events";
-import type { AkmDistillResult, DistillOutcome } from "../../core/improve-types";
 import { lintLessonContent } from "../../core/lesson-lint";
 import { parseEmbeddedJsonResponse } from "../../core/parse";
 import { getDbPath } from "../../core/paths";
@@ -74,6 +73,7 @@ import { buildClsContext, DEFAULT_CLS_ADJACENT_COUNT } from "./distill-guards";
 import { assessMemoryKnowledgePromotionCandidate, deriveKnowledgeRef } from "./distill-promotion-policy";
 import { buildRefVocabulary, scoreEncodingSalience } from "./encoding-salience";
 import { resolveImproveStrategy, resolveProcessEnabled } from "./improve-strategies";
+import type { AkmDistillResult, DistillOutcome } from "./improve-types";
 import { recordLedgerAttempt } from "./ledger";
 import { computeSalience, upsertAssetSalience } from "./salience";
 import {

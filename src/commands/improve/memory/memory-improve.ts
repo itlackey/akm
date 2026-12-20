@@ -13,6 +13,11 @@ import { type AssetWriter, conceptIdAtFile, writeAssets } from "../../../core/as
 import { bundleAt } from "../../../core/bundle-at-dir";
 import { asNonEmptyString, groupBy, stringArray } from "../../../core/common";
 import { assetNotFound } from "../../../core/errors";
+import { DERIVED_SUFFIX } from "../../../core/recognition-util";
+import { beginWriteProvenance, recordWrittenPath } from "../../../core/write-provenance";
+import { resolveWritable, writeTargetAt } from "../../../core/write-source";
+import { listMemories } from "../../../indexer/passes/memory-inference";
+import { contentHash } from "../content-hash";
 import type {
   ArchivedMemoryCleanupRecord,
   MemoryBeliefState,
@@ -22,12 +27,7 @@ import type {
   MemoryPruneCandidate,
   MemoryPruneReason,
   RelativeDateCandidate,
-} from "../../../core/improve-types";
-import { DERIVED_SUFFIX } from "../../../core/recognition-util";
-import { beginWriteProvenance, recordWrittenPath } from "../../../core/write-provenance";
-import { resolveWritable, writeTargetAt } from "../../../core/write-source";
-import { listMemories } from "../../../indexer/passes/memory-inference";
-import { contentHash } from "../content-hash";
+} from "../improve-types";
 import { isDerivedMemory, memoryIdentityRef, parseMemoryName, resolveParentRef } from "./derived-ref";
 
 export interface MemoryCleanupPlan {

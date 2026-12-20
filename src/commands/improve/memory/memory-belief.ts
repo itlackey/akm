@@ -18,7 +18,7 @@ import { editFrontmatter } from "../../../core/asset/frontmatter";
 import type { AssetWriter } from "../../../core/assets/write";
 import { assetNotFound } from "../../../core/errors";
 
-export type { MemoryBeliefState, MemoryBeliefStateTransition } from "../../../core/improve-types";
+export type { MemoryBeliefState, MemoryBeliefStateTransition } from "../improve-types";
 export type { MemoryBeliefTransitionLogRecord } from "./memory-improve";
 
 /**

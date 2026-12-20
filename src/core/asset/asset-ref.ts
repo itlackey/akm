@@ -5,6 +5,12 @@
 import path from "node:path";
 import { UsageError } from "../errors";
 
+/** Stable bundle name (workspace identity); the optional ref prefix. */
+export type BundleId = string;
+
+/** `"[<bundle>//]<concept-id>"` — the ref grammar. */
+export type ItemRef = string;
+
 // ── Validation ──────────────────────────────────────────────────────────────
 
 const REF_FORM_HINT =

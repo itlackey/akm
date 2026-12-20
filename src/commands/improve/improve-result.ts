@@ -2,15 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { cloneExecutionJsonObject } from "../execution/json";
-import { isRecord } from "./common";
-import { IMPROVE_PROCESS_NAMES } from "./config/engine-semantics";
+import { isRecord } from "../../core/common";
+import { IMPROVE_PROCESS_NAMES } from "../../core/config/engine-semantics";
+import { cloneExecutionJsonObject } from "../../execution/json";
 import type { AkmImproveResult } from "./improve-types";
 
-export type ImproveResultEnvelope = AkmImproveResult;
-
 export interface DecodedImproveResult {
-  envelope: ImproveResultEnvelope;
+  envelope: AkmImproveResult;
   strategy: string;
 }
 

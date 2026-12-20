@@ -17,8 +17,6 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseTimeoutValue } from "../../cli/parse-args";
-import { selectionFromArgs } from "../../cli/selection";
 import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import type { Asset } from "../../core/assets/read";
 import { loadConfig } from "../../core/config/config";
@@ -38,6 +36,7 @@ import {
 } from "../../execution/command-execution";
 import { buildChildEnv } from "../../execution/env/child-env";
 import { ensureWorkingFolder, resolveInjectionRefs, runProgram } from "../../execution/env/injection";
+import { type ExecutionSelection, parseExecutionSelection, parseTimeoutValue } from "../../execution/flag-values";
 import {
   applyInputDefaults,
   type InputFlag,
@@ -730,7 +729,7 @@ async function runAgentStep(
   run: { env: Record<string, string>; cwd: string; timeoutMs: number },
   sink: Sink,
 ): Promise<Done> {
-  const selection = selectionFromArgs({
+  const selection = parseExecutionSelection({
     harness: option(document, step, "harness"),
     connection: option(document, step, "connection"),
     model: option(document, step, "model"),
@@ -807,7 +806,7 @@ async function dispatchPromptAsset(
   context: Context,
   step: TaskSourceV5Step,
   text: string,
-  selection: ReturnType<typeof selectionFromArgs>,
+  selection: ExecutionSelection,
   run: { env: Record<string, string>; cwd: string; timeoutMs: number },
 ) {
   const prepared = await prepareCommandInvocation({

@@ -21,7 +21,7 @@
 // `tests/_helpers/cli.ts` uses for the same reason.
 
 import { describe, expect, test } from "bun:test";
-import { getParsedInvocation, parseAllFlagValues } from "../../src/cli/invocation";
+import { getParsedInvocation, parseAllFlagValues } from "../../src/core/invocation";
 import { hasBooleanFlag, parseFlagValue } from "../../src/output/context";
 
 function withArgv<T>(userArgs: string[], fn: () => T): T {

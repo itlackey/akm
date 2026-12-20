@@ -10,7 +10,7 @@
  * those defaults under their explicit flags, one kind at a time.
  */
 
-import type { ScopeFilters } from "./adapter/types";
+import type { ScopeFilters } from "./asset/index-document";
 import { isWithin, safeRealpath } from "./common";
 import type { AkmConfig } from "./config/config-types";
 import { expandProjectPath, NO_PROJECT, type ProjectConfig } from "./config/schema/projects";

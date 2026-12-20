@@ -14,8 +14,8 @@
  * boundary, so it does not join an import cycle.
  */
 
+import type { IndexDocument } from "../../core/asset/index-document";
 import { warn } from "../../core/warn";
-import type { IndexDocument } from "../../indexer/passes/metadata";
 import type { DbIndexedEntry } from "./index-entry-types";
 
 /**

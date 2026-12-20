@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { warnDeprecatedUse, warnWorkflowUse } from "../../src/cli/deprecations";
-import { _resetParsedInvocationForTests, setParsedInvocation } from "../../src/cli/invocation";
+import { _resetParsedInvocationForTests, setParsedInvocation } from "../../src/core/invocation";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 

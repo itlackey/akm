@@ -4,7 +4,6 @@
 
 import { toErrorMessage } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
-import { EXTRACT_INFRASTRUCTURE_SKIP_REASONS } from "../../core/improve-types";
 import { listPendingStateMigrations, type StateDatabaseMigrationReport } from "../../core/state-db";
 import { learningStatus } from "../../setup/learning";
 import type { ExtractOutcomeCount } from "../../storage/repositories/extract-sessions-repository";
@@ -14,6 +13,7 @@ import {
   type StateDbIntegrityResult,
 } from "../../storage/state-db-integrity";
 import { resolveImproveStrategy, resolveProcessEnabled } from "../improve/improve-strategies";
+import { EXTRACT_INFRASTRUCTURE_SKIP_REASONS } from "../improve/improve-types";
 import { resolveProposalQueueTarget } from "../proposal/repository";
 import type { ImproveRunOutcomes, TaskRunCounts } from "./improve-metrics";
 import { type SemanticSearchState, semanticSearchCheck } from "./semantic-search-check";

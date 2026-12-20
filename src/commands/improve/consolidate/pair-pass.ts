@@ -40,13 +40,6 @@ import type { AkmConfig } from "../../../core/config/config";
 import { SHIPPED_ALIAS } from "../../../core/config/model-aliases";
 import { UsageError } from "../../../core/errors";
 import { runGit } from "../../../core/git-run";
-import type {
-  ConsolidatePairJudgeLabel,
-  ConsolidatePairPassResult,
-  PairDeferral,
-  PairFailure,
-  PairFailureKind,
-} from "../../../core/improve-types";
 import { parseEmbeddedJsonResponse } from "../../../core/parse";
 import { DERIVED_SUFFIX } from "../../../core/recognition-util";
 import { redactErrorBody } from "../../../core/redaction";
@@ -81,6 +74,13 @@ import {
 import type { AkmConsolidateOptions } from "../consolidate";
 import { contentHash, stripFrontmatterBody } from "../content-hash";
 import { resolveImproveExecution } from "../execution";
+import type {
+  ConsolidatePairJudgeLabel,
+  ConsolidatePairPassResult,
+  PairDeferral,
+  PairFailure,
+  PairFailureKind,
+} from "../improve-types";
 import { indexedAsset, indexedContent, indexedModifiedMs } from "../indexed-asset";
 import { loadLedgerSnapshot, PAIR_PASS_LEDGER_SOURCE, recordLedgerAttempt, stripBundle } from "../ledger";
 import { isInRetrievalScope, loadRetrievalScope } from "../retrieval-scope";

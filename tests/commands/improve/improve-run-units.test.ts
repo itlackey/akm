@@ -15,7 +15,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { buildDryRunResult, buildLockSkippedResult } from "../../../src/commands/improve/improve";
-import type { ImproveEligibleRef } from "../../../src/core/improve-types";
+import type { ImproveEligibleRef } from "../../../src/commands/improve/improve-types";
 
 describe("buildLockSkippedResult — the P2 envelope", () => {
   test("field-exact skip envelope, runId conditional", () => {

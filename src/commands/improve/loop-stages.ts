@@ -10,12 +10,6 @@ import { daysToMs } from "../../core/common";
 import { type AkmConfig, type ImproveProfileConfig, loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { appendEvent, type EventsContext } from "../../core/events";
-import {
-  type AkmDistillResult,
-  type ImproveActionResult,
-  type ImproveEligibleRef,
-  reflectMode,
-} from "../../core/improve-types";
 import { openLogsDatabase, purgeOldTaskLogs } from "../../core/logs-db";
 import { getDbPath, getTaskLogDir } from "../../core/paths";
 import { withStateDb } from "../../core/state-db";
@@ -63,6 +57,7 @@ import type {
   ImproveScope,
 } from "./improve-run-types";
 import { type ResolvedImprovePlan, shouldSkipRef } from "./improve-strategies";
+import { type AkmDistillResult, type ImproveActionResult, type ImproveEligibleRef, reflectMode } from "./improve-types";
 import { plannedAsset } from "./indexed-asset";
 import { type ImproveLedgerOutcome, recordLedgerAttempt, stateKey, stripBundle } from "./ledger";
 import type { applyMemoryCleanup } from "./memory/memory-improve";

@@ -24,6 +24,7 @@ import {
   resolveImproveScope,
 } from "../../../../src/commands/improve/eligibility";
 import { akmImprove } from "../../../../src/commands/improve/improve";
+import type { AkmDistillResult, AkmReflectResult } from "../../../../src/commands/improve/improve-types";
 import { stateKey } from "../../../../src/commands/improve/ledger";
 import { buildSnapshotManifest } from "../../../../src/commands/improve/preparation";
 import type { AssetSalienceRow } from "../../../../src/commands/improve/salience";
@@ -36,7 +37,6 @@ import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import { saveConfig } from "../../../../src/core/config/config";
 import type { ConfigError } from "../../../../src/core/errors";
 import { appendEvent, readEvents } from "../../../../src/core/events";
-import type { AkmDistillResult, AkmReflectResult } from "../../../../src/core/improve-types";
 import { openStateDatabase } from "../../../../src/core/state-db";
 import { _setWarnSinkForTests } from "../../../../src/core/warn";
 import { akmIndex } from "../../../../src/indexer/indexer";

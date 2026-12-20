@@ -3,11 +3,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import fs from "node:fs";
-import type { BundleSourceRef } from "../adapter/types";
 import { stalePathRoots } from "../asset/stale-path";
 import type { AkmConfig } from "../config/config";
 import { bundleLintSkip } from "./bundle-skip";
 import { type MovedRefs, type ReadMoves, readMovedRefs } from "./moved-refs";
+
+/** A configured bundle: where it is and the id its qualified refs name it by. */
+export interface BundleSourceRef {
+  registryId?: string;
+  bundleId: string;
+  path?: string;
+}
 
 /** What the base checks need to know about the bundle a file sits in, however the file's text was obtained. */
 export interface LintScope {

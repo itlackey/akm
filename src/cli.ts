@@ -51,13 +51,8 @@ import { warnDeprecatedUse } from "./cli/deprecations";
 import {
   type CittyArgsDefinitionForScan,
   cittyComparableName,
-  createParsedInvocation,
   findCittyTopLevelCommandIndex,
-  getParsedInvocation,
-  type ParsedInvocation,
-  parseAllFlagValues,
   resolveHelpMigrateVersionArg,
-  setParsedInvocation,
 } from "./cli/invocation";
 import {
   defineGroupCommand,
@@ -93,6 +88,13 @@ import { akmTasksDoctor } from "./commands/tasks/tasks";
 import { clearAdapterCaches } from "./core/assets/gate";
 import { embedPendingWrites } from "./core/assets/type";
 import { closestMatch } from "./core/closest-match";
+import {
+  createParsedInvocation,
+  getParsedInvocation,
+  type ParsedInvocation,
+  parseAllFlagValues,
+  setParsedInvocation,
+} from "./core/invocation";
 import { isTerminal, stdout } from "./core/stdio";
 import "./commands/health/renderers";
 import "./commands/metrics/md-report";
@@ -542,18 +544,16 @@ const doctorCommand = defineCommand({
   setup({ rawArgs }) {
     const index = findCittyTopLevelCommandIndex(rawArgs, doctorScanArgs);
     const subcommand = index >= 0 ? rawArgs[index] : undefined;
+    const ownArgs = getParsedInvocation().ownArgsOf(rawArgs);
     if (subcommand === undefined) {
-      assertKnownFlags(scanRoot(["doctor"], healthCommand as FlagScanCommand), [
-        "doctor",
-        ...getParsedInvocation().ownArgsOf(rawArgs),
-      ]);
+      assertKnownFlags(scanRoot(["doctor"], healthCommand as FlagScanCommand), ["doctor", ...ownArgs]);
       return;
     }
     if (!(subcommand in doctorSubCommands)) return;
     // Citty discards parent options when dispatching a child. Only global
     // options work before the child; they are already read from the invocation.
     try {
-      assertKnownFlags({ args: GLOBAL_OUTPUT_ARGS }, getParsedInvocation().ownArgsOf(rawArgs).slice(0, index));
+      assertKnownFlags({ args: GLOBAL_OUTPUT_ARGS }, ownArgs.slice(0, index));
     } catch (error) {
       if (!(error instanceof UsageError)) throw error;
       throw new UsageError(
@@ -562,9 +562,7 @@ const doctorCommand = defineCommand({
         `Use \`akm doctor ${subcommand} <options>\`; health options belong to bare \`akm doctor\`.`,
       );
     }
-    let childArgs = getParsedInvocation()
-      .ownArgsOf(rawArgs)
-      .slice(index + 1);
+    let childArgs = ownArgs.slice(index + 1);
     if (subcommand === "info") {
       // The root already warned about unknown info flags, except health flags
       // it treated as inherited. Warn about those once here, without refusing.

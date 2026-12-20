@@ -46,10 +46,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { registerTestRoot } from "../scripts/sweep-test-tmp";
-
-import { _resetParsedInvocationForTests } from "../src/cli/invocation";
 import { resetConfigCache } from "../src/core/config/config";
 import { _setAssetMutationLeaseSyncTimingForTests } from "../src/core/index-writer-lock";
+import { _resetParsedInvocationForTests } from "../src/core/invocation";
 import { clearLogFile, resetVerbose, setQuiet } from "../src/core/warn";
 import { agentRuntime } from "../src/integrations/agent/runtime";
 import { HARNESS_REGISTRY } from "../src/integrations/harnesses";
