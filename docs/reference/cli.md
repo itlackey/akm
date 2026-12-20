@@ -584,9 +584,10 @@ a sync that writes them says so in `warnings`. `akm migrate apply` makes the sam
 switch (its `scheduler` step, under [migrate](#migrate)).
 
 `akm doctor explain <ref>` takes a task ref or id (`--bundle` selects the
-bundle), or a workflow ref (`workflows/<name>`), and prints the same secret-free,
-read-only plan as `akm task explain` or `akm workflow plan`. It never runs
-anything. For a [version 5 task](tasks.md#task-source-v5-experimental) it takes
+bundle), or a workflow ref. Use `workflows/<name>` for a workflow in a native
+AKM bundle and `<bundle>//<name>` in a standalone workflow bundle. It prints
+the same secret-free, read-only plan as `akm task explain` or `akm workflow plan`
+and never runs anything. For a [version 5 task](tasks.md#task-source-v5-experimental) it takes
 the input flags and `--env`, `--secret` and `--timeout` of a start, runs the check
 a start makes, and lists the steps and each schedule entry's `env`, `secret` and
 `timeout`. Each schedule entry is checked as `akm doctor scheduler sync` checks it:
@@ -2029,7 +2030,10 @@ replace.
 
 Upgrade `akm` itself to the latest release. Standalone binaries are downloaded,
 checksummed, and staged before replacement; npm, Bun, and pnpm global installs
-use their package manager.
+use their package manager. If the package manager succeeds but `akm --version`
+reports a different version than requested, the result includes
+`installationFailed: true`. AKM runs migrations, leaves plugins unchanged
+and exits 1.
 
 Upgrade replaces the installed program when a newer release exists, then runs
 `akm migrate apply` — the migrator that shipped with whatever is now installed
@@ -4420,8 +4424,9 @@ akm proposal extract --sessions claude --location /custom/path --session-id <id>
 `--auto` iterates `getAvailableHarnesses()` — every harness with a detectable
 session-log location on the current machine — and returns an aggregated
 `extract-auto-result` envelope (`harnessesProcessed`, `totalProposals`,
-per-harness `results`); the run exits non-zero only when every harness
-failed.
+per-harness `results`). The command exits 1 if any harness fails or if
+extraction is enabled and no harness is available. Disabled extraction
+still succeeds with zero available harnesses.
 
 The `codex` harness reads Codex's rollout files under `$CODEX_HOME/sessions`
 (`~/.codex/sessions` by default; `--location` points at another rollout
