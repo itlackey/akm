@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { proposalBodyHash } from "../../../src/commands/improve/content-hash";
 import { akmProposalAccept } from "../../../src/commands/proposal/proposal";
 import { getProposal, listProposals } from "../../../src/commands/proposal/repository";
 import { resetConfigCache } from "../../../src/core/config/config";
@@ -419,6 +420,7 @@ describe("archived proposals recorded without a change envelope", () => {
       expect(result.unified).toContain("-Current body.");
       expect(result.unified).toContain("+Body.");
       expect(rawMetadata(DONE_ID)).toEqual({});
+      expect(() => proposalBodyHash(getProposal(stash, DONE_ID))).toThrow("Proposal primary change has no content.");
     });
   }
 
@@ -436,7 +438,68 @@ describe("archived proposals recorded without a change envelope", () => {
     });
     const detail = getWorkspaceProposal({ id: DONE_ID });
     expect(detail.proposal.ref).toBe("work//secret:archived");
-    expect(detail.diff).toMatchObject({ redacted: true, before: null, after: null });
+    expect(detail.diff).toBeNull();
+    expect(detail.diffError).toContain("predates concept IDs");
     expect(JSON.stringify(detail)).not.toContain("synthetic-private-value");
+  });
+
+  for (const ref of ["work//env/archived", "work//secret:archived"]) {
+    test(`CLI show and diff refuse to expose sensitive bytes for ${ref}`, async () => {
+      setArchived("accepted", ref, "---\nsynthetic-proposed-value: [\n---\n", {
+        backupContent: "synthetic-backup-value",
+        ...(ref.includes(":") ? { proposedTarget: { source: "work" } } : {}),
+      });
+      const db = openStateDatabase(getStateDbPath());
+      try {
+        db.prepare("UPDATE proposals SET frontmatter_json = ? WHERE id = ?").run(
+          JSON.stringify({ description: "synthetic-frontmatter-value" }),
+          DONE_ID,
+        );
+      } finally {
+        db.close();
+      }
+      fs.mkdirSync(path.join(stash, "env"), { recursive: true });
+      fs.writeFileSync(path.join(stash, "env/archived.env"), "PRIVATE_VALUE=synthetic-live-value\n");
+
+      const detail = getWorkspaceProposal({ id: DONE_ID });
+      expect(detail.proposal.payload.frontmatter).toBeNull();
+      expect(JSON.stringify(detail)).not.toMatch(/synthetic-(proposed|backup|frontmatter|live)-value/);
+
+      expect(detail.validation.findings).toEqual([
+        { kind: "sensitive-content", message: "Validation details are hidden for sensitive content." },
+      ]);
+
+      const listed = await runCliCapture(["proposal", "list", "--status=accepted", "--detail=full", "--format=json"]);
+      expect(listed.code).toBe(0);
+      expect(JSON.parse(listed.stdout).proposals).toContainEqual(
+        expect.objectContaining({ id: DONE_ID, ref, status: "accepted" }),
+      );
+      expect(listed.stdout + listed.stderr).not.toMatch(/synthetic-(proposed|backup|frontmatter|live)-value/);
+
+      for (const format of ["json", "text"]) {
+        for (const verb of ["show", "diff"]) {
+          const { code, stdout, stderr } = await runCliCapture([
+            "proposal",
+            verb,
+            DONE_ID,
+            "--detail=full",
+            `--format=${format}`,
+          ]);
+          expect(code).not.toBe(0);
+          expect(stdout + stderr).toContain("Env and secret values");
+          expect(stdout + stderr).not.toMatch(/synthetic-(proposed|backup|frontmatter|live)-value/);
+        }
+      }
+    });
+  }
+
+  test("a colon ref with a proposed target still cannot produce a diff", async () => {
+    setArchived("accepted", "work//knowledge:archived", NOTE, { proposedTarget: { source: "work" } });
+    const show = await runCliCapture(["proposal", "show", DONE_ID, "--format=json", "--detail=full"]);
+    expect(show.code).toBe(0);
+    expect(JSON.parse(show.stdout).proposal.payload.content).toBe(NOTE);
+    const diff = await runCliCapture(["proposal", "diff", DONE_ID]);
+    expect(diff.code).not.toBe(0);
+    expect(diff.stdout + diff.stderr).toContain("predates concept IDs");
   });
 });

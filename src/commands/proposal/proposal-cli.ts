@@ -21,6 +21,7 @@ import type { LoweringNotice } from "../../execution/resolved-request";
 import { installLlmUsagePersistenceIfAbsent } from "../../llm/usage-persist";
 import { withLlmStage } from "../../llm/usage-telemetry";
 import { proposalWaitingSince } from "../../proposals/proposal-types";
+import { proposalContainsSensitiveContent } from "../../proposals/sensitive-content";
 import { resolveImproveExecution } from "../improve/execution";
 import { extractCommand } from "../improve/extract-cli";
 import { resolveImproveStrategy } from "../improve/improve-strategies";
@@ -95,7 +96,12 @@ const proposalListCommand = defineJsonCommand({
       generator: args.generator,
       includeArchive: status === "accepted" || status === "rejected" || status === "reverted",
     });
-    output("proposal-list", result);
+    const proposals = result.proposals.map((proposal) => {
+      if (!proposalContainsSensitiveContent(proposal)) return proposal;
+      const { payload: _payload, ...metadata } = proposal;
+      return metadata;
+    });
+    output("proposal-list", { ...result, proposals });
   },
 });
 
