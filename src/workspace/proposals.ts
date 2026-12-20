@@ -22,6 +22,7 @@ import { resolveStashDir } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { AkmError, NotFoundError, UsageError } from "../core/errors";
 import { resolveWriteTarget } from "../core/write-source";
+import { legacyProposalRefType } from "../proposals/legacy-records";
 import { isRetireProposal, type Proposal, proposalWaitingSince } from "../proposals/proposal-types";
 import { readRecentCommits } from "../sources/providers/git-read";
 import { classifyOutcome, decidedAt, weekOf } from "./derive";
@@ -136,10 +137,9 @@ export function list(input: ListInput = {}) {
 
 /** True when the proposal's target is an env or secret asset, whose content never leaves the machine's files via the UI. */
 function targetsSensitiveAsset(proposal: Proposal): boolean {
-  const ref = proposal.changes[0]?.ref;
-  if (ref === undefined) return false;
+  const ref = proposal.changes[0]?.ref ?? proposal.ref;
   try {
-    const { type } = parsePlacementRef(ref);
+    const type = legacyProposalRefType(ref) ?? parsePlacementRef(ref).type;
     return type === "env" || type === "secret";
   } catch {
     return false;

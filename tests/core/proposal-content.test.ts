@@ -26,10 +26,14 @@ describe("proposalContent", () => {
 
   test("a malformed create/update with no `content` still throws (genuine corruption)", () => {
     const changes: ProposalChange[] = [{ ref: "main//memories/a", op: "update" }];
-    expect(() => proposalContent({ changes })).toThrow();
+    expect(() => proposalContent({ changes, status: "accepted", payload: { content: "body" } })).toThrow();
   });
 
   test("no changes at all still throws", () => {
     expect(() => proposalContent({ changes: [] })).toThrow();
+  });
+
+  test("a pending proposal with only a stored body still throws", () => {
+    expect(() => proposalContent({ changes: [], status: "pending", payload: { content: "body" } })).toThrow();
   });
 });
