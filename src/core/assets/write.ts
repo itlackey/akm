@@ -39,7 +39,7 @@ import {
   recordWriteTargetPath,
 } from "../write-source";
 import { type Asset, assetOf, readFrom } from "./asset";
-import { type AssetBundle, assetBundleOf, type BundleAddress, bundleFor, bundleNameOf } from "./bundle";
+import { type AssetBundle, assetBundleOf, type BundleAddress, bundleFor } from "./bundle";
 import { forgetIndexedAsset, refreshIndexedAsset } from "./index-rows";
 import { assetRevision } from "./read";
 import { assetType } from "./type";
@@ -191,15 +191,6 @@ export function addressOf(bundle: BundleAddress, ref: string): AssetAddress {
 export function fileOfRef(bundle: BundleAddress, ref: string): string | undefined {
   const held = bundleFor(bundle);
   return held.isStore ? undefined : addressIn(held, ref).file;
-}
-
-/**
- * The ref of the asset an old stored record named by a bundle-relative path (`changes[].path`), for converters only
- * (§8.4). Valid when no file holds the asset any more; undefined when the path is no asset's.
- */
-export function legacyRefOf(bundle: BundleAddress, relPath: string): string | undefined {
-  const conceptId = bundleFor(bundle).identifyKey(relPath);
-  return conceptId === null ? undefined : makeBundleRef(bundleNameOf(bundle), conceptId);
 }
 
 /**

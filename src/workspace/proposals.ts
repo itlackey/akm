@@ -13,16 +13,16 @@ import {
   akmProposalRevert,
   type ProposalAcceptResult,
 } from "../commands/proposal/proposal";
-import { isRetireProposal, type Proposal, proposalWaitingSince } from "../commands/proposal/proposal-types";
 import { resolveProposalIdIn } from "../commands/proposal/repository";
 import { validateProposal } from "../commands/proposal/validators/proposals";
 import { parsePlacementRef } from "../core/asset/resolve-ref";
+import { listStateProposals } from "../core/assets/proposal-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { AkmError, NotFoundError, UsageError } from "../core/errors";
 import { resolveWriteTarget } from "../core/write-source";
-import { listStateProposals } from "../storage/repositories/proposals-repository";
+import { isRetireProposal, type Proposal, proposalWaitingSince } from "../proposals/proposal-types";
 import { classifyOutcome, decidedAt, weekOf } from "./derive";
 import { readRecentCommits } from "./git-read";
 import { interactive } from "./lease";

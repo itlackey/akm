@@ -32,10 +32,13 @@
 
 import type fs from "node:fs";
 import type { TocHeading } from "../asset/markdown";
+import type { StashEntryScope } from "../asset/scope";
 import type { StalePathFields } from "../asset/stale-path";
 import type { AkmConfig } from "../config/config-types";
 import type { EventEnvelope } from "../events-types";
 import type { AssetEntry } from "./bundle-adapter";
+
+export type { StashEntryScope } from "../asset/scope";
 
 // ── §1.1 — bundle model ─────────────────────────────────────────────────────
 
@@ -150,25 +153,6 @@ export interface AssetParameter {
   description?: string;
   required?: boolean;
   default?: string;
-}
-
-/**
- * Multi-tenant / multi-agent scope keys. All four fields are optional;
- * persisted as the canonical top-level frontmatter keys
- * `scope_user`, `scope_agent`, `scope_run`, `scope_channel`.
- *
- * This shape is the wire-level scope contract — the CLI's `--user`,
- * `--agent`, `--run`, `--channel` flags map into these fields, and
- * `akm search --filter user=…` queries against them.
- *
- * Memories written before scope flags shipped have no scope keys at all;
- * unfiltered queries continue to surface them.
- */
-export interface StashEntryScope {
-  user?: string;
-  agent?: string;
-  run?: string;
-  channel?: string;
 }
 
 /** Allowed keys in the `--filter k=v` flag (used by `akm search` and `akm curate`). */

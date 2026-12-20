@@ -4,11 +4,11 @@
 
 import type { LlmUsageCrossTabRow } from "../commands/health/types";
 import type { EngineUnavailableProcess, ProcessRoutingRow } from "../commands/improve/improve-strategies";
-import type { EligibilitySource, Proposal } from "../commands/proposal/proposal-types";
 import type { LoweringNotice } from "../execution/resolved-request";
 import type { MemoryInferenceResult } from "../indexer/passes/memory-inference";
 import type { RunnerSpec } from "../integrations/agent/runner";
 import type { AgentFailureReason } from "../integrations/agent/spawn";
+import type { EligibilitySource, Proposal } from "../proposals/proposal-types";
 import { assertNever } from "./assert";
 
 // ── Memory-cleanup domain types (moved DOWN from commands/improve/memory,

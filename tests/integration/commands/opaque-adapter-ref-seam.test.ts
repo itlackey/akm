@@ -26,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveImproveScope } from "../../../src/commands/improve/eligibility";
+import { loadLegacyProposalBundles } from "../../../src/core/assets/proposal-records";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { resolveAssetPath } from "../../../src/indexer/path-resolver";
@@ -106,7 +107,7 @@ describe("Q-07 / D11 — opaque adapter conceptIds at the ref-consuming commands
     const row: ProposalRow = {
       id: "prop-opaque-1",
       bundle_id: "stash",
-      ref: "adversarial//tables/customers",
+      ref: "adversarial//tables/legacy-customers",
       status: "pending",
       source: "propose",
       created_at: "2026-07-27T00:00:00.000Z",
@@ -115,13 +116,11 @@ describe("Q-07 / D11 — opaque adapter conceptIds at the ref-consuming commands
       frontmatter_json: null,
       metadata_json: JSON.stringify({
         proposedTarget: { source: "adversarial" },
-        changes: [{ path: "tables/customers.md", op: "update" }],
+        changes: [{ path: conceptPath, op: "update" }],
       }),
     };
-    // Pre-fix, `currentProposalRef` reconstructed `conceptIdFromTypeName("tables",
-    // "customers")` → the bare-name fallback "customers" (losing "tables/"),
-    // which no longer equalled the stored ref and threw "not canonical".
-    const proposal = proposalRowToProposal(row);
-    expect(proposal.ref).toBe("adversarial//tables/customers");
+    const proposal = proposalRowToProposal(row, loadLegacyProposalBundles);
+    expect(proposal.ref).toBe("adversarial//tables/legacy-customers");
+    expect(proposal.changes[0]?.ref).toBe("adversarial//tables/customers");
   });
 });

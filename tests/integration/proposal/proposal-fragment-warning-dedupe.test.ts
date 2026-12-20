@@ -19,10 +19,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { listStateProposals } from "../../../src/core/assets/proposal-records";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
-import { listStateProposals } from "../../../src/storage/repositories/proposals-repository";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 import { withSeam } from "../../_helpers/seams";
 
@@ -89,7 +89,9 @@ describe("listStateProposals — unparseable-row warning is deduped per row per 
         for (let i = 0; i < 3; i++) {
           const db = openStateDatabase(file);
           try {
-            const proposals = listStateProposals(db, { bundleId: stateBundleId(path.resolve(storage.stashDir)) });
+            const proposals = listStateProposals(db, {
+              bundleId: stateBundleId(path.resolve(storage.stashDir)),
+            });
             // The well-formed row is always returned; the two broken rows never are.
             expect(proposals.map((p) => p.id)).toEqual(["healthy-row"]);
           } finally {

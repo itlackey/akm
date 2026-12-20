@@ -20,6 +20,7 @@ import { mergeNotices } from "../../execution/notices";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import { installLlmUsagePersistenceIfAbsent } from "../../llm/usage-persist";
 import { withLlmStage } from "../../llm/usage-telemetry";
+import { proposalWaitingSince } from "../../proposals/proposal-types";
 import { resolveImproveExecution } from "../improve/execution";
 import { extractCommand } from "../improve/extract-cli";
 import { resolveImproveStrategy } from "../improve/improve-strategies";
@@ -35,7 +36,6 @@ import {
   akmProposalShow,
   bulkAdjudicateProposals,
 } from "./proposal";
-import { proposalWaitingSince } from "./proposal-types";
 import { proposeCommand } from "./propose-cli";
 
 /**

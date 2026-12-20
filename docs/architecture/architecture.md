@@ -797,6 +797,7 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/commands/read/show.ts` | `akm show` orchestration |
 | `src/commands/improve/` | knowledge-evolution slice (improve/consolidate/distill/extract/reflect + `memory/`) |
 | `src/commands/proposal/` | proposal-queue slice (proposal/propose + `validators/` core 3-cycle) |
+| `src/proposals/` | Shared proposal types, queue helpers and legacy proposal record conversion |
 | `src/commands/sources/` | source/stash lifecycle command surface |
 | `src/commands/env/` | env/secret command surface |
 | `src/commands/tasks/` | scheduled-task command surface |
@@ -828,7 +829,7 @@ A module imports from its own layer or a lower one. From top to bottom the layer
 2. operations: `src/commands/` (apart from its `*-cli.ts` files, which are hosts), `src/setup/`, `src/migrate/`
 3. domain: `src/core/adapter/`, `src/core/assets/`, `src/sources/`, `src/registry/`, `src/indexer/`, `src/llm/`, `src/integrations/`, `src/execution/`, `src/tasks/`, `src/judges/`, `src/workflows/`
 4. storage: `src/storage/`
-5. the rest of `src/core/`
+5. leaf: the rest of `src/core/` and `src/proposals/`
 
 `bun run lint` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) with `.dependency-cruiser.cjs`. Five rules check part of this order today, not all of it:
 
