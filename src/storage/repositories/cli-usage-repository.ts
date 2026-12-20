@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getDataDir } from "../../core/paths";
 import { type Database, openDatabase } from "../database";
+import { withManagedDb } from "../managed-db";
 import { applyStandardPragmas } from "../sqlite-pragmas";
 
 const RETENTION_MS = 30 * 86400_000;
@@ -48,23 +49,38 @@ function readUsageMeta(db: Database, key: string): string | undefined {
   return (db.prepare("SELECT value FROM cli_usage_meta WHERE key=?").get(key) as { value: string } | undefined)?.value;
 }
 
-export function readUsageInstance(db: Database): string {
-  return (db.prepare("SELECT value FROM cli_usage_meta WHERE key='instance'").get() as { value: string }).value;
-}
-
-export function recordUsageAttempt(db: Database, row: { id: string; ts: string; key: string; data: string }): void {
-  db.transaction(() => {
-    db.prepare("INSERT INTO cli_usage_invocations(id,ts,aggregate_key,data) VALUES (?,?,?,?)").run(
-      row.id,
-      row.ts,
-      row.key,
-      row.data,
-    );
-    incrementAttempts(db, row.key);
-    db.prepare("DELETE FROM cli_usage_invocations WHERE ts < ?").run(
-      new Date(Date.parse(row.ts) - RETENTION_MS).toISOString(),
-    );
-  })();
+/** Record the redacted invocation and its aggregate together. */
+export function recordUsageAttempt(
+  filename: string,
+  describe: (instance: string) => {
+    id: string;
+    ts: string;
+    dimensions: Record<string, unknown>;
+    data: Record<string, unknown>;
+  },
+): { key: string; dimensions: Record<string, unknown>; data: Record<string, unknown> } {
+  return withManagedDb(
+    () => openUsage(filename),
+    (db) => {
+      const instance = (db.prepare("SELECT value FROM cli_usage_meta WHERE key='instance'").get() as { value: string })
+        .value;
+      const { id, ts, dimensions, data } = describe(instance);
+      const key = JSON.stringify(dimensions);
+      db.transaction(() => {
+        db.prepare("INSERT INTO cli_usage_invocations(id,ts,aggregate_key,data) VALUES (?,?,?,?)").run(
+          id,
+          ts,
+          key,
+          JSON.stringify(data),
+        );
+        incrementAttempts(db, key);
+        db.prepare("DELETE FROM cli_usage_invocations WHERE ts < ?").run(
+          new Date(Date.parse(ts) - RETENTION_MS).toISOString(),
+        );
+      })();
+      return { key, dimensions, data };
+    },
+  );
 }
 
 function incrementAttempts(db: Database, key: string): void {
@@ -73,24 +89,35 @@ function incrementAttempts(db: Database, key: string): void {
   ).run(key, key);
 }
 
-/** Update the invocation and its aggregate in the caller's transaction. */
-export function checkpointUsage(
-  db: Database,
-  row: { id: string; key: string; nextKey: string; data: string; assetType: string },
-): void {
-  const updated = db
-    .prepare("UPDATE cli_usage_invocations SET aggregate_key=?,data=?,asset_type=? WHERE id=? AND category IS NULL")
-    .run(row.nextKey, row.data, row.assetType, row.id);
-  if (updated.changes && row.nextKey !== row.key) {
-    db.prepare("UPDATE cli_usage_aggregates SET attempts=attempts-1 WHERE key=?").run(row.key);
-    db.prepare("DELETE FROM cli_usage_aggregates WHERE key=? AND attempts=0 AND completed=0").run(row.key);
-    incrementAttempts(db, row.nextKey);
-  }
+interface UsageCheckpoint {
+  nextKey: string;
+  data: string;
+  assetType: string;
 }
 
-/** Finish the invocation and its aggregate in the caller's transaction. */
+function applyUsageCheckpoint(db: Database, id: string, key: string, checkpoint: UsageCheckpoint): string {
+  const updated = db
+    .prepare("UPDATE cli_usage_invocations SET aggregate_key=?,data=?,asset_type=? WHERE id=? AND category IS NULL")
+    .run(checkpoint.nextKey, checkpoint.data, checkpoint.assetType, id);
+  if (updated.changes && checkpoint.nextKey !== key) {
+    db.prepare("UPDATE cli_usage_aggregates SET attempts=attempts-1 WHERE key=?").run(key);
+    db.prepare("DELETE FROM cli_usage_aggregates WHERE key=? AND attempts=0 AND completed=0").run(key);
+    incrementAttempts(db, checkpoint.nextKey);
+  }
+  return checkpoint.nextKey;
+}
+
+/** Move the pending invocation and its aggregate count together. */
+export function checkpointUsage(filename: string, id: string, key: string, checkpoint: UsageCheckpoint): string {
+  return withManagedDb(
+    () => openUsage(filename),
+    (db) => db.transaction(() => applyUsageCheckpoint(db, id, key, checkpoint))(),
+  );
+}
+
+/** Retry the checkpoint and record the invocation's final outcome in one transaction. */
 export function completeUsage(
-  db: Database,
+  filename: string,
   row: {
     id: string;
     key: string;
@@ -103,21 +130,30 @@ export function completeUsage(
     failed: number;
     outcome: string;
   },
+  checkpoint: UsageCheckpoint | undefined,
 ): void {
-  const updated = db
-    .prepare(
-      "UPDATE cli_usage_invocations SET duration_ms=?,exit_code=?,category=?,asset_type=?,signal=?,data=json_patch(data,?) WHERE id=? AND category IS NULL",
-    )
-    .run(row.duration, row.exitCode, row.category, row.assetType, row.signal, row.errorPatch, row.id);
-  if (!updated.changes) return;
-  const aggregate = db.prepare("SELECT outcomes FROM cli_usage_aggregates WHERE key=?").get(row.key) as {
-    outcomes: string;
-  };
-  const outcomes = JSON.parse(aggregate.outcomes) as Record<string, number>;
-  outcomes[row.outcome] = (outcomes[row.outcome] ?? 0) + 1;
-  db.prepare(
-    "UPDATE cli_usage_aggregates SET completed=completed+1, failures=failures+?,cancelled=cancelled+?,duration_ms=duration_ms+?,max_duration_ms=MAX(max_duration_ms,?),outcomes=? WHERE key=?",
-  ).run(row.failed, row.signal ? 1 : 0, row.duration, row.duration, JSON.stringify(outcomes), row.key);
+  withManagedDb(
+    () => openUsage(filename),
+    (db) => {
+      db.transaction(() => {
+        const key = checkpoint ? applyUsageCheckpoint(db, row.id, row.key, checkpoint) : row.key;
+        const updated = db
+          .prepare(
+            "UPDATE cli_usage_invocations SET duration_ms=?,exit_code=?,category=?,asset_type=?,signal=?,data=json_patch(data,?) WHERE id=? AND category IS NULL",
+          )
+          .run(row.duration, row.exitCode, row.category, row.assetType, row.signal, row.errorPatch, row.id);
+        if (!updated.changes) return;
+        const aggregate = db.prepare("SELECT outcomes FROM cli_usage_aggregates WHERE key=?").get(key) as {
+          outcomes: string;
+        };
+        const outcomes = JSON.parse(aggregate.outcomes) as Record<string, number>;
+        outcomes[row.outcome] = (outcomes[row.outcome] ?? 0) + 1;
+        db.prepare(
+          "UPDATE cli_usage_aggregates SET completed=completed+1, failures=failures+?,cancelled=cancelled+?,duration_ms=duration_ms+?,max_duration_ms=MAX(max_duration_ms,?),outcomes=? WHERE key=?",
+        ).run(row.failed, row.signal ? 1 : 0, row.duration, row.duration, JSON.stringify(outcomes), key);
+      })();
+    },
+  );
 }
 
 /**

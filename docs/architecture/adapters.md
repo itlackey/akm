@@ -667,7 +667,7 @@ and `src/core/assets/` unless the rule says otherwise:
 
 A line may carry `// asset-io: <reason>` for access that is not an asset; the
 reasons and what each covers are in `REASONS` in the script. Any violation
-fails the check. The SQL rule's file allowlist shrinks as queries move into storage.
+fails the check. The SQL rule caps each legacy file's SQL count and requires reducing that count when queries move into storage.
 
 ---
 

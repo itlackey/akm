@@ -95,31 +95,29 @@ const IMPORTABLE_ADAPTER_MODULES = [
 /** The adapter modules a public facade module may re-export: the contract and the shared value types. */
 const REEXPORTABLE_ADAPTER_MODULES = ["src/core/adapter/bundle-adapter", "src/core/adapter/types"];
 /**
- * Existing SQL callers to migrate to storage. Each path exempts the SQL it was previously allowed to own.
- * The facade and indexer may still query entries directly in these files. Other callers may not.
- * Remove a path when its last statement moves.
+ * Remaining SQL outside storage, counted as literals that contain statements or query fragments.
+ * Lower the count when SQL moves and remove the path when it reaches zero.
  */
-const LEGACY_SQL_FILES = new Set([
-  "src/commands/health.ts",
-  "src/commands/health/improve-metrics.ts",
-  "src/commands/health/state-unknown-bundle-check.ts",
-  "src/core/assets/bundle.ts",
-  "src/core/assets/index-rows.ts",
-  "src/core/assets/read.ts",
-  "src/core/assets/type.ts",
-  "src/indexer/bundle-identity-guard.ts",
-  "src/indexer/index-context.ts",
-  "src/indexer/index-persist.ts",
-  "src/indexer/index-rows.ts",
-  "src/indexer/indexer.ts",
-  "src/indexer/legacy-refs.ts",
-  "src/indexer/ref-moves.ts",
+const LEGACY_SQL_LIMITS = new Map<string, number>([
+  ["src/commands/health/improve-metrics.ts", 1],
+  ["src/commands/health/state-unknown-bundle-check.ts", 1],
+  ["src/core/assets/bundle.ts", 1],
+  ["src/core/assets/index-rows.ts", 4],
+  ["src/core/assets/read.ts", 1],
+  ["src/core/assets/type.ts", 2],
+  ["src/indexer/bundle-identity-guard.ts", 1],
+  ["src/indexer/index-context.ts", 1],
+  ["src/indexer/index-persist.ts", 3],
+  ["src/indexer/index-rows.ts", 1],
+  ["src/indexer/indexer.ts", 6],
+  ["src/indexer/legacy-refs.ts", 3],
+  ["src/indexer/ref-moves.ts", 2],
   // These readers query OpenCode's database and track its format.
-  "src/integrations/harnesses/opencode/session-log-v1.ts",
-  "src/integrations/harnesses/opencode/session-log-v2.ts",
-  "src/integrations/harnesses/opencode/session-log.ts",
-  "src/migrate/steps/proposal-records/proposal-records-migrate.ts",
-  "src/migrate/steps/workflow-history/export.ts",
+  ["src/integrations/harnesses/opencode/session-log-v1.ts", 5],
+  ["src/integrations/harnesses/opencode/session-log-v2.ts", 6],
+  ["src/integrations/harnesses/opencode/session-log.ts", 1],
+  ["src/migrate/steps/proposal-records/proposal-records-migrate.ts", 3],
+  ["src/migrate/steps/workflow-history/export.ts", 4],
 ]);
 /** Registry calls: asset-io flags them outside the layer; the facade is where they belong. */
 const REGISTRY_CALLS = new Set(["adapterForId", "getAdapters"]);
@@ -384,11 +382,20 @@ function isEntryFile(node: ts.Node): boolean {
   );
 }
 
-/** The text of a string literal or template, with a placeholder for each interpolation. */
+function isStringAddition(node: ts.Node): node is ts.BinaryExpression {
+  return ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken;
+}
+
+/** Read fixed string and template text, keeping a placeholder for each interpolation. */
 function stringText(node: ts.Node): string | undefined {
   if (ts.isStringLiteralLike(node)) return node.text;
   if (ts.isTemplateExpression(node))
     return [node.head, ...node.templateSpans.map((span) => span.literal)].map((part) => part.text).join("_");
+  if (isStringAddition(node)) {
+    const left = stringText(node.left);
+    const right = stringText(node.right);
+    if (left !== undefined && right !== undefined) return left + right;
+  }
   return undefined;
 }
 
@@ -402,22 +409,23 @@ const SQL_HEADS = [
   /^(CREATE\s+(?:(?:TEMP(?:ORARY)?|VIRTUAL|UNIQUE)\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)|ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX|VIEW|TRIGGER))\s+\S/i,
   /^(PRAGMA)\s+[\w.]+\s*(?:[=(;]|$)/i,
   /^(VACUUM|ATTACH|DETACH|BEGIN|COMMIT|ROLLBACK)\s*(?:;|$|\s+(?:INTO|DATABASE|IMMEDIATE|DEFERRED|EXCLUSIVE|TRANSACTION)\b)/i,
-  /^(FROM|JOIN|INTO|TABLE|EXISTS)\s+\S+(?:\s+(?:WHERE|JOIN|ON|GROUP\s+BY|ORDER\s+BY|LIMIT|VALUES|SET)\b|\s*\()/i,
+  /^(FROM|JOIN|INTO|TABLE|EXISTS)\s+\S+(?:\s+(?:WHERE|JOIN|ON|USING|UNION|GROUP\s+BY|ORDER\s+BY|LIMIT|VALUES|SET)\b|\s*\()/i,
 ];
 
 const INDEX_TABLE_REFERENCE =
-  /\b(FROM|JOIN|INTO|UPDATE|TABLE|EXISTS)\s+(?:(?:entries|index_meta)\b|"(?:entries|index_meta)"|`(?:entries|index_meta)`|\[(?:entries|index_meta)\])(?:\s*[,;(]|\s+(?:AS|WHERE|JOIN|ON|GROUP\s+BY|ORDER\s+BY|LIMIT|VALUES|SET)\b|(?:\s+\w+)?\s*$)/i;
+  /\b(FROM|JOIN|INTO|UPDATE(?:\s+OR\s+\w+)?|TABLE|EXISTS)\s+(?:(?:entries|index_meta)\b|"(?:entries|index_meta)"|`(?:entries|index_meta)`|\[(?:entries|index_meta)\])(?:\s*[,;(]|\s+(?:(?:AS\s+)?\w+\s+)?(?:WHERE|JOIN|ON|USING|UNION|GROUP\s+BY|ORDER\s+BY|LIMIT|VALUES|SET)\b|(?:\s+(?:AS\s+)?\w+)?\s*$)/i;
 
-function sqlHead(text: string, legacyFile: boolean): string | undefined {
-  // Legacy general-SQL exceptions outside the indexer and facade still cannot access index tables.
-  if (legacyFile) return INDEX_TABLE_REFERENCE.exec(text)?.[1]?.toUpperCase();
-  const query = text.replace(/^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/, "");
+/** Strip SQL comments between tokens while preserving quoted text. */
+const SQL_COMMENTS = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\])|--[^\r\n]*|\/\*[\s\S]*?\*\//g;
+
+function sqlHead(query: string): string | undefined {
   for (const pattern of SQL_HEADS) {
     const head = pattern.exec(query)?.[1];
     if (head) return head.toUpperCase();
   }
-  return INDEX_TABLE_REFERENCE.exec(query)?.[1]?.toUpperCase();
+  return undefined;
 }
+
 const MAP_KEY_METHODS = new Set(["get", "set", "has", "delete", "add"]);
 const ORDERINGS = new Set([
   ts.SyntaxKind.LessThanToken,
@@ -457,8 +465,10 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
     const inAdapterLayer = ADAPTER_LAYER.some((prefix) => file.startsWith(prefix));
     const mayImportAdapter = ADAPTER_IMPORT_LAYER.some((prefix) => file.startsWith(prefix));
     const inFacade = file.startsWith("src/core/assets/");
-    const legacySql = LEGACY_SQL_FILES.has(file);
-    const sqlOk = file.startsWith("src/storage/") || (legacySql && (inFacade || file.startsWith("src/indexer/")));
+    const inStorage = file.startsWith("src/storage/");
+    const sqlLimit = LEGACY_SQL_LIMITS.get(file);
+    const indexSqlAllowed = inFacade || file.startsWith("src/indexer/");
+    let sqlCount = 0;
     const idRule: Rule = inFacade ? "facade-adapter-id" : "adapter-id";
     const ioOk = ioAllowed(file);
     const fsFrom = fsImports(source);
@@ -529,10 +539,18 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
         const target = namespaces.get(node.expression.text);
         if (target) use(target, node.name.text);
       }
-      if (!sqlOk) {
-        const sql = stringText(node);
-        const head = sql === undefined ? undefined : sqlHead(sql, legacySql);
-        if (head) report(node, "storage-sql", head);
+      if (!inStorage) {
+        const raw = stringText(node);
+        // Count the combined string once when SQL is split over a literal concatenation.
+        if (raw !== undefined && !(isStringAddition(node.parent) && stringText(node.parent) !== undefined)) {
+          const query = raw.replace(SQL_COMMENTS, (_match, quoted: string | undefined) => quoted ?? " ").trimStart();
+          const indexReference = INDEX_TABLE_REFERENCE.exec(query)?.[1];
+          const head = sqlHead(query) ?? indexReference?.toUpperCase();
+          if (head) {
+            sqlCount++;
+            if ((indexReference && !indexSqlAllowed) || sqlCount > (sqlLimit ?? 0)) report(node, "storage-sql", head);
+          }
+        }
       }
       if (!inAdapterLayer) {
         const operand = ts.isBinaryExpression(node) ? [node.left, node.right] : [];
@@ -601,6 +619,9 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
       ts.forEachChild(node, visit);
     };
     visit(source);
+    if (sqlLimit !== undefined && sqlCount < sqlLimit) {
+      found.push([file, "storage-sql", 1, `lower the SQL allowance from ${sqlLimit} to ${sqlCount}`]);
+    }
   }
   for (const [module, exports] of facadeExports) {
     const used = facadeUsed.get(module);
@@ -615,6 +636,10 @@ if (import.meta.main) {
   const { adapterIds } = await import("../src/core/adapter/registry");
   const exemptions: string[] = [];
   const violations = scan(repoRoot, adapterIds(), exemptions);
+  for (const file of LEGACY_SQL_LIMITS.keys()) {
+    if (!fs.existsSync(path.join(repoRoot, file)))
+      violations.push([file, "storage-sql", 1, "remove the stale SQL allowance"]);
+  }
   if (violations.length > 0) {
     console.error("lint-asset-io: asset I/O outside the adapter layer.");
     console.error("Read and write assets through src/core/assets; see scripts/lint-asset-io.ts for the rules.");

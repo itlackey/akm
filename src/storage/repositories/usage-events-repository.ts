@@ -88,6 +88,16 @@ export function writeUsageEvent(db: Database, event: UsageEvent, metadata: strin
 
 // ── Query ────────────────────────────────────────────────────────────────────
 
+/** Stream linked refs for index/state consistency checks while the caller owns the handle. */
+export function iterateLinkedUsageEvents(db: Database): Iterable<{ entry_id: number; entry_ref: string }> {
+  return db
+    .prepare<{ entry_id: number; entry_ref: string }>(
+      "SELECT DISTINCT entry_id, entry_ref FROM usage_events " +
+        "WHERE entry_id IS NOT NULL AND entry_ref IS NOT NULL AND instr(entry_ref, '//') > 0",
+    )
+    .iterate();
+}
+
 /**
  * User feedback counts for many assets at once, keyed by durable `entry_ref`.
  * Only feedback newer than {@link USAGE_EVENT_RETENTION_DAYS} counts, whether or not

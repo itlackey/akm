@@ -88,13 +88,13 @@ describe("lint-asset-io", () => {
     expect(
       violationsIn({
         "src/core/adapter/adapters/x.ts": 'import fs from "node:fs";\nexport const a = fs.readFileSync("x");\n',
-        "src/core/assets/read.ts":
+        "src/core/assets/read-fixture.ts":
           'import { akmAdapter } from "../adapter/adapters/akm-adapter";\nimport { AssetBundle } from "./bundle";\nexport const a = [akmAdapter, AssetBundle, entry.file];\n',
         "src/storage/db.ts": 'import fs from "node:fs";\nexport const a = fs.readFileSync("x");\n',
         "src/feature/contract.ts":
           'import type { BundleAdapter } from "../core/adapter/bundle-adapter";\nimport type { Bundle } from "../core/adapter/types";\nexport type T = [BundleAdapter, Bundle];\n',
         "src/feature/other.ts": 'export const p = [runner.platform === "claude", kind === "file", entry.fileName];\n',
-        "src/feature/uses.ts": 'import { a } from "../core/assets/read";\nexport const b = a;\n',
+        "src/feature/uses.ts": 'import { a } from "../core/assets/read-fixture";\nexport const b = a;\n',
       }),
     ).toEqual([]);
   });
@@ -148,7 +148,8 @@ describe("lint-asset-io", () => {
 
   test("the allowances of the readers the migration removes are gone", () => {
     expect(
-      violationsIn(
+      violationsOf(
+        ["asset-io"],
         Object.fromEntries(
           [
             "src/indexer/walk/walker.ts",
@@ -340,6 +341,9 @@ describe("lint-asset-io", () => {
           'const f = "SELECT id FROM entries_fts";',
           "const g = `SELECT * FROM ${table}`;",
           "const h = `-- copy rows\nWITH source AS (SELECT id FROM old) SELECT * FROM source`;",
+          'const i = "DELETE /* retention */ FROM events";',
+          'const j = "SELECT id " + "FROM unrelated_table";',
+          "const k = \"SELECT '--' AS marker /* comment */ FROM unrelated_table\";",
         ].join("\n"),
         "src/core/adapter/directory/q.ts": 'const a = "CREATE TABLE custom (id INTEGER);";',
         "src/core/assets/new.ts": 'const a = "ALTER TABLE custom ADD COLUMN name TEXT";',
@@ -349,7 +353,7 @@ describe("lint-asset-io", () => {
       }).sort(),
     ).toEqual([
       "desktop/src/lib/server/q.ts storage-sql",
-      ...Array(8).fill("src/commands/sql.ts storage-sql"),
+      ...Array(11).fill("src/commands/sql.ts storage-sql"),
       "src/core/adapter/directory/q.ts storage-sql",
       "src/core/assets/new.ts storage-sql",
       "src/indexer/new.ts storage-sql",
@@ -361,7 +365,7 @@ describe("lint-asset-io", () => {
     expect(
       violationsOf(["storage-sql"], {
         "src/storage/q.ts": 'const a = "SELECT id FROM entries";',
-        "src/core/assets/type.ts": 'const a = "SELECT 1 FROM index_meta";',
+        "src/core/assets/type.ts": 'const a = "SELECT 1 FROM index_meta"; const b = "SELECT id FROM entries";',
         "src/commands/prose.ts": [
           "// SELECT id FROM entries",
           'const a = ["the entries table", "Object.entries(x)", "from entries of the log", "select from the index_meta"];',
@@ -377,14 +381,25 @@ describe("lint-asset-io", () => {
   test("a legacy SQL exception does not permit new access to the index tables", () => {
     expect(
       violationsOf(["storage-sql"], {
-        "src/commands/health.ts": [
+        "src/commands/health/state-unknown-bundle-check.ts": [
           'const a = "SELECT * FROM events";',
           'const b = "SELECT * /* index metadata */ FROM entries";',
           'const c = "FROM index_meta AS m";',
           'const d = `${projection} FROM "entries" WHERE id = ?`;',
+          'const e = "SELECT e.id FROM entries e WHERE e.id = 1";',
+          'const f = "UPDATE OR REPLACE entries SET ref = ? WHERE id = ?";',
         ].join("\n"),
       }),
-    ).toEqual(Array(3).fill("src/commands/health.ts storage-sql"));
+    ).toEqual(Array(5).fill("src/commands/health/state-unknown-bundle-check.ts storage-sql"));
+  });
+
+  test("legacy SQL counts reject additional statements and require stale allowances to shrink", () => {
+    expect(
+      violationsOf(["storage-sql"], {
+        "src/core/assets/read.ts": 'const a = "SELECT 1 FROM entries"; const b = "SELECT 1 FROM index_meta";',
+        "src/core/assets/type.ts": 'const a = "SELECT 1 FROM entries";',
+      }).sort(),
+    ).toEqual(["src/core/assets/read.ts storage-sql", "src/core/assets/type.ts storage-sql"]);
   });
 
   test("entry-file-logic flags entry.file compared or used as a key, even under a display exemption", () => {
@@ -413,7 +428,7 @@ describe("lint-asset-io", () => {
 
   test("facade-export flags a public facade export nothing outside the facade imports", () => {
     expect(
-      violationsIn({
+      violationsOf(["facade-export"], {
         "src/core/assets/read.ts":
           "export function used() {}\nexport function viaNamespace() {}\nexport type Aliased = string;\nexport const unused = 1;\nexport { helper as renamed };\nconst helper = 1;\nexport function onlyInside() {}\n",
         "src/core/assets/write.ts": 'import { onlyInside } from "./read";\nexport const w = onlyInside;\n',

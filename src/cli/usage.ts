@@ -10,12 +10,9 @@ import { hasSignalOwner, observeSignal } from "../core/signal-observers";
 import { isTerminal } from "../core/stdio";
 import { resolveAgentIdentity } from "../integrations/harnesses/agent-identity";
 import { DETAIL_VALUES, OUTPUT_FORMATS } from "../output/context";
-import type { Database } from "../storage/database";
 import {
   checkpointUsage,
   completeUsage,
-  openUsage,
-  readUsageInstance,
   recordUsageAttempt,
   usagePath,
 } from "../storage/repositories/cli-usage-repository";
@@ -244,14 +241,10 @@ export function startUsage(
   const started = Date.now();
   const id = randomUUID();
   let done = false;
-  let key: string | undefined;
-  let filename: string | undefined;
+  let attempt: (ReturnType<typeof recordUsageAttempt> & { filename: string }) | undefined;
   let signal: string | undefined;
-  let stored = false;
   let resolvedAssetType: string | undefined;
   let selectedExecutor: UsageCommand | undefined;
-  let dimensions: Record<string, unknown> = {};
-  let data: Record<string, unknown> = {};
   const harness = resolveAgentIdentity(process.env).harness;
   const harnessField = harness ? { harness } : {};
   try {
@@ -261,49 +254,41 @@ export function startUsage(
     // Either way nothing is opened, written or finalized.
     if (readOnlyRequested(usage)) return () => {};
     if (captureDisabledByConfig()) return () => {};
-    filename = usagePath();
-    const db = openUsage(filename);
-    try {
-      const instance = readUsageInstance(db);
+    const filename = usagePath();
+    const recorded = recordUsageAttempt(filename, (instance) => {
       const ts = new Date(started).toISOString();
-
-      dimensions = { day: ts.slice(0, 10), version, source, ...harnessField, instance, ...usage };
+      const dimensions = { day: ts.slice(0, 10), version, source, ...harnessField, instance, ...usage };
       const detail = detailOnly(root, usage, process.env);
-      data = { schemaVersion: 1, id, ts, version, source, ...harnessField, instance, ...usage, ...detail };
-      key = JSON.stringify(dimensions);
-      recordUsageAttempt(db, { id, ts, key, data: JSON.stringify(data) });
-      stored = true;
-    } finally {
-      db.close();
-    }
+      const data = { schemaVersion: 1, id, ts, version, source, ...harnessField, instance, ...usage, ...detail };
+      return { id, ts, dimensions, data };
+    });
+    attempt = { ...recorded, filename };
   } catch {
     /* Collection never changes command behavior or prints user data. */
   }
   // A run's union schema cannot identify which flags are asset inputs. Once
   // dispatch selects an executor, move its pending attempt and aggregate count
   // together, retaining the same invocation id and redacted original argv.
-  const checkpoint = (db: Database): string => {
-    if (resolvedAssetType === undefined) return key!;
-    const usage = selectedExecutor
-      ? describeUsage({ ...root, subCommands: { ...root.subCommands, run: selectedExecutor } }, own, childArgumentCount)
+  const describeCheckpoint = (
+    { dimensions, data }: NonNullable<typeof attempt>,
+    assetType: string,
+    executor?: UsageCommand,
+  ) => {
+    const usage = executor
+      ? describeUsage({ ...root, subCommands: { ...root.subCommands, run: executor } }, own, childArgumentCount)
       : undefined;
-    const nextDimensions = usage ? { ...dimensions, ...usage } : dimensions;
-    const nextData = usage ? { ...data, ...usage } : data;
-    const nextKey = JSON.stringify(nextDimensions);
-    checkpointUsage(db, { id, key: key!, nextKey, data: JSON.stringify(nextData), assetType: resolvedAssetType });
-    return nextKey;
+    return {
+      nextKey: JSON.stringify(usage ? { ...dimensions, ...usage } : dimensions),
+      data: JSON.stringify(usage ? { ...data, ...usage } : data),
+      assetType,
+    };
   };
   const resolve = (type: string, executor?: UsageCommand) => {
     resolvedAssetType = type;
     selectedExecutor = executor;
-    if (!stored) return;
+    if (!attempt) return;
     try {
-      const db = openUsage(filename!);
-      try {
-        key = db.transaction(() => checkpoint(db))();
-      } finally {
-        db.close();
-      }
+      attempt.key = checkpointUsage(attempt.filename, id, attempt.key, describeCheckpoint(attempt, type, executor));
     } catch {
       // Finalization retries a contended checkpoint before recording outcome.
     }
@@ -317,35 +302,31 @@ export function startUsage(
     process.removeListener("exit", onExit);
     stopInt();
     stopTerm();
-    if (!stored) return;
+    if (!attempt) return;
     const duration = Math.max(0, Date.now() - started);
     const exitCode = signal ? (signal === "SIGINT" ? 130 : 143) : Number(process.exitCode ?? 0);
     const { category, code, notes } = takeUsageOutcome(exitCode, signal);
     const failed = isFailureCategory(category) ? 1 : 0;
     const errorPatch = JSON.stringify({ errorCode: code });
     try {
-      const db = openUsage(filename!);
-      try {
-        const nextKey = db.transaction(() => {
-          const resolvedKey = checkpoint(db);
-          completeUsage(db, {
-            id,
-            key: resolvedKey,
-            duration,
-            exitCode,
-            category,
-            assetType: resolvedAssetType ?? null,
-            signal: signal ?? null,
-            errorPatch,
-            failed,
-            outcome: outcomeKey(category, exitCode, resolvedAssetType ?? "unresolved", code, notes),
-          });
-          return resolvedKey;
-        })();
-        key = nextKey;
-      } finally {
-        db.close();
-      }
+      const checkpoint =
+        resolvedAssetType === undefined ? undefined : describeCheckpoint(attempt, resolvedAssetType, selectedExecutor);
+      completeUsage(
+        attempt.filename,
+        {
+          id,
+          key: attempt.key,
+          duration,
+          exitCode,
+          category,
+          assetType: resolvedAssetType ?? null,
+          signal: signal ?? null,
+          errorPatch,
+          failed,
+          outcome: outcomeKey(category, exitCode, resolvedAssetType ?? "unresolved", code, notes),
+        },
+        checkpoint,
+      );
     } catch {
       /* The pending attempt is a visible completion gap. */
     }

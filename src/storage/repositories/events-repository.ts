@@ -88,6 +88,19 @@ export function insertEvent(
   }
 }
 
+/** Check the exact round-trip row, and remove it even if the read fails. */
+export function verifyAndDeleteEvent(db: Database, id: number, eventType: string, ref: string): boolean {
+  try {
+    return (
+      db
+        .prepare("SELECT 1 AS present FROM events WHERE id = ? AND event_type = ? AND ref = ?")
+        .get(id, eventType, ref) !== undefined
+    );
+  } finally {
+    db.prepare("DELETE FROM events WHERE id = ?").run(id);
+  }
+}
+
 /** Insert an event without best-effort error swallowing for transaction-coupled mutations. */
 export function insertEventStrict(
   db: Database,
