@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `akm migrate` moves learning settings to `experimental.learning`, removes unused settings and identifies values that need review before 0.11.
+- Explicitly naming a prose playbook in `akm migrate apply` backs it up and moves it from `workflows/` to `commands/`. Executable workflows still convert to tasks with the original left in place.
+- Desktop creates manual tasks in the experimental v5 format. Learning setup preserves existing task files and reports scheduler installation failures.
+
+### Fixed
+
+- Migration plans omit the empty `bundleCheckouts` section when no legacy Git checkouts need to move.
+
 ## [0.10.261209] - 2026-12-20
 
 ### Added
