@@ -11,6 +11,7 @@ import { akmExtract, resolveStandaloneExtractPlan } from "../../../src/commands/
 import { loadConfig } from "../../../src/core/config/config";
 import { getConfigPath } from "../../../src/core/paths";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
+import { parseTaskSource } from "../../../src/tasks/source/parse-task-source";
 import { setup, tasks } from "../../../src/workspace";
 import { change } from "../../../src/workspace/config";
 import { ctx, expectUsage, fakeCrontab, useSandbox } from "./workspace-behaviour-helpers";
@@ -126,6 +127,101 @@ describe("setup.apply", () => {
       expect(savedConfig().improve.enabled).toBe(false);
       expect(tasks.list().tasks[0]?.enabled).toBe(true);
       expect(savedConfig().connections.default.apiKey).toBe("$LAB_KEY");
+    } finally {
+      cron.restore();
+    }
+  });
+
+  test("learning on imports and schedules the shipped v5 task with its authored options", async () => {
+    await setup.apply({ dir: library() });
+    const cron = fakeCrontab();
+    const readFile = fs.readFileSync;
+    const template = [
+      "version: 5-beta.1",
+      "lock: true",
+      "steps:",
+      "  - name: improve",
+      "    exec: akm improve",
+      "schedule:",
+      "  - cron: '0 2 * * *'",
+      "    timeout: 2m",
+      "  - cron: '0 6 * * *'",
+      "",
+    ].join("\n");
+    const read = spyOn(fs, "readFileSync").mockImplementation(((file, options) =>
+      String(file).endsWith(path.join("assets", "tasks", "core", "improve.yml"))
+        ? template
+        : readFile(file, options)) as typeof readFile);
+    try {
+      const after = await setup.apply({
+        dir: library(),
+        connection: { endpoint: "http://localhost:1234", model: "qwen" },
+        learning: { on: true },
+      });
+      const filePath = path.join(library(), "tasks", "improve.yml");
+      const source = parseTaskSource({ filePath, yaml: readFile(filePath, "utf8") });
+      expect(source).toMatchObject({
+        version: "5-beta",
+        v5: { lock: true, steps: [{ name: "improve", kind: "exec", exec: "akm improve" }] },
+        schedule: [{ cron: "0 2 * * *", timeout: "2m" }, { cron: "0 6 * * *" }],
+      });
+      expect(after.learning).toEqual({ on: true, harness: null, scheduled: true });
+      const installed = readFile(cron.file, "utf8");
+      expect(installed).toContain("0 2 * * *");
+      expect(installed).toContain("0 6 * * *");
+    } finally {
+      read.mockRestore();
+      cron.restore();
+    }
+  });
+
+  test("learning on schedules an existing disabled improve task without rewriting it", async () => {
+    const dir = library();
+    await setup.apply({ dir });
+    const file = path.join(dir, "tasks", "improve.yml");
+    const custom = "# Local schedule\nversion: 4\nrun: akm improve\nschedule: '30 3 * * *'\n";
+    fs.writeFileSync(file, custom);
+    const cron = fakeCrontab();
+    try {
+      const after = await setup.apply({
+        dir,
+        connection: { endpoint: "http://localhost:1234", model: "qwen" },
+        learning: { on: true },
+      });
+      expect(after.learning.scheduled).toBe(true);
+      expect(fs.readFileSync(file, "utf8")).toBe(custom);
+      expect(fs.readFileSync(cron.file, "utf8")).toContain("30 3 * * *");
+    } finally {
+      cron.restore();
+    }
+  });
+
+  test.each([
+    "imported",
+    "existing",
+  ])("learning on reports failure to install the %s improve schedule", async (source) => {
+    const dir = library();
+    await setup.apply({ dir });
+    if (source === "existing") {
+      fs.writeFileSync(
+        path.join(dir, "tasks", "improve.yml"),
+        "version: 4\nrun: akm improve\nschedule: '30 3 * * *'\n",
+      );
+    }
+    const cron = fakeCrontab();
+    try {
+      fs.writeFileSync(
+        path.join(ctx.storage.root, "cronbin", "crontab"),
+        '#!/bin/sh\n[ "$1" = "-" ] && echo "cannot install" >&2\nexit 1\n',
+      );
+      await expect(
+        setup.apply({
+          dir,
+          connection: { endpoint: "http://localhost:1234", model: "qwen" },
+          learning: { on: true },
+        }),
+      ).rejects.toThrow(/improve.*could not be scheduled.*cannot install/s);
+      expect(fs.existsSync(path.join(dir, "tasks", "improve.yml"))).toBe(true);
     } finally {
       cron.restore();
     }

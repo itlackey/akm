@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parse as yamlParse, stringify as yamlStringify } from "yaml";
+import { isSeq, parseDocument } from "yaml";
 import * as p from "../../cli/clack";
 import { akmTasksSync } from "../../commands/tasks/tasks";
 import { stashDirFor } from "../../core/asset/asset-placement";
@@ -181,13 +181,12 @@ export async function prepareSetupTaskDefinitions(
   const prepared = tasks.map((plan) => {
     const filePath = path.join(taskDir, `${plan.task.id}.yml`);
     const original = readAsset(target.source, `tasks/${plan.task.id}`)?.entry.content();
-    let yaml: string;
-    if (original !== undefined) {
-      yaml = original;
-    } else {
-      const document = yamlParse(plan.task.yaml) as Record<string, unknown>;
-      document.schedule = plan.schedule;
-      yaml = yamlStringify(document);
+    let yaml = original ?? plan.task.yaml;
+    if (original === undefined && plan.schedule !== plan.task.schedule) {
+      const document = parseDocument(yaml);
+      const schedulePath = isSeq(document.get("schedule")) ? ["schedule", 0, "cron"] : ["schedule"];
+      document.setIn(schedulePath, plan.schedule);
+      yaml = document.toString();
     }
 
     const parsed = parseTaskSource({ yaml, filePath });
