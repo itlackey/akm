@@ -13,6 +13,7 @@ import { loadConfig, mutateConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
 import { getDbPath } from "../core/paths";
 import { inspectWriteTarget } from "../core/write-source";
+import type { IndexResponse } from "../indexer/indexer";
 import { deriveSemanticProviderFingerprint } from "../indexer/materialize-embeddings";
 import { effectiveEmbedding } from "../llm/embedders/connection";
 import { parseRegistryRef } from "../registry/resolve";
@@ -153,17 +154,26 @@ export async function update(input: { bundle: string }) {
   return runCli(["bundle", "update", "--", configured(name(input.bundle, "bundle"))]);
 }
 
+const indexResponse = z.looseObject({
+  totalEntries: z.number(),
+  mode: z.enum(["full", "incremental"]),
+  warnings: z.array(z.string()).optional(),
+  moves: z
+    .looseObject({
+      moved: z.array(z.looseObject({ from: z.string(), to: z.string() })),
+      unpaired: z.number(),
+    })
+    .optional(),
+}) satisfies z.ZodType<Pick<IndexResponse, "totalEntries" | "mode" | "warnings" | "moves">>;
+
 /**
  * `akm index`: the incremental build. It pairs a file renamed or moved on disk with the asset it was and carries the
  * asset's history to the new ref (`moves` in the result), which the write-path index refresh does not do.
  */
 export async function index() {
-  return (await runCli(["index"])) as {
-    totalEntries: number;
-    mode: string;
-    warnings?: string[];
-    moves?: { moved: Array<{ from: string; to: string }>; unpaired: number };
-  };
+  const parsed = indexResponse.safeParse(await runCli(["index"]));
+  if (!parsed.success) throw new InvalidCommandResponse();
+  return parsed.data;
 }
 
 // The child may have committed the rename before it prints its plan. Keep the full result, but check

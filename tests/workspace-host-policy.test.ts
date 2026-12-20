@@ -21,7 +21,7 @@ test("asset use windows include their boundary, and an unknown edit date stays u
 test("rolling retrieval leaves gaps for unrecorded days and thin windows", () => {
   const rows = Array.from({ length: 7 }, (_, i) => ({
     date: `2026-11-0${i + 1}`,
-    searches: i < 5 ? 1 : 0,
+    measured: i < 5 ? 1 : 0,
     zeroResults: i < 2 ? 1 : 0,
   }));
   const until = "2026-11-07T12:00:00Z";
@@ -31,7 +31,7 @@ test("rolling retrieval leaves gaps for unrecorded days and thin windows", () =>
   expect(rollingSearch(rows.slice(1), until).rates.at(-1)).toBeNull();
   expect(
     rollingSearch(
-      rows.map((row, i) => (i === 0 ? { ...row, searches: 0 } : row)),
+      rows.map((row, i) => (i === 0 ? { ...row, measured: 0 } : row)),
       until,
     ).rates.at(-1),
   ).toBeNull();

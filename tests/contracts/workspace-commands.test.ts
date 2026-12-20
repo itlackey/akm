@@ -14,7 +14,7 @@ const root = main as UsageCommand;
 
 test("every command spawned by the workspace is registered and supported", () => {
   const directory = path.resolve(import.meta.dir, "../../src/workspace");
-  const files = readdirSync(directory)
+  const files = readdirSync(directory, { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".ts") && file !== "cli-child.ts")
     .map((file) => path.join(directory, file));
   const program = ts.createProgram(files, { noResolve: true, noLib: true });
@@ -54,32 +54,40 @@ test("every command spawned by the workspace is registered and supported", () =>
   }
 
   for (const source of program.getSourceFiles()) {
-    const names = new Set(
-      source.statements.flatMap((statement) => {
-        if (
-          !ts.isImportDeclaration(statement) ||
-          !ts.isStringLiteral(statement.moduleSpecifier) ||
-          statement.moduleSpecifier.text !== "./cli-child"
-        )
-          return [];
-        const imports = statement.importClause?.namedBindings;
-        if (!imports || !ts.isNamedImports(imports)) return [];
-        return imports.elements
-          .filter((entry) => (entry.propertyName ?? entry.name).text === "runCli")
-          .map((entry) => entry.name.text);
-      }),
-    );
+    const imports = new Set<ts.Symbol>();
     const visit = (node: ts.Node) => {
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && names.has(node.expression.text)) {
-        const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-        const where = `${path.basename(source.fileName)}:${line + 1}`;
-        const args = node.arguments[0];
-        if (!args) throw new Error(`${where}: runCli needs arguments`);
-        check(args, where);
+      if (ts.isStringLiteral(node) && /\/cli-child(?:\.[jt]s)?$/.test(node.text)) {
+        const bindings = ts.isImportDeclaration(node.parent) && node.parent.importClause?.namedBindings;
+        if (!bindings || !ts.isNamedImports(bindings))
+          throw new Error(
+            `${source.fileName}: use a direct named import from cli-child so command calls can be checked`,
+          );
+        for (const entry of bindings.elements) {
+          if ((entry.propertyName ?? entry.name).text !== "runCli") continue;
+          const symbol = types.getSymbolAtLocation(entry.name);
+          if (!symbol) throw new Error(`${source.fileName}: cannot resolve runCli import`);
+          imports.add(symbol);
+        }
       }
       ts.forEachChild(node, visit);
     };
     visit(source);
+    if (!imports.size) continue;
+    const checkUse = (node: ts.Node) => {
+      if (ts.isIdentifier(node) && !ts.isImportSpecifier(node.parent)) {
+        const symbol = types.getSymbolAtLocation(node);
+        if (symbol && imports.has(symbol)) {
+          const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+          const where = `${path.relative(directory, source.fileName)}:${line + 1}`;
+          const call = node.parent;
+          if (!ts.isCallExpression(call) || call.expression !== node || !call.arguments[0])
+            throw new Error(`${where}: runCli must be called directly with arguments`);
+          check(call.arguments[0], where);
+        }
+      }
+      ts.forEachChild(node, checkUse);
+    };
+    checkUse(source);
   }
   expect(invocations).toBeGreaterThan(0);
 });

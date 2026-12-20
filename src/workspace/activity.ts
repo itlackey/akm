@@ -290,7 +290,7 @@ export function retrievalTrend(input: { since?: string } = {}) {
     return {
       week,
       x: days.reduce((sum, d) => sum + (d?.zeroResults ?? 0), 0),
-      n: days.reduce((sum, d) => sum + (d?.searches ?? 0), 0),
+      n: days.reduce((sum, d) => sum + (d?.measured ?? 0), 0),
       // A day akm has no row for (before the first recorded day) or marks partial makes the week partial.
       partial: days.some((d) => d === undefined || d.partial === true),
     };
@@ -298,7 +298,7 @@ export function retrievalTrend(input: { since?: string } = {}) {
   const chart = pChart(perWeek);
   return {
     available: true as const,
-    ...series,
+    daily: series.daily.map(({ measured: _measured, ...day }) => day),
     weekly: chart.points,
     rolling: rollingSearch(series.daily, window.until),
     centre: chart.centre,
