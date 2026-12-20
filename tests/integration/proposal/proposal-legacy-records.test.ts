@@ -424,6 +424,16 @@ describe("archived proposals recorded without a change envelope", () => {
     });
   }
 
+  test("an archived proposal with a backup is new relative to a missing live asset", async () => {
+    setArchived("accepted", "work//knowledge/archived", NOTE, { backupContent: "Previous body.\n" });
+    const diff = await runCliCapture(["proposal", "diff", DONE_ID, "--format=json", "--detail=full"]);
+    expect(diff.code).toBe(0);
+    const result = JSON.parse(diff.stdout);
+    expect(result).toMatchObject({ id: DONE_ID, isNew: true });
+    expect(result.unified).toContain("+Body.");
+    expect(result.unified).not.toContain("Previous body.");
+  });
+
   test("workspace detail redacts a sensitive ref without a recorded change", () => {
     const content = "PRIVATE_VALUE=synthetic-private-value\n";
     setArchived("rejected", "work//env/archived", content);
@@ -443,7 +453,13 @@ describe("archived proposals recorded without a change envelope", () => {
     expect(JSON.stringify(detail)).not.toContain("synthetic-private-value");
   });
 
-  for (const ref of ["work//env/archived", "work//secret:archived"]) {
+  for (const [ref, liveFile] of [
+    ["work//env/archived", "env/archived.env"],
+    ["work//secret:archived", "secrets/archived"],
+    ["work//projects/openpalm/secrets/deploy-key", "projects/openpalm/secrets/deploy-key"],
+    ["work//projects/openpalm/env/prod", "projects/openpalm/env/prod.env"],
+    ["work//projects/openpalm/env/prod.env", "projects/openpalm/env/prod.env"],
+  ] as const) {
     test(`CLI show and diff refuse to expose sensitive bytes for ${ref}`, async () => {
       setArchived("accepted", ref, "---\nsynthetic-proposed-value: [\n---\n", {
         backupContent: "synthetic-backup-value",
@@ -458,16 +474,15 @@ describe("archived proposals recorded without a change envelope", () => {
       } finally {
         db.close();
       }
-      fs.mkdirSync(path.join(stash, "env"), { recursive: true });
-      fs.writeFileSync(path.join(stash, "env/archived.env"), "PRIVATE_VALUE=synthetic-live-value\n");
+      const livePath = path.join(stash, liveFile);
+      fs.mkdirSync(path.dirname(livePath), { recursive: true });
+      fs.writeFileSync(livePath, "PRIVATE_VALUE=synthetic-live-value\n");
 
       const detail = getWorkspaceProposal({ id: DONE_ID });
       expect(detail.proposal.payload.frontmatter).toBeNull();
       expect(JSON.stringify(detail)).not.toMatch(/synthetic-(proposed|backup|frontmatter|live)-value/);
 
-      expect(detail.validation.findings).toEqual([
-        { kind: "sensitive-content", message: "Validation details are hidden for sensitive content." },
-      ]);
+      expect(detail.validation).toBeNull();
 
       const listed = await runCliCapture(["proposal", "list", "--status=accepted", "--detail=full", "--format=json"]);
       expect(listed.code).toBe(0);

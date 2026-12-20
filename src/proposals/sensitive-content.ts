@@ -2,16 +2,24 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { parsePlacementRef } from "../core/asset/resolve-ref";
+import path from "node:path";
+import { parseBundleRef } from "../core/asset/asset-ref";
+import { isProtectedPlace, protectedTypeOf } from "../core/assets/files";
 import { legacyProposalRefType } from "./legacy-records";
 import type { Proposal } from "./proposal-types";
 
 function isSensitiveRef(ref: string): boolean {
   try {
-    const type = legacyProposalRefType(ref) ?? parsePlacementRef(ref).type;
-    return type === "env" || type === "secret";
+    const { conceptId } = parseBundleRef(ref);
+    const legacyType = legacyProposalRefType(ref);
+    return (
+      legacyType === "env" ||
+      legacyType === "secret" ||
+      protectedTypeOf(conceptId) !== undefined ||
+      isProtectedPlace(path.posix.dirname(conceptId))
+    );
   } catch {
-    return false;
+    return true;
   }
 }
 

@@ -188,12 +188,7 @@ export function get(input: { id: string }) {
         payload: { frontmatter: sensitive ? null : (payload.frontmatter ?? null) },
         changes: changes.map((change) => ({ op: change.op, ref: change.ref })),
       },
-      validation: sensitive
-        ? {
-            ok: false,
-            findings: [{ kind: "sensitive-content", message: "Validation details are hidden for sensitive content." }],
-          }
-        : validateProposal(proposal),
+      validation: sensitive ? null : validateProposal(proposal),
       diff,
       diffError,
     };
