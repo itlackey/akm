@@ -49,7 +49,7 @@ export function resolveTaskLogPath(logDir: string | undefined, taskId: string, s
  * Delete per-run flat log files (`<logDir>/<taskId>/<timestamp>.log`) older
  * than `retentionDays` (#951). These files are a transitional human-readable
  * tail only — the durable record lives in logs.db, already purged by
- * {@link purgeOldTaskLogs} in ../../core/logs-db — so deleting an old file
+ * {@link ../../storage/logs-db purgeOldTaskLogs} — so deleting an old file
  * here loses nothing that isn't already retained (and separately purged)
  * there.
  *

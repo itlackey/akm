@@ -17,7 +17,7 @@ import { getStateDbPath } from "./state-db";
  * Single source of truth for "where akm stores things".
  *
  * Every field is an absolute on-disk path resolved from the existing
- * {@link ../core/paths} (and {@link ../core/state-db}) getters. This object is a
+ * {@link ../core/paths} (and {@link ./state-db}) getters. This object is a
  * thin facade: it changes NO resolution logic and introduces NO new storage
  * locations — it only gathers the scattered path getters behind one typed seam
  * so that future moves (e.g. the XDG relocation in #489) touch one module

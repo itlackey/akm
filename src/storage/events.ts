@@ -408,3 +408,8 @@ export function readEvents(options: ReadEventsOptions = {}, ctx?: EventsContext)
     if (ownsDb) db.close();
   }
 }
+
+/** The recorded moves in state.db, read without opening it for writes. */
+export function readRecordedMoves(): readonly EventEnvelope[] {
+  return readEvents({ type: "moved" }, { readOnly: true }).events;
+}

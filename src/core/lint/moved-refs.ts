@@ -8,7 +8,6 @@
  * carries the new ref, and `--fix` rewrites it: only a ref with a recorded move is ever rewritten.
  */
 
-import { readEvents } from "../../storage/events";
 import { rewritePathTokens } from "../asset/ref-rewrite";
 import type { EventEnvelope } from "../events-types";
 import { findFenceRegions } from "./markdown-insertion";
@@ -28,9 +27,6 @@ export interface MovedRefs {
 
 /** How a run reads the recorded `moved` events; the caller owns the connection it reads them through. */
 export type ReadMoves = () => readonly EventEnvelope[];
-
-/** The recorded moves through akm's ordinary read-only connection to state.db (an absent database has none). */
-export const readRecordedMoves: ReadMoves = () => readEvents({ type: "moved" }, { readOnly: true }).events;
 
 const conceptOf = (itemRef: string): string => itemRef.slice(itemRef.indexOf("//") + 2);
 const bundleOf = (itemRef: string): string => itemRef.slice(0, itemRef.indexOf("//"));

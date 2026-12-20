@@ -3,10 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * Repository for the state.db `events` table (append-only event bus) and the
- * one-time `events.jsonl` importer. Extracted verbatim from core/state-db.ts —
- * queries and behaviour unchanged, only relocated behind the repository
- * boundary. Re-exported by core/state-db.ts so existing importers resolve.
+ * Repository for the append-only `events` table in state.db and its
+ * one-time `events.jsonl` importer.
  *
  * @module events-repository
  */
