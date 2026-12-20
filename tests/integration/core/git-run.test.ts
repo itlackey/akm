@@ -9,6 +9,7 @@
  * variables the caller exported.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,6 +24,28 @@ afterEach(() => {
 });
 
 describe("runGit", () => {
+  test("an unavailable first Git probe does not let a later hook redirect Git", () => {
+    // A new process starts without the variable list the other tests have already cached.
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `
+      import { gitEnvironment } from "./src/core/git-run.ts";
+      const saved = process.env.PATH;
+      process.env.PATH = "missing-git-bin";
+      gitEnvironment();
+      process.env.PATH = saved;
+      process.env.GIT_DIR = "from-hook";
+      console.log("GIT_DIR" in gitEnvironment());
+    `,
+      ],
+      { encoding: "utf8", cwd: path.resolve(import.meta.dir, "../../..") },
+    );
+    expect(probe.status, probe.stderr).toBe(0);
+    expect(probe.stdout.trim()).toBe("false");
+  });
+
   test("returns output larger than spawnSync's default 1 MB cap", () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), "akm-git-run-"));
     dirs.push(repo);
