@@ -4563,7 +4563,9 @@ captured prior content, which `akm proposal revert` uses.
 
 #### proposal show
 
-Inspect a queued proposal and its validation findings.
+Inspect a queued proposal and its validation findings. For env or secret proposals,
+`proposal list` shows metadata only and `proposal show` and `proposal diff` refuse
+to display the proposal.
 
 ```sh
 akm proposal show <id>

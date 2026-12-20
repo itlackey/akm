@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { type ProposalChange, proposalContent } from "../../src/proposals/proposal-types";
+import { type ProposalChange, proposalContent, proposalPreviewContent } from "../../src/proposals/proposal-types";
 
 describe("proposalContent", () => {
   test("a create/update primary change reads its `content`", () => {
@@ -27,9 +27,14 @@ describe("proposalContent", () => {
   test("a malformed create/update with no `content` still throws (genuine corruption)", () => {
     const changes: ProposalChange[] = [{ ref: "main//memories/a", op: "update" }];
     expect(() => proposalContent({ changes })).toThrow();
+    expect(() => proposalPreviewContent({ changes, status: "accepted", payload: { content: "body" } })).toThrow();
   });
 
   test("no changes at all still throws", () => {
     expect(() => proposalContent({ changes: [] })).toThrow();
+  });
+
+  test("a pending proposal with only a stored body still throws", () => {
+    expect(() => proposalPreviewContent({ changes: [], status: "pending", payload: { content: "body" } })).toThrow();
   });
 });

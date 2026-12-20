@@ -37,14 +37,20 @@ type Meta = Record<string, unknown>;
  * the current grammar, so the row that carries it is read as written and can be rejected, but never applied.
  */
 export function isLegacyProposalRef(ref: string): boolean {
+  return legacyProposalRefType(ref) !== undefined;
+}
+
+export function legacyProposalRefType(ref: string): string | undefined {
   let conceptId: string;
   try {
     conceptId = parseBundleRef(ref).conceptId;
   } catch {
-    return false;
+    return undefined;
   }
   const colon = conceptId.indexOf(":");
-  return colon > 0 && stashDirFor(conceptId.slice(0, colon)) !== undefined;
+  if (colon <= 0) return undefined;
+  const type = conceptId.slice(0, colon);
+  return stashDirFor(type) !== undefined ? type : undefined;
 }
 
 function isRecord(value: unknown): value is Meta {

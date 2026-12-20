@@ -92,7 +92,7 @@ export interface ProposalChange {
  * this accessor so the single-content assumption lives in ONE place. A `delete` primary change (a consolidate retire
  * proposal) writes no content by definition, so it reads as `""` rather than throwing: every generic proposal scan
  * (dedup-by-body-hash, the triage drain's diff-size filter, the quality validators) can call this on ANY pending
- * proposal, retire included, without special-casing the op first. Typed structurally so this module stays a leaf.
+ * proposal, retire included, without special-casing the op first.
  */
 export function proposalContent(p: { changes: ProposalChange[] }): string {
   const primary = p.changes[0];
@@ -102,8 +102,14 @@ export function proposalContent(p: { changes: ProposalChange[] }): string {
   return content;
 }
 
+/** Older archived rows can retain a body without recording the change that wrote it. */
+export function proposalPreviewContent(proposal: Pick<Proposal, "changes" | "status" | "payload">): string {
+  if (proposal.changes.length === 0 && proposal.status !== "pending") return proposal.payload.content;
+  return proposalContent(proposal);
+}
+
 export interface ProposalPayload {
-  /** The content accept writes — always equal to `changes[0].content`. */
+  /** The stored body, equal to `changes[0].content` when the primary change writes content. */
   content: string;
   frontmatter?: Record<string, unknown>;
 }

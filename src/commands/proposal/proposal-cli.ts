@@ -37,6 +37,7 @@ import {
   bulkAdjudicateProposals,
 } from "./proposal";
 import { proposeCommand } from "./propose-cli";
+import { proposalContainsSensitiveContent } from "./sensitive-content";
 
 /**
  * Parse + validate the shared bulk-adjudication filter flags
@@ -95,7 +96,12 @@ const proposalListCommand = defineJsonCommand({
       generator: args.generator,
       includeArchive: status === "accepted" || status === "rejected" || status === "reverted",
     });
-    output("proposal-list", result);
+    const proposals = result.proposals.map((proposal) => {
+      if (!proposalContainsSensitiveContent(proposal)) return proposal;
+      const { payload: _payload, ...metadata } = proposal;
+      return metadata;
+    });
+    output("proposal-list", { ...result, proposals });
   },
 });
 

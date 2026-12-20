@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { proposalBodyHash } from "../../../src/commands/improve/content-hash";
 import { akmProposalAccept } from "../../../src/commands/proposal/proposal";
 import { getProposal, listProposals } from "../../../src/commands/proposal/repository";
 import { resetConfigCache } from "../../../src/core/config/config";
@@ -23,6 +24,8 @@ import {
 } from "../../../src/migrate/steps/proposal-records/proposal-records-migrate";
 import { LEGACY_PROPOSAL_RECORDS_WARNING } from "../../../src/proposals/legacy-records";
 import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
+import { get as getWorkspaceProposal } from "../../../src/workspace/proposals";
+import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 import { withSeam } from "../../_helpers/seams";
 
@@ -382,5 +385,136 @@ describe("a retire recorded with files and directories", () => {
     expect(rawMetadata(RETIRED_ID).retiredArchive).toEqual({
       retired: [{ ref: "team//memories/old-note", handle: ARCHIVE }],
     });
+  });
+});
+
+describe("archived proposals recorded without a change envelope", () => {
+  function setArchived(status: "accepted" | "rejected", ref: string, content: string, metadata = {}): void {
+    const db = openStateDatabase(getStateDbPath());
+    try {
+      db.prepare("UPDATE proposals SET ref = ?, status = ?, content = ?, metadata_json = ? WHERE id = ?").run(
+        ref,
+        status,
+        content,
+        JSON.stringify(metadata),
+        DONE_ID,
+      );
+    } finally {
+      db.close();
+    }
+  }
+
+  for (const status of ["accepted", "rejected"] as const) {
+    test(`show and diff read the original body of an archived ${status} proposal`, async () => {
+      setArchived(status, "work//knowledge/archived", NOTE);
+      fs.mkdirSync(path.join(stash, "knowledge"), { recursive: true });
+      fs.writeFileSync(path.join(stash, "knowledge/archived.md"), NOTE.replace("Body.", "Current body."));
+
+      const show = await runCliCapture(["proposal", "show", DONE_ID, "--format=json", "--detail=full"]);
+      const diff = await runCliCapture(["proposal", "diff", DONE_ID, "--format=json", "--detail=full"]);
+      expect(show.code).toBe(0);
+      expect(JSON.parse(show.stdout).proposal).toMatchObject({ status, payload: { content: NOTE } });
+      expect(diff.code).toBe(0);
+      const result = JSON.parse(diff.stdout);
+      expect(result).toMatchObject({ id: DONE_ID, isNew: false });
+      expect(result.unified).toContain("-Current body.");
+      expect(result.unified).toContain("+Body.");
+      expect(rawMetadata(DONE_ID)).toEqual({});
+      expect(() => proposalBodyHash(getProposal(stash, DONE_ID))).toThrow("Proposal primary change has no content.");
+    });
+  }
+
+  test("an archived proposal with a backup is new relative to a missing live asset", async () => {
+    setArchived("accepted", "work//knowledge/archived", NOTE, { backupContent: "Previous body.\n" });
+    const diff = await runCliCapture(["proposal", "diff", DONE_ID, "--format=json", "--detail=full"]);
+    expect(diff.code).toBe(0);
+    const result = JSON.parse(diff.stdout);
+    expect(result).toMatchObject({ id: DONE_ID, isNew: true });
+    expect(result.unified).toContain("+Body.");
+    expect(result.unified).not.toContain("Previous body.");
+  });
+
+  test("workspace detail redacts a sensitive ref without a recorded change", () => {
+    const content = "PRIVATE_VALUE=synthetic-private-value\n";
+    setArchived("rejected", "work//env/archived", content);
+    const detail = getWorkspaceProposal({ id: DONE_ID });
+    expect(detail.diffError).toBeNull();
+    expect(detail.diff).toMatchObject({ redacted: true, before: null, after: null });
+    expect(JSON.stringify(detail)).not.toContain("synthetic-private-value");
+  });
+  test("workspace detail keeps sensitive colon-ref history readable without exposing its body", () => {
+    setArchived("rejected", "work//secret:archived", "synthetic-private-value", {
+      proposedTarget: { source: "work" },
+    });
+    const detail = getWorkspaceProposal({ id: DONE_ID });
+    expect(detail.proposal.ref).toBe("work//secret:archived");
+    expect(detail.diff).toBeNull();
+    expect(detail.diffError).toContain("predates concept IDs");
+    expect(JSON.stringify(detail)).not.toContain("synthetic-private-value");
+  });
+
+  for (const [ref, liveFile] of [
+    ["work//env/archived", "env/archived.env"],
+    ["work//secret:archived", "secrets/archived"],
+    ["work//projects/openpalm/secrets/deploy-key", "projects/openpalm/secrets/deploy-key"],
+    ["work//projects/openpalm/env/prod", "projects/openpalm/env/prod.env"],
+    ["work//projects/openpalm/env/prod.env", "projects/openpalm/env/prod.env"],
+  ] as const) {
+    test(`CLI show and diff refuse to expose sensitive bytes for ${ref}`, async () => {
+      setArchived("accepted", ref, "---\nsynthetic-proposed-value: [\n---\n", {
+        backupContent: "synthetic-backup-value",
+        ...(ref.includes(":") ? { proposedTarget: { source: "work" } } : {}),
+      });
+      const db = openStateDatabase(getStateDbPath());
+      try {
+        db.prepare("UPDATE proposals SET frontmatter_json = ? WHERE id = ?").run(
+          JSON.stringify({ description: "synthetic-frontmatter-value" }),
+          DONE_ID,
+        );
+      } finally {
+        db.close();
+      }
+      const livePath = path.join(stash, liveFile);
+      fs.mkdirSync(path.dirname(livePath), { recursive: true });
+      fs.writeFileSync(livePath, "PRIVATE_VALUE=synthetic-live-value\n");
+
+      const detail = getWorkspaceProposal({ id: DONE_ID });
+      expect(detail.proposal.payload.frontmatter).toBeNull();
+      expect(JSON.stringify(detail)).not.toMatch(/synthetic-(proposed|backup|frontmatter|live)-value/);
+
+      expect(detail.validation).toBeNull();
+
+      const listed = await runCliCapture(["proposal", "list", "--status=accepted", "--detail=full", "--format=json"]);
+      expect(listed.code).toBe(0);
+      expect(JSON.parse(listed.stdout).proposals).toContainEqual(
+        expect.objectContaining({ id: DONE_ID, ref, status: "accepted" }),
+      );
+      expect(listed.stdout + listed.stderr).not.toMatch(/synthetic-(proposed|backup|frontmatter|live)-value/);
+
+      for (const format of ["json", "text"]) {
+        for (const verb of ["show", "diff"]) {
+          const { code, stdout, stderr } = await runCliCapture([
+            "proposal",
+            verb,
+            DONE_ID,
+            "--detail=full",
+            `--format=${format}`,
+          ]);
+          expect(code).not.toBe(0);
+          expect(stdout + stderr).toContain("Env and secret values");
+          expect(stdout + stderr).not.toMatch(/synthetic-(proposed|backup|frontmatter|live)-value/);
+        }
+      }
+    });
+  }
+
+  test("a colon ref with a proposed target still cannot produce a diff", async () => {
+    setArchived("accepted", "work//knowledge:archived", NOTE, { proposedTarget: { source: "work" } });
+    const show = await runCliCapture(["proposal", "show", DONE_ID, "--format=json", "--detail=full"]);
+    expect(show.code).toBe(0);
+    expect(JSON.parse(show.stdout).proposal.payload.content).toBe(NOTE);
+    const diff = await runCliCapture(["proposal", "diff", DONE_ID]);
+    expect(diff.code).not.toBe(0);
+    expect(diff.stdout + diff.stderr).toContain("predates concept IDs");
   });
 });
