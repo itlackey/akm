@@ -260,8 +260,9 @@ describe("0.9 config contract", () => {
     ).toBe("24h");
 
     expect(normalizeConfigFile(getConfigPath(), { apply: true }).applied).toBe(true);
-    const afterApply = JSON.parse(fs.readFileSync(getConfigPath(), "utf8")).improve.strategies.default.processes
-      .consolidate;
+    const migrated = JSON.parse(fs.readFileSync(getConfigPath(), "utf8"));
+    expect(migrated.improve?.strategies).toBeUndefined();
+    const afterApply = migrated.experimental.learning.strategies.default.processes.consolidate;
     expect(afterApply.incrementalSince).toBeUndefined();
     expect(afterApply.neighborsPerChanged).toBeUndefined();
     expect(afterApply.limit).toBe(7); // the still-valid key is untouched
@@ -482,11 +483,13 @@ describe("0.9 config contract", () => {
     expect(read().strategies.default.processes.consolidate.minPoolSize).toBe(500);
 
     expect(normalizeConfigFile(getConfigPath(), { apply: true }).applied).toBe(true);
-    const after = read();
-    expect(after.salience).toEqual({});
-    expect(after.strategies.default.processes.consolidate).toEqual({ limit: 7 });
-    expect(after.strategies.default.processes.distill).toEqual({});
-    expect(after.strategies.default.processes.reflect).toEqual({});
+    const after = JSON.parse(fs.readFileSync(getConfigPath(), "utf8"));
+    expect(after.improve.salience).toEqual({});
+    expect(after.improve.strategies).toBeUndefined();
+    const processes = after.experimental.learning.strategies.default.processes;
+    expect(processes.consolidate).toEqual({ limit: 7 });
+    expect(processes.distill).toEqual({});
+    expect(processes.reflect).toEqual({});
   });
 
   test("rejects a bundle key that is not a legal slug and a non-source or multi-source entry", () => {
