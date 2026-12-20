@@ -38,11 +38,23 @@ test("Review: focus stays on a control after a failed write, Undo, Reopen, batch
   await expect(page.getByRole("alert").filter({ hasText: "The decision was not recorded." })).toBeVisible();
   await expect(button("Confirm accept")).toBeFocused();
 
-  // Accept, then Undo… from the Last line (a decision raises no toast); Cancel returns to the shelf's Revert…, not to <body>.
+  // A warning is announced while the accepted decision remains available for Undo.
+  await page.route(
+    "**/api/proposals/*/accept",
+    async (route) => {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      const receipt = await response.json();
+      receipt.data.warnings = ["Native scheduler cleanup is unverified."];
+      await route.fulfill({ response, json: receipt });
+    },
+    { times: 1 },
+  );
   await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/accept$/), button("Confirm accept").click()]);
   const last = page.getByRole("region", { name: "Proposal detail" }).locator(".last");
   await expect(last).toContainText("Last: Accepted “restore laptop”");
-  await expect(page.locator("[data-toast]")).toHaveCount(0);
+  await expect(page.locator('[data-toast="warning"]')).toContainText("Native scheduler cleanup is unverified.");
+  await button("Dismiss notification").click();
   await last.getByRole("button", { name: "Undo…" }).click();
   await expect(button("Confirm revert")).toBeFocused();
   await button("Cancel").click();
@@ -153,8 +165,20 @@ test("Review: Refresh confirms politely and keeps focus; a toast clears the deci
     .first()
     .check();
   await button("Accept selected…").click();
+  await page.route(
+    "**/api/proposals/accept",
+    async (route) => {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      const receipt = await response.json();
+      receipt.data.results[0].warnings = ["Task is disabled, but native scheduler cleanup is unverified."];
+      await route.fulfill({ response, json: receipt });
+    },
+    { times: 1 },
+  );
   await Promise.all([answered(page, "/api/proposals/accept"), button("Confirm accept 1").click()]);
   await expect(page.locator(".toast")).toContainText("Accepted 1 proposals");
+  await expect(page.locator(".toast")).toContainText("Native scheduler cleanup is unverified.", { ignoreCase: true });
   await expect
     .poll(
       async () => {
