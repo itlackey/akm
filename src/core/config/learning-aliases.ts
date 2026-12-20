@@ -15,7 +15,7 @@ import { isPlainObject } from "./deep-merge";
 type Dict = Record<string, unknown>;
 
 /** The `improve.*` keys `experimental.learning.*` mirrors. */
-const LEARNING_KEYS = ["strategies", "qualityGate"] as const;
+export const LEARNING_KEYS = ["strategies", "qualityGate"] as const;
 
 /** `old` with `next` laid over it: objects merge key by key, anything else in `next` replaces; `undefined` carries nothing. */
 function overlay(old: unknown, next: unknown, keyPath: readonly string[], conflicts: string[][]): unknown {
@@ -31,7 +31,16 @@ function overlay(old: unknown, next: unknown, keyPath: readonly string[], confli
   return next;
 }
 
-export function readLearningAliases(raw: Dict, sourcePath?: string): Dict {
+export function readLearningAliases(
+  raw: Dict,
+  sourcePath?: string,
+  reportConflict = (dotted: string): void => {
+    warnOnce(
+      `config:learning-alias:${sourcePath ?? "inline"}:${dotted}`,
+      `improve.${dotted} and experimental.learning.${dotted} are both set${sourcePath ? ` at ${sourcePath}` : ""} to different values; using experimental.learning.${dotted}.`,
+    );
+  },
+): Dict {
   const experimental = raw.experimental;
   const learning = isPlainObject(experimental) ? experimental.learning : undefined;
   if (!isPlainObject(learning)) return raw;
@@ -42,13 +51,7 @@ export function readLearningAliases(raw: Dict, sourcePath?: string): Dict {
     if (learning[key] === undefined) continue;
     const conflicts: string[][] = [];
     folded[key] = overlay(improve[key], learning[key], [key], conflicts);
-    for (const keyPath of conflicts) {
-      const dotted = keyPath.join(".");
-      warnOnce(
-        `config:learning-alias:${sourcePath ?? "inline"}:${dotted}`,
-        `improve.${dotted} and experimental.learning.${dotted} are both set${sourcePath ? ` at ${sourcePath}` : ""} to different values; using experimental.learning.${dotted}.`,
-      );
-    }
+    for (const keyPath of conflicts) reportConflict(keyPath.join("."));
   }
   return { ...raw, improve: folded };
 }
