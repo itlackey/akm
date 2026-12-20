@@ -2,9 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { asNonEmptyString } from "../core/common";
 import { UsageError } from "../core/errors";
 import { timeoutMilliseconds } from "../core/time";
 import { EXECUTION_MAX_TIMEOUT_MS } from "./limits";
+import type { ConfiguredExecutionSettings } from "./source";
 
 /**
  * Parse a `--max-retries`-style flag value into a whole number, 0 or more, as `max-retries:` is read in a task file.
@@ -39,4 +41,21 @@ export function parseTimeoutValue(raw: string, flagName = "--timeout"): number {
     );
   }
   return parsed;
+}
+
+export type ExecutionSelection = Pick<ConfiguredExecutionSettings, "connection" | "harness" | "model" | "engine">;
+
+/** Read the execution target and model shared by task options and CLI arguments. */
+export function parseExecutionSelection(raw: Record<string, unknown>): Omit<ExecutionSelection, "engine"> {
+  const connection = asNonEmptyString(raw.connection);
+  const harness = asNonEmptyString(raw.harness);
+  if (connection !== undefined && harness !== undefined) {
+    throw new UsageError("--connection and --harness are mutually exclusive. Pick one.", "INVALID_FLAG_VALUE");
+  }
+  const model = asNonEmptyString(raw.model);
+  return {
+    ...(connection !== undefined ? { connection } : {}),
+    ...(harness !== undefined ? { harness } : {}),
+    ...(model !== undefined ? { model } : {}),
+  };
 }

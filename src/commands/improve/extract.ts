@@ -13,7 +13,6 @@
  * heuristic triage scores it below threshold.
  */
 
-import type { SelectionFlags } from "../../cli/selection";
 import type { StashEntryScope } from "../../core/adapter/types";
 import { assembleAsset } from "../../core/asset/asset-serialize";
 import { conceptIdFromTypeName } from "../../core/asset/resolve-ref";
@@ -35,6 +34,7 @@ import { getStateDbPath, openStateDatabase } from "../../core/state-db";
 import { repairTruncatedDescription } from "../../core/text-truncation";
 import { DURATION_UNITS, parseDuration } from "../../core/time";
 import { warn, warnVerbose } from "../../core/warn";
+import type { ExecutionSelection } from "../../execution/flag-values";
 import { noticeSet } from "../../execution/notices";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import { fillMetadata, stampScope } from "../../indexer/passes/metadata";
@@ -192,7 +192,7 @@ export interface ResolvedExtractPlan {
 /** Resolve standalone extract selection once, before discovery, auto iteration or watch startup. */
 export function resolveStandaloneExtractPlan(
   config: AkmConfig,
-  selection: SelectionFlags & { strategy?: string; timeoutMs?: number | null },
+  selection: ExecutionSelection & { strategy?: string; timeoutMs?: number | null },
 ): ResolvedExtractPlan {
   const selected = resolveImproveStrategy(selection.strategy, config);
   const process = cloneAndFreeze(getImproveProcessConfig("extract", selected.config) ?? {});

@@ -111,6 +111,7 @@ module.exports = {
   ],
   options: {
     ignoreKnown: true,
+    baseline: { staleEntriesSeverity: "error" },
     // Each R6 exception names one existing source-to-target edge.
     knownViolations: require("./.dependency-cruiser-core-baseline.json"),
     tsConfig: { fileName: "tsconfig.json" },
