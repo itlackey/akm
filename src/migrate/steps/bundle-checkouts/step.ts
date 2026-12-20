@@ -10,7 +10,12 @@ import {
 } from "./bundle-checkouts-migrate";
 
 function result(status: BundleCheckoutsMigrationStatus): StepResult {
-  return { status: status.status, blockers: status.blockers, plan: { bundleCheckouts: status.bundleCheckouts } };
+  const { bundleCheckouts } = status;
+  return {
+    status: status.status,
+    blockers: status.blockers,
+    plan: bundleCheckouts.changed > 0 ? { bundleCheckouts } : {},
+  };
 }
 
 export const bundleCheckoutsStep: MigrationStep = {

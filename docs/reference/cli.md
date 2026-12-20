@@ -3055,7 +3055,8 @@ The steps, in the order they run. Each one's plan section has the step's name:
    git row in `akm.lock` is then deleted, and the library reindexed; rows of
    bundles not in config are left alone. `status` says
    `git bundle checkouts: <n> to bring to $DATA/bundles`; a failed bundle is a
-   blocker naming it and the reason;
+   blocker naming it and the reason. The JSON plan omits `bundleCheckouts`
+   when there are no legacy checkouts to bring into place;
 9. `indexRootTypes`: files at the root of an akm bundle whose folder has a type
    folder's name (`agents`, `commands`, `workflows`, `memories`, `lessons`,
    `instructions`, `sessions`, `facts`, `secrets`), which an akm before
