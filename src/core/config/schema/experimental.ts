@@ -6,11 +6,12 @@
  * `experimental` config section — explicit opt-ins for behaviour that is not
  * covered by the stability contract (D8).
  *
- * An entry here exists so a user can turn something ON deliberately. Every key
+ * An entry here exists so a user can turn something ON deliberately. Every boolean
  * defaults to OFF, and the runtime must treat "absent" and "false" identically:
  * autonomy is never inferred from a partially-written config.
  */
 import { z } from "zod";
+import { probeTimeoutMsField } from "./connections";
 import { ImproveWhereSchema } from "./improve";
 import { ImproveProfileConfigSchema } from "./improve-processes";
 import { engineName, httpUrl, isApiKeyReference } from "./primitives";
@@ -47,6 +48,8 @@ const allowedHost = z
 
 export const ExperimentalConfigSchema = z
   .object({
+    /** Default for doctor reachability probes when a connection omits probeTimeoutMs. */
+    connectionProbeTimeoutMs: probeTimeoutMsField,
     /**
      * Allow `akm improve` to mutate assets without review.
      *

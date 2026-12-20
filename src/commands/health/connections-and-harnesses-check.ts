@@ -6,15 +6,16 @@
  * The `connections-and-harnesses` health check: the table of connections, harnesses and the work
  * that runs on them (`../targets.ts`), with what only health asks for added to
  * it. Whether a connection's endpoint answers is one bounded `GET /models`,
- * once per distinct endpoint; a harness's version is its own `--version`, one
+ * once per endpoint and timeout. A harness's version is its own `--version`, one
  * process per harness. Both are probes: with `--no-probe` neither the endpoints
  * are contacted nor any harness run.
  */
 import { spawnSync } from "node:child_process";
 import { type AkmConfig, ambiguousDefaultAdvice, loadConfig } from "../../core/config/config";
+import { openAiBaseUrl } from "../../core/endpoint-url";
 import { defaultWhich, probeVersion, type VersionProbeResult, type WhichFn } from "../../integrations/agent/detect";
 import { resolveTarget } from "../../integrations/agent/resolution";
-import { type ChatCompletionConfig, probeEndpointOnce } from "../../llm/client";
+import { type ChatCompletionConfig, DEFAULT_PROBE_TIMEOUT_MS } from "../../llm/client";
 import { type TargetRow, targetRows } from "../targets";
 import type { HealthCheckResult } from "./types";
 
@@ -22,7 +23,10 @@ export interface ReachabilityResult {
   reachable: boolean;
   error?: string;
 }
-export type ReachabilityProbe = (connection: Pick<ChatCompletionConfig, "endpoint">) => Promise<ReachabilityResult>;
+export type ReachabilityProbe = (
+  connection: Pick<ChatCompletionConfig, "endpoint">,
+  timeoutMs: number,
+) => Promise<ReachabilityResult>;
 
 export interface ConnectionsAndHarnessesCheckDependencies {
   loadConfig?: () => AkmConfig;
@@ -35,13 +39,18 @@ export interface ConnectionsAndHarnessesCheckDependencies {
 
 const VERSION_TIMEOUT_MS = 5_000;
 
-/** Each connection's reachability, asked once per distinct endpoint. */
 async function probeConnections(config: AkmConfig, probe: ReachabilityProbe): Promise<Map<string, ReachabilityResult>> {
+  const defaultTimeout = config.experimental?.connectionProbeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  // Share in-flight probes only within this check. A slow endpoint can meet one deadline and miss another.
   const cache = new Map<string, Promise<ReachabilityResult>>();
   const entries = await Promise.all(
-    Object.entries(config.connections ?? {}).map(
-      async ([name, connection]) => [name, await probeEndpointOnce(connection, cache, probe)] as const,
-    ),
+    Object.entries(config.connections ?? {}).map(async ([name, connection]) => {
+      const timeoutMs = connection.probeTimeoutMs ?? defaultTimeout;
+      const key = `${timeoutMs}:${openAiBaseUrl(connection.endpoint)}`;
+      const pending = cache.get(key) ?? probe(connection, timeoutMs);
+      cache.set(key, pending);
+      return [name, await pending] as const;
+    }),
   );
   return new Map(entries);
 }
