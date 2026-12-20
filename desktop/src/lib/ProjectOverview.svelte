@@ -27,7 +27,7 @@
   async function load() {
     error = "";
     try {
-      overview = await api<Overview>("/projects/overview", { project: row.name });
+      overview = await api("/projects/overview", { project: row.name });
     } catch (cause) {
       error = (cause as Error).message;
     }
@@ -35,7 +35,7 @@
   let rules = $state<RuleChoices | null>(null);
   onMount(() => {
     void load();
-    api<RuleChoices>("/rules/choices", { project: row.name })
+    api("/rules/choices", { project: row.name })
       .then((found) => (rules = found))
       .catch(() => {});
   });
@@ -195,7 +195,8 @@
         <li>
           <span class="mono wrap">{ref}</span>
           {#if item?.problem}<span class="badge" data-tone="fail">Not found</span>
-            <span class="muted small">{item.problem}</span>{:else if item?.description}<span class="muted small"
+            <span class="muted small">{item.problem}</span
+            >{:else if item && "description" in item && item.description}<span class="muted small"
               >{item.description}</span
             >{/if}
         </li>

@@ -4,19 +4,9 @@
 
 /** The event stream `activity.events` returns, made into steps a replay plays over the library mind map. */
 
-export interface UsageEventRow {
-  id: number;
-  at: string;
-  eventType: string;
-  ref?: string;
-  query?: string;
-  signal?: "positive" | "negative";
-  source: string;
-  /** akm says whether the person made the event, as opposed to an agent, improve or a task. */
-  byPerson: boolean;
-  resultCount?: number;
-  agent?: { harness: string; session?: string };
-}
+import type { GetResult } from "./client";
+
+export type UsageEventRow = GetResult<"/events">["events"][number];
 
 export type ReplayStep = {
   t: number;

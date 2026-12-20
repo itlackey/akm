@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { expect, test } from "bun:test";
-import { bucketCount, DUPLICATE_COSINE, findSimilarity } from "../src/workspace/graph-duplicates";
+import { bucketCount, DUPLICATE_COSINE, findSimilarity } from "../src/storage/graph-duplicates";
 
 /** `n` vectors around `centre`, each a little different, in 8 dimensions. */
 const around = (centre: number[], n: number, spread: number, seed: number) =>

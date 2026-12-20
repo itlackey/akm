@@ -10,6 +10,7 @@ import { isWithin, relativeToRoot, resolveStashDir, safeRealpath, toErrorMessage
 import type { AkmConfig, SourceConfigEntry } from "../../core/config/config";
 import { bundleAtDir, bundlesToSourceEntries, getSources, isBundleEnabled, loadConfig } from "../../core/config/config";
 import { ConfigError } from "../../core/errors";
+import { getBundleDirOverride } from "../../core/paths";
 import { warn } from "../../core/warn";
 import { resolveWritable } from "../../core/write-source";
 import { lockContentRootFor } from "../../integrations/lockfile";
@@ -60,7 +61,7 @@ export function implicitStashDir(config: AkmConfig, overrideStashDir?: string | 
   if (overrideStashDir !== undefined) return path.resolve(overrideStashDir);
   // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
   // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
-  if (process.env.AKM_BUNDLE_DIR?.trim()) return resolveStashDir();
+  if (getBundleDirOverride()) return resolveStashDir();
   return config.defaultBundle ? undefined : resolveStashDir();
 }
 

@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { api } from "./client";
+  import { apiPost } from "./client";
   import { pruneSummary, type BackupsPrune } from "./home-model";
 
   /** A host whose check goes away once the backups are gone says the result itself; without one, this says it. */
@@ -21,7 +21,7 @@
     busy = true;
     error = "";
     try {
-      const result = await api<BackupsPrune>("/backups/prune", {}, { olderThan: OLDER_THAN, dryRun, confirm: !dryRun });
+      const result = await apiPost("/backups/prune", { olderThan: OLDER_THAN, dryRun, confirm: !dryRun });
       if (dryRun) preview = result;
       else {
         preview = null;

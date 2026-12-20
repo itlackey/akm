@@ -5,11 +5,10 @@
 -->
 
 <script lang="ts">
-  import type { Json } from "./types";
   import PropertyValue from "./PropertyValue.svelte";
-  let { value }: { value: Json | undefined } = $props();
-  const scalar = (item: Json | undefined) => item === null || typeof item !== "object";
-  const text = (item: Json | undefined) => (item === null || item === undefined ? "empty" : String(item));
+  let { value }: { value: unknown } = $props();
+  const scalar = (item: unknown) => item === null || typeof item !== "object";
+  const text = (item: unknown) => (item === null || item === undefined ? "empty" : String(item));
 </script>
 
 {#if Array.isArray(value)}

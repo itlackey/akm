@@ -9,7 +9,7 @@
   import { refreshPending, workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
   import { onDestroy, tick, untrack } from "svelte";
-  import { api, apiState, appHref, date, title, toggleSelection } from "./client";
+  import { api, apiPost, apiState, appHref, date, title, toggleSelection } from "./client";
   import Icon from "./Icon.svelte";
   import ReviewDetail from "./ReviewDetail.svelte";
   import ReviewFinished from "./ReviewFinished.svelte";
@@ -36,7 +36,7 @@
     type ReviewProposal,
     type ReviewQueue,
   } from "./review-model";
-  import type { ProposalDetail, WriteResult } from "./types";
+  import type { ProposalDetail } from "./types";
 
   let { id = "", query = new URLSearchParams() }: { id?: string; query?: URLSearchParams } = $props();
 
@@ -82,7 +82,7 @@
     detailHeading = $state<HTMLHeadingElement>(),
     finishedHeading = $state<HTMLHeadingElement>();
 
-  const current = $derived(detail?.proposal as ReviewProposal | undefined);
+  const current = $derived(detail?.proposal);
   const analyticsReturn = $derived(activityReturn(query.get("returnTo")));
   const filtered = $derived(!!(source || age || week || outcome));
   // Nothing pending matches: after the last decision, and also when the page is opened with an empty queue.
@@ -180,7 +180,7 @@
     }
   }
   async function fetchQueue(): Promise<ReviewQueue> {
-    return apiState<ReviewQueue>("/proposals", { status, source, age, week, class: outcome, limit: "200" });
+    return apiState("/proposals", { status, source, age, week, class: outcome, limit: "200" });
   }
   async function load() {
     const generation = ++queueGeneration;
@@ -208,7 +208,7 @@
     detail = null;
     opening = true;
     try {
-      const next = await api<ProposalDetail>(`/proposals/${encodeURIComponent(proposal)}`);
+      const next = await api(`/proposals/${encodeURIComponent(proposal)}`);
       if (generation === detailGeneration) {
         detail = next;
         if (queuedAction) {
@@ -324,16 +324,17 @@
       if (reasonError) return;
     }
     reasonError = "";
-    const batch = intent.startsWith("batch-"),
-      action = intent.replace("batch-", "");
+    const action = intent;
+    const batch = action === "batch-accept" || action === "batch-reject";
     if ((!batch && !current) || (batch && !selected.length)) return;
     busy = true;
     failure = "";
     report = null;
     afterFocus = "";
     try {
-      if (batch) await decideBatch(action);
-      else await decideOne(action, current!);
+      if (batch) await decideBatch(action === "batch-accept" ? "accept" : "reject");
+      else if (action === "accept" || action === "reject" || action === "reopen" || action === "revert")
+        await decideOne(action, current!);
     } finally {
       busy = false;
     }
@@ -345,13 +346,13 @@
     else if (afterFocus === "report") region?.querySelector<HTMLElement>("[data-report]")?.focus();
     afterFocus = "";
   }
-  async function decideOne(action: string, target: ReviewProposal) {
+  async function decideOne(action: "accept" | "reject" | "reopen" | "revert", target: ReviewProposal) {
     const label = title(target);
     const advance = status === "pending" && (action === "accept" || action === "reject");
     const order = (queue?.proposals ?? []).map((p) => p.id);
     const payload = action === "reject" ? { reason: rejectionReason(choice, reason) } : {};
     const result = await settleDecision(
-      () => api<WriteResult>(`/proposals/${encodeURIComponent(target.id)}/${action}`, {}, payload),
+      () => apiPost(`/proposals/${encodeURIComponent(target.id)}/${action}`, payload),
       async (receipt) => {
         const revertable = !!record(receipt.proposal).revertable;
         intent = "";
@@ -363,9 +364,9 @@
           ref: target.ref,
           title: label,
           revertable,
-          ...(action === "accept" ? { commit: commitOutcome(receipt.commit) } : {}),
+          ...(action === "accept" ? { commit: commitOutcome("commit" in receipt ? receipt.commit : undefined) } : {}),
         };
-        if (action === "accept" && receipt.warnings?.length)
+        if (action === "accept" && "warnings" in receipt && receipt.warnings?.length)
           showToast({
             kind: "warning",
             title: `Accepted “${label}” with warnings`,
@@ -419,20 +420,24 @@
     } else if (next) await navigate(proposalHref(next, query), true);
     else await navigate(proposalHref("", query), true);
   }
-  async function decideBatch(action: string) {
+  async function decideBatch(action: "accept" | "reject") {
     const ids = [...selected];
     const payload = action === "reject" ? { reason: rejectionReason(choice, reason) } : {};
     let outcomeOf: BatchOutcome | undefined;
     let commitSaid = "";
     let warnings: string[] = [];
     const result = await settleDecision(
-      () => api<WriteResult>(`/proposals/${action}`, {}, { ids, ...payload }),
+      () => apiPost(`/proposals/${action}`, { ids, ...payload }),
       async (receipt) => {
         const done = batchOutcome(ids, receipt);
         outcomeOf = done;
         if (action === "accept") {
           commitSaid = batchCommitOutcome(receipt);
-          warnings = [...new Set(receipt.results?.flatMap((entry) => (entry.ok ? (entry.warnings ?? []) : [])))];
+          warnings = [
+            ...new Set(
+              receipt.results?.flatMap((entry) => (entry.ok && "warnings" in entry ? (entry.warnings ?? []) : [])),
+            ),
+          ];
         }
         intent = "";
         reason = "";

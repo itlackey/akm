@@ -19,7 +19,7 @@
   async function loadLog() {
     logError = "";
     try {
-      log = await api<ActivityTaskLog>("/tasks/log", { taskId, startedAt: run.startedAt });
+      log = await api("/tasks/log", { taskId, startedAt: run.startedAt });
     } catch (cause) {
       logError = (cause as Error).message;
     }
@@ -31,7 +31,7 @@
         ? `${run.targetKind[0].toUpperCase()}${run.targetKind.slice(1)}${run.engine ? ` on ${run.engine}` : ""}`
         : "Not recorded",
   );
-  const recorded = $derived(["reason", "error", "exitCode"].filter((key) => detail[key] != null));
+  const recorded = $derived((["reason", "error", "exitCode"] as const).filter((key) => detail[key] != null));
 </script>
 
 <div class="run" aria-label={`Run of ${taskId} started ${run.startedAt}`} role="group">

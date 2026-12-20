@@ -5,28 +5,27 @@
 -->
 
 <script lang="ts">
-  import { api } from "./client";
+  import { apiPost, type PostResult } from "./client";
   let {
     bundle,
     action,
     disabled = false,
-  }: { bundle: string; action: (path: string, body: unknown) => Promise<void>; disabled?: boolean } = $props();
+  }: {
+    bundle: string;
+    action: (path: keyof import("./client").PostResponses, body: unknown) => Promise<void>;
+    disabled?: boolean;
+  } = $props();
   let open = $state(false),
     name = $state(""),
     busy = $state(false),
     error = $state("");
-  let plan = $state<{
-    index: { entries: number };
-    contentRefs: string[];
-    activeWorkflowRuns: Array<{ id: string }>;
-    nativeSchedulerRows: string[];
-  } | null>(null);
+  let plan = $state<PostResult<"/bundles/rename"> | null>(null);
   async function preview() {
     busy = true;
     error = "";
     plan = null;
     try {
-      plan = await api("/bundles/rename", {}, { bundle, name: name.trim(), dryRun: true });
+      plan = await apiPost("/bundles/rename", { bundle, name: name.trim(), dryRun: true });
     } catch (cause) {
       error = (cause as Error).message;
     } finally {

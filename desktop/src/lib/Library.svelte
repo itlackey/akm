@@ -7,8 +7,10 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import {
-    api,
+    apiPost,
     type ApiError,
+    type StateResult,
+    stateUnavailableText,
     appHref,
     appPath,
     assetSource,
@@ -17,7 +19,7 @@
     title,
     toggleSelection,
   } from "./client";
-  import { libraryRead, resultContext, searchHref, documentTitle } from "./library-model";
+  import { libraryRead, localSearchResults, resultContext, searchHref, documentTitle } from "./library-model";
   import { filesHref, parentPath, parseFilesHref } from "./library-files-model";
   import type { FileListing, FileLocation, FilesViewState, MovedLinksReport } from "./library-files-model";
   import type { SearchResult, AssetRead } from "./library-model";
@@ -88,11 +90,7 @@
     movedChecks = $state(0);
   let pendingResultFocus = "";
   let writeWarnings = $state<string[]>([]);
-  let misses = $state<{
-    searches: number;
-    foundNothing: number;
-    misses: Array<{ query: string; count: number; days: number; lastAt: string }>;
-  } | null>(null);
+  let misses = $state<StateResult<"/search/misses"> | null>(null);
   const types = $derived(
     [
       ...new Set([
@@ -229,7 +227,7 @@
   /** After a move akm lists the links that still name the old place; a failed read is said, never shown as none. */
   async function checkMovedLinks() {
     try {
-      movedLinks = await libraryRead<MovedLinksReport>("/assets/moved-links", {});
+      movedLinks = await libraryRead("/assets/moved-links", {});
       movedLinksError = "";
     } catch (cause) {
       movedLinks = null;
@@ -244,7 +242,7 @@
     error = "";
     errorCode = "";
     try {
-      const read = await libraryRead<AssetRead>("/asset", { ref }, signal);
+      const read = await libraryRead("/asset", { ref }, signal);
       if (signal.aborted) return;
       loadedAsset = read;
       locatedRef = ref;
@@ -377,11 +375,12 @@
     errorCode = "";
     try {
       if (searchParams.get("tab") === "misses") {
-        const next = await libraryRead<NonNullable<typeof misses>>("/search/misses", { since: "30d" }, signal);
+        const next = await libraryRead("/search/misses", { since: "30d" }, signal);
+        if (!next.available) throw new Error(stateUnavailableText(next));
         if (!signal.aborted) misses = next;
         return;
       }
-      const next = await libraryRead<SearchResult>(
+      const next = await libraryRead(
         "/search",
         {
           q,
@@ -393,7 +392,7 @@
         },
         signal,
       );
-      if (!signal.aborted) result = next;
+      if (!signal.aborted) result = localSearchResults(next);
     } catch (e) {
       if ((e as Error).name !== "AbortError") fail(e);
     } finally {
@@ -437,7 +436,7 @@
     error = "";
     errorCode = "";
     try {
-      const data = await Promise.all(refs.map((ref) => libraryRead<AssetRead>("/asset", { ref }, signal)));
+      const data = await Promise.all(refs.map((ref) => libraryRead("/asset", { ref }, signal)));
       if (!signal.aborted) compared = data;
     } catch (e) {
       if ((e as Error).name !== "AbortError") fail(e);
@@ -488,18 +487,14 @@
     error = "";
     errorCode = "";
     try {
-      const created = await api<{ bundle: string; file: string; ref: string | null }>(
-        "/documents/create-file",
-        {},
-        {
-          bundle: defaultWriteTarget,
-          type: "knowledge",
-          name: topic
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, ""),
-        },
-      );
+      const created = await apiPost("/documents/create-file", {
+        bundle: defaultWriteTarget,
+        type: "knowledge",
+        name: topic
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, ""),
+      });
       await openCreated({ ...created, folder: parentPath(created.file) });
     } catch (cause) {
       fail(cause);
@@ -517,9 +512,9 @@
     let href: string;
     if (saved) {
       const folder = parentPath(saved.file);
-      const entry = (
-        await libraryRead<FileListing>("/bundles/files", { bundle: saved.bundle, path: folder })
-      ).entries.find((listed) => listed.path === saved.file);
+      const entry = (await libraryRead("/bundles/files", { bundle: saved.bundle, path: folder })).entries.find(
+        (listed) => listed.path === saved.file,
+      );
       href = filesHref(
         {
           bundle: saved.bundle,
@@ -632,7 +627,7 @@
     {:else}<div class="comparison-identities">
         {#each compared as item, index}<div>
             <span class="comparison-side"
-              >{index === 0 ? "First asset" : "Second asset"} · {item.bundle || item.asset.origin || "Local"}</span
+              >{index === 0 ? "First asset" : "Second asset"} · {item.bundle || item.asset?.origin || "Local"}</span
             ><strong>{documentTitle(item.asset)}</strong><a
               href={appHref(
                 inFiles && item.location
@@ -641,12 +636,12 @@
                         bundle: item.location.bundle,
                         path: item.location.parent,
                         file: item.location.path,
-                        ref: item.durableRef ?? item.asset.ref,
+                        ref: item.durableRef ?? item.asset?.ref,
                         open: true,
                       },
                       readingHref,
                     )
-                  : searchHref(searchParams, item.durableRef ?? item.asset.ref),
+                  : searchHref(searchParams, item.durableRef ?? item.asset?.ref),
               )}>Open {documentTitle(item.asset)}<Icon name="arrow-right" size={16} /></a
             >
           </div>{/each}

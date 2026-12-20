@@ -107,7 +107,7 @@ import { modelsCommand } from "./commands/models-cli";
 import { doctorLogCommand } from "./commands/observability-cli";
 import { proposalCommand } from "./commands/proposal/proposal-cli";
 import { rememberCommand } from "./commands/read/remember-cli";
-import { rulesCommand } from "./commands/read/rules";
+import { rulesCommand } from "./commands/read/rules-cli";
 import { curateCommand, searchCommand, showCommand } from "./commands/read/search-cli";
 import { registryCommand } from "./commands/registry-cli";
 import {

@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { getConfigValue, setConfigValue } from "../../src/commands/config-cli";
+import { getConfigValue, setConfigValue } from "../../src/commands/config";
 import { resolveImprovePlan } from "../../src/commands/improve/improve-strategies";
 import { mutateConfig, parseAndValidateConfigText, resetConfigCache } from "../../src/core/config/config";
 import { unknownConfigKeyPaths } from "../../src/core/config/config-file-forms";

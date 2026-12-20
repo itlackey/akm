@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { api, type ApiError, appHref } from "./client";
+  import { api, apiPost, type GetResult, type ApiError, appHref } from "./client";
   import { navigate } from "./navigation";
   import { plural } from "./review-model";
   import ConnectionForm from "./ConnectionForm.svelte";
@@ -29,11 +29,7 @@
   const LIST = "/settings/connections";
   const detailHref = (name: string) => `${LIST}?name=${encodeURIComponent(name)}`;
 
-  let config = $state<{
-    path: string;
-    connections: ConnectionRow[];
-    defaultConnection: string | null;
-  } | null>(null);
+  let config = $state<GetResult<"/config"> | null>(null);
   let loadError = $state(""),
     loading = $state(true),
     busy = $state(false),
@@ -80,11 +76,7 @@
     failure = "";
     const creating = adding;
     try {
-      const result = await api<{ saved?: boolean }>(
-        "/config/connections/save",
-        {},
-        connectionChange(connection, entry),
-      );
+      const result = await apiPost("/config/connections/save", connectionChange(connection, entry));
       await load();
       showToast(
         result.saved === false
@@ -118,7 +110,7 @@
     deleting = true;
     deleteFailure = "";
     try {
-      const result = await api<{ references: string[] }>("/config/connections/remove", {}, { name: removed });
+      const result = await apiPost("/config/connections/remove", { name: removed });
       dialog?.close();
       await load();
       showToast(
@@ -165,6 +157,13 @@
       cancelHref={LIST}
       {save}
     />
+  {:else if row && config?.connectionWarnings?.[row.name]}
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href={appHref(LIST)}>Connections</a> › <span aria-current="page">{row.name}</span>
+    </nav>
+    <h2 class="conn-title" tabindex="-1">{row.name}</h2>
+    <p class="notice notice-warn" role="alert">{config.connectionWarnings[row.name]}</p>
+    <p>{row.inherited ? `Inherited from ${inheritedFrom(row)}` : config.path}</p>
   {:else if view === "edit" && row}
     <nav class="crumbs" aria-label="Breadcrumb">
       <a href={appHref(LIST)}>Connections</a> › <a href={appHref(detailHref(row.name))}>{row.name}</a> ›
@@ -303,8 +302,11 @@
                     >Default</span
                   >{/if}<span class="muted small provenance">{provenanceOf(r)}</span></span
               >
-              <span class="mono small endpoint" title={r.endpoint}>{r.endpoint ?? "No endpoint"}</span>
-              <span class="muted small">{connectionSummary(r)}</span>
+              {#if config?.connectionWarnings?.[r.name]}<span class="muted small"
+                  >{config.connectionWarnings[r.name]}</span
+                >
+              {:else}<span class="mono small endpoint" title={r.endpoint}>{r.endpoint ?? "No endpoint"}</span>
+                <span class="muted small">{connectionSummary(r)}</span>{/if}
             </a>
           </li>{/each}
       </ul>{/if}

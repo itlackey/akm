@@ -28,9 +28,9 @@ that.
 - **Reads.** A read operation opens `state.db` and `index.db` read-only and never creates or migrates them. A missing or
   behind-on-migrations `state.db` is reported, never read as empty: the operations that need it return
   `{ "available": false, "reason": "absent" | "needs-migration" }` (`proposals.list`, `activity.pulse`,
-  `assets.improvement`, `assets.searchMisses`, `activity.retrievalTrend`, `activity.improveImpact`, and `taskRuns`,
-  `workflowRuns` and `events` with their usual shape); `activity.overview` names it in `errors.state` and `health` reports
-  it as a failing check. `activity.pulse` and `assets.improvement` raise the error that names an unresolvable bundle
+  `assets.improvement`, `assets.searchMisses`, `activity.retrievalTrend`, `activity.improveImpact`, and `taskRuns` and
+  `workflowRuns` with their usual shape). `events` reports `available: false` with its usual shape. `activity.overview`
+  names it in `errors.state` and `health` reports it as a failing check. `activity.pulse` and `assets.improvement` raise the error that names an unresolvable bundle
   directory, and `activity.improveImpact` names it in `errors.proposals`, as `proposals.list` raises it. Searching and showing record no usage events and build no index. Reads write nothing to a bundle, config
   or database.
 
@@ -52,6 +52,15 @@ The running akm version, the machine's host name and the runtime.
 ```
 
 `runtime` is `bun` or `node`. `hostname` identifies the machine running akm.
+
+## `activity.hostVersion`
+
+Compares the installed CLI version (`installed`) and an upgrade candidate (`latestVersion`, `updateAvailable`)
+with the version of AKM serving the workspace. The result reports `skew`, `sameReleaseLine` and the server's
+`releaseLine`. An unrecognizable installed version reports unknown skew and `sameReleaseLine: null`.
+`upgrade` is `allowed` when the plan leaves the CLI version in place or targets a release the serving version can
+read. A newer release is `held`. When the plan may change the CLI and its candidate cannot be read, the result is
+`unknown`.
 
 ## `activity.overview`
 
@@ -219,11 +228,12 @@ them, in column form, so 30,000 assets stay a few megabytes:
   "bundles": ["team-wiki"],
   "beliefs": ["superseded"],
   "use": { "since": "2026-08-15T08:00:00.000Z", "source": "user" },
+  "usePolicy": { "recentDays": 30, "oldDays": 180 },
   "feedback": { "since": "2026-08-15T08:00:00.000Z", "source": "user" },
   "kinds": ["xref", "links_to"],
   "tags": ["deploy"],
   "nodes": { "ref": ["team-wiki//knowledge/a"], "type": [0], "bundle": [0], "belief": [-1], "shows": [12],
-             "lastShownAt": ["2026-11-02T09:14:03Z"], "modifiedAt": ["2026-03-30T17:02:11.000Z"],
+             "lastShownAt": ["2026-11-02T09:14:03Z"], "useClass": ["recent"], "modifiedAt": ["2026-03-30T17:02:11.000Z"],
              "positive": [2], "negative": [0], "tags": [[0]] },
   "links": { "from": [0], "to": [3], "kind": [1] },
   "duplicates": { "threshold": 0.96, "a": [0], "b": [9], "cosine": [0.9871], "truncated": false },
@@ -243,6 +253,9 @@ usage history is available. `lastShownAt` is the latest of those shows (UTC), `n
 answered by an accepted fix does not count). `feedback` is `null`, and every count zero, when the state store could not
 be read: zeros then are not measurements, and a reader shows feedback as unavailable. `modifiedAt` is the file's modification time, `null` when it cannot be
 read; in a Git checkout it is when the file was last written there, not its last commit.
+`nodes.useClass` reports recent or earlier reads (`recent`, `earlier`), or unread assets edited within or before the
+configured classification window (`new`, `unread`). The time windows are reported in `usePolicy`. A class is
+`null` when usage is unavailable or an unread asset's edit date could not be read.
 
 `groups` and `duplicates` are computed by `akm index` at the end of each build whose vectors changed, over every
 embedded asset, and stored in `index.db`; the read only looks them up. The embedded assets are grouped by meaning
@@ -426,7 +439,8 @@ The effective configuration, as `akm config list` shows it, with where each valu
 - `connections` and `harnesses` are `config.connections` and `config.harnesses` as lists, each entry with its `name`
   and the entry's own keys (a connection's `endpoint` and `models`, a harness's `platform`, ...); keys are never
   included (`apiKey` shows as `[redacted]` or its `$VAR` reference). Reachability is a health probe, not config: use
-  `activity.overview({probe: true})`.
+  `activity.overview({probe: true})`. When a connection cannot be validated after redaction, `connectionWarnings`
+  reports the problem by name and the connection row retains its redacted fields and source.
 - `env` lists the `AKM_*` environment variables set for the server, which override paths and other settings. A
   secret-like name (`...KEY`, `...TOKEN`, ...) has `value: "[redacted]"`.
 
@@ -901,6 +915,11 @@ the days of (the window opens or ends inside it, or the data starts inside it): 
 with searches: without it `centre` and every limit are `null`. When the state database cannot be read the response is
 `{ "available": false, "reason" }`.
 
+`rolling` reports daily labels and trailing rates in percent for the last `days` UTC dates.
+A rate is `null` when a date in its trailing `windowDays` has no recorded row or fewer than `minimumSearches`
+were recorded in the window.
+
+
 ## `assets.searchMisses`
 
 User searches that found nothing, grouped by normalised query: `query`, `count`, `days` (distinct UTC days),
@@ -943,8 +962,8 @@ retry a failed write automatically.
 
 | Operation | Input and existing behaviour |
 | --- | --- |
-| `feedback.record` | `{ref, signal: "positive"\|"negative", reason?, tags?: string[], fix?: [{replace, with}]}` → `akm feedback`. The ref is resolved as the CLI resolves it; tags follow existing `key:value` validation. Negative feedback requires a reason when `feedback.requireReason` is enabled. Submissions are recorded with source `user` unless `AKM_EVENT_SOURCE` is already set (for example under an improve or task run), which wins as it does for every akm child; they retain existing ranking/utility/event effects. Feedback does not save config, so it works under a config that still holds a literal API key. |
-| `setup.apply` | `{dir?, harness?: string[], connection?: {endpoint, model, apiKeyEnv?}, learning?: {on, harness?}}`. With `harness`: `akm setup --yes --no-probe [--dir=<dir>] --harness=<list>`, which enables the named agent programs (the first becomes the default harness) and creates the library when there is none. Without it: `akm bundle create --dir=<dir>` (`dir` defaults to the configured library, else the default location). `akm setup --yes` alone would enable every agent program it finds, which a host asks for per program. `dir` must be absolute. `connection` writes the default connection (checked as `akm setup --endpoint --api-key-env` checks it: a base URL and the NAME of a variable, never a key). `learning: {on: false}` writes `improve.enabled: false` and nothing else (no placement, no task change). `{on: true}` removes it (and an earlier Desktop's all-seven-off), sets `improve.harness` to the enabled `harness`'s entry, or else `improve.connection` to the default connection unless it already names one, and ensures the `improve` task exists and is enabled, adding it from akm's `core/improve` template when the library has none. A `learning` that cannot be honoured (a harness that is not enabled, or no connection for akm itself) is written off, with a warning. Offline: nothing is probed, downloaded or indexed. Returns `setup.detect` as it reads afterwards. Other fields are ignored with one warning. |
+| `feedback.record` | `{ref, signal: "positive"\|"negative", reason?, tags?: string[], fix?: [{replace, with}]}` → `akm feedback`. The ref is resolved as the CLI resolves it; tags follow existing `key:value` validation. Negative feedback requires a reason when `feedback.requireReason` is enabled. Submissions are recorded with source `user` unless `AKM_EVENT_SOURCE` is already set (for example under an improve or task run), which wins as it does for the CLI; they retain existing ranking/utility/event effects. Feedback does not save config, so it works under a config that still holds a literal API key. |
+| `setup.apply` | `{dir?, harness?: string[], connection?: {endpoint, model, apiKeyEnv?}, learning?: {on, harness?}}`. With `harness`: `akm setup --yes --no-probe [--dir=<dir>] --harness=<list>`, which enables the named agent programs (the first becomes the default harness) and creates the library when there is none. Without it: `akm bundle create --dir=<dir>` (`dir` defaults to the configured library, else the default location). `akm setup --yes` alone would enable every agent program it finds, which a host asks for per program. `dir` must be absolute. `connection` writes the default connection (checked as `akm setup --endpoint --api-key-env` checks it: a base URL and the NAME of a variable, never a key). `learning: {on: false}` writes `improve.enabled: false` and nothing else (no placement, no task change). `{on: true}` removes it (and an earlier Desktop's all-seven-off), sets `improve.harness` to the enabled `harness`'s entry, or else `improve.connection` to the default connection unless it already names one, and ensures the `improve` task exists and is enabled, adding it from akm's `core/improve` template when the library has none. A `learning` that cannot be honoured (a harness that is not enabled, or no connection for akm itself) is written off, with a warning. Setup skips endpoint probes and preparation of local embedding assets. With a harness selected, setup also indexes the configured library. Returns `setup.detect` as it reads afterwards. Other fields are ignored with one warning. |
 | `tasks.list` | `{}` → `{tasks: [{id, schedule, enabled, description?}]}`: the default bundle's tasks that have a schedule, and whether this host has each enabled (`scheduler.enabled`). Reads only. |
 | `tasks.enable` | `{task}` → `akm task enable --bundle=<default bundle> -- <task>`: schedules the task in this host's scheduler and syncs the OS scheduler (cron, launchd or Task Scheduler). Returns `{ref, enabled, changed, sync}`. An unknown task is `not-found`. |
 | `tasks.disable` | `{task}` → `akm task disable --bundle=<default bundle> -- <task>`: the reverse. |

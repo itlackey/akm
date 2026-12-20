@@ -46,17 +46,7 @@ module.exports = {
         pathNot: [
           CLI_COMPOSITION,
           ...exact([
-            "src/api.ts",
             "src/commands/doctor-aliases.ts",
-            "src/commands/read/rules.ts",
-            "src/setup/learning.ts",
-            "src/workspace/activity.ts",
-            "src/workspace/asset-improve.ts",
-            "src/workspace/bundles.ts",
-            "src/workspace/config.ts",
-            "src/workspace/impact.ts",
-            "src/workspace/misses.ts",
-            "src/workspace/pulse.ts",
           ]),
         ],
       },
@@ -80,14 +70,7 @@ module.exports = {
       comment: "Only host code may import src/workspace.",
       severity: "error",
       from: {
-        pathNot: [
-          HOSTS,
-          ...exact([
-            "src/commands/health/bundle-checkouts-check.ts",
-            "src/commands/sources/installed-stashes.ts",
-            "src/storage/repositories/index-layout-repository.ts",
-          ]),
-        ],
+        pathNot: HOSTS,
       },
       to: { path: "^src/workspace(/|\\.ts$)" },
     },

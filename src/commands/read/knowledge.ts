@@ -684,7 +684,7 @@ interface MarkdownAssetWriteOptions {
   supersedes?: SupersededTarget[];
 }
 
-interface MarkdownAssetWriteResult {
+export interface MarkdownAssetWriteResult {
   ref: string;
   path: string;
   stashDir: string;

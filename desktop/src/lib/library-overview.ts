@@ -9,20 +9,10 @@
  * (`LibraryMap.svelte`) and lists the same figures as text beside the picture.
  */
 
-import { FAMILIES, familyOf, type GraphPayload } from "./graph-model.ts";
+import type { GetResult } from "./client";
+import { FAMILIES, familyOf } from "./graph-model.ts";
 
-export interface OverviewPayload extends GraphPayload {
-  nodes: GraphPayload["nodes"] & {
-    lastShownAt: Array<string | null>;
-    modifiedAt: Array<string | null>;
-    positive: number[];
-    negative: number[];
-    tags: number[][];
-  };
-  tags: string[];
-  duplicates: { threshold: number; a: number[]; b: number[]; cosine: number[]; truncated: boolean } | null;
-  groups?: { count: number; group: number[]; x: number[]; y: number[]; z: number[] } | null;
-}
+type OverviewPayload = GetResult<"/graph">;
 
 export type View = "contents" | "use" | "problems";
 export const VIEWS: Array<{ id: View; label: string; question: string }> = [
@@ -32,19 +22,23 @@ export const VIEWS: Array<{ id: View; label: string; question: string }> = [
 ];
 
 export const DAY = 86_400_000;
-/** Read within this many days counts as recent use. */
-export const RECENT_DAYS = 30;
-/** An unread asset last edited longer ago than this is dead weight; one edited since may simply be new. */
-export const OLD_DAYS = 180;
+export type UseClass = NonNullable<OverviewPayload["nodes"]["useClass"][number]>;
+const USE_CLASSES = [
+  { id: "recent", token: "--use-4" },
+  { id: "earlier", token: "--use-2" },
+  { id: "new", token: "--use-0" },
+  { id: "unread", token: "--warn" },
+] as const;
 
-/** How an asset is used: read lately, read only earlier in the window, unread but recently edited, unread and old. */
-export type UseClass = "recent" | "earlier" | "new" | "unread";
-export const USE_CLASSES: Array<{ id: UseClass; label: string; token: string }> = [
-  { id: "recent", label: `Read in the last ${RECENT_DAYS} days`, token: "--use-4" },
-  { id: "earlier", label: "Read earlier in the window, not since", token: "--use-2" },
-  { id: "new", label: `Not read, edited in the last ${OLD_DAYS} days`, token: "--use-0" },
-  { id: "unread", label: `Not read, last edited over ${OLD_DAYS} days ago`, token: "--warn" },
-];
+function useClasses(policy: OverviewPayload["usePolicy"]) {
+  const labels: Record<UseClass, string> = {
+    recent: policy ? `Read in the last ${policy.recentDays} days` : "Read recently",
+    earlier: "Read earlier in the window, not since",
+    new: policy ? `Not read, edited in the last ${policy.oldDays} days` : "Not read, edited recently",
+    unread: policy ? `Not read, last edited over ${policy.oldDays} days ago` : "Not read, last edited earlier",
+  };
+  return USE_CLASSES.map((item) => ({ ...item, label: labels[item.id] }));
+}
 
 /** What is wrong with an asset, most serious first. */
 export type Problem = "outdated" | "negative" | "duplicate";
@@ -81,6 +75,7 @@ export interface Overview {
   /** Each asset's tags, as indexes into `tagNames`. */
   tags: number[][];
   use: Array<UseClass | null>;
+  useClasses: ReturnType<typeof useClasses>;
   problems: Array<Problem[]>;
   /** For an outdated asset, why: its recorded state ("superseded", "deprecated"), or the asset it says replaced or
    * contradicts it (`by`, else -1). */
@@ -103,13 +98,6 @@ export interface Overview {
   duplicatesKnown: boolean;
   useSince: string | null;
   note: string;
-}
-
-/** How an asset is used, or null when it was not read and akm could not report when it was last edited. */
-export function useClass(lastShownAt: string | null, modifiedAt: string | null, now: number): UseClass | null {
-  if (lastShownAt) return now - Date.parse(lastShownAt) <= RECENT_DAYS * DAY ? "recent" : "earlier";
-  if (!modifiedAt) return null;
-  return now - Date.parse(modifiedAt) <= OLD_DAYS * DAY ? "new" : "unread";
 }
 
 /** What the map can gather assets by: akm's groups by meaning, or one group for each value of a property. */
@@ -155,8 +143,8 @@ export function regroup(o: Overview, by: Grouping): { o: Overview; names: string
             ]
           : by === "use"
             ? [
-                (i) => (o.use[i] ? USE_CLASSES.findIndex((u) => u.id === o.use[i]) : USE_CLASSES.length),
-                [...USE_CLASSES.map((u) => u.label), "Use not known"],
+                (i) => (o.use[i] ? o.useClasses.findIndex((u) => u.id === o.use[i]) : o.useClasses.length),
+                [...o.useClasses.map((u) => u.label), "Use not known"],
               ]
             : [
                 (i) => {
@@ -257,9 +245,7 @@ export function buildOverview(payload: OverviewPayload, now = Date.now()): Overv
 
   const useKnown = payload.use !== null;
   const feedbackKnown = payload.feedback !== null;
-  const use = Array.from({ length: n }, (_, i) =>
-    useKnown ? useClass(payload.nodes.lastShownAt?.[i] ?? null, payload.nodes.modifiedAt?.[i] ?? null, now) : null,
-  );
+  const use = Array.from({ length: n }, (_, i) => (useKnown ? (payload.nodes.useClass?.[i] ?? null) : null));
 
   const problems: Problem[][] = Array.from({ length: n }, () => []);
   const outdated = new Uint8Array(n);
@@ -315,6 +301,7 @@ export function buildOverview(payload: OverviewPayload, now = Date.now()): Overv
     tagNames: payload.tags ?? [],
     tags: payload.nodes.tags ?? payload.nodes.ref.map(() => []),
     use,
+    useClasses: useClasses(payload.usePolicy),
     problems,
     outdatedWhy,
     links: payload.links.from.map((from, e) => ({
