@@ -752,8 +752,9 @@ akm health --report --window-compare 7d --format md
 By default the command opens and migrates `state.db`, verifies that the required tables exist, performs a
 write-read probe against the events stream, inspects `task_history`, checks the
 configured connections and harnesses (the `connections-and-harnesses` table), and summarizes recent `improve_*` events. Unless
-`--no-probe` is given, it also sends a bounded (3s timeout) reachability probe
-to each connection's endpoint, one probe per distinct endpoint, checks the
+`--no-probe` is given, it also sends a reachability probe to each connection's
+endpoint ([3s by default](configuration.md#connections)), one probe per distinct
+combination of endpoint and timeout, checks the
 installed akm-cli version against the latest release on its channel (`cli-version`:
 GitHub's latest release, and for a prerelease install also npm's `next` tag, as
 `akm upgrade` reads it), and

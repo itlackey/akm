@@ -77,6 +77,11 @@
               }
             ]
           },
+          "probeTimeoutMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 2147483647
+          },
           "concurrency": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -1499,6 +1504,11 @@
     "experimental": {
       "type": "object",
       "properties": {
+        "connectionProbeTimeoutMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 2147483647
+        },
         "improveAutonomy": {
           "type": "boolean"
         },
@@ -1991,6 +2001,11 @@
                     "type": "null"
                   }
                 ]
+              },
+              "probeTimeoutMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 2147483647
               },
               "concurrency": {
                 "type": "integer",
@@ -3414,6 +3429,11 @@
         "experimental": {
           "type": "object",
           "properties": {
+            "connectionProbeTimeoutMs": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647
+            },
             "improveAutonomy": {
               "type": "boolean"
             },
@@ -3888,6 +3908,11 @@
               "type": "null"
             }
           ]
+        },
+        "probeTimeoutMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 2147483647
         },
         "concurrency": {
           "type": "integer",

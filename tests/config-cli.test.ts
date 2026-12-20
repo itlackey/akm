@@ -246,6 +246,17 @@ describe("config CLI helpers", () => {
     expect(withTimeout.connections?.local?.timeoutMs).toBe(5000);
   });
 
+  test.each([
+    "connections.local.probeTimeoutMs",
+    "experimental.connectionProbeTimeoutMs",
+  ])("%s accepts only bounded positive integer milliseconds", (key) => {
+    const base: AkmConfig = { semanticSearchMode: "auto" };
+    expect(getConfigValue(setConfigValue(base, key, "20000"), key)).toBe(20000);
+    for (const invalid of ["0", "-1", "1.5", "null", "2147483648"]) {
+      expect(() => setConfigValue(base, key, invalid)).toThrow();
+    }
+  });
+
   test("setConfigValue refuses a key not in the schema, as config get and unset do (B10-46)", () => {
     const base: AkmConfig = { configVersion: "0.9.0", semanticSearchMode: "auto" };
     expect(() => setConfigValue(base, "totally.unknown.path", "x")).toThrow("Unknown config key: totally.unknown.path");

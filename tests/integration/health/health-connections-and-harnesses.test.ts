@@ -101,6 +101,30 @@ describe("the connections-and-harnesses table in akm info", () => {
 });
 
 describe("the connections-and-harnesses check over HTTP", () => {
+  test("a slow endpoint can miss one connection's deadline and meet another's (#1866)", async () => {
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch() {
+        await Bun.sleep(150);
+        return Response.json({ data: [] });
+      },
+    });
+    try {
+      const connection = { endpoint: `http://127.0.0.1:${server.port}/v1`, models: { fast: "m" } };
+      writeSandboxConfig({
+        experimental: { connectionProbeTimeoutMs: 10 },
+        connections: { default: connection, slow: { ...connection, probeTimeoutMs: 5000 } },
+      });
+      const result = await runConnectionsAndHarnessesCheck({ probeReachable: probeLlmEndpoint });
+      const rows = result.evidence?.rows as Row[];
+      expect(rows.find((row) => row.name === "default")).toMatchObject({ reachable: false });
+      expect(rows.find((row) => row.name === "slow")).toMatchObject({ reachable: true });
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("a loopback endpoint that answers is reachable; a closed port is not, and says why", async () => {
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json({ data: [] }) });
     const closed = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
