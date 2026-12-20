@@ -620,6 +620,8 @@ export interface UpgradeResponse {
   currentVersion: string;
   newVersion: string;
   upgraded: boolean;
+  /** The package manager exited successfully, but the installed CLI reports a different version. */
+  installationFailed?: true;
   installMethod: "binary" | "bun" | "npm" | "pnpm" | "package-local" | "unknown";
   binaryPath?: string;
   checksumVerified?: boolean;
