@@ -1640,7 +1640,7 @@ describe("how a step fails", () => {
     const w = world({
       tasks: {
         "tasks/t": {
-          steps: [{ name: "slow", exec: `touch "${at("started")}"; ${count("attempts")}; sleep 30`, "max-retries": 3 }],
+          steps: [{ name: "slow", exec: `${count("attempts")}; touch "${at("started")}"; sleep 30`, "max-retries": 3 }],
         },
       },
     });

@@ -431,6 +431,7 @@ describe("performUpgrade", () => {
     );
 
     expect(result.upgraded).toBe(false);
+    expect(result.installationFailed).toBe(true);
     expect(result.message).toContain("still reports v0.0.13");
     expect(result.message).toContain("@0.0.14");
   });

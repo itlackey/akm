@@ -18,7 +18,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { withoutBundleDirNotice } from "../_helpers/bundle-dir-notice";
-import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeWorkflowTestConfig } from "../_helpers/sandbox";
+import {
+  type IsolatedAkmStorage,
+  withIsolatedAkmStorage,
+  writeSandboxConfig,
+  writeWorkflowTestConfig,
+} from "../_helpers/sandbox";
 
 const CLI = path.resolve(import.meta.dir, "../../src/cli.ts");
 let storage: IsolatedAkmStorage;
@@ -131,6 +136,17 @@ describe.skipIf(process.platform !== "linux")("doctor scheduler and explain", ()
     expect(notices(replacement.stderr)).toHaveLength(0);
     expect(notices(old.stderr)).toHaveLength(1);
     expect(notices(old.stderr)[0]).toContain("akm doctor explain");
+    const inline = run(["doctor", "explain", "demo", "--scope=--scheduled"]);
+    expect(inline.status).toBe(0);
+    expect(inline.stdout).toContain("--scheduled");
+    for (const command of ["doctor", "task"]) {
+      const separate = run([command, "explain", "demo", "--scope", "--scheduled"]);
+      expect(separate.status).toBe(0);
+      expect(separate.stdout).toBe(inline.stdout);
+      const reserved = run([command, "explain", "demo", "--scheduled"]);
+      expect(reserved.status).toBe(2);
+      expect(reserved.stderr).toContain("UNKNOWN_FLAG");
+    }
     // A ref nothing owns fails the same way.
     expect(run(["doctor", "explain", "missing"]).status).toBe(run(["task", "explain", "missing"]).status);
   });
@@ -188,6 +204,45 @@ describe.skipIf(process.platform !== "linux")("doctor scheduler and explain", ()
     expect(unknown.status).not.toBe(0);
   });
 
+  test("standalone workflow refs round-trip from search through show and doctor explain", () => {
+    const dir = path.join(fakeBin, "workflows");
+    fs.mkdirSync(dir);
+    fs.copyFileSync(
+      path.join(import.meta.dir, "../fixtures/bundles/akm-workflow/release.md"),
+      path.join(dir, "release.md"),
+    );
+    writeSandboxConfig({
+      semanticSearchMode: "off",
+      defaultBundle: "local",
+      bundles: {
+        local: { path: storage.stashDir, adapter: "akm", writable: true },
+        standalone: { path: dir, adapter: "akm-workflow", writable: true },
+      },
+    });
+
+    write("tasks/release.yml", "version: 4\nuses: commands/note\n");
+    write("commands/note.md", "Say hi.\n");
+
+    const indexed = run(["index", "--full"]);
+    expect(indexed.status, indexed.stderr).toBe(0);
+    const search = run(["search", "minimal linear release workflow", "--type", "workflow", "--from", "standalone"]);
+    expect(search.status, search.stderr).toBe(0);
+    const [{ ref }] = JSON.parse(search.stdout).hits;
+    expect(ref).toBe("standalone//release");
+    const shown = run(["show", ref]);
+    expect(shown.status, shown.stderr).toBe(0);
+    const shownRef = JSON.parse(shown.stdout).ref;
+    expect(shownRef).toBe(ref);
+    const old = run(["workflow", "plan", shownRef]);
+    expect(old.status, old.stderr).toBe(0);
+    const replacement = run(["doctor", "explain", shownRef]);
+    expect(replacement.status, replacement.stderr).toBe(0);
+    expect(replacement.stdout).toBe(old.stdout);
+    const bare = run(["doctor", "explain", "release"]);
+    expect(bare.status, bare.stderr).toBe(0);
+    expect(JSON.parse(bare.stdout).taskId).toBe("release");
+  });
+
   test("doctor explain <workflow> is workflow plan, and writes nothing", () => {
     write(
       "workflows/flow.md",
@@ -213,5 +268,19 @@ describe.skipIf(process.platform !== "linux")("doctor scheduler and explain", ()
     expect(notices(replacement.stderr)).toHaveLength(0);
     expect(notices(old.stderr)).toHaveLength(1);
     expect(notices(old.stderr)[0]).toContain("workflows go in 0.11");
+
+    for (const flags of [["--scope", "ignored"], ["--bundle", "missing"], ["extra"]]) {
+      expect(run(["doctor", "explain", "workflows/flow", ...flags]).status, flags.join(" ")).toBe(2);
+    }
+    for (const args of [
+      ["--quiet", "doctor", "explain", "workflows/flow"],
+      ["doctor", "--quiet", "explain", "workflows/flow"],
+      ["doctor", "explain", "--quiet", "workflows/flow"],
+      ["doctor", "explain", "workflows/flow", "--quiet"],
+    ]) {
+      const result = run(args);
+      expect(result.status, args.join(" ")).toBe(0);
+      expect(result.stdout).toBe(replacement.stdout);
+    }
   });
 });

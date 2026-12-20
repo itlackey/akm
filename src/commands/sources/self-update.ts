@@ -598,30 +598,28 @@ async function runPackageManagerUpgrade(input: {
   // Re-read the version the shim actually reports before claiming an
   // upgrade, so stop before claiming success.
   const installedVersion = readInstalledCliVersion("akm");
-  if (installedVersion !== undefined && installedVersion !== latestVersion) {
+  const resultFields = { currentVersion, newVersion: latestVersion, installMethod };
+  if (installedVersion && installedVersion !== latestVersion) {
     return {
-      currentVersion,
-      newVersion: latestVersion,
+      ...resultFields,
       upgraded: false,
-      installMethod,
+      installationFailed: true,
       message:
-        `\`${packageManagerCommand.displayCommand}\` succeeded, but \`akm --version\` still reports ` +
-        `v${installedVersion} (expected v${latestVersion}). The ${installMethod} registry's @latest tag ` +
-        `may be lagging the GitHub release — try again shortly, or install the exact version: ` +
+        `\`${packageManagerCommand.displayCommand}\` succeeded, but \`akm --version\` still reports v${installedVersion} (expected v${latestVersion}). ` +
+        `The ${installMethod} registry's @latest tag may be lagging the GitHub release — try again shortly, or install the exact version: ` +
         `${packageManagerCommand.displayCommand.replace(/@latest\b/, `@${latestVersion}`)}`,
       migration: await runMigrationStep(runTool),
     };
   }
 
   return {
-    currentVersion,
-    newVersion: latestVersion,
+    ...resultFields,
     upgraded: true,
-    installMethod,
-    message:
-      installedVersion === latestVersion
-        ? `akm upgraded via ${installMethod} (verified: akm --version reports v${installedVersion})`
-        : `akm upgraded via ${installMethod} (installed version could not be verified)`,
+    message: `akm upgraded via ${installMethod} (${
+      installedVersion
+        ? `verified: akm --version reports v${installedVersion}`
+        : "installed version could not be verified"
+    })`,
     migration: await runMigrationStep(runTool),
     postUpgrade: runPostUpgradeTasks("akm", { skip: skipPostUpgrade }),
   };
@@ -637,8 +635,7 @@ async function runPackageManagerUpgrade(input: {
 function readInstalledCliVersion(akmBin: string): string | undefined {
   const result = childProcess.spawnSync(akmBin, ["--version"], upgradeSpawnOptions());
   if (result.error || result.status !== 0) return undefined;
-  const match = (result.stdout ?? "").match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/);
-  return match?.[0];
+  return result.stdout?.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/)?.[0];
 }
 
 function removeFileBestEffort(filePath: string): void {

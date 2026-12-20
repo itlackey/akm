@@ -58,6 +58,23 @@ afterEach(() => {
 });
 
 describe("#900 pre-drain freshness gate", () => {
+  test("an asset removed after listing does not abort the index", async () => {
+    const removed = writeKnowledgeDir("removed", "This asset will disappear.");
+    writeKnowledgeDir("kept", "This asset survives.");
+    await akmIndex({ stashDir: storage.stashDir });
+
+    const result = await withSeam(
+      _setDrainObserverForTests,
+      (dirPath: string) => {
+        if (dirPath === path.dirname(removed)) fs.unlinkSync(removed);
+      },
+      () => akmIndex({ stashDir: storage.stashDir, full: true }),
+    );
+
+    expect(result.totalEntries).toBe(1);
+    expect((await akmIndex({ stashDir: storage.stashDir })).totalEntries).toBe(1);
+  });
+
   test("a no-op incremental run drains no directory", async () => {
     writeKnowledgeDir("alpha", "Alpha body.");
     writeKnowledgeDir("beta", "Beta body.");

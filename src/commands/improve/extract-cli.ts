@@ -143,22 +143,12 @@ export const extractCommand = defineJsonCommand({
 
     if (auto) {
       const harnesses = getAvailableHarnesses();
-      if (harnesses.length === 0) {
-        output("extract", {
-          schemaVersion: 1,
-          ok: false,
-          shape: "extract-auto-result" as const,
-          warnings: ["no available harnesses found on this machine"],
-          results: [] as AkmExtractResult[],
-        });
-        return;
-      }
       const results: AkmExtractResult[] = [];
       for (const h of harnesses) {
         const result = await akmExtract({ type: h.name, ...commonOptions });
         results.push(result);
       }
-      const ok = results.every((r) => r.ok);
+      const ok = results.length ? results.every((r) => r.ok) : !resolvedPlan.enabled;
       const totalProposals = results.reduce((sum, r) => sum + r.proposals.length, 0);
       output("extract", {
         schemaVersion: 1,
@@ -167,12 +157,12 @@ export const extractCommand = defineJsonCommand({
         dryRun,
         harnessesProcessed: results.length,
         totalProposals,
+        ...(results.length === 0
+          ? { warnings: [ok ? "extract is disabled in your config" : "no available harnesses found on this machine"] }
+          : {}),
         results,
       });
-      // Signal failure to callers/schedulers when every harness failed. output()
-      // only renders; without this a scheduled run exits 0 on a total failure
-      // and the breakage is invisible to exit-code monitoring. process.exitCode
-      // (not process.exit) lets stdout flush before the process exits.
+      // output() only renders. Schedulers also need a failing exit code.
       if (!ok) failResult("HARNESS_SESSIONS_UNAVAILABLE");
       return;
     }
