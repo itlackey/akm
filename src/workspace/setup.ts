@@ -161,24 +161,26 @@ async function writeLearning(
 async function enableLearningTask() {
   const listed = tasks.list().tasks;
   const task = listed.find((entry) => entry.id === LEARNING_TASK);
-  if (task) {
-    if (!task.enabled) await tasks.enable({ task: LEARNING_TASK });
-    return;
+  if (task?.enabled) return;
+  let importedPath: string | undefined;
+  if (!task) {
+    const template = listEmbeddedTasks().find((entry) => entry.label === `core/${LEARNING_TASK}`);
+    if (!template) throw new Error("akm ships no improve task template.");
+    const imported = await importTaskFile({
+      source: template.filePath,
+      name: LEARNING_TASK,
+      target: loadConfig().defaultBundle,
+    });
+    importedPath = imported.path;
   }
-  const template = listEmbeddedTasks().find((entry) => entry.label === `core/${LEARNING_TASK}`);
-  if (!template) throw new Error("akm ships no improve task template.");
-  const imported = await importTaskFile({
-    source: template.filePath,
-    name: LEARNING_TASK,
-    target: loadConfig().defaultBundle,
-  });
   const activation = await tasks.enable({ task: LEARNING_TASK });
   const sync = activation.sync as TasksSyncResult;
   for (const warning of sync.warnings ?? []) warn(warning);
-  const failure = sync.failures.find(({ ref }) => ref === imported.ref);
+  const failure = sync.failures.find(({ ref }) => ref === activation.ref);
   if (failure) {
+    const written = importedPath ? `written to ${importedPath} and ` : "";
     throw new ConfigError(
-      `Task "${LEARNING_TASK}" was written to ${imported.path} and enabled, but it could not be scheduled: ${failure.reason}`,
+      `Task "${LEARNING_TASK}" was ${written}enabled, but it could not be scheduled: ${failure.reason}`,
       "INVALID_CONFIG_FILE",
       "Fix the cause and run `akm doctor scheduler sync`.",
     );

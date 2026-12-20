@@ -196,9 +196,18 @@ describe("setup.apply", () => {
     }
   });
 
-  test("learning on reports failure to install the imported improve schedule", async () => {
+  test.each([
+    "imported",
+    "existing",
+  ])("learning on reports failure to install the %s improve schedule", async (source) => {
     const dir = library();
     await setup.apply({ dir });
+    if (source === "existing") {
+      fs.writeFileSync(
+        path.join(dir, "tasks", "improve.yml"),
+        "version: 4\nrun: akm improve\nschedule: '30 3 * * *'\n",
+      );
+    }
     const cron = fakeCrontab();
     try {
       fs.writeFileSync(
