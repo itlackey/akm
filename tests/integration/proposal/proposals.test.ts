@@ -13,7 +13,6 @@ import {
   akmProposalRevert,
   akmProposalShow,
 } from "../../../src/commands/proposal/proposal";
-import { isProceduralRejection } from "../../../src/commands/proposal/proposal-types";
 import {
   AUTOMATED_PROPOSAL_SOURCES,
   archiveProposal,
@@ -39,6 +38,7 @@ import { getDbPath, getIndexRebuildLockPath, getIndexWriterLockPath } from "../.
 import { openStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { isProceduralRejection } from "../../../src/proposals/proposal-types";
 import { getImproveLedgerRow } from "../../../src/storage/repositories/improve-ledger-repository";
 import { closeDatabase, openExistingDatabase } from "../../../src/storage/repositories/index-connection";
 import { pkgVersion } from "../../../src/version";

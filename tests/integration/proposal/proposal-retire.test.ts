@@ -39,7 +39,6 @@ import {
   akmProposalShow,
   bulkAdjudicateProposals,
 } from "../../../src/commands/proposal/proposal";
-import { PAIR_PASS_GATE, type RetirementMetadata } from "../../../src/commands/proposal/proposal-types";
 import {
   createProposal,
   createRetireProposal,
@@ -58,6 +57,7 @@ import { UsageError } from "../../../src/core/errors";
 import { openStateDatabase } from "../../../src/core/state-db";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { PAIR_PASS_GATE, type RetirementMetadata } from "../../../src/proposals/proposal-types";
 import { getImproveLedgerRow } from "../../../src/storage/repositories/improve-ledger-repository";
 import { upsertProposal } from "../../../src/storage/repositories/proposals-repository";
 import { makeConfig } from "../../_helpers/factories";

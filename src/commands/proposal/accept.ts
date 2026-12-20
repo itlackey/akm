@@ -42,6 +42,15 @@ import {
 } from "../../core/write-source";
 import { sameScope, scopeFromFrontmatter } from "../../indexer/passes/metadata";
 import { resolveSourceEntries, sourcePaths } from "../../indexer/search/search-source";
+import {
+  isAutomatedProposalSource,
+  isRetireProposal,
+  type Proposal,
+  type ProposalDecider,
+  proposalContent,
+  type RetireAcceptIntent,
+  type RetirementMetadata,
+} from "../../proposals/proposal-types";
 import { upsertProposal } from "../../storage/repositories/proposals-repository";
 import { schedulerEnabledRefs, setSchedulerRefEnabled } from "../../tasks/activation-config";
 import { withSchedulerLock } from "../../tasks/scheduler-lock";
@@ -51,15 +60,6 @@ import { writeSupersededEdge } from "../improve/memory/memory-belief";
 import { derivedTwinOf, retireCleanupCandidate } from "../improve/memory/memory-improve";
 import { akmTasksDisable, akmTasksEnable, inspectTaskSchedulerBindings } from "../tasks/tasks";
 import { formatNewAssetDiff, formatRetireDiff, formatUnifiedDiff } from "./diff-format";
-import {
-  isAutomatedProposalSource,
-  isRetireProposal,
-  type Proposal,
-  type ProposalDecider,
-  proposalContent,
-  type RetireAcceptIntent,
-  type RetirementMetadata,
-} from "./proposal-types";
 import {
   assertPending,
   type GateDecisionInput,

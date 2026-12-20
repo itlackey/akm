@@ -21,6 +21,13 @@ import { withAssetMutationLease } from "../../core/index-writer-lock";
 import type { CommitOutcome, ResolvedWriteTarget } from "../../core/write-source";
 import { requireWriteTargetPath, resolveWriteTarget } from "../../core/write-source";
 import {
+  isRetireProposal,
+  type ProposalDecider,
+  proposalContent,
+  proposalWaitingSince,
+  type RetirementMetadata,
+} from "../../proposals/proposal-types";
+import {
   type AcceptCommitCollector,
   commitCollectedAccepts,
   diffProposal,
@@ -28,17 +35,10 @@ import {
   promoteProposal,
 } from "./accept";
 import {
-  isRetireProposal,
-  type ProposalDecider,
-  proposalWaitingSince,
-  type RetirementMetadata,
-} from "./proposal-types";
-import {
   listProposals,
   type Proposal,
   type ProposalGateDecision,
   type ProposalsContext,
-  proposalContent,
   rejectProposalDurably,
   resolveProposalId,
 } from "./repository";

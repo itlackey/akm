@@ -18,8 +18,8 @@
 import { bundleSourceAt } from "../../../core/bundle-at-dir";
 import type { AkmConfig } from "../../../core/config/config";
 import { type SearchLocalInput, searchLocal } from "../../../indexer/search/db-search";
+import type { ContinuityRiskRank, RetirementContinuityRisk } from "../../../proposals/proposal-types";
 import type { SearchExecutionMode } from "../../../sources/types";
-import type { ContinuityRiskRank, RetirementContinuityRisk } from "../../proposal/proposal-types";
 import { stripFrontmatterBody } from "../content-hash";
 import { type LedgerAccess, stripBundle } from "../ledger";
 import { loadRetrievalQueries } from "../retrieval-queries";

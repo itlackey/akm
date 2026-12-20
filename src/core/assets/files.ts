@@ -11,8 +11,8 @@
 import path from "node:path";
 import { openUsableIndex } from "../../indexer/index-readiness";
 import { closeDatabase } from "../../storage/repositories/index-connection";
-import { toPosix } from "../common";
 import { isDataDirUnreadableError } from "../errors";
+import { toPosix } from "../recognition-util";
 import { warn, warnVerbose } from "../warn";
 import { readFrom } from "./asset";
 import { type BundleAddress, bundleFor } from "./bundle";

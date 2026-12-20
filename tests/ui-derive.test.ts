@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { describe, expect, test } from "bun:test";
-import type { Proposal } from "../src/commands/proposal/proposal-types";
+import type { Proposal } from "../src/proposals/proposal-types";
 import { againstUsual, classifyOutcome, decidedAt, pChart, weekRange } from "../src/workspace/derive";
 import { missesFromRows } from "../src/workspace/misses";
 import { binomialQuantile } from "../src/workspace/stats";

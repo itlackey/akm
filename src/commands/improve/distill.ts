@@ -50,10 +50,10 @@ import {
 import { findAssetOnDisk } from "../../indexer/path-resolver";
 import type { RunnerSpec } from "../../integrations/agent/runner";
 import type { chatCompletion } from "../../llm/client";
+import type { EligibilitySource, Proposal } from "../../proposals/proposal-types";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../storage/repositories/index-connection";
 import { getAllEntries } from "../../storage/repositories/index-entries-repository";
-import type { EligibilitySource } from "../proposal/proposal-types";
-import { listProposals, type Proposal, type ProposalsContext } from "../proposal/repository";
+import { listProposals, type ProposalsContext } from "../proposal/repository";
 import { detectDoubleFrontmatter, isValidDescription } from "../proposal/validators/proposal-quality-validators";
 import { akmSearch } from "../read/search";
 import {

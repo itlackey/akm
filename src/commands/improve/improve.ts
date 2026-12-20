@@ -48,6 +48,7 @@ import { countPendingMemoriesNeedingDecision } from "../../indexer/passes/memory
 import { resolveEntryContent, resolveSourceEntries } from "../../indexer/search/search-source";
 import { installLlmUsagePersistence } from "../../llm/usage-persist";
 import { type LlmUsageRecord, withLlmStage } from "../../llm/usage-telemetry";
+import type { EligibilitySource } from "../../proposals/proposal-types";
 import {
   isGitBackedStash,
   listGitChangedPaths,
@@ -62,7 +63,6 @@ import { SqliteReadSnapshotUnavailableError } from "../../storage/sqlite-read-sn
 import { summarizeLlmUsageRecordsCrossTab } from "../health/llm-usage";
 import { type AcceptCommitCollector, commitCollectedAccepts } from "../proposal/accept";
 import { type DrainResult, drainProposals } from "../proposal/drain";
-import type { EligibilitySource } from "../proposal/proposal-types";
 import { type AutonomyLane, describeGatedLanes, isAutonomyLaneAllowed } from "./autonomy-gate";
 import { akmDistill } from "./distill";
 import {

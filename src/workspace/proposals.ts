@@ -13,7 +13,7 @@ import {
   akmProposalRevert,
   type ProposalAcceptResult,
 } from "../commands/proposal/proposal";
-import { isRetireProposal, type Proposal, proposalWaitingSince } from "../commands/proposal/proposal-types";
+import { listStateProposals } from "../commands/proposal/read-records";
 import { resolveProposalIdIn } from "../commands/proposal/repository";
 import { validateProposal } from "../commands/proposal/validators/proposals";
 import { parsePlacementRef } from "../core/asset/resolve-ref";
@@ -22,8 +22,8 @@ import { resolveStashDir } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { AkmError, NotFoundError, UsageError } from "../core/errors";
 import { resolveWriteTarget } from "../core/write-source";
+import { isRetireProposal, type Proposal, proposalWaitingSince } from "../proposals/proposal-types";
 import { readRecentCommits } from "../sources/providers/git-read";
-import { listStateProposals } from "../storage/repositories/proposals-repository";
 import { classifyOutcome, decidedAt, weekOf } from "./derive";
 import { interactive } from "./lease";
 import { PROPOSAL_AGE_BANDS, proposalAgeBand, proposalBacklog } from "./metrics";

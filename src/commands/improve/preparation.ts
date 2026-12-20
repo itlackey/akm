@@ -40,11 +40,11 @@ import {
 } from "../../indexer/usage/usage-events";
 import { getAvailableHarnesses } from "../../integrations/session-logs";
 import type { SessionLogHarness } from "../../integrations/session-logs/types";
+import type { EligibilitySource } from "../../proposals/proposal-types";
 import type { Database } from "../../storage/database";
 import { getRetrievalCounts } from "../../storage/repositories/index-utility-repository";
-import { listStateProposals } from "../../storage/repositories/proposals-repository";
 import { akmLint } from "../lint/index";
-import type { EligibilitySource } from "../proposal/proposal-types";
+import { listStateProposals } from "../proposal/read-records";
 import { runSchemaRepairPass } from "../sources/schema-repair";
 import { isAutonomyLaneAllowed } from "./autonomy-gate";
 import {

@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { buildSnapshotManifest } from "../../src/commands/improve/preparation";
-import type { Proposal } from "../../src/commands/proposal/proposal-types";
 import { listProposals } from "../../src/commands/proposal/repository";
 import { akmSearch } from "../../src/commands/read/search";
 import { akmShowUnified as akmShow } from "../../src/commands/read/show";
@@ -32,6 +31,7 @@ import {
   renameUsageEventRefs,
 } from "../../src/indexer/usage/usage-events";
 import { readLockfile, upsertLockEntry } from "../../src/integrations/lockfile";
+import type { Proposal } from "../../src/proposals/proposal-types";
 import type { Database } from "../../src/storage/database";
 import { insertEventStrict, renameEventRefs } from "../../src/storage/repositories/events-repository";
 import {

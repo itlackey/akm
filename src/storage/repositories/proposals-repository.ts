@@ -11,11 +11,15 @@
  * @module proposals-repository
  */
 
-import { convertLegacyProposalMetadata, warnLegacyProposalRecords } from "../../commands/proposal/legacy-records";
-import type { Proposal, ProposalChange, ProposalGateDecisionOutcome } from "../../commands/proposal/proposal-types";
-import { stashDirFor } from "../../core/asset/asset-placement";
 import { bundleRefToString, isBundleSlug, parseBundleRef } from "../../core/asset/asset-ref";
 import { warnOnce } from "../../core/warn";
+import {
+  convertLegacyProposalMetadata,
+  type FindLegacyProposalBundle,
+  isLegacyProposalRef,
+  warnLegacyProposalRecords,
+} from "../../proposals/legacy-records";
+import type { Proposal, ProposalChange, ProposalGateDecisionOutcome } from "../../proposals/proposal-types";
 import type { Database, SqlValue } from "../database";
 import { escapeLikePattern } from "../like-pattern";
 
@@ -82,21 +86,6 @@ function storedToChanges(stored: unknown, content: string): ProposalChange[] {
       ...(i === 0 ? (c.op === "delete" ? {} : { content }) : c.content !== undefined ? { content: c.content } : {}),
     };
   });
-}
-
-/**
- * A ref written before concept IDs (#1513): `[bundle//]<type>:<name>` with an akm asset type. It names no asset in
- * the current grammar, so the row that carries it is read as written and can be rejected, but never applied.
- */
-export function isLegacyProposalRef(ref: string): boolean {
-  let conceptId: string;
-  try {
-    conceptId = parseBundleRef(ref).conceptId;
-  } catch {
-    return false;
-  }
-  const colon = conceptId.indexOf(":");
-  return colon > 0 && stashDirFor(conceptId.slice(0, colon)) !== undefined;
 }
 
 function currentProposalRef(ref: string, requireQualified = false): string {
@@ -291,7 +280,7 @@ function validatePresentMetadata(meta: Record<string, unknown>): void {
 /**
  * Raw SQLite row shape for the `proposals` table.
  *
- * Maps to the public {@link Proposal} interface from src/commands/proposal/repository.ts.
+ * Maps to the shared {@link Proposal} interface.
  * Fields without dedicated columns, including durable revert ownership state,
  * are stored in `metadata_json`; callers that need them should
  * `JSON.parse(row.metadata_json)` (or use {@link proposalRowToProposal}).
@@ -312,7 +301,7 @@ export interface ProposalRow {
 /**
  * Convert a raw `ProposalRow` to the public `Proposal` shape.
  */
-export function proposalRowToProposal(row: ProposalRow): Proposal {
+export function proposalRowToProposal(row: ProposalRow, loadLegacyBundles: () => FindLegacyProposalBundle): Proposal {
   if (!["pending", "accepted", "rejected", "reverted"].includes(row.status)) {
     throw new Error(`Proposal row has invalid status: ${row.status}`);
   }
@@ -342,7 +331,7 @@ export function proposalRowToProposal(row: ProposalRow): Proposal {
   // A record an older akm wrote names files: it is read as the current shape, and a command says so once (§0.2 P5).
   // TODO(0.11:reader-conversions): a record that names files is converted in memory; `akm migrate apply` rewrites it
   // (proposalRecords). In 0.11 the repository refuses it, naming `akm migrate apply`.
-  const converted = convertLegacyProposalMetadata(meta, row.ref);
+  const converted = convertLegacyProposalMetadata(meta, row.ref, loadLegacyBundles);
   if (converted.legacy) warnLegacyProposalRecords();
   meta = converted.meta;
   validatePresentMetadata(meta);
@@ -501,6 +490,17 @@ export function upsertProposal(db: Database, proposal: Proposal, bundleId: strin
   );
 }
 
+export interface ListStateProposalsOptions {
+  bundleId?: string;
+  status?: string;
+  ref?: string;
+  /**
+   * Read the proposed content and frontmatter. A list that only shows summaries sets this to `false`, so a queue of
+   * hundreds of large proposals is not read in full for every request; the content comes back empty.
+   */
+  withContent?: boolean;
+}
+
 /**
  * List proposals, optionally filtered by bundleId, status, and/or ref.
  *
@@ -510,16 +510,8 @@ export function upsertProposal(db: Database, proposal: Proposal, bundleId: strin
  */
 export function listStateProposals(
   db: Database,
-  options: {
-    bundleId?: string;
-    status?: string;
-    ref?: string;
-    /**
-     * Read the proposed content and frontmatter. A list that only shows summaries sets this to `false`, so a queue of
-     * hundreds of large proposals is not read in full for every request; the content comes back empty.
-     */
-    withContent?: boolean;
-  } = {},
+  loadLegacyBundles: () => FindLegacyProposalBundle,
+  options: ListStateProposalsOptions = {},
 ): Proposal[] {
   const conditions: string[] = [];
   const params: unknown[] = [];
@@ -552,7 +544,7 @@ export function listStateProposals(
   const proposals: Proposal[] = [];
   for (const row of rows) {
     try {
-      proposals.push(proposalRowToProposal(row));
+      proposals.push(proposalRowToProposal(row, loadLegacyBundles));
     } catch (error) {
       // Once per row per process (#898): health alone reads this table several
       // times per invocation.
@@ -570,12 +562,17 @@ export function listStateProposals(
  * Look up a single proposal by id, optionally scoped to one stash root.
  * Returns undefined when not found.
  */
-export function getStateProposal(db: Database, id: string, bundleId?: string): Proposal | undefined {
+export function getStateProposal(
+  db: Database,
+  loadLegacyBundles: () => FindLegacyProposalBundle,
+  id: string,
+  bundleId?: string,
+): Proposal | undefined {
   const sql = `SELECT id, bundle_id, ref, status, source, created_at, updated_at,
               content, frontmatter_json, metadata_json
        FROM proposals WHERE id = ?${bundleId ? " AND bundle_id = ?" : ""}`;
   const row = (bundleId ? db.prepare(sql).get(id, bundleId) : db.prepare(sql).get(id)) as ProposalRow | undefined;
-  return row ? proposalRowToProposal(row) : undefined;
+  return row ? proposalRowToProposal(row, loadLegacyBundles) : undefined;
 }
 
 /** `(ref, source)` of every proposal, any status, in one stash: no payload is read. */

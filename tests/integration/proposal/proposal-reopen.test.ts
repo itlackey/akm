@@ -28,7 +28,6 @@ import {
   akmProposalRevert,
   bulkAdjudicateProposals,
 } from "../../../src/commands/proposal/proposal";
-import type { Proposal, RetirementMetadata } from "../../../src/commands/proposal/proposal-types";
 import {
   archiveProposal,
   createProposal as createProposalImpl,
@@ -42,6 +41,7 @@ import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { NotFoundError, UsageError } from "../../../src/core/errors";
 import { readEvents } from "../../../src/core/events";
 import { openStateDatabase } from "../../../src/core/state-db";
+import type { Proposal, RetirementMetadata } from "../../../src/proposals/proposal-types";
 import { getImproveLedgerRow } from "../../../src/storage/repositories/improve-ledger-repository";
 import { makeConfig } from "../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";

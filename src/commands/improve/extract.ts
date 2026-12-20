@@ -54,8 +54,8 @@ import {
   upsertExtractedSession,
 } from "../../storage/repositories/extract-sessions-repository";
 import { type ImproveLedgerRow, listImproveLedgerRows } from "../../storage/repositories/improve-ledger-repository";
-import { getStateProposal } from "../../storage/repositories/proposals-repository";
 import { openSqliteReadSnapshot } from "../../storage/sqlite-read-snapshot";
+import { getStateProposal } from "../proposal/read-records";
 import { type ProposalsContext, resolveProposalQueueTarget } from "../proposal/repository";
 import { contentHash } from "./content-hash";
 import { resolveImproveExecution } from "./execution";

@@ -11,6 +11,13 @@ const CLI_COMPOSITION = "^src/(cli\\.ts|cli/)|-cli\\.ts$";
 module.exports = {
   forbidden: [
     {
+      name: "proposals-remain-a-leaf",
+      comment: "Keep shared proposal types and legacy decoding independent of operations, storage, and host policy.",
+      severity: "error",
+      from: { path: "^src/proposals/" },
+      to: { path: [HOSTS, OPERATIONS, DOMAIN, "^src/storage/"], reachable: true },
+    },
+    {
       name: "R1-storage-points-down",
       comment: "src/storage imports nothing above it (hosts, operations, domain). Move the shared type down into src/core.",
       severity: "error",
@@ -26,7 +33,6 @@ module.exports = {
           "src/storage/repositories/index-meta-repository.ts",
           "src/storage/repositories/index-vec-repository.ts",
           "src/storage/repositories/metrics-repository.ts",
-          "src/storage/repositories/proposals-repository.ts",
           "src/storage/repositories/workflow-runs-repository.ts",
         ]),
       },

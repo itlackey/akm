@@ -37,7 +37,7 @@ import { META_DIR, type MetaRef, parseMetaRef, readMetaFile } from "../../core/a
 import { adapterWrites } from "../../core/assets/gate";
 import { fileContextOf, findAsset } from "../../core/assets/read";
 import { presentationOf } from "../../core/assets/type";
-import { asNonEmptyString, isContainedResolvedPath, toPosix } from "../../core/common";
+import { asNonEmptyString, isContainedResolvedPath } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
 import {
   ConfigError,
@@ -47,7 +47,7 @@ import {
   UsageError,
 } from "../../core/errors";
 import { appendEvent } from "../../core/events";
-import { SCRIPT_EXTENSIONS } from "../../core/recognition-util";
+import { SCRIPT_EXTENSIONS, toPosix } from "../../core/recognition-util";
 import { warn, warnOnce } from "../../core/warn";
 import {
   lookupBundleRef,

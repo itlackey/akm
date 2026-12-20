@@ -4,7 +4,7 @@
 
 import { computeWallTimeStats } from "../commands/health/improve-metrics";
 import type { MetricsDailyUsage, MetricsUsageRow } from "../commands/metrics/types";
-import { type Proposal, proposalWaitingSince } from "../commands/proposal/proposal-types";
+import { type Proposal, proposalWaitingSince } from "../proposals/proposal-types";
 import { zeroFill } from "./stats";
 
 /** Drill-down over the same user-attributed summary rows that `akm metrics` counts. */

@@ -28,15 +28,13 @@ import type { ChatCompletionConfig, ChatCompletionOptions, ChatMessage } from ".
 import { isRefused, type StructuredLoopOptions, type StructuredLoopResult, structuredLoop } from "../../llm/structured";
 import { type CallStructuredRequest, callStructured, type StructuredOutcome } from "../../llm/structured-call";
 import { currentLlmStage, withLlmStage } from "../../llm/usage-telemetry";
+import { isProceduralRejection, type Proposal, type ProposalGateDecision } from "../../proposals/proposal-types";
 import { getImproveLedgerRow } from "../../storage/repositories/improve-ledger-repository";
-import { getStateProposal } from "../../storage/repositories/proposals-repository";
-import { isProceduralRejection } from "../proposal/proposal-types";
+import { getStateProposal } from "../proposal/read-records";
 import {
   type CreateProposalInput,
   createProposal,
   listProposalsReadOnly,
-  type Proposal,
-  type ProposalGateDecision,
   type ProposalsContext,
   proposalContentHash,
   recordGateDecision,
