@@ -121,10 +121,13 @@ export async function saveFile(body: unknown) {
       "ASSET_CONTENT_CHANGED",
     );
   const next = Buffer.from(value.content);
-  if (live.equals(next)) return { ref: chosen.ref, unchanged: true };
+  if (live.equals(next)) return { ref: chosen.ref, unchanged: true, revision: value.revision };
   const temporary = path.join(path.dirname(chosen.real), `.${path.basename(chosen.real)}.${randomUUID()}.tmp`);
+  const mode = fs.statSync(chosen.real).mode & 0o777;
   try {
-    fs.writeFileSync(temporary, next, { flag: "wx", mode: fs.statSync(chosen.real).mode & 0o777 });
+    fs.writeFileSync(temporary, next, { flag: "wx", mode: 0o600 });
+    // Restore the original permissions after writing, since creation applies the process umask.
+    fs.chmodSync(temporary, mode);
     fs.renameSync(temporary, chosen.real);
   } finally {
     fs.rmSync(temporary, { force: true });
@@ -136,6 +139,7 @@ export async function saveFile(body: unknown) {
     bundle: chosen.bundle,
     file: chosen.file,
     unchanged: false,
+    revision: digest(next),
     indexed,
     warnings: indexed ? [] : ["The file was saved, but the index could not be refreshed. Run akm index."],
   };
