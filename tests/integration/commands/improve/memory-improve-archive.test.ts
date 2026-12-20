@@ -16,6 +16,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import type { MemoryPruneCandidate } from "../../../../src/commands/improve/improve-types";
 import {
   archiveCleanupCandidate,
   derivedTwinOf,
@@ -23,7 +24,6 @@ import {
   RETIRE_GRACE_DAYS,
 } from "../../../../src/commands/improve/memory/memory-improve";
 import { resetConfigCache } from "../../../../src/core/config/config";
-import type { MemoryPruneCandidate } from "../../../../src/core/improve-types";
 import { _setWarnSinkForTests } from "../../../../src/core/warn";
 import {
   makeSandboxDir,

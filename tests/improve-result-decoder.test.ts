@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { describe, expect, test } from "bun:test";
-import { decodeImproveResult } from "../src/core/improve-result";
-import type { ImproveExecutionPlan } from "../src/core/improve-types";
+import { decodeImproveResult } from "../src/commands/improve/improve-result";
+import type { ImproveExecutionPlan } from "../src/commands/improve/improve-types";
 import type { LoweringNotice } from "../src/execution/resolved-request";
 
 const common = {

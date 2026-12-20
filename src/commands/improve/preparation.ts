@@ -23,13 +23,6 @@ import type { ImproveProfileConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
 import { ConfigError, rethrowIfTestIsolationError } from "../../core/errors";
 import { appendEvent, type EventsContext, readEvents } from "../../core/events";
-import type {
-  ConsolidateResult,
-  ImproveActionResult,
-  ImproveEligibleRef,
-  ImproveExecutionPlan,
-  ImprovePlanGate,
-} from "../../core/improve-types";
 import { withStateDb } from "../../core/state-db";
 import { info, warn } from "../../core/warn";
 import { isSkippedIndexBuild } from "../../indexer/index-build";
@@ -67,6 +60,13 @@ import type {
   ReindexFn,
 } from "./improve-run-types";
 import type { ResolvedImprovePlan } from "./improve-strategies";
+import type {
+  ConsolidateResult,
+  ImproveActionResult,
+  ImproveEligibleRef,
+  ImproveExecutionPlan,
+  ImprovePlanGate,
+} from "./improve-types";
 import { assetInStash, plannedAsset } from "./indexed-asset";
 import {
   isLedgerBlocked,

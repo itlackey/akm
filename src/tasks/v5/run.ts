@@ -17,7 +17,6 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseTimeoutValue } from "../../cli/parse-args";
 import { selectionFromArgs } from "../../cli/selection";
 import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import type { Asset } from "../../core/assets/read";
@@ -38,6 +37,7 @@ import {
 } from "../../execution/command-execution";
 import { buildChildEnv } from "../../execution/env/child-env";
 import { ensureWorkingFolder, resolveInjectionRefs, runProgram } from "../../execution/env/injection";
+import { parseTimeoutValue } from "../../execution/flag-values";
 import {
   applyInputDefaults,
   type InputFlag,

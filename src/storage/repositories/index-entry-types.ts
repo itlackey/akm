@@ -15,7 +15,7 @@
  * re-enters a cycle.
  */
 
-import type { IndexDocument } from "../../indexer/passes/metadata";
+import type { IndexDocument } from "../../core/asset/index-document";
 
 /**
  * Durable bundle-adapter identity attached to every current `entries` row.

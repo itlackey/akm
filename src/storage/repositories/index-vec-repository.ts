@@ -13,7 +13,7 @@
  * and needed its own repair machinery to stay in step with this table.
  */
 
-import type { IndexDocument } from "../../indexer/passes/metadata";
+import type { IndexDocument } from "../../core/asset/index-document";
 import { buildSearchText } from "../../indexer/search/search-fields";
 import type { EmbeddingVector } from "../../llm/embedders/types";
 import type { Database } from "../database";

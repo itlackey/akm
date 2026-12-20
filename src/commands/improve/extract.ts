@@ -27,8 +27,6 @@ import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { ConfigError, UsageError } from "../../core/errors";
 import { appendEvent, type EventsContext } from "../../core/events";
 import { type LockOwnership, releaseLock } from "../../core/file-lock";
-import type { AkmExtractResult, ExtractedSessionResult } from "../../core/improve-types";
-import { EXTRACT_INFRASTRUCTURE_SKIP_REASONS } from "../../core/improve-types";
 import { type ResolvedProject, resolveProject } from "../../core/projects";
 import { collectSensitiveValues, redactErrorBody } from "../../core/redaction";
 import { resolveStashStandards } from "../../core/standards/resolve-stash-standards";
@@ -81,6 +79,8 @@ import {
   sessionOutcome,
 } from "./extract-sessions";
 import { cloneAndFreeze, resolveImproveStrategy, resolveProcessEnabled } from "./improve-strategies";
+import type { AkmExtractResult, ExtractedSessionResult } from "./improve-types";
+import { EXTRACT_INFRASTRUCTURE_SKIP_REASONS } from "./improve-types";
 import { isLedgerBlocked, ledgerKey, readLedgerDb } from "./ledger";
 import {
   buildSessionSummaryPrompt,
@@ -92,7 +92,7 @@ import {
 } from "./session-asset";
 import { callStage, callStageLoop, mintProposal } from "./stage";
 
-export type { AkmExtractResult, ExtractedSessionResult } from "../../core/improve-types";
+export type { AkmExtractResult, ExtractedSessionResult } from "./improve-types";
 
 /** Minimum session duration (minutes) for writing a session asset. */
 const DEFAULT_MIN_SESSION_DURATION_MINUTES = 5;

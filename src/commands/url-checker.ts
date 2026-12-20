@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { concurrentMap } from "../core/concurrent";
-import type { DeadUrl, DeadUrlCoverage } from "../core/improve-types";
 import { systemErrorCode } from "../core/system-error";
 import { urlsInText } from "../core/urls";
+import type { DeadUrl, DeadUrlCoverage } from "./improve/improve-types";
 
 export type { DeadUrl, DeadUrlCoverage };
 

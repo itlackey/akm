@@ -30,7 +30,6 @@ import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { generatedContentRejection } from "../../core/content-safety";
 import { ConfigError, UsageError } from "../../core/errors";
 import { appendEvent, type EventsContext, readEvents } from "../../core/events";
-import type { AkmReflectFailure, AkmReflectResult } from "../../core/improve-types";
 import { lintLessonContent } from "../../core/lesson-lint";
 import { resolveStandardsContext } from "../../core/standards/resolve-standards-context";
 import type { Parsed } from "../../core/structured";
@@ -58,6 +57,7 @@ import { CHARS_PER_TOKEN, DEFAULT_CONTEXT_LENGTH_TOKENS } from "./consolidate/ch
 import { contentHash } from "./content-hash";
 import { resolveImproveExecution } from "./execution";
 import { REFLECT_ALLOWED_TYPES } from "./improve-strategies";
+import type { AkmReflectFailure, AkmReflectResult } from "./improve-types";
 import { recordLedgerAttempt, stateKey } from "./ledger";
 import { enrichesMemory, proposeMemoryTags, withEnrichedPatch } from "./memory-enrichment";
 import {

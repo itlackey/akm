@@ -69,12 +69,12 @@ import {
   requestsHelp,
   shouldBypassConfigStartup,
 } from "../../src/cli";
-import { _resetParsedInvocationForTests } from "../../src/cli/invocation";
 import { emitJsonError } from "../../src/cli/shared";
 import { assertKnownFlags, assertNoStrayPositionals, type FlagScanCommand } from "../../src/cli/unknown-flags";
 import { embedPendingWrites } from "../../src/core/assets/type";
 import { DEFAULT_CONFIG, loadConfig, resetConfigCache } from "../../src/core/config/config";
 import { AkmError } from "../../src/core/errors";
+import { _resetParsedInvocationForTests } from "../../src/core/invocation";
 import { clearLogFile, resetQuiet, resetVerbose } from "../../src/core/warn";
 import { resetLocalEmbedder } from "../../src/llm/embedder";
 import { clearEmbeddingCache } from "../../src/llm/embedders/cache";

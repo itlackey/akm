@@ -41,8 +41,8 @@ const RECORD_TYPES: Record<string, string[]> = {
     "RetireAcceptIntent",
     "RetiredArchiveRecord",
   ],
-  "src/core/improve-types.ts": ["ArchivedMemoryCleanupRecord"],
-  "src/core/adapter/types.ts": ["IndexDocument"],
+  "src/commands/improve/improve-types.ts": ["ArchivedMemoryCleanupRecord"],
+  "src/core/asset/index-document.ts": ["IndexDocument"],
   "src/tasks/scheduler-binding.ts": ["InstalledSchedulerBinding"],
 };
 

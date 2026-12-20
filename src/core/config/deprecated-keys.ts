@@ -7,7 +7,7 @@
  * `extends` notice. The config is read exactly as before; a notice is not printed for akm's own runs
  * (the scheduler, a task, improve, audit) or with `--help`, and `--quiet` silences it (it goes through `warnOnce`).
  */
-import { getParsedInvocation } from "../../cli/invocation";
+import { getParsedInvocation } from "../invocation";
 import { warnOnce } from "../warn";
 import { isPlainObject } from "./deep-merge";
 

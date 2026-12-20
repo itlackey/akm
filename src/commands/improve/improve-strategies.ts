@@ -20,12 +20,12 @@ import {
 } from "../../core/config/engine-semantics";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { ConfigError } from "../../core/errors";
-import type { ImproveEligibleRef } from "../../core/improve-types";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import type { ConfiguredExecutionSettings } from "../../execution/source";
 import type { RunnerSpec } from "../../integrations/agent/runner";
 import { applyAutonomyGate, type GatedLane } from "./autonomy-gate";
 import { resolveImproveExecution } from "./execution";
+import type { ImproveEligibleRef } from "./improve-types";
 
 /** 0.9 public name for the improve preset configuration. */
 export type ImproveStrategyConfig = ImproveProfileConfig;

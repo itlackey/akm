@@ -17,9 +17,9 @@
 
 import { describe, expect, test } from "bun:test";
 import { main } from "../../src/cli";
-import { createParsedInvocation } from "../../src/cli/invocation";
 import { assertKnownFlags, assertNoStrayPositionals, type FlagScanCommand } from "../../src/cli/unknown-flags";
 import { UsageError } from "../../src/core/errors";
+import { createParsedInvocation } from "../../src/core/invocation";
 
 const invocationOf = (args: string[]) => createParsedInvocation(["bun", "cli.ts", ...args]);
 const check = (args: string[]): void =>

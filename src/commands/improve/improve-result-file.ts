@@ -10,11 +10,11 @@
 
 import crypto from "node:crypto";
 import { stateBundleId } from "../../core/bundle-at-dir";
-import { decodeImproveResult } from "../../core/improve-result";
 import { redactSensitiveValue } from "../../core/redaction";
 import { withImmediateTransaction, withStateDb } from "../../core/state-db";
 import { recordImproveRun } from "../../storage/repositories/improve-runs-repository";
 import type { AkmImproveResult } from "./improve";
+import { decodeImproveResult } from "./improve-result";
 
 /** `<iso-8601 with dashes>-<8 hex>`, e.g. `2026-05-19T17-30-22-123Z-a1b2c3d4` (the suffix breaks same-ms ties). */
 export function buildImproveRunId(now: Date = new Date()): string {

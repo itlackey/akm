@@ -1,7 +1,7 @@
 // Import-direction rules for src/, checked by `bun run lint`:
 //   depcruise src --config .dependency-cruiser.cjs --output-type err-long
-// Each rule's `comment` says what to do when it fires. An exception is a path in a
-// rule's list. It may only be removed, when the import it covers is gone; none is added.
+// Each rule's `comment` says what to do when it fires.
+// Exception lists only shrink. Remove an exception when its import is gone.
 const exact = (paths) => paths.map((p) => `^${p.replace(/[.]/g, "\\.")}$`);
 const HOSTS = "^src/(cli\\.ts|cli/|output/|workspace/|workspace\\.ts|api\\.ts)|-cli\\.ts$";
 const OPERATIONS = "^src/(commands|setup|migrate)/";
@@ -18,12 +18,9 @@ module.exports = {
         path: "^src/storage/",
         pathNot: exact([
           "src/storage/repositories/index-entries-repository.ts",
-          "src/storage/repositories/index-entry-mapper.ts",
-          "src/storage/repositories/index-entry-types.ts",
           "src/storage/repositories/index-fts-repository.ts",
           "src/storage/repositories/index-layout-repository.ts",
           "src/storage/repositories/index-links-repository.ts",
-          "src/storage/repositories/index-meta-repository.ts",
           "src/storage/repositories/index-vec-repository.ts",
           "src/storage/repositories/metrics-repository.ts",
           "src/storage/repositories/proposals-repository.ts",
@@ -104,8 +101,18 @@ module.exports = {
         ]),
       },
     },
+    {
+      name: "R6-core-leaves-point-down",
+      comment: "Core leaves share contracts and utilities. Move orchestration to its owning layer or inject the dependency.",
+      severity: "error",
+      from: { path: "^src/core/", pathNot: DOMAIN },
+      to: { path: [HOSTS, OPERATIONS, DOMAIN, "^src/storage/"] },
+    },
   ],
   options: {
+    ignoreKnown: true,
+    // Each R6 exception names one existing source-to-target edge.
+    knownViolations: require("./.dependency-cruiser-core-baseline.json"),
     tsConfig: { fileName: "tsconfig.json" },
     tsPreCompilationDeps: true,
     doNotFollow: { path: "node_modules" },

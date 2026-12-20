@@ -19,8 +19,8 @@
  */
 
 import { stashDirFor, stashDirNames } from "../../core/asset/asset-placement";
+import type { IndexDocument } from "../../core/asset/index-document";
 import { type DeclaredLink, declaredLinks } from "../../indexer/links/declared-links";
-import type { IndexDocument } from "../../indexer/passes/metadata";
 import type { Database } from "../database";
 import { tableExists } from "./index-entry-schema";
 import { SQLITE_CHUNK_SIZE } from "./index-sql";

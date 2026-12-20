@@ -33,12 +33,12 @@
 
 import { closestMatch } from "../core/closest-match";
 import { UsageError } from "../core/errors";
+import type { ParsedInvocation } from "../core/invocation";
 import { warn } from "../core/warn";
 import {
   type CittyArgsDefinitionForScan,
   cittyComparableName,
   findCittyTopLevelCommandIndex,
-  type ParsedInvocation,
   toAliasArray,
 } from "./invocation";
 

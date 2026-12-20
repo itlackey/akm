@@ -4,8 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readImproveRows, summarizeImproveRuns } from "../../../src/commands/health/improve-metrics";
+import type { AkmImproveResult } from "../../../src/commands/improve/improve-types";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
-import type { ImproveResultEnvelope } from "../../../src/core/improve-result";
 import { openStateDatabase } from "../../../src/core/state-db";
 import { recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
 import { type Cleanup, withIsolatedAkmStorage } from "../../_helpers/sandbox";
@@ -39,7 +39,7 @@ describe("summarizeImproveRuns result-row accounting", () => {
         scopeValue: null,
         guidance: null,
         ok: (result as { ok?: unknown }).ok === true,
-        result: result as ImproveResultEnvelope,
+        result: result as AkmImproveResult,
       });
     };
 
@@ -142,7 +142,7 @@ describe("summarizeImproveRuns result-row accounting", () => {
             memorySummary: { eligible, derived: 1 },
             plannedRefs: [],
             actions: [],
-          } as ImproveResultEnvelope,
+          } as AkmImproveResult,
         });
       }
 
@@ -181,7 +181,7 @@ describe("summarizeImproveRuns result-row accounting", () => {
           actions: [],
           gateAutoAcceptedCount: 4,
           gateAutoAcceptFailedCount: 0,
-        } as unknown as ImproveResultEnvelope,
+        } as unknown as AkmImproveResult,
       });
 
       const summary = summarizeImproveRuns(readImproveRows(db, new Date(now - 300_000).toISOString()));
@@ -220,7 +220,7 @@ describe("summarizeImproveRuns result-row accounting", () => {
           plannedRefs: [],
           actions: [],
           triage: { promoted: 3, rejected: 1, deferred: 0, failed: 0, skippedByCap: 0 },
-        } as ImproveResultEnvelope,
+        } as AkmImproveResult,
       });
 
       const summary = summarizeImproveRuns(readImproveRows(db, new Date(now - 300_000).toISOString()));

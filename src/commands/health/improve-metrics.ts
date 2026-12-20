@@ -11,10 +11,10 @@
 
 import { toErrorMessage } from "../../core/common";
 import type { readEvents } from "../../core/events";
-import { decodeImproveResult } from "../../core/improve-result";
 import type { Database } from "../../storage/database";
 import { type ImproveRunSummaryRow, queryImproveRuns } from "../../storage/repositories/improve-runs-repository";
 import { decodeTaskHistoryMetadata, type TaskHistoryRow } from "../../storage/repositories/task-history-repository";
+import { decodeImproveResult } from "../improve/improve-result";
 import type { ImproveHealthMetrics, ImproveRunSummary } from "./types";
 
 function roundRate(value: number): number {

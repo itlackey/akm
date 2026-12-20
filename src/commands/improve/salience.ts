@@ -12,11 +12,11 @@
  * selection only, never `rankScore`, so a stable asset stays retrievable.
  */
 
-import type { ImproveEligibleRef } from "../../core/improve-types";
 import type { Database as IndexDatabase } from "../../storage/database";
 import { getAllEntries } from "../../storage/repositories/index-entries-repository";
 import { getUtilityScoresByIds } from "../../storage/repositories/index-utility-repository";
 import type { AssetSalienceRow } from "../../storage/repositories/salience-repository";
+import type { ImproveEligibleRef } from "./improve-types";
 import { WARM_START_CAP } from "./outcome-loop";
 
 const DAY_MS = 86_400_000;

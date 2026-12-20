@@ -8,7 +8,6 @@
  * for the end-of-run stderr summary and `akm improve report`.
  */
 
-import type { DistillSkippedAggregate, ImproveActionResult, ImproveEligibleRef } from "../../core/improve-types";
 import type { LlmUsageCrossTabRow } from "../health/types";
 import type { AutonomyLane, GatedLane } from "./autonomy-gate";
 import {
@@ -19,6 +18,7 @@ import {
   projectResolvedProcessRouting,
   type ResolvedImprovePlan,
 } from "./improve-strategies";
+import type { DistillSkippedAggregate, ImproveActionResult, ImproveEligibleRef } from "./improve-types";
 
 /** The autonomy lane gating each model-calling process, if any. */
 const AUTONOMY_LANE_BY_PROCESS: Partial<Record<ImproveProcessName, AutonomyLane>> = {
