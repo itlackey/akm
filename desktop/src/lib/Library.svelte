@@ -7,7 +7,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import {
-    api,
+    apiPost,
     type ApiError,
     type StateResult,
     stateUnavailableText,
@@ -487,18 +487,14 @@
     error = "";
     errorCode = "";
     try {
-      const created = await api(
-        "/documents/create-file",
-        {},
-        {
-          bundle: defaultWriteTarget,
-          type: "knowledge",
-          name: topic
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, ""),
-        },
-      );
+      const created = await apiPost("/documents/create-file", {
+        bundle: defaultWriteTarget,
+        type: "knowledge",
+        name: topic
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, ""),
+      });
       await openCreated({ ...created, folder: parentPath(created.file) });
     } catch (cause) {
       fail(cause);

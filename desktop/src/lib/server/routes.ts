@@ -191,7 +191,7 @@ export const routes = [
       throw new HttpFailure(400, "INVALID_SOFTWARE_ACTION", "Invalid software action or harness.");
     try {
       // A host upgrade past Desktop's engine would leave Desktop unable to read an index the host migrated; HostTools
-      // asks akm for the release it would install, right before it upgrades, and refuses one `within` cannot clear.
+      // asks akm for the release it would install, right before it upgrades, and applies the same policy as the preview.
       return request.action === "desktop-menu-install"
         ? await desktopApp("menu-install")
         : request.action === "desktop-update-check"
@@ -203,7 +203,7 @@ export const routes = [
               (await readPreferences()).pluginChannel,
               {
                 consent: request.consent === true,
-                within: (version) => activity.hostVersion({ latestVersion: version }).within,
+                checkUpgrade: (plan) => activity.hostVersion(plan).upgrade,
               },
             );
     } catch (error) {

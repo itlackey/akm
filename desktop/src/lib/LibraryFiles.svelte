@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
-  import { api, appHref } from "./client";
+  import { api, apiPost, appHref } from "./client";
   import {
     ancestorPaths,
     directoryKey,
@@ -297,11 +297,12 @@
     if (!name || name === node.name) return;
     failure = "";
     try {
-      const result = await api(
-        "/desktop/files/move",
-        {},
-        { bundle: node.bundle, from: node.path, folder: parentPath(node.path), name },
-      );
+      const result = await apiPost("/desktop/files/move", {
+        bundle: node.bundle,
+        from: node.path,
+        folder: parentPath(node.path),
+        name,
+      });
       moved(node, result, `Renamed ${node.name} to ${name}.`);
     } catch (cause) {
       failure = (cause as Error).message;
@@ -342,7 +343,7 @@
     try {
       const ref = entry.assets[0].ref;
       const { revision: current } = await api("/desktop/file", { ref });
-      const receipt = await api("/asset/retire", {}, { ref, revision: current });
+      const receipt = await apiPost("/asset/retire", { ref, revision: current });
       notice = `Retired ${entry.name}. Restore it from Review (proposal ${receipt.proposalId}).`;
       onChanged?.();
       if (file === filePath) onNavigate?.({ bundle, path: parentPath(filePath) });
@@ -353,7 +354,7 @@
   async function reveal(bundle: string, filePath: string) {
     failure = "";
     try {
-      await api("/desktop/files/reveal", {}, { bundle, path: filePath });
+      await apiPost("/desktop/files/reveal", { bundle, path: filePath });
     } catch (cause) {
       failure = (cause as Error).message;
     }
@@ -431,7 +432,7 @@
     committed = null;
     commitFailure = "";
     try {
-      committed = await api("/bundles/commit", {}, { bundle: bundleName });
+      committed = await apiPost("/bundles/commit", { bundle: bundleName });
       await refreshBundles();
     } catch (cause) {
       commitFailure = (cause as Error).message;
@@ -457,16 +458,16 @@
     const made = creating;
     try {
       if (made.kind === "new-folder") {
-        await api("/desktop/files/folder", {}, { bundle: made.bundle, folder: made.path, name: createName.trim() });
+        await apiPost("/desktop/files/folder", { bundle: made.bundle, folder: made.path, name: createName.trim() });
         notice = `Created folder ${createName.trim()}.`;
         creating = null;
         onChanged?.();
       } else {
-        const result = await api(
-          "/documents/create-file",
-          {},
-          { bundle: made.bundle, folder: made.path, name: createName.trim() },
-        );
+        const result = await apiPost("/documents/create-file", {
+          bundle: made.bundle,
+          folder: made.path,
+          name: createName.trim(),
+        });
         creating = null;
         onChanged?.();
         onCreated?.({ bundle: made.bundle, folder: made.path, file: result.file, ref: result.ref });

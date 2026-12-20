@@ -483,6 +483,43 @@ describe("bundle settings and config", () => {
     expect(fs.readFileSync(configPath, "utf8")).toBe(before);
   });
 
+  test("the config view retains inherited and redacted connection fields with their provenance", async () => {
+    await writableConfig();
+    const basePath = path.join(path.dirname(getConfigPath()), "shared-connections.json");
+    fs.writeFileSync(
+      basePath,
+      JSON.stringify({
+        connections: {
+          shared: { endpoint: "http://localhost:11434/v1", models: { fast: "local-model" }, requestOption: 42 },
+          env: { endpoint: "http://localhost:11434/v1", timeoutMs: 2000, apiKey: "$MODEL_KEY", requestOption: 42 },
+        },
+      }),
+    );
+    writeSandboxConfig({ extends: "./shared-connections.json" });
+    const view = config.get();
+    expect(view.connections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "shared",
+          inherited: true,
+          models: { fast: "local-model" },
+          requestOption: 42,
+        }),
+        expect.objectContaining({
+          name: "env",
+          inherited: true,
+          source: "extends:./shared-connections.json",
+          endpoint: "[redacted]",
+          timeoutMs: "[redacted]",
+          requestOption: "[redacted]",
+        }),
+      ]),
+    );
+    expect(view.connections.find((connection) => connection.name === "env")?.apiKey).toBeUndefined();
+    expect(view.connectionWarnings).toHaveProperty("env");
+    expect(view.connectionWarnings).not.toHaveProperty("shared");
+  });
+
   test("local settings preserve inherited configuration and do not flatten the effective config", async () => {
     await writableConfig();
     const configPath = getConfigPath();

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { api, type GetResult } from "../client";
+import { api, apiPost, type GetResult } from "../client";
 import { snapshotFeed, waitUntilIdle } from "../software-model";
 
 export type SoftwareSnapshot = GetResult<"/desktop/software">;
@@ -31,7 +31,7 @@ export async function actSoftware(action: string, details: Record<string, unknow
   software.submitting = true;
   software.error = "";
   try {
-    await api("/desktop/software", {}, { action, ...details });
+    await apiPost("/desktop/software", { action, ...details });
     await refreshSoftware();
   } catch (cause) {
     software.error = (cause as Error).message;
@@ -47,7 +47,7 @@ export async function actSoftware(action: string, details: Record<string, unknow
 export async function savePreference(key: "updateChannel" | "pluginChannel", value: string) {
   software.error = "";
   try {
-    const saved = await api("/desktop/preferences", {}, { [key]: value });
+    const saved = await apiPost("/desktop/preferences", { [key]: value });
     await refreshSoftware();
     return saved;
   } catch (cause) {

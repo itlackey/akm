@@ -35,6 +35,9 @@ export function skewAdvice(
   };
 }
 
+export const UNVERIFIED_RELEASE =
+  "The release the update would install could not be verified. Use Check CLI & plugins and try again.";
+
 /**
  * Why Update is held, said as the rule. akm updates the CLI and its plugins together, so the plugins wait with it.
  */

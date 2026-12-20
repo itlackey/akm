@@ -102,6 +102,21 @@ export function get() {
     .map((name) => ({ name, value: isSecretEnvName(name) ? "[redacted]" : (process.env[name] ?? "") }));
   const configPath = getConfigPath();
   const projects = localProjects(configPath);
+  const connectionWarnings: Record<string, string> = Object.create(null);
+  const connections = named(effective.connections).map(({ name, ...entry }) => {
+    // Redaction can mask a field required by the editor. Keep the redacted data and report that state.
+    const result = ConnectionSchema.safeParse(entry);
+    if (!result.success)
+      connectionWarnings[name] = "This connection's redacted settings could not be validated for editing.";
+    return {
+      ...entry,
+      ...(result.success ? result.data : {}),
+      name,
+      inherited: inheritedConnectionsOf(live).has(name),
+      usedBy: connectionReferences(live, name),
+      source: configSource(["connections", name]),
+    };
+  });
   return {
     path: configPath,
     projectWarnings: projects.warnings,
@@ -115,17 +130,8 @@ export function get() {
     embeddingKeyEndpoint: redactEndpoint(storedCredential({ service: "embedding" })?.endpoint),
     automaticWriteTarget: automaticWriteTarget(live),
     entries,
-    connections: named(effective.connections).map(({ name, ...entry }) => {
-      // Decode the redacted connection with the same schema that owns the configuration.
-      const connection = ConnectionSchema.safeParse(entry);
-      return {
-        ...(connection.success ? connection.data : {}),
-        name,
-        inherited: inheritedConnectionsOf(live).has(name),
-        usedBy: connectionReferences(live, name),
-        source: configSource(["connections", name]),
-      };
-    }),
+    connections,
+    ...(Object.keys(connectionWarnings).length ? { connectionWarnings } : {}),
     // The connection named `default`, else the only one, else none: the rule every consumer without a `connection` follows.
     defaultConnection: defaultConnection(live)?.name ?? null,
     harnesses: named(effective.harnesses),

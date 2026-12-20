@@ -70,5 +70,5 @@ export function libraryRead<Path extends keyof import("./client").GetResponses>(
   params: Record<string, string>,
   signal?: AbortSignal,
 ) {
-  return api(path, params, undefined, signal);
+  return api(path, params, signal);
 }

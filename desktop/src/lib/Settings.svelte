@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
-  import { api, type ApiError, type PostResponses, appHref, date, pickFolder } from "./client";
+  import { api, apiPost, type ApiError, type PostResponses, appHref, date, pickFolder } from "./client";
   import SettingsBundleCard from "./SettingsBundle.svelte";
   import SettingsFieldControl from "./SettingsField.svelte";
   import Connections from "./Connections.svelte";
@@ -245,8 +245,8 @@
     savedKeys = [];
     renameNotes = [];
     try {
-      const result = path === "/bundles/rename" ? await api(path, {}, body) : null;
-      const changed = path === "/bundles/rename" ? result : await api(path, {}, body);
+      const result = path === "/bundles/rename" ? await apiPost(path, body) : null;
+      const changed = path === "/bundles/rename" ? result : await apiPost(path, body);
       receipt =
         changed && typeof changed === "object" && "saved" in changed && changed.saved === false
           ? "No configuration change was needed."

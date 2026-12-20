@@ -8,7 +8,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { afterNavigate } from "$app/navigation";
   import {
-    api,
+    apiPost,
     type PostResult,
     appHref,
     assetSource,
@@ -222,11 +222,11 @@
       file = text;
       if (read.actions?.retire.allowed) retireRevision = text.revision;
       try {
-        const found = await api(
-          "/documents/frontmatter",
-          {},
-          { bundle: location.bundle, path: location.path, content: text.content },
-        );
+        const found = await apiPost("/documents/frontmatter", {
+          bundle: location.bundle,
+          path: location.path,
+          content: text.content,
+        });
         if (request === generation) properties = found;
       } catch (cause) {
         if (request === generation) propertiesFailure = (cause as Error).message;
@@ -263,7 +263,7 @@
     const request = generation,
       selected = canonical;
     try {
-      const result = await api("/asset/retire", {}, { ref: selected, revision: retireRevision });
+      const result = await apiPost("/asset/retire", { ref: selected, revision: retireRevision });
       if (request === generation) retired = result;
       onChanged?.();
     } catch (cause) {
@@ -277,7 +277,7 @@
     busy = true;
     error = "";
     try {
-      await api(`/proposals/${encodeURIComponent(retired.proposalId)}/revert`, {}, {});
+      await apiPost(`/proposals/${encodeURIComponent(retired.proposalId)}/revert`, {});
       await load(ref);
       notice = "Asset restored.";
       onChanged?.();
@@ -295,9 +295,8 @@
     notice = "";
     receipt = null;
     try {
-      const outcome = await api(
+      const outcome = await apiPost(
         "/feedback",
-        {},
         fix
           ? {
               ref: canonical,

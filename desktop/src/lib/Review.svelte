@@ -9,7 +9,7 @@
   import { refreshPending, workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
   import { onDestroy, tick, untrack } from "svelte";
-  import { api, apiState, appHref, date, title, toggleSelection } from "./client";
+  import { api, apiPost, apiState, appHref, date, title, toggleSelection } from "./client";
   import Icon from "./Icon.svelte";
   import ReviewDetail from "./ReviewDetail.svelte";
   import ReviewFinished from "./ReviewFinished.svelte";
@@ -352,7 +352,7 @@
     const order = (queue?.proposals ?? []).map((p) => p.id);
     const payload = action === "reject" ? { reason: rejectionReason(choice, reason) } : {};
     const result = await settleDecision(
-      () => api(`/proposals/${encodeURIComponent(target.id)}/${action}`, {}, payload),
+      () => apiPost(`/proposals/${encodeURIComponent(target.id)}/${action}`, payload),
       async (receipt) => {
         const revertable = !!record(receipt.proposal).revertable;
         intent = "";
@@ -427,7 +427,7 @@
     let commitSaid = "";
     let warnings: string[] = [];
     const result = await settleDecision(
-      () => api(`/proposals/${action}`, {}, { ids, ...payload }),
+      () => apiPost(`/proposals/${action}`, { ids, ...payload }),
       async (receipt) => {
         const done = batchOutcome(ids, receipt);
         outcomeOf = done;

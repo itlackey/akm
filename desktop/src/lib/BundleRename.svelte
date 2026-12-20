@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { api, type PostResult } from "./client";
+  import { apiPost, type PostResult } from "./client";
   let {
     bundle,
     action,
@@ -25,7 +25,7 @@
     error = "";
     plan = null;
     try {
-      plan = await api("/bundles/rename", {}, { bundle, name: name.trim(), dryRun: true });
+      plan = await apiPost("/bundles/rename", { bundle, name: name.trim(), dryRun: true });
     } catch (cause) {
       error = (cause as Error).message;
     } finally {

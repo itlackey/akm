@@ -7,7 +7,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { afterNavigate } from "$app/navigation";
-  import { api, appHref } from "./client";
+  import { api, apiPost, appHref } from "./client";
   import SensitiveEditor from "./SensitiveEditor.svelte";
   import Icon from "./Icon.svelte";
   import type { SensitiveInfo, SensitiveValue } from "./types";
@@ -58,11 +58,11 @@
     busy = true;
     error = "";
     try {
-      const result = await api(
-        "/desktop/sensitive/delete",
-        {},
-        { bundle: info.bundle, file: info.location.path, revision: info.revision },
-      );
+      const result = await apiPost("/desktop/sensitive/delete", {
+        bundle: info.bundle,
+        file: info.location.path,
+        revision: info.revision,
+      });
       hide();
       deleted = true;
       warnings = result.warnings;
@@ -86,7 +86,7 @@
     busy = true;
     error = "";
     try {
-      const result = await api("/desktop/sensitive/reveal", {}, selector());
+      const result = await apiPost("/desktop/sensitive/reveal", selector());
       if (generation === request) content = result.content;
     } catch (cause) {
       if (generation === request) error = (cause as Error).message;

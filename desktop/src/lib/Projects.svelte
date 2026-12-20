@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { api, type GetResult, type ApiError, appHref } from "./client";
+  import { api, apiPost, type GetResult, type ApiError, appHref } from "./client";
   import { navigate } from "./navigation";
   import LibraryAsset from "./LibraryAsset.svelte";
   import ProjectAssets from "./ProjectAssets.svelte";
@@ -60,7 +60,7 @@
     busy = true;
     failure = "";
     try {
-      const result = await api("/config/projects", {}, body);
+      const result = await apiPost("/config/projects", body);
       await load();
       return result.saved !== false ? "saved" : "unchanged";
     } catch (cause) {

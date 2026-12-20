@@ -7,7 +7,7 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
   import { beforeNavigate } from "$app/navigation";
-  import { api, saveContent } from "./client";
+  import { apiPost, saveContent } from "./client";
   import { navigate } from "./navigation";
   import { setUnsaved } from "./drafts";
   import type { Bundle, SensitiveValue, SensitiveWriteResult } from "./types";
@@ -93,16 +93,12 @@
       ? `${type === "env" ? "env" : "secrets"}/${name.trim()}${type === "env" && !name.trim().endsWith(".env") ? ".env" : ""}`
       : file;
     try {
-      const result = await api(
-        creating ? "/desktop/sensitive/create" : "/desktop/sensitive/save",
-        {},
-        {
-          bundle,
-          file: destination,
-          content: creating ? content : saveContent(original, content),
-          ...(creating ? {} : { revision }),
-        },
-      );
+      const result = await apiPost(creating ? "/desktop/sensitive/create" : "/desktop/sensitive/save", {
+        bundle,
+        file: destination,
+        content: creating ? content : saveContent(original, content),
+        ...(creating ? {} : { revision }),
+      });
       if (!alive) return;
       dirty = false;
       setUnsaved(false);
@@ -124,7 +120,7 @@
       if (creating) {
         bundle = writable.find((item) => item.name === bundle)?.name ?? writable[0]?.name ?? "";
       } else {
-        const result = await api("/desktop/sensitive/reveal", {}, { bundle, file });
+        const result = await apiPost("/desktop/sensitive/reveal", { bundle, file });
         if (!alive) return;
         original = result.content;
         content = original.replace(/\r\n?/g, "\n");

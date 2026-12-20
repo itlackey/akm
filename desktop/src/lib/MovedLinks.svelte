@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { api } from "./client";
+  import { apiPost } from "./client";
   import type { MovedLinksReport } from "./library-files-model";
   let {
     report,
@@ -30,7 +30,7 @@
       let rewritten = 0;
       const files: string[] = [];
       for (const entry of fixable) {
-        const result = await api("/assets/update-moved-links", {}, { bundle: entry.bundle });
+        const result = await apiPost("/assets/update-moved-links", { bundle: entry.bundle });
         rewritten += result.rewritten;
         files.push(...result.files);
       }

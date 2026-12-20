@@ -57,8 +57,10 @@ The running akm version, the machine's host name and the runtime.
 
 Compares the installed CLI version (`installed`) and an upgrade candidate (`latestVersion`, `updateAvailable`)
 with the version of AKM serving the workspace. The result reports `skew`, `sameReleaseLine` and the server's
-`releaseLine`. The candidate is `within` when it is no newer than the serving version. An absent or unreadable
-candidate leaves `within` unset. `updateHeld` says the plan would upgrade the CLI past the serving version.
+`releaseLine`. An unrecognizable installed version reports unknown skew and `sameReleaseLine: null`.
+`upgrade` is `allowed` when the plan leaves the CLI version in place or targets a release the serving version can
+read. A newer release is `held`. When the plan may change the CLI and its candidate cannot be read, the result is
+`unknown`.
 
 ## `activity.overview`
 
@@ -437,7 +439,8 @@ The effective configuration, as `akm config list` shows it, with where each valu
 - `connections` and `harnesses` are `config.connections` and `config.harnesses` as lists, each entry with its `name`
   and the entry's own keys (a connection's `endpoint` and `models`, a harness's `platform`, ...); keys are never
   included (`apiKey` shows as `[redacted]` or its `$VAR` reference). Reachability is a health probe, not config: use
-  `activity.overview({probe: true})`.
+  `activity.overview({probe: true})`. When a connection cannot be validated after redaction, `connectionWarnings`
+  reports the problem by name and the connection row retains its redacted fields and source.
 - `env` lists the `AKM_*` environment variables set for the server, which override paths and other settings. A
   secret-like name (`...KEY`, `...TOKEN`, ...) has `value: "[redacted]"`.
 

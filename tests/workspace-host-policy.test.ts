@@ -41,14 +41,10 @@ test("a host upgrade is held only when its CLI would move past the serving AKM v
   expect(hostVersion({ installed: pkgVersion })).toMatchObject({ skew: "same", sameReleaseLine: true });
   expect(hostVersion({ installed: "0.0.0" })).toMatchObject({ skew: "host-older", sameReleaseLine: false });
   expect(hostVersion({ installed: "999.0.0" })).toMatchObject({ skew: "host-newer", sameReleaseLine: false });
-  expect(hostVersion({ installed: "development" }).skew).toBe("unknown");
-  expect(hostVersion({ latestVersion: "999.0.0", updateAvailable: true })).toMatchObject({
-    updateHeld: true,
-    within: false,
-  });
-  expect(hostVersion({ latestVersion: "999.0.0", updateAvailable: false }).updateHeld).toBe(false);
-  expect(hostVersion({ latestVersion: pkgVersion, updateAvailable: true })).toMatchObject({
-    updateHeld: false,
-    within: true,
-  });
+  expect(hostVersion({ installed: "development" })).toMatchObject({ skew: "unknown", sameReleaseLine: null });
+  expect(hostVersion({ latestVersion: "999.0.0", updateAvailable: true }).upgrade).toBe("held");
+  expect(hostVersion({ latestVersion: "999.0.0", updateAvailable: false }).upgrade).toBe("allowed");
+  expect(hostVersion({ latestVersion: pkgVersion, updateAvailable: true }).upgrade).toBe("allowed");
+  expect(hostVersion({ updateAvailable: true }).upgrade).toBe("unknown");
+  expect(hostVersion({ latestVersion: "development", updateAvailable: true }).upgrade).toBe("unknown");
 });

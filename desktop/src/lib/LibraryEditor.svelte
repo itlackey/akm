@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
-  import { api, ApiError, appHref, saveContent } from "./client";
+  import { apiPost, ApiError, appHref, saveContent } from "./client";
   import { libraryRead, documentTitle } from "./library-model";
   import { clearDraft, draftKey, readDraft, setUnsaved, storeDraft } from "./drafts";
   import type { Bundle, FrontmatterRead, Json, Source, TextCheck } from "./types";
@@ -137,7 +137,7 @@
       // not check at all is saved and said so by the findings beside the editor.
       if (where && !anyway) {
         try {
-          const verdict = await api("/documents/check", {}, { ...where, content: toSave(base) });
+          const verdict = await apiPost("/documents/check", { ...where, content: toSave(base) });
           check = verdict;
           checkFailure = "";
           if (!verdict.readable) {
@@ -150,7 +150,7 @@
       }
       blocked = null;
       const content = toSave(base);
-      const result = await api("/desktop/file/save", {}, { ...sourceParams, revision: base.revision, content });
+      const result = await apiPost("/desktop/file/save", { ...sourceParams, revision: base.revision, content });
       // Leaving an in-flight writer must not redirect or clear a newer editor's unsaved state.
       if (!alive) return;
       writeCompleted = true;
@@ -263,8 +263,8 @@
     if (!where) return;
     const run = ++analysisRun;
     const [front, checked] = await Promise.allSettled([
-      api("/documents/frontmatter", {}, { ...where, content: draft }),
-      api("/documents/check", {}, { ...where, content: toSave(source!) }),
+      apiPost("/documents/frontmatter", { ...where, content: draft }),
+      apiPost("/documents/check", { ...where, content: toSave(source!) }),
     ]);
     if (run !== analysisRun || !alive) return;
     properties = front.status === "fulfilled" ? front.value : null;
@@ -274,7 +274,7 @@
   }
   async function applyChange(change: { key: string; value?: Json; remove?: true }) {
     try {
-      const result = await api("/documents/apply-frontmatter", {}, { content: draft, changes: [change] });
+      const result = await apiPost("/documents/apply-frontmatter", { content: draft, changes: [change] });
       draft = result.content;
       if (properties) properties = { ...properties, bodyStart: result.bodyStart };
       error = "";

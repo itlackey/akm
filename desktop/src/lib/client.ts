@@ -12,6 +12,7 @@ export class ApiError extends Error {
   }
 }
 
+import type { JsonPayload } from "./server/http";
 import type { routes } from "./server/routes";
 import type { Asset } from "./types";
 
@@ -42,15 +43,16 @@ export const hosted = typeof document !== "undefined" && document.querySelector(
 const frame = hosted ? (window.frameElement as (Element & { akmRequest?: HostedRequest }) | null) : null;
 const hostRequest = frame?.akmRequest;
 
-export async function request(path: string, init: { body?: string; signal?: AbortSignal } = {}): Promise<Response> {
+type RequestOptions = { method: "GET"; signal?: AbortSignal } | { method: "POST"; body: string };
+
+async function request(path: string, options: RequestOptions): Promise<Response> {
   if (hosted) {
     if (typeof hostRequest !== "function") throw new Error("Open AKM Web from its host application.");
-    return hostRequest(path, { method: init.body === undefined ? "GET" : "POST", ...init });
+    return hostRequest(path, options);
   }
-  return fetch(
-    appHref(path),
-    init.body === undefined ? init : { ...init, method: "POST", headers: { "content-type": "application/json" } },
-  );
+  if (options.method === "POST")
+    return fetch(appHref(path), { ...options, headers: { "content-type": "application/json" } });
+  return fetch(appHref(path), options.signal === undefined ? {} : { signal: options.signal });
 }
 
 // True for a person logged in with a session cookie (the layout asks `GET /api/session`). When that session ends, a 401
@@ -74,7 +76,7 @@ type RequestPath<Path extends string> = Path extends `${infer Prefix}/:${string}
     ? `${Prefix}/${string}`
     : Path;
 type ResponseRoutes<M extends Method> = {
-  [R in Extract<Route, { method: M }> as RequestPath<ApiPath<R["url"]>>]: Awaited<ReturnType<R["run"]>>;
+  [R in Extract<Route, { method: M }> as RequestPath<ApiPath<R["url"]>>]: JsonPayload<Awaited<ReturnType<R["run"]>>>;
 };
 export type GetResponses = ResponseRoutes<"GET"> & { "/session": { ok: true; active: boolean; session: boolean } };
 export type PostResponses = ResponseRoutes<"POST"> & { "/session/logout": { ok: true } };
@@ -84,33 +86,53 @@ export type PostResult<Path extends keyof PostResponses> = PostResponses[Path];
 export function api<Path extends keyof GetResponses>(
   path: Path,
   query?: Record<string, string>,
-  body?: undefined,
   signal?: AbortSignal,
 ): Promise<GetResult<Path>>;
-export function api<Path extends keyof PostResponses>(
-  path: Path,
-  query: Record<string, string>,
-  body: unknown,
-): Promise<PostResult<Path>>;
-export async function api(
-  path: string,
-  query: Record<string, string> = {},
-  body?: unknown,
-  signal?: AbortSignal,
-): Promise<unknown> {
-  const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== ""));
-  const options = {
+export function api(path: string, query: Record<string, string> = {}, signal?: AbortSignal): Promise<unknown> {
+  const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value !== ""));
+  return request(`/api${path}${params.size ? `?${params}` : ""}`, {
+    method: "GET",
     ...(signal === undefined ? {} : { signal }),
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  };
-  const response = await request(`/api${path}${params.size ? `?${params}` : ""}`, options);
-  const data = await response.json();
-  if (!response.ok) {
-    sessionEnded(response.status);
-    throw new ApiError(data.error ?? "The request failed.", data.code ?? "", response.status);
-  }
-  return data.ok === true && Object.hasOwn(data, "data") ? data.data : data;
+  }).then((response) => readResponse(response, path));
 }
+
+export function apiPost<Path extends keyof PostResponses>(path: Path, body: unknown): Promise<PostResult<Path>>;
+export function apiPost(path: string, body: unknown): Promise<unknown> {
+  return request(`/api${path}`, { method: "POST", body: JSON.stringify(body) ?? "{}" }).then((response) =>
+    readResponse(response, path),
+  );
+}
+
+async function readResponse(response: Response, path: string): Promise<unknown> {
+  if (!response.ok) sessionEnded(response.status);
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError("AKM returned an invalid JSON response.", "", response.status);
+  }
+  if (payload !== null && typeof payload === "object" && "ok" in payload) {
+    if (!response.ok && payload.ok === false && "error" in payload && typeof payload.error === "string") {
+      const code = "code" in payload && typeof payload.code === "string" ? payload.code : "";
+      throw new ApiError(payload.error, code, response.status);
+    }
+    if (response.ok && payload.ok === true) {
+      // Session status and logout are served by the auth hook and have their own envelopes.
+      if (path === "/session/logout") return { ok: true };
+      if (
+        path === "/session" &&
+        "active" in payload &&
+        typeof payload.active === "boolean" &&
+        "session" in payload &&
+        typeof payload.session === "boolean"
+      )
+        return payload;
+      if (path !== "/session" && Object.hasOwn(payload, "data") && "data" in payload) return payload.data;
+    }
+  }
+  throw new ApiError("AKM returned an invalid response.", "", response.status);
+}
+
 /** akm says its state database cannot be read: there is none yet, or it needs a migration first. */
 export type StateUnavailable = { available: false; reason: "absent" | "needs-migration" };
 export function stateUnavailableText(state: StateUnavailable): string {
@@ -144,7 +166,7 @@ export async function apiState<Path extends keyof GetResponses>(
 
 /** The folder the person picks in the operating system's dialog (AKM Desktop app only), or null when they cancel. */
 export async function pickFolder(start = ""): Promise<string | null> {
-  return (await api("/desktop/pick-folder", {}, start ? { start } : {})).path;
+  return (await apiPost("/desktop/pick-folder", start ? { start } : {})).path;
 }
 export function title(asset?: {
   title?: unknown;

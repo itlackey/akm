@@ -5,7 +5,8 @@
 -->
 
 <script lang="ts">
-  import { api, appHref } from "./client";
+  import { apiPost, appHref } from "./client";
+  import { UNVERIFIED_RELEASE } from "./engine-skew";
   import Icon from "./Icon.svelte";
   import SetupLearning from "./SetupLearning.svelte";
   import {
@@ -54,7 +55,8 @@
     channel = $derived(pluginChannel(engine, software.data?.preferences?.pluginChannel, host?.upgrade?.currentChannel)),
     planned = $derived(planIsFor(host?.upgrade, channel)),
     skew = $derived(software.data?.hostVersion?.skew),
-    desktopBehind = $derived(software.data?.hostVersion?.updateHeld),
+    desktopBehind = $derived(planned && software.data?.hostVersion?.upgrade === "held"),
+    unverified = $derived(planned && software.data?.hostVersion?.upgrade === "unknown"),
     version = $derived(software.data?.desktop.version),
     builtFor = $derived(software.data?.hostVersion?.releaseLine),
     release = $derived(version && version !== "0.0.0" ? `akm ${version}` : "the latest akm"),
@@ -106,15 +108,11 @@
         const agentName = agent?.name;
         try {
           // akm says what is true afterwards; that, not the ticked boxes, is what the receipt reports.
-          const next = await api(
-            "/setup/apply",
-            {},
-            {
-              harness: [...enabled],
-              ...(connection ? { connection } : {}),
-              ...(learning ? { learning } : {}),
-            },
-          );
+          const next = await apiPost("/setup/apply", {
+            harness: [...enabled],
+            ...(connection ? { connection } : {}),
+            ...(learning ? { learning } : {}),
+          });
           const wantedOn = learning?.on ?? learningRuns(next);
           onconfigured(next);
           use = {};
@@ -190,6 +188,7 @@
         {#if desktopBehind}<p class="notice notice-warn">
             A newer akm exists than the one built into this app. Update AKM Desktop first, then update the CLI.
           </p>
+        {:else if unverified}<p class="notice notice-warn">{UNVERIFIED_RELEASE}</p>
         {:else if skew === "host-older"}<p class="notice">
             This akm is older than the engine built into this app ({engine}).
             <button class="btn-secondary" aria-disabled={hostBusy} onclick={update}>Update CLI &amp; plugins</button>

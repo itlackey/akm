@@ -5,6 +5,7 @@
 import semver from "semver";
 import { pkgVersion } from "../version";
 
+type UpgradeDecision = "allowed" | "held" | "unknown";
 type Skew = "unknown" | "same" | "host-older" | "host-newer";
 
 /** Compare the installed host CLI and its upgrade plan with the version of AKM serving this workspace. */
@@ -22,13 +23,17 @@ export function hostVersion(input: { installed?: string; latestVersion?: string;
         : installedOrder < 0
           ? "host-older"
           : "host-newer";
+  const upgrade: UpgradeDecision =
+    input.updateAvailable === false || (candidateOrder !== null && candidateOrder <= 0)
+      ? "allowed"
+      : candidateOrder === null
+        ? "unknown"
+        : "held";
   return {
     skew,
-    sameReleaseLine: Boolean(
-      current && installed && current.major === installed.major && current.minor === installed.minor,
-    ),
+    sameReleaseLine:
+      current && installed ? current.major === installed.major && current.minor === installed.minor : null,
     releaseLine: current ? `${current.major}.${current.minor}` : undefined,
-    within: candidateOrder === null ? undefined : candidateOrder <= 0,
-    updateHeld: input.updateAvailable === true && candidateOrder !== null && candidateOrder > 0,
+    upgrade,
   };
 }
