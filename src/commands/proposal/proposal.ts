@@ -27,7 +27,6 @@ import {
   proposalWaitingSince,
   type RetirementMetadata,
 } from "../../proposals/proposal-types";
-import { proposalContainsSensitiveContent } from "../../proposals/sensitive-content";
 import {
   type AcceptCommitCollector,
   commitCollectedAccepts,
@@ -45,6 +44,7 @@ import {
   resolveProposalId,
 } from "./repository";
 import { reopenProposals, revertProposal } from "./revert";
+import { proposalContainsSensitiveContent } from "./sensitive-content";
 import { validateProposal } from "./validators/proposals";
 
 // ── Shared helpers ──────────────────────────────────────────────────────────

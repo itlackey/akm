@@ -3,10 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import path from "node:path";
-import { parseBundleRef } from "../core/asset/asset-ref";
-import { isProtectedPlace, protectedTypeOf } from "../core/assets/files";
-import { legacyProposalRefType } from "./legacy-records";
-import type { Proposal } from "./proposal-types";
+import { parseBundleRef } from "../../core/asset/asset-ref";
+import { isProtectedPlace, protectedTypeOf } from "../../core/assets/files";
+import { legacyProposalRefType } from "../../proposals/legacy-records";
+import type { Proposal } from "../../proposals/proposal-types";
 
 function isSensitiveRef(ref: string): boolean {
   try {

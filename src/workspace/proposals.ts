@@ -15,6 +15,7 @@ import {
 } from "../commands/proposal/proposal";
 import { listStateProposals } from "../commands/proposal/read-records";
 import { resolveProposalIdIn } from "../commands/proposal/repository";
+import { proposalContainsSensitiveContent } from "../commands/proposal/sensitive-content";
 import { validateProposal } from "../commands/proposal/validators/proposals";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
@@ -22,7 +23,6 @@ import { loadConfig } from "../core/config/config";
 import { AkmError, NotFoundError, UsageError } from "../core/errors";
 import { resolveWriteTarget } from "../core/write-source";
 import { isRetireProposal, type Proposal, proposalWaitingSince } from "../proposals/proposal-types";
-import { proposalContainsSensitiveContent } from "../proposals/sensitive-content";
 import { readRecentCommits } from "../sources/providers/git-read";
 import { classifyOutcome, decidedAt, weekOf } from "./derive";
 import { interactive } from "./lease";
