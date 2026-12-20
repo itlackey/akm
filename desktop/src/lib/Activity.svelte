@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { api, apiState, appHref, date } from "./client";
+  import { api, apiState, appHref, date, type GetResult, type StateResult } from "./client";
   import { navigate } from "./navigation";
   import ActivityOverview from "./ActivityOverview.svelte";
   import ActivityImpact from "./ActivityImpact.svelte";
@@ -19,7 +19,6 @@
     ActivityPulse as Pulse,
     ActivityHealth,
   } from "./activity-types";
-  import type { Commit } from "./types";
   let { route = "overview", query = new URLSearchParams() }: { route?: string; query?: URLSearchParams } = $props();
   let overview = $state<Overview | null>(null),
     impact = $state<Impact | null>(null),
@@ -34,22 +33,12 @@
   $effect.pre(() => {
     if (route === "improve" && query.has("process")) impactProcess = query.get("process") ?? "";
   });
-  let changes = $state<{
-    bundle: string;
-    path: string;
-    git: boolean;
-    error?: string;
-    commits: Array<Commit & { shortSha?: string }>;
-  } | null>(null);
-  let misses = $state<{
-    searches: number;
-    foundNothing: number;
-    misses: Array<{ query: string; count: number; days: number; lastAt: string; repeated: boolean }>;
-  } | null>(null);
+  let changes = $state<GetResult<"/changes"> | null>(null);
+  let misses = $state<StateResult<"/search/misses"> | null>(null);
   /** A read that needs akm's state database: the data, or null with the reason it could not be read. */
-  async function readState<T>(path: string, query: Record<string, string>): Promise<{ data: T | null; note: string }> {
+  async function readState<T>(read: Promise<T>): Promise<{ data: T | null; note: string }> {
     try {
-      return { data: await apiState<T>(path, query), note: "" };
+      return { data: await read, note: "" };
     } catch (cause) {
       return { data: null, note: (cause as Error).message };
     }
@@ -142,12 +131,12 @@
       if (view === "Health" || view === "Runs" || view === "Usage & retrieval") {
         let nextPulseNote = "";
         const [next, nextPulse, nextRetrieval] = await Promise.all([
-          api<Overview>("/overview", { metricsSince: window }),
-          apiState<Pulse>("/overview/pulse").catch((cause: Error) => {
+          api("/overview", { metricsSince: window }),
+          apiState("/overview/pulse").catch((cause: Error) => {
             nextPulseNote = cause.message;
             return null;
           }),
-          readState<Retrieval>("/retrieval", { since: view === "Usage & retrieval" ? window : "84d" }),
+          readState(apiState("/retrieval", { since: view === "Usage & retrieval" ? window : "84d" })),
         ]);
         if (request === generation) {
           overview = next;
@@ -159,7 +148,7 @@
           probedAt = "";
         }
         if (view === "Usage & retrieval") {
-          const nextMisses = await readState<NonNullable<typeof misses>>("/search/misses", { since: window });
+          const nextMisses = await readState(apiState("/search/misses", { since: window }));
           if (request === generation) {
             misses = nextMisses.data;
             missesNote = nextMisses.note;
@@ -167,8 +156,8 @@
         }
       } else if (view === "Improve impact") {
         const [next, nextRetrieval] = await Promise.all([
-          api<Impact>("/improve/impact", { since }),
-          readState<Retrieval>("/retrieval", { since: "90d" }),
+          api("/improve/impact", { since }),
+          readState(apiState("/retrieval", {})),
         ]);
         if (request === generation) {
           impact = next;
@@ -178,13 +167,13 @@
       } else if (view === "Replay") {
         // The replay reads its own data.
       } else if (view === "Source history") {
-        const next = await api<NonNullable<typeof changes>>("/changes", { limit: "100" });
+        const next = await api("/changes", { limit: "100" });
         if (request === generation) {
           changes = next;
           historyFilter = query.get("q") ?? "";
         }
       } else {
-        const next = await apiState<NonNullable<typeof misses>>("/search/misses", { since: window });
+        const next = await apiState("/search/misses", { since: window });
         if (request === generation) misses = next;
       }
     } catch (cause) {
@@ -206,7 +195,7 @@
     const request = generation;
     error = "";
     try {
-      const health = await api<ActivityHealth>("/health", { probe: "1" });
+      const health = await api("/health", { probe: "1" });
       if (request === generation && overview) {
         overview = { ...overview, health };
         probedAt = new Date().toISOString();

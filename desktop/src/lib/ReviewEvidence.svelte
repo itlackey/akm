@@ -7,7 +7,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { ProposalDetail } from "./types";
-  import { plural, proposalReason, record, relativeAge, rows, text, type ReviewProposal } from "./review-model";
+  import { plural, proposalReason, record, relativeAge, rows, text } from "./review-model";
   import { appHref, date } from "./client";
 
   let {
@@ -20,7 +20,7 @@
     /** The proposed change: it is read after the warnings and the reason, and before the rest of the evidence. */
     children?: Snippet;
   } = $props();
-  const p = $derived(detail.proposal as ReviewProposal);
+  const p = $derived(detail.proposal);
   const validation = $derived(record(detail.validation));
   const findings = $derived(rows(validation.findings));
   const errors = $derived(findings.filter((f) => f.severity === "error"));
@@ -69,7 +69,7 @@
 <section class="why" aria-labelledby="review-why">
   <!-- With no reason on record the note shares the heading's line, so a short window keeps room for the change. -->
   <div class="why-head">
-    <h3 id="review-why">{p.reason ? "Why AKM proposed this" : "Why it needs your review"}</h3>
+    <h3 id="review-why">{record(p).reason ? "Why AKM proposed this" : "Why it needs your review"}</h3>
     {#if !reasonText}<span class="muted">No reason recorded.</span>{/if}
   </div>
   {#if reasonText}<p class="reason">{reasonText}</p>{/if}

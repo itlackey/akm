@@ -42,6 +42,7 @@ import type { AkmConfig, ConfiguredSource, SourceConfigEntry } from "./config/co
 import { bundleAtDir, loadConfig, resolveActiveConfiguredSources, resolveConfiguredSources } from "./config/config";
 import { ConfigError, rethrowIfTestIsolationError, UsageError } from "./errors";
 import { sanitizeCommitMessage } from "./git-message";
+import { getBundleDirOverride } from "./paths";
 import { warn } from "./warn";
 import { recordWrittenPath } from "./write-provenance";
 
@@ -179,7 +180,7 @@ export function resolveWorkingStashTarget(
 ): ResolvedWriteTarget {
   const configuredSources = resolveActiveConfiguredSources(akmConfig);
   const requireWritable = options.requireWritable !== false;
-  if (process.env.AKM_BUNDLE_DIR?.trim()) {
+  if (getBundleDirOverride()) {
     const stashDir = resolveStashDir();
     const configuredBundleId = bundleAtDir(akmConfig, stashDir);
     if (configuredBundleId !== undefined && !configuredSources.some((source) => source.name === configuredBundleId)) {

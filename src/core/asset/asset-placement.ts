@@ -24,8 +24,7 @@
  */
 
 import path from "node:path";
-import { toPosix } from "../common";
-import { type KnownType, SCRIPT_EXTENSIONS, WORKFLOW_EXTENSIONS } from "../recognition-util";
+import { type KnownType, SCRIPT_EXTENSIONS, toPosix, WORKFLOW_EXTENSIONS } from "../recognition-util";
 
 export const TASK_EXTENSION = ".yml";
 export const TASK_NEAR_MISS_EXTENSION = ".yaml";

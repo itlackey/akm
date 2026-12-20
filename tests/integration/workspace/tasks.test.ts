@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getConfigPath } from "../../../src/core/paths";
 import { setup, tasks } from "../../../src/workspace";
-import { ctx, expectAkmError, fakeCrontab, useSandbox } from "./workspace-behaviour-helpers";
+import { ctx, expectAkmError, fakeCrontab, useSandbox, withUnavailableAkm } from "./workspace-behaviour-helpers";
 
 useSandbox();
 
@@ -25,12 +25,14 @@ describe("tasks", () => {
 
     const cron = fakeCrontab();
     try {
-      expect(await tasks.enable({ task: "nightly" })).toMatchObject({ enabled: true, changed: true });
-      expect(tasks.list().tasks[0]?.enabled).toBe(true);
-      expect(fs.readFileSync(cron.file, "utf8")).toContain("nightly");
-      expect(await tasks.disable({ task: "nightly" })).toMatchObject({ enabled: false, changed: true });
-      expect(tasks.list().tasks[0]?.enabled).toBe(false);
-      expect(fs.readFileSync(cron.file, "utf8")).not.toContain("nightly");
+      await withUnavailableAkm(async () => {
+        expect(await tasks.enable({ task: "nightly" })).toMatchObject({ enabled: true, changed: true, ok: true });
+        expect(tasks.list().tasks[0]?.enabled).toBe(true);
+        expect(fs.readFileSync(cron.file, "utf8")).toContain("nightly");
+        expect(await tasks.disable({ task: "nightly" })).toMatchObject({ enabled: false, changed: true, ok: true });
+        expect(tasks.list().tasks[0]?.enabled).toBe(false);
+        expect(fs.readFileSync(cron.file, "utf8")).not.toContain("nightly");
+      });
     } finally {
       cron.restore();
     }

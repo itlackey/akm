@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { type ProposalChange, proposalContent } from "../../src/commands/proposal/proposal-types";
+import { type ProposalChange, proposalContent } from "../../src/proposals/proposal-types";
 
 describe("proposalContent", () => {
   test("a create/update primary change reads its `content`", () => {

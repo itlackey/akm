@@ -52,7 +52,7 @@ type HostedRequest = (
 ```
 
 - The path starts with `/api/`, includes the encoded query string and excludes the website mount. POST bodies are serialized JSON. Pass the signal through when supplied.
-- Return a standard Response with the original status and AKM JSON, including the error code on conflicts. Preserve both literal JSON results and envelopes. Reject on transport failure. Avoid automatic retries of writes.
+- Return a standard Response with the original status and AKM envelope. Preserve literal file content and error codes. A host denial before dispatch can return `{ error, code }` with a non-success status. Reject on transport failure. Avoid automatic retries of writes.
 - The page captures the callback at startup. It skips cookie-session discovery and login. A missing callback stops startup. A rejected call or denial stays on this transport. The host can close the frame when access is revoked.
 - Authenticate every operation and resolve the selected instance server-side. Never accept a browser-selected upstream URL. Only expose operations the caller is authorized to perform. Test the startup requests as well as the editor. The page loads the same views as standalone Web and has no restricted profile.
 

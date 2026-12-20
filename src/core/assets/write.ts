@@ -26,9 +26,10 @@ import {
   spliceFrontmatterLine,
 } from "../asset/frontmatter";
 import { parsePlacementRef } from "../asset/resolve-ref";
-import { localDateStamp, toPosix } from "../common";
+import { localDateStamp } from "../common";
 import { assetNotFound, ConfigError, UsageError } from "../errors";
 import { withAssetMutationLeaseSync } from "../index-writer-lock";
+import { toPosix } from "../recognition-util";
 import { warn } from "../warn";
 import { recordWrittenPath } from "../write-provenance";
 import {

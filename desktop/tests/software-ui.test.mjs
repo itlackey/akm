@@ -214,11 +214,18 @@ else {process.exitCode=1}
   let update = { state: "checking", channel: "stable" };
   let prereleaseBuild = false;
   let refused = false;
+  let unverifiedTarget = false;
   await page.route("**/api/desktop/software", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const response = await route.fetch();
     const body = await response.json();
     body.data.desktop.update = update;
+    if (unverifiedTarget) {
+      body.data.hostVersion.upgrade = "unknown";
+      body.data.host.upgrade.updateAvailable = true;
+      body.data.host.upgrade.channel = body.data.preferences?.pluginChannel ?? "latest";
+      delete body.data.host.upgrade.latestVersion;
+    }
     if (prereleaseBuild) body.data.desktop.version = "0.10.261106-beta.1";
     if (refused) {
       body.data.host.cli.runnable = false;
@@ -262,6 +269,14 @@ else {process.exitCode=1}
   prereleaseBuild = true;
   await page.clock.fastForward(2000);
   await expect(updates).toHaveAccessibleDescription(/never replaced by an older one/);
+  unverifiedTarget = true;
+  await page.clock.fastForward(2000);
+  const installUpdate = page.getByRole("button", { name: "Update CLI & plugins", exact: true });
+  await expect(installUpdate).toBeDisabled();
+  await expect(installUpdate).toHaveAccessibleDescription(/release the update would install could not be verified/);
+  unverifiedTarget = false;
+  await page.clock.fastForward(2000);
+  await expect(installUpdate).toBeEnabled();
   // An install the host will refuse is not a dead button (it used to be disabled with no reason given when the host
   // CLI could not run): it is operable, the reason arrives as an alert, and focus stays on the button.
   refused = true;

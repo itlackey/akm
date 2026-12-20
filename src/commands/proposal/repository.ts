@@ -32,25 +32,7 @@ import { getStateDbPath, openStateReadSnapshot, withImmediateTransaction, withSt
 import { warn } from "../../core/warn";
 import { type ResolvedWriteTarget, requireWriteTargetPath } from "../../core/write-source";
 import { resolveSourceEntries, sourceAtPath } from "../../indexer/search/search-source";
-import { resolveSourcesForOrigin } from "../../registry/origin-resolve";
-import { sha256Hex } from "../../runtime";
-import type { Database } from "../../storage/database";
-import { insertEventOnce } from "../../storage/repositories/events-repository";
-import {
-  CONSOLIDATE_LEDGER_SOURCE,
-  type ImproveLedgerOutcome,
-  PAIR_PASS_LEDGER_SOURCE,
-  recordImproveLedger,
-  recordImproveLedgerDecision,
-} from "../../storage/repositories/improve-ledger-repository";
-import {
-  getStateProposal,
-  isLegacyProposalRef,
-  listStateProposalIdsByPrefix,
-  listStateProposals,
-  upsertProposal,
-} from "../../storage/repositories/proposals-repository";
-import { contentHash } from "../improve/content-hash";
+import { isLegacyProposalRef } from "../../proposals/legacy-records";
 import {
   ASSET_MISSING_GATE_REASON,
   type EligibilitySource,
@@ -71,7 +53,21 @@ import {
   proposalWaitingSince,
   type RetirementMetadata,
   STALE_TARGET_GATE_REASON,
-} from "./proposal-types";
+} from "../../proposals/proposal-types";
+import { resolveSourcesForOrigin } from "../../registry/origin-resolve";
+import { sha256Hex } from "../../runtime";
+import type { Database } from "../../storage/database";
+import { insertEventOnce } from "../../storage/repositories/events-repository";
+import {
+  CONSOLIDATE_LEDGER_SOURCE,
+  type ImproveLedgerOutcome,
+  PAIR_PASS_LEDGER_SOURCE,
+  recordImproveLedger,
+  recordImproveLedgerDecision,
+} from "../../storage/repositories/improve-ledger-repository";
+import { listStateProposalIdsByPrefix, upsertProposal } from "../../storage/repositories/proposals-repository";
+import { contentHash } from "../improve/content-hash";
+import { getStateProposal, listStateProposals } from "./read-records";
 import {
   canonicalOnlyProposalValidators,
   hasCanonicalProposalValidator,
@@ -90,8 +86,7 @@ export {
   type ProposalReview,
   type ProposalSource,
   type ProposalStatus,
-} from "./proposal-types";
-export { proposalContent };
+} from "../../proposals/proposal-types";
 
 const MS_PER_DAY = 86_400_000;
 

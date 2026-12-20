@@ -5,11 +5,11 @@
 /** Proposal validation and the one content repair applied before promotion. */
 
 import { repairTruncatedDescription } from "../../../core/text-truncation";
+import { isRetireProposal, type Proposal, type ProposalValidationReport } from "../../../proposals/proposal-types";
 import { splitFrontmatter } from "../../improve/reflect-noise";
-import { isRetireProposal, type Proposal, type ProposalValidationReport } from "../proposal-types";
 import { runProposalValidators } from "./proposal-validators";
 
-export type { ProposalValidationFinding, ProposalValidationReport } from "../proposal-types";
+export type { ProposalValidationFinding, ProposalValidationReport } from "../../../proposals/proposal-types";
 
 /**
  * Validate a proposal before promotion: it must parse and carry a body, and a

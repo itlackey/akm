@@ -35,12 +35,7 @@ const ALLOWED: Record<string, string> = {
 
 /** The persisted record types: the file that declares each. */
 const RECORD_TYPES: Record<string, string[]> = {
-  "src/commands/proposal/proposal-types.ts": [
-    "Proposal",
-    "ProposalChange",
-    "RetireAcceptIntent",
-    "RetiredArchiveRecord",
-  ],
+  "src/proposals/proposal-types.ts": ["Proposal", "ProposalChange", "RetireAcceptIntent", "RetiredArchiveRecord"],
   "src/commands/improve/improve-types.ts": ["ArchivedMemoryCleanupRecord"],
   "src/core/asset/index-document.ts": ["IndexDocument"],
   "src/tasks/scheduler-binding.ts": ["InstalledSchedulerBinding"],

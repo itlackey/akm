@@ -1,13 +1,15 @@
 // Integration: exercises the real proposal/state database and publication/archive paths.
+
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { emitPromotionProposal, type PromoteContext } from "../../../../src/commands/improve/consolidate";
 import { contentHash } from "../../../../src/commands/improve/content-hash";
 import { akmProposalAccept } from "../../../../src/commands/proposal/proposal";
-import { createProposal, getProposal, proposalContent } from "../../../../src/commands/proposal/repository";
+import { createProposal, getProposal } from "../../../../src/commands/proposal/repository";
 import { parseFrontmatter } from "../../../../src/core/asset/frontmatter";
 import { resolveWriteTarget } from "../../../../src/core/write-source";
+import { proposalContent } from "../../../../src/proposals/proposal-types";
 import { makeConfig } from "../../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 

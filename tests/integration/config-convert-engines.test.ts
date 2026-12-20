@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { setConfigValue, unsetConfigValue } from "../../src/commands/config-cli";
+import { setConfigValue, unsetConfigValue } from "../../src/commands/config";
 import { resolveImprovePlan } from "../../src/commands/improve/improve-strategies";
 import { resolveQualityGateJudge } from "../../src/commands/improve/stage";
 import { stripJsonComments } from "../../src/core/common";

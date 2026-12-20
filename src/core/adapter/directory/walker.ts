@@ -14,9 +14,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { isRelevantAssetFile } from "../../asset/asset-placement";
 import { isScratchPath } from "../../asset/scratch";
-import { toErrorMessage, toPosix } from "../../common";
+import { toErrorMessage } from "../../common";
 import { findGitRepoRoot } from "../../git-path-safety";
 import { runGit } from "../../git-run";
+import { toPosix } from "../../recognition-util";
 import { buildFileContext, type FileContext } from "./file-context";
 
 /** Directories akm and Git manage inside a bundle: never content, whatever a person or an adapter lists. */

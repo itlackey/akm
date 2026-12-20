@@ -13,13 +13,10 @@ import {
   groupJoins,
   groupsOf,
   mindMap,
-  OLD_DAYS,
   OUTDATED_LINKS,
-  RECENT_DAYS,
   relations,
   tally,
   unplaced,
-  useClass,
 } from "../src/lib/library-overview.ts";
 
 const now = Date.parse("2026-11-14T12:00:00Z");
@@ -34,6 +31,7 @@ const payload = {
   beliefs: ["superseded"],
   use: { since: ago(90), source: "user" },
   feedback: { since: ago(90), source: "user" },
+  usePolicy: { recentDays: 30, oldDays: 180 },
   kinds: ["xref", "contradicted_by"],
   nodes: {
     ref: [
@@ -50,6 +48,7 @@ const payload = {
     belief: [-1, 0, -1, -1, -1, -1, -1],
     shows: [9, 0, 2, 0, 0, 1, 0],
     lastShownAt: [ago(2), null, ago(60), null, null, ago(10), null],
+    useClass: ["recent", "unread", "earlier", "new", "unread", "recent", null],
     modifiedAt: [ago(5), ago(400), ago(30), ago(20), ago(500), ago(1), null],
     positive: [1, 0, 0, 0, 0, 0, 0],
     negative: [0, 0, 0, 2, 0, 0, 0],
@@ -63,12 +62,6 @@ const payload = {
 };
 
 test("use: read lately, read only earlier, unread but recently edited, unread and old; unknown edit time is not new", () => {
-  assert.equal(useClass(ago(RECENT_DAYS - 1), null, now), "recent");
-  assert.equal(useClass(ago(RECENT_DAYS + 1), null, now), "earlier");
-  assert.equal(useClass(null, ago(OLD_DAYS - 1), now), "new");
-  assert.equal(useClass(null, ago(OLD_DAYS + 1), now), "unread");
-  // akm reports no edit time (the file could not be read): not new, not old, so not classed.
-  assert.equal(useClass(null, null, now), null);
   const o = buildOverview(payload, now);
   assert.deepEqual(o.use, ["recent", "unread", "earlier", "new", "unread", "recent", null]);
   assert.equal(groupFacts(o, [3, 4, 5, 6]).useUnclassed, 1);

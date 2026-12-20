@@ -15,18 +15,19 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Proposal } from "../../../src/commands/proposal/proposal-types";
+import { listStateProposals } from "../../../src/commands/proposal/read-records";
 import { createProposal } from "../../../src/commands/proposal/repository";
 import { akmSearch } from "../../../src/commands/read/search";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { loadConfig, resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
 import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
+import type { Proposal } from "../../../src/proposals/proposal-types";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
 import { recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
 import { closeDatabase, openExistingDatabase } from "../../../src/storage/repositories/index-connection";
 import { upsertEmbedding } from "../../../src/storage/repositories/index-vec-repository";
-import { listStateProposals, upsertProposal } from "../../../src/storage/repositories/proposals-repository";
+import { upsertProposal } from "../../../src/storage/repositories/proposals-repository";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
 import { activity, assets, bundles, config, proposals } from "../../../src/workspace";
 import { weekOf } from "../../../src/workspace/derive";
@@ -345,6 +346,17 @@ describe("reads", () => {
       const insert = db.prepare(
         "INSERT INTO usage_events (event_type, query, entry_ref, metadata, source, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       );
+      for (let i = 0; i < 5; i++) {
+        insert.run("search", "unmeasured", null, null, "user", `${day(12)} 00:00:00`);
+        insert.run(
+          "search",
+          "measured",
+          null,
+          JSON.stringify({ resultCount: i === 0 ? 0 : 1 }),
+          "user",
+          `${day(11)} 00:00:00`,
+        );
+      }
       insert.run("search", "old miss", null, JSON.stringify({ resultCount: 0 }), "user", `${day(60)} 00:00:00`);
       insert.run("search", "old hit", null, JSON.stringify({ resultCount: 3 }), "user", `${day(60)} 00:00:00`);
       insert.run("search", "new hit", null, JSON.stringify({ resultCount: 1 }), "user", `${day(1)} 00:00:00`);
@@ -360,7 +372,11 @@ describe("reads", () => {
       [day(60), 2, 1],
       [day(1), 1, 0],
     ]);
-    // Two recorded days are not four whole weeks: no usual range, and the weeks at either end are partial.
+    const { labels, rates } = trend.rolling;
+    expect(trend.daily.find((d: { date: string }) => d.date === day(12))?.searches).toBe(5);
+    expect(rates[labels.indexOf(day(12))]).toBeNull();
+    expect(rates[labels.indexOf(day(11))]).toBe(80);
+    // Sparse recorded days are not four whole weeks: no usual range, and the weeks at either end are partial.
     expect(trend.enoughHistory).toBe(false);
     expect(trend.centre).toBeNull();
     expect(trend.weekly.at(-1)).toMatchObject({ partial: true, lower: null, upper: null, signal: false });

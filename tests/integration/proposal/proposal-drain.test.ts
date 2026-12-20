@@ -19,7 +19,6 @@ import {
   getProposal,
   listProposals,
   type Proposal,
-  proposalContent,
   proposalContentHash,
   recordGateDecision,
 } from "../../../src/commands/proposal/repository";
@@ -31,6 +30,7 @@ import { openStateDatabase, withStateDb } from "../../../src/core/state-db";
 import { writeTargetAt } from "../../../src/core/write-source";
 import type { RunnerSpec } from "../../../src/integrations/agent/runner";
 import type { ChatCompletionConfig } from "../../../src/llm/client";
+import { proposalContent } from "../../../src/proposals/proposal-types";
 import { getImproveLedgerRow } from "../../../src/storage/repositories/improve-ledger-repository";
 import { harnessCalls, promptOf, writeFakeHarness } from "../../_helpers/engine-stubs";
 import { makeConfig } from "../../_helpers/factories";

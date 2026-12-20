@@ -244,7 +244,7 @@ other programs is a separate decision, not an incidental export.
 Why: an accidental API is a compatibility promise nobody agreed to make.
 
 Enforced by: `tests/contracts/api-surface.test.ts` and
-`tests/contracts/workspace-surface.test.ts` (export lists and the hand-written declarations),
+`tests/contracts/workspace-surface.test.ts` (Node runtime exports),
 `tests/integration/install/package-exports.test.ts` (the `exports` map),
 `package.json` (`engines.node`), the Node version check in the launchers and
 `src/cli.ts`, and the `node-smoke` job in `.github/workflows/release.yml` (Node 22

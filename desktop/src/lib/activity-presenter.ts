@@ -4,10 +4,8 @@
 
 import type {
   ActivityCheck,
-  ActivityImpact,
   ActivityOverview,
   ActivityPulse,
-  ActivityRetrieval,
   ActivityTaskRun,
   ActivityWorkflowRun,
   ModelCount,
@@ -111,29 +109,6 @@ export const outcomeClasses = [
   { key: "rejected", label: "Rejected" },
   { key: "reverted", label: "Reverted" },
 ] as const;
-/** Baseline UI presentation: trailing seven days; never infer quality from retrieval. */
-export function rollingSearch(retrieval: ActivityRetrieval, changed: ActivityImpact["changedAssets"], days = 90) {
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const labels = Array.from({ length: days }, (_, i) =>
-    new Date(today.getTime() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
-  );
-  const rows = new Map(retrieval.daily.map((row) => [row.date, row]));
-  const rates = labels.map((_, index) => {
-    const selected = labels.slice(Math.max(0, index - 6), index + 1).map((day) => rows.get(day));
-    if (selected.some((row) => row === undefined)) return null;
-    const searches = selected.reduce((sum, row) => sum + (row?.searches ?? 0), 0);
-    const misses = selected.reduce((sum, row) => sum + (row?.zeroResults ?? 0), 0);
-    return searches >= 5 ? Math.round((1 - misses / searches) * 1000) / 10 : null;
-  });
-  const marked = new Set(
-    changed.filter((item) => item.outcome !== "reverted").map((item) => item.decidedAt.slice(0, 10)),
-  );
-  const known = rates.filter((rate): rate is number => rate !== null);
-  const floor = known.length ? Math.max(0, Math.floor((Math.min(...known) - 10) / 10) * 10) : 0;
-  return { labels, rates, marked, floor };
-}
-
 export type TimelineRun = {
   at: string;
   tone: "ok" | "fail" | "other";

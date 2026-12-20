@@ -7,7 +7,7 @@
  * indexer, and workflow layers.
  *
  * INVARIANT (D1-5, cycle-safety): this module MUST import NOTHING from
- * `src/` (no relative `./`/`../` imports into the tree). All four symbols
+ * `src/` (no relative `./`/`../` imports into the tree). All exports
  * below are self-contained literals/pure functions today, so this file is a
  * pure sink — everything imports FROM it, it imports from nothing internal.
  * Enforced mechanically by `tests/core/recognition-util.test.ts`.
@@ -130,3 +130,7 @@ export function isKnownType(type: string): type is KnownType {
  * rejection lives in one place instead of three closed-union-shaped copies.
  */
 export const DEPRECATED_REJECTED_TYPES: ReadonlySet<string> = new Set(["tool", "vault"]);
+
+export function toPosix(input: string): string {
+  return input.replace(/\\/g, "/");
+}

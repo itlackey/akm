@@ -29,8 +29,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { filesForRef } from "../asset/asset-placement";
-import { toPosix } from "../common";
 import type { BundleSourceRef } from "../lint/scope";
+import { toPosix } from "../recognition-util";
 import type { FileChange } from "./file-change";
 import type { Diagnostic, ValidateContext } from "./types";
 

@@ -47,6 +47,14 @@ import { sameScope, scopeFromFrontmatter } from "../../../indexer/passes/metadat
 import type { RunnerSpec } from "../../../integrations/agent/runner";
 import type { Judge } from "../../../judges/registry";
 import type { ChatCompletionConfig, ChatCompletionOptions, ChatMessage } from "../../../llm/client";
+import {
+  EXPIRED_GATE_REASON,
+  isRetireProposal,
+  PAIR_PASS_GATE,
+  type RetirementMetadata,
+  type RetireReason,
+  STALE_TARGET_GATE_REASON,
+} from "../../../proposals/proposal-types";
 import type { Database } from "../../../storage/database";
 import {
   closeDatabase,
@@ -55,14 +63,6 @@ import {
 } from "../../../storage/repositories/index-connection";
 import { getAllEntries, getEntryById } from "../../../storage/repositories/index-entries-repository";
 import { getNeighborsByEntryId, hasStoredEmbedding } from "../../../storage/repositories/index-vec-repository";
-import {
-  EXPIRED_GATE_REASON,
-  isRetireProposal,
-  PAIR_PASS_GATE,
-  type RetirementMetadata,
-  type RetireReason,
-  STALE_TARGET_GATE_REASON,
-} from "../../proposal/proposal-types";
 import {
   createRetireProposal,
   listProposalsReadOnly,

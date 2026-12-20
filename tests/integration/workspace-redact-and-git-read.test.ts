@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { redactUrlCredentials } from "../../src/core/redaction";
-import { readBundleGitStatus, readFileRevision, readRecentCommits } from "../../src/workspace/git-read";
+import { readBundleGitStatus, readFileRevision, readRecentCommits } from "../../src/sources/providers/git-read";
 import { isSecretEnvName, redactForUi, scrubUrlCredentials } from "../../src/workspace/redact";
 import { git, makeGitRepo } from "../_helpers/git";
 import { withEnv } from "../_helpers/sandbox";

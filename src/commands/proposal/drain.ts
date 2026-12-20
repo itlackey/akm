@@ -43,6 +43,14 @@ import type { RunExecutionOptions } from "../../integrations/agent/runner-dispat
 import type { Judge } from "../../judges/registry";
 import { callStructured } from "../../llm/structured-call";
 import {
+  isRetireProposal,
+  PAIR_PASS_GATE,
+  type Proposal,
+  type ProposalDecider,
+  proposalContent,
+  STALE_TARGET_GATE_REASON,
+} from "../../proposals/proposal-types";
+import {
   NEIGHBOUR_EXCERPT_CHARS,
   NEIGHBOUR_NOTE_COUNT,
   nearestKnowledgeNotes,
@@ -59,15 +67,7 @@ import {
   readFreshProposalTarget,
 } from "./accept";
 import { akmProposalAccept, akmProposalReject, type ProposalRejectResult } from "./proposal";
-import { isRetireProposal, PAIR_PASS_GATE, type ProposalDecider, STALE_TARGET_GATE_REASON } from "./proposal-types";
-import {
-  listProposals,
-  listProposalsReadOnly,
-  type Proposal,
-  proposalContent,
-  proposalContentHash,
-  recordGateDecision,
-} from "./repository";
+import { listProposals, listProposalsReadOnly, proposalContentHash, recordGateDecision } from "./repository";
 
 export type DrainDeferReason = "needs-judgment" | "proactive-needs-review";
 

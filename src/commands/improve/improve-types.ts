@@ -7,8 +7,8 @@ import type { LoweringNotice } from "../../execution/resolved-request";
 import type { MemoryInferenceResult } from "../../indexer/passes/memory-inference";
 import type { RunnerSpec } from "../../integrations/agent/runner";
 import type { AgentFailureReason } from "../../integrations/agent/spawn";
+import type { EligibilitySource, Proposal } from "../../proposals/proposal-types";
 import type { LlmUsageCrossTabRow } from "../health/types";
-import type { EligibilitySource, Proposal } from "../proposal/proposal-types";
 import type { DeadUrl, DeadUrlCoverage } from "../url-checker";
 import type { EngineUnavailableProcess, ProcessRoutingRow } from "./improve-strategies";
 

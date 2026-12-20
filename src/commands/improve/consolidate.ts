@@ -54,13 +54,13 @@ import {
   openReadonlyExistingDatabase,
 } from "../../storage/repositories/index-connection";
 import { getAllEntries } from "../../storage/repositories/index-entries-repository";
-import { listProposals, listProposalsReadOnly, type ProposalsContext, proposalContent } from "../proposal/repository";
+import { listProposals, listProposalsReadOnly, type ProposalsContext } from "../proposal/repository";
 import { hasSupersededStatus, validateProposalFrontmatter } from "../proposal/validators/proposal-quality-validators";
 import { buildChunkPrompt, computeSafeChunkSize, DEFAULT_CONTEXT_LENGTH_TOKENS } from "./consolidate/chunking";
 import { type CoveringKnowledgeFinder, openKnowledgeCoverage } from "./consolidate/coverage";
 import { runConsolidatePairPass } from "./consolidate/pair-pass";
 import { sanitizeMergedContent } from "./consolidate/sanitize";
-import { contentHash } from "./content-hash";
+import { contentHash, proposalBodyHash } from "./content-hash";
 import { resolveImproveStrategy, resolveProcessEnabled } from "./improve-strategies";
 import type { ConsolidateOpKind, ConsolidateResult } from "./improve-types";
 import { indexedAsset, indexedContent, indexedModifiedMs } from "./indexed-asset";
@@ -286,7 +286,7 @@ function loadPendingConsolidateProposalHashes(stashDir: string, proposalsCtx?: P
     for (const p of listProposalsReadOnly(stashDir, { status: "pending" }, proposalsCtx)) {
       if (p.source !== "consolidate") continue;
       try {
-        hashes.add(contentHash(proposalContent(p), "body"));
+        hashes.add(proposalBodyHash(p));
       } catch {
         // A malformed payload cannot dedup anyway.
       }
@@ -317,7 +317,7 @@ function loadRejectedPromotionBodyHashes(stashDir: string, proposalsCtx?: Propos
       if (p.source !== "consolidate") continue;
       if ((p.review?.decidedAt ?? p.updatedAt) < REJECTED_BODY_HOLD_FROM) continue;
       try {
-        hashes.add(p.promotionSourceHash ?? contentHash(proposalContent(p), "body"));
+        hashes.add(p.promotionSourceHash ?? proposalBodyHash(p));
       } catch {
         // A malformed payload cannot hold a memory.
       }
@@ -1077,7 +1077,7 @@ export async function emitPromotionProposal(op: ConsolidatePromoteOp, ctx: Promo
     );
   }
   const pendingConsolidate = listProposals(stashDir, { status: "pending" }).filter((p) => p.source === "consolidate");
-  const sameBody = pendingConsolidate.find((p) => contentHash(proposalContent(p), "body") === bodyHash);
+  const sameBody = pendingConsolidate.find((p) => proposalBodyHash(p) === bodyHash);
   if (sameBody) {
     return skip(
       "dedup_pending_proposal",

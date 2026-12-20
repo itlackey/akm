@@ -23,7 +23,9 @@ const SECRET_BAG_KEY = /^(env|secrets?)$/i;
 
 /** `text` with the credentials in every URL it contains masked (`llm default: https://host/?token=x`). */
 export function redactUrlsInText(text: string): string {
-  return text.includes("://") ? text.replace(/https?:\/\/[^\s"'<>)\]]+/gi, (url) => redactUrlCredentials(url)) : text;
+  return text.includes("://")
+    ? text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)\]]+/gi, (url) => redactUrlCredentials(url))
+    : text;
 }
 
 /**
@@ -43,7 +45,7 @@ export function redactForUi(value: unknown, inSecretBag = false): unknown {
   if (Array.isArray(value)) return value.map((child) => redactForUi(child, inSecretBag));
   if (typeof value === "string") {
     if (isApiKeyReference(value)) return value;
-    return inSecretBag ? REDACTED : redactUrlCredentials(value);
+    return inSecretBag ? REDACTED : redactUrlsInText(value);
   }
   if (!value || typeof value !== "object") return inSecretBag && value !== null ? REDACTED : value;
   const result: Record<string, unknown> = {};
