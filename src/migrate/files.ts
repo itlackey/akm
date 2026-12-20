@@ -222,13 +222,13 @@ export function createFiles(
 export function moveFileWithBackup(
   file: FileReplacement & { readonly targetPath: string },
   backupRoot: string,
-): "moved" | "source-changed" | "target-exists" {
+): "moved" | "source-changed" | "target-conflict" {
   const { filePath, targetPath, before, after, mode } = file;
-  const sourceMatches = (): boolean => {
-    const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
-    return stat?.isFile() === true && fs.realpathSync(filePath) === filePath && holds(filePath, before);
+  const matches = (file: string, bytes: Buffer): boolean => {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    return stat?.isFile() === true && fs.realpathSync(file) === file && holds(file, bytes);
   };
-  if (!sourceMatches()) return "source-changed";
+  if (!matches(filePath, before)) return "source-changed";
   const backup = taskFileBackupPath(backupRoot, filePath);
   writeDurable(backup, before, mode, true);
 
@@ -241,12 +241,13 @@ export function moveFileWithBackup(
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
     fs.rmSync(backup);
-    return "target-exists";
+    return "target-conflict";
   } finally {
     fs.rmSync(temporary, { force: true });
   }
 
-  if (!sourceMatches()) return "source-changed";
+  if (!matches(targetPath, after)) return "target-conflict";
+  if (!matches(filePath, before)) return "source-changed";
   fs.unlinkSync(filePath);
   fsyncDirectory(path.dirname(filePath));
   return "moved";

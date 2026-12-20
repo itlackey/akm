@@ -505,6 +505,29 @@ describe("a prose playbook in workflows", () => {
     expect((await convert(source)).file.reason).toBe("command-file-exists");
   });
 
+  test("a concurrent command replacement leaves the original playbook in place", async () => {
+    const source = workflow("release", playbook);
+    const target = path.join(fs.realpathSync(storage.stashDir), "commands", "release.md");
+    const linkSync = fs.linkSync;
+    const link = spyOn(fs, "linkSync").mockImplementation((from, to) => {
+      linkSync(from, to);
+      if (to === target) {
+        fs.unlinkSync(target);
+        fs.writeFileSync(target, "# Concurrent command");
+      }
+    });
+    try {
+      const { file, status } = await convert(source);
+      expect(file).toMatchObject({ status: "blocked", reason: "changed-since-planned", commandFile: target });
+      expect(status.applied).toBe(0);
+      expect(read(source)).toBe(playbook);
+      expect(read(target)).toBe("# Concurrent command");
+      expect(read(taskFileBackupPath(status.backupPath!, fs.realpathSync(source)))).toBe(playbook);
+    } finally {
+      link.mockRestore();
+    }
+  });
+
   test("migrate reports the command destination before and after moving it", async () => {
     writeSandboxConfig({ defaultBundle: "stash", bundles: { stash: { path: storage.stashDir, writable: true } } });
     const source = workflow("release", playbook);
