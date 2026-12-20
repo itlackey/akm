@@ -468,7 +468,7 @@ async function runHealth(args: ParsedArgs<typeof healthArgs>, scheduler: boolean
       // of reopening the unavailable database to build the report's extra data.
       if (report && base.runs !== undefined) {
         const { resolveStashDir } = await import("./core/common");
-        const { withReadonlyStateDb } = await import("./core/state-db");
+        const { withReadonlyStateDb } = await import("./storage/state-db");
         const { listProposalsReadOnly } = await import("./commands/proposal/repository");
         const { computeAcceptRateBySource } = await import("./commands/health/accept-rate");
         const proposals = withReadonlyStateDb(

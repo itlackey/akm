@@ -21,8 +21,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { listStateProposals } from "../../../src/commands/proposal/read-records";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 import { withSeam } from "../../_helpers/seams";
 

@@ -7,7 +7,7 @@ import { main } from "../../src/cli";
 import { GLOBAL_OUTPUT_ARGS } from "../../src/cli/shared";
 import { adapterIds } from "../../src/core/adapter/registry";
 import { ConfigError, NotFoundError, UsageError } from "../../src/core/errors";
-import { MIGRATION_FLOOR } from "../../src/migrate/floor";
+import { MIGRATION_FLOOR } from "../../src/core/migration-floor";
 import { formatExemptSurfaces } from "../../src/output/format-exempt";
 import { runCliCapture } from "../_helpers/cli";
 import { makeSandboxDir, makeStashDir, type SandboxedDir, withEnv } from "../_helpers/sandbox";

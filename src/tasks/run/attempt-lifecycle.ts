@@ -27,9 +27,9 @@ import { AkmError, rethrowIfTestIsolationError, TransientError } from "../../cor
 import { type LockOwnership, processIdentity } from "../../core/file-lock";
 import { getStateDir } from "../../core/paths";
 import { formatLockHolderPid, tryAcquireRunLock } from "../../core/run-lock";
-import { withStateDb } from "../../core/state-db";
 import { warn } from "../../core/warn";
 import { reserveTaskHistoryAttempt, type TaskHistoryRun } from "../../storage/repositories/task-history-repository";
+import { withStateDb } from "../../storage/state-db";
 import { validateTaskConceptId } from "../task-id";
 import { appendHistory } from "./task-history";
 import { persistRunLog, resolveTaskLogPath } from "./task-log";

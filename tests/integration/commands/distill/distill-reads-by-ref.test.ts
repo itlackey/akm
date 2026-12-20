@@ -12,8 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmDistill } from "../../../../src/commands/improve/distill";
 import { type AkmConfig, saveConfig } from "../../../../src/core/config/config";
-import type { readEvents } from "../../../../src/core/events";
 import { akmIndex } from "../../../../src/indexer/indexer";
+import type { readEvents } from "../../../../src/storage/events";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

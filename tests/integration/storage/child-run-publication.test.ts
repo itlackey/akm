@@ -78,7 +78,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import type { Database } from "../../../src/storage/database";
 import { readStateEvents } from "../../../src/storage/repositories/events-repository";
 import {
@@ -87,6 +86,7 @@ import {
   type WorkflowRunRow,
   WorkflowRunsRepository,
 } from "../../../src/storage/repositories/workflow-runs-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { canonicalPlanJson, computePlanHash } from "../../../src/workflows/ir/plan-hash";
 import { WORKFLOW_PLAN_VERSION } from "../../../src/workflows/plan";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
@@ -724,7 +724,7 @@ describe("publishChildWorkflowRun accessors — childRunsOf, getRunByInvocationK
 // publishChildWorkflowRun's method doc names an explicit precondition: its
 // SELECT-else-INSERT atomicity guarantee holds ONLY when it is the OUTERMOST
 // transaction on the connection, because `withImmediateTransaction`'s
-// re-entrancy guard (src/core/state-db.ts) SILENTLY JOINS an already-open
+// re-entrancy guard (src/storage/state-db.ts) SILENTLY JOINS an already-open
 // transaction instead of issuing its own `BEGIN IMMEDIATE` — a caller that
 // wires this call inside `WorkflowRunsRepository.transaction()` or another
 // `immediateTransaction` loses the guarantee with no error at the call site.

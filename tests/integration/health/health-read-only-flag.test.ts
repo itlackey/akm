@@ -9,11 +9,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { AkmHealthResult } from "../../../src/commands/health/types";
 import { createProposal } from "../../../src/commands/proposal/repository";
-import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { type Database, openDatabase } from "../../../src/storage/database";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
+import { STATE_MIGRATIONS } from "../../../src/storage/state/migrations";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

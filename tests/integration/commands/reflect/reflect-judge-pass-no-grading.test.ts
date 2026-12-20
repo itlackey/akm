@@ -12,8 +12,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { akmReflect } from "../../../../src/commands/improve/reflect";
 import { listProposals } from "../../../../src/commands/proposal/repository";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import type { ChatMessage } from "../../../../src/llm/client";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { writeFakeHarness } from "../../../_helpers/engine-stubs";
 import { quietQualityGateConfig, reflectReply } from "../../../_helpers/factories";
 import {

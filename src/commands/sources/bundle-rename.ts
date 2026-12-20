@@ -39,9 +39,7 @@ import type { AkmConfig, BundleConfigEntry } from "../../core/config/config";
 import { loadConfig, mutateConfig } from "../../core/config/config";
 import { NotFoundError, UsageError } from "../../core/errors";
 import { getDbPath } from "../../core/paths";
-import { getStateDbPath, withStateDb } from "../../core/state-db";
 import { buildIndex } from "../../indexer/index-build";
-import { renameUsageEventRefs } from "../../indexer/usage/usage-events";
 import { readLockfile, renameLockEntry } from "../../integrations/lockfile";
 import { moveBundleCheckout } from "../../sources/providers/git-checkout";
 import { renameStateBundleId } from "../../storage/bundle-id-columns";
@@ -63,10 +61,12 @@ import {
   countTaskHistoryTargetRefs,
   renameTaskHistoryTargetRefs,
 } from "../../storage/repositories/task-history-repository";
+import { renameUsageEventRefs } from "../../storage/repositories/usage-events-repository";
 import {
   countWorkflowRunRefsForRename,
   renameWorkflowRunRefs,
 } from "../../storage/repositories/workflow-runs-repository";
+import { getStateDbPath, withStateDb } from "../../storage/state-db";
 import { selectBackend } from "../../tasks/backends";
 import type { InstalledSchedulerBinding, SchedulerBackend } from "../../tasks/backends/types";
 import type { TasksSyncResult } from "../tasks/tasks";

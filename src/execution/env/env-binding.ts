@@ -27,10 +27,10 @@ import {
   secretValueOf,
 } from "../../core/env-secret-ref";
 import { NotFoundError, UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { substituteRefTokens } from "../../core/ref-token";
 import { stderr } from "../../core/stdio";
 import { warnOnce } from "../../core/warn";
+import { appendEvent } from "../../storage/events";
 import { parseEnvText } from "./env";
 
 /** The retired `${secret:NAME}` env-value token (see `resolveEnvBinding`). */

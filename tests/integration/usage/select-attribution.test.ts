@@ -6,8 +6,8 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { akmSearch } from "../../../src/commands/read/search";
-import { appendEvent, readEvents } from "../../../src/core/events";
 import { recordShowUsage } from "../../../src/indexer/usage/show-usage";
+import { appendEvent, readEvents } from "../../../src/storage/events";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

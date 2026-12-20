@@ -13,9 +13,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { openDatabase } from "../../../src/storage/database";
 import { insertEventStrict } from "../../../src/storage/repositories/events-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import {
   getStateDbFreelistInfo,
   runStateDbIntegrityCheck,

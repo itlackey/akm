@@ -7,9 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache, saveConfig } from "../../src/core/config/config";
 import { getDbPath } from "../../src/core/paths";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { akmIndex } from "../../src/indexer/indexer";
 import { openDatabase } from "../../src/storage/database";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { runCliCapture } from "../_helpers/cli";
 import {
   type Cleanup,

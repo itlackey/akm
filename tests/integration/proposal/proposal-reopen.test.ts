@@ -39,10 +39,10 @@ import {
 } from "../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { NotFoundError, UsageError } from "../../../src/core/errors";
-import { readEvents } from "../../../src/core/events";
-import { openStateDatabase } from "../../../src/core/state-db";
 import type { Proposal, RetirementMetadata } from "../../../src/proposals/proposal-types";
+import { readEvents } from "../../../src/storage/events";
 import { getImproveLedgerRow } from "../../../src/storage/repositories/improve-ledger-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { makeConfig } from "../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 

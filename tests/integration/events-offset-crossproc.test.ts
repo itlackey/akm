@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { appendEvent, readEvents } from "../../src/core/events";
+import { appendEvent, readEvents } from "../../src/storage/events";
 
 const CLI = path.join(__dirname, "..", "..", "src", "cli.ts");
 

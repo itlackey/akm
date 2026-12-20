@@ -10,10 +10,10 @@ import path from "node:path";
 import { akmImprove } from "../../../../src/commands/improve/improve";
 import type { AkmConfig } from "../../../../src/core/config/config";
 import { saveConfig } from "../../../../src/core/config/config";
-import { readEvents } from "../../../../src/core/events";
 import { getStashLocksDir } from "../../../../src/core/paths";
 import { LLM_USAGE_SUMMARY_EVENT } from "../../../../src/llm/usage-persist";
 import { hasLlmUsageSink } from "../../../../src/llm/usage-telemetry";
+import { readEvents } from "../../../../src/storage/events";
 import { type LiveHolder, spawnLiveHolder, stopLiveHolders } from "../../../_helpers/live-holder";
 import { type Cleanup, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * The migration floor is one constant (`src/migrate/floor.ts`). Code that exists only for installs older than a release
+ * The migration floor is one constant (`src/core/migration-floor.ts`). Code that exists only for installs older than a release
  * carries a FLOOR comment naming that release; once the floor reaches it, this test lists the comment, and raising the
  * floor is deleting what it names (docs/maintainers/release-checklist.md).
  */
@@ -12,7 +12,7 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import semver from "semver";
-import { MIGRATION_FLOOR } from "../../src/migrate/floor";
+import { MIGRATION_FLOOR } from "../../src/core/migration-floor";
 import { MIGRATION_STEPS } from "../../src/migrate/steps";
 
 const repoRoot = path.resolve(import.meta.dir, "..", "..");

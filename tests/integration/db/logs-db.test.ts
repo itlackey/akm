@@ -25,7 +25,7 @@ import {
   openLogsDatabase,
   purgeOldTaskLogs,
   queryTaskLogs,
-} from "../../../src/core/logs-db";
+} from "../../../src/storage/logs-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

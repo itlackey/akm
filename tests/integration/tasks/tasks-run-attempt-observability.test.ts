@@ -10,15 +10,15 @@ import path from "node:path";
 import { shouldBypassConfigStartup } from "../../../src/cli";
 import { computeTaskWindowRates } from "../../../src/commands/health/windows";
 import { createParsedInvocation } from "../../../src/core/invocation";
-import { buildTaskRunId, openLogsDatabase, queryTaskLogs } from "../../../src/core/logs-db";
-import { openStateDatabase } from "../../../src/core/state-db";
 import type { SpawnFn } from "../../../src/core/subprocess";
+import { buildTaskRunId, openLogsDatabase, queryTaskLogs } from "../../../src/storage/logs-db";
 import {
   decodeTaskHistoryMetadata,
   finalizeTaskHistoryAttempt,
   queryTaskHistory,
   reserveTaskHistoryAttempt,
 } from "../../../src/storage/repositories/task-history-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { recordTaskAttemptFailure, reserveTaskAttempt } from "../../../src/tasks/run/attempt-lifecycle";
 import { reconcileAbandonedExecutionState } from "../../../src/tasks/run/reconcile-abandoned";
 import { runTask } from "../../../src/tasks/run/run-task";

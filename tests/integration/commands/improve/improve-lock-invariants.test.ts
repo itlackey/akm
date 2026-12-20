@@ -26,8 +26,8 @@ import { akmImprove } from "../../../../src/commands/improve/improve";
 import { isProcessAlive } from "../../../../src/core/common";
 import type { AkmConfig } from "../../../../src/core/config/config";
 import { saveConfig } from "../../../../src/core/config/config";
-import { readEvents } from "../../../../src/core/events";
 import { getStashLocksDir } from "../../../../src/core/paths";
+import { readEvents } from "../../../../src/storage/events";
 import { type Cleanup, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 
 const TIMEOUT_MS = 20_000;

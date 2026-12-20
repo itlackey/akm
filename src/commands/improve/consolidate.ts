@@ -36,13 +36,11 @@ import { isWithin } from "../../core/common";
 import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
 import { parseEmbeddedJsonResponse } from "../../core/parse";
-import { openStateDatabase } from "../../core/state-db";
 import { info, warn, warnVerbose } from "../../core/warn";
 import { type ResolvedWriteTarget, requireWriteTargetPath, resolveWriteTarget } from "../../core/write-source";
 import { type NoticeSink, noticeSet } from "../../execution/notices";
 import { listMemories } from "../../indexer/passes/memory-inference";
 import { resolveSourceEntries, sourceAtPath, sourcePaths } from "../../indexer/search/search-source";
-import { USAGE_EVENT_RETENTION_DAYS } from "../../indexer/usage/usage-events";
 import type { RunnerSpec } from "../../integrations/agent/runner";
 import { cosineSimilarity, embedBatch, resolveEmbeddingModelId } from "../../llm/embedder";
 import { effectiveEmbedding } from "../../llm/embedders/connection";
@@ -54,6 +52,8 @@ import {
   openReadonlyExistingDatabase,
 } from "../../storage/repositories/index-connection";
 import { getAllEntries } from "../../storage/repositories/index-entries-repository";
+import { USAGE_EVENT_RETENTION_DAYS } from "../../storage/repositories/usage-events-repository";
+import { openStateDatabase } from "../../storage/state-db";
 import { listProposals, listProposalsReadOnly, type ProposalsContext } from "../proposal/repository";
 import { hasSupersededStatus, validateProposalFrontmatter } from "../proposal/validators/proposal-quality-validators";
 import { buildChunkPrompt, computeSafeChunkSize, DEFAULT_CONTEXT_LENGTH_TOKENS } from "./consolidate/chunking";

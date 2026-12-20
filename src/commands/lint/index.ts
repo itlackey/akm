@@ -16,7 +16,7 @@ import { bundleAtDir } from "../../core/config/config-sources";
 import { UsageError } from "../../core/errors";
 import { bundleLintSkip } from "../../core/lint/bundle-skip";
 import { diagnosticToLintIssue } from "../../core/lint/diagnostics";
-import { type ReadMoves, readRecordedMoves } from "../../core/lint/moved-refs";
+import type { ReadMoves } from "../../core/lint/moved-refs";
 import {
   type AkmLintOptions,
   isAdvisoryLintIssue,
@@ -27,6 +27,7 @@ import {
 } from "../../core/lint/types";
 import { warn } from "../../core/warn";
 import { resolveSourceEntries, type SearchSource } from "../../indexer/search/search-source";
+import { readRecordedMoves } from "../../storage/events";
 import { trackedSecretIssues } from "./tracked-secrets";
 
 // ── Public API types (re-exported for consumers) ──────────────────────────────

@@ -91,10 +91,10 @@ import {
   JSON_SCHEMA_SUBSET_SUPPORTED_KEYWORDS,
   validateJsonSchemaSubset,
 } from "../../src/core/json-schema";
+import { belowFloorRemedy } from "../../src/core/migration-floor";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../src/execution/limits";
 import { WORKFLOW_MAX_SCHEMA_BYTES } from "../../src/execution/resource-limits";
-import { belowFloorRemedy } from "../../src/migrate/floor";
 import { TASK_INPUT_DECLARATION_KEYS, TASK_SCHEDULE_KEYS } from "../../src/tasks/source/input-and-schedule";
 import * as ParseTaskSourceModule from "../../src/tasks/source/parse-task-source";
 import * as TaskSourceV4Module from "../../src/tasks/source/task-source-v4";

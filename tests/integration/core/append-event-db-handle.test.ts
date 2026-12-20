@@ -16,8 +16,8 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { appendEvent } from "../../../src/core/events";
-import { openStateDatabase } from "../../../src/core/state-db";
+import { appendEvent } from "../../../src/storage/events";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { withEnvSync, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 describe("appendEvent with a caller-supplied connection", () => {

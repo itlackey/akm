@@ -19,7 +19,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { getCacheDir, getConfigDir, getDataDir, getStateDir } from "../../../src/core/paths";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { readStream } from "../../../src/core/subprocess";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import {
@@ -29,6 +28,7 @@ import {
 } from "../../../src/execution/resource-limits";
 import { formatWorkflowStatusPlain } from "../../../src/output/text/workflow-format";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { runExecUnit } from "../../../src/workflows/exec/exec-unit";
 import {
   defaultUnitDispatcher,

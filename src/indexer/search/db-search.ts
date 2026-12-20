@@ -17,7 +17,6 @@ import { displayRef } from "../../core/asset/resolve-ref";
 import { compareCodePoints } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
 import { defaultExcludedTypes } from "../../core/config/schema/search";
-import { withStateDbTelemetry } from "../../core/state-db";
 import { systemErrorCode } from "../../core/system-error";
 import { isoDay } from "../../core/time";
 import { presentationFor } from "../../core/type-presentation";
@@ -45,11 +44,12 @@ import type { CandidateFilter, DbVecResult } from "../../storage/repositories/in
 import { searchFts } from "../../storage/repositories/index-fts-repository";
 import { getMeta } from "../../storage/repositories/index-meta-repository";
 import { getEmbeddingCount, searchVec } from "../../storage/repositories/index-vec-repository";
+import { countFeedbackSignalsByRef, countShownByRef } from "../../storage/repositories/usage-events-repository";
+import { withStateDbTelemetry } from "../../storage/state-db";
 import type { IndexLibrary } from "../index-persist";
 import { incompleteIndexWarning, noIndexWarning, openUsableIndex } from "../index-readiness";
 import { isProposedQuality } from "../passes/entry-normalize";
 import { appliesToProject, type IndexDocument, type ScopeFilters, scopeMatchesFilters } from "../passes/metadata";
-import { countFeedbackSignalsByRef, countShownByRef } from "../usage/usage-events";
 import { ftsQueryTokens, parseRefPrefixQuery } from "./fts-query";
 import {
   applyFeedback,

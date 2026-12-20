@@ -7,13 +7,13 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { openStateDatabase } from "../../../src/core/state-db";
 import {
   closeDatabase,
   openIndexDatabase,
   openReadonlyExistingDatabase,
 } from "../../../src/storage/repositories/index-connection";
 import { openSqliteReadSnapshot, SqliteReadSnapshotUnavailableError } from "../../../src/storage/sqlite-read-snapshot";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { makeSandboxDir } from "../../_helpers/sandbox";
 
 describe("SQLite read snapshot lifecycle", () => {

@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmProposalAccept } from "../../../src/commands/proposal/proposal";
 import { acquireAssetMutationLease } from "../../../src/core/index-writer-lock";
-import { openStateDatabase } from "../../../src/core/state-db";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { proposals } from "../../../src/workspace";
 import { git } from "../../_helpers/git";
 import { prerequisiteGap } from "../../_helpers/prerequisites";

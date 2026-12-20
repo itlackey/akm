@@ -13,10 +13,10 @@ import type { MetricsUsageRow } from "../commands/metrics/types";
 import { listStateProposals } from "../commands/proposal/read-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
-import { USAGE_EVENT_RETENTION_DAYS } from "../indexer/usage/usage-events";
 import { isRetireProposal, type Proposal } from "../proposals/proposal-types";
 import { readStateEvents } from "../storage/repositories/events-repository";
 import { listIndexCompletedEvents } from "../storage/repositories/metrics-repository";
+import { USAGE_EVENT_RETENTION_DAYS } from "../storage/repositories/usage-events-repository";
 import { classifyOutcome, decidedAt, deciderOf, weekOf, weekRange } from "./derive";
 import { attempt, withReadonlyStateDb } from "./readers";
 

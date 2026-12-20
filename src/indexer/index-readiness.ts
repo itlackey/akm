@@ -34,6 +34,7 @@ import {
 } from "../storage/repositories/index-connection";
 import { hasCurrentEntriesTable } from "../storage/repositories/index-entry-schema";
 import { getMeta } from "../storage/repositories/index-meta-repository";
+import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
 import { type IndexLibrary, indexLibraryForSource, servesLibrary } from "./index-persist";
 import { heldRebuildLock } from "./index-rebuild-lock";
 
@@ -96,8 +97,7 @@ export function openUsableIndex(
     // Read-only for the workspace: a read-write handle can checkpoint the WAL into the main file on close.
     db = options.readOnly ? openReadonlyExistingDatabase(dbPath) : openExistingDatabase(dbPath);
     if (!db) return undefined;
-    if (options.busyTimeoutMs !== undefined)
-      db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(options.busyTimeoutMs))}`);
+    if (options.busyTimeoutMs !== undefined) applyReadonlyPragmas(db, Math.max(0, Math.floor(options.busyTimeoutMs)));
     if (hasCurrentEntriesTable(db) && (library === undefined || namesLibrary(db, library))) {
       return { db, complete: Boolean(getMeta(db, "builtAt")) };
     }

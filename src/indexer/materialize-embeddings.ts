@@ -47,8 +47,8 @@ import {
   purgeEmbeddings,
   upsertEmbedding,
 } from "../storage/repositories/index-vec-repository";
+import { openVectorLookup, vectorTextHash } from "../storage/vector-file";
 import { reclassifyIndexDbContention } from "./index-db-contention";
-import { openVectorLookup, vectorTextHash } from "./vector-file";
 
 /** Imported vectors are committed this many entries at a time, like the embedder's batches. */
 const IMPORT_COMMIT_SIZE = 500;

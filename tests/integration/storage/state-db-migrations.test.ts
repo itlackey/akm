@@ -7,11 +7,11 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
-import { openStateDatabase, upgradeHistoricalStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
 import { type Database, openDatabase } from "../../../src/storage/database";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
+import { STATE_MIGRATIONS } from "../../../src/storage/state/migrations";
+import { openStateDatabase, upgradeHistoricalStateDatabase } from "../../../src/storage/state-db";
 
 const roots: string[] = [];
 

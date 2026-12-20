@@ -7,7 +7,8 @@ import { UsageError } from "../../core/errors";
 import { parsePositiveIntFlag } from "../../core/parse-positive-int";
 import { resolveProject } from "../../core/projects";
 import type { AttributionProjection } from "../../indexer/search/search-attribution";
-import { resolveUsageEventSource, type UsageEventSource } from "../../indexer/usage/usage-events";
+import { resolveUsageEventSource } from "../../indexer/usage/usage-events";
+import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
 import { akmCurate, type CurateResponse } from "./curate";
 import {
   parseBeliefFilterMode,

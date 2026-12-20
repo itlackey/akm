@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { listPendingStateMigrations, upgradeHistoricalStateDatabase } from "../../../core/state-db";
+import { listPendingStateMigrations, upgradeHistoricalStateDatabase } from "../../../storage/state-db";
 import type { MigrationStep } from "../../steps";
 
 /** The state.db migrations this akm knows and the database has not applied, with a safety copy before one that drops schema. */

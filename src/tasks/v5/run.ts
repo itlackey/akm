@@ -22,7 +22,6 @@ import type { Asset } from "../../core/assets/read";
 import { loadConfig } from "../../core/config/config";
 import { rethrowIfTestIsolationError, TransientError, UsageError } from "../../core/errors";
 import { type LockOwnership, releaseLock } from "../../core/file-lock";
-import type { TaskLogLineInput } from "../../core/logs-db";
 import { childProcessEnv } from "../../core/paths";
 import { collectInferredSecretValues, collectSensitiveValues, redactSensitiveValue } from "../../core/redaction";
 import { REF_TOKEN_RE } from "../../core/ref-token";
@@ -44,6 +43,7 @@ import {
   validateInputs,
 } from "../../execution/input-contract";
 import { withRetries } from "../../execution/retry";
+import type { TaskLogLineInput } from "../../storage/logs-db";
 import type { TaskHistoryRun, TaskHistoryStep } from "../../storage/repositories/task-history-repository";
 import { scriptProgram } from "../frozen-script";
 import type { ExecutionProvenanceContext } from "../model/invocation";

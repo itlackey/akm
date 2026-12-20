@@ -35,7 +35,7 @@ import {
   W_OUTCOME,
   W_RETRIEVAL,
 } from "../../../../src/commands/improve/salience";
-import { openStateDatabase } from "../../../../src/core/state-db";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 

@@ -29,7 +29,6 @@ import { loadConfig } from "../../core/config/config";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { generatedContentRejection } from "../../core/content-safety";
 import { ConfigError, UsageError } from "../../core/errors";
-import { appendEvent, type EventsContext, readEvents } from "../../core/events";
 import { lintLessonContent } from "../../core/lesson-lint";
 import { resolveStandardsContext } from "../../core/standards/resolve-standards-context";
 import type { Parsed } from "../../core/structured";
@@ -50,6 +49,7 @@ import { type ChatMessage, type chatCompletion, isJsonSchemaKnownUnsupported } f
 import { isRefused, structuredLoop } from "../../llm/structured";
 import type { StructuredOutcome } from "../../llm/structured-call";
 import type { EligibilitySource } from "../../proposals/proposal-types";
+import { appendEvent, type EventsContext, readEvents } from "../../storage/events";
 import { enoentHintMessage, isEnoentFailure } from "../agent/agent-support";
 import type { CreateProposalInput, ProposalsContext } from "../proposal/repository";
 import { isValidDescription } from "../proposal/validators/proposal-quality-validators";

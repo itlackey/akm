@@ -6,7 +6,6 @@ import { randomUUID } from "node:crypto";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { loadConfig } from "../../core/config/config";
 import { ConfigError, NotFoundError, UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { warn } from "../../core/warn";
 import { clip, WORKFLOW_UNIT_DIAGNOSTIC_CLIP } from "../../execution/resource-limits";
 import { resolveAgentIdentity } from "../../integrations/harnesses/agent-identity";
@@ -17,6 +16,7 @@ import type {
   WorkflowRunSummary,
   WorkflowStepOrchestrationSummary,
 } from "../../sources/types";
+import { appendEvent } from "../../storage/events";
 import { insertEventOnce } from "../../storage/repositories/events-repository";
 import {
   type WorkflowRunRow,

@@ -4,9 +4,9 @@
 
 import { expect, test } from "bun:test";
 import fs from "node:fs";
-import { appendEvent } from "../../../src/core/events";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import type { Database } from "../../../src/storage/database";
+import { appendEvent } from "../../../src/storage/events";
 import { withIsolatedAkmStorage } from "../../_helpers/sandbox";
 import { overrideSeam } from "../../_helpers/seams";
 

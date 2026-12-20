@@ -662,12 +662,12 @@ and `src/core/assets/` unless the rule says otherwise:
 | `facade-adapter-id` | inside `src/core/assets/`: what `adapter-id` flags; adapter-specific behaviour is a contract member |
 | `facade-reexport` | in a public facade module: an `export ... from` an adapter module other than the contract; only `files-view` exempts it |
 | `store-sniff` | a test of whether a bundle is a store: `.isStore`, `addressedBy`, or `.location` compared |
-| `entries-sql` | raw SQL on the `entries` table or `index_meta` outside `src/storage/`, `src/core/assets/` and `src/indexer/` |
+| `storage-sql` | SQL statements and index-table query fragments outside `src/storage/` and the listed legacy files |
 | `entry-file-logic` | `entry.file` compared (a test against `undefined` excepted) or used as a map or set key |
 
 A line may carry `// asset-io: <reason>` for access that is not an asset; the
 reasons and what each covers are in `REASONS` in the script. Any violation
-fails the check; there is no baseline.
+fails the check. The SQL rule caps each legacy file's SQL count and requires reducing that count when queries move into storage.
 
 ---
 

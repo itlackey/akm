@@ -15,11 +15,9 @@
 
 import { type AkmConfig, getSources, loadConfig } from "../../core/config/config";
 import { rethrowIfTestIsolationError, UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { type IncludeSelectors, includedTypes, includesProposed, normalizeInclude } from "../../core/include";
 import { projectView, type ResolvedProject } from "../../core/projects";
 import { redactCredentialPatterns } from "../../core/redaction";
-import { withStateDbTelemetry } from "../../core/state-db";
 import { indexLibraryForSource } from "../../indexer/index-persist";
 import type { ScopeFilters } from "../../indexer/passes/metadata";
 import { resolveReadSources } from "../../indexer/read-preflight";
@@ -29,7 +27,7 @@ import {
   getSearchHitAttribution,
   usageEventAttributionMetadata,
 } from "../../indexer/search/search-attribution";
-import { insertUsageEvent, type UsageEventSource } from "../../indexer/usage/usage-events";
+import { insertUsageEvent } from "../../indexer/usage/usage-events";
 import type {
   AkmSearchType,
   BeliefFilterMode,
@@ -39,7 +37,10 @@ import type {
   SearchSource,
   SourceSearchHit,
 } from "../../sources/types";
+import { appendEvent } from "../../storage/events";
 import { TELEMETRY_BUSY_TIMEOUT_MS } from "../../storage/repositories/index-db";
+import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
+import { withStateDbTelemetry } from "../../storage/state-db";
 import { searchRegistry } from "./registry-search";
 
 const DEFAULT_LIMIT = 20;

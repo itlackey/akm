@@ -21,11 +21,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadUserConfig, resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath, getStateDbPathInDataDir } from "../../../src/core/paths";
-import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { openDatabase } from "../../../src/storage/database";
 import { runMigrations as runSqliteMigrations } from "../../../src/storage/sqlite-migrations";
+import { STATE_MIGRATIONS } from "../../../src/storage/state/migrations";
 import {
   type IsolatedAkmStorage,
   makeStashDir,

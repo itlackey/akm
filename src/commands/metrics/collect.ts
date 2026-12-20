@@ -10,12 +10,12 @@
  */
 
 import type { EventEnvelope } from "../../core/events-types";
-import type { UsageEventRow } from "../../indexer/usage/usage-events";
 import { decodeLlmUsageRecord } from "../../llm/usage-telemetry";
 import type { UtilityWithRef } from "../../storage/repositories/index-utility-repository";
 import type { SelectEventRow } from "../../storage/repositories/metrics-repository";
 import type { AssetOutcomeRow } from "../../storage/repositories/outcome-repository";
 import { decodeTaskHistoryMetadata, type TaskHistoryRow } from "../../storage/repositories/task-history-repository";
+import type { UsageEventRow } from "../../storage/repositories/usage-events-repository";
 import { computeWallTimeStats } from "../health/improve-metrics";
 import { hasTokenUsage } from "../health/llm-usage";
 import type { LlmUsageAggregate } from "../health/types-metrics";

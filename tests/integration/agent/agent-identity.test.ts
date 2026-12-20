@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { readEvents } from "../../../src/core/events";
 import { HARNESS_REGISTRY } from "../../../src/integrations/harnesses";
 import { resolveAgentIdentity } from "../../../src/integrations/harnesses/agent-identity";
+import { readEvents } from "../../../src/storage/events";
 import { getWorkflowStatus, listWorkflowRuns, startWorkflowRun } from "../../../src/workflows/runtime/runs";
 import {
   type Cleanup,

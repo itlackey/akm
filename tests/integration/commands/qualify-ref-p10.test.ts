@@ -14,8 +14,8 @@ import path from "node:path";
 import { akmEventsList } from "../../../src/commands/log";
 import { qualifyRef } from "../../../src/core/assets/read";
 import { saveConfig } from "../../../src/core/config/config";
-import { appendEvent } from "../../../src/core/events";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { appendEvent } from "../../../src/storage/events";
 import { runCliCapture } from "../../_helpers/cli";
 import { makeSandboxDir, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 

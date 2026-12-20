@@ -11,8 +11,8 @@
 import crypto from "node:crypto";
 import { stateBundleId } from "../../core/bundle-at-dir";
 import { redactSensitiveValue } from "../../core/redaction";
-import { withImmediateTransaction, withStateDb } from "../../core/state-db";
 import { recordImproveRun } from "../../storage/repositories/improve-runs-repository";
+import { withImmediateTransaction, withStateDb } from "../../storage/state-db";
 import type { AkmImproveResult } from "./improve";
 import { decodeImproveResult } from "./improve-result";
 

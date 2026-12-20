@@ -16,12 +16,12 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache, saveConfig } from "../../../src/core/config/config";
-import { readEvents } from "../../../src/core/events";
 import { getDbPath, getIndexRebuildLockPath } from "../../../src/core/paths";
 import { _setIndexTransactionHookForTests } from "../../../src/indexer/index-persist";
 import { heldRebuildLock } from "../../../src/indexer/index-rebuild-lock";
 import * as indexerModule from "../../../src/indexer/indexer";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { readEvents } from "../../../src/storage/events";
 import {
   closeDatabase,
   openExistingDatabase,

@@ -22,20 +22,20 @@ import { daysToMs } from "../../core/common";
 import type { ImproveProfileConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
 import { ConfigError, rethrowIfTestIsolationError } from "../../core/errors";
-import { appendEvent, type EventsContext, readEvents } from "../../core/events";
-import { withStateDb } from "../../core/state-db";
 import { info, warn } from "../../core/warn";
 import { isSkippedIndexBuild } from "../../indexer/index-build";
-import {
-  countUsageEventsByType,
-  listZeroResultSearchQueries,
-  USAGE_EVENT_RETENTION_DAYS,
-} from "../../indexer/usage/usage-events";
 import { getAvailableHarnesses } from "../../integrations/session-logs";
 import type { SessionLogHarness } from "../../integrations/session-logs/types";
 import type { EligibilitySource } from "../../proposals/proposal-types";
 import type { Database } from "../../storage/database";
+import { appendEvent, type EventsContext, readEvents } from "../../storage/events";
 import { getRetrievalCounts } from "../../storage/repositories/index-utility-repository";
+import {
+  countUsageEventsByType,
+  listZeroResultSearchQueries,
+  USAGE_EVENT_RETENTION_DAYS,
+} from "../../storage/repositories/usage-events-repository";
+import { withStateDb } from "../../storage/state-db";
 import { akmLint } from "../lint/index";
 import { listStateProposals } from "../proposal/read-records";
 import { runSchemaRepairPass } from "../sources/schema-repair";

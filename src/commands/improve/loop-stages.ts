@@ -9,10 +9,7 @@ import { bundleAt } from "../../core/bundle-at-dir";
 import { daysToMs } from "../../core/common";
 import { type AkmConfig, type ImproveProfileConfig, loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
-import { appendEvent, type EventsContext } from "../../core/events";
-import { openLogsDatabase, purgeOldTaskLogs } from "../../core/logs-db";
 import { getDbPath, getTaskLogDir } from "../../core/paths";
-import { withStateDb } from "../../core/state-db";
 import { info } from "../../core/warn";
 import {
   countPendingMemoriesNeedingDecision,
@@ -21,6 +18,8 @@ import {
 } from "../../indexer/passes/memory-inference";
 import { resolveSourceEntries, sourcePaths } from "../../indexer/search/search-source";
 import type { Database } from "../../storage/database";
+import { appendEvent, type EventsContext } from "../../storage/events";
+import { openLogsDatabase, purgeOldTaskLogs } from "../../storage/logs-db";
 import { purgeOldEvents } from "../../storage/repositories/events-repository";
 import { purgeOldImproveRuns } from "../../storage/repositories/improve-runs-repository";
 import { closeDatabase, openIndexDatabase } from "../../storage/repositories/index-connection";
@@ -43,6 +42,7 @@ import {
   listAssetSalienceMissingState,
   stampAssetSalienceMissing,
 } from "../../storage/repositories/salience-repository";
+import { withStateDb } from "../../storage/state-db";
 import { readFreelistInfo, STATE_DB_VACUUMED_EVENT, vacuumIfReclaimable } from "../../storage/state-db-integrity";
 import { purgeOldRunLogFiles, purgeOldTaskLogFiles } from "../../tasks/run/task-log";
 import { expireStaleProposals, purgeOrphanProposals } from "../proposal/repository";

@@ -18,10 +18,10 @@ import { recordImproveRunResult } from "../../../src/commands/improve/improve-re
 import type { AkmImproveResult } from "../../../src/commands/improve/improve-types";
 import { createProposal } from "../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { _setOpencodeVersionProbeForTests } from "../../../src/integrations/harnesses/opencode/version";
 import { recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 

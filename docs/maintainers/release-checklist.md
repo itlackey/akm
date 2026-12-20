@@ -286,14 +286,14 @@ that name is archived as the tag `archive/release-0.11.0`
 
 ## Raising the migration floor
 
-The floor is `MIGRATION_FLOOR` in `src/migrate/floor.ts`: the oldest release
+The floor is `MIGRATION_FLOOR` in `src/core/migration-floor.ts`: the oldest release
 whose install `akm migrate apply` converts. Raising it is a breaking change for
 installs below it; announce it as below. 0.10.261201 raised it from 0.9.15 to
 0.9.32.
 
 1. Set `version` to the new floor, `bridge` to the last release of the minor
    before it, and `stateLedgerLength` to the number of `state.db` migrations
-   the new floor release has (`src/core/state/migrations.ts` at its tag).
+   the new floor release has (see its state migration registry at the release tag).
    Fold those migrations into the baseline in that file: first capture the
    schema they build as
    `tests/fixtures/previous-release-corpus/state-v<floor>.sql`, then extend

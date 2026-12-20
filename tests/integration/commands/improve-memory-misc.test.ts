@@ -6,10 +6,10 @@ import { akmImprove } from "../../../src/commands/improve/improve";
 import type { AkmDistillResult, AkmReflectResult } from "../../../src/commands/improve/improve-types";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { saveConfig } from "../../../src/core/config/config";
-import { appendEvent, readEvents } from "../../../src/core/events";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { appendEvent, readEvents } from "../../../src/storage/events";
 import { recordImproveLedger } from "../../../src/storage/repositories/improve-ledger-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { writeMemory } from "../../_helpers/assets";
 import { makeProposal } from "../../_helpers/factories";
 import { withTestImproveLlm } from "../../_helpers/improve-config";
@@ -531,7 +531,7 @@ describe("M-3: schema-repair routes through proposal queue (#387)", () => {
       connections: { default: { endpoint: "http://127.0.0.1:1/v1/chat/completions", models: { fast: "test" } } },
     });
 
-    const { appendEvent: appendFeedbackEvent } = await import("../../../src/core/events");
+    const { appendEvent: appendFeedbackEvent } = await import("../../../src/storage/events");
     appendFeedbackEvent({
       eventType: "feedback",
       ref: durableRef("lessons/no-description"),

@@ -5,8 +5,7 @@
 import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { qualifyRef } from "../../core/assets/read";
 import { rethrowIfTestIsolationError } from "../../core/errors";
-import { appendEvent, readEvents } from "../../core/events";
-import { withStateDbTelemetry } from "../../core/state-db";
+import { appendEvent, readEvents } from "../../storage/events";
 import { TELEMETRY_BUSY_TIMEOUT_MS, withIndexDb } from "../../storage/repositories/index-db";
 import {
   findEntryIdByRef,
@@ -14,8 +13,10 @@ import {
   getEntryIdByFilePath,
   getItemRefById,
 } from "../../storage/repositories/index-entries-repository";
+import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
+import { withStateDbTelemetry } from "../../storage/state-db";
 import { usageEventAttributionMetadata } from "../search/search-attribution";
-import { insertUsageEvent, type UsageEventSource } from "./usage-events";
+import { insertUsageEvent } from "./usage-events";
 
 /** Count prior show events in the current one-hour loop-detection window. */
 export function recentShowCount(ref: string): number {

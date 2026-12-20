@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { getConfigPath } from "../../../src/core/paths";
-import { openStateDatabase } from "../../../src/core/state-db";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { withoutBundleDirNotice } from "../../_helpers/bundle-dir-notice";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 

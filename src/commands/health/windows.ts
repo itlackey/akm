@@ -8,9 +8,9 @@
  */
 
 import { UsageError } from "../../core/errors";
-import { readEvents } from "../../core/events";
 import { DURATION_UNITS, parseDuration } from "../../core/time";
 import type { Database } from "../../storage/database";
+import { readEvents } from "../../storage/events";
 import { queryTaskHistory, type TaskHistoryRow } from "../../storage/repositories/task-history-repository";
 import { classifyAttempt, hereNow } from "../../tasks/run/attempt-liveness";
 import {

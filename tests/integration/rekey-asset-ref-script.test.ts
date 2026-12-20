@@ -17,11 +17,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { rekeyAssetRef } from "../../scripts/rekey-asset-ref";
-import { readEvents } from "../../src/core/events";
 import { getDbPath } from "../../src/core/paths";
-import { openStateDatabase } from "../../src/core/state-db";
 import { akmIndex } from "../../src/indexer/indexer";
+import { readEvents } from "../../src/storage/events";
 import { closeDatabase, openExistingDatabase } from "../../src/storage/repositories/index-connection";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { type Cleanup, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 
 const OLD_NAME = "rekey-old-note";

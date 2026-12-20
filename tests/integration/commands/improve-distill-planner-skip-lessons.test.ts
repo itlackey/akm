@@ -38,8 +38,8 @@ import type { AkmDistillResult, AkmReflectResult } from "../../../src/commands/i
 import type { AkmReflectOptions } from "../../../src/commands/improve/reflect";
 import { stashDirFor } from "../../../src/core/asset/asset-placement";
 import { saveConfig } from "../../../src/core/config/config";
-import { appendEvent } from "../../../src/core/events";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { appendEvent } from "../../../src/storage/events";
 import { withTestImproveLlm } from "../../_helpers/improve-config";
 import {
   type IsolatedAkmStorage,

@@ -30,7 +30,7 @@ import {
   updateAssetOutcome,
   WARM_START_CAP,
 } from "../../../../src/commands/improve/outcome-loop";
-import { openStateDatabase } from "../../../../src/core/state-db";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { makeSandboxDir, type SandboxedDir } from "../../../_helpers/sandbox";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────

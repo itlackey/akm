@@ -32,7 +32,6 @@ import { addressOf } from "../../core/assets/write";
 import { bundleAt } from "../../core/bundle-at-dir";
 import type { AkmConfig } from "../../core/config/config";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
-import { appendEvent, type EventsContext } from "../../core/events";
 import { escapeJsonStringControls, stripCodeFences, stripThinkBlocks } from "../../core/parse";
 import { info, warn } from "../../core/warn";
 import { type Notice, noticeSet } from "../../execution/notices";
@@ -50,6 +49,7 @@ import {
   proposalContent,
   STALE_TARGET_GATE_REASON,
 } from "../../proposals/proposal-types";
+import { appendEvent, type EventsContext } from "../../storage/events";
 import {
   NEIGHBOUR_EXCERPT_CHARS,
   NEIGHBOUR_NOTE_COUNT,

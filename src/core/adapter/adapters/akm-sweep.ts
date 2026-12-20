@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveSourceEntries, type SearchSource, sourceAtPath } from "../../../indexer/search/search-source";
+import { readRecordedMoves } from "../../../storage/events";
 import {
   isUsableWorkflowSource,
   isWorkflowSource,
@@ -40,8 +41,8 @@ import { defaultExcludedTypes } from "../../config/schema/search";
 import { UsageError } from "../../errors";
 import { runBaseChecks } from "../../lint/base-linter";
 import { lintIssueDedupeKey } from "../../lint/diagnostics";
-import { type MovedRefs, type ReadMoves, readRecordedMoves } from "../../lint/moved-refs";
-import { lintScope } from "../../lint/scope";
+import type { ReadMoves } from "../../lint/moved-refs";
+import { type LintScope, lintScope } from "../../lint/scope";
 import {
   type AkmLintOptions,
   isAdvisoryLintIssue,
@@ -288,20 +289,12 @@ export function lintAssetFile(ctx: LintContext, subdir: string): LintIssue[] {
   return issues;
 }
 
-interface SweepScope {
-  stashRoot: string;
-  extraStashRoots: string[];
+interface SweepScope extends LintScope {
   fix: boolean;
   fixMovedRefs: boolean;
-  moves: MovedRefs;
-  bundleRoots: ReadonlyMap<string, string[]>;
   pruneDanglingEdges: boolean;
   /** Rules to skip for this run, on top of the bundle's `lint.skip`. */
   lintSkip?: string[];
-  /** Roots that make an absolute path judgeable for `stale-path`. */
-  stalePathRoots: string[];
-  /** The bundle's `lint.skip` rules for a bundle-relative path. */
-  bundleSkip?: (relPath: string) => string[];
 }
 
 interface SweepSinks {
@@ -381,7 +374,7 @@ function lintDocument(
 ): void {
   const { stashRoot, extraStashRoots, fix, fixMovedRefs, moves, bundleRoots, pruneDanglingEdges, stalePathRoots } =
     scope;
-  const lintSkip = [...(scope.lintSkip ?? []), ...(scope.bundleSkip?.(relPath) ?? [])];
+  const lintSkip = [...(scope.lintSkip ?? []), ...scope.bundleSkip(relPath)];
 
   let data: Record<string, unknown>;
   let body: string;

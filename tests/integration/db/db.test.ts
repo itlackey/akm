@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { deriveEntryProvenance } from "../../../src/indexer/installations";
 import type { IndexDocument } from "../../../src/indexer/passes/metadata";
 import type { Database } from "../../../src/storage/database";
@@ -32,6 +31,7 @@ import {
   getRegistryIndexCache,
   upsertRegistryIndexCache,
 } from "../../../src/storage/repositories/registry-index-cache-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import {
   type Cleanup,
   sandboxXdgCacheHome,

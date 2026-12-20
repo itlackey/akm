@@ -12,9 +12,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmSearch } from "../../src/commands/read/search";
 import { saveConfig } from "../../src/core/config/config";
-import { openStateDatabase } from "../../src/core/state-db";
 import { akmIndex } from "../../src/indexer/indexer";
 import { applyFeedback, FEEDBACK_WEIGHT, feedbackFactor, reciprocalRankFusion } from "../../src/indexer/search/ranking";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { runCliCapture } from "../_helpers/cli";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../_helpers/sandbox";
 

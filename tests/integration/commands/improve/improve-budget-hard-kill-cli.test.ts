@@ -12,7 +12,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import type { akmImprove } from "../../../../src/commands/improve/improve";
 import { _setAkmImproveForTests } from "../../../../src/commands/improve/improve-cli";
-import { getStateDbPath } from "../../../../src/core/state-db";
+import { getStateDbPath } from "../../../../src/storage/state-db";
 import { runCliCapture } from "../../../_helpers/cli";
 import {
   makeSandboxDir,

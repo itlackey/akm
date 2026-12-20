@@ -9,8 +9,8 @@
  * These tests pin the contract for src/storage/sqlite-pragmas.ts (the new
  * resolver + unified pragma helper) and assert that ALL FOUR journal_mode exec
  * sites across THREE openers honor the env knob:
- *   - openStateDatabase()      (src/core/state-db.ts)
- *   - openLogsDatabase()       (src/core/logs-db.ts)   ← the opener the issue missed
+ *   - openStateDatabase()      (src/storage/state-db.ts)
+ *   - openLogsDatabase()       (src/storage/logs-db.ts)   ← the opener the issue missed
  *   - openIndexDatabase()           (src/indexer/db/db.ts, main path)
  *   - openExistingDatabase()   (src/indexer/db/db.ts, 2nd path)
  *
@@ -31,11 +31,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-import { openLogsDatabase } from "../../../src/core/logs-db";
-import { openStateDatabase } from "../../../src/core/state-db";
 import type { Database } from "../../../src/storage/database";
 import { openDatabase as openRawDatabase } from "../../../src/storage/database";
+import { openLogsDatabase } from "../../../src/storage/logs-db";
 import {
   closeDatabase,
   openExistingDatabase,
@@ -48,6 +46,7 @@ import {
   resolveConfiguredJournalMode,
   resolveJournalMode,
 } from "../../../src/storage/sqlite-pragmas";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { withEnv } from "../../_helpers/sandbox";
 
 const EXPECTED_BUSY_TIMEOUT_MS = 30_000;

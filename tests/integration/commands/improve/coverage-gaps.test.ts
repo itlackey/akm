@@ -11,9 +11,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { akmImprove } from "../../../../src/commands/improve/improve";
 import { type AkmConfig, saveConfig } from "../../../../src/core/config/config";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import { akmIndex } from "../../../../src/indexer/indexer";
 import { insertUsageEvent } from "../../../../src/indexer/usage/usage-events";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { withTestImproveLlm } from "../../../_helpers/improve-config";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 

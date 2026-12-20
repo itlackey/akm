@@ -2,9 +2,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { openStateDatabase } from "../../src/core/state-db";
-import { insertUsageEvent, purgeOldUsageEvents, type UsageEventRow } from "../../src/indexer/usage/usage-events";
+import { insertUsageEvent } from "../../src/indexer/usage/usage-events";
 import type { Database } from "../../src/storage/database";
+import { purgeOldUsageEvents, type UsageEventRow } from "../../src/storage/repositories/usage-events-repository";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { type Cleanup, sandboxXdgCacheHome, sandboxXdgConfigHome } from "../_helpers/sandbox";
 
 /** Read back inserted rows directly — `getUsageEvents` was dropped as dead code (no production reader). */

@@ -10,8 +10,8 @@
  */
 
 import { toErrorMessage } from "../../core/common";
-import type { readEvents } from "../../core/events";
 import type { Database } from "../../storage/database";
+import type { readEvents } from "../../storage/events";
 import { type ImproveRunSummaryRow, queryImproveRuns } from "../../storage/repositories/improve-runs-repository";
 import { decodeTaskHistoryMetadata, type TaskHistoryRow } from "../../storage/repositories/task-history-repository";
 import { decodeImproveResult } from "../improve/improve-result";

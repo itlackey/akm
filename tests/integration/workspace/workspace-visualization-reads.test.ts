@@ -13,7 +13,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { openExistingDatabase } from "../../../src/storage/repositories/index-connection";
 import { deleteEntriesByIds } from "../../../src/storage/repositories/index-entries-repository";
@@ -21,6 +20,7 @@ import { storeLayout } from "../../../src/storage/repositories/index-layout-repo
 import { upsertEmbedding } from "../../../src/storage/repositories/index-vec-repository";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { activity, assets } from "../../../src/workspace";
 import { makeConfig } from "../../_helpers/factories";
 import { writeSandboxConfig } from "../../_helpers/sandbox";

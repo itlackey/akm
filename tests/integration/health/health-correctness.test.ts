@@ -15,8 +15,8 @@ import { recordImproveRunResult, recordTerminatedImproveRun } from "../../../src
 import type { AkmImproveResult } from "../../../src/commands/improve/improve-types";
 import { processIdentity } from "../../../src/core/file-lock";
 import { getDbPath } from "../../../src/core/paths";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { type TaskHistoryRow, upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

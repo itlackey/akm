@@ -15,7 +15,6 @@ import path from "node:path";
 import { akmProposalAccept } from "../../../src/commands/proposal/proposal";
 import { getProposal, listProposals } from "../../../src/commands/proposal/repository";
 import { resetConfigCache } from "../../../src/core/config/config";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
 import { runMigration } from "../../../src/migrate/run";
 import {
@@ -23,6 +22,7 @@ import {
   inspectProposalRecordsMigration,
 } from "../../../src/migrate/steps/proposal-records/proposal-records-migrate";
 import { LEGACY_PROPOSAL_RECORDS_WARNING } from "../../../src/proposals/legacy-records";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 import { withSeam } from "../../_helpers/seams";
 

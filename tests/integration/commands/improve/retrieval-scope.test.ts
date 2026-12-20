@@ -17,9 +17,9 @@ import type { AkmDistillResult, AkmReflectResult } from "../../../../src/command
 import { loadRetrievalScope } from "../../../../src/commands/improve/retrieval-scope";
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import { type AkmConfig, saveConfig } from "../../../../src/core/config/config";
-import { getStateDbPath, openStateDatabase } from "../../../../src/core/state-db";
 import { akmIndex } from "../../../../src/indexer/indexer";
 import { recordImproveLedger } from "../../../../src/storage/repositories/improve-ledger-repository";
+import { getStateDbPath, openStateDatabase } from "../../../../src/storage/state-db";
 import { writeSkill } from "../../../_helpers/assets";
 import { withImproveAutonomy, withTestImproveLlm } from "../../../_helpers/improve-config";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";

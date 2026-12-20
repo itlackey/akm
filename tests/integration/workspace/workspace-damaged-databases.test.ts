@@ -12,10 +12,10 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { readEvents } from "../../../src/core/events";
 import { getDbPath } from "../../../src/core/paths";
-import { getStateDbPath } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { readEvents } from "../../../src/storage/events";
+import { getStateDbPath } from "../../../src/storage/state-db";
 import { assets, documents } from "../../../src/workspace";
 import { ctx, expectAkmError, seed, useSandbox } from "./workspace-behaviour-helpers";
 

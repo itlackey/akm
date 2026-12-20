@@ -23,13 +23,8 @@ import { akmTasksSync, type TasksSyncResult } from "../../src/commands/tasks/tas
 import { stateBundleId } from "../../src/core/bundle-at-dir";
 import { loadConfig, saveConfig } from "../../src/core/config/config";
 import { NotFoundError, UsageError } from "../../src/core/errors";
-import { openStateDatabase } from "../../src/core/state-db";
 import { akmIndex } from "../../src/indexer/indexer";
-import {
-  countFeedbackSignalsByRef,
-  insertUsageEventStrict,
-  renameUsageEventRefs,
-} from "../../src/indexer/usage/usage-events";
+import { insertUsageEventStrict } from "../../src/indexer/usage/usage-events";
 import { readLockfile, upsertLockEntry } from "../../src/integrations/lockfile";
 import type { Proposal } from "../../src/proposals/proposal-types";
 import type { Database } from "../../src/storage/database";
@@ -53,7 +48,12 @@ import {
   upsertAssetSalience,
 } from "../../src/storage/repositories/salience-repository";
 import { renameTaskHistoryTargetRefs, upsertTaskHistory } from "../../src/storage/repositories/task-history-repository";
+import {
+  countFeedbackSignalsByRef,
+  renameUsageEventRefs,
+} from "../../src/storage/repositories/usage-events-repository";
 import { renameWorkflowRunRefs } from "../../src/storage/repositories/workflow-runs-repository";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { setSchedulerRefEnabled } from "../../src/tasks/activation-config";
 import { CRON_BACKEND, type CronExec, type CronExecResult } from "../../src/tasks/backends/cron";
 import type { SchedulerBackend } from "../../src/tasks/backends/types";

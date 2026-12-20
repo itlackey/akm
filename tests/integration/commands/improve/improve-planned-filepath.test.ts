@@ -25,8 +25,8 @@ import { collectEligibleRefsReadOnly } from "../../../../src/commands/improve/el
 import { akmImprove } from "../../../../src/commands/improve/improve";
 import type { AkmDistillResult, AkmReflectResult } from "../../../../src/commands/improve/improve-types";
 import { saveConfig } from "../../../../src/core/config/config";
-import { appendEvent } from "../../../../src/core/events";
 import { akmIndex } from "../../../../src/indexer/indexer";
+import { appendEvent } from "../../../../src/storage/events";
 import { withTestImproveLlm } from "../../../_helpers/improve-config";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 

@@ -24,13 +24,11 @@ import { getImproveProcessConfig, loadConfig } from "../../core/config/config";
 import { collectCredentialValues } from "../../core/config/credentials";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { ConfigError, UsageError } from "../../core/errors";
-import { appendEvent, type EventsContext } from "../../core/events";
 import { type LockOwnership, releaseLock } from "../../core/file-lock";
 import { type ResolvedProject, resolveProject } from "../../core/projects";
 import { collectSensitiveValues, redactErrorBody } from "../../core/redaction";
 import { resolveStashStandards } from "../../core/standards/resolve-stash-standards";
 import { resolveTypeConventions, typeConventionRef } from "../../core/standards/resolve-type-conventions";
-import { getStateDbPath, openStateDatabase } from "../../core/state-db";
 import { repairTruncatedDescription } from "../../core/text-truncation";
 import { DURATION_UNITS, parseDuration } from "../../core/time";
 import { warn, warnVerbose } from "../../core/warn";
@@ -45,6 +43,7 @@ import type { SessionData, SessionLogHarness, SessionRef, SessionSummary } from 
 import type { ChatCompletionConfig, ChatMessage } from "../../llm/client";
 import { isRefused } from "../../llm/structured";
 import type { Database } from "../../storage/database";
+import { appendEvent, type EventsContext } from "../../storage/events";
 import {
   type ExtractedSessionRow,
   getExtractedSessionsMap,
@@ -53,6 +52,7 @@ import {
 } from "../../storage/repositories/extract-sessions-repository";
 import { type ImproveLedgerRow, listImproveLedgerRows } from "../../storage/repositories/improve-ledger-repository";
 import { openSqliteReadSnapshot } from "../../storage/sqlite-read-snapshot";
+import { getStateDbPath, openStateDatabase } from "../../storage/state-db";
 import { getStateProposal } from "../proposal/read-records";
 import { type ProposalsContext, resolveProposalQueueTarget } from "../proposal/repository";
 import { contentHash } from "./content-hash";

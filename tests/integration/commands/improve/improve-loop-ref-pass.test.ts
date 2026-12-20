@@ -28,10 +28,10 @@ import { typeForStashDir } from "../../../../src/core/asset/asset-placement";
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../../../src/core/config/config";
 import { UsageError } from "../../../../src/core/errors";
-import { appendEvent, readEvents } from "../../../../src/core/events";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import type { RunnerSpec } from "../../../../src/integrations/agent/runner";
+import { appendEvent, readEvents } from "../../../../src/storage/events";
 import { getImproveLedgerRow } from "../../../../src/storage/repositories/improve-ledger-repository";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { testLlmRunner } from "../../../_helpers/llm-runner";
 import { makeStashDir, type SandboxedDir, sandboxXdgDataHome } from "../../../_helpers/sandbox";
 

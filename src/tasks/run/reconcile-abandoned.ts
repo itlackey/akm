@@ -12,7 +12,6 @@
 import fs from "node:fs";
 import { toErrorMessage } from "../../core/common";
 import { probeLock } from "../../core/file-lock";
-import { withStateDb } from "../../core/state-db";
 import type { Database } from "../../storage/database";
 import {
   decodeTaskHistoryMetadata,
@@ -22,6 +21,7 @@ import {
   type TaskHistoryStep,
 } from "../../storage/repositories/task-history-repository";
 import { WorkflowRunsRepository } from "../../storage/repositories/workflow-runs-repository";
+import { withStateDb } from "../../storage/state-db";
 import { workflowRunLockPath } from "../../workflows/exec/run-workflow";
 import { taskV5StepLabel } from "../v5/source";
 import { runRecordPath } from "./attempt-lifecycle";

@@ -13,11 +13,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
-import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
-import { openStateDatabase, openStateReadSnapshot } from "../../../src/core/state-db";
 import { BUNDLE_ID_COLUMNS } from "../../../src/storage/bundle-id-columns";
 import { openDatabase } from "../../../src/storage/database";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
+import { STATE_MIGRATIONS } from "../../../src/storage/state/migrations";
+import { openStateDatabase, openStateReadSnapshot } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 const MIGRATION_ID = "031-bundle-id-columns";

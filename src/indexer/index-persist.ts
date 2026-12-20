@@ -4,10 +4,10 @@
 
 import path from "node:path";
 import { safeRealpath } from "../core/common";
-import { appendEvent } from "../core/events";
 import { clearIndexOnMissRefs, readIndexOnMissRefs } from "../core/index-on-miss";
 import { warn, warnVerbose } from "../core/warn";
 import type { Database } from "../storage/database";
+import { appendEvent } from "../storage/events";
 import {
   type DeletedEntry,
   deleteEntriesByBundleExceptRefs,

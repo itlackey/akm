@@ -18,10 +18,10 @@ import {
   semanticSearchCheck,
 } from "../../../src/commands/health/semantic-search-check";
 import { getDbPath, getIndexRebuildLockPath } from "../../../src/core/paths";
-import { getStateDbPath } from "../../../src/core/state-db";
 import { openDatabase } from "../../../src/storage/database";
 import { missingEntryColumns } from "../../../src/storage/repositories/index-entry-schema";
 import { ensureSchema } from "../../../src/storage/repositories/index-schema";
+import { getStateDbPath } from "../../../src/storage/state-db";
 import { runCliCapture } from "../../_helpers/cli";
 import { damageIndexInterior } from "../../_helpers/index-damage";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";

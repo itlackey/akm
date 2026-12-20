@@ -7,7 +7,7 @@
  *
  * SQLite schemas evolve through this runner backed by a `schema_migrations`
  * ledger. Each caller supplies only its own `MIGRATIONS` array (state.db:
- * `src/core/state/migrations.ts`; logs.db: `src/core/logs-db.ts`).
+ * `src/storage/state/migrations.ts`; logs.db: `src/storage/logs-db.ts`).
  *
  * Ledger contract:
  *   - `id` is permanent and must never be reused.

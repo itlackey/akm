@@ -23,14 +23,14 @@ import { splitFrontmatter } from "../../../src/commands/improve/reflect-noise";
 import { validateProposal } from "../../../src/commands/proposal/validators/proposals";
 import { parseFrontmatter } from "../../../src/core/asset/frontmatter";
 import type { AkmConfig } from "../../../src/core/config/config";
-import { readEvents } from "../../../src/core/events";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { parseAgentProposalPayload, REFLECT_TRUNCATION_MARKER } from "../../../src/integrations/agent/prompts";
 import {
   _resetEndpointSupportTrackersForTests,
   _setChatCompletionForTests,
   type ChatCompletionConfig,
 } from "../../../src/llm/client";
+import { readEvents } from "../../../src/storage/events";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { quietQualityGateConfig } from "../../_helpers/factories";
 import { rejectJsonSchemaOn } from "../../_helpers/json-schema-endpoint";
 import { testLlmRunner } from "../../_helpers/llm-runner";
