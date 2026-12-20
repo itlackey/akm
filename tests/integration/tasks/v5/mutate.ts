@@ -228,14 +228,14 @@ const MUTATIONS: readonly Mutation[] = [
   m(
     "the values given are not converted at lint",
     CHECK,
-    'else given.push({ name, value: typeof value === "boolean" ? value : String(value) });',
+    "else given.push({ name, value: String(value) });",
     "else void value;",
   ),
   m(
     "a literal in a calling step's args: is not checked at lint",
     CHECK,
     'if (typeof value === "string" && WHOLE_TOKEN.test(value)) known.add(name);',
-    "known.add(name);",
+    "if (true) known.add(name);",
   ),
   m(
     "a number is taken as text",
@@ -987,7 +987,12 @@ const MUTATIONS: readonly Mutation[] = [
     'const retries = option(document, step, "max-retries") ?? record.flags.maxRetries ?? 0;',
     "const retries = 0;",
   ),
-  m("a step is run again once more than max-retries: says", OWNER_RETRY, "retry < maxRetries", "retry <= maxRetries"),
+  m(
+    "a step is run again once more than max-retries: says",
+    OWNER_RETRY,
+    "retry <= maxRetries",
+    "retry <= maxRetries + 1",
+  ),
   m(
     "a step is run again without max-retries:",
     RUN,

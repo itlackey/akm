@@ -856,18 +856,25 @@ describe("every run has a working folder", () => {
   });
 
   test("akm makes a folder that cwd: or --cwd names if it is not there, and never removes it; lint makes nothing", async () => {
-    const made: boolean[] = [];
+    const made: string[] = [];
     const w = world({
       commands: { "commands/c": "C $ARGUMENTS" },
       tasks: {
         "tasks/plain": { exec: "pwd" },
         "tasks/named": { cwd: at("made/by-task"), exec: "pwd" },
         "tasks/step": { steps: [{ name: "b", exec: "pwd", cwd: at("made/by-step") }] },
-        "tasks/prompt-asset": { steps: [{ name: "p", run: "commands/c", cwd: at("made/by-prompt-asset") }] },
+        // The shell launcher creates its own cwd. An agent sees whether the task runner created it first.
+        "tasks/prompt-asset": {
+          cwd: at("made/by-agent-task"),
+          steps: [
+            { name: "in-task", run: "commands/c" },
+            { name: "in-step", run: "commands/c", cwd: at("made/by-prompt-asset") },
+          ],
+        },
         "tasks/lint-only": { cwd: at("made/by-lint"), exec: "pwd" },
       },
       agent: ({ cwd }) => {
-        made.push(fs.existsSync(cwd));
+        if (fs.existsSync(cwd)) made.push(path.basename(cwd));
         return "ok";
       },
     });
@@ -876,9 +883,15 @@ describe("every run has a working folder", () => {
     expect(await where(w.start("tasks/named"))).toBe("by-task");
     expect(await where(w.start("tasks/step"))).toBe("by-step");
     await w.start("tasks/prompt-asset");
-    expect(made).toEqual([true]);
+    expect(made).toEqual(["by-agent-task", "by-prompt-asset"]);
     await w.lint("tasks/lint-only");
-    expect(fs.readdirSync(at("made")).sort()).toEqual(["by-flag", "by-prompt-asset", "by-step", "by-task"]);
+    expect(fs.readdirSync(at("made")).sort()).toEqual([
+      "by-agent-task",
+      "by-flag",
+      "by-prompt-asset",
+      "by-step",
+      "by-task",
+    ]);
   });
 
   test("a folder that cannot be made, named by the task or by a step, refuses the start", async () => {
