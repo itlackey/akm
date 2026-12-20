@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { takeUsageOutcome } from "../../src/cli/usage-kinds";
 import { readEvents } from "../../src/core/events";
 import { getStateDbPath } from "../../src/core/state-db";
 import { parseGitRepoUrl } from "../../src/sources/providers/git";
@@ -528,7 +529,19 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     expect(git(notes.checkout, "status", "--porcelain")).toBe("?? note.md");
   });
 
+  test("a missing secondary checkout records a sync failure without labeling it a push refusal", async () => {
+    takeUsageOutcome();
+    const result = await bareSync(
+      { bundles: { absent: { git: "https://example.invalid/acme/absent.git", writable: true } } },
+      makeTempDir("akm-sync-data-"),
+    );
+    expect(result.code).toBe(1);
+    expect(parseSaveOutput(result.stdout).bundles).toContainEqual({ name: "absent", error: expect.any(String) });
+    expect(takeUsageOutcome(result.code).code).toBe("BUNDLE_SYNC_FAILED");
+  });
+
   test("a bundle that fails is reported, the others are still published, and sync exits non-zero", async () => {
+    takeUsageOutcome();
     const dataHome = makeTempDir("akm-sync-data-");
     const broken = bundleWithLocalCommit(dataHome, "broken");
     fs.writeFileSync(path.join(broken.checkout, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
@@ -545,6 +558,7 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     );
 
     expect(result.code).toBe(1);
+    expect(takeUsageOutcome(result.code).code).toBe("BUNDLE_PUSH_FAILED");
     const json = parseSaveOutput(result.stdout);
     expect(json.bundles).toEqual([
       expect.objectContaining({ committed: false }),
@@ -559,6 +573,7 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
   });
 
   test("a named sync whose push is refused keeps its commit, says why and exits 1", async () => {
+    takeUsageOutcome();
     const dataHome = makeTempDir("akm-sync-data-");
     const broken = bundleWithLocalCommit(dataHome, "broken");
     fs.writeFileSync(path.join(broken.checkout, ".git", "hooks", "pre-push"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
@@ -573,6 +588,7 @@ describe("bare `akm sync` publishes every writable git bundle", () => {
     );
 
     expect(result.code).toBe(1);
+    expect(takeUsageOutcome(result.code).code).toBe("BUNDLE_PUSH_FAILED");
     expect(parseSaveOutput(result.stdout)).toMatchObject({
       committed: true,
       pushed: false,

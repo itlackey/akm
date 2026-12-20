@@ -185,6 +185,29 @@ describe("akm sync scope (#1502)", () => {
     ]);
   });
 
+  test("sync includes new files when git status hides untracked files by default", async () => {
+    const { repo } = repoWithRemote(files);
+    git(repo, "config", "status.showUntrackedFiles", "no");
+    write(repo, "notes/new.md", "new note");
+    const result = await runSync(["sync", "--no-push"], primary(repo));
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).committed).toBe(true);
+    expect(headFiles(repo)).toEqual(["notes/new.md"]);
+  });
+
+  test("a failed status query stops sync before publishing local commits", async () => {
+    const { repo, remote } = repoWithRemote(files);
+    const before = git(remote, "rev-parse", "main");
+    write(repo, "notes/new.md", "local only");
+    commitAll(repo);
+    write(repo, ".git/index", "invalid index");
+    const result = await runSync(["sync", "--format", "json"], primary(repo));
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("BUNDLE_SYNC_FAILED");
+    expect(result.stderr).toContain("git status failed");
+    expect(git(remote, "rev-parse", "main")).toBe(before);
+  });
+
   test("a nested Git repository in a root bundle is skipped instead of failing the sync", async () => {
     const { repo } = repoWithRemote(files);
     const nested = path.join(repo, "tools");

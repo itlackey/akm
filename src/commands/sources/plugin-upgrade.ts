@@ -675,15 +675,15 @@ export async function runUpgrade(
       ? { targetVersion: check.latestVersion }
       : {}),
   });
+  const migrationFailed = upgraded.migration?.status === "blocked" || upgraded.migration?.status === "failed";
+  const channelFields = { channel, currentChannel, ...(switchChannel ? { targetChannel: switchChannel } : {}) };
   if (
-    switchChannel &&
-    (upgraded.migration?.status === "blocked" ||
-      upgraded.migration?.status === "failed" ||
-      (check.latestVersion !== currentVersion && !upgraded.upgraded))
+    upgraded.installationFailed ||
+    (switchChannel && (migrationFailed || (check.latestVersion !== currentVersion && !upgraded.upgraded)))
   ) {
     return {
       mode: "upgrade",
-      result: { ...upgraded, channel, currentChannel, targetChannel: switchChannel, plugins: [] },
+      result: { ...upgraded, ...channelFields, plugins: [] },
       failed: true,
     };
   }
@@ -700,16 +700,13 @@ export async function runUpgrade(
   );
   const result = {
     ...upgraded,
-    channel,
-    currentChannel,
-    ...(switchChannel ? { targetChannel: switchChannel } : {}),
+    ...channelFields,
     ...(stayMessage ? { message: stayMessage } : {}),
     plugins,
   };
   // The install may have succeeded, but an upgrade whose migration is
   // blocked or could not run is not done, and neither is one whose plugin
   // step failed.
-  const migrationFailed = upgraded.migration?.status === "blocked" || upgraded.migration?.status === "failed";
   // A plugin left on the other channel is a switch that did not happen. A "current" entry there is one the switch
   // left alone on purpose, and a deferred or skipped plugin already follows the channel asked for: its update waits
   // for the harness to exit, as in an upgrade with no --channel, and is reported in its entry.

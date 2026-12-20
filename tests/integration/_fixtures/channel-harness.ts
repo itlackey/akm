@@ -15,7 +15,10 @@ if (state.fail === `${command} ${args.join(" ")}`) {
   console.error("fixture refresh failed");
   process.exit(1);
 }
-if (command === "git" && args[2] === "show") {
+if (command === "git" && args.join(" ") === "rev-parse --local-env-vars") {
+  // Git's environment discovery is read-only and creates no checkout.
+  process.exit(0);
+} else if (command === "git" && args[2] === "show") {
   // `git -C <checkout> show HEAD:<file>`: the cloned marketplace's files live in the checkout folder.
   const file = path.join(args[1]!, args[3]!.replace(/^HEAD:/, ""));
   if (!fs.existsSync(file)) {

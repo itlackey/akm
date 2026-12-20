@@ -365,6 +365,12 @@
           revertable,
           ...(action === "accept" ? { commit: commitOutcome(receipt.commit) } : {}),
         };
+        if (action === "accept" && receipt.warnings?.length)
+          showToast({
+            kind: "warning",
+            title: `Accepted “${label}” with warnings`,
+            detail: receipt.warnings.join(" "),
+          });
         if (advance) {
           reviewed++;
           if (queue) queue = withoutDecided(queue, [target.id]);
@@ -418,12 +424,16 @@
     const payload = action === "reject" ? { reason: rejectionReason(choice, reason) } : {};
     let outcomeOf: BatchOutcome | undefined;
     let commitSaid = "";
+    let warnings: string[] = [];
     const result = await settleDecision(
       () => api<WriteResult>(`/proposals/${action}`, {}, { ids, ...payload }),
       async (receipt) => {
         const done = batchOutcome(ids, receipt);
         outcomeOf = done;
-        if (action === "accept") commitSaid = batchCommitOutcome(receipt);
+        if (action === "accept") {
+          commitSaid = batchCommitOutcome(receipt);
+          warnings = [...new Set(receipt.results?.flatMap((entry) => (entry.ok ? (entry.warnings ?? []) : [])))];
+        }
         intent = "";
         reason = "";
         choice = "";
@@ -453,11 +463,12 @@
       report = { ...done, verb, total: ids.length };
       afterFocus = "report";
     }
-    if (!done.failed.length || commitSaid)
+    if (!done.failed.length || commitSaid || warnings.length)
       showToast({
+        kind: warnings.length ? "warning" : "success",
         key: "decision",
         title: `${decisionVerb(action)} ${done.done.length} proposals`,
-        detail: [commitSaid, "Details are in Recent decisions."].filter(Boolean).join(" "),
+        detail: [commitSaid, ...warnings, "Details are in Recent decisions."].filter(Boolean).join(" "),
         action: { label: "View", run: () => navigate(proposalHref("", new URLSearchParams({ status: "recent" }))) },
       });
     if (desiredId && done.done.includes(desiredId)) await open(desiredId);

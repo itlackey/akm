@@ -20,7 +20,7 @@ test("a skill support file is read and saved with plain file operations; the mod
   const app = await launchFixture();
   t.after(() => app.stop());
   const file = path.join(app.root, "personal", skillFile);
-  await fs.chmod(file, 0o755);
+  await fs.chmod(file, 0o777);
   const source = value(await read(app, { bundle: "personal", file: skillFile }));
   assert.equal(source.content, '#!/bin/sh\nprintf "Synthetic only\\n"\n');
   assert.equal(source.ref, undefined, "a support file is no asset");
@@ -34,7 +34,7 @@ test("a skill support file is read and saved with plain file operations; the mod
   );
   assert.equal(saved.unchanged, false);
   assert.match(await fs.readFile(file, "utf8"), /# edited/);
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o755);
+  if (process.platform !== "win32") assert.equal((await fs.stat(file)).mode & 0o777, 0o777);
   assert.deepEqual(
     (await fs.readdir(path.dirname(file))).filter((name) => name.endsWith(".tmp")),
     [],
@@ -42,6 +42,7 @@ test("a skill support file is read and saved with plain file operations; the mod
   );
   // The same text is a no-op.
   const again = value(await read(app, { bundle: "personal", file: skillFile }));
+  assert.equal(saved.revision, again.revision, "the receipt identifies the saved bytes");
   assert.equal(
     value(await save(app, { bundle: "personal", file: skillFile, revision: again.revision, content: again.content }))
       .unchanged,

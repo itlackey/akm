@@ -124,7 +124,8 @@ export interface WriteResult {
   accepted?: number;
   rejected?: number;
   failed?: number;
-  results?: Array<{ id: string; ref?: string; ok: boolean; error?: string; code?: string }>;
+  warnings?: string[];
+  results?: Array<{ id: string; ref?: string; ok: boolean; error?: string; code?: string; warnings?: string[] }>;
   [key: string]: unknown;
 }
 export interface Configuration {

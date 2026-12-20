@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import assert from "node:assert/strict";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -89,12 +89,41 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     assert.equal(await editor().inputValue(), draft);
     await expect(page.locator(".conflict")).toContainText("Concurrent edit from another client.");
     await editor().fill(`${draft}\nConcurrent edit from another client.\n`);
+    await page.route(
+      "**/api/desktop/file/save",
+      async (route) => {
+        const response = await route.fetch();
+        assert.equal(response.status(), 200);
+        const receipt = await response.json();
+        receipt.data.warnings = ["The index could not be refreshed."];
+        await appendFile(server.documentPath, "\nLater edit from another client.\n");
+        await route.fulfill({ response, json: receipt });
+      },
+      { times: 1 },
+    );
+    await Promise.all([
+      answered(page, "/api/desktop/file/save"),
+      page.getByRole("button", { name: "Save reviewed version", exact: true }).click(),
+    ]);
+    await expect(page.getByRole("alert")).toContainText("The index could not be refreshed.");
+    await expect(page.getByRole("heading", { name: "A newer version exists" })).toHaveCount(0);
+    await editor().fill(`${await editor().inputValue()}\nSecond edit after the warning.\n`);
+    await Promise.all([
+      answered(page, "/api/desktop/file/save"),
+      page.getByRole("button", { name: "Save changes", exact: true }).click(),
+    ]);
+    await expect(page.getByRole("heading", { name: "A newer version exists" })).toBeVisible();
+    await expect(page.locator(".conflict")).toContainText("Later edit from another client.");
+    await editor().fill(`${await editor().inputValue()}\nLater edit from another client.\n`);
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save reviewed version", exact: true }).click(),
     ]);
     await expect(page.locator(".document-body")).toContainText("Human edit from the desktop.");
-    assert.match(await readFile(server.documentPath, "utf8"), /Concurrent edit from another client/);
+    const saved = await readFile(server.documentPath, "utf8");
+    assert.match(saved, /Concurrent edit from another client/);
+    assert.match(saved, /Second edit after the warning/);
+    assert.match(saved, /Later edit from another client/);
   });
 
   await t.test("Library: a read-only bundle's asset cannot be edited", async () => {

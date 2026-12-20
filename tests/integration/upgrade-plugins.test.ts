@@ -250,6 +250,26 @@ function entry(run: Awaited<ReturnType<typeof upgrade>>, harness: string) {
 }
 
 posixOnly("akm upgrade: plugin step", () => {
+  test("a package manager that installs the wrong version makes the upgrade incomplete", async () => {
+    stubClaude({ from: "0.9.26", to: "0.9.27" });
+    const deps = fakeDeps("0.9.29", "0.9.28");
+    deps.performUpgrade = async (check) => ({
+      currentVersion: check.currentVersion,
+      newVersion: check.latestVersion,
+      upgraded: false,
+      installationFailed: true,
+      installMethod: check.installMethod,
+      message: "npm install succeeded, but akm still reports v0.9.28",
+      migration: { status: "current" },
+    });
+
+    const run = await upgrade(UPGRADE, deps);
+
+    expect(run.mode === "upgrade" && run.failed).toBe(true);
+    expect(run.result.plugins).toEqual([]);
+    expect(mutations()).toEqual([]);
+  });
+
   test("every harness absent: all skipped, nothing run, exit clean", async () => {
     const run = await upgrade();
     expect(run.result.plugins.map((p) => p.outcome)).toEqual(["skipped", "skipped", "skipped"]);

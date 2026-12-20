@@ -127,16 +127,17 @@
   }
   async function save(reviewed = false, anyway = false) {
     if (busy || !retained || (latest && !reviewed)) return;
+    const base = reviewed ? latest : source;
+    if (!base) return;
     busy = true;
     error = "";
     let writeCompleted = false;
     try {
-      const base = reviewed ? latest : source;
       // akm checks the text that is about to be written. A text it could not read as the asset stops here; one it could
       // not check at all is saved and said so by the findings beside the editor.
       if (where && !anyway) {
         try {
-          const verdict = await api<TextCheck>("/documents/check", {}, { ...where, content: toSave(base!) });
+          const verdict = await api<TextCheck>("/documents/check", {}, { ...where, content: toSave(base) });
           check = verdict;
           checkFailure = "";
           if (!verdict.readable) {
@@ -148,20 +149,22 @@
         }
       }
       blocked = null;
-      const result = await api<WriteResult>(
+      const content = toSave(base);
+      const result = await api<WriteResult & { revision: string }>(
         "/desktop/file/save",
         {},
-        { ...sourceParams, revision: base!.revision, content: saveContent(base!.content, draft) },
+        { ...sourceParams, revision: base.revision, content },
       );
       // Leaving an in-flight writer must not redirect or clear a newer editor's unsaved state.
       if (!alive) return;
       writeCompleted = true;
+      source = { ...base, content, revision: result.revision };
+      latest = null;
       clearDraft(key());
       setUnsaved(false);
       retained = false;
       recovered = false;
       if (Array.isArray(result.warnings) && result.warnings.length) {
-        source = await libraryRead<Source>("/desktop/file", sourceParams);
         error = "Saved. AKM reports: " + result.warnings.join(" ");
         return;
       }

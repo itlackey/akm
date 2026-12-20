@@ -332,9 +332,10 @@ project's name) left out.
     - `err_LINT_FLAGGED` (`akm lint --fail-on-flagged` flagged something),
       `err_BUNDLE_UPDATE_FAILED` (`akm bundle update --all`: a bundle could not
       be updated), `err_HEALTH_CHECK_FAILED` (`akm doctor`: a hard check failed),
-      `err_MIGRATION_BLOCKED` (`akm migrate`), `err_UPGRADE_INCOMPLETE`
-      (`akm upgrade` installed but its migration, a plugin step or a channel
-      switch is not done; its notes say which), `err_JUDGE_FAILED` and
+      `err_BUNDLE_PUSH_FAILED` (a push failed), `err_BUNDLE_SYNC_FAILED`
+      (another sync step failed), `err_MIGRATION_BLOCKED` (`akm migrate`), `err_UPGRADE_INCOMPLETE`
+      (`akm upgrade` detected a version mismatch or could not complete a
+      migration, plugin step or channel switch), `err_JUDGE_FAILED` and
       `err_JUDGE_UNPARSEABLE` (`akm judge`), `err_HARNESS_SESSIONS_UNAVAILABLE`
       (`akm proposal extract`), and `err_WORKFLOW_RUN_FAILED`,
       `err_WORKFLOW_RUN_BLOCKED` or `err_WORKFLOW_RUN_ABORTED`

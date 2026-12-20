@@ -81,6 +81,7 @@ export interface GitPathQueryResult {
   paths: string[];
   /** `false` means `paths` is `[]` because the git call errored or exited nonzero — NOT because nothing matched. A caller that treats an empty result as "safe" (nothing dirty, nothing tracked) must check this first. */
   ok: boolean;
+  error?: string;
 }
 
 /**
@@ -93,7 +94,7 @@ export interface GitPathQueryResult {
  */
 export function tryListGitChangedPaths(repoDir: string): GitPathQueryResult {
   const result = runGit(["-C", repoDir, "status", "--porcelain", "-z", "--untracked-files=all"]);
-  if (result.status !== 0) return { paths: [], ok: false };
+  if (result.status !== 0) return { paths: [], ok: false, error: result.error?.message || result.stderr.trim() };
   const records = result.stdout.split("\0");
   const paths: string[] = [];
   for (let i = 0; i < records.length; i++) {
