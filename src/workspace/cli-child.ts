@@ -4,26 +4,13 @@
 
 import { execFileChild } from "../core/children";
 import { resetConfigCache } from "../core/config/config";
-import { AkmError, type AkmErrorKind } from "../core/errors";
+import type { AkmErrorKind } from "../core/errors";
 import { resolveAkmInvocation } from "../tasks/resolve-akm-bin";
+import { CommandError } from "./action";
 import { redactForUi, redactUrlsInText } from "./redact";
 
 /** The error kind behind each exit code of the CLI contract (`EXIT_CODES`, `src/cli/shared.ts`). */
 const KIND_BY_EXIT: Record<number, AkmErrorKind> = { 1: "not-found", 2: "usage", 75: "transient", 78: "config" };
-
-/** Preserve the CLI's error identity while crossing a process boundary. */
-class CommandError extends AkmError {
-  constructor(
-    message: string,
-    readonly code: string,
-    readonly kind: AkmErrorKind,
-  ) {
-    super(message);
-  }
-  hint() {
-    return undefined;
-  }
-}
 
 /**
  * The child exited zero without the expected result. Not an `AkmError` (akm failed, not the request), but it keeps
@@ -91,10 +78,14 @@ export async function runCli(args: string[]): Promise<Record<string, unknown>> {
           } catch {
             /* Keep the command's readable error. */
           }
-          const message = redactUrlsInText(detail.error ?? (stderr.trim() || error.message));
+          const message = detail.error ?? (stderr.trim() || error.message);
           const kind = typeof error.code === "number" ? KIND_BY_EXIT[error.code] : undefined;
           // Exit 70, a signal or a failed spawn is akm failing, not the request: a plain Error.
-          reject(kind ? new CommandError(message, detail.code ?? "COMMAND_FAILED", kind) : new Error(message));
+          reject(
+            kind
+              ? new CommandError(message, detail.code ?? "COMMAND_FAILED", kind)
+              : new Error(redactUrlsInText(message)),
+          );
           return;
         }
         try {

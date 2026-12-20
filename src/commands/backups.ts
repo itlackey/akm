@@ -4,6 +4,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { hasErrnoCode } from "../core/common";
 import { UsageError } from "../core/errors";
 import { DURATION_UNITS, parseDuration } from "../core/time";
 import { sizeOfPath } from "./health/data-dir-usage";
@@ -56,8 +57,8 @@ export function pruneBackups(options: {
   let top: fs.Dirent[] = [];
   try {
     top = fs.readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory());
-  } catch {
-    // No backups directory yet: nothing to prune.
+  } catch (error) {
+    if (!hasErrnoCode(error, "ENOENT")) throw error;
   }
   for (const { name: folder } of top.sort((a, b) => a.name.localeCompare(b.name))) {
     const entries = fs

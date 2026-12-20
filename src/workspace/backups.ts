@@ -16,11 +16,12 @@ import { runAction } from "./action";
 export async function prune(input: { olderThan?: string; dryRun?: boolean; confirm?: boolean } = {}) {
   const dryRun = input.dryRun === true;
   if (!dryRun && input.confirm !== true) throw new UsageError("Confirm removing the old backups first.");
-  return runAction(() =>
-    pruneBackups({
+  return runAction(() => ({
+    ok: true,
+    ...pruneBackups({
       dataDir: getDataDir(),
       olderThan: input.olderThan || undefined,
       dryRun,
     }),
-  );
+  }));
 }

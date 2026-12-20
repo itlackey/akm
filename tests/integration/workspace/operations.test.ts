@@ -194,11 +194,19 @@ test("createKnowledge writes, indexes and records the import as `akm import -` d
   );
 });
 
+test("backup inspection reports an invalid backup directory instead of an empty result", async () => {
+  const root = path.join(storage.dataDir, "akm", "backups");
+  fs.mkdirSync(path.dirname(root), { recursive: true });
+  fs.writeFileSync(root, "not a directory");
+  await expect(backups.prune({ dryRun: true })).rejects.toThrow();
+});
+
 test("backups.prune returns the backups-prune result without a CLI child", async () => {
   const launched: string[] = [];
   const unsubscribe = children.onChildStarted(({ name }) => launched.push(name));
   try {
     expect(await backups.prune({ dryRun: true, olderThan: "7d" })).toMatchObject({
+      ok: true,
       dryRun: true,
       olderThan: "7d",
       count: 0,

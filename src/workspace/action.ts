@@ -3,21 +3,37 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { resetConfigCache } from "../core/config/config";
-import { AkmError } from "../core/errors";
+import { AkmError, type AkmErrorKind } from "../core/errors";
 import { withQuiet } from "../core/warn";
 import { redactForUi, redactUrlsInText } from "./redact";
 
+/** Expose only the action's public error fields to a host. */
+export class CommandError extends AkmError {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly kind: AkmErrorKind,
+    private readonly detail?: string,
+  ) {
+    super(redactUrlsInText(message));
+  }
+  hint() {
+    return this.detail;
+  }
+}
+
 /** Return the action's safe result or its typed error without emitting CLI diagnostics. */
 export async function runAction<T>(perform: () => T | Promise<T>): Promise<T> {
+  // A parent config named by extends may have changed without touching the top-level file.
+  resetConfigCache();
   try {
     return await withQuiet(async () => redactForUi(await perform()) as T);
   } catch (error) {
-    if (error instanceof Error) error.message = redactUrlsInText(error.message);
     if (error instanceof AkmError) {
       const hint = error.hint();
-      if (hint !== undefined) error.hint = () => redactUrlsInText(hint);
+      throw new CommandError(error.message, error.code, error.kind, hint && redactUrlsInText(hint));
     }
-    throw error;
+    throw new Error(redactUrlsInText(error instanceof Error ? error.message : String(error)));
   } finally {
     resetConfigCache();
   }

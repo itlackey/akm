@@ -26,12 +26,16 @@ function target(input: { task: string }) {
 
 /** `akm task enable`: schedule it in this host's scheduler and sync that. */
 export async function enable(input: { task: string }) {
-  const { ref, bundle } = target(input);
-  return runAction(() => akmTasksEnable(ref, { target: bundle }));
+  return runAction(async () => {
+    const { ref, bundle } = target(input);
+    return { ok: true, ...(await akmTasksEnable(ref, { target: bundle })) };
+  });
 }
 
 /** `akm task disable`: take it out of this host's scheduler and sync that. */
 export async function disable(input: { task: string }) {
-  const { ref, bundle } = target(input);
-  return runAction(() => akmTasksDisable(ref, { target: bundle }));
+  return runAction(async () => {
+    const { ref, bundle } = target(input);
+    return { ok: true, ...(await akmTasksDisable(ref, { target: bundle })) };
+  });
 }

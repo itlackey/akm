@@ -26,10 +26,10 @@ describe("tasks", () => {
     const cron = fakeCrontab();
     try {
       await withUnavailableAkm(async () => {
-        expect(await tasks.enable({ task: "nightly" })).toMatchObject({ enabled: true, changed: true });
+        expect(await tasks.enable({ task: "nightly" })).toMatchObject({ enabled: true, changed: true, ok: true });
         expect(tasks.list().tasks[0]?.enabled).toBe(true);
         expect(fs.readFileSync(cron.file, "utf8")).toContain("nightly");
-        expect(await tasks.disable({ task: "nightly" })).toMatchObject({ enabled: false, changed: true });
+        expect(await tasks.disable({ task: "nightly" })).toMatchObject({ enabled: false, changed: true, ok: true });
         expect(tasks.list().tasks[0]?.enabled).toBe(false);
         expect(fs.readFileSync(cron.file, "utf8")).not.toContain("nightly");
       });

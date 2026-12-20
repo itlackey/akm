@@ -95,9 +95,9 @@ export async function apply(input: {
   const checked = connection && { ...connection, endpoint: flags?.endpoint as string, apiKeyEnv: flags?.apiKeyEnv };
   if (learning !== undefined && typeof learning?.on !== "boolean")
     throw new UsageError("learning must say whether it is on.");
-  const config = loadConfig();
-  preserveUnrelatedConfig(config);
   await runAction(async () => {
+    const config = loadConfig();
+    preserveUnrelatedConfig(config);
     if (!harness?.length) {
       await akmInit({ dir: dir ?? primaryBundlePath(config) ?? getDefaultStashDir() });
       return;
