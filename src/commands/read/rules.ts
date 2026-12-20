@@ -25,7 +25,7 @@ import { loadConfig } from "../../core/config/config";
 import { NotFoundError } from "../../core/errors";
 import { type ProjectView, type ResolvedProject, resolveProject } from "../../core/projects";
 import { withStateDbTelemetry } from "../../core/state-db";
-import { warnOnce } from "../../core/warn";
+import { warn, warnOnce } from "../../core/warn";
 import { isProposedQuality } from "../../indexer/passes/entry-normalize";
 import { scopeMatchesFilters } from "../../indexer/passes/metadata";
 import { resolveReadSources } from "../../indexer/read-preflight";
@@ -149,19 +149,25 @@ function listedRules(project: ResolvedProject & { rules: string[] }, defaultBund
 function selectRules(input: { from?: string | string[]; filters?: string[]; project?: string; cwd?: string }) {
   const config = loadConfig();
   const project = resolveProject(config, { project: input.project, cwd: input.cwd });
-  const { filters, view } = withProjectDefaults(project, {
-    source: input.from,
+  const explicit = bundleNames(input.from);
+  const { filters, view, projectSources } = withProjectDefaults(project, {
+    source: explicit ? input.from : undefined,
     filters: parseScopeFilterFlags(input.filters ?? [], "--filter"),
   });
+  const listed = input.from === undefined && !input.filters?.length ? project?.rules : undefined;
+  if (!listed && projectSources) {
+    warn(projectSources.warning);
+    if (!projectSources.names.length) return { project, view, bundles: [], found: [] };
+  }
   const sources = resolveReadSources(undefined, config).sources;
   const defaultBundle = defaultBundleOf(config, sources);
   let bundles: string[];
   let found: FoundRule[];
-  if (project?.rules && input.from === undefined && !input.filters?.length) {
-    found = listedRules({ ...project, rules: project.rules }, defaultBundle);
+  if (project && listed) {
+    found = listedRules({ ...project, rules: listed }, defaultBundle);
     bundles = [...new Set(found.map((r) => r.durableRef.split("//")[0] as string))];
   } else {
-    const names = bundleNames(input.from) ?? bundleNames(project?.from);
+    const names = explicit ?? projectSources?.names ?? bundleNames(project?.from);
     for (const name of names ?? []) assertNamedSourceExists(config, name);
     const wanted = names
       ? names.flatMap((name) => narrowSourcesToName(sources, [name]))

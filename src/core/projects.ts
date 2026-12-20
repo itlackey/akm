@@ -147,7 +147,7 @@ export function withProjectLine(text: string, view: ProjectView | undefined): st
 
 function formatProjectLine(view: ProjectView): string {
   const parts = [
-    view.from !== undefined ? `from ${[view.from].flat().join(",")}` : "",
+    view.from !== undefined ? `from ${[view.from].flat().join(",") || "no enabled bundles"}` : "",
     view.include ? `include ${scopeText(view.include)}` : "",
     view.filters ? `filter ${scopeText(view.filters)}` : "",
     view.prefer ? `prefer ${scopeText(view.prefer)}` : "",

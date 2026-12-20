@@ -1038,7 +1038,10 @@ what akm reads and writes there:
   chosen with `--project` only.
 - `from`, `filters`, `prefer`: the defaults for `akm search` and `akm curate`, in the shape of
   `--from`, `--filter` and `--prefer` (a value or a list; an empty string matches assets
-  without the key).
+  without the key). If a bundle in the project's `from` list is disabled, akm warns and
+  searches only the remaining sources. If all listed bundles are disabled, the project
+  returns no results. An unknown bundle name or an explicit `--from` naming a disabled
+  bundle is still a usage error.
 - `rules`: the rules `akm rules` loads for the project, exactly and in order, from any enabled bundle. An unqualified ref resolves as `akm show` does. The list replaces matching by `project:`; a listed ref that does not load warns and is skipped.
 - `include`: retrieval exclusions to relax, e.g. `{ "quality": "proposed", "type": ["session"] }`. Only `quality=proposed` and named types are supported. Each explicit call's include value replaces this whole object; `{}` deliberately supplies no inclusions. Queries, filters, explicit type and source boundaries still apply.
 - `write`: `bundle` (a default for `remember` and `proposal new`, between `--bundle` and
