@@ -326,6 +326,9 @@ describe("the bundleCheckouts migration step", () => {
 
     const result = await cli("migrate", "apply");
     expect(result.code, result.stderr).toBe(0);
+    const checkouts = JSON.parse(result.stdout).bundleCheckouts;
+    expect(checkouts.changed).toBe(3);
+    expect(checkouts.bundles).toEqual(Array.from({ length: 3 }, () => expect.objectContaining({ outcome: "done" })));
     expect(fs.existsSync(install)).toBe(false);
     expect(fs.existsSync(mirror)).toBe(false);
     for (const name of ["a1", "b", "a2"]) {
@@ -338,7 +341,7 @@ describe("the bundleCheckouts migration step", () => {
     expect(readLockfile()).toEqual([expect.objectContaining({ id: "gone" })]);
     expect(indexedFiles()).toContain(path.join(own("a2"), "knowledge", "note.md"));
 
-    expect(JSON.parse((await cli("migrate", "status")).stdout).bundleCheckouts.changed).toBe(0);
+    expect(JSON.parse((await cli("migrate", "status")).stdout)).not.toHaveProperty("bundleCheckouts");
   }, 60_000);
 
   describe("when the cache and data directories are on different mounts", () => {
@@ -382,7 +385,7 @@ describe("the bundleCheckouts migration step", () => {
       );
       expect(loadConfig().bundles?.a1?.root).toBe("knowledge");
       expect(readLockfile()).toEqual([]);
-      expect(JSON.parse((await cli("migrate", "status")).stdout).bundleCheckouts.changed).toBe(0);
+      expect(JSON.parse((await cli("migrate", "status")).stdout)).not.toHaveProperty("bundleCheckouts");
     }, 60_000);
 
     test("a copy that fails leaves the cache checkout as it was and no partial target, for the next run", async () => {
@@ -413,6 +416,9 @@ describe("the bundleCheckouts migration step", () => {
     expect(result.code).toBe(1);
     const plan = JSON.parse(result.stdout);
     expect(plan.blockers).toEqual([expect.stringContaining('git bundle "a2" was not brought to')]);
+    expect(plan.bundleCheckouts.bundles).toEqual([
+      expect.objectContaining({ bundleId: "a2", outcome: { failed: expect.any(String) } }),
+    ]);
     expect(fs.existsSync(own("a2"))).toBe(false);
     expect(fs.readdirSync(path.join(getDataDir(), "bundles"))).toEqual([]);
     expect(readLockfile()).toEqual([expect.objectContaining({ id: "a2" })]);
