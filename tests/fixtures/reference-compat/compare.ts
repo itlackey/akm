@@ -111,6 +111,8 @@ export const APPROVED_ROWS: ReadonlySet<string> = new Set([
   // R7 (#1844): scheduler rows run `akm run <bundle//concept-id> --scheduled`, not the Deprecated `akm task run`, so
   // the row a sync writes or plans has the `run` form. Pending the owner's confirmation.
   "R7",
+  // R8 (#1096): named prose playbooks move to commands, which the migration advisory now explains.
+  "R8",
 ]);
 
 /** True when `row` names only approved §0.2 rows (`A3`, or `A3+A5`). */

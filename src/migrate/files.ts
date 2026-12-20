@@ -217,3 +217,37 @@ export function createFiles(
   }
   return { created, conflicts };
 }
+
+/** Publish the new file before removing the old one, with the original durably backed up. */
+export function moveFileWithBackup(
+  file: FileReplacement & { readonly targetPath: string },
+  backupRoot: string,
+): "moved" | "source-changed" | "target-exists" {
+  const { filePath, targetPath, before, after, mode } = file;
+  const sourceMatches = (): boolean => {
+    const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
+    return stat?.isFile() === true && fs.realpathSync(filePath) === filePath && holds(filePath, before);
+  };
+  if (!sourceMatches()) return "source-changed";
+  const backup = taskFileBackupPath(backupRoot, filePath);
+  writeDurable(backup, before, mode, true);
+
+  const directory = path.dirname(targetPath);
+  const temporary = path.join(directory, `.${path.basename(targetPath)}.migrate-${crypto.randomUUID()}`);
+  try {
+    writeDurable(temporary, after, mode, true);
+    fs.linkSync(temporary, targetPath);
+    fsyncDirectory(directory);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
+    fs.rmSync(backup);
+    return "target-exists";
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+
+  if (!sourceMatches()) return "source-changed";
+  fs.unlinkSync(filePath);
+  fsyncDirectory(path.dirname(filePath));
+  return "moved";
+}

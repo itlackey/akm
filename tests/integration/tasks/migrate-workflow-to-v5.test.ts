@@ -16,7 +16,9 @@ import { parse as parseYaml } from "yaml";
 import { main } from "../../../scripts/akm-migrate/main";
 import { collectWorkflowFilesAdvisory } from "../../../src/commands/health/workflow-files";
 import { resetConfigCache } from "../../../src/core/config/config";
+import { getDataDir } from "../../../src/core/paths";
 import { openStateDatabase } from "../../../src/core/state-db";
+import { taskFileBackupPath } from "../../../src/migrate/files";
 import {
   applyTaskFilesV5Migration,
   inspectTaskFilesV5Migration,
@@ -97,9 +99,10 @@ const withStep = (id: string, unit: string[], body: string): string =>
   ["---", "steps:", `  - id: ${id}`, ...unit, "---", "", `## ${id}`, "", body, ""].join("\n");
 
 async function convert(file: string) {
+  const source = fs.realpathSync(file);
   const status = await applyTaskFilesV5Migration([file]);
   // The plan lists every version 4 task file too; the workflow's own entry is the one named.
-  const named = status.files.find((entry) => entry.filePath === fs.realpathSync(file));
+  const named = status.files.find((entry) => entry.filePath === source);
   return { status, file: named as NonNullable<typeof named> };
 }
 
@@ -392,7 +395,7 @@ describe("a workflow that cannot convert", () => {
   });
 
   test("a workflow the compiler refuses is reported with its errors", async () => {
-    const { file } = await convert(workflow("bad", "no frontmatter\n"));
+    const { file } = await convert(workflow("bad", "---\nsteps: []\n---\n# Empty steps\n"));
     expect(file).toMatchObject({ status: "blocked", reason: "invalid-workflow" });
     expect(file.detail).toBeTruthy();
   });
@@ -412,6 +415,129 @@ describe("a workflow that cannot convert", () => {
     expect(file.detail).toContain(taskFile("bad-input"));
     expect(file.guidance).toContain("akm doctor explain tasks/bad-input");
     expect(fs.existsSync(taskFile("bad-input"))).toBe(false);
+  });
+});
+
+describe("a prose playbook in workflows", () => {
+  const body = "\r\n# Release playbook\r\n\r\n## Before publishing\r\n\r\nReview the release notes.  ";
+  const playbook =
+    "---\r\ntype: workflow\r\n# Keep the author’s notes\r\ndescription: 'Release checklist'\r\nupdated: 2026-12-10\r\n---\r\n" +
+    body;
+
+  test("status previews the move and apply preserves the nested path, prose, metadata, and original backup", async () => {
+    const source = fs.realpathSync(workflow("team/release", playbook));
+    const target = path.join(fs.realpathSync(storage.stashDir), "commands", "team", "release.md");
+    const unnamed = workflow("untouched", "# Another unnamed playbook\n\nReview the backlog.\n");
+    const backupRoot = path.join(getDataDir(), "backups", "tasks");
+    const preview = await inspectTaskFilesV5Migration([source]);
+    expect(preview.status).toBe("ready");
+    expect(preview.files).toEqual([
+      expect.objectContaining({ filePath: source, status: "converted", commandFile: target }),
+    ]);
+    expect(read(source)).toBe(playbook);
+    expect(fs.existsSync(target)).toBe(false);
+    expect(fs.existsSync(backupRoot)).toBe(false);
+
+    const applied = await applyTaskFilesV5Migration([source]);
+    expect(applied.files).toEqual(preview.files);
+    expect(applied.applied).toBe(1);
+    expect(applied.backupPath).toBeDefined();
+    expect(read(taskFileBackupPath(applied.backupPath!, source))).toBe(playbook);
+    expect(read(target)).toBe(playbook.replace("type: workflow", "type: command"));
+    expect(fs.statSync(target).mode & 0o777).toBe(0o640);
+    expect(fs.existsSync(source)).toBe(false);
+    expect(collectWorkflowFilesAdvisory()?.evidence).toMatchObject({ files: [unnamed] });
+  });
+
+  test("an unnamed playbook stays in place and a named playbook without frontmatter gets command metadata", async () => {
+    const source = workflow("release", "# Release\n\nReview the release notes.");
+    const target = path.join(storage.stashDir, "commands", "release.md");
+    expect((await applyTaskFilesV5Migration([])).status).toBe("current");
+    expect(fs.existsSync(target)).toBe(false);
+    expect(fs.existsSync(source)).toBe(true);
+    await convert(source);
+    expect(read(target)).toMatch(
+      /^---\ntype: command\nupdated: \d{4}-\d{2}-\d{2}\n---\n# Release\n\nReview the release notes\.$/,
+    );
+  });
+
+  test.each([
+    "---\nsteps: [\n---\n# Broken\n",
+    "---\nparams: {week: {type: string}}\n---\n## Step without a declaration\n",
+    "---\nsteps:\n  - id: gather\n## gather\n",
+  ])("malformed workflow source stays blocked without moving to commands", async (text) => {
+    const source = workflow("broken", text);
+    const { file } = await convert(source);
+    expect(file).toMatchObject({ status: "blocked", reason: "invalid-workflow" });
+    expect(read(source)).toBe(text);
+    expect(fs.existsSync(path.join(storage.stashDir, "commands", "broken.md"))).toBe(false);
+  });
+
+  test("a command conflict leaves both files as they are", async () => {
+    const source = workflow("release", playbook);
+    const existing = put("commands/release.md", "# A different command\n");
+    const { file, status } = await convert(source);
+    expect(file).toMatchObject({ status: "blocked", reason: "command-file-exists" });
+    expect(status.backupPath).toBeUndefined();
+    expect(read(source)).toBe(playbook);
+    expect(read(existing)).toBe("# A different command\n");
+  });
+
+  test("source changes after command creation preserve the edit, the command, and the backup", async () => {
+    const source = workflow("release", playbook);
+    const target = path.join(fs.realpathSync(storage.stashDir), "commands", "release.md");
+    const edited = `${playbook}\r\nA concurrent edit.`;
+    const linkSync = fs.linkSync;
+    const link = spyOn(fs, "linkSync").mockImplementation((from, to) => {
+      linkSync(from, to);
+      if (to === target) fs.writeFileSync(source, edited);
+    });
+    try {
+      const { file, status } = await convert(source);
+      expect(file).toMatchObject({ status: "blocked", reason: "changed-since-planned", commandFile: target });
+      expect(status.applied).toBe(0);
+      expect(read(taskFileBackupPath(status.backupPath!, fs.realpathSync(source)))).toBe(playbook);
+    } finally {
+      link.mockRestore();
+    }
+    expect(read(source)).toBe(edited);
+    expect(read(target)).toBe(playbook.replace("type: workflow", "type: command"));
+    expect((await convert(source)).file.reason).toBe("command-file-exists");
+  });
+
+  test("migrate reports the command destination before and after moving it", async () => {
+    writeSandboxConfig({ defaultBundle: "stash", bundles: { stash: { path: storage.stashDir, writable: true } } });
+    const source = workflow("release", playbook);
+    const target = path.join(fs.realpathSync(storage.stashDir), "commands", "release.md");
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await main(["status", source]);
+      const preview = JSON.parse(String(log.mock.calls[0]?.[0]));
+      expect(preview.taskFilesV5[0]).toMatchObject({ status: "converted", commandFile: target });
+      expect(fs.existsSync(target)).toBe(false);
+      log.mockClear();
+
+      await main(["apply", source]);
+      const applied = JSON.parse(String(log.mock.calls[0]?.[0]));
+      expect(applied.taskFilesV5).toEqual(preview.taskFilesV5);
+      expect(applied.workflowFiles).toBeUndefined();
+      expect(applied.taskFilesV5BackupPath).toBeDefined();
+      expect(read(target)).toBe(playbook.replace("type: workflow", "type: command"));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("a symlinked command directory cannot redirect the move outside the bundle", async () => {
+    const source = workflow("release", playbook);
+    const outside = path.join(storage.root, "unrelated");
+    fs.mkdirSync(outside);
+    fs.rmdirSync(path.join(storage.stashDir, "commands"));
+    fs.symlinkSync(outside, path.join(storage.stashDir, "commands"), "dir");
+    const { file } = await convert(source);
+    expect(file).toMatchObject({ status: "blocked", reason: "unsafe-command-path" });
+    expect(read(source)).toBe(playbook);
+    expect(fs.readdirSync(outside)).toEqual([]);
   });
 });
 
