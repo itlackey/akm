@@ -9,7 +9,9 @@
  */
 
 import { defineGroupCommand, defineJsonCommand } from "../cli/shared";
-import type { FlagScanCommand } from "../cli/unknown-flags";
+import { assertKnownFlags, assertNoStrayPositionals, type FlagScanCommand, scanRoot } from "../cli/unknown-flags";
+import { lookupAsset } from "../core/assets/read";
+import { assetType } from "../core/assets/type";
 import { runTaskExplain, runTaskPrune, runTaskSync, taskPruneArgs, taskSyncArgs } from "./tasks/tasks-cli";
 import { runWorkflowPlan } from "./workflow-cli";
 
@@ -45,10 +47,13 @@ export const doctorSchedulerCommand = defineGroupCommand({
   subCommands: { sync: schedulerSyncCommand },
 });
 
-/** A workflow ref names `workflows/<name>`, optionally behind `<bundle>//`; every other ref is a task. */
 function isWorkflowRef(ref: string): boolean {
   const separator = ref.indexOf("//");
-  return (separator < 0 ? ref : ref.slice(separator + 2)).trim().startsWith("workflows/");
+  const conceptId = (separator < 0 ? ref : ref.slice(separator + 2)).trim();
+  if (conceptId.startsWith("workflows/")) return true;
+  // A standalone adapter can omit the type folder. Keep unqualified task ids in the task namespace.
+  const asset = separator < 0 ? undefined : lookupAsset(ref);
+  return asset !== undefined && assetType(asset) === "workflow";
 }
 
 export const doctorExplainCommand = defineJsonCommand({
@@ -56,22 +61,28 @@ export const doctorExplainCommand = defineJsonCommand({
   meta: {
     name: "explain",
     description:
-      "Print what a task (as `task explain`) or workflow (as `workflow plan`, ref `workflows/<name>`) would " +
+      "Print what a task (as `task explain`) or workflow (as `workflow plan`, use its asset ref) would " +
       "run, with provenance — read-only and secret-free; never executes anything",
   },
   args: {
-    ref: { type: "positional", description: "Task ref or id, or workflow ref (workflows/<name>)", required: true },
+    ref: { type: "positional", description: "Task ref or id, or a workflow asset ref", required: true },
     bundle: {
       type: "string",
       description: "Bundle to operate on (defaults to the primary/default bundle); tasks only",
     },
   },
   async run({ args, rawArgs }) {
-    if (isWorkflowRef(args.ref)) await runWorkflowPlan(args.ref);
-    else
-      await runTaskExplain(args, rawArgs, {
-        path: ["doctor", "explain"],
-        schema: doctorExplainCommand as FlagScanCommand,
-      });
+    const path = ["doctor", "explain"];
+    const schema = doctorExplainCommand as FlagScanCommand;
+    if (isWorkflowRef(args.ref)) {
+      const { bundle: _bundle, ...workflowArgs } = schema.args ?? {};
+      const root = scanRoot(path, { args: workflowArgs });
+      const argv = [...path, ...rawArgs];
+      assertKnownFlags(root, argv);
+      assertNoStrayPositionals(root, argv);
+      await runWorkflowPlan(args.ref);
+    } else {
+      await runTaskExplain(args, rawArgs, { path, schema });
+    }
   },
 });

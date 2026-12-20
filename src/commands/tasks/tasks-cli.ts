@@ -17,7 +17,6 @@
  */
 
 import { type ArgsDef, parseArgs } from "citty";
-import { getParsedInvocation } from "../../cli/invocation";
 import { parsePositiveIntFlag, parseTimeoutFlags } from "../../cli/parse-args";
 import { RETIRED_ENGINE_ARG, SELECTION_ARGS, selectionFromArgs } from "../../cli/selection";
 import {
@@ -56,60 +55,6 @@ const bundleArg = {
   },
 } as const;
 
-/**
- * True when argv carries a `--<name>` flag in ANY spelling — bare,
- * `--<name>=<value>` for any value, or a trailing `=` — stopping at a literal
- * `--` separator exactly as `hasFlagIn` (`../../cli/invocation.ts`) does.
- *
- * `ParsedInvocation.hasFlag` cannot be used for the rejections below: it
- * compares WHOLE tokens against `--<name>` and `--<name>=true` only, so every
- * other value spelling (`--<name>=false`, `--<name>=1`, `--<name>=`) walks
- * straight past it and is then absorbed downstream — by citty's non-strict
- * parser, or by `parseTaskInputFlags`' reserved-name skip — exactly the
- * silent-discard defect these rejecters exist to close. The
- * name is taken as everything before the FIRST `=`, which is
- * `parseTaskInputFlags`' own split (see its `body.indexOf("=")` below), so the
- * rejecter and the scanner can never disagree about what a token names.
- */
-function hasFlagNamed(name: string): boolean {
-  for (const token of getParsedInvocation().ownArgs) {
-    if (!token.startsWith("--")) continue;
-    const body = token.slice(2);
-    const equalsAt = body.indexOf("=");
-    if ((equalsAt === -1 ? body : body.slice(0, equalsAt)) === name) return true;
-  }
-  return false;
-}
-
-/**
- * `--scheduled` is `akm task run`'s own declared flag (an internal marker for
- * scheduler-generated runs) — `task explain` declares no such flag. Because
- * `explain` reuses `parseTaskInputFlags` (the same exact-name scanner `task
- * run` uses, see that function's docstring below) to capture input flags, and
- * `scheduled` is one of that scanner's reserved boolean-flag names
- * (`TASK_RUN_BOOLEAN_FLAG_SET`, from `../../tasks/task-run-reserved-flags`),
- * the scanner silently skips over `--scheduled` rather than ever surfacing it
- * as an input flag — so it reached neither `materializeInputFlags`' own
- * unknown-flag diagnostic nor the generic pre-dispatch flag gate (which
- * exempts `task explain`'s whole dynamic namespace, `../../cli/unknown-flags`
- * §`dynamicNamedFlagCommands`). The net effect: `akm task explain <ref>
- * --scheduled` silently accepted and discarded the flag instead of rejecting
- * it (finding F7) — `scheduled` can never be a declared input name either
- * (same reserved-name module), so this can never reject a flag that was ever
- * a valid input binding. Reject it explicitly, before the shared scanner ever
- * sees it — same UNKNOWN_FLAG diagnostic family the generic gate uses.
- *
- * Rejection is keyed on the flag NAME (`hasFlagNamed` above), not on a literal
- * token: `parseTaskInputFlags` splits on the first `=` BEFORE its reserved-name
- * check, so `--scheduled=false` and `--scheduled=1` are swallowed by that skip
- * just as the bare token is. A whole-token test would leave every spelling but
- * `--scheduled` / `--scheduled=true` in the hole this exists to close.
- */
-function rejectExplainScheduledFlag(): void {
-  if (!hasFlagNamed("scheduled")) return;
-  throw new UsageError('Unknown flag "--scheduled".', "UNKNOWN_FLAG");
-}
-
 // ── `akm task run` input flags — Stage 1: capture ───────────────────────────
 //
 // Mirrors `parseWorkflowParameterFlags` (src/commands/workflow-cli.ts:232-289)
@@ -136,7 +81,7 @@ const TASK_RUN_BOOLEAN_FLAG_SET = new Set<string>(TASK_RUN_BOOLEAN_FLAGS);
  * task id (mirrors `parseWorkflowParameterFlags`'s positional rule); a bare
  * `--` is rejected, matching `workflow run`.
  */
-export function parseTaskInputFlags(rawArgs: readonly string[], id: string): InputFlag[] {
+export function parseTaskInputFlags(rawArgs: readonly string[], id: string, allowScheduled = true): InputFlag[] {
   const flags: InputFlag[] = [];
   let idSeen = false;
   for (let index = 0; index < rawArgs.length; index += 1) {
@@ -163,6 +108,9 @@ export function parseTaskInputFlags(rawArgs: readonly string[], id: string): Inp
     if (TASK_RUN_VALUE_FLAG_SET.has(name)) {
       if (inlineValue === undefined) index += 1;
       continue;
+    }
+    if (name === "scheduled" && !allowScheduled) {
+      throw new UsageError('Unknown flag "--scheduled".', "UNKNOWN_FLAG");
     }
     if (TASK_RUN_BOOLEAN_FLAG_SET.has(name)) continue;
     if (!idSeen) {
@@ -205,9 +153,9 @@ function inlineInputValues(tokens: readonly string[], valueInputs: ReadonlySet<s
 }
 
 /** What a start of a version 5 task gave: its start flags, and its input flags as a version 4 task's are read. */
-function readV5Start(rawArgs: readonly string[], id: string): TaskV5Start {
+function readV5Start(rawArgs: readonly string[], id: string, allowScheduled: boolean): TaskV5Start {
   const { rest, ...start } = parseStartFlags(rawArgs);
-  return { ...start, inputs: parseTaskInputFlags(rest, id) };
+  return { ...start, inputs: parseTaskInputFlags(rest, id, allowScheduled) };
 }
 
 /**
@@ -231,9 +179,11 @@ function taskInputReaders(
   rawArgs: readonly string[],
   id: string,
 ): Pick<RunTaskOptions, "inputFlags" | "start"> {
+  const allowScheduled = command.path.at(-1) !== "explain";
   return {
-    inputFlags: (valueInputs) => parseTaskInputFlags(readTaskInputTokens(command, rawArgs, valueInputs), id),
-    start: (valueInputs) => readV5Start(readTaskInputTokens(command, rawArgs, valueInputs), id),
+    inputFlags: (valueInputs) =>
+      parseTaskInputFlags(readTaskInputTokens(command, rawArgs, valueInputs), id, allowScheduled),
+    start: (valueInputs) => readV5Start(readTaskInputTokens(command, rawArgs, valueInputs), id, allowScheduled),
   };
 }
 
@@ -518,11 +468,6 @@ export async function runTaskExplain(
   rawArgs: readonly string[],
   command: { path: readonly string[]; schema: FlagScanCommand },
 ): Promise<void> {
-  // `--scheduled` must be rejected BEFORE the shared scanner below ever
-  // sees it — the scanner treats it as `task run`'s own reserved flag
-  // (silently skipped, never surfaced as unknown) rather than explain's,
-  // since it has no way to know which command called it (F7 fix).
-  rejectExplainScheduledFlag();
   const ref = taskIdInStart(rawArgs) ?? args.ref;
   const result = await akmTaskExplain(ref, {
     ...(args.bundle !== undefined ? { target: args.bundle } : {}),
