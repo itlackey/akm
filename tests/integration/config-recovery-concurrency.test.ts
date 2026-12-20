@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { shouldBypassConfigStartup } from "../../src/cli";
-import { createParsedInvocation } from "../../src/cli/invocation";
+import { createParsedInvocation } from "../../src/core/invocation";
 import { getConfigPath } from "../../src/core/paths";
 import { assertSetupConfigPreflight, runSetupWithDefaults } from "../../src/setup/setup";
 import { runCliCapture } from "../_helpers/cli";

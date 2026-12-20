@@ -95,8 +95,8 @@ const FORBIDDEN_BARE_SPECIFIERS = new Set([
 ]);
 const FORBIDDEN_PATH_SUBSTRINGS = [
   "/storage/",
-  "core/state-db",
-  "core/logs-db",
+  "storage/state-db",
+  "storage/logs-db",
   "/sources/",
   "/integrations/",
   "/llm/",

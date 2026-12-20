@@ -13,8 +13,8 @@ import {
   ResponseTooLargeError,
   readBodyWithByteCap,
   resolveStashDir,
-  toPosix,
 } from "../../src/core/common";
+import { toPosix } from "../../src/core/recognition-util";
 import { writeResponseToFileCapped } from "../../src/runtime";
 import { type Cleanup, sandboxHome, sandboxXdgConfigHome, withEnvSync, withMockedFetch } from "../_helpers/sandbox";
 

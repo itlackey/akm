@@ -9,6 +9,7 @@ import { loadConfig } from "../core/config/config";
 import { ConfigError } from "../core/errors";
 import { applyEntryFilters } from "../indexer/search/db-search";
 import { resolveSourceEntries } from "../indexer/search/search-source";
+import type { Duplicates, Groups } from "../storage/graph-duplicates";
 import { closeDatabase, openReadonlyExistingDatabase } from "../storage/repositories/index-connection";
 import { getAllEntries } from "../storage/repositories/index-entries-repository";
 import { tableExists } from "../storage/repositories/index-entry-schema";
@@ -19,11 +20,20 @@ import {
   countUseByRef,
   usageRetentionSince,
 } from "../storage/repositories/usage-events-repository";
-import type { Duplicates, Groups } from "./graph-duplicates";
 import { withReadonlyStateDb } from "./readers";
 
 /** Types never drawn: protected files and session logs, as `assets.related` leaves them out. */
 const HIDDEN_TYPES = ["secret", "env", "session"];
+
+const USE_POLICY = { recentDays: 30, oldDays: 180 };
+type UseClass = "recent" | "earlier" | "new" | "unread";
+
+export function classifyAssetUse(lastShownAt: string | null, modifiedAt: string | null, now: number): UseClass | null {
+  const day = 86_400_000;
+  if (lastShownAt) return now - Date.parse(lastShownAt) <= USE_POLICY.recentDays * day ? "recent" : "earlier";
+  if (!modifiedAt) return null;
+  return now - Date.parse(modifiedAt) <= USE_POLICY.oldDays * day ? "new" : "unread";
+}
 
 /**
  * Every asset of the enabled bundles and the declared links between them, in column form: node `i` is `nodes.ref[i]`,
@@ -60,6 +70,7 @@ function emptyGraph() {
     use: null as { since: string; source: "user" } | null,
     /** Feedback counts cover the same window; `null` when the store could not be read, so zeros are not a measurement. */
     feedback: null as { since: string; source: "user" } | null,
+    usePolicy: USE_POLICY,
     kinds: [] as string[],
     /** Every tag the assets carry, lower case; `nodes.tags[i]` indexes it. */
     tags: [] as string[],
@@ -70,6 +81,7 @@ function emptyGraph() {
       belief: [] as number[],
       shows: [] as number[],
       lastShownAt: [] as Array<string | null>,
+      useClass: [] as Array<UseClass | null>,
       modifiedAt: [] as Array<string | null>,
       positive: [] as number[],
       negative: [] as number[],
@@ -132,6 +144,7 @@ async function readGraph() {
     );
     if (use) result.use = { since, source: "user" };
     if (feedback) result.feedback = { since, source: "user" };
+    const now = Date.now();
     for (const row of rows) {
       const counts = use?.get(row.itemRef);
       result.nodes.ref.push(row.itemRef);
@@ -140,7 +153,9 @@ async function readGraph() {
       result.nodes.belief.push(row.entry.beliefState ? beliefCode(row.entry.beliefState) : -1);
       result.nodes.shows.push(counts?.shows ?? 0);
       result.nodes.lastShownAt.push(counts?.lastShownAt ?? null);
-      result.nodes.modifiedAt.push(modifiedAt(row.filePath));
+      const modified = modifiedAt(row.filePath);
+      result.nodes.modifiedAt.push(modified);
+      result.nodes.useClass.push(use ? classifyAssetUse(counts?.lastShownAt ?? null, modified, now) : null);
       const signals = feedback?.get(row.itemRef);
       result.nodes.positive.push(signals?.pos ?? 0);
       result.nodes.negative.push(signals?.neg ?? 0);

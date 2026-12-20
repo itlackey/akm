@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import type { ImproveEligibleRef } from "../../../../src/commands/improve/improve-types";
 import { untaggedMemoriesFirst } from "../../../../src/commands/improve/memory-enrichment";
 import { selectProactiveMaintenanceRefs } from "../../../../src/commands/improve/proactive-maintenance";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import type { ImproveEligibleRef } from "../../../../src/core/improve-types";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 
 const NOW = Date.parse("2026-06-14T00:00:00.000Z");

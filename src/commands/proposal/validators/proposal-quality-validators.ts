@@ -31,9 +31,9 @@ import {
 } from "../../../core/content-safety";
 import { detectTruncatedDescription, TRUNCATION_TRAILING_WORDS } from "../../../core/text-truncation";
 import { REFLECT_TRUNCATION_MARKER } from "../../../integrations/agent/prompts";
+import type { ProposalValidator } from "../../../proposals/proposal-types";
+import { proposalContent } from "../../../proposals/proposal-types";
 import { splitFrontmatter } from "../../improve/reflect-noise";
-import type { ProposalValidator } from "../proposal-types";
-import { proposalContent } from "../proposal-types";
 
 /** The asset name a ref names, lower-cased — what the "just restates the ref" checks compare. */
 function refNameTail(inputRef: string): string {

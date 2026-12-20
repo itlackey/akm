@@ -34,8 +34,8 @@
     loading = true;
     error = "";
     const [overview, weekly] = await Promise.allSettled([
-      api<ActivityOverview>("/overview", { metricsSince: "7d" }),
-      apiState<ActivityPulse>("/overview/pulse"),
+      api("/overview", { metricsSince: "7d" }),
+      apiState("/overview/pulse"),
       refreshContext(),
     ]);
     if (mine !== generation) return;

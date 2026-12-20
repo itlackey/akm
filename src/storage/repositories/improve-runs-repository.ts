@@ -16,8 +16,7 @@
  * @module improve-runs-repository
  */
 
-import type { ImproveResultEnvelope } from "../../core/improve-result";
-import { classifyImproveAction } from "../../core/improve-types";
+import { classifyImproveAction, type ImproveActionMode } from "../../core/improve-action";
 import type { Database } from "../database";
 
 // ── improve_runs table helpers ───────────────────────────────────────────────
@@ -66,6 +65,14 @@ export interface ImproveRunMetrics {
   errorCount: number;
 }
 
+/** The run-result fields read by the metrics aggregator. The full result is stored as JSON. */
+interface ImproveRunMetricsSource {
+  plannedRefs: readonly unknown[];
+  actions?: readonly { mode: ImproveActionMode }[];
+  triage?: { promoted: number };
+  distillSkipped?: { total: number };
+}
+
 /**
  * Compute the cheap aggregate metrics blob from a full improve result.
  *
@@ -73,7 +80,7 @@ export interface ImproveRunMetrics {
  * `metrics_json`. Exposed for tests and for any future call site that wants
  * the same aggregation logic without hitting state.db.
  */
-export function computeImproveRunMetrics(result: ImproveResultEnvelope): ImproveRunMetrics {
+export function computeImproveRunMetrics(result: ImproveRunMetricsSource): ImproveRunMetrics {
   const plannedCount = Array.isArray(result.plannedRefs) ? result.plannedRefs.length : 0;
   const actions = Array.isArray(result.actions) ? result.actions : [];
   const actionsCount = actions.length;
@@ -141,7 +148,7 @@ export function computeImproveRunMetrics(result: ImproveResultEnvelope): Improve
  * {@link computeImproveRunMetrics} when not supplied. Pass an explicit
  * `metrics` object to override the derivation (e.g. tests).
  */
-export function recordImproveRun(
+export function recordImproveRun<Result extends ImproveRunMetricsSource>(
   db: Database,
   input: {
     id: string;
@@ -154,7 +161,7 @@ export function recordImproveRun(
     scopeValue: string | null;
     guidance: string | null;
     ok: boolean;
-    result: ImproveResultEnvelope;
+    result: Result;
     metrics?: Record<string, unknown>;
     metadata?: Record<string, unknown>;
   },

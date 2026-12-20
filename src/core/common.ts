@@ -8,7 +8,7 @@ import path from "node:path";
 import { convertBundleComponents } from "../migrate/steps/config-file/convert-bundle-components";
 import { ConfigError } from "./errors";
 import { readTextFile, stripJsonComments } from "./jsonc";
-import { getConfigPath, getDefaultStashDir, workingBundleDir } from "./paths";
+import { getBundleDirOverride, getConfigPath, getDefaultStashDir, workingBundleDir } from "./paths";
 import { isTerminal } from "./stdio";
 
 export { readTextFile, stripJsonComments } from "./jsonc";
@@ -200,14 +200,9 @@ export function resolveStashDir(env: NodeJS.ProcessEnv = process.env): string {
   // 1. Env var override (for CI, scripts, testing)
   // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
   // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
-  const envDir = env.AKM_BUNDLE_DIR?.trim();
-  if (envDir) {
-    return validateStashDir(envDir);
-  }
-
-  // 2. Configured default bundle path
-  const configStashDir = readStashDirFromConfig();
-  if (configStashDir) return validateStashDir(configStashDir);
+  const envDir = getBundleDirOverride(env);
+  const configuredDir = envDir || readStashDirFromConfig();
+  if (configuredDir) return validateStashDir(configuredDir);
 
   // 3. Platform default — use it if it exists
   const defaultDir = getDefaultStashDir(env);
@@ -298,10 +293,6 @@ function readStashDirFromConfig(): string | undefined {
     if (err instanceof ConfigError) throw err;
   }
   return undefined;
-}
-
-export function toPosix(input: string): string {
-  return input.replace(/\\/g, "/");
 }
 
 /** Locale-independent code-point ordering — a stable `Array.prototype.sort` comparator for strings (paths, names, ids). */

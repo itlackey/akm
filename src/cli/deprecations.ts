@@ -16,8 +16,8 @@
 
 import { type ArgsDef, parseArgs } from "citty";
 import { deprecationNoticesSuppressed } from "../core/config/deprecated-keys";
+import { getParsedInvocation, type ParsedInvocation } from "../core/invocation";
 import { warnOnce } from "../core/warn";
-import { getParsedInvocation, type ParsedInvocation } from "./invocation";
 
 interface Deprecation {
   /** The resolved command path; empty matches every command. */

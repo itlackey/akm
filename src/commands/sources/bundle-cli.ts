@@ -22,7 +22,6 @@ import {
   output,
   outputWithExitCode,
 } from "../../cli/shared";
-import { renameBundle } from "../../core/bundle-rename";
 import { NotFoundError, TransientError, UsageError } from "../../core/errors";
 import { stderr } from "../../core/stdio";
 import { warn } from "../../core/warn";
@@ -31,6 +30,7 @@ import { appendEvent } from "../../storage/events";
 import { pull, push, status } from "../../workspace/bundle-git";
 import { akmTasksSync } from "../tasks/tasks";
 import { addCommand } from "./add-cli";
+import { renameBundle } from "./bundle-rename";
 import { akmInit } from "./init";
 import { akmListSources, akmRemove, akmUpdate } from "./installed-stashes";
 import { syncCommand } from "./sources-cli";

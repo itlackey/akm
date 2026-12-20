@@ -14,12 +14,12 @@ import type { AssetRef } from "../../core/asset/resolve-ref";
 import { lookupAsset } from "../../core/assets/read";
 import type { AkmConfig } from "../../core/config/config";
 import { isMemoryEnrichmentEnabled } from "../../core/config/experimental";
-import type { AkmReflectResult, ImproveEligibleRef } from "../../core/improve-types";
 import type { noticeSet } from "../../execution/notices";
 import type { RunnerSpec } from "../../integrations/agent/runner";
 import type { Judge } from "../../judges/registry";
 import { appendEvent } from "../../storage/events";
 import { parseEnrichTags } from "../remember";
+import type { AkmReflectResult, ImproveEligibleRef } from "./improve-types";
 import type { AkmReflectOptions } from "./reflect";
 import {
   boundedDocument,

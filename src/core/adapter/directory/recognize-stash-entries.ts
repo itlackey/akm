@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import type { StashFile } from "../../../indexer/passes/metadata";
 import { drainDirDocuments } from "../../../indexer/scan/drain-dir";
+import type { StashFile } from "../../asset/index-document";
 import { akmAdapter } from "../adapters/akm-adapter";
 import type { Bundle } from "../types";
 import { buildFileContext } from "./file-context";

@@ -2,39 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/** What akm accepts doing to an entry, or the sentence why not. Desktop shows it and decides nothing. */
-/** `as` (on a copy) is what akm copies instead of the entry: a skill's manifest copies as its folder. */
-export type Verdict = { allowed: true; as?: string } | { allowed: false; reason: string };
-export type FileAction = "read" | "edit" | "move" | "copy" | "retire" | "delete";
-export type FileActions = Record<FileAction, Verdict>;
+import type { GetResult, PostResult } from "./client";
 
-/** Presentation of AKM-owned directory listings. No source traversal lives here. */
-export interface FileEntry {
-  name: string;
-  path: string;
-  kind: "directory" | "file" | "other";
-  assets: Array<{ ref: string; type: string }>;
-  actions: FileActions;
-  /** A file's bytes; absent for a folder and for a file akm could not read. */
-  size?: number;
-  /** ISO time; absent when akm could not read it. */
-  modified?: string;
-  /** akm types the file `env` or `secret`: its text opens only in the protected-file view. */
-  protected?: boolean;
-  symlink?: true;
-  unavailable?: string;
-}
-export interface FileListing {
-  bundle: string;
-  path: string;
-  parent: string | null;
-  entries: FileEntry[];
-  indexAvailable: boolean;
-  /** A new file here: allowed with the type akm gives it (null: a plain file), or the reason not. */
-  newFile: Verdict & { type: string | null; through?: "protected-editor" };
-  /** A folder made here, or an entry moved or copied in. */
-  place: Verdict;
-}
+export type FileListing = GetResult<"/bundles/files">;
+export type FileEntry = FileListing["entries"][number];
+export type FileActions = FileEntry["actions"];
+export type FileAction = keyof FileActions;
+export type Verdict = FileListing["place"];
+
 export interface FileLocation {
   bundle: string;
   path: string;
@@ -107,6 +82,7 @@ export function treeNodes(bundles: string[], listings: Map<string, FileListing>,
       name: bundle,
       path: "",
       assets: [],
+      protected: false,
       kind: "directory",
       key: directoryKey(bundle, ""),
       level: 1,
@@ -172,6 +148,9 @@ export function createSensitiveHref(kind: string, bundle: string, path: string):
 }
 
 /** A file operation that asks first: a move or copy to a folder, a drop onto a folder, or a delete. */
+export type Placement = PostResult<"/desktop/files/move" | "/desktop/files/copy">;
+export type FileActionResult = Placement | PostResult<"/desktop/files/delete">;
+
 export interface FileRequest {
   kind: "move" | "copy" | "drop" | "delete";
   bundle: string;
@@ -184,12 +163,4 @@ export interface FileRequest {
 }
 
 /** akm's list of the links that still name the old place of an asset that was moved, per bundle. */
-export interface MovedLinksReport {
-  bundles: Array<{
-    bundle: string;
-    writable: boolean;
-    writeBlocker: string | null;
-    links: Array<{ ref: string; file: string; from: string; to: string }>;
-  }>;
-  total: number;
-}
+export type MovedLinksReport = GetResult<"/assets/moved-links">;

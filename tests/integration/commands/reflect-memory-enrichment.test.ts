@@ -4,10 +4,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { AkmReflectResult } from "../../../src/commands/improve/improve-types";
 import { akmReflect } from "../../../src/commands/improve/reflect";
 import { parseFrontmatter } from "../../../src/core/asset/frontmatter";
 import type { AkmConfig } from "../../../src/core/config/config";
-import type { AkmReflectResult } from "../../../src/core/improve-types";
 import { quietQualityGateConfig } from "../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 

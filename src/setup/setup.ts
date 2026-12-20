@@ -39,8 +39,8 @@ import { readConfigText } from "../core/config/config-io";
 import { writeCredential } from "../core/config/credentials";
 import { deepMergeConfig, isPlainObject } from "../core/config/deep-merge";
 import { ConfigError } from "../core/errors";
-import { getConfigPath, getDefaultStashDir, isTransientStashPath } from "../core/paths";
-import { warn, warnOnce } from "../core/warn";
+import { getConfigPath, getDefaultStashDir } from "../core/paths";
+import { warn } from "../core/warn";
 import { buildIndex, isSkippedIndexBuild } from "../indexer/index-build";
 import { checkEmbeddingAvailability } from "../llm/embedder";
 import { effectiveEmbedding } from "../llm/embedders/connection";
@@ -52,6 +52,7 @@ import type { SetupFlags } from "./setup-flags";
 import { readSetupInput } from "./setup-input";
 import { applySetupAnswers, type PendingCredential, type SetupAnswers } from "./setup-plan";
 import { canonicalSetupGitUrl } from "./source-identity";
+import { applyStashIsolationToEnv, assertSetupSandbox, withIsolatedSetupDir } from "./stash-isolation";
 import { createSetupContext, runSetupSteps, type SetupContext, type SetupDraftConfig, type SetupStep } from "./steps";
 import { type ConnectionStepResult, stepConnection } from "./steps/connection";
 import { type SemanticSearchChoice, stepEmbeddings } from "./steps/embeddings";
@@ -63,48 +64,7 @@ import { stepStashDir } from "./steps/stashdir";
 import { stepScheduledTasks } from "./steps/tasks";
 import { describeRuns, type SetupRuns } from "./summary";
 
-// ── Setup sandbox guard ─────────────────────────────────────────────────────
-
-/**
- * Warn when an explicit `--dir /tmp/...` is persisted as the default bundle
- * path — `akm setup --dir $(mktemp -d)` resolves under this family on every
- * macOS machine (`/var/folders/...`). The OS may reap the directory at any time, so the
- * operator is told up front; `applyStashIsolationToEnv` below still pre-sets
- * `AKM_BUNDLE_DIR` so the `getConfigDir` / `getCacheDir` isolation rules
- * (`core/paths.ts`) route config + cache writes into `$stashDir/.akm/`
- * instead of the user's host `~/.config/akm`, which is what actually
- * protects the host config (the 2026-05-23 setup-clobbers-user-config
- * incident this guard traces to).
- */
-export function assertSetupSandbox(stashDir: string, dirExplicitlyProvided: boolean): void {
-  if (!dirExplicitlyProvided) return;
-  if (!isTransientStashPath(stashDir)) return;
-  warnOnce(
-    `setup-tmp-stash:${stashDir}`,
-    `\`akm setup --dir ${stashDir}\` targets a transient/sandbox directory the OS may reap at any time; ` +
-      `the next run would then point at a deleted bundle. Config and cache writes are isolated into ` +
-      `${stashDir}/.akm/ so the host config is unaffected, but treat this stash as disposable.`,
-  );
-}
-
-/**
- * Propagate the explicit `--dir <stashDir>` choice to the env so that the
- * `getConfigDir` / `getCacheDir` isolation rules in `src/core/paths.ts`
- * actually fire for the duration of this setup run. Without this, a CLI
- * caller who passes `--dir /tmp/X` but doesn't pre-export `AKM_BUNDLE_DIR`
- * would still write config to the host `~/.config/akm/config.json`. We
- * only set the env var when:
- *   - `--dir` was explicitly provided (we have an operator-stated stash), AND
- *   - `AKM_BUNDLE_DIR` is not already set (caller's explicit env wins).
- * The set is process-wide; for the CLI that's the right scope (the process
- * is about to do all its work against this stash). For tests, each test
- * already isolates env via beforeEach/afterEach so there is no leak.
- */
-function applyStashIsolationToEnv(stashDir: string, dirExplicitlyProvided: boolean): void {
-  if (!dirExplicitlyProvided) return;
-  if (process.env.AKM_BUNDLE_DIR?.trim()) return;
-  process.env.AKM_BUNDLE_DIR = stashDir;
-}
+export { assertSetupSandbox } from "./stash-isolation";
 
 // ── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -817,22 +777,20 @@ export async function runSetupWithDefaults(opts: {
   noInit?: boolean;
   flags?: SetupFlags;
   noProbe?: boolean;
+  /** Keep an explicit directory override scoped to this call when the host stays running. */
+  preserveEnvironment?: boolean;
 }): Promise<SetupSummary> {
   assertSetupConfigPreflight();
   const explicitStashDir = opts.dir != null ? path.resolve(opts.dir) : undefined;
-  // a second `assertSetupSandbox(stashDir, explicitStashDir != null)`
-  // + `applyStashIsolationToEnv(stashDir, explicitStashDir != null)` pair used
-  // to follow `stashDir`'s resolution below. It was strictly redundant: unlike
-  // `runSetupFromConfig` (which can also derive an explicit stash dir from an
-  // incoming config file's bundle path, a case the early block below can't
-  // see yet), `runSetupWithDefaults` has only one source of an explicit dir —
-  // `opts.dir` — so `stashDir` always equals `explicitStashDir` whenever the
-  // `if` below ran, and always fails `dirExplicitlyProvided` (an immediate
-  // no-op in both helpers) whenever it didn't. Removed rather than duplicated.
-  if (explicitStashDir) {
-    assertSetupSandbox(explicitStashDir, true);
-    applyStashIsolationToEnv(explicitStashDir, true);
-  }
+  return withIsolatedSetupDir(explicitStashDir, opts.preserveEnvironment === true, () =>
+    applySetupDefaults(opts, explicitStashDir),
+  );
+}
+
+async function applySetupDefaults(
+  opts: { noInit?: boolean; flags?: SetupFlags; noProbe?: boolean },
+  explicitStashDir?: string,
+): Promise<SetupSummary> {
   const current = loadUserConfig();
   const stashDir = explicitStashDir ?? primaryBundlePath(current) ?? getDefaultStashDir();
 

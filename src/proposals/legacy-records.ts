@@ -21,19 +21,31 @@
  */
 
 import path from "node:path";
-import { legacyRefOf } from "../../core/assets/write";
-import { toPosix } from "../../core/common";
-import { type AkmConfig, loadConfig } from "../../core/config/config";
-import { bundleAtDir } from "../../core/config/config-sources";
-import { rethrowIfTestIsolationError } from "../../core/errors";
-import { warnOnce } from "../../core/warn";
-import { resolveSourceEntries, type SearchSource } from "../../indexer/search/search-source";
+import { stashDirFor } from "../core/asset/asset-placement";
+import { parseBundleRef } from "../core/asset/asset-ref";
+import { toPosix } from "../core/recognition-util";
+import { warnOnce } from "../core/warn";
 
 /** What a command says once when it reads an old record. */
 export const LEGACY_PROPOSAL_RECORDS_WARNING =
   "Proposals in state.db were written by an older akm and are read as converted; run `akm migrate apply` to rewrite them.";
 
 type Meta = Record<string, unknown>;
+
+/**
+ * A ref written before concept IDs (#1513): `[bundle//]<type>:<name>` with an akm asset type. It names no asset in
+ * the current grammar, so the row that carries it is read as written and can be rejected, but never applied.
+ */
+export function isLegacyProposalRef(ref: string): boolean {
+  let conceptId: string;
+  try {
+    conceptId = parseBundleRef(ref).conceptId;
+  } catch {
+    return false;
+  }
+  const colon = conceptId.indexOf(":");
+  return colon > 0 && stashDirFor(conceptId.slice(0, colon)) !== undefined;
+}
 
 function isRecord(value: unknown): value is Meta {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -52,61 +64,24 @@ export function isLegacyProposalMetadata(meta: Meta): boolean {
   );
 }
 
-/** The configured bundles a record can name, found by id and, for a stored root, by `bundleAtDir`. */
-interface RecordBundles {
-  /** The bundle a stored `(source, root)` names: the configured bundle called `source`, else the one at `root`. */
-  of(name: unknown, root: unknown): ConfiguredBundle | undefined;
-}
-
-interface ConfiguredBundle {
+interface LegacyProposalBundle {
   id: string;
-  source: SearchSource | undefined;
+  path?: string;
+  refForKey?: (key: string) => string | undefined;
 }
 
-const sourcesOf = new WeakMap<AkmConfig, SearchSource[]>();
+/** Resolve a stored bundle name, falling back to the configured bundle at the stored root. */
+export type FindLegacyProposalBundle = (name: unknown, root: unknown) => LegacyProposalBundle | undefined;
 
-/** The bundles of the loaded config (its sources are resolved once per loaded config); none when it cannot be read. */
-function recordBundles(): RecordBundles {
-  let config: AkmConfig | undefined;
-  try {
-    config = loadConfig();
-  } catch (error) {
-    rethrowIfTestIsolationError(error);
-  }
-  const found = (id: string): ConfiguredBundle => {
-    if (!config) return { id, source: undefined };
-    let sources = sourcesOf.get(config);
-    if (!sources) {
-      try {
-        sources = resolveSourceEntries(undefined, config);
-      } catch (error) {
-        // A config whose sources cannot be resolved (a disabled working bundle) converts no record; nothing is cached.
-        rethrowIfTestIsolationError(error);
-        return { id, source: undefined };
-      }
-      sourcesOf.set(config, sources);
-    }
-    return { id, source: sources.find((source) => source.bundleId === id) };
-  };
-  return {
-    of(name, root) {
-      if (!config) return undefined;
-      if (typeof name === "string" && config.bundles?.[name] !== undefined) return found(name);
-      const id = typeof root === "string" ? bundleAtDir(config, root) : undefined;
-      return id === undefined ? undefined : found(id);
-    },
-  };
-}
-
-function refOfPath(bundle: ConfiguredBundle | undefined, root: unknown, file: string, fallback: string): string {
-  if (!bundle?.source) return fallback;
+function refOfPath(bundle: LegacyProposalBundle | undefined, root: unknown, file: string, fallback: string): string {
+  if (!bundle?.refForKey) return fallback;
   let relPath = file;
   if (path.isAbsolute(file)) {
-    const dir = typeof root === "string" ? root : bundle.source.path;
+    const dir = typeof root === "string" ? root : bundle.path;
     if (dir === undefined) return fallback;
     relPath = path.relative(dir, file);
   }
-  const found = legacyRefOf(bundle.id, relPath.split(path.sep).join("/"));
+  const found = bundle.refForKey(relPath.split(path.sep).join("/"));
   return found ?? fallback;
 }
 
@@ -114,13 +89,17 @@ function refOfPath(bundle: ConfiguredBundle | undefined, root: unknown, file: st
  * `meta` in the current shape, and whether it was old. A record already current comes back as given. Fields that are
  * not recognised are left as they are: the repository's own checks refuse a malformed record, as they always did.
  */
-export function convertLegacyProposalMetadata(meta: Meta, proposalRef: string): { meta: Meta; legacy: boolean } {
+export function convertLegacyProposalMetadata(
+  meta: Meta,
+  proposalRef: string,
+  loadBundles: () => FindLegacyProposalBundle,
+): { meta: Meta; legacy: boolean } {
   if (!isLegacyProposalMetadata(meta)) return { meta, legacy: false };
-  const bundles = recordBundles();
+  const findBundle = loadBundles();
   const out: Meta = { ...meta };
   const proposed = isRecord(meta.proposedTarget) ? meta.proposedTarget : undefined;
   const accepted = isRecord(meta.acceptedTarget) ? meta.acceptedTarget : undefined;
-  const target = proposed ? bundles.of(proposed.source, proposed.root) : undefined;
+  const target = proposed ? findBundle(proposed.source, proposed.root) : undefined;
   const bundleName = target?.id ?? (typeof proposed?.source === "string" ? proposed.source : undefined);
   if (proposed) out.proposedTarget = { source: bundleName ?? proposed.source };
   if (Array.isArray(meta.changes)) {
@@ -135,7 +114,7 @@ export function convertLegacyProposalMetadata(meta: Meta, proposalRef: string): 
     });
   }
   if (accepted) {
-    const bundle = bundles.of(accepted.source, accepted.root) ?? target;
+    const bundle = findBundle(accepted.source, accepted.root) ?? target;
     out.acceptedTarget = {
       bundle: bundle?.id ?? accepted.source,
       ref:

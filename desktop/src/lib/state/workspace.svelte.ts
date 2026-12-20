@@ -43,21 +43,14 @@ export const workspace = $state({
 
 export async function refreshPending() {
   try {
-    workspace.pendingCount = (
-      await apiState<{ fullCount: number }>("/proposals", { status: "pending", limit: "1" })
-    ).fullCount;
+    workspace.pendingCount = (await apiState("/proposals", { status: "pending", limit: "1" })).fullCount;
   } catch {
     workspace.pendingCount = null;
   }
 }
 
 export async function refreshBundles(onlyIfChanged = false) {
-  const data = await api<{
-    bundles: Bundle[];
-    workingStash: unknown | null;
-    writeTarget: { name: string | null; blocker: string | null };
-    starter: Starter;
-  }>("/bundles");
+  const data = await api("/bundles");
   // Where akm sends new content when no bundle is named: its own answer, empty when none resolves.
   const target = data.writeTarget.name ?? "";
   const changed =

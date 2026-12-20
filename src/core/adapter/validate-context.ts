@@ -29,9 +29,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { filesForRef } from "../asset/asset-placement";
-import { toPosix } from "../common";
+import type { BundleSourceRef } from "../lint/scope";
+import { toPosix } from "../recognition-util";
 import type { FileChange } from "./file-change";
-import type { BundleSourceRef, Diagnostic, ValidateContext } from "./types";
+import type { Diagnostic, ValidateContext } from "./types";
 
 /** What a check reports about a file: {@link Diagnostic} before the directory layer names the asset (`ref`) it is about. */
 export type FileDiagnostic = Omit<Diagnostic, "ref" | "file"> & { file: string };

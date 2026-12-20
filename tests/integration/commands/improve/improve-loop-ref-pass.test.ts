@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmDistill, deriveLessonRef } from "../../../../src/commands/improve/distill";
 import type { AkmImproveOptions, ImproveLoopState } from "../../../../src/commands/improve/improve-run-types";
+import type { AkmReflectResult, ImproveEligibleRef } from "../../../../src/commands/improve/improve-types";
 import {
   type ImproveLoopEnv,
   prepareImproveLoopEnv,
@@ -27,7 +28,6 @@ import { typeForStashDir } from "../../../../src/core/asset/asset-placement";
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../../../src/core/config/config";
 import { UsageError } from "../../../../src/core/errors";
-import type { AkmReflectResult, ImproveEligibleRef } from "../../../../src/core/improve-types";
 import type { RunnerSpec } from "../../../../src/integrations/agent/runner";
 import { appendEvent, readEvents } from "../../../../src/storage/events";
 import { getImproveLedgerRow } from "../../../../src/storage/repositories/improve-ledger-repository";

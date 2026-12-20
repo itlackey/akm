@@ -17,9 +17,9 @@
  * answers correctly.
  */
 
+import type { IndexDocument } from "../../core/asset/index-document";
 import { splitMarkdownFragments } from "../../core/asset/markdown-fragments";
 import { warn } from "../../core/warn";
-import type { IndexDocument } from "../../indexer/passes/metadata";
 import { ftsOrMatch, ftsQueryTokens } from "../../indexer/search/fts-query";
 import { buildSearchFields } from "../../indexer/search/search-fields";
 import type { Database, RunResult, SqlValue } from "../database";

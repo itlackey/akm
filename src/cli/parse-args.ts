@@ -12,8 +12,7 @@
 import type { StashEntryScope } from "../core/adapter/types";
 import { UsageError } from "../core/errors";
 import type { ResolvedProject } from "../core/projects";
-import { timeoutMilliseconds } from "../core/time";
-import { EXECUTION_MAX_TIMEOUT_MS } from "../execution/limits";
+import { parseTimeoutValue } from "../execution/flag-values";
 
 // findCittyTopLevelCommand(Index) + CittyArg(s)DefinitionForScan moved to
 // ./invocation (argv normalization); re-exported here so existing
@@ -43,67 +42,7 @@ export function hasSubcommand(args: Record<string, unknown>, validSet: Set<strin
 
 // ── Numeric flag parsing ─────────────────────────────────────────────────────
 
-/**
- * Parse a `--limit`-style flag value into a positive integer.
- *
- * Returns `undefined` when `raw` is `undefined` or empty (flag not supplied).
- * Throws `UsageError` when the raw value is present but not a valid positive
- * integer so the caller gets a structured, machine-readable error response.
- *
- * @param raw       The raw string value from citty (may be undefined).
- * @param flagName  The flag name to include in the error message (e.g. `"--limit"`).
- */
-export function parsePositiveIntFlag(raw: string | undefined, flagName = "--limit"): number | undefined {
-  if (raw === undefined) return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  // Strict digits: parseInt stops at the first non-digit, so "10x" silently
-  // became 10, "3.5" became 3, and "5 apples" became 5 — accepted rather than
-  // rejected as invalid.
-  if (!/^\d+$/.test(trimmed)) {
-    throw new UsageError(`Invalid ${flagName} value: "${raw}". Must be a positive integer.`, "INVALID_FLAG_VALUE");
-  }
-  const parsed = parseInt(trimmed, 10);
-  if (parsed <= 0) {
-    throw new UsageError(`Invalid ${flagName} value: "${raw}". Must be a positive integer.`, "INVALID_FLAG_VALUE");
-  }
-  return parsed;
-}
-
-/**
- * Parse a `--max-retries`-style flag value into a whole number, 0 or more, as `max-retries:` is read in a task file.
- * Returns `undefined` when the flag was not supplied.
- */
-export function parseNonNegativeIntFlag(raw: string | undefined, flagName: string): number | undefined {
-  if (raw === undefined) return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(Number(trimmed))) {
-    throw new UsageError(
-      `Invalid ${flagName} value: "${raw}". Must be a whole number, 0 or more.`,
-      "INVALID_FLAG_VALUE",
-    );
-  }
-  return Number(trimmed);
-}
-
-/** Parse one `--timeout` value to positive milliseconds, or throw a usage error. */
-export function parseTimeoutValue(raw: string, flagName = "--timeout"): number {
-  const parsed = timeoutMilliseconds(raw);
-  if (parsed === null || parsed <= 0) {
-    throw new UsageError(
-      `Invalid ${flagName} value: "${raw}". Expected a positive number: bare N is milliseconds, or N with ms, s, m, h or d (30s, 2m, 1h, 7d).`,
-      "INVALID_FLAG_VALUE",
-    );
-  }
-  if (parsed > EXECUTION_MAX_TIMEOUT_MS) {
-    throw new UsageError(
-      `Invalid ${flagName} value: "${raw}". A timeout is at most ${EXECUTION_MAX_TIMEOUT_MS} milliseconds (24 days).`,
-      "INVALID_FLAG_VALUE",
-    );
-  }
-  return parsed;
-}
+export { parsePositiveIntFlag } from "../core/parse-positive-int";
 
 /** Resolve the duration alias against an already-parsed legacy millisecond flag. */
 export function parseTimeoutFlags(timeout: string | undefined, timeoutMs: number | undefined): number | undefined {

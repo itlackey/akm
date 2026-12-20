@@ -12,9 +12,9 @@ import {
   listProposals,
 } from "../../../src/commands/proposal/repository";
 import { akmSearch } from "../../../src/commands/read/search";
+import { renameBundle } from "../../../src/commands/sources/bundle-rename";
 import { parseFrontmatter } from "../../../src/core/asset/frontmatter";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
-import { renameBundle } from "../../../src/core/bundle-rename";
 import { saveConfig } from "../../../src/core/config/config";
 import { UsageError } from "../../../src/core/errors";
 import { akmIndex } from "../../../src/indexer/indexer";

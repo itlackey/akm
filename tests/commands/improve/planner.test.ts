@@ -3,13 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { describe, expect, test } from "bun:test";
+import type { ImproveEligibleRef } from "../../../src/commands/improve/improve-types";
 import { memoryIdentityRef } from "../../../src/commands/improve/memory/derived-ref";
 import {
   buildImproveExecutionPlan,
   projectMemoryCleanup,
   selectEffectiveImproveRefs,
 } from "../../../src/commands/improve/planner";
-import type { ImproveEligibleRef } from "../../../src/core/improve-types";
 
 function ref(name: string, eligibilitySource: ImproveEligibleRef["eligibilitySource"]): ImproveEligibleRef {
   return { ref: `memories/${name}`, type: "memory", reason: "scope-type", eligibilitySource };

@@ -65,7 +65,7 @@ puts in front of it.
 
 ## The contract
 
-From `src/core/adapter/bundle-adapter.ts` and `src/core/adapter/types.ts`:
+The adapter contract uses the shared `IndexDocument` and `Diagnostic` types from `src/core/asset/index-document.ts` and `src/core/lint/diagnostic.ts`.
 
 ```ts
 /** A bundle as its adapter is handed it. */

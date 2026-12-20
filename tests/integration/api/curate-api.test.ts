@@ -181,10 +181,10 @@ describe("repeated calls inside one long-lived process", () => {
     expect(JSON.parse(edited).items.map((i: { type: string }) => i.type)).not.toContain("skill");
 
     // Overlapping calls with different formats do not share output state.
-    const [a, b] = await Promise.all([
-      curate("deploy production", { format: "json" }),
-      curate("deploy production", { format: "text" }),
-    ]);
+    const json = curate("deploy production", { format: "json" });
+    const plain = curate("deploy production", { format: "text" });
+    expect(isQuiet()).toBe(quietBefore);
+    const [a, b] = await Promise.all([json, plain]);
     expect(() => JSON.parse(a)).not.toThrow();
     expect(b.startsWith("{")).toBe(false);
 

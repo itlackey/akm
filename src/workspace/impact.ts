@@ -8,14 +8,14 @@
  * the cards that do not depend on it. Nothing here writes.
  */
 
-import { metricsWindow, readLlmRows, readUsageRows } from "../commands/metrics/metrics-cli";
+import { metricsWindow, readLlmRows, readUsageRows } from "../commands/metrics/metrics";
 import type { MetricsUsageRow } from "../commands/metrics/types";
-import { isRetireProposal, type Proposal } from "../commands/proposal/proposal-types";
+import { listStateProposals } from "../commands/proposal/read-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
+import { isRetireProposal, type Proposal } from "../proposals/proposal-types";
 import { readStateEvents } from "../storage/repositories/events-repository";
 import { listIndexCompletedEvents } from "../storage/repositories/metrics-repository";
-import { listStateProposals } from "../storage/repositories/proposals-repository";
 import { USAGE_EVENT_RETENTION_DAYS } from "../storage/repositories/usage-events-repository";
 import { classifyOutcome, decidedAt, deciderOf, weekOf, weekRange } from "./derive";
 import { attempt, withReadonlyStateDb } from "./readers";

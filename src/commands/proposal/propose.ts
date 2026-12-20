@@ -15,7 +15,6 @@
  * `akm reflect`. `propose_invoked` is emitted at command entry.
  */
 
-import type { SelectionFlags } from "../../cli/selection";
 import type { StashEntryScope } from "../../core/adapter/types";
 import { placementTypes, stashDirFor } from "../../core/asset/asset-placement";
 import { assembleAsset } from "../../core/asset/asset-serialize";
@@ -28,6 +27,7 @@ import { UsageError } from "../../core/errors";
 import { resolveStandardsContext } from "../../core/standards/resolve-standards-context";
 import { warn } from "../../core/warn";
 import { requireWriteTargetPath, resolveWriteTarget } from "../../core/write-source";
+import type { ExecutionSelection } from "../../execution/flag-values";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import { deriveEntryProvenance } from "../../indexer/installations";
 import { fillMetadata, sameScope, scopeFromFrontmatter, stampScope } from "../../indexer/passes/metadata";
@@ -57,7 +57,7 @@ export interface AkmProposeOptions {
   name: string;
   task: string;
   /** Where to run and on which model (`--connection`, `--harness`, `--model`); omitted means the default. */
-  selection?: SelectionFlags;
+  selection?: ExecutionSelection;
   timeoutMs?: number;
   /** Configured bundle to queue the proposal for (`--bundle`); default: the working bundle. */
   bundle?: string;

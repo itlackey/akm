@@ -6,13 +6,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { extractPackageMetadata } from "../../core/adapter/adapters/akm-metadata";
 import type { buildFileContext } from "../../core/adapter/directory/file-context";
-// The durable indexed-entry shape is `IndexDocument`. Its body
-// — and the sub-shapes it references — live in `core/adapter/types.ts` so
-// `IndexDocument` can reference them without a `metadata.ts ↔ types.ts` cycle;
-// they are imported (and re-exported below) here. `SCOPE_KEYS` (a value) stays.
-import type { IndexDocument, ScopeFilters, ScopeKey, StashEntryScope, StashIntent } from "../../core/adapter/types";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { parseFrontmatter, readFrontmatterDate } from "../../core/asset/frontmatter";
+import type { IndexDocument, ScopeFilters, ScopeKey, StashIntent } from "../../core/asset/index-document";
 import {
   getMarkdownFragmentContent,
   hasMarkdownFragmentContent,
@@ -22,6 +18,7 @@ import {
   projectMarkdownFragmentContent,
   setMarkdownFragmentContent,
 } from "../../core/asset/markdown-projection";
+import type { StashEntryScope } from "../../core/asset/scope";
 import { asNonEmptyString } from "../../core/common";
 import { isoDay } from "../../core/time";
 import { isVerbose, warn, warnOnce } from "../../core/warn";
@@ -50,17 +47,13 @@ export type {
   IndexDocument,
   ScopeFilters,
   ScopeKey,
-  StashEntryScope,
+  StashFile,
   StashIntent,
-} from "../../core/adapter/types";
+} from "../../core/asset/index-document";
+export type { StashEntryScope } from "../../core/asset/scope";
 
 /** Every frontmatter key that carries scope: the flat `scope_*` keys and a legacy nested `scope:`. */
 export const SCOPE_FRONTMATTER_KEYS: readonly string[] = ["scope", ...SCOPE_KEYS.map((key) => `scope_${key}`)];
-
-export interface StashFile {
-  entries: IndexDocument[];
-  warnings?: string[];
-}
 
 /**
  * Pull `scope_user` / `scope_agent` / `scope_run` / `scope_channel` out of

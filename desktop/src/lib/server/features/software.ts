@@ -13,6 +13,35 @@ interface Waiting {
   timer?: NodeJS.Timeout;
 }
 const pending = new Map<string, Waiting>();
+/** Desktop's own update state, from the main process (electron-updater); absent in the web process. */
+export interface UpdateState {
+  state: string;
+  version?: string;
+  error?: string;
+  /** Download progress, 0 to 100, while a release downloads. */
+  percent?: number;
+  /** What the error interrupted. */
+  during?: "check" | "download";
+  /** Why this run never checks. */
+  reason?: "development" | "off" | "not-appimage";
+  /** The release line followed: the saved choice, else the stage of the embedded version. */
+  channel: "stable" | "prerelease";
+}
+
+export interface DesktopStatus {
+  version?: string;
+  update?: UpdateState;
+  menu?: {
+    supported: boolean;
+    installed: boolean;
+    busy: boolean;
+    runningInstalledCopy?: boolean;
+    replacesExistingCopy?: boolean;
+    appImage?: string;
+    error?: string;
+  };
+}
+
 const native = () => Boolean(process.send) && process.env.AKM_DESKTOP_NATIVE === "1";
 if (native())
   process.on("message", (message: { type?: string; id?: string; error?: string; data?: unknown }) => {
@@ -28,6 +57,11 @@ if (native())
  * Ask Electron's main process for the app's version and menu-entry state, to install the menu entry, to pick a folder,
  * to show a file in the file manager, or to follow a release line for its own updates.
  */
+export function desktopApp(): Promise<DesktopStatus>;
+export function desktopApp(
+  action: string,
+  params?: { start?: string; path?: string; channel?: UpdateChannel | null },
+): Promise<unknown>;
 export function desktopApp(
   action = "status",
   params: { start?: string; path?: string; channel?: UpdateChannel | null } = {},

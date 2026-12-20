@@ -7,6 +7,8 @@
  * Desktop checks nothing about an entry's content; akm's config schema does, when the entry is written.
  */
 
+import type { GetResult } from "./client";
+
 type Scalar = string | number | boolean;
 type Scope = Record<string, string | string[]>;
 
@@ -223,13 +225,7 @@ export function rulesLine(entry: ProjectEntry): string {
 }
 
 /** What `GET /api/rules/choices` returns: the rules to choose from, and where a saved project's list stands. */
-export interface RuleChoices {
-  available: Array<{ ref: string; description?: string }>;
-  /** Each ref of the project's saved list as written; `problem` says why one loads nothing. */
-  listed: Array<{ ref: string; resolved?: string; description?: string; problem?: string }>;
-  /** What `akm rules` loads for the saved project now. */
-  applies: Array<{ ref: string; description?: string }>;
-}
+export type RuleChoices = GetResult<"/rules/choices">;
 
 /** The list with the rule at `index` moved by `by` places; the list itself when that would leave it. */
 export function moveRule(rules: string[], index: number, by: -1 | 1): string[] {
@@ -282,19 +278,9 @@ export function filterLine(entry: ProjectEntry): string {
 }
 
 /** What `GET /api/projects/overview` returns: a project's effective read and write bundles with their counts. */
-export interface BundleCount {
-  count: number;
-  byType: Record<string, number>;
-}
-export interface OverviewBundle {
-  name: string;
-  configured: boolean;
-  enabled: boolean;
-  readable: boolean;
-  writable: boolean;
-  total: BundleCount | null;
-  eligible: BundleCount | null;
-}
+export type Overview = GetResult<"/projects/overview">;
+export type OverviewBundle = Overview["bundles"][number];
+export type BundleCount = NonNullable<OverviewBundle["total"]>;
 /** Why a count is missing: akm reports `null` where a bundle cannot be read or nothing is indexed in it. */
 export const COUNTS_UNKNOWN =
   "Counts unknown: akm could not count these assets (the bundle cannot be read, or nothing is indexed).";
@@ -309,12 +295,4 @@ export function assetCounts(bundles: readonly OverviewBundle[]): { total: number
     eligible += bundle.eligible.count;
   }
   return { total, eligible };
-}
-
-export interface Overview {
-  project: { name: string; prefer: Record<string, string | string[]>; write: { metadata: Record<string, unknown> } };
-  fromImplicit: boolean;
-  preferImplicit: boolean;
-  writeBundle: { name: string | null; implicit: boolean; writeBlocker: string | null };
-  bundles: OverviewBundle[];
 }

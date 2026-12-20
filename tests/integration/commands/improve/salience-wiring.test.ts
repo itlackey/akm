@@ -16,9 +16,9 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { akmImprove } from "../../../../src/commands/improve/improve";
+import type { AkmDistillResult, AkmReflectResult } from "../../../../src/commands/improve/improve-types";
 import { getAssetSalience, getConsecutiveNoOps, upsertAssetSalience } from "../../../../src/commands/improve/salience";
 import { saveConfig } from "../../../../src/core/config/config";
-import type { AkmDistillResult, AkmReflectResult } from "../../../../src/core/improve-types";
 import { akmIndex } from "../../../../src/indexer/indexer";
 import { appendEvent } from "../../../../src/storage/events";
 import { openStateDatabase } from "../../../../src/storage/state-db";

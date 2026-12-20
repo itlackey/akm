@@ -7,7 +7,7 @@
 <script lang="ts">
   import { appHref } from "./client";
   import { onMount, tick } from "svelte";
-  import { classifyEngineSkew, holdReason, skewAdvice, updateHeld } from "./engine-skew";
+  import { holdReason, skewAdvice, UNVERIFIED_RELEASE } from "./engine-skew";
   import Icon from "./Icon.svelte";
   import { harnessLabel, pluginChannel, pluginLine, pluginPlan } from "./setup-model";
   import {
@@ -29,11 +29,12 @@
   );
   const hostBusy = $derived(submitting || Boolean(data && data.host.phase !== "idle"));
   const updateBusy = $derived(submitting || Boolean(data?.desktop.menu?.busy));
-  const skew = $derived(classifyEngineSkew(data?.engine, data?.host.cli?.version));
+  const skew = $derived(data?.hostVersion?.skew);
   const upgrade = $derived(data?.host.upgrade);
   const planned = $derived(planIsFor(upgrade, channel));
-  const held = $derived(planned && updateHeld(data?.engine, upgrade));
-  const advice = $derived(skewAdvice(data?.engine, data?.host.cli?.version));
+  const held = $derived(planned && data?.hostVersion?.upgrade === "held");
+  const unverified = $derived(planned && data?.hostVersion?.upgrade === "unknown");
+  const advice = $derived(skewAdvice(data?.engine, data?.host.cli?.version, data?.hostVersion));
   const channelName = (value: string) => (value === "next" ? "prerelease" : "stable");
   const outcomes = $derived((data?.host.action?.upgrade?.plugins ?? []).filter((item) => item.outcome));
   // Desktop's own update state, from the main process (electron-updater).
@@ -248,9 +249,11 @@
                       ? "Installed"
                       : !planned
                         ? `Not checked for the ${channelName(channel)} channel`
-                        : upgrade.updateAvailable
-                          ? `Update installs ${upgrade.latestVersion}`
-                          : `Checked by AKM: no newer release on the ${channelName(channel)} channel`}
+                        : unverified
+                          ? "Update release could not be verified"
+                          : upgrade.updateAvailable
+                            ? `Update installs ${upgrade.latestVersion}`
+                            : `Checked by AKM: no newer release on the ${channelName(channel)} channel`}
           </p>
           {#if data.host.cli?.runnable && upgrade}<p class="field-hint">
               Follows the {channelName(upgrade.currentChannel ?? "")} channel{upgrade.installMethod
@@ -268,9 +271,9 @@
               onclick={() => run("install-cli", {}, "host-cli")}>Install AKM CLI</button
             >
           {:else if data.host.cli?.runnable}<button
-              aria-disabled={hostBusy || held}
-              aria-describedby={held ? "host-cli-behind" : undefined}
-              onclick={() => !held && run("upgrade-cli", {}, "host-cli")}>Update CLI & plugins</button
+              aria-disabled={hostBusy || held || unverified}
+              aria-describedby={held ? "host-cli-behind" : unverified ? "host-cli-unverified" : undefined}
+              onclick={() => !held && !unverified && run("upgrade-cli", {}, "host-cli")}>Update CLI & plugins</button
             >
             {#if data.host.cliManaged && skew === "host-older"}<button
                 class="btn-secondary"
@@ -310,11 +313,12 @@
           </p>{/if}
       </div>
       {#if held}<p class="notice notice-warn" role="status" id="host-cli-behind">
-          {holdReason(data.engine, upgrade)} Update AKM Desktop (Check for updates above){data.host.cliManaged &&
-          skew === "host-older"
+          {holdReason(data.engine, upgrade?.latestVersion)} Update AKM Desktop (Check for updates above){data.host
+            .cliManaged && skew === "host-older"
             ? ", or use Match this app's version"
             : ""}.
         </p>
+      {:else if unverified}<p class="notice notice-warn" role="status" id="host-cli-unverified">{UNVERIFIED_RELEASE}</p>
       {:else if advice.kind !== "none"}<p class="notice" role="status">{advice.text}</p>{/if}
       <p class="field-hint">
         Check runs <code>akm upgrade --check --channel {channel}</code> and Update runs

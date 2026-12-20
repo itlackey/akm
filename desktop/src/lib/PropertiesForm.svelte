@@ -21,11 +21,10 @@
     newValue = $state("");
   const present = $derived(new Map(properties.entries.map((entry) => [entry.key, entry.value])));
   const other = $derived(properties.entries.filter((entry) => !entry.known));
-  const scalar = (value: Json | undefined) => value === null || value === undefined || typeof value !== "object";
+  const scalar = (value: unknown) => value === null || value === undefined || typeof value !== "object";
   /** A value the form can show as one field: text, a number, a flag or a plain list. */
-  const expressible = (kind: string, value: Json | undefined) =>
-    kind !== "map" && (scalar(value) || Array.isArray(value));
-  const text = (value: Json | undefined) =>
+  const expressible = (kind: string, value: unknown) => kind !== "map" && (scalar(value) || Array.isArray(value));
+  const text = (value: unknown) =>
     value === undefined || value === null
       ? ""
       : Array.isArray(value) && value.every(scalar)
@@ -34,7 +33,7 @@
           ? JSON.stringify(value)
           : String(value);
   /** The value to set for what was typed; a number stays a number. */
-  function typed(raw: string, before: Json | undefined): Json {
+  function typed(raw: string, before: unknown): Json {
     return typeof before === "number" && raw.trim() !== "" && Number.isFinite(Number(raw)) ? Number(raw) : raw;
   }
   function commitText(key: string, raw: string, kind: string) {

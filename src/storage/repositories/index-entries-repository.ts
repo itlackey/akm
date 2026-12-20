@@ -13,12 +13,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseBundleRef } from "../../core/asset/asset-ref";
+import type { IndexDocument } from "../../core/asset/index-document";
 import { getMarkdownFragmentContent, hasMarkdownFragmentContent } from "../../core/asset/markdown-projection";
 import { conceptIdFromTypeName } from "../../core/asset/resolve-ref";
 import { bestEffort } from "../../core/best-effort";
 import { isPathAbsent } from "../../core/path-access";
 import { warn } from "../../core/warn";
-import type { IndexDocument } from "../../indexer/passes/metadata";
 import { buildSearchText } from "../../indexer/search/search-fields";
 import { capEmbeddingText, DEFAULT_MAX_INPUT_TOKENS } from "../../llm/embedders/remote";
 import { sha256Hex } from "../../runtime";

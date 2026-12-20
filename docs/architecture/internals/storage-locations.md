@@ -231,7 +231,7 @@ The proposal queue. A decided proposal stays as a row; archiving changes `status
 | `bundle_id` | TEXT NOT NULL | The bundle's id (its config name); partitions the queue per bundle, and follows the bundle when its directory moves |
 | `ref` | TEXT NOT NULL | `bundle//conceptId`, no fragment |
 | `status` | TEXT NOT NULL DEFAULT 'pending' | `pending`, `accepted`, `rejected`, `reverted` |
-| `source` | TEXT NOT NULL | The generator (`PROPOSAL_SOURCES`, `src/commands/proposal/proposal-types.ts`) |
+| `source` | TEXT NOT NULL | The generator (`PROPOSAL_SOURCES`, `src/proposals/proposal-types.ts`) |
 | `created_at`, `updated_at` | TEXT NOT NULL | ISO-8601 |
 | `content` | TEXT NOT NULL DEFAULT '' | The content accept writes; empty for a retire proposal |
 | `frontmatter_json` | TEXT | Frontmatter of the payload, NULL when none |
@@ -247,7 +247,7 @@ names assets by ref, never files: `changes` is `[{ ref, op, content? }]` (the pr
 change's content is the `content` column), `proposedTarget` is `{ source }` (the bundle),
 `acceptedTarget` is `{ bundle, ref, contentHash }`. A record an older akm wrote with
 `changes[].path`, `proposedTarget.root` or `acceptedTarget.root/path` is read as converted
-(`src/commands/proposal/legacy-records.ts`) and rewritten by `akm migrate apply`. A retirement
+(`src/proposals/legacy-records.ts`) and rewritten by `akm migrate apply`. A retirement
 is recorded the same way: `retiredArchive` is `{ retired: [{ ref, handle }] }` (a handle is the
 opaque name of the retirement's archive) and `retireAcceptIntent` is `{ backupContent }`; the
 old `retiredArchive.dirs` and `retireAcceptIntent.assetPath` are read as converted and rewritten

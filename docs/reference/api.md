@@ -161,11 +161,11 @@ the lease itself, with the CLI's wait. `acceptMany` and `rejectMany` are not ato
 failed id in the result carries its `code`.
 
 Reads open `index.db` and `state.db` read-only and never create or migrate them. Mutations keep the
-write leases, auditing, indexing, Git commits and possible pushes of the CLI. `feedback.record` and
-the `bundles` actions `add`, `remove`, `update` and `rename`, and `setup.apply`, run the packaged CLI as a child
-process (their validation lives in the command bodies, and `add` and `update` do network and git
-work that would block a single-threaded host); ship the complete package including its launcher,
-Node wrapper and assets. Under Node the existing invocation resolver finds `dist/cli-node.mjs`
+write leases, auditing, indexing, Git commits and possible pushes of the CLI. Feedback, task
+activation, backup pruning and setup call the same operations as the CLI in process. The `bundles`
+actions `add`, `remove`, `update`, `rename` and `index` run the packaged CLI as a child process.
+Network, Git and indexing work for bundle add, update and index can block a single-threaded host.
+Ship the complete package including its launcher, Node wrapper and assets. Under Node the existing invocation resolver finds `dist/cli-node.mjs`
 relative to the installed package; no global `akm` is needed. `AKM_LAUNCHER_NODE` names the Node
 executable the launcher uses for those children; an Electron host using its executable for Node
 children must also set `ELECTRON_RUN_AS_NODE=1` in the child's inherited environment. Never
@@ -182,11 +182,11 @@ The [workspace reference](workspace.md) lists what each operation returns and ac
 
 The package maps this namespace to `dist/workspace.js` under Bun and
 `dist/workspace-node.mjs` under Node. The Node entry registers the existing
-embedded-text loader before importing the graph. `dist/workspace.d.ts` is
-hand-written (the build emits no declarations; read models are declared `unknown`), copied like `dist/api.d.ts`, and
-`tests/contracts/workspace-surface.test.ts` keeps it in step with `src/workspace.ts`; a strict
-Node TypeScript consumer of the tarball checks it too. The existing `akm-cli/api` contract is
-unchanged.
+embedded-text loader before importing the graph. The TypeScript build generates
+`dist/workspace.d.ts` and the declarations it references from the workspace source.
+The Node entry's exports are checked against the source, and a strict Node
+TypeScript consumer checks the packed declarations. The existing `akm-cli/api`
+contract is unchanged.
 
 After `bun run build`, `bun run test:workspace-package` runs
 `tests/integration/install/workspace-package.test.ts`, which packs

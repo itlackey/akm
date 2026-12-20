@@ -32,17 +32,27 @@
 
   onMount(async () => {
     try {
-      choices = await api<RuleChoices>("/rules/choices", { project });
+      choices = await api("/rules/choices", { project });
     } catch (cause) {
       error = (cause as Error).message;
     }
   });
 
   const found = (ref: string) => choices?.listed.find((item) => item.ref === ref);
-  const describe = (ref: string) =>
-    found(ref)?.description ?? choices?.available.find((item) => item.ref === ref)?.description ?? "";
+  const describe = (ref: string) => {
+    const listed = found(ref);
+    return (
+      (listed && "description" in listed ? listed.description : undefined) ??
+      choices?.available.find((item) => item.ref === ref)?.description ??
+      ""
+    );
+  };
   /** A rule is chosen under the spelling it was listed with, which may differ from the one akm prints. */
-  const spellings = (ref: string) => rules.filter((entry) => entry === ref || found(entry)?.resolved === ref);
+  function itemResolvesTo(entry: string, ref: string) {
+    const item = found(entry);
+    return item && "resolved" in item && item.resolved === ref;
+  }
+  const spellings = (ref: string) => rules.filter((entry) => entry === ref || itemResolvesTo(entry, ref));
 
   function toggle(ref: string, on: boolean) {
     rules = on ? [...rules, ref] : rules.filter((entry) => !spellings(ref).includes(entry));

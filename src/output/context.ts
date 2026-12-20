@@ -41,6 +41,11 @@ export interface OutputMode {
   outputPath?: string;
 }
 
+/** Projection for curate attribution, including the agent affordances in the brief view. */
+export function curateAttributionProjection(mode: Pick<OutputMode, "detail" | "shape">): "agent" | "normal" | "full" {
+  return mode.shape === "agent" || mode.detail === "brief" ? "agent" : mode.detail;
+}
+
 export interface OutputDefaults {
   format?: OutputFormat | "json" | "yaml" | "text";
   detail?: DetailLevel | "brief" | "normal" | "full";

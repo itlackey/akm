@@ -218,6 +218,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
     bundles: ["wiki", "notes"],
     beliefs: ["superseded"],
     use: { since: ago(90), source: "user" },
+    usePolicy: { recentDays: 30, oldDays: 180 },
     kinds: ["xref"],
     nodes: {
       ref: [
@@ -234,6 +235,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
       belief: [-1, 0, -1, -1, -1, -1, -1],
       shows: [9, 0, 2, 0, 0, 1, 0],
       lastShownAt: [ago(2), null, ago(60), null, null, ago(10), null],
+      useClass: ["recent", "unread", "earlier", "new", "unread", "recent", "unread"],
       modifiedAt: [ago(5), ago(400), ago(30), ago(20), ago(500), ago(1), ago(900)],
       positive: [1, 0, 0, 0, 0, 0, 0],
       negative: [0, 0, 0, 2, 0, 0, 0],

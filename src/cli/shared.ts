@@ -13,13 +13,13 @@ import { type ArgsDef, type CommandContext, type CommandDef, defineCommand } fro
 import { stringify as yamlStringify } from "yaml";
 import { assertNever } from "../core/assert";
 import { AkmError, type NotFoundErrorCode, UsageError } from "../core/errors";
+import { parseAllFlagValues } from "../core/invocation";
 import { getOutputMode, type OutputFormat, type OutputMode } from "../output/context";
 import { renderGenericMarkdown, renderGenericText } from "../output/generic-render";
 import { getMdRendererHandler } from "../output/render-registry";
 import { shapeForCommand } from "../output/shapes";
 import { deliverRendered } from "../output/stdout";
 import { formatPlain, outputJsonl } from "../output/text";
-import { parseAllFlagValues } from "./invocation";
 import { hasSubcommand } from "./parse-args";
 import { setUsageChildExit, setUsageError, setUsageErrorCode } from "./usage-kinds";
 

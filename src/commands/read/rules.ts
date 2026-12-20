@@ -11,8 +11,6 @@
  */
 
 import path from "node:path";
-import { getStringArg, PROJECT_ARG } from "../../cli/parse-args";
-import { defineJsonCommand, output, parseAllFlagValues } from "../../cli/shared";
 import type { IndexDocument } from "../../core/adapter/types";
 import { stashDirFor } from "../../core/asset/asset-placement";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
@@ -31,8 +29,6 @@ import { resolveReadSources } from "../../indexer/read-preflight";
 import { indexRowEntry } from "../../indexer/scan/drain-dir";
 import { appliesUnder } from "../../indexer/search/db-search";
 import { insertUsageEvent, resolveUsageEventSource } from "../../indexer/usage/usage-events";
-import { registerMdRenderer } from "../../output/render-registry";
-import { formatRulesText } from "../../output/text/rules";
 import { TELEMETRY_BUSY_TIMEOUT_MS } from "../../storage/repositories/index-db";
 import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
 import { withStateDbTelemetry } from "../../storage/state-db";
@@ -42,8 +38,10 @@ import {
   normalizeScopeFilters,
   parseScopeFilterFlags,
   parseSearchSource,
+  projectContext,
+  stampedProject,
+  withProjectDefaults,
 } from "./search";
-import { fromValues, projectContext, scopeFilterArg, stampedProject, withProjectDefaults } from "./search-cli";
 
 export interface RuleItem {
   ref: string;
@@ -272,31 +270,3 @@ function recordRulesUsage(load: {
     /* telemetry is fire-and-forget */
   }
 }
-
-export const rulesCommand = defineJsonCommand({
-  meta: {
-    name: "rules",
-    description:
-      "The rules that apply here, in full: the project's and the shared ones, read from the files of the project's bundles (its `from`, else the default bundle and its write bundle)",
-  },
-  args: {
-    from: {
-      type: "string",
-      description: "Bundle name (repeatable); default: the project's from, else the default bundle",
-    },
-    filter: scopeFilterArg,
-    ...PROJECT_ARG,
-  },
-  async run({ args }) {
-    output(
-      "rules",
-      akmRules({
-        from: fromValues(args.from),
-        filters: parseAllFlagValues("--filter"),
-        project: getStringArg(args, "project"),
-      }),
-    );
-  },
-});
-
-registerMdRenderer("rules", (result) => formatRulesText(result as RulesResult));

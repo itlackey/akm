@@ -193,12 +193,14 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     ...chain,
     beliefs: ["superseded"],
     use: { since: days(90), source: "user" },
+    usePolicy: { recentDays: 30, oldDays: 180 },
     feedback: { since: days(90), source: "user" },
     nodes: {
       ...chain.nodes,
       belief: [0, ...new Array(N - 1).fill(-1)],
       shows: new Array(N).fill(3),
       lastShownAt: new Array(N).fill(days(2)),
+      useClass: new Array(N).fill("recent"),
       modifiedAt: new Array(N).fill(days(10)),
     },
   };

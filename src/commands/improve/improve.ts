@@ -19,15 +19,7 @@ import { type AkmConfig, bundlesToSourceEntries, loadConfig } from "../../core/c
 import { collectCredentialValues } from "../../core/config/credentials";
 import { ConfigError, rethrowIfTestIsolationError, UsageError } from "../../core/errors";
 import type { LockOwnership } from "../../core/file-lock";
-import type {
-  AkmImproveResult,
-  ImproveActionMode,
-  ImproveActionResult,
-  ImproveEligibleRef,
-  ImproveIndexSnapshot,
-  ImproveMemoryCleanupResult,
-} from "../../core/improve-types";
-import { classifyImproveAction, foldDistillSkipped } from "../../core/improve-types";
+import { classifyImproveAction, type ImproveActionMode } from "../../core/improve-action";
 import { resolveMutationTarget } from "../../core/mutation-target";
 import { getDbPath, getStashLocksDir, getStateDbPathInDataDir } from "../../core/paths";
 import { redactSensitiveText } from "../../core/redaction";
@@ -46,6 +38,7 @@ import { countPendingMemoriesNeedingDecision } from "../../indexer/passes/memory
 import { resolveEntryContent, resolveSourceEntries } from "../../indexer/search/search-source";
 import { installLlmUsagePersistence } from "../../llm/usage-persist";
 import { type LlmUsageRecord, withLlmStage } from "../../llm/usage-telemetry";
+import type { EligibilitySource } from "../../proposals/proposal-types";
 import {
   isGitBackedStash,
   listGitChangedPaths,
@@ -62,7 +55,6 @@ import { openStateDatabase, openStateReadSnapshot } from "../../storage/state-db
 import { summarizeLlmUsageRecordsCrossTab } from "../health/llm-usage";
 import { type AcceptCommitCollector, commitCollectedAccepts } from "../proposal/accept";
 import { type DrainResult, drainProposals } from "../proposal/drain";
-import type { EligibilitySource } from "../proposal/proposal-types";
 import { type AutonomyLane, describeGatedLanes, isAutonomyLaneAllowed } from "./autonomy-gate";
 import { akmDistill } from "./distill";
 import {
@@ -85,6 +77,14 @@ import {
   resolveImprovePlan,
   resolveImproveStrategy,
 } from "./improve-strategies";
+import type {
+  AkmImproveResult,
+  ImproveActionResult,
+  ImproveEligibleRef,
+  ImproveIndexSnapshot,
+  ImproveMemoryCleanupResult,
+} from "./improve-types";
+import { foldDistillSkipped } from "./improve-types";
 import { buildImproveUsageReport } from "./improve-usage-report";
 import { improveLockPath, releaseImproveLock, tryAcquireImproveLock } from "./locks";
 import { runImproveLoopStage, runImprovePostLoopStage } from "./loop-stages";

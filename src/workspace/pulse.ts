@@ -8,15 +8,15 @@
  * range is only claimed when there is enough data to have a usual.
  */
 
-import { metricsWindow, readLlmRows, readUsageRows } from "../commands/metrics/metrics-cli";
+import { metricsWindow, readLlmRows, readUsageRows } from "../commands/metrics/metrics";
 import type { MetricsUsageRow } from "../commands/metrics/types";
-import { proposalWaitingSince } from "../commands/proposal/proposal-types";
+import { listStateProposals } from "../commands/proposal/read-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { defaultConnection, loadConfig } from "../core/config/config";
+import { proposalWaitingSince } from "../proposals/proposal-types";
 import { learningStatus } from "../setup/learning";
 import { queryImproveRuns } from "../storage/repositories/improve-runs-repository";
-import { listStateProposals } from "../storage/repositories/proposals-repository";
 import { queryTaskHistory } from "../storage/repositories/task-history-repository";
 import { againstUsual, classifyOutcome, MIN_USUAL_WEEKS } from "./derive";
 import { isUserSearch, missesFromRows } from "./misses";

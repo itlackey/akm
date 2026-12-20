@@ -10,7 +10,8 @@
  */
 
 import fs from "node:fs";
-import { convertLegacyProposalMetadata, isLegacyProposalMetadata } from "../../../commands/proposal/legacy-records";
+import { loadLegacyProposalBundles } from "../../../commands/proposal/read-records";
+import { convertLegacyProposalMetadata, isLegacyProposalMetadata } from "../../../proposals/legacy-records";
 import type { Database } from "../../../storage/database";
 import {
   classifyStateDbError,
@@ -67,7 +68,11 @@ function oldRecords(db: Database): OldRecord[] {
     }
     if (typeof meta !== "object" || meta === null || Array.isArray(meta)) continue;
     if (!isLegacyProposalMetadata(meta as Record<string, unknown>)) continue;
-    const converted = convertLegacyProposalMetadata(meta as Record<string, unknown>, row.ref);
+    const converted = convertLegacyProposalMetadata(
+      meta as Record<string, unknown>,
+      row.ref,
+      loadLegacyProposalBundles,
+    );
     found.push({ id: row.id, metadata: JSON.stringify(converted.meta) });
   }
   return found;

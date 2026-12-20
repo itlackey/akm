@@ -3,12 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * Proposal domain types — a dependency-free leaf, so the storage repository
- * and the validators can share `Proposal` without importing each other.
+ * Shared proposal types and queue helpers used by storage, validators, and command code.
  */
 
-import type { StashEntryScope } from "../../core/adapter/types";
-import type { AssetRef } from "../../core/asset/resolve-ref";
+import type { AssetRef } from "../core/asset/resolve-ref";
+import type { StashEntryScope } from "../core/asset/scope";
 
 /**
  * The eligibility lane that selected an asset for an improve run, carried on

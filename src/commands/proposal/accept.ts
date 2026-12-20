@@ -23,7 +23,6 @@ import { stateBundleId } from "../../core/bundle-at-dir";
 import { groupBy, toErrorMessage } from "../../core/common";
 import { type AkmConfig, loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
-import type { MemoryPruneCandidate } from "../../core/improve-types";
 import { withAssetMutationLease } from "../../core/index-writer-lock";
 import { runBaseChecks } from "../../core/lint/base-linter";
 import type { LintIssue, LintIssueType } from "../../core/lint/types";
@@ -42,15 +41,6 @@ import {
 } from "../../core/write-source";
 import { sameScope, scopeFromFrontmatter } from "../../indexer/passes/metadata";
 import { resolveSourceEntries, sourcePaths } from "../../indexer/search/search-source";
-import { upsertProposal } from "../../storage/repositories/proposals-repository";
-import { schedulerEnabledRefs, setSchedulerRefEnabled } from "../../tasks/activation-config";
-import { withSchedulerLock } from "../../tasks/scheduler-lock";
-import { pkgVersion } from "../../version";
-import { contentHash } from "../improve/content-hash";
-import { writeSupersededEdge } from "../improve/memory/memory-belief";
-import { derivedTwinOf, retireCleanupCandidate } from "../improve/memory/memory-improve";
-import { akmTasksDisable, akmTasksEnable, inspectTaskSchedulerBindings } from "../tasks/tasks";
-import { formatNewAssetDiff, formatRetireDiff, formatUnifiedDiff } from "./diff-format";
 import {
   isAutomatedProposalSource,
   isRetireProposal,
@@ -59,7 +49,17 @@ import {
   proposalContent,
   type RetireAcceptIntent,
   type RetirementMetadata,
-} from "./proposal-types";
+} from "../../proposals/proposal-types";
+import { upsertProposal } from "../../storage/repositories/proposals-repository";
+import { schedulerEnabledRefs, setSchedulerRefEnabled } from "../../tasks/activation-config";
+import { withSchedulerLock } from "../../tasks/scheduler-lock";
+import { pkgVersion } from "../../version";
+import { contentHash } from "../improve/content-hash";
+import type { MemoryPruneCandidate } from "../improve/improve-types";
+import { writeSupersededEdge } from "../improve/memory/memory-belief";
+import { derivedTwinOf, retireCleanupCandidate } from "../improve/memory/memory-improve";
+import { akmTasksDisable, akmTasksEnable, inspectTaskSchedulerBindings } from "../tasks/tasks";
+import { formatNewAssetDiff, formatRetireDiff, formatUnifiedDiff } from "./diff-format";
 import {
   assertPending,
   type GateDecisionInput,

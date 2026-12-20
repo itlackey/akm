@@ -18,6 +18,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { contentHash } from "../../../../src/commands/improve/content-hash";
+import type { ImproveEligibleRef } from "../../../../src/commands/improve/improve-types";
 import { type ImproveLedgerOutcome, type ImproveLedgerRow, ledgerKey } from "../../../../src/commands/improve/ledger";
 import {
   buildSnapshotManifest,
@@ -29,7 +30,6 @@ import { typeForStashDir } from "../../../../src/core/asset/asset-placement";
 import { listAssets } from "../../../../src/core/assets/read";
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import type { ImproveEligibleRef } from "../../../../src/core/improve-types";
 import { appendEvent } from "../../../../src/storage/events";
 import { nextEligibleAt, recordImproveLedger } from "../../../../src/storage/repositories/improve-ledger-repository";
 import { openStateDatabase } from "../../../../src/storage/state-db";

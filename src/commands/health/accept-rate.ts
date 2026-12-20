@@ -14,7 +14,7 @@
  */
 
 import { resolveStashDir } from "../../core/common";
-import { isProceduralRejection } from "../proposal/proposal-types";
+import { isProceduralRejection } from "../../proposals/proposal-types";
 import { listProposals, listProposalsReadOnly, type ProposalsContext } from "../proposal/repository";
 
 export interface AcceptRateEntry {

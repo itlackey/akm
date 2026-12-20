@@ -13,7 +13,6 @@ import { closestMatch } from "../../core/closest-match";
 import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
 import { ConfigError, NotFoundError, rethrowIfTestIsolationError, UsageError } from "../../core/errors";
-import type { ImproveEligibleRef, ImproveIndexSnapshot } from "../../core/improve-types";
 import { isPathAbsent } from "../../core/path-access";
 import { getDbPath } from "../../core/paths";
 import { KNOWN_TYPES } from "../../core/recognition-util";
@@ -33,6 +32,7 @@ import { getUtilityScoresByIds } from "../../storage/repositories/index-utility-
 import { SqliteReadSnapshotUnavailableError } from "../../storage/sqlite-read-snapshot";
 import { isDistillRefusedInputType } from "./distill";
 import { isStrategyFilteredForAllPasses } from "./improve-strategies";
+import type { ImproveEligibleRef, ImproveIndexSnapshot } from "./improve-types";
 import { indexedAsset, plannedAsset } from "./indexed-asset";
 import { parseMemoryRef } from "./memory/derived-ref";
 

@@ -12,9 +12,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { akmImprove } from "../../../src/commands/improve/improve";
+import type { AkmDistillResult, AkmReflectResult } from "../../../src/commands/improve/improve-types";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { saveConfig } from "../../../src/core/config/config";
-import type { AkmDistillResult, AkmReflectResult } from "../../../src/core/improve-types";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { appendEvent } from "../../../src/storage/events";
 import { listImproveLedgerRows } from "../../../src/storage/repositories/improve-ledger-repository";

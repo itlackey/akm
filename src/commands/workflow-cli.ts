@@ -10,13 +10,14 @@
  * with `akm lint --type workflows`.
  */
 
-import { getStringArg, parseNonNegativeIntFlag, parseTimeoutValue } from "../cli/parse-args";
+import { getStringArg } from "../cli/parse-args";
 import { defineGroupCommand, defineJsonCommand, EXIT_CODES, output, outputWithExitCode } from "../cli/shared";
 import { armAbortDeadline } from "../core/abort-deadline";
 import { assertFlatAssetName, combineCreatePath, normalizeCreateSubPath } from "../core/asset/asset-create";
 import { NotFoundError, TransientError, type TransientErrorCode, UsageError } from "../core/errors";
 import { stdout } from "../core/stdio";
 import { warn } from "../core/warn";
+import { parseNonNegativeIntFlag, parseTimeoutValue } from "../execution/flag-values";
 import { WORKFLOW_MAX_TIMEOUT_MS } from "../execution/resource-limits";
 import { assertWorkflowMarkdownName, createWorkflowAsset, getWorkflowTemplate } from "../workflows/authoring/authoring";
 import type { WorkflowParameterFlag } from "../workflows/ir/params";

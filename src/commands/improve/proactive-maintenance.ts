@@ -14,7 +14,7 @@
  */
 
 import type { AkmConfig } from "../../core/config/config";
-import type { ImproveEligibleRef } from "../../core/improve-types";
+import type { ImproveEligibleRef } from "./improve-types";
 import { untaggedMemoriesFirst } from "./memory-enrichment";
 import { computeSalience } from "./salience";
 

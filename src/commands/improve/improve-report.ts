@@ -17,7 +17,6 @@
  */
 
 import { NotFoundError, UsageError } from "../../core/errors";
-import { decodeImproveResult } from "../../core/improve-result";
 import { LLM_USAGE_EVENT } from "../../llm/usage-persist";
 import { type EventsContext, readEvents } from "../../storage/events";
 import {
@@ -29,6 +28,7 @@ import { withStateDb } from "../../storage/state-db";
 import { parseHealthSince } from "../health";
 import { summarizeLlmUsageCrossTab } from "../health/llm-usage";
 import type { LlmUsageCrossTabRow } from "../health/types";
+import { decodeImproveResult } from "./improve-result";
 import type { UsageReportNoCallRow } from "./improve-usage-report";
 
 const PRE_USAGE_REPORT_NOTE = "eligibility reasons unavailable for runs recorded before 0.9.15";

@@ -12,7 +12,6 @@
  * only when the syntax changes.
  */
 
-import { parseTimeoutValue } from "../../cli/parse-args";
 import { bundleRefToString, parseBundleRef } from "../../core/asset/asset-ref";
 import {
   asRecord,
@@ -25,6 +24,7 @@ import {
 } from "../../core/asset/bounded-task-document";
 import { isSecretRefToken, parseSecretSpec, REF_TOKEN_RE } from "../../core/ref-token";
 import { warnOnce } from "../../core/warn";
+import { parseTimeoutValue } from "../../execution/flag-values";
 import type { InputContract } from "../../execution/input-contract";
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
 import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";

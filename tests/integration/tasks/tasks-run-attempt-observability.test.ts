@@ -8,8 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { shouldBypassConfigStartup } from "../../../src/cli";
-import { createParsedInvocation } from "../../../src/cli/invocation";
 import { computeTaskWindowRates } from "../../../src/commands/health/windows";
+import { createParsedInvocation } from "../../../src/core/invocation";
 import type { SpawnFn } from "../../../src/core/subprocess";
 import { buildTaskRunId, openLogsDatabase, queryTaskLogs } from "../../../src/storage/logs-db";
 import {

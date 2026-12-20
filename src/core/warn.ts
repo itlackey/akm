@@ -14,13 +14,13 @@
  * console output, so logs remain available for post-run inspection.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import { stderr } from "./stdio";
 
 let quiet = false;
-/** Calls inside {@link withQuiet}; counted so overlapping calls cannot leave the flag flipped. */
-let quietScopes = 0;
+const quietScope = new AsyncLocalStorage<boolean>();
 let verbose = false;
 let logFilePath: string | undefined;
 
@@ -51,22 +51,12 @@ export function resetQuiet(): void {
 }
 
 export function isQuiet(): boolean {
-  return quiet || quietScopes > 0;
+  return quiet || quietScope.getStore() === true;
 }
 
-/**
- * Run `fn` with stderr diagnostics suppressed (the log file sink still
- * receives them), then restore. For in-process callers (`src/api.ts`) that
- * must stay silent without touching the host's `--quiet` state: a depth count
- * rather than save/restore of the flag keeps overlapping async calls correct.
- */
-export async function withQuiet<T>(fn: () => Promise<T>): Promise<T> {
-  quietScopes++;
-  try {
-    return await fn();
-  } finally {
-    quietScopes--;
-  }
+/** Suppress stderr diagnostics for this call only. The log file sink still receives them. */
+export function withQuiet<T>(fn: () => Promise<T>): Promise<T> {
+  return quietScope.run(true, fn);
 }
 
 /**

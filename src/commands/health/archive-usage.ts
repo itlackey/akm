@@ -26,8 +26,8 @@ import fs from "node:fs";
 import path from "node:path";
 // asset-io: base the size of the folder a directory bundle keeps its retirements in, as health always measured it
 import { MEMORY_ARCHIVE_REL } from "../../core/adapter/directory-archive";
-import { toPosix } from "../../core/common";
 import { checkGitPathSafety, isGitBackedStash } from "../../core/git-path-safety";
+import { toPosix } from "../../core/recognition-util";
 import { MAX_WALK_ENTRIES, sizeOfPath } from "./data-dir-usage";
 import type { HealthCheckResult } from "./types";
 

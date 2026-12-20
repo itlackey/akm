@@ -44,6 +44,7 @@ import {
   seed,
   sha256,
   useSandbox,
+  withUnavailableAkm,
 } from "./workspace-behaviour-helpers";
 
 useSandbox();
@@ -166,6 +167,43 @@ describe("feedback", () => {
     );
     writeSandboxConfig({ ...loadConfig(), feedback: { requireReason: false } });
     await feedback.record({ ref: "stash//knowledge/guide", signal: "negative" });
+  });
+
+  test("feedback reloads an inherited requirement after the host has read the config", async () => {
+    await seed();
+    const file = getConfigPath();
+    const base = path.join(path.dirname(file), "inherited.json");
+    const writeBase = (requireReason: boolean) =>
+      fs.writeFileSync(base, JSON.stringify({ configVersion: "0.9.0", feedback: { requireReason } }));
+    writeBase(false);
+    const local = JSON.parse(fs.readFileSync(file, "utf8"));
+    delete local.feedback;
+    fs.writeFileSync(file, JSON.stringify({ ...local, extends: "./inherited.json" }));
+    resetConfigCache();
+    expect(loadConfig().feedback?.requireReason).toBe(false);
+    writeBase(true);
+    await expectUsage(() => feedback.record({ ref: "stash//knowledge/guide", signal: "negative" }));
+  });
+
+  test("records in process, omits a blank reason and masks URL credentials in the result and errors", async () => {
+    await seed();
+    const ref = "knowledge/guide";
+    const url = "https://example.test/guide?token=private-token";
+    await withUnavailableAkm(async () => {
+      await withEnv({ AKM_EVENT_SOURCE: undefined }, async () => {
+        expect(await feedback.record({ ref, signal: "positive", reason: "  " })).toMatchObject({
+          reason: null,
+          rankingUpdate: { applied: true },
+        });
+        expect(process.env.AKM_EVENT_SOURCE).toBeUndefined();
+      });
+      const result = await feedback.record({ ref, signal: "positive", reason: `See ${url} for more` });
+      expect(result.reason).toContain("example.test/guide");
+      expect(result.reason).not.toContain("private-token");
+      const error = await expectUsage(() => feedback.record({ ref, signal: "positive", tags: [`bad-key:${url}`] }));
+      expect(error.message).toContain("example.test/guide");
+      expect(error.message).not.toContain("private-token");
+    });
   });
 
   test("a suggested fix needs at least one pair and at most ten", async () => {
@@ -443,6 +481,43 @@ describe("bundle settings and config", () => {
     // `bundle update` writes only the lockfile, so the config guard does not apply.
     await bundles.update({ bundle: "stash" });
     expect(fs.readFileSync(configPath, "utf8")).toBe(before);
+  });
+
+  test("the config view retains inherited and redacted connection fields with their provenance", async () => {
+    await writableConfig();
+    const basePath = path.join(path.dirname(getConfigPath()), "shared-connections.json");
+    fs.writeFileSync(
+      basePath,
+      JSON.stringify({
+        connections: {
+          shared: { endpoint: "http://localhost:11434/v1", models: { fast: "local-model" }, requestOption: 42 },
+          env: { endpoint: "http://localhost:11434/v1", timeoutMs: 2000, apiKey: "$MODEL_KEY", requestOption: 42 },
+        },
+      }),
+    );
+    writeSandboxConfig({ extends: "./shared-connections.json" });
+    const view = config.get();
+    expect(view.connections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "shared",
+          inherited: true,
+          models: { fast: "local-model" },
+          requestOption: 42,
+        }),
+        expect.objectContaining({
+          name: "env",
+          inherited: true,
+          source: "extends:./shared-connections.json",
+          endpoint: "[redacted]",
+          timeoutMs: "[redacted]",
+          requestOption: "[redacted]",
+        }),
+      ]),
+    );
+    expect(view.connections.find((connection) => connection.name === "env")?.apiKey).toBeUndefined();
+    expect(view.connectionWarnings).toHaveProperty("env");
+    expect(view.connectionWarnings).not.toHaveProperty("shared");
   });
 
   test("local settings preserve inherited configuration and do not flatten the effective config", async () => {

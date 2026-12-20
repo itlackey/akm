@@ -96,6 +96,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { akmHealth } from "../../src/commands/health";
+import { listStateProposals } from "../../src/commands/proposal/read-records";
 import { createProposal as createProposalImpl } from "../../src/commands/proposal/repository";
 import { akmTasksSync, akmTasksSyncPlan } from "../../src/commands/tasks/tasks";
 import { stateBundleId } from "../../src/core/bundle-at-dir";
@@ -130,7 +131,6 @@ import { countLinksByKind, readEntryLinks } from "../../src/storage/repositories
 import { getMeta, setMeta } from "../../src/storage/repositories/index-meta-repository";
 import { VACUUM_PENDING_META } from "../../src/storage/repositories/index-schema";
 import { getEmbeddingCount } from "../../src/storage/repositories/index-vec-repository";
-import { listStateProposals } from "../../src/storage/repositories/proposals-repository";
 import { upsertTaskHistory } from "../../src/storage/repositories/task-history-repository";
 import { openStateDatabase } from "../../src/storage/state-db";
 import { setSchedulerRefEnabled } from "../../src/tasks/activation-config";
@@ -614,7 +614,9 @@ describe("previous-release corpus — upgrade must not break reads", () => {
           const listDb = openStateDatabase();
           try {
             expect(() => {
-              listed = listStateProposals(listDb, { bundleId: stateBundleId(path.resolve(stash)) });
+              listed = listStateProposals(listDb, {
+                bundleId: stateBundleId(path.resolve(stash)),
+              });
             }).not.toThrow();
           } finally {
             listDb.close();

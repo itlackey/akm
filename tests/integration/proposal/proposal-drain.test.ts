@@ -19,7 +19,6 @@ import {
   getProposal,
   listProposals,
   type Proposal,
-  proposalContent,
   proposalContentHash,
   recordGateDecision,
 } from "../../../src/commands/proposal/repository";
@@ -29,6 +28,7 @@ import type { AkmConfig } from "../../../src/core/config/config";
 import { writeTargetAt } from "../../../src/core/write-source";
 import type { RunnerSpec } from "../../../src/integrations/agent/runner";
 import type { ChatCompletionConfig } from "../../../src/llm/client";
+import { proposalContent } from "../../../src/proposals/proposal-types";
 import type { EventsContext } from "../../../src/storage/events";
 import { getImproveLedgerRow } from "../../../src/storage/repositories/improve-ledger-repository";
 import { openStateDatabase, withStateDb } from "../../../src/storage/state-db";

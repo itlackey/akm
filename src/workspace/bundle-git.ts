@@ -13,7 +13,7 @@ import { gitCredentialEnvironment } from "../registry/resolve";
 import { gitBundleCheckout, gitCredentialFor } from "../sources/providers/git-checkout";
 import { parseGitRepoUrl } from "../sources/providers/git-provider";
 import { fetchBundle, GitStashPushError, pushBundle } from "../sources/providers/git-pull";
-import { readBundleGitStatus } from "./git-read";
+import { readBundleGitStatus } from "../sources/providers/git-read";
 
 function selectedBundle(selector?: string) {
   const config = loadConfig();

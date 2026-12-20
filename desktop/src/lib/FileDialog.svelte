@@ -6,9 +6,9 @@
 
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
-  import { api } from "./client";
+  import { apiPost } from "./client";
   import { ancestorPaths, directoryKey } from "./library-files-model";
-  import type { FileRequest, TreeNode } from "./library-files-model";
+  import type { FileActionResult, FileRequest, TreeNode } from "./library-files-model";
   import { FileTreeState } from "./file-tree-state.svelte";
   import FileTree from "./FileTree.svelte";
   let {
@@ -19,11 +19,7 @@
   }: {
     request: FileRequest;
     bundles: string[];
-    onDone: (
-      request: FileRequest,
-      result: Record<string, unknown>,
-      destination: { bundle: string; path: string },
-    ) => void;
+    onDone: (request: FileRequest, result: FileActionResult, destination: { bundle: string; path: string }) => void;
     onCancel: () => void;
   } = $props();
   const tree = new FileTreeState();
@@ -89,22 +85,14 @@
     try {
       const result =
         request.kind === "delete"
-          ? await api<Record<string, unknown>>(
-              "/desktop/files/delete",
-              {},
-              { bundle: request.bundle, path: request.path },
-            )
-          : await api<Record<string, unknown>>(
-              `/desktop/files/${request.kind === "copy" ? "copy" : "move"}`,
-              {},
-              {
-                bundle: request.bundle,
-                from: request.path,
-                toBundle: destination.bundle,
-                folder: destination.path,
-                name: request.kind === "copy" ? name : request.name,
-              },
-            );
+          ? await apiPost("/desktop/files/delete", { bundle: request.bundle, path: request.path })
+          : await apiPost(`/desktop/files/${request.kind === "copy" ? "copy" : "move"}`, {
+              bundle: request.bundle,
+              from: request.path,
+              toBundle: destination.bundle,
+              folder: destination.path,
+              name: request.kind === "copy" ? name : request.name,
+            });
       onDone(request, result, destination);
     } catch (cause) {
       error = (cause as Error).message;

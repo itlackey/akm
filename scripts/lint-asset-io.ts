@@ -230,7 +230,7 @@ const IO_ALLOWED: ReadonlyArray<readonly [prefix: string, reason: Reason | "adap
   ["src/commands/health/data-dir-usage.ts", "disk-usage"],
   ["src/commands/health/archive-usage.ts", "disk-usage"],
   ["src/commands/health/plugin-staleness.ts", "install"],
-  ["src/commands/backups-cli.ts", "state"],
+  ["src/commands/backups.ts", "state"],
   ["src/commands/completions.ts", "host"],
   ["src/output/stdout.ts", "host"],
   ["src/core/asset/stash-meta.ts", "bundle-meta"],

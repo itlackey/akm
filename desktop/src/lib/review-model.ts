@@ -2,19 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import type { Proposal, ProposalQueue, WriteResult } from "./types";
+import type { PostResult } from "./client";
+import type { Proposal, ProposalDetail, ProposalQueue } from "./types";
 
-export interface ReviewQueue extends ProposalQueue {
-  fullCount?: number;
-  backlog?: Array<{ source: string; underDay: number; underWeek: number; older: number; unknown: number }>;
-}
-export interface ReviewProposal extends Proposal {
-  createdAt?: string;
-  sourceRun?: string;
-  decider?: string | null;
-  gateDecision?: { outcome: string; reason?: string; judgeReason?: string } | null;
-  proposedTarget?: { source: string } | null;
-}
+export type ReviewQueue = ProposalQueue;
+export type ReviewProposal = Proposal | ProposalDetail["proposal"];
 export const ageBands = {
   underDay: "Under 1 day",
   underWeek: "1–7 days",
@@ -59,7 +51,11 @@ export function text(value: unknown, fallback = "Not recorded"): string {
 /** Why a proposal was made, as far as it is on record: its own reason, a retirement's judge reason, or the quality judge's sentence. */
 export function proposalReason(p: ReviewProposal): string {
   const retirement = record(p.retirement);
-  return p.reason || (p.retirement ? text(retirement.judgeReason, "") : "") || (p.gateDecision?.judgeReason ?? "");
+  return (
+    text(record(p).reason, "") ||
+    (p.retirement ? text(retirement.judgeReason, "") : "") ||
+    (p.gateDecision?.judgeReason ?? "")
+  );
 }
 const noCommitSaid: Record<string, string> = {
   "not-git": "This bundle is not a Git repository, so nothing was saved to Git history.",
@@ -183,20 +179,25 @@ export interface BatchOutcome {
   selected: string[];
 }
 /** An id the result does not mention was not reported decided, so it stays selected as a failure. */
-export function batchOutcome(ids: string[], result: Pick<WriteResult, "results">): BatchOutcome {
+export function batchOutcome(
+  ids: string[],
+  result: Pick<PostResult<"/proposals/accept" | "/proposals/reject">, "results">,
+): BatchOutcome {
   const byId = new Map((result.results ?? []).map((r) => [r.id, r]));
   const done: string[] = [];
   const failed: BatchOutcome["failed"] = [];
   for (const id of ids) {
     const r = byId.get(id);
     if (r?.ok) done.push(id);
-    else
+    else {
+      const ref = record(r).ref;
       failed.push({
         id,
-        ...(r?.ref ? { ref: r.ref } : {}),
+        ...(typeof ref === "string" && ref ? { ref } : {}),
         error: r?.error ?? "The result did not report this proposal.",
         ...(r?.code ? { code: r.code } : {}),
       });
+    }
   }
   return { done, failed, selected: failed.map((f) => f.id) };
 }

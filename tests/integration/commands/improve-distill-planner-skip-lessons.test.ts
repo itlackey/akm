@@ -34,10 +34,10 @@ import {
   isDistillRefusedInputType,
 } from "../../../src/commands/improve/distill";
 import { akmImprove } from "../../../src/commands/improve/improve";
+import type { AkmDistillResult, AkmReflectResult } from "../../../src/commands/improve/improve-types";
 import type { AkmReflectOptions } from "../../../src/commands/improve/reflect";
 import { stashDirFor } from "../../../src/core/asset/asset-placement";
 import { saveConfig } from "../../../src/core/config/config";
-import type { AkmDistillResult, AkmReflectResult } from "../../../src/core/improve-types";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { appendEvent } from "../../../src/storage/events";
 import { withTestImproveLlm } from "../../_helpers/improve-config";

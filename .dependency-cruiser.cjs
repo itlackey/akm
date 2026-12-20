@@ -1,7 +1,7 @@
 // Import-direction rules for src/, checked by `bun run lint`:
 //   depcruise src --config .dependency-cruiser.cjs --output-type err-long
-// Each rule's `comment` says what to do when it fires. An exception is a path in a
-// rule's list. It may only be removed, when the import it covers is gone; none is added.
+// Each rule's `comment` says what to do when it fires.
+// Exception lists only shrink. Remove an exception when its import is gone.
 const exact = (paths) => paths.map((p) => `^${p.replace(/[.]/g, "\\.")}$`);
 const HOSTS = "^src/(cli\\.ts|cli/|output/|workspace/|workspace\\.ts|api\\.ts)|-cli\\.ts$";
 const OPERATIONS = "^src/(commands|setup|migrate)/";
@@ -11,6 +11,13 @@ const CLI_COMPOSITION = "^src/(cli\\.ts|cli/)|-cli\\.ts$";
 module.exports = {
   forbidden: [
     {
+      name: "proposals-remain-a-leaf",
+      comment: "Keep shared proposal types and legacy decoding independent of operations, storage, and host policy.",
+      severity: "error",
+      from: { path: "^src/proposals/" },
+      to: { path: [HOSTS, OPERATIONS, DOMAIN, "^src/storage/"], reachable: true },
+    },
+    {
       name: "R1-storage-points-down",
       comment: "src/storage imports nothing above it (hosts, operations, domain). Move the shared type down into src/core.",
       severity: "error",
@@ -18,14 +25,10 @@ module.exports = {
         path: "^src/storage/",
         pathNot: exact([
           "src/storage/repositories/index-entries-repository.ts",
-          "src/storage/repositories/index-entry-mapper.ts",
-          "src/storage/repositories/index-entry-types.ts",
           "src/storage/repositories/index-fts-repository.ts",
           "src/storage/repositories/index-layout-repository.ts",
           "src/storage/repositories/index-links-repository.ts",
-          "src/storage/repositories/index-meta-repository.ts",
           "src/storage/repositories/index-vec-repository.ts",
-          "src/storage/repositories/proposals-repository.ts",
           "src/storage/repositories/workflow-runs-repository.ts",
         ]),
       },
@@ -39,17 +42,7 @@ module.exports = {
         pathNot: [
           CLI_COMPOSITION,
           ...exact([
-            "src/api.ts",
             "src/commands/doctor-aliases.ts",
-            "src/commands/read/rules.ts",
-            "src/setup/learning.ts",
-            "src/workspace/activity.ts",
-            "src/workspace/asset-improve.ts",
-            "src/workspace/bundles.ts",
-            "src/workspace/config.ts",
-            "src/workspace/impact.ts",
-            "src/workspace/misses.ts",
-            "src/workspace/pulse.ts",
           ]),
         ],
       },
@@ -73,14 +66,7 @@ module.exports = {
       comment: "Only host code may import src/workspace.",
       severity: "error",
       from: {
-        pathNot: [
-          HOSTS,
-          ...exact([
-            "src/commands/health/bundle-checkouts-check.ts",
-            "src/commands/sources/installed-stashes.ts",
-            "src/storage/repositories/index-layout-repository.ts",
-          ]),
-        ],
+        pathNot: HOSTS,
       },
       to: { path: "^src/workspace(/|\\.ts$)" },
     },
@@ -103,8 +89,19 @@ module.exports = {
         ]),
       },
     },
+    {
+      name: "R6-core-leaves-point-down",
+      comment: "Core leaves share contracts and utilities. Move orchestration to its owning layer or inject the dependency.",
+      severity: "error",
+      from: { path: "^src/core/", pathNot: DOMAIN },
+      to: { path: [HOSTS, OPERATIONS, DOMAIN, "^src/storage/"] },
+    },
   ],
   options: {
+    ignoreKnown: true,
+    baseline: { staleEntriesSeverity: "error" },
+    // Each R6 exception names one existing source-to-target edge.
+    knownViolations: require("./.dependency-cruiser-core-baseline.json"),
     tsConfig: { fileName: "tsconfig.json" },
     tsPreCompilationDeps: true,
     doNotFollow: { path: "node_modules" },

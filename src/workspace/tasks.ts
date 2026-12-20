@@ -4,10 +4,13 @@
 
 /** The default bundle's scheduled tasks, and the actions that enable or disable one on this host. */
 
+import { akmTasksDisable, akmTasksEnable } from "../commands/tasks/tasks";
 import { loadConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
 import { listSetupTaskDefinitions } from "../setup/steps/tasks";
-import { runCli } from "./cli-child";
+import { runAction } from "./action";
+
+export type Task = ReturnType<typeof list>["tasks"][number];
 
 /** The tasks the default bundle holds that have a schedule, and whether this host has enabled each. Nothing is written. */
 export function list() {
@@ -15,20 +18,26 @@ export function list() {
   return { tasks: listSetupTaskDefinitions() };
 }
 
-/** The arguments that name a task in the default bundle, the one `list` reads. */
+/** The default bundle is the target, as in `list`. */
 function target(input: { task: string }) {
   if (typeof input?.task !== "string" || !input.task.trim()) throw new UsageError("task must name a task.");
   const bundle = loadConfig().defaultBundle;
   if (!bundle) throw new UsageError("There is no default bundle yet.");
-  return [`--bundle=${bundle}`, "--", input.task.trim()];
+  return { ref: input.task.trim(), bundle };
 }
 
 /** `akm task enable`: schedule it in this host's scheduler and sync that. */
 export async function enable(input: { task: string }) {
-  return runCli(["task", "enable", ...target(input)]);
+  return runAction(async () => {
+    const { ref, bundle } = target(input);
+    return { ok: true, ...(await akmTasksEnable(ref, { target: bundle })) };
+  });
 }
 
 /** `akm task disable`: take it out of this host's scheduler and sync that. */
 export async function disable(input: { task: string }) {
-  return runCli(["task", "disable", ...target(input)]);
+  return runAction(async () => {
+    const { ref, bundle } = target(input);
+    return { ok: true, ...(await akmTasksDisable(ref, { target: bundle })) };
+  });
 }

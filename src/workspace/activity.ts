@@ -10,7 +10,7 @@ import { countDesktopUse } from "../cli/desktop-usage";
 import { reportUsageIfDue } from "../cli/usage-report";
 import { akmHealth, parseHealthSince } from "../commands/health";
 import { buildTasks } from "../commands/metrics/collect";
-import { akmMetrics, metricsWindow, readUsageRows } from "../commands/metrics/metrics-cli";
+import { akmMetrics, metricsWindow, readUsageRows } from "../commands/metrics/metrics";
 import { NotFoundError, UsageError } from "../core/errors";
 import { openDatabase } from "../storage/database";
 import { buildTaskRunId, getLogsDbPath, queryTaskLogs } from "../storage/logs-db";
@@ -28,12 +28,13 @@ import { WorkflowRunsRepository } from "../storage/repositories/workflow-runs-re
 import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
 import { pkgVersion } from "../version";
 import { listWorkflowRunSummaries, readWorkflowStatus } from "../workflows/runtime/runs";
-import { pChart, weekRange } from "./derive";
+import { pChart, rollingSearch, weekRange } from "./derive";
 import { filledActivity, retrievalSeries } from "./metrics";
 import { isUserEvent } from "./misses";
 import { clampLimit, section, stateDbUnavailable, withReadonlyStateDb } from "./readers";
 import { weekDays } from "./stats";
 
+export { hostVersion } from "./host-version";
 export { improveImpact } from "./impact";
 export { overviewPulse as pulse } from "./pulse";
 
@@ -289,7 +290,7 @@ export function retrievalTrend(input: { since?: string } = {}) {
     return {
       week,
       x: days.reduce((sum, d) => sum + (d?.zeroResults ?? 0), 0),
-      n: days.reduce((sum, d) => sum + (d?.searches ?? 0), 0),
+      n: days.reduce((sum, d) => sum + (d?.measured ?? 0), 0),
       // A day akm has no row for (before the first recorded day) or marks partial makes the week partial.
       partial: days.some((d) => d === undefined || d.partial === true),
     };
@@ -297,8 +298,9 @@ export function retrievalTrend(input: { since?: string } = {}) {
   const chart = pChart(perWeek);
   return {
     available: true as const,
-    ...series,
+    daily: series.daily.map(({ measured: _measured, ...day }) => day),
     weekly: chart.points,
+    rolling: rollingSearch(series.daily, window.until),
     centre: chart.centre,
     enoughHistory: chart.enough,
   };
@@ -319,32 +321,30 @@ function windowOf(since: string | undefined, fallback: string) {
  */
 export function taskRuns(input: { since?: string } = {}) {
   const window = windowOf(input.since, "30d");
-  return withReadonlyStateDb(
-    (db) => {
-      // Newest first, so the cut drops the oldest runs.
-      const rows = queryTaskHistory(db, { ...window, limit: WINDOW_ROWS_MAX + 1 });
-      const runs = rows.slice(0, WINDOW_ROWS_MAX).map((row) => {
-        let metadata: ReturnType<typeof decodeTaskHistoryMetadata> | null = null;
-        try {
-          metadata = decodeTaskHistoryMetadata(row.metadata_json);
-        } catch {
-          /* Unknown historical detail stays unknown. */
-        }
-        return {
-          taskId: row.task_id,
-          status: row.status,
-          startedAt: row.started_at,
-          finishedAt: row.completed_at ?? row.failed_at ?? null,
-          durationMs: metadata?.durationMs ?? null,
-          trigger: metadata?.trigger ?? null,
-          targetKind: row.target_kind ?? null,
-          targetRef: row.target_ref ?? null,
-        };
-      });
-      return { available: true, window, truncated: rows.length > runs.length, runs };
-    },
-    { available: false, window, truncated: false, runs: [] },
-  );
+  const result = withReadonlyStateDb((db) => {
+    // Newest first, so the cut drops the oldest runs.
+    const rows = queryTaskHistory(db, { ...window, limit: WINDOW_ROWS_MAX + 1 });
+    const runs = rows.slice(0, WINDOW_ROWS_MAX).map((row) => {
+      let metadata: ReturnType<typeof decodeTaskHistoryMetadata> | null = null;
+      try {
+        metadata = decodeTaskHistoryMetadata(row.metadata_json);
+      } catch {
+        /* Unknown historical detail stays unknown. */
+      }
+      return {
+        taskId: row.task_id,
+        status: row.status,
+        startedAt: row.started_at,
+        finishedAt: row.completed_at ?? row.failed_at ?? null,
+        durationMs: metadata?.durationMs ?? null,
+        trigger: metadata?.trigger ?? null,
+        targetKind: row.target_kind ?? null,
+        targetRef: row.target_ref ?? null,
+      };
+    });
+    return { available: true as const, window, truncated: rows.length > runs.length, runs };
+  }, null);
+  return result ?? { ...stateDbUnavailable(), window, truncated: false, runs: [] };
 }
 
 /**
@@ -356,9 +356,9 @@ export function taskRuns(input: { since?: string } = {}) {
 export function workflowRuns(input: { since?: string } = {}) {
   const window = windowOf(input.since, "30d");
   const since = Date.parse(window.since);
-  return withReadonlyStateDb(
+  const result = withReadonlyStateDb(
     (db) => ({
-      available: true,
+      available: true as const,
       window,
       runs: listWorkflowRunSummaries(new WorkflowRunsRepository(db))
         .filter((run) => run.status === "active" || Date.parse(run.createdAt) >= since)
@@ -375,8 +375,9 @@ export function workflowRuns(input: { since?: string } = {}) {
           session: run.agentSessionId ?? null,
         })),
     }),
-    { available: false, window, runs: [] },
+    null,
   );
+  return result ?? { ...stateDbUnavailable(), window, runs: [] };
 }
 
 /**

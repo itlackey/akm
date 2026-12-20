@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
+import { activity } from "akm-cli/workspace";
 import { HostTools, hostEnvironment, runHost, summarizeUpgrade } from "../src/lib/server/features/host-tools.ts";
 import { planIsFor, planText, upgradeOutcomeText } from "../src/lib/upgrade-outcome.ts";
 
@@ -436,10 +437,10 @@ test("both installers are told Desktop's exact release tag and the installed ver
 });
 
 test("the CLI upgrade asks akm for its target right before it runs and refuses one Desktop cannot read (#1609-3)", async () => {
-  const within = (version) => (version === undefined ? undefined : version <= "0.10.261110");
+  const checkUpgrade = (plan) => activity.hostVersion(plan).upgrade;
   // No earlier check and no cache: the guard's own check runs first, then the upgrade.
   const ok = await hostFixture({ latestVersion: "0.10.261105" });
-  ok.manager.start("upgrade-cli", undefined, undefined, { within });
+  ok.manager.start("upgrade-cli", undefined, undefined, { checkUpgrade });
   await ok.manager.pending;
   const order = ok.calls.filter((call) => call.args[0] === "upgrade").map((call) => call.args.join(" "));
   assert.deepEqual(order.slice(0, 3), [
@@ -449,20 +450,20 @@ test("the CLI upgrade asks akm for its target right before it runs and refuses o
   ]);
   assert.equal(ok.manager.snapshot().error, undefined);
   // The target appeared since the last check: refused, and the mutating command never ran.
-  const newer = await hostFixture({ latestVersion: "0.10.261201" });
-  newer.manager.start("upgrade-cli", undefined, undefined, { within });
+  const newer = await hostFixture({ latestVersion: "999.0.0" });
+  newer.manager.start("upgrade-cli", undefined, undefined, { checkUpgrade });
   await newer.manager.pending;
   assert.match(newer.manager.snapshot().error, /Update AKM Desktop first/);
   assert.ok(!newer.calls.some((call) => call.args.join(" ") === "upgrade --channel latest --format json"));
   // The check itself failed: unverifiable, so refused with guidance and nothing changed.
   const offline = await hostFixture({ checkFails: true });
-  offline.manager.start("upgrade-cli", undefined, "latest", { within });
+  offline.manager.start("upgrade-cli", undefined, "latest", { checkUpgrade });
   await offline.manager.pending;
   assert.match(offline.manager.snapshot().error, /nothing was changed/);
   assert.ok(!offline.calls.some((call) => call.args.join(" ") === "upgrade --channel latest --format json"));
   // A target that is not a version cannot be verified either.
   const odd = await hostFixture({ latestVersion: "soon" });
-  odd.manager.start("upgrade-cli", undefined, undefined, { within: () => undefined });
+  odd.manager.start("upgrade-cli", undefined, undefined, { checkUpgrade });
   await odd.manager.pending;
   assert.match(odd.manager.snapshot().error, /could not be verified/);
   // The CLI is already on a release past the engine and stays: only plugins would change, so nothing is held.
@@ -470,8 +471,8 @@ test("the CLI upgrade asks akm for its target right before it runs and refuses o
     extra: (args) =>
       args.includes("--check")
         ? JSON.stringify({
-            currentVersion: "0.10.261201",
-            latestVersion: "0.10.261201",
+            currentVersion: "999.0.0",
+            latestVersion: "999.0.0",
             updateAvailable: false,
             currentChannel: "latest",
             plugins: [],
@@ -479,7 +480,7 @@ test("the CLI upgrade asks akm for its target right before it runs and refuses o
           })
         : undefined,
   });
-  there.manager.start("upgrade-cli", undefined, undefined, { within });
+  there.manager.start("upgrade-cli", undefined, undefined, { checkUpgrade });
   await there.manager.pending;
   assert.equal(there.manager.snapshot().error, undefined);
   assert.ok(there.calls.some((call) => call.args.join(" ") === "upgrade --channel latest --format json"));
@@ -747,7 +748,9 @@ test("a prerelease CLI with Claude and Codex on stable and the channel on Prerel
     ],
   );
   assert.equal(plan.updateAvailable, false, "the CLI itself stays");
-  f.manager.start("upgrade-cli", undefined, "next", { within: (version) => version <= "0.10.261105" });
+  f.manager.start("upgrade-cli", undefined, "next", {
+    checkUpgrade: (plan) => activity.hostVersion(plan).upgrade,
+  });
   await f.manager.pending;
   const done = f.manager.snapshot();
   assert.equal(done.error, undefined, "a CLI that stays holds nothing, though its release is past the engine");

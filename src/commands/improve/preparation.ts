@@ -22,21 +22,14 @@ import { daysToMs } from "../../core/common";
 import type { ImproveProfileConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
 import { ConfigError, rethrowIfTestIsolationError } from "../../core/errors";
-import type {
-  ConsolidateResult,
-  ImproveActionResult,
-  ImproveEligibleRef,
-  ImproveExecutionPlan,
-  ImprovePlanGate,
-} from "../../core/improve-types";
 import { info, warn } from "../../core/warn";
 import { isSkippedIndexBuild } from "../../indexer/index-build";
 import { getAvailableHarnesses } from "../../integrations/session-logs";
 import type { SessionLogHarness } from "../../integrations/session-logs/types";
+import type { EligibilitySource } from "../../proposals/proposal-types";
 import type { Database } from "../../storage/database";
 import { appendEvent, type EventsContext, readEvents } from "../../storage/events";
 import { getRetrievalCounts } from "../../storage/repositories/index-utility-repository";
-import { listStateProposals } from "../../storage/repositories/proposals-repository";
 import {
   countUsageEventsByType,
   listZeroResultSearchQueries,
@@ -44,7 +37,7 @@ import {
 } from "../../storage/repositories/usage-events-repository";
 import { withStateDb } from "../../storage/state-db";
 import { akmLint } from "../lint/index";
-import type { EligibilitySource } from "../proposal/proposal-types";
+import { listStateProposals } from "../proposal/read-records";
 import { runSchemaRepairPass } from "../sources/schema-repair";
 import { isAutonomyLaneAllowed } from "./autonomy-gate";
 import {
@@ -67,6 +60,13 @@ import type {
   ReindexFn,
 } from "./improve-run-types";
 import type { ResolvedImprovePlan } from "./improve-strategies";
+import type {
+  ConsolidateResult,
+  ImproveActionResult,
+  ImproveEligibleRef,
+  ImproveExecutionPlan,
+  ImprovePlanGate,
+} from "./improve-types";
 import { assetInStash, plannedAsset } from "./indexed-asset";
 import {
   isLedgerBlocked,

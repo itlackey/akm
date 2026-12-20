@@ -21,10 +21,10 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { akmImprove } from "../../../../src/commands/improve/improve";
+import type { AkmDistillResult, AkmReflectResult } from "../../../../src/commands/improve/improve-types";
 import { getAssetOutcome } from "../../../../src/commands/improve/outcome-loop";
 import { getAssetSalience } from "../../../../src/commands/improve/salience";
 import { saveConfig } from "../../../../src/core/config/config";
-import type { AkmDistillResult, AkmReflectResult } from "../../../../src/core/improve-types";
 import { akmIndex } from "../../../../src/indexer/indexer";
 import { openStateDatabase } from "../../../../src/storage/state-db";
 import { writeSkill } from "../../../_helpers/assets";

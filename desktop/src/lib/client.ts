@@ -12,7 +12,9 @@ export class ApiError extends Error {
   }
 }
 
-import type { Asset, AssetSummary } from "./types";
+import type { JsonPayload } from "./server/http";
+import type { routes } from "./server/routes";
+import type { Asset } from "./types";
 
 // Where the UI is served from: "" at the root of a site, "/akm" when a proxy serves it under that path and removes it
 // before forwarding. Kit works it out from the page's address (`$app/paths`); `hooks.client.ts` (the first module Kit loads in
@@ -41,15 +43,16 @@ export const hosted = typeof document !== "undefined" && document.querySelector(
 const frame = hosted ? (window.frameElement as (Element & { akmRequest?: HostedRequest }) | null) : null;
 const hostRequest = frame?.akmRequest;
 
-export async function request(path: string, init: { body?: string; signal?: AbortSignal } = {}): Promise<Response> {
+type RequestOptions = { method: "GET"; signal?: AbortSignal } | { method: "POST"; body: string };
+
+async function request(path: string, options: RequestOptions): Promise<Response> {
   if (hosted) {
     if (typeof hostRequest !== "function") throw new Error("Open AKM Web from its host application.");
-    return hostRequest(path, { method: init.body === undefined ? "GET" : "POST", ...init });
+    return hostRequest(path, options);
   }
-  return fetch(
-    appHref(path),
-    init.body === undefined ? init : { ...init, method: "POST", headers: { "content-type": "application/json" } },
-  );
+  if (options.method === "POST")
+    return fetch(appHref(path), { ...options, headers: { "content-type": "application/json" } });
+  return fetch(appHref(path), options.signal === undefined ? {} : { signal: options.signal });
 }
 
 // True for a person logged in with a session cookie (the layout asks `GET /api/session`). When that session ends, a 401
@@ -64,19 +67,78 @@ export function sessionEnded(status: number) {
   cookieSession = false;
   location.reload();
 }
-export async function api<T = unknown>(path: string, query: Record<string, string> = {}, body?: unknown): Promise<T> {
-  const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== ""));
-  const response = await request(
-    `/api${path}${params.size ? `?${params}` : ""}`,
-    body === undefined ? {} : { body: JSON.stringify(body) },
-  );
-  const data = await response.json();
-  if (!response.ok) {
-    sessionEnded(response.status);
-    throw new ApiError(data.error ?? "The request failed.", data.code ?? "", response.status);
-  }
-  return data.ok === true && Object.hasOwn(data, "data") ? data.data : data;
+type Method = "GET" | "POST";
+type Route = (typeof routes)[number];
+type ApiPath<Url extends string> = Url extends `/api${infer Path}` ? Path : never;
+type RequestPath<Path extends string> = Path extends `${infer Prefix}/:${string}/${infer Tail}`
+  ? `${Prefix}/${string}/${Tail}`
+  : Path extends `${infer Prefix}/:${string}`
+    ? `${Prefix}/${string}`
+    : Path;
+type ResponseRoutes<M extends Method> = {
+  [R in Extract<Route, { method: M }> as RequestPath<ApiPath<R["url"]>>]: JsonPayload<Awaited<ReturnType<R["run"]>>>;
+};
+export type GetResponses = ResponseRoutes<"GET"> & { "/session": { ok: true; active: boolean; session: boolean } };
+export type PostResponses = ResponseRoutes<"POST"> & { "/session/logout": { ok: true } };
+export type GetResult<Path extends keyof GetResponses> = GetResponses[Path];
+export type PostResult<Path extends keyof PostResponses> = PostResponses[Path];
+
+export function api<Path extends keyof GetResponses>(
+  path: Path,
+  query?: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<GetResult<Path>>;
+export function api(path: string, query: Record<string, string> = {}, signal?: AbortSignal): Promise<unknown> {
+  const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value !== ""));
+  return request(`/api${path}${params.size ? `?${params}` : ""}`, {
+    method: "GET",
+    ...(signal === undefined ? {} : { signal }),
+  }).then((response) => readResponse(response, path));
 }
+
+export function apiPost<Path extends keyof PostResponses>(path: Path, body: unknown): Promise<PostResult<Path>>;
+export function apiPost(path: string, body: unknown): Promise<unknown> {
+  return request(`/api${path}`, { method: "POST", body: JSON.stringify(body) ?? "{}" }).then((response) =>
+    readResponse(response, path),
+  );
+}
+
+async function readResponse(response: Response, path: string): Promise<unknown> {
+  if (!response.ok) sessionEnded(response.status);
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError("AKM returned an invalid JSON response.", "", response.status);
+  }
+  if (payload !== null && typeof payload === "object") {
+    // An embedding host or proxy can deny the request before it reaches AKM's route.
+    if (
+      !response.ok &&
+      (!("ok" in payload) || payload.ok === false) &&
+      "error" in payload &&
+      typeof payload.error === "string"
+    ) {
+      const code = "code" in payload && typeof payload.code === "string" ? payload.code : "";
+      throw new ApiError(payload.error, code, response.status);
+    }
+    if (response.ok && "ok" in payload && payload.ok === true) {
+      // Session status and logout are served by the auth hook and have their own envelopes.
+      if (path === "/session/logout") return { ok: true };
+      if (
+        path === "/session" &&
+        "active" in payload &&
+        typeof payload.active === "boolean" &&
+        "session" in payload &&
+        typeof payload.session === "boolean"
+      )
+        return payload;
+      if (path !== "/session" && Object.hasOwn(payload, "data") && "data" in payload) return payload.data;
+    }
+  }
+  throw new ApiError("AKM returned an invalid response.", "", response.status);
+}
+
 /** akm says its state database cannot be read: there is none yet, or it needs a migration first. */
 export type StateUnavailable = { available: false; reason: "absent" | "needs-migration" };
 export function stateUnavailableText(state: StateUnavailable): string {
@@ -84,29 +146,57 @@ export function stateUnavailableText(state: StateUnavailable): string {
     ? "AKM has no state database yet."
     : "AKM's state database needs a migration first: run `akm migrate apply`.";
 }
-/** A read that needs akm's state database. When akm cannot read it that is a failure with its reason, never an empty result. */
-export async function apiState<T>(path: string, query: Record<string, string> = {}): Promise<T> {
-  const data = await api<T | StateUnavailable>(path, query);
-  if ((data as StateUnavailable).available === false) throw new Error(stateUnavailableText(data as StateUnavailable));
-  return data as T;
+export type StateResult<Path extends keyof GetResponses> = Exclude<GetResult<Path>, StateUnavailable>;
+
+function requireState<T>(data: T): asserts data is Exclude<T, StateUnavailable> {
+  if (
+    data &&
+    typeof data === "object" &&
+    "available" in data &&
+    data.available === false &&
+    "reason" in data &&
+    (data.reason === "absent" || data.reason === "needs-migration")
+  )
+    throw new Error(stateUnavailableText({ available: false, reason: data.reason }));
 }
+
+/** Read from akm's state database and report its reason when unavailable. */
+export async function apiState<Path extends keyof GetResponses>(
+  path: Path,
+  query: Record<string, string> = {},
+): Promise<StateResult<Path>> {
+  const data = await api(path, query);
+  requireState(data);
+  return data;
+}
+
 /** The folder the person picks in the operating system's dialog (AKM Desktop app only), or null when they cancel. */
 export async function pickFolder(start = ""): Promise<string | null> {
-  return (await api<{ path: string | null }>("/desktop/pick-folder", {}, start ? { start } : {})).path;
+  return (await apiPost("/desktop/pick-folder", start ? { start } : {})).path;
 }
-export function title(asset?: AssetSummary): string {
+export function title(asset?: {
+  title?: unknown;
+  metadata?: Record<string, unknown> | null;
+  frontmatter?: Record<string, unknown> | null;
+  name?: string | null;
+  ref?: string;
+}): string {
   const explicit = asset?.title ?? asset?.metadata?.title ?? asset?.frontmatter?.title;
   return typeof explicit === "string" && explicit
     ? explicit
     : asset?.name?.replace(/[-_]/g, " ") || asset?.ref?.split("/").pop()?.replace(/[-_]/g, " ") || "Untitled asset";
 }
 /** Match a search hit to a durable URL without conflating identical paths in different bundles. */
-export function matchesAssetRef(hit: AssetSummary, ref: string, defaultBundle: string): boolean {
+export function matchesAssetRef(
+  hit: { ref: string; origin?: string | null },
+  ref: string,
+  defaultBundle: string,
+): boolean {
   const qualify = (value: string, bundle: string) => (value.includes("//") || !bundle ? value : `${bundle}//${value}`);
   return qualify(hit.ref, hit.origin || defaultBundle) === qualify(ref, defaultBundle);
 }
 /** The display contract for documents, command templates, and agent prompts. */
-export function assetSource(asset?: Partial<Asset> | null): string {
+export function assetSource(asset?: Pick<Partial<Asset>, "content" | "template" | "prompt"> | null): string {
   return asset?.content || asset?.template || asset?.prompt || "";
 }
 export function date(value: unknown): string {

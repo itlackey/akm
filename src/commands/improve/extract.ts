@@ -13,7 +13,6 @@
  * heuristic triage scores it below threshold.
  */
 
-import type { SelectionFlags } from "../../cli/selection";
 import type { StashEntryScope } from "../../core/adapter/types";
 import { assembleAsset } from "../../core/asset/asset-serialize";
 import { conceptIdFromTypeName } from "../../core/asset/resolve-ref";
@@ -26,8 +25,6 @@ import { collectCredentialValues } from "../../core/config/credentials";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { ConfigError, UsageError } from "../../core/errors";
 import { type LockOwnership, releaseLock } from "../../core/file-lock";
-import type { AkmExtractResult, ExtractedSessionResult } from "../../core/improve-types";
-import { EXTRACT_INFRASTRUCTURE_SKIP_REASONS } from "../../core/improve-types";
 import { type ResolvedProject, resolveProject } from "../../core/projects";
 import { collectSensitiveValues, redactErrorBody } from "../../core/redaction";
 import { resolveStashStandards } from "../../core/standards/resolve-stash-standards";
@@ -35,6 +32,7 @@ import { resolveTypeConventions, typeConventionRef } from "../../core/standards/
 import { repairTruncatedDescription } from "../../core/text-truncation";
 import { DURATION_UNITS, parseDuration } from "../../core/time";
 import { warn, warnVerbose } from "../../core/warn";
+import type { ExecutionSelection } from "../../execution/flag-values";
 import { noticeSet } from "../../execution/notices";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import { fillMetadata, stampScope } from "../../indexer/passes/metadata";
@@ -53,9 +51,9 @@ import {
   upsertExtractedSession,
 } from "../../storage/repositories/extract-sessions-repository";
 import { type ImproveLedgerRow, listImproveLedgerRows } from "../../storage/repositories/improve-ledger-repository";
-import { getStateProposal } from "../../storage/repositories/proposals-repository";
 import { openSqliteReadSnapshot } from "../../storage/sqlite-read-snapshot";
 import { getStateDbPath, openStateDatabase } from "../../storage/state-db";
+import { getStateProposal } from "../proposal/read-records";
 import { type ProposalsContext, resolveProposalQueueTarget } from "../proposal/repository";
 import { contentHash } from "./content-hash";
 import { resolveImproveExecution } from "./execution";
@@ -81,6 +79,8 @@ import {
   sessionOutcome,
 } from "./extract-sessions";
 import { cloneAndFreeze, resolveImproveStrategy, resolveProcessEnabled } from "./improve-strategies";
+import type { AkmExtractResult, ExtractedSessionResult } from "./improve-types";
+import { EXTRACT_INFRASTRUCTURE_SKIP_REASONS } from "./improve-types";
 import { isLedgerBlocked, ledgerKey, readLedgerDb } from "./ledger";
 import {
   buildSessionSummaryPrompt,
@@ -92,7 +92,7 @@ import {
 } from "./session-asset";
 import { callStage, callStageLoop, mintProposal } from "./stage";
 
-export type { AkmExtractResult, ExtractedSessionResult } from "../../core/improve-types";
+export type { AkmExtractResult, ExtractedSessionResult } from "./improve-types";
 
 /** Minimum session duration (minutes) for writing a session asset. */
 const DEFAULT_MIN_SESSION_DURATION_MINUTES = 5;
@@ -192,7 +192,7 @@ export interface ResolvedExtractPlan {
 /** Resolve standalone extract selection once, before discovery, auto iteration or watch startup. */
 export function resolveStandaloneExtractPlan(
   config: AkmConfig,
-  selection: SelectionFlags & { strategy?: string; timeoutMs?: number | null },
+  selection: ExecutionSelection & { strategy?: string; timeoutMs?: number | null },
 ): ResolvedExtractPlan {
   const selected = resolveImproveStrategy(selection.strategy, config);
   const process = cloneAndFreeze(getImproveProcessConfig("extract", selected.config) ?? {});
