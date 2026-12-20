@@ -25,7 +25,7 @@ import {
 } from "../core/config/config";
 import { getConfigValueSource, resolveConfigRefSource } from "../core/config/config-extends";
 import { resolveConfiguredSources } from "../core/config/config-sources";
-import { configGet, configSet, configUnset, unknownKeyHint } from "../core/config/config-walker";
+import { configGet, configSet, configUnset } from "../core/config/config-walker";
 import { isEnvReference } from "../core/config/schema/primitives";
 import { UsageError } from "../core/errors";
 import { getConfigPath } from "../core/paths";
@@ -122,8 +122,6 @@ function redactConfigValue(value: unknown, path: string[] = []): unknown {
 function isRegistryUrlPath(path: string[]): boolean {
   return path[0] === "registries" && path.at(-1) === "url";
 }
-
-export { unknownKeyHint };
 
 // ── `akm config diff` (#945) ────────────────────────────────────────────────
 

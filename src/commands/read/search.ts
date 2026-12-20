@@ -464,7 +464,7 @@ function configuredSource(sources: ReturnType<typeof getSources>, name: string) 
 }
 
 /** Only project defaults can skip disabled bundles. Unknown names still go through normal validation. */
-export function readSources(project: ResolvedProject | undefined, explicit?: string | string[]) {
+function readSources(project: ResolvedProject | undefined, explicit?: string | string[]) {
   const from = explicit ?? project?.from;
   const source = parseSearchSource(from);
   if (explicit !== undefined || !project || source === "local" || source === "registry" || source === "all") {
