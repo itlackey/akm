@@ -12,9 +12,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { resolveImprovePlan } from "../../../src/commands/improve/improve-strategies";
 import { resolveStashDir } from "../../../src/core/common";
 import { loadConfig, resetConfigCache } from "../../../src/core/config/config";
 import { getConfigPath } from "../../../src/core/paths";
+import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
 import { resolveSourceEntries } from "../../../src/indexer/search/search-source";
 import { runMigration } from "../../../src/migrate/run";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../../_helpers/sandbox";
@@ -61,7 +63,7 @@ function effectiveThroughExtends(): Dict {
 }
 
 /** Status reports and writes nothing; apply converts under a backup of the file as it was; a second apply has nothing to do. */
-async function statusThenApply(): Promise<{ notes: string[]; written: Dict }> {
+async function statusThenApply() {
   const original = fileText();
   const status = await runMigration({ apply: false });
   expect(status.failedSteps).toBeUndefined();
@@ -77,8 +79,173 @@ async function statusThenApply(): Promise<{ notes: string[]; written: Dict }> {
   const again = await runMigration({ apply: true });
   expect(again.configFile).toMatchObject({ changed: false, applied: false });
   expect(fileText()).toBe(written);
-  return { notes: [...(applied.configFile?.notes ?? [])], written: readConfig() };
+  expect(applied.configFile?.keys).toEqual(status.configFile?.keys);
+  return { keys: status.configFile?.keys, notes: [...(applied.configFile?.notes ?? [])], written: readConfig() };
 }
+
+function readWithWarnings() {
+  const warnings: string[] = [];
+  _resetWarnOnceForTests();
+  _setWarnSinkForTests((level, args) => {
+    if (level === "warn") warnings.push(args.map(String).join(" "));
+  });
+  try {
+    resetConfigCache();
+    return { config: loadConfig(), warnings };
+  } finally {
+    _setWarnSinkForTests(undefined);
+    _resetWarnOnceForTests();
+  }
+}
+
+function resolveLearning(config: ReturnType<typeof loadConfig>) {
+  const strategies = Object.keys(config.improve?.strategies ?? {}).map((name) => {
+    const { limit, processes, ...strategy } = resolveImprovePlan(name, config).strategy.config;
+    return {
+      name,
+      ...strategy,
+      processes: {
+        ...processes,
+        extract: { ...processes?.extract, minNewSessions: processes?.extract?.minNewSessions ?? 0 },
+      },
+      limit: processes?.reflect?.limit ?? limit,
+    };
+  });
+  return { strategies, qualityGate: config.improve?.qualityGate };
+}
+
+describe("learning keys that 0.11 removes", () => {
+  test("merges the aliases after extends, preserves effective limits and drops unused fields under backup", async () => {
+    writeJson(path.join(configDir(), "base.json"), {
+      ...home(),
+      improve: { strategies: { mine: { processes: { reflect: { enabled: false, limit: 4 } } } } },
+    });
+    writeJson(getConfigPath(), {
+      ...home(),
+      extends: "base.json",
+      connections: { default: { endpoint: "https://example.test/v1", models: { "*": "test-model" } } },
+      improve: {
+        qualityGate: { model: "old", timeoutMs: 123 },
+        stateGc: { collect: false },
+        strategies: {
+          mine: { limit: 7 },
+          custom: { limit: 9, description: "Custom strategy" },
+          consolidate: { limit: 10 },
+        },
+      },
+      experimental: {
+        improveAutonomy: true,
+        learning: {
+          qualityGate: { model: "new" },
+          strategies: {
+            mine: { processes: { reflect: { enabled: true }, extract: { minNewSessions: 0, maxSessionsPerRun: 3 } } },
+            modern: { limit: 11, processes: { reflect: { limit: 3, enabled: false } } },
+          },
+        },
+      },
+      setup: { unused: true },
+      registries: [{ url: "https://example.test/index.json", options: { unused: true } }],
+    });
+    const before = resolveLearning(readWithWarnings().config);
+
+    const { keys, notes, written } = await statusThenApply();
+
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        "improve.strategies",
+        "improve.qualityGate",
+        "improve.stateGc.collect",
+        "experimental.learning.strategies.mine.limit",
+        "experimental.learning.strategies.custom.limit",
+        "experimental.learning.strategies.consolidate.limit",
+        "experimental.learning.strategies.modern.limit",
+        "experimental.learning.strategies.mine.processes.extract.minNewSessions",
+        "setup",
+        "registries.0.options",
+      ]),
+    );
+    expect(notes.join("\n")).toContain("experimental.learning.qualityGate.model takes precedence");
+    expect(notes.join("\n")).toContain(
+      "experimental.learning.strategies.mine.processes.reflect.enabled takes precedence",
+    );
+    expect(notes.join("\n")).toContain("dropped 9 because inherited processes.reflect.limit (25) takes precedence");
+    expect(notes.join("\n")).toContain("dropped 11 because processes.reflect.limit (3) takes precedence");
+    expect(written).toMatchObject({
+      configVersion: "0.9.0",
+      experimental: {
+        improveAutonomy: true,
+        learning: {
+          qualityGate: { model: "new", timeoutMs: 123 },
+          strategies: {
+            mine: { processes: { reflect: { enabled: true, limit: 4 }, extract: { maxSessionsPerRun: 3 } } },
+            custom: { description: "Custom strategy" },
+            modern: { processes: { reflect: { limit: 3, enabled: false } } },
+          },
+        },
+      },
+      registries: [{ url: "https://example.test/index.json" }],
+    });
+    expect(written.setup).toBeUndefined();
+    expect(written.improve).toBeUndefined();
+    const after = readWithWarnings();
+    expect(before.strategies.map(({ name, limit }) => [name, limit])).toEqual([
+      ["mine", 4],
+      ["custom", 25],
+      ["consolidate", 25],
+      ["modern", 3],
+    ]);
+    expect(resolveLearning(after.config)).toEqual(before);
+    expect(after.warnings.filter((line) => line.includes("removed in 0.11"))).toEqual([]);
+  });
+
+  test("keeps nondefault settings effective and reports each for manual removal on a no-op apply", async () => {
+    writeJson(getConfigPath(), {
+      ...home(),
+      improve: { stateGc: { collect: true } },
+      experimental: {
+        learning: {
+          strategies: {
+            mine: {
+              processes: {
+                consolidate: { limit: 8 },
+                extract: { minNewSessions: 3 },
+              },
+            },
+          },
+        },
+      },
+    });
+    const before = fileText();
+    for (const apply of [false, true]) {
+      const result = (await runMigration({ apply })).configFile;
+      expect(result).toMatchObject({ changed: false, applied: false, keys: [] });
+      expect(result?.notes?.filter((note) => note.includes("remove by hand"))).toHaveLength(3);
+      for (const key of ["improve.stateGc.collect", "consolidate.limit", "extract.minNewSessions"]) {
+        expect(result?.notes?.find((note) => note.includes(key))).toContain("remove by hand");
+      }
+      expect(result?.backupPath).toBeUndefined();
+      expect(fileText()).toBe(before);
+    }
+    const { warnings } = readWithWarnings();
+    expect(warnings.filter((line) => line.includes("removed in 0.11"))).toHaveLength(3);
+  });
+
+  test("persists a legacy process's hoisted quality gate at the experimental path", async () => {
+    writeJson(getConfigPath(), {
+      ...home(),
+      connections: { default: { endpoint: "https://example.test/v1", models: { "*": "test-model" } } },
+      improve: { strategies: { mine: { processes: { reflect: { qualityGate: { model: "old" } } } } } },
+    });
+    const before = resolveLearning(readWithWarnings().config);
+
+    const { keys, written } = await statusThenApply();
+
+    expect(keys).toContain("improve.qualityGate");
+    expect(written.improve).toBeUndefined();
+    expect(written.experimental).toMatchObject({ learning: { qualityGate: { model: "old" } } });
+    expect(resolveLearning(readWithWarnings().config)).toEqual(before);
+  });
+});
 
 describe("extends", () => {
   test("a chain of bases is inlined as every read merged it, and the key is removed", async () => {

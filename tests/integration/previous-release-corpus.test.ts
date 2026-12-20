@@ -1170,7 +1170,7 @@ describe("previous-release corpus — leftover improve.strategies['graph-refresh
     expect((afterImprove?.strategies as Record<string, unknown> | undefined)?.["graph-refresh"]).toBeUndefined();
   });
 
-  test("a sibling custom strategy in improve.strategies survives the drop untouched", () => {
+  test("a sibling custom strategy survives under experimental.learning.strategies", () => {
     const configPath = getConfigPath();
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(
@@ -1188,10 +1188,9 @@ describe("previous-release corpus — leftover improve.strategies['graph-refresh
 
     normalizeConfigFile(configPath, { apply: true });
 
-    const after = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>;
-    const afterStrategies = (after.improve as Record<string, unknown> | undefined)?.strategies as
-      | Record<string, unknown>
-      | undefined;
+    const after = JSON.parse(fs.readFileSync(configPath, "utf8")) as ReturnType<typeof loadConfig>;
+    expect(after.improve?.strategies).toBeUndefined();
+    const afterStrategies = after.experimental?.learning?.strategies;
     expect(afterStrategies?.["graph-refresh"]).toBeUndefined();
     expect(afterStrategies?.["my-custom-strategy"]).toEqual({ processes: { reflect: { enabled: true } } });
   });
