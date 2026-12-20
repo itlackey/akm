@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261209] - 2026-12-20
+
 ### Added
 
 - `akm doctor` accepts a reachability timeout per connection or a global default for slow endpoints. The default remains three seconds.
