@@ -109,6 +109,7 @@ describe("githubHeaders", () => {
       encoding: "utf8",
       timeout: 5000,
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
     });
   });
 
