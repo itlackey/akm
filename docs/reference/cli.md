@@ -3009,9 +3009,11 @@ The steps, in the order they run. Each one's plan section has the step's name:
    run by a v4 task that stays is left too (`run-by-version-4-task`), since a v4
    task does not run a v5 one. A task's retired `engine:` key becomes the
    `connection:` or `harness:` it names, as step 4 would write it. A named
-   workflow file (`workflows/<name>.md`) is not changed: a new
-   `tasks/<name>.yml` is made from it, or it is reported `blocked` with
-   `detail` and `guidance` saying what to change (see
+   executable workflow file (`workflows/<name>.md`) stays in place when a new
+   `tasks/<name>.yml` is made from it. A named prose playbook is backed up
+   and moved to `commands/<name>.md`. The plan reports the new path as
+   `taskFile` or `commandFile`. A failed conversion is reported `blocked`
+   with `detail` and `guidance` saying what to change (see
    [Converting a workflow](../migration/v0.10-to-v0.11.md#converting-a-workflow));
 4. `assetEngineKeys`: the retired `engine:` key on commands, agents, workflows
    and task sources rewritten to `connection:` or `harness:` by what the name is

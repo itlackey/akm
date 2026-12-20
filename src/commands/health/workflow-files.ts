@@ -52,8 +52,8 @@ export function describeRemainingWorkflowFiles(bundles: readonly WorkflowFilesOf
   return (
     `${count} workflow file(s) remain, in ${where}. Workflows are removed in 0.11; ` +
     "`akm migrate status <bundle>/workflows/*.md` reports what each becomes and why one cannot convert, and " +
-    "`akm migrate apply <path>` makes the task. A workflow file stays in place when its task is made: delete it once " +
-    "the task works, and it is no longer counted here."
+    "`akm migrate apply <path>` makes a task or moves a prose playbook to commands/. " +
+    "A workflow file stays in place when its task is made: delete it once the task works, and it is no longer counted here."
   );
 }
 

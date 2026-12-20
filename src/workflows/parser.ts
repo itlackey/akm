@@ -113,7 +113,7 @@ const ENVELOPE_KEYS = [
   "status",
   "stale_after",
 ];
-const WORKFLOW_KEYS = ["params", "defaults", "budget", "steps"];
+export const WORKFLOW_KEYS = ["params", "defaults", "budget", "steps"] as const;
 const TOP_LEVEL_KEYS = [...ENVELOPE_KEYS, ...WORKFLOW_KEYS];
 const DEFAULTS_KEYS = ["connection", "harness", "engine", "model", "timeout", "on_error", "llm"];
 const BUDGET_KEYS = ["max_tokens", "max_units"];

@@ -39,8 +39,7 @@ export const taskV5Step: MigrationStep = {
 };
 
 /**
- * The workflow files left in writable bundles. Not a migration: apply converts a workflow only when it is named, so what
- * remains is reported, never changed.
+ * Report workflow files left in writable bundles. Apply converts executable workflows and playbooks only when named.
  */
 export const workflowFilesStep: MigrationStep = {
   id: "workflowFiles",
