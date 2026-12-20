@@ -182,7 +182,7 @@ describe("search", () => {
 
 describe("curate", () => {
   const run = (args: Record<string, unknown>) =>
-    runCurate({ query: "fix invoice export", limit: "10", ...args }, { detail: "normal", shape: "human" });
+    runCurate({ query: "fix invoice export", limit: "10", ...args }, "normal");
 
   test("an untyped page holds limit ordinary hits; a directory and --project agree", async () => {
     await setup();

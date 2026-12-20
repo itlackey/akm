@@ -23,7 +23,7 @@ import { recordImproveRun } from "../../../src/storage/repositories/improve-runs
 import { scrubUrlCredentials } from "../../../src/workspace";
 import { makeConfig } from "../../_helpers/factories";
 import { git, makeGitRepo } from "../../_helpers/git";
-import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
+import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 export const PLANTED_API_KEY = "sk-planted-literal-api-key-0001";
 export const PLANTED_REGISTRY_PASSWORD = "registry-planted-password-0001";
@@ -59,6 +59,15 @@ export function useSandbox(): void {
   afterEach(() => {
     ctx.storage.cleanup();
   });
+}
+
+/** A launcher the scheduler can name but that the workspace must never run. */
+export function withUnavailableAkm<T>(run: () => Promise<T>): Promise<T> {
+  const dist = path.join(ctx.storage.root, "dist");
+  const launcher = path.join(dist, "akm");
+  fs.mkdirSync(dist);
+  fs.writeFileSync(launcher, "");
+  return withEnv({ AKM_LAUNCHER_PATH: launcher, AKM_LAUNCHER_NODE: path.join(dist, "missing-node") }, run);
 }
 
 /**

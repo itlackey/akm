@@ -44,6 +44,7 @@ import {
   seed,
   sha256,
   useSandbox,
+  withUnavailableAkm,
 } from "./workspace-behaviour-helpers";
 
 useSandbox();
@@ -172,10 +173,7 @@ describe("feedback", () => {
     await seed();
     const ref = "knowledge/guide";
     const url = "https://example.test/guide?token=private-token";
-    const resolve = spyOn(akmBin, "resolveAkmInvocation").mockImplementation(() => {
-      throw new Error("Feedback tried to launch akm.");
-    });
-    try {
+    await withUnavailableAkm(async () => {
       await withEnv({ AKM_EVENT_SOURCE: undefined }, async () => {
         expect(await feedback.record({ ref, signal: "positive", reason: "  " })).toMatchObject({
           reason: null,
@@ -189,10 +187,7 @@ describe("feedback", () => {
       const error = await expectUsage(() => feedback.record({ ref, signal: "positive", tags: [`bad-key:${url}`] }));
       expect(error.message).toContain("example.test/guide");
       expect(error.message).not.toContain("private-token");
-      expect(resolve).not.toHaveBeenCalled();
-    } finally {
-      resolve.mockRestore();
-    }
+    });
   });
 
   test("a suggested fix needs at least one pair and at most ten", async () => {

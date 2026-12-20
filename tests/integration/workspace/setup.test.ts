@@ -12,10 +12,10 @@ import { loadConfig } from "../../../src/core/config/config";
 import { getConfigPath } from "../../../src/core/paths";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
 import { parseTaskSource } from "../../../src/tasks/source/parse-task-source";
-import { children, setup, tasks } from "../../../src/workspace";
+import { setup, tasks } from "../../../src/workspace";
 import { change } from "../../../src/workspace/config";
 import { withEnv } from "../../_helpers/sandbox";
-import { ctx, expectUsage, fakeCrontab, useSandbox } from "./workspace-behaviour-helpers";
+import { ctx, expectUsage, fakeCrontab, useSandbox, withUnavailableAkm } from "./workspace-behaviour-helpers";
 
 useSandbox();
 // Detection reads the home directory, which is the machine's own unless a test gives it another.
@@ -64,22 +64,20 @@ describe("setup.apply", () => {
 
   test("runs without CLI children or probes and keeps the explicit setup directory scoped to the call", async () => {
     const restore = claudeOnPath();
-    const launches: string[] = [];
-    const unsubscribe = children.onChildStarted(({ name }) => launches.push(name));
     const fetch = spyOn(globalThis, "fetch");
     try {
-      await withEnv({ AKM_BUNDLE_DIR: undefined }, async () => {
-        const pending = setup.apply({ dir: library(), harness: ["claude"] });
-        expect(process.env.AKM_BUNDLE_DIR).toBeUndefined();
-        expect((await pending).enabled).toEqual(["claude"]);
-        expect(process.env.AKM_BUNDLE_DIR).toBeUndefined();
-        expect(savedConfig().harnesses).toHaveProperty("claude");
-      });
-      expect(launches.some((name) => /[/\\]cli(?:-node)?\.(?:[cm]?js|ts)(?: |$)/.test(name))).toBe(false);
+      await withUnavailableAkm(() =>
+        withEnv({ AKM_BUNDLE_DIR: undefined }, async () => {
+          const pending = setup.apply({ dir: library(), harness: ["claude"] });
+          expect(process.env.AKM_BUNDLE_DIR).toBeUndefined();
+          expect((await pending).enabled).toEqual(["claude"]);
+          expect(process.env.AKM_BUNDLE_DIR).toBeUndefined();
+          expect(savedConfig().harnesses).toHaveProperty("claude");
+        }),
+      );
       expect(fetch).not.toHaveBeenCalled();
     } finally {
       fetch.mockRestore();
-      unsubscribe();
       restore();
     }
   });

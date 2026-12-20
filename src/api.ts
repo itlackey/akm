@@ -19,7 +19,7 @@ import { UsageError } from "./core/errors";
 import { normalizeInclude } from "./core/include";
 import { withQuiet } from "./core/warn";
 import { installLlmUsagePersistenceIfAbsent } from "./llm/usage-persist";
-import { resolveOutputMode } from "./output/context";
+import { curateAttributionProjection, resolveOutputMode } from "./output/context";
 import { stdoutText } from "./output/stdout";
 import type { RecallOptions } from "./sources/types";
 
@@ -73,7 +73,7 @@ export async function curate(query: string, options: CurateOptions = {}): Promis
           cwd: options.cwd,
           project: options.project?.trim() || undefined,
         },
-        mode,
+        curateAttributionProjection(mode),
       );
       return stdoutText(renderOutput("curate", curated, { ...mode, format }));
     } finally {

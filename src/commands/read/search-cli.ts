@@ -24,7 +24,7 @@ import { resolveProject, withProjectLine } from "../../core/projects";
 import { isoDay } from "../../core/time";
 import { warn } from "../../core/warn";
 import { resolveUsageEventSource } from "../../indexer/usage/usage-events";
-import { getOutputMode } from "../../output/context";
+import { curateAttributionProjection, getOutputMode } from "../../output/context";
 import { deliverRendered } from "../../output/stdout";
 import type { FragmentContextMode, ShowDetailLevel } from "../../sources/types";
 import { type CuratePackResult, packCuratedHits } from "./curate";
@@ -235,7 +235,7 @@ export const curateCommand = defineJsonCommand({
         belief: args.belief,
         project: getStringArg(args, "project"),
       },
-      outputMode,
+      curateAttributionProjection(outputMode),
     );
     if (curated.items.length === 0) noteUsage("results_none");
     const plain = outputMode.format === "text" || outputMode.format === "md";

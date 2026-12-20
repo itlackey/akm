@@ -6,8 +6,8 @@ import { loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { parsePositiveIntFlag } from "../../core/parse-positive-int";
 import { resolveProject } from "../../core/projects";
+import type { AttributionProjection } from "../../indexer/search/search-attribution";
 import { resolveUsageEventSource, type UsageEventSource } from "../../indexer/usage/usage-events";
-import type { OutputMode } from "../../output/context";
 import { akmCurate, type CurateResponse } from "./curate";
 import {
   parseBeliefFilterMode,
@@ -20,9 +20,7 @@ import {
 /**
  * Validate the curate arguments and run the curation. The one path both
  * `akm curate` and the in-process `curate()` of `src/api.ts` go through, so
- * argument errors and ranking cannot drift between them. Takes the output
- * mode explicitly (it only picks the attribution projection) instead of
- * reading the process-level singleton.
+ * argument errors and ranking cannot drift between them. The caller chooses the attribution projection.
  */
 export async function runCurate(
   args: {
@@ -41,7 +39,7 @@ export async function runCurate(
     /** The working directory that selects a project; default: the process's. */
     cwd?: string;
   },
-  outputMode: Pick<OutputMode, "detail" | "shape">,
+  attributionProjection: AttributionProjection,
 ): Promise<CurateResponse> {
   if (!args.query || !String(args.query).trim()) {
     throw new UsageError(
@@ -69,7 +67,7 @@ export async function runCurate(
     include,
     belief: parseBeliefFilterMode(args.belief ?? "current"),
     eventSource: args.eventSource ?? resolveUsageEventSource(),
-    attributionProjection: outputMode.shape === "agent" || outputMode.detail === "brief" ? "agent" : outputMode.detail,
+    attributionProjection,
     project: projectContext(project, filters),
   });
   return view ? { ...curated, project: view } : curated;

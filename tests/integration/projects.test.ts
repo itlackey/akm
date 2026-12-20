@@ -301,7 +301,7 @@ describe("disabled project sources", () => {
   });
 
   test("directory-selected curate and workspace search use the same enabled sources", async () => {
-    const result = await runCurate({ query: "widget", cwd: work }, { detail: "normal", shape: "human" });
+    const result = await runCurate({ query: "widget", cwd: work }, "normal");
     expect(result.items.map((item) => item.name)).toEqual(["inside"]);
     const workspace = await workspaceSearch({ q: "widget", project: "mixed" });
     expect(workspace.project?.from).toEqual(["team"]);
@@ -328,8 +328,7 @@ describe("curate", () => {
     await akmIndex({ stashDir, full: true });
   });
 
-  const run = (args: Record<string, unknown>) =>
-    runCurate({ query: "widget", limit: "10", ...args }, { detail: "normal", shape: "human" });
+  const run = (args: Record<string, unknown>) => runCurate({ query: "widget", limit: "10", ...args }, "normal");
 
   test("the directory selects a project: prefer by name, reported in the response", async () => {
     const result = await run({ cwd: work });

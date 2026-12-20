@@ -13,7 +13,6 @@ import { sameEndpoint } from "../core/endpoint-url";
 import { ConfigError, UsageError } from "../core/errors";
 import { getDefaultStashDir } from "../core/paths";
 import { warn, warnOnce } from "../core/warn";
-import { installLlmUsagePersistenceIfAbsent } from "../llm/usage-persist";
 import { detectEnvironment } from "../setup/detect";
 import { learningStatus, setLearning } from "../setup/learning";
 import { runSetupWithDefaults } from "../setup/setup";
@@ -104,12 +103,7 @@ export async function apply(input: {
       return;
     }
     const flags = parseSetupFlags({ harness: harness.join(",") });
-    const disposeLlmUsageSink = installLlmUsagePersistenceIfAbsent();
-    try {
-      await runSetupWithDefaults({ dir, noProbe: true, flags, preserveEnvironment: true });
-    } finally {
-      disposeLlmUsageSink();
-    }
+    await runSetupWithDefaults({ dir, noProbe: true, flags, preserveEnvironment: true });
   });
   if (checked || learning) await writeLearning(checked, learning);
   return detect();
