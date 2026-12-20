@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261210] - 2026-12-20
+
 ### Changed
 
 - `akm migrate` moves learning settings to `experimental.learning`, removes unused settings and identifies values that need review before 0.11.
