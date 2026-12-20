@@ -87,6 +87,16 @@ test("conflict error retains structured code needed by the draft recovery flow",
   );
 });
 
+test("a host denial preserves its error and code without an AKM success envelope", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  globalThis.fetch = async () => Response.json({ code: "DENIED", error: "Access revoked" }, { status: 401 });
+  await assert.rejects(
+    apiPost("/desktop/file/save", { content: "draft" }),
+    (error) => error instanceof ApiError && error.code === "DENIED" && error.message === "Access revoked",
+  );
+});
+
 test("an empty command payload still sends POST", async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));

@@ -111,12 +111,18 @@ async function readResponse(response: Response, path: string): Promise<unknown> 
   } catch {
     throw new ApiError("AKM returned an invalid JSON response.", "", response.status);
   }
-  if (payload !== null && typeof payload === "object" && "ok" in payload) {
-    if (!response.ok && payload.ok === false && "error" in payload && typeof payload.error === "string") {
+  if (payload !== null && typeof payload === "object") {
+    // An embedding host or proxy can deny the request before it reaches AKM's route.
+    if (
+      !response.ok &&
+      (!("ok" in payload) || payload.ok === false) &&
+      "error" in payload &&
+      typeof payload.error === "string"
+    ) {
       const code = "code" in payload && typeof payload.code === "string" ? payload.code : "";
       throw new ApiError(payload.error, code, response.status);
     }
-    if (response.ok && payload.ok === true) {
+    if (response.ok && "ok" in payload && payload.ok === true) {
       // Session status and logout are served by the auth hook and have their own envelopes.
       if (path === "/session/logout") return { ok: true };
       if (
