@@ -21,6 +21,7 @@ import { schedulerEnabledRefs, setSchedulerRefEnabled } from "../../src/tasks/ac
 import { CRON_BACKEND, type CronExec, type CronExecResult } from "../../src/tasks/backends/cron";
 import { listEmbeddedTasks } from "../../src/tasks/embedded";
 import type { InstalledSchedulerBinding } from "../../src/tasks/scheduler-binding";
+import { parseTaskSource } from "../../src/tasks/source/parse-task-source";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 import { overrideSeam } from "../_helpers/seams";
 
@@ -319,6 +320,33 @@ function managedPlans(ids: string[]): PreparedSetupTask[] {
 }
 
 describe("task definition preparation", () => {
+  test("editing a new v5 template schedule preserves its options and other triggers", async () => {
+    const storage = withIsolatedAkmStorage();
+    try {
+      writeSandboxConfig({ bundles: { stash: { path: storage.stashDir } }, defaultBundle: "stash" });
+      const task = {
+        ...listEmbeddedTasks().find((task) => task.id === "improve")!,
+        yaml: [
+          "version: 5-beta.1",
+          "exec: akm improve",
+          "schedule:",
+          "  - cron: '0 2 * * *'",
+          "    timeout: 2m",
+          "  - cron: '0 6 * * *'",
+          "",
+        ].join("\n"),
+      };
+      await prepareSetupTaskDefinitions([{ task, schedule: "30 2 * * *", enabled: true, installed: false }]);
+      const filePath = path.join(storage.stashDir, "tasks", "improve.yml");
+      expect(parseTaskSource({ filePath, yaml: fs.readFileSync(filePath, "utf8") }).schedule).toMatchObject([
+        { cron: "30 2 * * *", timeout: "2m" },
+        { cron: "0 6 * * *" },
+      ]);
+    } finally {
+      storage.cleanup();
+    }
+  });
+
   test("a task held in an off-case file is listed under its id, which `task enable` takes through the F5 path", () => {
     const storage = withIsolatedAkmStorage();
     try {

@@ -5,12 +5,14 @@
 /** First-run setup for a host: what this computer offers, the library, and the agent programs akm may use. */
 
 import path from "node:path";
+import { importTaskFile } from "../commands/sources/import-task";
+import type { TasksSyncResult } from "../commands/tasks/tasks";
 import { defaultConnection, loadConfig, primaryBundlePath, resetConfigCache } from "../core/config/config";
 import { STANDARD_ALIASES } from "../core/config/model-aliases";
 import { sameEndpoint } from "../core/endpoint-url";
-import { UsageError } from "../core/errors";
+import { ConfigError, UsageError } from "../core/errors";
 import { getDefaultStashDir } from "../core/paths";
-import { warnOnce } from "../core/warn";
+import { warn, warnOnce } from "../core/warn";
 import { detectEnvironment } from "../setup/detect";
 import { learningStatus, setLearning } from "../setup/learning";
 import { parseSetupFlags } from "../setup/setup-flags";
@@ -159,17 +161,26 @@ async function writeLearning(
 async function enableLearningTask() {
   const listed = tasks.list().tasks;
   const task = listed.find((entry) => entry.id === LEARNING_TASK);
-  if (!task) {
-    const template = listEmbeddedTasks().find((entry) => entry.label === `core/${LEARNING_TASK}`);
-    if (!template) throw new Error("akm ships no improve task template.");
-    await runCli([
-      "task",
-      "add",
-      LEARNING_TASK,
-      `--schedule=${template.schedule}`,
-      `--command=${template.command}`,
-      `--description=${template.description}`,
-      `--bundle=${loadConfig().defaultBundle}`,
-    ]);
-  } else if (!task.enabled) await tasks.enable({ task: LEARNING_TASK });
+  if (task) {
+    if (!task.enabled) await tasks.enable({ task: LEARNING_TASK });
+    return;
+  }
+  const template = listEmbeddedTasks().find((entry) => entry.label === `core/${LEARNING_TASK}`);
+  if (!template) throw new Error("akm ships no improve task template.");
+  const imported = await importTaskFile({
+    source: template.filePath,
+    name: LEARNING_TASK,
+    target: loadConfig().defaultBundle,
+  });
+  const activation = await tasks.enable({ task: LEARNING_TASK });
+  const sync = activation.sync as TasksSyncResult;
+  for (const warning of sync.warnings ?? []) warn(warning);
+  const failure = sync.failures.find(({ ref }) => ref === imported.ref);
+  if (failure) {
+    throw new ConfigError(
+      `Task "${LEARNING_TASK}" was written to ${imported.path} and enabled, but it could not be scheduled: ${failure.reason}`,
+      "INVALID_CONFIG_FILE",
+      "Fix the cause and run `akm doctor scheduler sync`.",
+    );
+  }
 }
