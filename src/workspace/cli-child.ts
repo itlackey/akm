@@ -4,26 +4,13 @@
 
 import { execFileChild } from "../core/children";
 import { resetConfigCache } from "../core/config/config";
-import { AkmError, type AkmErrorKind } from "../core/errors";
+import type { AkmErrorKind } from "../core/errors";
 import { resolveAkmInvocation } from "../tasks/resolve-akm-bin";
+import { CommandError } from "./action";
 import { redactForUi, redactUrlsInText } from "./redact";
 
 /** The error kind behind each exit code of the CLI contract (`EXIT_CODES`, `src/cli/shared.ts`). */
 const KIND_BY_EXIT: Record<number, AkmErrorKind> = { 1: "not-found", 2: "usage", 75: "transient", 78: "config" };
-
-/** Preserve the CLI's error identity while crossing a process boundary. */
-class CommandError extends AkmError {
-  constructor(
-    message: string,
-    readonly code: string,
-    readonly kind: AkmErrorKind,
-  ) {
-    super(message);
-  }
-  hint() {
-    return undefined;
-  }
-}
 
 /**
  * The child exited zero without the expected result. Not an `AkmError` (akm failed, not the request), but it keeps
@@ -66,11 +53,10 @@ const bundleShape = (subcommand: string) =>
   subcommand === "create" || subcommand === "rename" ? `bundle-${subcommand}` : subcommand;
 
 /**
- * Run the bundled CLI for an action whose validation and orchestration live in its `run()` body (feedback's argv-dependent
- * tag validation, the bundle install audits), and return its typed result. Bundle add and update also do network and git
- * work, which would block the single-threaded host in process.
+ * Run the bundled CLI for bundle changes and indexing. Network, git and index work would block the
+ * single-threaded host in process.
  */
-export async function runCli(args: string[], input?: string, userFeedback = false): Promise<Record<string, unknown>> {
+export async function runCli(args: string[]): Promise<Record<string, unknown>> {
   const [bin, ...prefix] = resolveAkmInvocation().argv;
   // Options go before a `--` that ends them, so a positional name may begin with a dash.
   const end = args.indexOf("--");
@@ -81,8 +67,6 @@ export async function runCli(args: string[], input?: string, userFeedback = fals
       [...prefix, ...argv],
       {
         maxBuffer: 16 * 1024 * 1024,
-        // An ambient event source (an improve or task run) wins, as for every akm child.
-        ...(userFeedback ? { env: { ...process.env, AKM_EVENT_SOURCE: process.env.AKM_EVENT_SOURCE || "user" } } : {}),
       },
       (error, stdout, stderr) => {
         resetConfigCache();
@@ -94,34 +78,26 @@ export async function runCli(args: string[], input?: string, userFeedback = fals
           } catch {
             /* Keep the command's readable error. */
           }
-          const message = redactUrlsInText(detail.error ?? (stderr.trim() || error.message));
+          const message = detail.error ?? (stderr.trim() || error.message);
           const kind = typeof error.code === "number" ? KIND_BY_EXIT[error.code] : undefined;
           // Exit 70, a signal or a failed spawn is akm failing, not the request: a plain Error.
-          reject(kind ? new CommandError(message, detail.code ?? "COMMAND_FAILED", kind) : new Error(message));
+          reject(
+            kind
+              ? new CommandError(message, detail.code ?? "COMMAND_FAILED", kind)
+              : new Error(redactUrlsInText(message)),
+          );
           return;
         }
         try {
-          resolve(
-            parseCommandResponse(
-              stdout,
-              args[0] === "bundle"
-                ? bundleShape(args[1]!)
-                : args[0] === "task"
-                  ? `${args[0]}-${args[1]}`
-                  : args[0] === "doctor" && args[1] === "backups"
-                    ? "backups-prune"
-                    : args[0]!,
-            ),
-          );
+          resolve(parseCommandResponse(stdout, args[0] === "bundle" ? bundleShape(args[1]!) : args[0]!));
         } catch (error) {
           reject(error);
         }
       },
     );
-    // Argument validation can close the child before a Markdown body finishes writing.
     child.stdin?.on("error", (error: NodeJS.ErrnoException) => {
       if (error.code !== "EPIPE") reject(error);
     });
-    child.stdin?.end(input);
+    child.stdin?.end();
   });
 }

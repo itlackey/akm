@@ -11,7 +11,7 @@ import {
   narrowSourcesToName,
   normalizeScopeFilters,
   parseBeliefFilterMode,
-  readSources,
+  withProjectDefaults,
 } from "../commands/read/search";
 import { akmShowUnified } from "../commands/read/show";
 import { parseBundleRef } from "../core/asset/asset-ref";
@@ -79,8 +79,11 @@ export async function search(input: SearchInput) {
   const bundle = input.bundle || undefined;
   const project = input.project?.trim() ? resolveProject(loadConfig(), { project: input.project.trim() }) : undefined;
   const scope = normalizeScopeFilters(blanksOmitted(input.scope));
-  const filters = scope && Object.keys(scope).length > 0 ? scope : project?.filters;
-  const { source, projectSources, from } = readSources(project, bundle);
+  const { source, projectSources, filters, prefer, include, view } = withProjectDefaults(project, {
+    source: bundle,
+    filters: scope && Object.keys(scope).length > 0 ? scope : undefined,
+    include: input.include,
+  });
   const result = await akmSearch({
     query: (input.q ?? "").trim(),
     type,
@@ -90,13 +93,11 @@ export async function search(input: SearchInput) {
     projectSources,
     belief: parseBeliefFilterMode(input.belief || "current"),
     filters,
-    prefer: project?.prefer,
-    include: input.include ?? project?.include,
+    prefer,
+    include,
     readOnly: true,
   });
-  return project
-    ? { ...result, project: projectView({ ...project, from, filters, include: input.include ?? project.include }) }
-    : result;
+  return view ? { ...result, project: view } : result;
 }
 
 /**

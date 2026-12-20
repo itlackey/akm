@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pruneBackups } from "../../../src/commands/backups-cli";
+import { pruneBackups } from "../../../src/commands/backups";
 import { runCliCapture } from "../../_helpers/cli";
 import { withIsolatedAkmStorage } from "../../_helpers/sandbox";
 

@@ -4,8 +4,9 @@
 
 /** Record feedback on an asset, with an optional typed fix, exactly as `akm feedback` does. */
 
+import { recordFeedback } from "../commands/feedback";
 import { UsageError } from "../core/errors";
-import { runCli } from "./cli-child";
+import { runAction } from "./action";
 
 const MAX_FIX_PAIRS = 10;
 
@@ -29,14 +30,10 @@ export async function record(input: FeedbackInput) {
     );
   if (input.signal !== "positive" && input.signal !== "negative")
     throw new UsageError("signal must be positive or negative.");
-  const args = ["feedback", ref, `--${input.signal}`];
-  if (typeof input.reason === "string" && input.reason.trim()) args.push(`--reason=${input.reason.trim()}`);
   if (input.tags !== undefined) {
     if (!Array.isArray(input.tags) || input.tags.some((tag) => typeof tag !== "string"))
       throw new UsageError("tags must be strings.");
-    for (const tag of input.tags) args.push(`--tag=${tag}`);
   }
-  // Passed as `--replace=` / `--with=` so a value that starts with a dash is not read as a flag.
   if (input.fix !== undefined) {
     if (!Array.isArray(input.fix) || input.fix.length === 0)
       throw new UsageError("fix must be a list of replace/with pairs.");
@@ -45,9 +42,17 @@ export async function record(input: FeedbackInput) {
     for (const pair of input.fix) {
       if (typeof pair?.replace !== "string" || typeof pair?.with !== "string")
         throw new UsageError("Every fix needs a replace and a with string.");
-      args.push(`--replace=${pair.replace}`, `--with=${pair.with}`);
     }
-    if (typeof input.source === "string" && input.source.trim()) args.push(`--source=${input.source.trim()}`);
   }
-  return runCli(args, undefined, true);
+  return runAction(() =>
+    recordFeedback({
+      ref,
+      signal: input.signal,
+      reason: typeof input.reason === "string" ? input.reason.trim() || undefined : undefined,
+      tags: input.tags,
+      replace: input.fix?.map((pair) => pair.replace),
+      with: input.fix?.map((pair) => pair.with),
+      source: input.fix && typeof input.source === "string" ? input.source : undefined,
+    }),
+  );
 }

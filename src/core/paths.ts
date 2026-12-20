@@ -10,6 +10,7 @@
  * on Windows.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import os from "node:os";
 import path from "node:path";
 import { isBundleSlug } from "./asset/asset-ref";
@@ -17,6 +18,17 @@ import { shortHash } from "./bundle-id";
 import { ConfigError } from "./errors";
 import { IS_WINDOWS } from "./platform";
 import { warnOnce } from "./warn";
+
+const setupBundleDir = new AsyncLocalStorage<string>();
+
+/** Isolate in-process setup's explicit directory to the setup call. */
+export function withSetupBundleDir<T>(dir: string, run: () => T): T {
+  return setupBundleDir.run(dir, run);
+}
+
+export function getBundleDirOverride(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env.AKM_BUNDLE_DIR?.trim() || (env === process.env ? setupBundleDir.getStore() : undefined);
+}
 
 /**
  * Returns true when the current process appears to be running under
@@ -105,7 +117,7 @@ export function getConfigDir(env: NodeJS.ProcessEnv = process.env, platform = pr
   // Daily users with a persistent AKM_BUNDLE_DIR=~/my-stash are unaffected.
   // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
   // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
-  const stashOverride = env.AKM_BUNDLE_DIR?.trim();
+  const stashOverride = getBundleDirOverride(env);
   if (stashOverride && isTransientStashPath(stashOverride)) {
     return path.join(stashOverride, ".akm");
   }
@@ -188,7 +200,7 @@ export function getCacheDir(env: NodeJS.ProcessEnv = process.env): string {
   // ~/.cache/akm directory.
   // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
   // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
-  const stashOverride = env.AKM_BUNDLE_DIR?.trim();
+  const stashOverride = getBundleDirOverride(env);
   if (stashOverride && isTransientStashPath(stashOverride)) {
     return path.join(stashOverride, ".akm", "cache");
   }
@@ -431,7 +443,7 @@ export function akmLocations(): Record<string, string> {
   if (process.env.AKM_CONFIG_FILE?.trim()) locations.AKM_CONFIG_FILE = getConfigPath();
   // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
   // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
-  const bundleDir = process.env.AKM_BUNDLE_DIR?.trim();
+  const bundleDir = getBundleDirOverride();
   if (bundleDir) locations.AKM_BUNDLE_DIR = bundleDir;
   return locations;
 }
@@ -471,7 +483,7 @@ export function getRunLogDir(kind: "improve" | "index"): string {
 export function getDefaultStashDir(env: NodeJS.ProcessEnv = process.env): string {
   // TODO(0.11:reader-conversions): AKM_BUNDLE_DIR is read here; `akm migrate apply` carries it into config
   // (configFile, `carryBundleDir`). 0.11 stops reading it once migrate has converted installs.
-  const override = env.AKM_BUNDLE_DIR?.trim();
+  const override = getBundleDirOverride(env);
   if (override) return override;
 
   if (IS_WINDOWS) {

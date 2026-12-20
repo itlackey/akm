@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { usageReportEnabled } from "../cli/usage-report";
-import { assertUnsettable, listConfig, setConfigValue, unsetConfigValue } from "../commands/config-cli";
+import { assertUnsettable, listConfig, setConfigValue, unsetConfigValue } from "../commands/config";
 import { isRecord } from "../core/common";
 import {
   type AkmConfig,

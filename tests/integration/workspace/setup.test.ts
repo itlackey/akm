@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/** `setup.detect` and `setup.apply` of `src/workspace/setup.ts` against a sandbox: the child is the real `akm setup`. */
+/** `setup.detect` and `setup.apply` of `src/workspace/setup.ts` against a sandbox. */
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
@@ -14,7 +14,8 @@ import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/
 import { parseTaskSource } from "../../../src/tasks/source/parse-task-source";
 import { setup, tasks } from "../../../src/workspace";
 import { change } from "../../../src/workspace/config";
-import { ctx, expectUsage, fakeCrontab, useSandbox } from "./workspace-behaviour-helpers";
+import { withEnv } from "../../_helpers/sandbox";
+import { ctx, expectUsage, fakeCrontab, useSandbox, withUnavailableAkm } from "./workspace-behaviour-helpers";
 
 useSandbox();
 // Detection reads the home directory, which is the machine's own unless a test gives it another.
@@ -59,6 +60,26 @@ describe("setup.apply", () => {
     const before = fs.readFileSync(getConfigPath(), "utf8");
     await setup.apply({ dir });
     expect(fs.readFileSync(getConfigPath(), "utf8")).toBe(before);
+  });
+
+  test("runs without CLI children or probes and keeps the explicit setup directory scoped to the call", async () => {
+    const restore = claudeOnPath();
+    const fetch = spyOn(globalThis, "fetch");
+    try {
+      await withUnavailableAkm(() =>
+        withEnv({ AKM_BUNDLE_DIR: undefined }, async () => {
+          const pending = setup.apply({ dir: library(), harness: ["claude"] });
+          expect(process.env.AKM_BUNDLE_DIR).toBeUndefined();
+          expect((await pending).enabled).toEqual(["claude"]);
+          expect(process.env.AKM_BUNDLE_DIR).toBeUndefined();
+          expect(savedConfig().harnesses).toHaveProperty("claude");
+        }),
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+      restore();
+    }
   });
 
   test("learning off writes only the switch: no task, no placement, nothing routed", async () => {

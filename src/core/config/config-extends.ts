@@ -196,7 +196,7 @@ function looksLikeBundleAssetRef(ref: string): boolean {
  * never indexed; a shared config file just lives wherever the bundle puts
  * it. No URL form and no fetch/sync — the source must already exist locally;
  * a missing file/bundle throws {@link ConfigError} naming the ref, as does an
- * empty, absolute, or content-root-escaping path after `//`. `akm config diff` (config-cli.ts) shares the grammar.
+ * empty, absolute, or content-root-escaping path after `//`. `akm config diff` (commands/config.ts) shares the grammar.
  */
 export function resolveConfigRefSource(
   ref: string,

@@ -44,6 +44,7 @@ import {
   seed,
   sha256,
   useSandbox,
+  withUnavailableAkm,
 } from "./workspace-behaviour-helpers";
 
 useSandbox();
@@ -166,6 +167,43 @@ describe("feedback", () => {
     );
     writeSandboxConfig({ ...loadConfig(), feedback: { requireReason: false } });
     await feedback.record({ ref: "stash//knowledge/guide", signal: "negative" });
+  });
+
+  test("feedback reloads an inherited requirement after the host has read the config", async () => {
+    await seed();
+    const file = getConfigPath();
+    const base = path.join(path.dirname(file), "inherited.json");
+    const writeBase = (requireReason: boolean) =>
+      fs.writeFileSync(base, JSON.stringify({ configVersion: "0.9.0", feedback: { requireReason } }));
+    writeBase(false);
+    const local = JSON.parse(fs.readFileSync(file, "utf8"));
+    delete local.feedback;
+    fs.writeFileSync(file, JSON.stringify({ ...local, extends: "./inherited.json" }));
+    resetConfigCache();
+    expect(loadConfig().feedback?.requireReason).toBe(false);
+    writeBase(true);
+    await expectUsage(() => feedback.record({ ref: "stash//knowledge/guide", signal: "negative" }));
+  });
+
+  test("records in process, omits a blank reason and masks URL credentials in the result and errors", async () => {
+    await seed();
+    const ref = "knowledge/guide";
+    const url = "https://example.test/guide?token=private-token";
+    await withUnavailableAkm(async () => {
+      await withEnv({ AKM_EVENT_SOURCE: undefined }, async () => {
+        expect(await feedback.record({ ref, signal: "positive", reason: "  " })).toMatchObject({
+          reason: null,
+          rankingUpdate: { applied: true },
+        });
+        expect(process.env.AKM_EVENT_SOURCE).toBeUndefined();
+      });
+      const result = await feedback.record({ ref, signal: "positive", reason: `See ${url} for more` });
+      expect(result.reason).toContain("example.test/guide");
+      expect(result.reason).not.toContain("private-token");
+      const error = await expectUsage(() => feedback.record({ ref, signal: "positive", tags: [`bad-key:${url}`] }));
+      expect(error.message).toContain("example.test/guide");
+      expect(error.message).not.toContain("private-token");
+    });
   });
 
   test("a suggested fix needs at least one pair and at most ten", async () => {

@@ -161,11 +161,11 @@ the lease itself, with the CLI's wait. `acceptMany` and `rejectMany` are not ato
 failed id in the result carries its `code`.
 
 Reads open `index.db` and `state.db` read-only and never create or migrate them. Mutations keep the
-write leases, auditing, indexing, Git commits and possible pushes of the CLI. `feedback.record` and
-the `bundles` actions `add`, `remove`, `update` and `rename`, and `setup.apply`, run the packaged CLI as a child
-process (their validation lives in the command bodies, and `add` and `update` do network and git
-work that would block a single-threaded host); ship the complete package including its launcher,
-Node wrapper and assets. Under Node the existing invocation resolver finds `dist/cli-node.mjs`
+write leases, auditing, indexing, Git commits and possible pushes of the CLI. Feedback, task
+activation, backup pruning and setup call the same operations as the CLI in process. The `bundles`
+actions `add`, `remove`, `update`, `rename` and `index` run the packaged CLI as a child process.
+Network, Git and indexing work for bundle add, update and index can block a single-threaded host.
+Ship the complete package including its launcher, Node wrapper and assets. Under Node the existing invocation resolver finds `dist/cli-node.mjs`
 relative to the installed package; no global `akm` is needed. `AKM_LAUNCHER_NODE` names the Node
 executable the launcher uses for those children; an Electron host using its executable for Node
 children must also set `ELECTRON_RUN_AS_NODE=1` in the child's inherited environment. Never
