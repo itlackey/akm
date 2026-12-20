@@ -31,9 +31,11 @@ interface MigrationPlanResult {
     status?: string;
     reason?: string;
     detail?: string;
+    commandFile?: string;
     notes?: readonly string[];
     guidance?: string;
   }[];
+  taskFilesV5BackupPath?: string;
   workflowFiles?: { message: string };
 }
 
@@ -76,6 +78,16 @@ export function formatMigratePlain(result: unknown): string | null {
   if (plan.indexRootTypes && plan.indexRootTypes.changed > 0) lines.push(`    ${plan.indexRootTypes.message}`);
   if (plan.scheduler) lines.push(`    ${plan.scheduler.message}`);
   if (plan.scheduler?.backupPath) lines.push(`      descriptors moved to ${plan.scheduler.backupPath}`);
+
+  const playbooks = plan.taskFilesV5?.flatMap((file) =>
+    file.status === "converted" && file.commandFile ? [`  - ${file.filePath} → ${file.commandFile}`] : [],
+  );
+  if (playbooks?.length) {
+    lines.push("", "playbook moves:", ...playbooks);
+  }
+  if (plan.taskFilesV5BackupPath && plan.taskFilesV5?.some((file) => file.commandFile)) {
+    lines.push(`  originals backed up in ${plan.taskFilesV5BackupPath}`);
+  }
 
   if (plan.blockers?.length) {
     lines.push("", "blockers:", ...plan.blockers.map((blocker) => `  - ${blocker}`));

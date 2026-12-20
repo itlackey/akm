@@ -45,7 +45,7 @@ export interface MigrationPlanSections {
   bundlePolicy?: BundlePolicyMigrationStatus["bundlePolicy"];
   /** Proposals in state.db written by an older akm (they name files, not refs), and their rewrite. */
   proposalRecords?: ProposalRecordsMigrationStatus["proposalRecords"];
-  /** Git bundles an older akm kept in its cache, and their move or clone to `$DATA/bundles/<name>`. */
+  /** Present when legacy git checkouts are found: their move or clone to `$DATA/bundles/<name>`. */
   bundleCheckouts?: BundleCheckoutsMigrationStatus["bundleCheckouts"];
   /** Root files of akm bundles that an older akm indexed by the bundle's folder name, and the rebuild that re-files them. */
   indexRootTypes?: IndexRootTypesStatus["indexRootTypes"];

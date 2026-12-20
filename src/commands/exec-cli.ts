@@ -2,20 +2,21 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { INJECTION_ARGS, resolveInjections } from "../cli/injection-flags";
 import { getParsedInvocation } from "../cli/invocation";
 import { getExactStringArg, parseNonNegativeIntFlag, parseTimeoutValue } from "../cli/parse-args";
+import { readPromptStdin } from "../cli/run/agent";
 import { SELECTION_ARGS, selectionFromArgs } from "../cli/selection";
 import { defineJsonCommand, failResult, reportChildExit } from "../cli/shared";
 import { loadConfig } from "../core/config/config";
 import { EXEC_CONFIG_KEY, isExecEnabled } from "../core/config/experimental";
 import { agentFailureCode, ConfigError, UsageError } from "../core/errors";
 import { stdout } from "../core/stdio";
+import { akmAgentDispatch } from "../execution/agent-dispatch";
+import { childEnvFromFlags } from "../execution/env/child-env";
+import { runProgram } from "../execution/env/injection";
 import { withRetries } from "../execution/retry";
 import { shellCommand } from "../tasks/run/run-native-task";
-import { akmAgentDispatch } from "./agent/agent-dispatch";
-import { readPromptStdin } from "./agent/contribute-cli";
-import { childEnvFromFlags } from "./env/child-env";
-import { INJECTION_ARGS, resolveInjections, runProgram } from "./env/injection";
 
 function definedEntries(env: Record<string, string | undefined>): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));

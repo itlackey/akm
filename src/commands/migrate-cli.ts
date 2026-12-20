@@ -43,20 +43,20 @@ export const migrateCommand = defineGroupCommand({
   meta: {
     name: "migrate",
     description:
-      "Inspect or apply pending migrations: config, state.db, every version 4 task file and named workflow files to version 5, and per-task scheduler rows",
+      "Inspect or apply pending migrations: config, state.db, version 4 tasks, named workflows and playbooks, and per-task scheduler rows",
   },
   subCommands: {
     status: defineJsonCommand({
       meta: {
         name: "status",
         description:
-          "Read-only check of every pending migration; including the version 4 task files apply would convert to version 5 and any workflow file named after it",
+          "Read-only check of every pending migration, including conversion of version 4 tasks, named workflows and named prose playbooks",
       },
       args: {
         files: {
           type: "positional",
           required: false,
-          description: "Task files or workflow files (workflows/<name>.md) to check for conversion to version 5",
+          description: "Task or workflow files (workflows/<name>.md) to preview; prose playbooks become commands",
         },
         "read-only": {
           type: "boolean",
@@ -72,13 +72,13 @@ export const migrateCommand = defineGroupCommand({
       meta: {
         name: "apply",
         description:
-          "Back up and apply every pending migration (`akm upgrade` runs this after an install); every version 4 task file is converted to version 5, and a workflow file named after it (workflows/<name>.md) becomes a new task file",
+          "Back up and apply every pending migration (`akm upgrade` runs this after an install); convert version 4 tasks and named executable workflows to version 5, and move named prose playbooks to commands",
       },
       args: {
         files: {
           type: "positional",
           required: false,
-          description: "Task files or workflow files (workflows/<name>.md) to convert to version 5",
+          description: "Task or workflow files (workflows/<name>.md) to convert; prose playbooks become commands",
         },
       },
       run({ args }) {

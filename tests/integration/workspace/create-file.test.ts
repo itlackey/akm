@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
+import { parseTaskSource } from "../../../src/tasks/source/parse-task-source";
 import { assets, documents } from "../../../src/workspace";
 import { makeConfig } from "../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
@@ -80,8 +81,12 @@ describe("the folder's type decides the file", () => {
 
     expect(workflow).toMatchObject({ file: "workflows/release.md", type: "workflow", indexed: true });
     expect(read("workflows/release.md")).toContain("# Release");
-    expect(task).toMatchObject({ file: "tasks/nightly.yml", type: "task" });
-    expect(read("tasks/nightly.yml")).toContain("version: 4");
+    expect(task).toMatchObject({ file: "tasks/nightly.yml", type: "task", indexed: true });
+    expect(parseTaskSource({ yaml: read("tasks/nightly.yml"), filePath: "tasks/nightly.yml" })).toMatchObject({
+      version: "5-beta",
+      schedule: [],
+      v5: { steps: [{ kind: "exec", exec: 'echo "replace this command"' }] },
+    });
     expect(((await assets.show({ ref: workflow.ref as string })) as { redacted: boolean }).redacted).toBe(false);
     expect(task.ref).toBe("stash//tasks/nightly");
   });

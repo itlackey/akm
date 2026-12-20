@@ -73,3 +73,13 @@ test("the plain plan says how many scheduler rows move to the dispatch row, with
   expect(text).toContain("    scheduler: 2 per-task row(s) to move to the `akm task dispatch` row");
   expect(text).toContain('scheduler notes:\n  - Row "x" runs team//tasks/x from /other and was left.');
 });
+
+test("the plain plan lists a moved playbook's paths and its backup directory", () => {
+  const text = formatMigratePlain({
+    status: "current",
+    taskFilesV5: [{ filePath: "workflows/deploy.md", status: "converted", commandFile: "commands/deploy.md" }],
+    taskFilesV5BackupPath: "/data/backups/tasks/1",
+  });
+  expect(text).toContain("workflows/deploy.md → commands/deploy.md");
+  expect(text).toContain("originals backed up in /data/backups/tasks/1");
+});

@@ -11,7 +11,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { renderTaskYaml } from "../commands/tasks/tasks";
 import { assertFlatAssetName, normalizeCreateSubPath } from "../core/asset/asset-create";
 import { documentStashDirFor, stashDirFor } from "../core/asset/asset-placement";
 import { serializeFrontmatter } from "../core/asset/asset-serialize";
@@ -33,6 +32,7 @@ import {
   requireWriteTargetPath,
   writeSourceFile,
 } from "../core/write-source";
+import { renderTaskYaml } from "../tasks/v5/authoring";
 import { buildWorkflowTemplate } from "../workflows/authoring/authoring";
 import { type FileVerdict, folderBlocker, plainWriteBlocker, type WriteBlockers } from "./file-actions";
 import { interactive } from "./lease";
@@ -90,7 +90,7 @@ const humanize = (name: string): string =>
 /** The text a new file of `type` starts with, from the owners that already create it. */
 function startingText(type: string, stem: string): string {
   if (type === "workflow") return buildWorkflowTemplate(stem);
-  if (type === "task") return renderTaskYaml({ id: stem, schedule: "", command: 'echo "replace this command"' });
+  if (type === "task") return renderTaskYaml('echo "replace this command"');
   if (type === "script") return "";
   const asked = frontmatterKeysFor(type).filter((known) => known.required && known.stamped !== true);
   const keys = Object.fromEntries(asked.map((known) => [known.key, known.key === "name" ? stem : ""]));

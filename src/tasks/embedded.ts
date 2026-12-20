@@ -16,13 +16,14 @@
  * install time — the `akm setup` wizard copies a template into the primary
  * stash only when the user opts in (copy-on-enable).
  *
- * Each entry exposes the parsed `command`, `schedule`, and `description`
+ * Each entry exposes the first `schedule` and the task's `description`
  * alongside the raw `yaml`, so the wizard can both render a choice and write
  * the file verbatim (with an optional schedule edit applied).
  */
 
 import fs from "node:fs";
 import path from "node:path";
+import { warn } from "../core/warn";
 import { getDirname } from "../runtime";
 import { parseTaskSource } from "./source/parse-task-source";
 
@@ -40,14 +41,16 @@ export interface EmbeddedTask {
   id: string;
   /** Conceptual namespaced label shown in the wizard (e.g. `core/improve`). */
   label: string;
-  /** Shell command the task runs on its schedule. */
-  command: string;
+  /** Shell command, when the template is a single shell command. */
+  command?: string;
   /** Default cron-style schedule shipped with the template. */
   schedule: string;
   /** Human-readable description shown in the wizard. */
   description: string;
   /** Whether setup may offer this template for installation. */
   enabled: boolean;
+  /** Source file used to import the complete task. */
+  filePath: string;
   /** Raw template YAML, written verbatim (with schedule edits) on enable. */
   yaml: string;
 }
@@ -55,8 +58,7 @@ export interface EmbeddedTask {
 /**
  * Enumerate the embedded task templates from every category subdirectory of
  * the bundled assets directory. Sorted by category then id for deterministic
- * ordering. Returns an empty array if the directory is missing (defensive —
- * a build without assets should not crash the wizard).
+ * ordering. Report broken assets while continuing to offer the rest.
  */
 export function listEmbeddedTasks(): EmbeddedTask[] {
   let categories: string[];
@@ -66,7 +68,8 @@ export function listEmbeddedTasks(): EmbeddedTask[] {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort();
-  } catch {
+  } catch (error) {
+    warn(`Cannot list embedded tasks at ${TASKS_ASSETS_DIR}: ${error}`);
     return [];
   }
 
@@ -76,40 +79,41 @@ export function listEmbeddedTasks(): EmbeddedTask[] {
     let entries: string[];
     try {
       entries = fs.readdirSync(categoryDir);
-    } catch {
+    } catch (error) {
+      warn(`Cannot list embedded tasks at ${categoryDir}: ${error}`);
       continue;
     }
     for (const entry of entries.sort()) {
       if (!entry.endsWith(".yml")) continue;
       const id = entry.slice(0, -4);
       const filePath = path.join(categoryDir, entry);
-      let yaml: string;
       try {
-        yaml = fs.readFileSync(filePath, "utf8");
-      } catch {
-        continue;
+        const yaml = fs.readFileSync(filePath, "utf8");
+        const parsed = parseTaskSource({ yaml, filePath });
+        const [firstSchedule] = parsed.schedule;
+        if (!firstSchedule) throw new Error("Expected a scheduled task template.");
+        const command =
+          parsed.version === 4
+            ? parsed.v4.target.kind === "run"
+              ? parsed.v4.target.run
+              : undefined
+            : parsed.v5.single
+              ? parsed.v5.steps[0]?.exec
+              : undefined;
+        // The template can describe a schedule but cannot activate it. Setup owns that choice.
+        tasks.push({
+          id,
+          label: `${category}/${id}`,
+          command,
+          schedule: firstSchedule.cron,
+          description: parsed.description ?? "",
+          enabled: !DEFAULT_DISABLED_TASKS.has(`${category}/${id}`),
+          filePath,
+          yaml,
+        });
+      } catch (error) {
+        warn(`Cannot load embedded task ${filePath}: ${error}`);
       }
-      let parsed: ReturnType<typeof parseTaskSource>;
-      try {
-        parsed = parseTaskSource({ yaml, filePath });
-      } catch {
-        continue;
-      }
-      // Setup defaults are trusted application metadata, not bundle-authored
-      // task data. Task source can describe a schedule but cannot activate it.
-      if (parsed.version !== 4) continue;
-      const task = parsed.v4;
-      const [firstSchedule] = task.schedule;
-      if (task.target.kind !== "run" || !firstSchedule) continue;
-      tasks.push({
-        id,
-        label: `${category}/${id}`,
-        command: task.target.run,
-        schedule: firstSchedule.cron,
-        description: task.description ?? "",
-        enabled: !DEFAULT_DISABLED_TASKS.has(`${category}/${id}`),
-        yaml,
-      });
     }
   }
   return tasks;

@@ -81,7 +81,7 @@ export function taskFileBackupPath(backupRoot: string, filePath: string): string
 }
 
 /** Directory fsync where the platform supports it; the file fsync and rename below hold either way. */
-function fsyncDirectory(directory: string): void {
+export function fsyncDirectory(directory: string): void {
   if (process.platform === "win32") return;
   try {
     const fd = fs.openSync(directory, "r");
@@ -216,4 +216,39 @@ export function createFiles(
     }
   }
   return { created, conflicts };
+}
+
+/** Publish the new file before removing the old one, with the original durably backed up. */
+export function moveFileWithBackup(
+  file: FileReplacement & { readonly targetPath: string },
+  backupRoot: string,
+): "moved" | "source-changed" | "target-conflict" {
+  const { filePath, targetPath, before, after, mode } = file;
+  const matches = (file: string, bytes: Buffer): boolean => {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    return stat?.isFile() === true && fs.realpathSync(file) === file && holds(file, bytes);
+  };
+  if (!matches(filePath, before)) return "source-changed";
+  const backup = taskFileBackupPath(backupRoot, filePath);
+  writeDurable(backup, before, mode, true);
+
+  const directory = path.dirname(targetPath);
+  const temporary = path.join(directory, `.${path.basename(targetPath)}.migrate-${crypto.randomUUID()}`);
+  try {
+    writeDurable(temporary, after, mode, true);
+    fs.linkSync(temporary, targetPath);
+    fsyncDirectory(directory);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause;
+    fs.rmSync(backup);
+    return "target-conflict";
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+
+  if (!matches(targetPath, after)) return "target-conflict";
+  if (!matches(filePath, before)) return "source-changed";
+  fs.unlinkSync(filePath);
+  fsyncDirectory(path.dirname(filePath));
+  return "moved";
 }

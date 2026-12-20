@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { createHash } from "node:crypto";
-import { type PreparedCommandInvocation, prepareCommandInvocation } from "../../../commands/command/command-execution";
+import { type PreparedCommandInvocation, prepareCommandInvocation } from "../../../execution/command-execution";
 import {
   canonicalResolvedExecutionRequest,
   type ResolvedExecutionRequestV1,

@@ -92,23 +92,15 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { isTaskRunWithId } from "../../../src/cli";
-// `tasks-cli.ts` already exists (real exports: tasksCommand, etc.), so this
-// namespace import itself resolves cleanly today and carries NO pin — only
-// the destructuring below, which reaches for three not-yet-existing exports,
-// needs one (a namespace import, not 3 separate named imports, per this
-// file's own RED-phase import convention above: biome `--write` merges
-// same-specifier named imports and stacks their pins, leaving all but the
-// last "unused").
-import * as TasksCliModule from "../../../src/commands/tasks/tasks-cli";
+import { parseTaskInputFlags } from "../../../src/cli/run/task";
 import { validateJsonSchemaSubset } from "../../../src/core/json-schema";
 import type { TaskInputBinding } from "../../../src/execution/input-contract";
 import type { TaskInvocation } from "../../../src/tasks/model/invocation";
 import { loadPreparedTask } from "../../../src/tasks/run/load-task";
 import type { RunTaskOptions } from "../../../src/tasks/run/task-result";
+import { TASK_RUN_BOOLEAN_FLAGS, TASK_RUN_VALUE_FLAGS } from "../../../src/tasks/task-run-reserved-flags";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
-
-const { parseTaskInputFlags, TASK_RUN_BOOLEAN_FLAGS, TASK_RUN_VALUE_FLAGS } = TasksCliModule;
 
 let storage: IsolatedAkmStorage;
 let tasksDir: string;

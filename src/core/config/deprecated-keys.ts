@@ -67,6 +67,12 @@ export function warnDeprecatedConfigKeys(raw: Dict, sourcePath?: string): void {
           `\`${base}.${name}.processes.consolidate.limit\` is Deprecated and is removed in 0.11; \`--limit\` and \`processes.reflect.limit\` stay${where}. See STABILITY.md.`,
         );
       }
+      if (isPlainObject(processes.extract) && processes.extract.minNewSessions !== undefined) {
+        warnOnce(
+          "config:extract-min-new-sessions-deprecated",
+          `\`${base}.${name}.processes.extract.minNewSessions\` is Deprecated and is removed in 0.11, with no replacement${where}. See STABILITY.md.`,
+        );
+      }
     }
   }
 }

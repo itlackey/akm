@@ -7872,7 +7872,7 @@
           "ref": "main//knowledge/new-note",
           "status": "accepted",
           "source": "reflect",
-          "content": "---\ndescription: A new note\ngenerated:\n  by: akm/<VERSION>\n  at: <TIME>\nverified:\n  - by: human:unknown\n    at: <TIME>\n---\n\nBrand new.\n",
+          "content": "---\ndescription: A new note\ngenerated:\n  by: akm/<VERSION>\n  at: <TIME>\nverified:\n  - by: human:<LOCAL-USER>\n    at: <TIME>\n---\n\nBrand new.\n",
           "frontmatter_json": "{\"description\":\"A new note\"}",
           "metadata_json": "{\"changes\":[{\"path\":\"knowledge/new-note.md\",\"op\":\"create\"}],\"proposedTarget\":{\"source\":\"main\",\"root\":\"<SANDBOX>/fixture/main\"},\"acceptedAt\":\"<TIME>\",\"review\":{\"outcome\":\"accepted\",\"decidedAt\":\"<TIME>\",\"decidedBy\":\"human\"},\"confidence\":0.8,\"acceptedTarget\":{\"source\":\"main\",\"root\":\"<SANDBOX>/fixture/main\",\"path\":\"<SANDBOX>/fixture/main/knowledge/new-note.md\",\"contentHash\":\"<HASH>\"}}"
         },
@@ -8087,7 +8087,7 @@
     "changes to bundle main": {
       "value": {
         "written": {
-          "knowledge/new-note.md": "---\ndescription: A new note\ngenerated:\n  by: akm/<VERSION>\n  at: <TIME>\nverified:\n  - by: human:unknown\n    at: <TIME>\n---\n\nBrand new.\n",
+          "knowledge/new-note.md": "---\ndescription: A new note\ngenerated:\n  by: akm/<VERSION>\n  at: <TIME>\nverified:\n  - by: human:<LOCAL-USER>\n    at: <TIME>\n---\n\nBrand new.\n",
           "knowledge/old-guide.md": "---\ndescription: The previous guide\ntags: [guide]\n---\n\n# Old guide\n\nBefore the rewrite.\n",
           "memories/pruned-note.md": "---\ndescription: A memory that was pruned\n---\n\nOld content.\n"
         },
@@ -13140,7 +13140,7 @@
           "createdAt": "2026-01-30T10:00:00.000Z",
           "updatedAt": "<TIME>",
           "payload": {
-            "content": "---\ndescription: Promoted deploy note\ngenerated:\n  by: akm/<VERSION>\n  at: <TIME>\nverified:\n  - by: human:unknown\n    at: <TIME>\n---\n\nWarm the cache first.\n"
+            "content": "---\ndescription: Promoted deploy note\ngenerated:\n  by: akm/<VERSION>\n  at: <TIME>\nverified:\n  - by: human:<LOCAL-USER>\n    at: <TIME>\n---\n\nWarm the cache first.\n"
           },
           "review": {
             "outcome": "accepted",
@@ -13158,7 +13158,7 @@
             ".akm/memory-cleanup/archive/<TIME>-main-memories-deploy-note/memories/deploy-note.md": "---\ndescription: Deploys fail when the cache is cold\ntags: [deploy]\nupdated: 2026-01-15\n---\n\nWarm the cache first (see main//knowledge/guide).\n",
             ".akm/memory-cleanup/archive/<TIME>-main-memories-deploy-note/cleanup.md (2)": "---\nschemaVersion: 1\nkind: memory-cleanup-archive\narchivedAt: <TIME>\nbeliefState: archived\npreviousBeliefState: active\nref: main//memories/deploy-note\nreason: promoted\noriginalPath: memories/deploy-note.derived.md\narchivedPath: .akm/memory-cleanup/archive/<TIME>-main-memories-deploy-note/memories/deploy-note.derived.md\nproposalId: 00000000-0000-4000-8000-000000000033\nretiredAt: <TIME>\nsuccessorRefs:\n  - main//knowledge/promoted\n---\n\nArchived derived memory for recoverable cleanup.\n",
             ".akm/memory-cleanup/archive/<TIME>-main-memories-deploy-note/memories/deploy-note.derived.md": "---\ndescription: Derived restatement of the deploy note\ntags: [deploy]\nupdated: 2026-01-15\nderivedFrom: memories/deploy-note\n---\n\nA cold cache makes deploys fail.\n",
-            "knowledge/promoted.md": "---\ndescription: Promoted deploy note\ngenerated:\n  by: akm/<VERSION>\n  at: <TIME>\nverified:\n  - by: human:unknown\n    at: <TIME>\n---\n\nWarm the cache first.\n"
+            "knowledge/promoted.md": "---\ndescription: Promoted deploy note\ngenerated:\n  by: akm/<VERSION>\n  at: <TIME>\nverified:\n  - by: human:<LOCAL-USER>\n    at: <TIME>\n---\n\nWarm the cache first.\n"
           },
           "removed": [
             "memories/deploy-note.derived.md",

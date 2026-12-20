@@ -3,9 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * The repeatable `--env <ref>` and `--secret <ref>:<VAR>` flags of `akm run`
- * and `akm exec`: what they resolve to, and the one child run `akm exec`
- * makes (`runProgram`). Env assets apply in the order given, then secrets over them; a later
+ * Resolve env assets and secret specs, and run a child program with the
+ * resulting environment. Env assets apply in the order given, then secrets over them; a later
  * flag wins over an earlier one for the same variable. Resolution keeps every
  * invariant of `resolveEnvBinding` (nothing is injected when a ref is missing;
  * audit events carry names only).
@@ -13,45 +12,22 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { ArgsDef } from "citty";
-import { getParsedInvocation, type ParsedInvocation } from "../../cli/invocation";
 import { readSecret } from "../../core/env-secret-ref";
 import { NotFoundError, UsageError } from "../../core/errors";
 import { appendEvent } from "../../core/events";
 import { parseSecretSpec } from "../../core/ref-token";
 import { endBySignal } from "../../core/signal-observers";
 import { type ManagedSubprocessResult, runManagedSubprocess } from "../../core/subprocess";
-import { withRetries } from "../../execution/retry";
 import { isDirectory } from "../../sources/providers/provider-utils";
 import type { ScriptOrigin } from "../../tasks/prepare/script-capture";
+import { withRetries } from "../retry";
 import { resolveEnvBinding } from "./env-binding";
-
-export const INJECTION_ARGS = {
-  env: {
-    type: "string",
-    description: "Inject every variable of this env asset (`[bundle//]env/<name>`); repeatable",
-  },
-  secret: {
-    type: "string",
-    description: "Inject a secret's value as a variable: `<secret-ref>:<VAR>`; repeatable",
-  },
-} as const satisfies ArgsDef;
-
-const INJECTION_FLAGS = ["--env", "--secret"];
 
 export interface ResolvedInjections {
   /** Variables to set in the child. NEVER print values. */
   values: Record<string, string>;
   /** Every value that came from a `secrets/` ref, for redaction. */
   secretValues: string[];
-}
-
-/** Resolve the `--env` and `--secret` flags of `invocation` (this process's own by default). */
-export function resolveInjections(invocation: ParsedInvocation = getParsedInvocation()): ResolvedInjections {
-  return resolveInjectionRefs({
-    env: invocation.getAllFlagValues("--env"),
-    secret: invocation.getAllFlagValues("--secret"),
-  });
 }
 
 /** Resolve env asset refs, in order, then `<secret-ref>:<VAR>` specs over them. */
@@ -84,27 +60,6 @@ export function resolveInjectionRefs(refs: {
     appendEvent({ eventType: "secret_access", ref: secretRef, metadata: { var: variable } });
   }
   return { values, secretValues };
-}
-
-/** `rawArgs` without the given flags and their values (`booleanFlags` take none); a `--` tail is kept as it is. */
-export function withoutFlags(
-  rawArgs: readonly string[],
-  valueFlags: readonly string[],
-  booleanFlags: readonly string[] = [],
-): string[] {
-  const kept: string[] = [];
-  for (let i = 0; i < rawArgs.length; i++) {
-    const arg = rawArgs[i] as string;
-    if (arg === "--") return [...kept, ...rawArgs.slice(i)];
-    if (valueFlags.includes(arg)) i++;
-    else if (!booleanFlags.includes(arg) && !valueFlags.some((flag) => arg.startsWith(`${flag}=`))) kept.push(arg);
-  }
-  return kept;
-}
-
-/** `rawArgs` without the injection flags and their values; a `--` tail is kept as it is. */
-export function withoutInjectionFlags(rawArgs: readonly string[]): string[] {
-  return withoutFlags(rawArgs, INJECTION_FLAGS);
 }
 
 function refuseWorkingFolder(folder: string, code: string | undefined, where: string): UsageError {

@@ -15,9 +15,9 @@
  * The result's `target` is `{kind:"command", engine}`.
  */
 
-import type { CommandDispatchResult, DispatchPreparedCommandOptions } from "../../commands/command/command-execution";
-import { dispatchPreparedCommandInvocation } from "../../commands/command/command-execution";
 import type { TaskLogLineInput } from "../../core/logs-db";
+import type { CommandDispatchResult, DispatchPreparedCommandOptions } from "../../execution/command-execution";
+import { dispatchPreparedCommandInvocation } from "../../execution/command-execution";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import type { RunExecutionOptions } from "../../integrations/agent/runner-dispatch";
 import type { ExecutionProvenanceContext } from "../model/invocation";

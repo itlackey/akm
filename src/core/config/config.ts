@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { convertEngineConfig, type EngineTarget } from "../../migrate/steps/config-file/convert-engines";
 import { convertFileForms } from "../../migrate/steps/config-file/convert-file-forms";
 import { documentEndpoint, planKeyMoves } from "../../migrate/steps/config-file/migrate-keys";
+import { dropRetiredConfigKeys, moveLearningAliases } from "../../migrate/steps/config-file/retire-config-keys";
 import { rememberEngineTargets } from "../../migrate/steps/config-file/retired-engines";
 import { deriveBundleId } from "../bundle-id";
 import { isRecord, resolveStashDir, toErrorMessage } from "../common";
@@ -52,7 +53,6 @@ import type {
 import { fileFlatCredentials, writeCredential } from "./credentials";
 import { deepMergeConfig, isPlainObject } from "./deep-merge";
 import { warnDeprecatedConfigKeys } from "./deprecated-keys";
-import { REMOVED_IMPROVE_STRATEGY_NAMES } from "./engine-semantics";
 import { readLearningAliases } from "./learning-aliases";
 import { modelsFileExists, readModelsFile, retireModelsFile } from "./models-file";
 import { dropUnusableProjects } from "./schema/projects";
@@ -714,7 +714,7 @@ export function unusableEntryAt(
 }
 
 export interface ConfigFileNormalization {
-  /** Top-level keys whose stored shape differs from the current one. */
+  /** Top-level keys whose stored shape differs, plus the paths of keys retired in 0.11. */
   readonly keys: readonly string[];
   readonly changed: boolean;
   readonly applied: boolean;
@@ -789,38 +789,22 @@ export function normalizeConfigFile(configPath: string, options: NormalizeConfig
     });
     const fileForms = convertFileForms(plan.config, configPath, process.env);
     const localRaw = fileForms.config;
+    const learning = moveLearningAliases(localRaw);
     const current = buildEffectiveConfig(localRaw, configPath);
     const next = validateCompleteConfig({ ...current, configVersion: CURRENT_CONFIG_VERSION });
-    const body = configWriteBody(localRaw, current, next) as Record<string, unknown>;
+    const body = configWriteBody(localRaw, current, next);
     for (const keyPath of unknownConfigKeyPaths(body)) deleteConfigPath(body, keyPath);
-    // `improve.strategies["graph-refresh"]` is schema-valid (any name is a
-    // legal custom-strategy key), so it never reaches the unknown-key sweep
-    // above. It can only be a leftover override of the deleted graph-refresh
-    // built-in — resolveImproveStrategy now refuses that
-    // name unconditionally, so the override can never apply again. Drop it
-    // the same way any other retired key is dropped: only by `akm migrate
-    // apply`, never by an ordinary write.
-    const strategies = (body.improve as Record<string, unknown> | undefined)?.strategies as
-      | Record<string, unknown>
-      | undefined;
-    if (strategies && Object.hasOwn(strategies, "graph-refresh")) delete strategies["graph-refresh"];
-    // A built-in strategy 0.10 removed cannot be selected, and nothing the person set makes it one again; the
-    // default strategy applies in its place. A name the file defines under `improve.strategies` is theirs.
-    const improveBody = body.improve as Record<string, unknown> | undefined;
-    const removedStrategy = improveBody?.strategy;
-    const dropsStrategy =
-      typeof removedStrategy === "string" &&
-      (removedStrategy === "graph-refresh" ||
-        ((REMOVED_IMPROVE_STRATEGY_NAMES as readonly string[]).includes(removedStrategy) &&
-          !(strategies && Object.hasOwn(strategies, removedStrategy))));
-    if (dropsStrategy && improveBody) delete improveBody.strategy;
+    const retired = dropRetiredConfigKeys(body);
     // A key in the older flat form is filed only under an endpoint this file itself gives the block.
     const flat = fileFlatCredentials((slot) => documentEndpoint(plan.config, slot), false, plan.moves);
-    const notes = [...converted.notes, ...plan.notes, ...flat.notes, ...fileForms.notes];
-    if (dropsStrategy)
-      notes.push(
-        `improve.strategy: "${removedStrategy}" was removed in 0.10, so it is dropped and the default strategy applies; name "default" or "consolidate", or define "${removedStrategy}" under improve.strategies.`,
-      );
+    const notes = [
+      ...converted.notes,
+      ...plan.notes,
+      ...flat.notes,
+      ...fileForms.notes,
+      ...learning.notes,
+      ...retired.notes,
+    ];
     keepUnusableEntries(body, localRaw, current, notes);
     const hasModelsFile = modelsFileExists();
     if (hasModelsFile) {
@@ -828,9 +812,10 @@ export function normalizeConfigFile(configPath: string, options: NormalizeConfig
         "models.json: its aliases are folded in where they name a configured connection or harness (the ones that do not are listed above), then the file moves to the config-backups directory.",
       );
     }
-    const keys = [...new Set([...Object.keys(raw), ...Object.keys(body)])]
-      .filter((key) => JSON.stringify(raw[key]) !== JSON.stringify(body[key]))
-      .sort();
+    const diffKeys = [...new Set([...Object.keys(raw), ...Object.keys(body)])].filter(
+      (key) => JSON.stringify(raw[key]) !== JSON.stringify(body[key]),
+    );
+    const keys = [...new Set([...diffKeys, ...learning.keys, ...retired.keys])].sort();
     const reported = {
       keys,
       ...(plan.moves.length > 0 || flat.filed.length > 0

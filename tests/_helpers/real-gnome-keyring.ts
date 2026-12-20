@@ -11,8 +11,8 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { resolveInjectionRefs } from "../../src/commands/env/injection";
 import { clearAdapterCaches } from "../../src/core/adapter/registry";
+import { resolveInjectionRefs } from "../../src/execution/env/injection";
 import { akmIndex } from "../../src/indexer/indexer";
 import { connect, Writer } from "./dbus-wire";
 

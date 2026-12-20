@@ -17,10 +17,13 @@
  * (S6): `akm setup`'s task-review step is now the single seeding mechanism
  * for both sets (src/setup/steps/tasks.ts).
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
 import type { ArgsDef } from "citty";
 import { main } from "../src/cli";
 import { findCittyTopLevelCommand } from "../src/cli/parse-args";
+import { _setWarnSinkForTests } from "../src/core/warn";
 import { listEmbeddedTasks } from "../src/tasks/embedded";
 import { parseTaskSourceV4 } from "../src/tasks/source/task-source-v4";
 
@@ -37,6 +40,35 @@ describe("embedded task registry", () => {
   test("enumerates all 6 templates", () => {
     const tasks = listEmbeddedTasks();
     expect(tasks.length).toBe(6);
+  });
+
+  test("reports unreadable and invalid templates while keeping healthy templates", () => {
+    const readFile = fs.readFileSync;
+    const read = spyOn(fs, "readFileSync").mockImplementation(((file, options) => {
+      if (String(file).endsWith(path.join("assets", "tasks", "core", "extract.yml"))) throw new Error("read failed");
+      if (String(file).endsWith(path.join("assets", "tasks", "core", "improve.yml")))
+        return "version: 5-beta.1\nsteps: [";
+      return readFile(file, options);
+    }) as typeof readFile);
+    const warnings: string[] = [];
+    _setWarnSinkForTests((level, args) => {
+      if (level === "warn") warnings.push(String(args[0]));
+    });
+    try {
+      expect(listEmbeddedTasks().map(({ id }) => id)).toEqual([
+        "index-refresh",
+        "sync",
+        "version-check",
+        "akm-improve-consolidate",
+      ]);
+      expect(warnings).toEqual([
+        expect.stringMatching(/extract\.yml.*read failed/s),
+        expect.stringMatching(/improve\.yml.*task source/is),
+      ]);
+    } finally {
+      read.mockRestore();
+      _setWarnSinkForTests();
+    }
   });
 
   test("each template has the exact id, default schedule, and enablement", () => {

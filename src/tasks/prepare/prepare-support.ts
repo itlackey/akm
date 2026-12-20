@@ -7,11 +7,11 @@
  * function body calls is exported here.
  */
 
-import type { PreparedCommandInvocation } from "../../commands/command/command-execution";
 import { type BundleRef, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { COMPOSITION_INVALID_MULTI_JOB_HINT, ConfigError, NotFoundError, UsageError } from "../../core/errors";
 import { timeoutMilliseconds } from "../../core/time";
 import { warn } from "../../core/warn";
+import type { PreparedCommandInvocation } from "../../execution/command-execution";
 import { isPortableExecutionAgentSelector, type UnresolvedExecutionDefaults } from "../../execution/source";
 import { buildExecution } from "../../integrations/agent/execution";
 import { checkWorkflowPlan, compileWorkflowSource } from "../../workflows/compile";

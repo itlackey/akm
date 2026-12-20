@@ -95,6 +95,7 @@ import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/war
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../src/execution/limits";
 import { WORKFLOW_MAX_SCHEMA_BYTES } from "../../src/execution/resource-limits";
 import { belowFloorRemedy } from "../../src/migrate/floor";
+import { TASK_INPUT_DECLARATION_KEYS, TASK_SCHEDULE_KEYS } from "../../src/tasks/source/input-and-schedule";
 import * as ParseTaskSourceModule from "../../src/tasks/source/parse-task-source";
 import * as TaskSourceV4Module from "../../src/tasks/source/task-source-v4";
 import { TASK_V3_MAX_SCHEDULES } from "../../src/tasks/source-v3";
@@ -110,8 +111,6 @@ const {
   classifyTaskSourceV4Uses,
   parseTaskSourceV4,
   parseTaskSourceV4Document,
-  TASK_INPUT_DECLARATION_KEYS,
-  TASK_SOURCE_V4_SCHEDULE_KEYS,
   TASK_SOURCE_V4_TOP_LEVEL_KEYS,
   TASK_SOURCE_V4_VERSION,
 } = TaskSourceV4Module;
@@ -225,8 +224,8 @@ describe("task source v4 — closed key-set constants (D2-N3, D2-N7)", () => {
     expect(TASK_SOURCE_V4_TOP_LEVEL_KEYS).not.toContain("on");
   });
 
-  test("TASK_SOURCE_V4_SCHEDULE_KEYS closes one schedule-list entry to cron/inputs", () => {
-    expect([...TASK_SOURCE_V4_SCHEDULE_KEYS].sort()).toEqual(["cron", "inputs"].sort() as never);
+  test("TASK_SCHEDULE_KEYS closes one schedule-list entry to cron/inputs", () => {
+    expect([...TASK_SCHEDULE_KEYS].sort()).toEqual(["cron", "inputs"].sort() as never);
   });
 
   test("TASK_INPUT_DECLARATION_KEYS derives its JSON-Schema-subset keywords from JSON_SCHEMA_SUBSET_SUPPORTED_KEYWORDS (D2-N3) rather than restating them", () => {

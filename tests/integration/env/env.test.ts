@@ -2,9 +2,9 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildShellExportScript, parseEnvText } from "../../../src/commands/env/env";
 import { scanEnvKeyNames } from "../../../src/core/common";
 import { getDbPath } from "../../../src/core/paths";
+import { buildShellExportScript, parseEnvText } from "../../../src/execution/env/env";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { buildSearchText } from "../../../src/indexer/search/search-fields";
 import { clearEmbeddingCache, resetLocalEmbedder } from "../../../src/llm/embedder";

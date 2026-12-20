@@ -15,13 +15,13 @@
  * the same two values are appended to its prompt as text.
  */
 
-import { dispatchPreparedCommandInvocation } from "../../commands/command/command-execution";
 import { isRecord } from "../../core/common";
 import { UsageError } from "../../core/errors";
 import type { TaskLogLineInput } from "../../core/logs-db";
 import { childProcessEnv } from "../../core/paths";
 import type { Parsed } from "../../core/structured";
 import { runManagedSubprocess } from "../../core/subprocess";
+import { dispatchPreparedCommandInvocation } from "../../execution/command-execution";
 import type { ExecutionJsonValue } from "../../execution/json";
 import { sortExecutionJson } from "../../execution/json";
 import { type Correction, type Dispatched, isRefused, jsonParser, structuredLoop } from "../../llm/structured";

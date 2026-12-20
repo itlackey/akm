@@ -3,9 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * The version 5 step: every version 4 task file, and the task and workflow files named on the command line, converted
- * to task source v5. It reads every enabled bundle's task directory, and the working stash's. A version 4 file that was
- * not named and cannot convert is left as it is, which 0.10 still runs, and listed as skipped with why.
+ * Convert v4 tasks and named executable workflows to task source v5. Move named prose playbooks to commands.
+ * A version 4 file that was not named and cannot convert stays at version 4 and is listed as skipped with why.
  */
 
 import { randomUUID } from "node:crypto";
@@ -24,13 +23,18 @@ import { createFiles, migrationError, replaceFilesWithBackups, type TaskFileRoot
 import type { ResolveEngineKey } from "../engine-keys/engine-key-planner";
 import { checkConvertedTaskFiles, rootOfTaskFile, taskRefOf } from "./check-converted";
 import { planTaskToV5File, type TaskFileInput, type TaskToV5Converted, type TaskToV5Outcome } from "./task-to-v5";
+import { applyWorkflowPlaybooks, planWorkflowPlaybook, type WorkflowPlaybookMove } from "./workflow-playbook";
 import {
   checkFailureGuidance,
   planWorkflowToV5File,
   type WorkflowToV5Converted,
+  type WorkflowToV5Input,
   type WorkflowToV5Outcome,
   workflowBlocked,
 } from "./workflow-to-v5";
+
+type NamedWorkflowOutcome = WorkflowToV5Outcome | WorkflowPlaybookMove;
+type FileOutcome = TaskToV5Outcome | NamedWorkflowOutcome;
 
 /** One task or workflow file to convert to version 5, and what became of it. */
 export interface TaskFileV5Summary {
@@ -42,6 +46,8 @@ export interface TaskFileV5Summary {
   notes?: readonly string[];
   /** The task file a converted workflow was written to. */
   taskFile?: string;
+  /** The command file a prose playbook was moved to. */
+  commandFile?: string;
   /** What to change, and how, for a workflow that is blocked. */
   guidance?: string;
 }
@@ -158,12 +164,13 @@ function planWorkflow(
   root: TaskFileRoot,
   name: string,
   file: string,
+  namedFile: string,
   taskFiles: readonly TaskFileInput[],
-): WorkflowToV5Outcome {
+): NamedWorkflowOutcome {
   const stat = fs.lstatSync(file);
   const taskPath = path.join(root.root, "tasks", `${name}.yml`);
   const named = new RegExp(`workflows/${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_/-])`);
-  return planWorkflowToV5File({
+  const input: WorkflowToV5Input = {
     filePath: file,
     bytes: fs.readFileSync(file),
     mode: stat.mode & 0o777,
@@ -172,7 +179,8 @@ function planWorkflow(
     taskPath,
     taskExists: fs.existsSync(taskPath),
     namedBy: taskFiles.filter((task) => named.test(task.bytes.toString("utf8"))).map((task) => task.filePath),
-  });
+  };
+  return planWorkflowPlaybook(input, root, namedFile) ?? planWorkflowToV5File(input);
 }
 
 /** The tasks a version 4 file's `task:` steps run, as `[bundle//]tasks/<name>`; none for any other file. */
@@ -202,22 +210,23 @@ async function planFiles(
   named: readonly string[],
   resolveEngine?: ResolveEngineKey,
 ): Promise<{
-  outcomes: (TaskToV5Outcome | WorkflowToV5Outcome)[];
+  outcomes: FileOutcome[];
   converted: TaskToV5Converted[];
   created: WorkflowToV5Converted[];
+  playbooks: WorkflowPlaybookMove[];
   unnamed: ReadonlySet<string>;
 }> {
   resetConfigCache();
   const roots = taskRoots(loadConfig());
   const inputs: TaskFileInput[] = inspectTaskFiles(roots);
-  const outcomes: (TaskToV5Outcome | WorkflowToV5Outcome)[] = [];
+  const outcomes: FileOutcome[] = [];
   const planned = new Map<string, TaskToV5Outcome>();
-  const workflows = new Map<string, WorkflowToV5Outcome>();
-  for (const name of new Set(named.map(realPath))) {
+  const workflows = new Map<string, NamedWorkflowOutcome>();
+  for (const [name, namedFile] of new Map(named.map((file) => [realPath(file), file]))) {
     const input = inputs.find((candidate) => realPath(candidate.filePath) === name);
     const workflow = input ? undefined : workflowOf(roots, name);
     if (workflow && fs.statSync(name, { throwIfNoEntry: false })?.isFile()) {
-      workflows.set(name, planWorkflow(workflow.root, workflow.name, name, inputs));
+      workflows.set(name, planWorkflow(workflow.root, workflow.name, name, namedFile, inputs));
       continue;
     }
     if (!input) {
@@ -240,7 +249,10 @@ async function planFiles(
       found.set(input.filePath, outcome);
   }
   const convertedWorkflows = [...workflows.values()].filter(
-    (outcome): outcome is WorkflowToV5Converted => outcome.status === "converted",
+    (outcome): outcome is WorkflowToV5Converted => outcome.reason === "workflow-converted",
+  );
+  const playbooks = [...workflows.values()].filter(
+    (outcome): outcome is WorkflowPlaybookMove => outcome.reason === "playbook-converted",
   );
   /** Each found file kept at version 4 because a version 4 file runs it, with that file. */
   const held = new Map<string, string>();
@@ -283,9 +295,9 @@ async function planFiles(
     );
   }
   for (const outcome of workflows.values()) {
-    const failure = outcome.status === "converted" ? failures.get(outcome.taskPath) : undefined;
+    const failure = "taskPath" in outcome ? failures.get(outcome.taskPath) : undefined;
     outcomes.push(
-      outcome.status === "converted" && failure !== undefined
+      "taskPath" in outcome && failure !== undefined
         ? workflowBlocked(outcome.filePath, "version-5-check-failed", failure, checkFailureGuidance(outcome.name))
         : outcome,
     );
@@ -296,35 +308,42 @@ async function planFiles(
     outcomes,
     converted: accepted,
     created: convertedWorkflows.filter((file) => !failures.has(file.taskPath)),
+    playbooks,
     unnamed: new Set([...found.keys()].filter((file) => !written.has(file))),
   };
 }
 
 /** The plan's files: a file in `unnamed` that is not converted is `skipped`, with why, and blocks nothing. */
 function v5Status(
-  outcomes: readonly (TaskToV5Outcome | WorkflowToV5Outcome)[],
+  outcomes: readonly FileOutcome[],
   pending: boolean,
   unnamed: ReadonlySet<string>,
   conflicts: readonly string[] = [],
 ): TaskFilesV5MigrationStatus {
   const files = outcomes
     .map((outcome): TaskFileV5Summary => {
-      const written = outcome.status === "converted" && "taskPath" in outcome ? outcome.taskPath : outcome.filePath;
-      if (outcome.status === "converted" && conflicts.includes(written)) {
+      const destination =
+        "taskPath" in outcome ? outcome.taskPath : "targetPath" in outcome ? outcome.targetPath : undefined;
+      if (
+        outcome.status === "converted" &&
+        (conflicts.includes(outcome.filePath) || (destination && conflicts.includes(destination)))
+      ) {
         return {
           filePath: outcome.filePath,
           status: "blocked",
           reason: "changed-since-planned",
-          detail: "the file changed after it was planned and was left as it is; run again",
+          detail: "the source or destination changed after it was planned; inspect both paths before running again",
+          ...("targetPath" in outcome ? { commandFile: outcome.targetPath } : {}),
         };
       }
       return {
         filePath: outcome.filePath,
         status: outcome.status === "blocked" && unnamed.has(outcome.filePath) ? "skipped" : outcome.status,
         reason: outcome.reason,
-        ...(outcome.detail ? { detail: outcome.detail } : {}),
+        ...("detail" in outcome && outcome.detail ? { detail: outcome.detail } : {}),
         ...(outcome.status === "converted" && outcome.notes.length > 0 ? { notes: outcome.notes } : {}),
         ...(outcome.status === "converted" && "taskPath" in outcome ? { taskFile: outcome.taskPath } : {}),
+        ...("targetPath" in outcome ? { commandFile: outcome.targetPath } : {}),
         ...(outcome.status === "blocked" && "guidance" in outcome ? { guidance: outcome.guidance } : {}),
       };
     })
@@ -351,38 +370,42 @@ export async function inspectTaskFilesV5Migration(
   named: readonly string[],
   resolveEngine?: ResolveEngineKey,
 ): Promise<TaskFilesV5MigrationStatus> {
-  const { outcomes, converted, created, unnamed } = await planFiles(named, resolveEngine);
-  return v5Status(outcomes, converted.length + created.length > 0, unnamed);
+  const { outcomes, converted, created, playbooks, unnamed } = await planFiles(named, resolveEngine);
+  return v5Status(outcomes, converted.length + created.length + playbooks.length > 0, unnamed);
 }
 
 /**
- * Convert every version 4 task file and the named ones to task source v5 under one backup directory for the run, and
- * make a task file of each named workflow file, which stays where it is. A file that is not converted is left as it is
- * and reported with why.
+ * Convert version 4 tasks and make a task from each named executable workflow, leaving the workflow in place.
+ * Move named prose playbooks to commands. Overwritten tasks and moved playbooks share one backup directory.
  */
 export async function applyTaskFilesV5Migration(
   named: readonly string[],
   resolveEngine?: ResolveEngineKey,
 ): Promise<TaskFilesV5MigrationStatus> {
-  const { outcomes, converted, created, unnamed } = await planFiles(named, resolveEngine);
-  if (converted.length + created.length === 0) return v5Status(outcomes, false, unnamed);
+  const { outcomes, converted, created, playbooks, unnamed } = await planFiles(named, resolveEngine);
+  if (converted.length + created.length + playbooks.length === 0) return v5Status(outcomes, false, unnamed);
   const backupPath = path.join(getDataDir(), "backups", "tasks", `${Date.now()}-${randomUUID()}`);
-  const { replaced, made, conflicts } = withConfigLock(() => {
+  const { replaced, made, moved, conflicts } = withConfigLock(() => {
     const replacing = replaceFilesWithBackups(converted, backupPath);
     const making = createFiles(
       created.map((file) => ({ filePath: file.taskPath, after: file.after, mode: file.mode })),
     );
+    const moving = applyWorkflowPlaybooks(playbooks, backupPath);
     return {
       replaced: replacing.replaced,
       made: making.created,
-      conflicts: [...replacing.conflicts, ...making.conflicts],
+      moved: moving.moved,
+      conflicts: [...replacing.conflicts, ...making.conflicts, ...moving.conflicts],
     };
   });
-  commitRewrittenFiles([...replaced, ...made], "taskFilesV5");
+  commitRewrittenFiles(
+    [...replaced, ...made, ...moved.flatMap((file) => [file.filePath, file.targetPath])],
+    "taskFilesV5",
+  );
   return {
     ...v5Status(outcomes, false, unnamed, conflicts),
-    ...(converted.length > 0 ? { backupPath } : {}),
-    applied: replaced.length + made.length,
+    ...(converted.length > 0 || fs.existsSync(backupPath) ? { backupPath } : {}),
+    applied: replaced.length + made.length + moved.length,
     ...(conflicts.length > 0 ? { conflicts } : {}),
   };
 }
