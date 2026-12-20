@@ -6,7 +6,13 @@
 
 import path from "node:path";
 import { akmRelated } from "../commands/read/related";
-import { akmSearch, narrowSourcesToName, normalizeScopeFilters, parseBeliefFilterMode } from "../commands/read/search";
+import {
+  akmSearch,
+  narrowSourcesToName,
+  normalizeScopeFilters,
+  parseBeliefFilterMode,
+  readSources,
+} from "../commands/read/search";
 import { akmShowUnified } from "../commands/read/show";
 import { parseBundleRef } from "../core/asset/asset-ref";
 import { readFrontmatter } from "../core/asset/frontmatter-edit";
@@ -74,13 +80,14 @@ export async function search(input: SearchInput) {
   const project = input.project?.trim() ? resolveProject(loadConfig(), { project: input.project.trim() }) : undefined;
   const scope = normalizeScopeFilters(blanksOmitted(input.scope));
   const filters = scope && Object.keys(scope).length > 0 ? scope : project?.filters;
-  const from = bundle ?? project?.from;
+  const { source, projectSources, from } = readSources(project, bundle);
   const result = await akmSearch({
     query: (input.q ?? "").trim(),
     type,
     limit: clampLimit(input.limit, 20),
     // `--from <name>` narrows to one configured bundle; absent means every local bundle, as `akm search` does.
-    source: from ?? "local",
+    source,
+    projectSources,
     belief: parseBeliefFilterMode(input.belief || "current"),
     filters,
     prefer: project?.prefer,

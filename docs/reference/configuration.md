@@ -114,6 +114,7 @@ akm reads these keys of a connection:
 | `models` | Alias to model. See [Aliases](#aliases). |
 | `contextLength` | The model's context window in tokens. `akm improve` sizes its prompts from it (consolidate's chunks, reflect's asset content); unset, it assumes 4096. |
 | `timeoutMs` | How long one call may take, in milliseconds; `null` runs unbounded. Unset, a model call stops after 600 000 (ten minutes) and agent work runs until it finishes; akm's own runtime also tells a model that keeps repeating one tool call and result, and ends the run if it goes on, but does not stop one that keeps making different calls ([Without a harness](#without-a-harness)). The ceiling is 2 147 483 647. |
+| `probeTimeoutMs` | How long `akm doctor` waits for the endpoint to answer its reachability probe. Overrides `experimental.connectionProbeTimeoutMs`. Both accept whole milliseconds from 1 to 2 147 483 647. The default is 3 000. This leaves model and agent timeouts unchanged. |
 | `concurrency` | How many requests a workflow `map` step may have in flight on this connection, clamped to 1–64. Unset, 1 on a loopback endpoint (a local model server runs one inference at a time) and 4 on a remote one. akm never sends it. |
 
 Every other key, on the connection or in a model entry, is a request field in
@@ -1038,7 +1039,10 @@ what akm reads and writes there:
   chosen with `--project` only.
 - `from`, `filters`, `prefer`: the defaults for `akm search` and `akm curate`, in the shape of
   `--from`, `--filter` and `--prefer` (a value or a list; an empty string matches assets
-  without the key).
+  without the key). If a bundle in the project's `from` list is disabled, akm warns and
+  searches only the remaining sources. If all listed bundles are disabled, the project
+  returns no results. An unknown bundle name or an explicit `--from` naming a disabled
+  bundle is still a usage error.
 - `rules`: the rules `akm rules` loads for the project, exactly and in order, from any enabled bundle. An unqualified ref resolves as `akm show` does. The list replaces matching by `project:`; a listed ref that does not load warns and is skipped.
 - `include`: retrieval exclusions to relax, e.g. `{ "quality": "proposed", "type": ["session"] }`. Only `quality=proposed` and named types are supported. Each explicit call's include value replaces this whole object; `{}` deliberately supplies no inclusions. Queries, filters, explicit type and source boundaries still apply.
 - `write`: `bundle` (a default for `remember` and `proposal new`, between `--bundle` and
@@ -1090,7 +1094,7 @@ it. Scheduling lives in the tasks subsystem (`akm task`).
 
 `experimental` holds explicit opt-ins for behavior outside the
 stability contract (see [STABILITY.md](../../STABILITY.md) for full
-classification). Every key defaults to **off**; an absent `experimental`
+classification). Every boolean key defaults to **off**. An absent `experimental`
 section, an absent key, and an explicit `false` all read identically as off.
 
 ```jsonc
@@ -1103,6 +1107,9 @@ section, an absent key, and an explicit `false` all read identically as off.
 }
 ```
 
+- **`experimental.connectionProbeTimeoutMs`** sets the [connection](#connections)
+  probe timeout for connections without their own `probeTimeoutMs`. For example,
+  `akm config set experimental.connectionProbeTimeoutMs 20000` allows 20 seconds.
 - **`experimental.exec`** — turns on [`akm exec`](cli.md#exec), which runs any
   command with env assets and secrets injected. Off by default: `akm exec`
   refuses and runs nothing. `akm run --env` and `--secret` are not gated, nor are

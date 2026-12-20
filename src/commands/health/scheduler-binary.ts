@@ -112,6 +112,7 @@ export async function collectSchedulerBinaryAdvisory(
     const result = run(binaryPath, [...leadingArgs, "--version"], {
       encoding: "utf8",
       timeout: SCHEDULER_BINARY_VERSION_PROBE_TIMEOUT_MS,
+      windowsHide: true,
     });
     if ((result.status ?? 1) === 0) scheduledVersion = result.stdout?.trim() || undefined;
   } catch {

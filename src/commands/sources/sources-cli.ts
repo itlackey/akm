@@ -105,16 +105,22 @@ async function runSyncBody(args: { name?: string; message?: string; push?: boole
     // json` parses `json` as the flag's value, never as a stash name.
     const result = args.name === undefined && args.push !== false ? await akmSyncAll(args) : await syncOne(args);
     // A writable bundle with a remote that committed but could not push has not synced: its work is on this host only.
-    const notPushed = (entry: object) =>
-      "publication" in entry && entry.publication !== "pushed" && entry.publication !== "up-to-date";
+    const failure = (entry: object) => {
+      if ("error" in entry) return "BUNDLE_SYNC_FAILED";
+      if (!("publication" in entry) || entry.publication === "pushed" || entry.publication === "up-to-date") return;
+      return entry.publication === "rejected" || entry.publication === "push-failed"
+        ? "BUNDLE_PUSH_FAILED"
+        : "BUNDLE_SYNC_FAILED";
+    };
     if (!("bundles" in result)) {
-      return notPushed(result) ? outputWithExitCode("sync", result, EXIT_CODES.GENERAL) : output("sync", result);
+      const code = failure(result);
+      return code ? outputWithExitCode("sync", result, EXIT_CODES.GENERAL, code) : output("sync", result);
     }
-    const failed = result.bundles.some((entry) => "error" in entry || notPushed(entry));
+    const code = result.bundles.map(failure).find(Boolean);
     const bundles = result.bundles.map((entry) =>
       "error" in entry ? { name: entry.name, error: toErrorMessage(entry.error) } : entry,
     );
-    outputWithExitCode("sync", { ...result, bundles }, failed ? EXIT_CODES.GENERAL : undefined);
+    outputWithExitCode("sync", { ...result, bundles }, code ? EXIT_CODES.GENERAL : undefined, code);
     // A primary that failed also reads as it does alone: its error, with its exit code.
     const [primary] = result.bundles;
     if (primary && "error" in primary) emitJsonError(primary.error);

@@ -24,9 +24,12 @@ import { pathToFileURL } from "node:url";
  *     startup block, the same pattern `dist/cli-node.mjs` uses with
  *     `AKM_NODE_ENTRY` — cli.ts is imported, so its `import.meta.main` is false.
  */
+import { STANDALONE_KEYRING_ARG } from "../src/core/adapter/adapters/gnome-keyring-entry";
 import { STANDALONE_FROZEN_SCRIPT_ARG } from "../src/tasks/standalone-script-entry";
 
-if (process.argv[2] === STANDALONE_FROZEN_SCRIPT_ARG) {
+if (process.argv[2] === STANDALONE_KEYRING_ARG) {
+  require("../src/assets/gnome-keyring-client.cjs");
+} else if (process.argv[2] === STANDALONE_FROZEN_SCRIPT_ARG) {
   const file = process.argv[3];
   if (!file || !path.isAbsolute(file)) {
     throw new Error("Invalid internal frozen-script invocation.");
@@ -46,11 +49,13 @@ if (process.argv[2] === STANDALONE_FROZEN_SCRIPT_ARG) {
   // standalone wrapper remains Bun's entry module. Temporarily make the
   // frozen snapshot the runtime's main path so conventional Bun scripts using
   // `if (import.meta.main)` retain their normal entry-module semantics.
+  // Bun resolves parent symlinks (including /var on macOS) when importing the module.
+  const main = fs.realpathSync(file);
   const originalMain = Bun.main;
-  if (!Reflect.set(Bun, "main", file))
+  if (!Reflect.set(Bun, "main", main))
     throw new Error("Unable to set the standalone frozen script as Bun's main module.");
   try {
-    await import(pathToFileURL(file).href);
+    await import(pathToFileURL(main).href);
   } finally {
     Reflect.set(Bun, "main", originalMain);
   }

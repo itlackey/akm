@@ -98,6 +98,25 @@ test("proposal extract from a harness with no sessions is HARNESS_SESSIONS_UNAVA
   expect(failedCode(["proposal", "extract", "--sessions", "codex"])).toBe("HARNESS_SESSIONS_UNAVAILABLE");
 });
 
+test("proposal extract --auto with no available harnesses is HARNESS_SESSIONS_UNAVAILABLE", () => {
+  fs.rmdirSync(storage.sessionLogsDir);
+  expect(failedCode(["proposal", "extract", "--auto"])).toBe("HARNESS_SESSIONS_UNAVAILABLE");
+});
+
+test("proposal extract --auto with extraction disabled succeeds even without available harnesses", async () => {
+  fs.rmdirSync(storage.sessionLogsDir);
+  writeSandboxConfig({ improve: { enabled: false } });
+  const result = await runCliStatus(["proposal", "extract", "--auto", "--format", "json"]);
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    ok: true,
+    harnessesProcessed: 0,
+    totalProposals: 0,
+    results: [],
+    warnings: ["extract is disabled in your config"],
+  });
+});
+
 test("doctor with a failing hard check is HEALTH_CHECK_FAILED", () => {
   fs.mkdirSync(getDataDir(), { recursive: true });
   fs.writeFileSync(path.join(getDataDir(), "state.db"), "not a database, only text that is long enough to read");

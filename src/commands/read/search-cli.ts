@@ -23,13 +23,14 @@ import { UsageError } from "../../core/errors";
 import { type IncludeSelectors, normalizeInclude } from "../../core/include";
 import { projectView, type ResolvedProject, resolveProject, withProjectLine } from "../../core/projects";
 import { isoDay } from "../../core/time";
+import { warn } from "../../core/warn";
 import type { ProjectContext } from "../../indexer/search/db-search";
 import { resolveUsageEventSource, type UsageEventSource } from "../../indexer/usage/usage-events";
 import { getOutputMode, type OutputMode } from "../../output/context";
 import { deliverRendered } from "../../output/stdout";
 import type { FragmentContextMode, ShowDetailLevel } from "../../sources/types";
 import { akmCurate, type CuratePackResult, type CurateResponse, packCuratedHits } from "./curate";
-import { akmSearch, parseBeliefFilterMode, parseScopeFilterFlags, parseSearchSource } from "./search";
+import { akmSearch, parseBeliefFilterMode, parseScopeFilterFlags, readSources } from "./search";
 import { akmShowUnified } from "./show";
 
 export const scopeFilterArg = {
@@ -106,7 +107,7 @@ export const searchCommand = defineJsonCommand({
     // occurrences directly from argv (same pattern as `--tag`).
     const filterTokens = parseAllFlagValues("--filter");
     const project = resolveProject(loadConfig(), { project: getStringArg(args, "project") });
-    const { source, filters, prefer, include, view } = withProjectDefaults(project, {
+    const { source, projectSources, filters, prefer, include, view } = withProjectDefaults(project, {
       source: fromValues(args.from),
       include: parseIncludeFlags(cliIncludeTokens()),
       filters: parseScopeFilterFlags(filterTokens, "--filter"),
@@ -123,6 +124,7 @@ export const searchCommand = defineJsonCommand({
       type,
       limit,
       source,
+      projectSources,
       filters,
       prefer,
       since,
@@ -137,6 +139,7 @@ export const searchCommand = defineJsonCommand({
       byUsage: args["by-usage"] === true,
     });
     if (result.hits.length === 0) noteUsage("results_none");
+    if (projectSources && (outputMode.format === "text" || outputMode.format === "md")) warn(projectSources.warning);
     output("search", view ? { ...result, project: view } : result);
   },
 });
@@ -189,11 +192,12 @@ export function withProjectDefaults(
   explicit: { source?: string | string[]; filters?: ScopeFilters; prefer?: ScopeFilters; include?: IncludeSelectors },
 ) {
   const include = explicit.include ?? project?.include;
-  const from = explicit.source ?? project?.from;
+  const { source, projectSources, from } = readSources(project, explicit.source);
   const filters = explicit.filters ?? project?.filters;
   const prefer = explicit.prefer ?? project?.prefer;
   return {
-    source: parseSearchSource(from),
+    source,
+    projectSources,
     include,
     filters,
     prefer,
@@ -278,9 +282,14 @@ export const curateCommand = defineJsonCommand({
       outputMode,
     );
     if (curated.items.length === 0) noteUsage("results_none");
+    const plain = outputMode.format === "text" || outputMode.format === "md";
+    // Packed output and empty plain results have no warnings section.
+    if (packBudget !== undefined || (plain && !curated.items.length)) {
+      for (const warning of curated.warnings ?? []) warn(warning);
+    }
     if (packBudget !== undefined) {
       const packed = await packCuratedHits(curated, packBudget);
-      if (outputMode.format === "text" || outputMode.format === "md") {
+      if (plain) {
         deliverRendered(withProjectLine(formatCuratePackText(packed), curated.project), outputMode.outputPath);
       } else {
         output("curate-pack", packed.items);
@@ -326,7 +335,7 @@ export async function runCurate(
   }
   const limitParsed = parsePositiveIntFlag(args.limit ?? undefined);
   const project = resolveProject(loadConfig(), { project: args.project, cwd: args.cwd });
-  const { source, filters, prefer, include, view } = withProjectDefaults(project, {
+  const { source, projectSources, filters, prefer, include, view } = withProjectDefaults(project, {
     source: args.from,
     include: parseIncludeFlags(args.include),
     filters: parseScopeFilterFlags(args.filters ?? [], "--filter"),
@@ -337,6 +346,7 @@ export async function runCurate(
     type: args.type,
     limit: limitParsed && limitParsed > 0 ? limitParsed : 4,
     source,
+    projectSources,
     filters,
     prefer,
     include,

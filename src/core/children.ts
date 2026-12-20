@@ -76,7 +76,7 @@ function ended(child: StartedChild): void {
 /** `child_process.spawn`, recorded. */
 export function spawnChild(file: string, args: readonly string[], options: SpawnOptions): ChildProcess {
   const detached = childDetached(options.detached);
-  const child = nodeSpawn(file, args, { ...options, detached });
+  const child = nodeSpawn(file, args, { ...options, detached, windowsHide: true });
   recordChild(child.pid, [file, ...args], detached, exitOf(child));
   return child;
 }

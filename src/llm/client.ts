@@ -10,7 +10,7 @@
  */
 
 import { fetchWithTimeout, readBodyWithByteCap } from "../core/common";
-import { openAiBaseUrl, openAiOperationUrl } from "../core/endpoint-url";
+import { openAiOperationUrl } from "../core/endpoint-url";
 import { formatExtraParamsIssue, validateExtraParams } from "../core/extra-params";
 import { effectiveRequestFields, type LlmInference } from "../core/llm-inference";
 import { redactErrorBody, redactSensitiveText, redactUrlCredentials } from "../core/redaction";
@@ -770,6 +770,8 @@ async function chatCompletionAttemptOnce(
 
 // ── Reachability probe ──────────────────────────────────────────────────────
 
+export const DEFAULT_PROBE_TIMEOUT_MS = 3_000;
+
 /**
  * Reachability probe for `akm health` (#914): one GET against the
  * OpenAI-compatible `/models` route, bounded by `timeoutMs`. Any HTTP
@@ -779,7 +781,7 @@ async function chatCompletionAttemptOnce(
  */
 export async function probeLlmEndpoint(
   config: Pick<ChatCompletionConfig, "endpoint">,
-  timeoutMs = 3_000,
+  timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
 ): Promise<{ reachable: boolean; error?: string }> {
   try {
     await fetch(openAiOperationUrl(config.endpoint, "models"), { signal: AbortSignal.timeout(timeoutMs) });
@@ -790,27 +792,4 @@ export async function probeLlmEndpoint(
     const message = err instanceof Error ? err.message : String(err);
     return { reachable: false, error: cause && !message.includes(cause) ? `${message} (${cause})` : message };
   }
-}
-
-/**
- * Endpoint-keyed probe memoization (#957): a caller that probes several
- * connections in one pass (`akm health`'s connections-and-harnesses check)
- * shares one in-flight probe per distinct endpoint (trailing slashes
- * normalized) instead of firing a duplicate probe when two connections point
- * at the same server. `cache` must be scoped to one
- * invocation and never shared across calls — a stale "reachable" surviving
- * past the run that produced it is the failure mode this exists to avoid.
- */
-export function probeEndpointOnce<T>(
-  connection: Pick<ChatCompletionConfig, "endpoint">,
-  cache: Map<string, Promise<T>>,
-  probe: (connection: Pick<ChatCompletionConfig, "endpoint">) => Promise<T>,
-): Promise<T> {
-  const key = openAiBaseUrl(connection.endpoint);
-  let pending = cache.get(key);
-  if (!pending) {
-    pending = probe(connection);
-    cache.set(key, pending);
-  }
-  return pending;
 }

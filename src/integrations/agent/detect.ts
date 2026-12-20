@@ -96,6 +96,7 @@ export function probeVersion(
     killSignal: "SIGKILL",
     // Passed explicitly: Bun 1.3 gives a child the process's environment as it was at startup otherwise.
     env: childProcessEnv(),
+    windowsHide: true,
   });
   if (result.error) return { error: result.error.message };
   if (result.signal) return { error: `Version probe ended with ${result.signal}` };

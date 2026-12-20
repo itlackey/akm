@@ -29,6 +29,7 @@
 import type { BundleAdapter } from "../../core/adapter/bundle-adapter";
 import type { FileContext } from "../../core/adapter/types";
 import { type Bundle, type IndexDocument, rootOf } from "../../core/adapter/types";
+import { hasErrnoCode } from "../../core/common";
 import { compileWorkflowSource } from "../../workflows/compile";
 import { isUsableWorkflowSource, workflowNameForSourcePath } from "../../workflows/source-files";
 import { buildMetadataSkipWarning } from "../passes/metadata";
@@ -82,7 +83,14 @@ export function drainDirDocuments(
   const conceptIdByFile = new Map<string, string>();
 
   for (const file of fileContexts) {
-    const doc = adapter.recognize(bundle, file);
+    let doc: IndexDocument | null;
+    try {
+      doc = adapter.recognize(bundle, file);
+    } catch (error) {
+      // A file can disappear between the adapter listing and its first read.
+      if (hasErrnoCode(error, "ENOENT") && (error as NodeJS.ErrnoException).path === file.absPath) continue;
+      throw error;
+    }
     if (doc === null) continue;
     if (!doc.conceptId) {
       warnings.push(`Skipped ${file.absPath}: adapter "${adapter.id}" returned no conceptId.`);

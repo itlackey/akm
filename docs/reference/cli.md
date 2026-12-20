@@ -584,9 +584,10 @@ a sync that writes them says so in `warnings`. `akm migrate apply` makes the sam
 switch (its `scheduler` step, under [migrate](#migrate)).
 
 `akm doctor explain <ref>` takes a task ref or id (`--bundle` selects the
-bundle), or a workflow ref (`workflows/<name>`), and prints the same secret-free,
-read-only plan as `akm task explain` or `akm workflow plan`. It never runs
-anything. For a [version 5 task](tasks.md#task-source-v5-experimental) it takes
+bundle), or a workflow ref. Use `workflows/<name>` for a workflow in a native
+AKM bundle and `<bundle>//<name>` in a standalone workflow bundle. It prints
+the same secret-free, read-only plan as `akm task explain` or `akm workflow plan`
+and never runs anything. For a [version 5 task](tasks.md#task-source-v5-experimental) it takes
 the input flags and `--env`, `--secret` and `--timeout` of a start, runs the check
 a start makes, and lists the steps and each schedule entry's `env`, `secret` and
 `timeout`. Each schedule entry is checked as `akm doctor scheduler sync` checks it:
@@ -751,8 +752,9 @@ akm health --report --window-compare 7d --format md
 By default the command opens and migrates `state.db`, verifies that the required tables exist, performs a
 write-read probe against the events stream, inspects `task_history`, checks the
 configured connections and harnesses (the `connections-and-harnesses` table), and summarizes recent `improve_*` events. Unless
-`--no-probe` is given, it also sends a bounded (3s timeout) reachability probe
-to each connection's endpoint, one probe per distinct endpoint, checks the
+`--no-probe` is given, it also sends a reachability probe to each connection's
+endpoint ([3s by default](configuration.md#connections)), one probe per distinct
+combination of endpoint and timeout, checks the
 installed akm-cli version against the latest release on its channel (`cli-version`:
 GitHub's latest release, and for a prerelease install also npm's `next` tag, as
 `akm upgrade` reads it), and
@@ -2029,7 +2031,10 @@ replace.
 
 Upgrade `akm` itself to the latest release. Standalone binaries are downloaded,
 checksummed, and staged before replacement; npm, Bun, and pnpm global installs
-use their package manager.
+use their package manager. If the package manager succeeds but `akm --version`
+reports a different version than requested, the result includes
+`installationFailed: true`. AKM runs migrations, leaves plugins unchanged
+and exits 1.
 
 Upgrade replaces the installed program when a newer release exists, then runs
 `akm migrate apply` — the migrator that shipped with whatever is now installed
@@ -2510,7 +2515,9 @@ akm rules --filter team=platform --format text
 named supply them. With `--from`, those bundles; else the project's `from`; else, with a
 project, the default bundle and the project's `write.bundle`; with no project, the default
 bundle. A bundle installed from a registry or a git URL supplies rules only when it is the
-default bundle or you name it in `from`. A disabled bundle is never read.
+default bundle or you name it in `from`. When using the project's `from` list, akm warns
+and skips disabled bundles. If all listed bundles are disabled, no rules are returned.
+Naming a disabled bundle explicitly with `--from` remains a usage error.
 
 **Which rules.** Files the index walker types as `rule` in those bundles (a Markdown file in
 the top-level `rules/` folder, `README.md` excepted), read from the files: no index is needed,
@@ -4418,8 +4425,9 @@ akm proposal extract --sessions claude --location /custom/path --session-id <id>
 `--auto` iterates `getAvailableHarnesses()` — every harness with a detectable
 session-log location on the current machine — and returns an aggregated
 `extract-auto-result` envelope (`harnessesProcessed`, `totalProposals`,
-per-harness `results`); the run exits non-zero only when every harness
-failed.
+per-harness `results`). The command exits 1 if any harness fails or if
+extraction is enabled and no harness is available. Disabled extraction
+still succeeds with zero available harnesses.
 
 The `codex` harness reads Codex's rollout files under `$CODEX_HOME/sessions`
 (`~/.codex/sessions` by default; `--location` points at another rollout

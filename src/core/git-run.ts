@@ -5,7 +5,7 @@
 import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from "node:child_process";
 import { spawnSync } from "node:child_process";
 
-/** Git's repository-local variables less its configuration ones; asked of git once, on akm's first git command. */
+/** Git's repository-local variables less its configuration ones, cached after a successful probe. */
 let repositoryVariables: string[] | undefined;
 
 /**
@@ -17,9 +17,16 @@ let repositoryVariables: string[] | undefined;
  * in `env` is set on purpose and kept.
  */
 export function gitEnvironment(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  repositoryVariables ??= (spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).stdout ?? "")
-    .split(/\r?\n/)
-    .filter((name) => name !== "" && name !== "GIT_CONFIG_PARAMETERS" && name !== "GIT_CONFIG_COUNT");
+  // An unavailable Git or an empty response must not disable isolation for later commands in this process.
+  if (!repositoryVariables?.length) {
+    const probe = spawnSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8", windowsHide: true });
+    repositoryVariables =
+      probe.status === 0
+        ? probe.stdout
+            .split(/\r?\n/)
+            .filter((name) => name !== "" && name !== "GIT_CONFIG_PARAMETERS" && name !== "GIT_CONFIG_COUNT")
+        : [];
+  }
   const inherited = { ...process.env };
   for (const name of repositoryVariables) delete inherited[name];
   return { ...inherited, ...env, GIT_TERMINAL_PROMPT: "0" };
@@ -38,6 +45,7 @@ export function runGit(
   return spawnSync("git", args, {
     encoding: "utf8",
     ...options,
+    windowsHide: true,
     maxBuffer: Number.POSITIVE_INFINITY,
     env: gitEnvironment(options?.env),
   });

@@ -111,7 +111,7 @@ export interface SpawnSyncOptions {
 export function spawn(cmd: string[], options: SpawnOptions = {}): Subprocess {
   if (isBun) {
     const detached = childDetached(options.detached);
-    const proc = bunGlobal().spawn(cmd, { ...options, detached }) as unknown as Subprocess;
+    const proc = bunGlobal().spawn(cmd, { ...options, detached, windowsHide: true }) as unknown as Subprocess;
     recordChild(proc.pid, cmd, detached, proc.exited);
     return proc;
   }
@@ -125,7 +125,7 @@ export function spawn(cmd: string[], options: SpawnOptions = {}): Subprocess {
  */
 export function spawnSync(cmd: string[], options: SpawnSyncOptions = {}): SpawnSyncResult {
   if (isBun) {
-    const r = bunGlobal().spawnSync(cmd, options);
+    const r = bunGlobal().spawnSync(cmd, { ...options, windowsHide: true });
     return {
       success: r.success,
       exitCode: r.exitCode ?? null,
@@ -139,6 +139,7 @@ export function spawnSync(cmd: string[], options: SpawnSyncOptions = {}): SpawnS
     env: options.env ?? process.env,
     stdio: [stdioFor(options.stdin), stdioFor(options.stdout), stdioFor(options.stderr)],
     maxBuffer: Number.POSITIVE_INFINITY,
+    windowsHide: true,
   });
   // Bun.spawnSync throws when the program cannot be started; both builds do.
   if (r.error) throw r.error;
@@ -436,13 +437,18 @@ export function sleep(ms: number): Promise<void> {
  */
 export const mainPath: string | undefined = isBun ? bunGlobal().main : process.argv[1];
 
+/** True only for Bun's virtual main path inside a compiled standalone executable. */
+export function isBunStandaloneMain(entry: string | undefined = mainPath): boolean {
+  return entry?.startsWith("/$bunfs/") === true || (entry !== undefined && /^[A-Za-z]:[\\/]~BUN[\\/]/i.test(entry));
+}
+
 // ── Internals ───────────────────────────────────────────────────────────────
 
 interface BunGlobal {
-  spawn(cmd: string[], options: SpawnOptions): Subprocess;
+  spawn(cmd: string[], options: SpawnOptions & { windowsHide: true }): Subprocess;
   spawnSync(
     cmd: string[],
-    options: SpawnSyncOptions,
+    options: SpawnSyncOptions & { windowsHide: true },
   ): { success: boolean; exitCode: number | null; stdout: Uint8Array | Buffer; stderr: Uint8Array | Buffer };
   stdin: { stream(): AsyncIterable<Uint8Array> };
   write(path: string, data: Response): Promise<number>;

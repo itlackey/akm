@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261209] - 2026-12-20
+
+### Added
+
+- `akm doctor` accepts a reachability timeout per connection or a global default for slow endpoints. The default remains three seconds.
+
+### Changed
+
+- Standalone releases use Bun 1.5 trimmed bytecode on all five platforms. Native AOT remains an opt-in preview.
+
+### Fixed
+
+- Project searches and curation warn about disabled bundles and stay within the enabled sources. Indexing continues if a listed file disappears before recognition.
+- Sync includes new files even when Git hides untracked files. A failed status check stops publication.
+- Desktop preserves file permissions and the saved revision when reindexing warns. Proposal acceptance also surfaces indexing warnings.
+- Windows child processes run without opening console windows. The Linux standalone binary includes the GNOME Keyring client.
+- Upgrade stops before updating plugins when the installed CLI version fails verification. Doctor explains standalone workflow references, and scheduled extraction reports unavailable harnesses.
+
 ## [0.10.261208] - 2026-12-15
 
 ### Added

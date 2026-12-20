@@ -346,6 +346,7 @@ describe("the request", () => {
           ...cloud,
           contextLength: 8192,
           timeoutMs: 1000,
+          probeTimeoutMs: 20000,
           concurrency: 2,
           temperature: 0.1,
           // A key file an earlier migration could not read yet: kept as written, never sent.
@@ -359,6 +360,7 @@ describe("the request", () => {
     expect(runner).toMatchObject({
       apiKey: "$CLOUD_KEY",
       contextLength: 8192,
+      timeoutMs: 1000,
       concurrency: 2,
       endpoint: cloud.endpoint,
     });

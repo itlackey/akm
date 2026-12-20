@@ -74,6 +74,8 @@ export function moveToTrash(target: string, tools: ReadonlyArray<readonly string
       encoding: "utf8",
       stdio: "pipe",
       timeout: TRASH_TOOL_TIMEOUT_MS,
+      // windowsHide keeps Windows from flashing a console window per tool probe.
+      windowsHide: true,
     });
     if (!result.error && result.status === 0 && !fs.existsSync(target)) return;
     // A tool that is missing falls through to the next; one that ran and

@@ -16,7 +16,7 @@ import { makeSandboxDir } from "../../_helpers/sandbox";
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 const LINT_SCRIPT = path.join(REPO_ROOT, "scripts", "lint-stdio-owner.ts");
 
-function runLint(files: Record<string, string>): { exitCode: number; stderr: string } {
+function runLint(files: Record<string, string>): { exitCode: number | null; stderr: string } {
   const sandbox = makeSandboxDir("akm-stdio-owner");
   try {
     const script = path.join(sandbox.dir, "scripts", "lint-stdio-owner.ts");

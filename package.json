@@ -1,6 +1,6 @@
 {
   "name": "akm-cli",
-  "version": "0.10.261208",
+  "version": "0.10.261209",
   "type": "module",
   "description": "akm (Agent Knowledge Manager) — a portable, local-first capability library for AI agents. Discover, load, share, and improve reusable skills, scripts, workflows, and knowledge across any shell-capable coding agent, including Claude Code, OpenCode, and Cursor.",
   "keywords": [
@@ -116,7 +116,7 @@
     "@types/semver": "7.8.0",
     "@types/turndown": "5.0.6",
     "ajv": "8.20.0",
-    "bun-types": "1.4.5",
+    "bun-types": "1.5.0",
     "cmd-shim": "9.0.2",
     "dependency-cruiser": "18.9.1",
     "fta-cli": "3.1.0",
@@ -126,7 +126,7 @@
     "better-sqlite3": "13.0.3",
     "sqlite-vec": "0.1.9"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "engines": {
     "node": ">=22.15"
   },

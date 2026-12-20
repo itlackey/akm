@@ -181,22 +181,42 @@ describe("runConnectionsAndHarnessesCheck", () => {
     expect(rowsOf(result)[1]).not.toHaveProperty("version");
   });
 
-  test("an endpoint two connections share is asked once", async () => {
-    let asked = 0;
+  test("a shared endpoint is probed once per effective timeout", async () => {
+    const timeouts: number[] = [];
     await runConnectionsAndHarnessesCheck({
       loadConfig: () =>
         cfg({
           connections: {
             a: { endpoint: "http://shared/v1", models: MODELS },
-            b: { endpoint: "http://shared/v1/", models: MODELS },
+            b: { endpoint: "http://shared/v1/", models: MODELS, probeTimeoutMs: 3000 },
+            c: { endpoint: "http://shared/v1", models: MODELS, probeTimeoutMs: 20000 },
           },
         }),
-      probeReachable: async () => {
-        asked += 1;
+      probeReachable: async (_, timeoutMs) => {
+        timeouts.push(timeoutMs);
         return { reachable: true };
       },
     });
-    expect(asked).toBe(1);
+    expect(timeouts).toEqual([3000, 20000]);
+  });
+
+  test("the connection overrides the global probe timeout independently of model timeouts", async () => {
+    const timeouts: number[] = [];
+    await runConnectionsAndHarnessesCheck({
+      loadConfig: () =>
+        cfg({
+          experimental: { connectionProbeTimeoutMs: 20000 },
+          connections: {
+            a: { endpoint: "http://remote/v1", models: MODELS, timeoutMs: 60000 },
+            b: { endpoint: "http://local/v1", models: MODELS, probeTimeoutMs: 5000 },
+          },
+        }),
+      probeReachable: async (_, timeoutMs) => {
+        timeouts.push(timeoutMs);
+        return { reachable: true };
+      },
+    });
+    expect(timeouts).toEqual([20000, 5000]);
   });
 
   test("nothing configured is unknown, and says how to get started", async () => {

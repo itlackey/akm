@@ -44,9 +44,10 @@ Read-only state access and network probing are independent. Use
 ## Network and processes
 
 Probing is on by default; `--no-probe` turns it off. With probing on, health sends a
-`GET` to `<endpoint>/models` of each configured connection (3 second timeout; any HTTP
-response counts as reachable, so a cold local server is never asked to load a model; one
-request per distinct endpoint per invocation, with no cross-run cache), runs each configured
+`GET` to `<endpoint>/models` of each configured connection ([3 seconds by default](../../reference/configuration.md#connections)).
+Any HTTP response counts as reachable, so a cold local server is never asked to load a model.
+Connections with the same endpoint and timeout share a single request within each run.
+Health also runs each configured
 harness's `--version`, looks up the latest akm release on GitHub for `cli-version` (and
 the npm `next` tag too for a prerelease install, the same check a plain `akm upgrade` makes; 5
 second timeout, no retries), and runs the akm binary recorded by the scheduler with

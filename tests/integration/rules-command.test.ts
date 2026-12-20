@@ -18,6 +18,7 @@ import {
   sandboxXdgCacheHome,
   sandboxXdgConfigHome,
   sandboxXdgDataHome,
+  withEnv,
 } from "../_helpers/sandbox";
 
 interface RulesOutput {
@@ -249,6 +250,22 @@ describe("which bundles are read", () => {
     expect(both.bundles).toEqual(["team", "main"]);
     const off = await runCliCapture(["rules", "--from", "off"]);
     expect(off.code).toBe(2);
+  });
+
+  test("disabled project defaults are skipped without falling back to the default bundle", async () => {
+    bundles({ from: ["off", "team"] });
+    expect((await rules("--project", "acme")).bundles).toEqual(["team"]);
+    bundles({ from: "off" });
+    expect((await rules("--project", "acme")).bundles).toEqual([]);
+    bundles({ from: "off", rules: ["rules/shared"] });
+    expect(refs(await rules("--project", "acme"))).toEqual(["rules/shared"]);
+  });
+
+  test("an entirely disabled project needs no fallback bundle on disk", async () => {
+    await withEnv({ HOME: tmp("rules-home"), AKM_BUNDLE_DIR: undefined }, async () => {
+      configure({ bundles: { off: { path: offDir, enabled: false } }, projects: { acme: { from: "off" } } });
+      expect((await rules("--project", "acme")).rules).toEqual([]);
+    });
   });
 
   describe("a project's rules list", () => {

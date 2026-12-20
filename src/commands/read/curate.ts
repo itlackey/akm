@@ -59,8 +59,8 @@ import {
   akmSearch,
   narrowSourcesToName,
   normalizeScopeFilters,
+  type ProjectSources,
   parseBeliefFilterMode,
-  parseSearchSource,
 } from "./search";
 import { akmShowUnified } from "./show";
 
@@ -122,7 +122,7 @@ export interface CurateOptions extends RecallOptions {
   query: string;
   type?: string;
   limit?: number;
-  source?: ReturnType<typeof parseSearchSource>;
+  projectSources?: ProjectSources;
   /**
    * Optional pre-fetched search response (for tests). When supplied,
    * `akmCurate` skips its IO and curates this fixture directly.
@@ -220,8 +220,9 @@ export async function akmCurate(options: CurateOptions): Promise<CurateResponse>
     );
   }
 
+  const source = options.projectSources?.names ?? options.source ?? "local";
   const recall: RecallOptions = {
-    source: options.source ?? "local",
+    source,
     include: normalizeInclude(options.include),
     filters: normalizeScopeFilters(options.filters),
     prefer: normalizeScopeFilters(options.prefer),
@@ -242,7 +243,6 @@ export async function akmCurate(options: CurateOptions): Promise<CurateResponse>
   }
 
   const limit = options.limit && options.limit > 0 ? options.limit : DEFAULT_CURATE_LIMIT;
-  const source = options.source ?? parseSearchSource("local");
   const searchResponse =
     options.searchResponse ??
     (await akmSearch({
@@ -250,6 +250,7 @@ export async function akmCurate(options: CurateOptions): Promise<CurateResponse>
       type: options.type,
       limit,
       source,
+      projectSources: options.projectSources,
       include: recall.include,
       filters: recall.filters,
       prefer: recall.prefer,
@@ -263,7 +264,9 @@ export async function akmCurate(options: CurateOptions): Promise<CurateResponse>
     limit,
     options.type,
     options.eventSource,
-    options.searchResponse || source === "registry" ? undefined : evidencePolicy(recall, options.project),
+    options.searchResponse || source === "registry" || !searchResponse.hits.length
+      ? undefined
+      : evidencePolicy(recall, options.project),
   );
   if (!options.skipLogging) {
     logCurateEvent(options.query, result, options.eventSource, options.attributionProjection);
