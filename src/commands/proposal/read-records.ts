@@ -2,6 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { legacyRefOf } from "../../core/assets/write";
+import { type AkmConfig, loadConfig } from "../../core/config/config";
+import { bundleAtDir } from "../../core/config/config-sources";
+import { rethrowIfTestIsolationError } from "../../core/errors";
 import { resolveSourceEntries, type SearchSource } from "../../indexer/search/search-source";
 import type { FindLegacyProposalBundle } from "../../proposals/legacy-records";
 import type { Database } from "../../storage/database";
@@ -10,19 +14,8 @@ import {
   getStateProposal as readStateProposal,
   listStateProposals as readStateProposals,
 } from "../../storage/repositories/proposals-repository";
-import { makeBundleRef } from "../asset/asset-ref";
-import { type AkmConfig, loadConfig } from "../config/config";
-import { bundleAtDir } from "../config/config-sources";
-import { rethrowIfTestIsolationError } from "../errors";
-import { bundleFor } from "./bundle";
 
 const sourcesOf = new WeakMap<AkmConfig, SearchSource[]>();
-
-/** The ref named by a bundle-relative path, even if the file no longer exists. */
-function legacyRefOf(id: string, key: string): string | undefined {
-  const conceptId = bundleFor(id).identifyKey(key);
-  return conceptId === null ? undefined : makeBundleRef(id, conceptId);
-}
 
 /** The bundles of the loaded config (its sources are resolved once per loaded config); none when it cannot be read. */
 export function loadLegacyProposalBundles(): FindLegacyProposalBundle {

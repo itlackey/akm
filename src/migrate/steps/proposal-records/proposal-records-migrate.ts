@@ -10,7 +10,7 @@
  */
 
 import fs from "node:fs";
-import { loadLegacyProposalBundles } from "../../../core/assets/proposal-records";
+import { loadLegacyProposalBundles } from "../../../commands/proposal/read-records";
 import {
   classifyStateDbError,
   getStateDbPath,

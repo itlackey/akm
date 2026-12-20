@@ -31,7 +31,7 @@
 
 import path from "node:path";
 import { parseFrontmatter } from "../../asset/frontmatter";
-import { toPosix } from "../../common";
+import { toPosix } from "../../recognition-util";
 import type { FileContext } from "../directory/file-context";
 import { DirectoryAdapterBase } from "../directory-adapter";
 import type { FileChange } from "../file-change";

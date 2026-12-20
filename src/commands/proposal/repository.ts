@@ -18,7 +18,6 @@ import { ensureAkmMarkdownType } from "../../core/asset/akm-markdown";
 import { placementTypes, stashDirFor } from "../../core/asset/asset-placement";
 import { isBundleSlug, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { type AssetRef, parsePlacementRef } from "../../core/asset/resolve-ref";
-import { getStateProposal, listStateProposals } from "../../core/assets/proposal-records";
 import { currentConceptId, qualifyRef, readAsset } from "../../core/assets/read";
 import { type AssetAddress, addressOf } from "../../core/assets/write";
 import { bundleAt, stateBundleId } from "../../core/bundle-at-dir";
@@ -68,6 +67,7 @@ import {
 } from "../../storage/repositories/improve-ledger-repository";
 import { listStateProposalIdsByPrefix, upsertProposal } from "../../storage/repositories/proposals-repository";
 import { contentHash } from "../improve/content-hash";
+import { getStateProposal, listStateProposals } from "./read-records";
 import {
   canonicalOnlyProposalValidators,
   hasCanonicalProposalValidator,
@@ -87,7 +87,6 @@ export {
   type ProposalSource,
   type ProposalStatus,
 } from "../../proposals/proposal-types";
-export { proposalContent };
 
 const MS_PER_DAY = 86_400_000;
 

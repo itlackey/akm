@@ -96,9 +96,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { akmHealth } from "../../src/commands/health";
+import { listStateProposals } from "../../src/commands/proposal/read-records";
 import { createProposal as createProposalImpl } from "../../src/commands/proposal/repository";
 import { akmTasksSync, akmTasksSyncPlan } from "../../src/commands/tasks/tasks";
-import { listStateProposals } from "../../src/core/assets/proposal-records";
 import { stateBundleId } from "../../src/core/bundle-at-dir";
 import { resolveStashDir } from "../../src/core/common";
 import {

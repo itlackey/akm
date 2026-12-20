@@ -4,7 +4,6 @@
 
 import path from "node:path";
 import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
-import { listStateProposals } from "../../core/assets/proposal-records";
 import { readAsset } from "../../core/assets/read";
 import { writeAssets } from "../../core/assets/write";
 import { stateBundleId } from "../../core/bundle-at-dir";
@@ -40,6 +39,7 @@ import {
   resolveProposalWriteTarget,
   resolveRecordedProposalTarget,
 } from "./accept";
+import { listStateProposals } from "./read-records";
 import {
   getProposal,
   listProposalsReadOnly,

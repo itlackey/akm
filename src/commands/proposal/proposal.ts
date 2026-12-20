@@ -23,6 +23,7 @@ import { requireWriteTargetPath, resolveWriteTarget } from "../../core/write-sou
 import {
   isRetireProposal,
   type ProposalDecider,
+  proposalContent,
   proposalWaitingSince,
   type RetirementMetadata,
 } from "../../proposals/proposal-types";
@@ -38,7 +39,6 @@ import {
   type Proposal,
   type ProposalGateDecision,
   type ProposalsContext,
-  proposalContent,
   rejectProposalDurably,
   resolveProposalId,
 } from "./repository";

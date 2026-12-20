@@ -17,7 +17,6 @@
  */
 
 import fs from "node:fs";
-import { listStateProposals } from "../../core/assets/proposal-records";
 import { stateBundleId } from "../../core/bundle-at-dir";
 import { daysToMs } from "../../core/common";
 import type { ImproveProfileConfig } from "../../core/config/config";
@@ -45,6 +44,7 @@ import type { EligibilitySource } from "../../proposals/proposal-types";
 import type { Database } from "../../storage/database";
 import { getRetrievalCounts } from "../../storage/repositories/index-utility-repository";
 import { akmLint } from "../lint/index";
+import { listStateProposals } from "../proposal/read-records";
 import { runSchemaRepairPass } from "../sources/schema-repair";
 import { isAutonomyLaneAllowed } from "./autonomy-gate";
 import {

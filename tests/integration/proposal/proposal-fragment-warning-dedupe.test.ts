@@ -19,7 +19,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { listStateProposals } from "../../../src/core/assets/proposal-records";
+import { listStateProposals } from "../../../src/commands/proposal/read-records";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";

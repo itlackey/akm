@@ -21,7 +21,7 @@ import { recognizeMatch } from "../adapter/recognize-match";
 import { adapterForId } from "../adapter/registry";
 import type { IndexDocument } from "../adapter/types";
 import { parseFrontmatter } from "../asset/frontmatter";
-import { toPosix } from "../common";
+import { toPosix } from "../recognition-util";
 import { presentationFor } from "../type-presentation";
 import { type Asset, bundleHolding } from "./asset";
 import { type BundleAddress, bundleFor } from "./bundle";

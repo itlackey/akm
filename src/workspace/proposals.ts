@@ -13,10 +13,10 @@ import {
   akmProposalRevert,
   type ProposalAcceptResult,
 } from "../commands/proposal/proposal";
+import { listStateProposals } from "../commands/proposal/read-records";
 import { resolveProposalIdIn } from "../commands/proposal/repository";
 import { validateProposal } from "../commands/proposal/validators/proposals";
 import { parsePlacementRef } from "../core/asset/resolve-ref";
-import { listStateProposals } from "../core/assets/proposal-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { loadConfig } from "../core/config/config";

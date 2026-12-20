@@ -10,7 +10,6 @@
  */
 
 import { parseFrontmatter } from "../../core/asset/frontmatter";
-import { getStateProposal } from "../../core/assets/proposal-records";
 import { stateBundleId } from "../../core/bundle-at-dir";
 import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
@@ -31,6 +30,7 @@ import { type CallStructuredRequest, callStructured, type StructuredOutcome } fr
 import { currentLlmStage, withLlmStage } from "../../llm/usage-telemetry";
 import { isProceduralRejection, type Proposal, type ProposalGateDecision } from "../../proposals/proposal-types";
 import { getImproveLedgerRow } from "../../storage/repositories/improve-ledger-repository";
+import { getStateProposal } from "../proposal/read-records";
 import {
   type CreateProposalInput,
   createProposal,

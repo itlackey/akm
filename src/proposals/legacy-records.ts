@@ -23,7 +23,7 @@
 import path from "node:path";
 import { stashDirFor } from "../core/asset/asset-placement";
 import { parseBundleRef } from "../core/asset/asset-ref";
-import { toPosix } from "../core/common";
+import { toPosix } from "../core/recognition-util";
 import { warnOnce } from "../core/warn";
 
 /** What a command says once when it reads an old record. */

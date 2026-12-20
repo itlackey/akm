@@ -831,8 +831,9 @@ A module imports from its own layer or a lower one. From top to bottom the layer
 4. storage: `src/storage/`
 5. leaf: the rest of `src/core/` and `src/proposals/`
 
-`bun run lint` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) with `.dependency-cruiser.cjs`. Five rules check part of this order today, not all of it:
+`bun run lint` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) with `.dependency-cruiser.cjs`. These rules check the following boundaries:
 
+- `proposals-remain-a-leaf` checks that shared proposal records cannot reach storage or higher layers, even indirectly.
 - `R1-storage-points-down`: `src/storage/` imports nothing from hosts, operations or domain.
 - `R2-cli-files-only-from-cli`: only CLI composition (`src/cli.ts`, `src/cli/`, other `*-cli.ts` files) imports a `*-cli.ts` file.
 - `R3-domain-not-commands`: domain modules do not import `src/commands/`.

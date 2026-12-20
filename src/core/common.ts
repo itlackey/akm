@@ -300,10 +300,6 @@ function readStashDirFromConfig(): string | undefined {
   return undefined;
 }
 
-export function toPosix(input: string): string {
-  return input.replace(/\\/g, "/");
-}
-
 /** Locale-independent code-point ordering — a stable `Array.prototype.sort` comparator for strings (paths, names, ids). */
 export function compareCodePoints(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;

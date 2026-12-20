@@ -29,7 +29,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { filesForRef } from "../asset/asset-placement";
-import { toPosix } from "../common";
+import { toPosix } from "../recognition-util";
 import type { FileChange } from "./file-change";
 import type { BundleSourceRef, Diagnostic, ValidateContext } from "./types";
 

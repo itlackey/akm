@@ -10,7 +10,7 @@
 
 import { metricsWindow, readLlmRows, readUsageRows } from "../commands/metrics/metrics-cli";
 import type { MetricsUsageRow } from "../commands/metrics/types";
-import { listStateProposals } from "../core/assets/proposal-records";
+import { listStateProposals } from "../commands/proposal/read-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { USAGE_EVENT_RETENTION_DAYS } from "../indexer/usage/usage-events";

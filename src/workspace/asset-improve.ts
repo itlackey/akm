@@ -5,7 +5,7 @@
 /** What improve proposed for one asset, how it was decided, and how the asset has been used since. */
 
 import { metricsWindow, readUsageRows } from "../commands/metrics/metrics-cli";
-import { listStateProposals } from "../core/assets/proposal-records";
+import { listStateProposals } from "../commands/proposal/read-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { UsageError } from "../core/errors";

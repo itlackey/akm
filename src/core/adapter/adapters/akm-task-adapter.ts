@@ -35,7 +35,7 @@ import path from "node:path";
 import { parseTaskSource, peekTaskSourceVersion } from "../../../tasks/source/parse-task-source";
 import { TASK_EXTENSION, TASK_NEAR_MISS_EXTENSION, taskExtensionDetail } from "../../asset/asset-placement";
 import { readBoundedTaskSourceYaml, taskSourceErrorDetail } from "../../asset/bounded-task-document";
-import { toPosix } from "../../common";
+import { toPosix } from "../../recognition-util";
 import type { FileContext } from "../directory/file-context";
 import { DirectoryAdapterBase } from "../directory-adapter";
 import type { FileChange } from "../file-change";
