@@ -81,7 +81,7 @@ export function taskFileBackupPath(backupRoot: string, filePath: string): string
 }
 
 /** Directory fsync where the platform supports it; the file fsync and rename below hold either way. */
-function fsyncDirectory(directory: string): void {
+export function fsyncDirectory(directory: string): void {
   if (process.platform === "win32") return;
   try {
     const fd = fs.openSync(directory, "r");
