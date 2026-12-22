@@ -1194,6 +1194,52 @@ describe("triage auto-accepts only a retire proposal the pair pass staged", () =
     expect(getProposal(storage.stashDir, proposal.id).status).toBe("pending");
     expect(fs.existsSync(oldPath)).toBe(true);
   });
+
+  async function drainPromote() {
+    return drainProposals({
+      stashDir: storage.stashDir,
+      config: makeConfig(storage.stashDir),
+      applyMode: "promote",
+      maxAccepts: 25,
+      dryRun: false,
+    });
+  }
+
+  function expectLeftPending(result: Awaited<ReturnType<typeof drainPromote>>, id: string, oldPath: string) {
+    expect(result.promoted).not.toContain(id);
+    expect(result.rejected).not.toContain(id);
+    expect(result.deferred.map((d) => d.id)).not.toContain(id);
+    expect(getProposal(storage.stashDir, id).status).toBe("pending");
+    expect(fs.existsSync(oldPath)).toBe(true);
+  }
+
+  test("a retire proposal whose content changed after the pair pass staged it is left for a person", async () => {
+    const { proposal, oldPath } = stagedDuplicate();
+    recordGateDecision(storage.stashDir, proposal.id, {
+      outcome: "staged",
+      reason: "duplicate",
+      gate: PAIR_PASS_GATE,
+      contentHash: "not-the-current-hash",
+    });
+    expectLeftPending(await drainPromote(), proposal.id, oldPath);
+  });
+
+  test("a retire proposal staged by any gate but the pair pass is left for a person", async () => {
+    const { proposal, oldPath } = stagedDuplicate();
+    recordGateDecision(storage.stashDir, proposal.id, {
+      outcome: "staged",
+      reason: "judgment-accept",
+      gate: "triage",
+      contentHash: proposalContentHash(proposal),
+    });
+    expectLeftPending(await drainPromote(), proposal.id, oldPath);
+  });
+
+  test("a retire proposal another gate rejected is left as it is", async () => {
+    const { proposal, oldPath } = stagedDuplicate();
+    recordGateDecision(storage.stashDir, proposal.id, { outcome: "auto-rejected", reason: "other", gate: "elsewhere" });
+    expectLeftPending(await drainPromote(), proposal.id, oldPath);
+  });
 });
 
 describe("review surface (show / diff / bulk accept) works for retire proposals", () => {
@@ -1395,6 +1441,29 @@ describe("review surface (show / diff / bulk accept) works for retire proposals"
     });
     expect(pairSweep.count).toBe(1);
     expect(getProposal(storage.stashDir, retireProposal.id).status).toBe("accepted");
+  });
+
+  test("bulk accept has no staging or proactive rule: a proactive proposal is accepted by its generator", async () => {
+    const config = makeConfig(storage.stashDir);
+    const proposal = createProposal(storage.stashDir, {
+      ref: "knowledge/lane-note",
+      source: "reflect",
+      sourceRun: "run-x",
+      eligibilitySource: "proactive",
+      target: { source: "stash", root: storage.stashDir },
+      payload: {
+        content: "---\ndescription: lane note\n---\n\nBody.\n",
+        frontmatter: { description: "lane note" },
+      },
+    });
+    const sweep = await bulkAdjudicateProposals({
+      stashDir: storage.stashDir,
+      config,
+      action: "accept",
+      generator: "reflect",
+    });
+    expect(sweep.count).toBe(1);
+    expect(getProposal(storage.stashDir, proposal.id).status).toBe("accepted");
   });
 
   test("item 1: a continuityRisk proposal is skipped by bulk accept, but a person can still accept it by id", async () => {

@@ -4,24 +4,9 @@
 
 /**
  * The proposal drain behind `akm proposal drain` and improve's triage pre-pass.
- * One rule decides the pending backlog:
- *   - an empty diff is rejected;
- *   - a proposal whose quality judge passed on this exact content (a `staged`
- *     gate decision carrying its content hash) is accepted, unless its target
- *     changed since mint — then it is auto-rejected as `stale-target`, never
- *     overwritten;
- *   - a proposal planned by the proactive lane (`eligibilitySource: "proactive"`,
- *     no feedback behind it) is never accepted, by a gate or by the judgment tier,
- *     and a staged accept does not carry it: it is left for a person with reason
- *     `proactive-needs-review` (#1147);
- *   - everything else needs a judge: the judgment tier decides it when a runner
- *     is configured, and whatever stays undecided is left for review
- *     (`review_needed` in the improve ledger).
- * The judgment tier may accept only a consolidate promotion (a memory proposed
- * as a new knowledge note). Judged over every kind, it accepted unsafe
- * retirements, applied exact fixes unreviewed and changed notes no one had
- * touched (6 to 14 harmed items a night on two models, #1132); a promotion it
- * judges well. Any other kind it would accept is left for a person.
+ * `unattended-policy.ts` decides each pending proposal; this module acts on the
+ * verdict, runs the judgment tier for what needs a judge, and records what stays
+ * undecided for review (`review_needed` in the improve ledger).
  * `maxAccepts` caps promotions across both tiers; `applyMode: "queue"` never
  * promotes; `excludeIds` keeps this run's fresh proposals out; a proposal that
  * a generating stage routed to a person is left for that person.
@@ -42,10 +27,8 @@ import type { RunExecutionOptions } from "../../integrations/agent/runner-dispat
 import type { Judge } from "../../judges/registry";
 import { callStructured } from "../../llm/structured-call";
 import {
-  isRetireProposal,
-  PAIR_PASS_GATE,
   type Proposal,
-  type ProposalDecider,
+  proposalChangeKind,
   proposalContent,
   STALE_TARGET_GATE_REASON,
 } from "../../proposals/proposal-types";
@@ -68,11 +51,7 @@ import {
 } from "./accept";
 import { akmProposalAccept, akmProposalReject, type ProposalRejectResult } from "./proposal";
 import { listProposals, listProposalsReadOnly, proposalContentHash, recordGateDecision } from "./repository";
-
-export type DrainDeferReason = "needs-judgment" | "proactive-needs-review";
-
-/** The gate label on every decision the drain records. */
-const DRAIN_GATE = "triage" satisfies ProposalDecider;
+import { classifyForDrain, DRAIN_GATE, type DrainDeferReason, judgmentMayAccept } from "./unattended-policy";
 
 export interface DrainOptions {
   stashDir: string;
@@ -128,19 +107,6 @@ export interface JudgmentVerdict {
 /** Test seam for the judgment dispatch's chat transport. */
 export interface JudgmentSeams {
   chat?: RunExecutionOptions["chat"];
-}
-
-/** A consolidate promotion: a memory proposed as a new knowledge note. The only kind the judgment tier may accept. */
-export function isPromotionProposal(proposal: Proposal): boolean {
-  return proposal.source === "consolidate" && proposal.promotionSource !== undefined;
-}
-
-/** An empty diff: no non-blank body line outside the frontmatter. */
-export function isEmptyDiff(proposal: Proposal): boolean {
-  const content = proposalContent(proposal);
-  return !parseFrontmatter(content)
-    .content.split("\n")
-    .some((line) => line.trim().length > 0);
 }
 
 function categorizeDrainFailure(message: string, fallback: string): string {
@@ -515,7 +481,7 @@ async function runJudgmentTier(
       continue;
     }
     // Only a promotion may be accepted on a judgment (#1132): anything else waits for a person.
-    if (!isPromotionProposal(proposal)) {
+    if (!judgmentMayAccept(proposal)) {
       deferNotes.set(item.id, {
         reason: "judgment-not-promotion",
         ...(verdict.reason ? { judgeReason: verdict.reason } : {}),
@@ -584,7 +550,7 @@ function promotionNeighbours(
   proposal: Proposal,
   acceptedPromotions: readonly Proposal[],
 ): ReturnType<typeof nearestKnowledgeNotes> {
-  if (!isPromotionProposal(proposal) || proposal.promotionSource === undefined) return [];
+  if (proposalChangeKind(proposal) !== "promotion" || proposal.promotionSource === undefined) return [];
   try {
     const memoryPath = addressOf(bundleAt(stashDir), proposal.promotionSource).file;
     if (!memoryPath) return [];
@@ -658,46 +624,10 @@ async function drainPending(
   const accepts: Array<{ id: string; reason: string }> = [];
   const empties: string[] = [];
   for (const proposal of pending) {
-    // A consolidate pair-pass `retire` proposal is auto-accepted only when the
-    // pair pass staged it: nothing unique on either side, confirmed by a
-    // second look, no continuity risk; every other one waits for a direct
-    // `akm proposal accept`. Checked before isEmptyDiff, which
-    // has nothing meaningful to read on a delete-primary change.
-    if (isRetireProposal(proposal)) {
-      const staged = proposal.gateDecision;
-      if (
-        staged?.outcome === "staged" &&
-        staged.gate === PAIR_PASS_GATE &&
-        staged.contentHash === proposalContentHash(proposal) &&
-        !proposal.retirement?.continuityRisk
-      ) {
-        accepts.push({ id: proposal.id, reason: staged.reason });
-      }
-      continue;
-    }
-    const decision = proposal.gateDecision;
-    // Another gate's rejection stands, and another gate's deferral is a
-    // generating stage's hand-off to a person: it is left for that person.
-    if (decision?.outcome === "auto-rejected" && !decision.gate?.startsWith(DRAIN_GATE)) continue;
-    if (decision?.outcome === "deferred" && !decision.gate?.startsWith(DRAIN_GATE)) continue;
-    // A row from before proposals carried their changes (#1513) has nothing to apply or judge: a person decides.
-    if (proposal.changes.length === 0) continue;
-    if (isEmptyDiff(proposal)) {
-      empties.push(proposal.id);
-    } else if (proposal.eligibilitySource === "proactive") {
-      // Planned by the proactive lane (no feedback behind it): never accepted
-      // here, whatever a judge or an earlier drain staged. A person decides (#1147).
-      result.deferred.push({ id: proposal.id, reason: "proactive-needs-review" });
-    } else if (decision?.outcome === "staged" && decision.contentHash === proposalContentHash(proposal)) {
-      // A judgment accept staged by an earlier drain obeys the same rule: only a promotion.
-      if (decision.gate === DRAIN_GATE && !isPromotionProposal(proposal)) {
-        result.deferred.push({ id: proposal.id, reason: "needs-judgment" });
-        continue;
-      }
-      accepts.push({ id: proposal.id, reason: decision.gate === "quality-gate" ? "judge-passed" : "judgment-accept" });
-    } else {
-      result.deferred.push({ id: proposal.id, reason: "needs-judgment" });
-    }
+    const verdict = classifyForDrain(proposal);
+    if (verdict.kind === "accept") accepts.push({ id: proposal.id, reason: verdict.reason });
+    else if (verdict.kind === "reject") empties.push(proposal.id);
+    else if (verdict.kind === "defer") result.deferred.push({ id: proposal.id, reason: verdict.reason });
   }
 
   if (opts.judgment && result.deferred.some((d) => d.reason === "needs-judgment")) {

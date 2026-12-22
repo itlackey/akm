@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261211] - 2026-12-22
+
+### Changed
+
+- `akm proposal show` and `akm proposal diff` refuse to display env and secret proposals, and `akm proposal list` shows only their metadata. Desktop hides their content, diff and validation details.
+- Desktop holds an update of the CLI and plugins when it cannot verify which release the update would install.
+- The workspace SDK ships TypeScript declarations generated from its source, with real types for what each operation returns. Recording feedback, enabling or disabling a task, pruning backups and setup run in the host process and raise akm's own errors.
+
+### Added
+
+- The workspace SDK's `activity.hostVersion` compares the installed akm with the one serving the workspace and says whether an upgrade is allowed. `activity.retrievalTrend` reports rolling search success rates, and the asset graph reports how recently each asset was used.
+
+### Fixed
+
+- `akm proposal show` and `akm proposal diff` read older archived proposals that kept their body but recorded no change, instead of failing with exit 70.
+- Desktop reports a connection it cannot edit safely because its saved values are redacted.
+
 ## [0.10.261210] - 2026-12-20
 
 ### Changed

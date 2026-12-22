@@ -3390,11 +3390,10 @@ akm env list
 
 One entry per env file across all configured bundles. The structured shape is
 `envs: [{ ref, keys }]` — values are never included and the absolute `path` is
-omitted from JSON output. Text output uses Markdown sections:
+omitted from JSON output. Text output is the ref, then one line per key:
 
-```md
-## env/prod
-
+```text
+env/prod
 - DATABASE_URL
 - API_KEY
 ```

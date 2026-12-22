@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HEALTH_CHECKS, type HealthCheckContext } from "../src/commands/health/checks";
+import type { HealthCheckResult } from "../src/commands/health/types";
 
 // `active-runs` projects ctx.stuckActiveTasks (runs whose akm process is gone, by `classifyAttempt`) and
 // ctx.unverifiedActiveTasks (owner cannot be told). Elapsed time decides neither.
@@ -14,7 +15,7 @@ function run(stuckActiveTasks: Tasks, unverifiedActiveTasks: Tasks = []) {
     stuckActiveRuns: stuckActiveTasks.length,
     stuckActiveTasks,
     unverifiedActiveTasks,
-  } as unknown as HealthCheckContext);
+  } as unknown as HealthCheckContext) as HealthCheckResult;
 }
 
 describe("active-runs check", () => {
