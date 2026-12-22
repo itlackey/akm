@@ -149,8 +149,9 @@ export function cloneBundle(bundle: Pick<SourceConfigEntry, "name" | "url" | "cr
  */
 export function cloneMissingBundles(config: AkmConfig): void {
   for (const entry of getSources(config)) {
-    if (entry.type !== "git" || entry.enabled === false || gitBundleCheckout(entry)) continue;
+    if (entry.type !== "git" || entry.enabled === false) continue;
     try {
+      if (gitBundleCheckout(entry)) continue;
       cloneBundle(entry);
     } catch (err) {
       warn(

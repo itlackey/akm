@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { ConfigError, UsageError } from "../core/errors";
 import { getRegistryIndexCacheDir } from "../core/paths";
+import { redactUrlCredentials } from "../core/redaction";
 import { sanitizeString } from "../core/sanitize-string";
 
 export interface ParsedRepoUrl {
@@ -48,21 +49,21 @@ export function parseGitRepoUrl(rawUrl: string): ParsedRepoUrl {
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new ConfigError(`Git provider URL is not valid: "${rawUrl}"`);
+    throw new ConfigError(`Git provider URL is not valid: "${redactUrlCredentials(rawUrl)}"`);
   }
 
   // GitHub web URLs: extract a clean clone URL and optional ref from #<ref> or /tree/<ref>
   if (parsed.hostname === "github.com" && parsed.protocol === "https:") {
     const segments = parsed.pathname.split("/").filter(Boolean);
     if (segments.length < 2) {
-      throw new ConfigError(`Git provider URL must point to a repository, got "${rawUrl}"`);
+      throw new ConfigError(`Git provider URL must point to a repository, got "${redactUrlCredentials(rawUrl)}"`);
     }
 
     const owner = sanitizeString(segments[0]);
     const repo = sanitizeString(segments[1]!.replace(/\.git$/i, ""));
 
     if (!owner || !repo || !/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) {
-      throw new ConfigError(`Unsupported repository URL: "${rawUrl}"`);
+      throw new ConfigError(`Unsupported repository URL: "${redactUrlCredentials(rawUrl)}"`);
     }
 
     // A `#<ref>` wins over `/tree/<ref>`; the registry parser reads a pasted address the same way.
@@ -74,16 +75,16 @@ export function parseGitRepoUrl(rawUrl: string): ParsedRepoUrl {
           ? segments.slice(3).join("/")
           : "";
     } catch {
-      throw new ConfigError(`Git provider URL has an unusable ref: "${rawUrl}"`);
+      throw new ConfigError(`Git provider URL has an unusable ref: "${redactUrlCredentials(rawUrl)}"`);
     }
     let ref: string | null = null;
     if (rawRef) {
       ref = sanitizeString(rawRef, 255);
-      if (!ref || ref.includes("..") || !/^[A-Za-z0-9._/-]+$/.test(ref)) {
+      if (!ref || !isUsableRef(ref)) {
         throw new ConfigError(
-          `Git provider URL has an unusable ref "${rawRef}": "${rawUrl}"`,
+          `Git provider URL has an unusable ref "${rawRef}": "${redactUrlCredentials(rawUrl)}"`,
           "INVALID_CONFIG_FILE",
-          "A ref is a branch, tag or full commit hash of letters, digits, '.', '_', '-' and '/', with no '..'.",
+          "A ref is a branch, tag or full commit hash of letters, digits and . _ - / @ +, not starting with '-' and with no '..'.",
         );
       }
     }
@@ -109,6 +110,11 @@ export function parseGitRepoUrl(rawUrl: string): ParsedRepoUrl {
   return { ...withRef(rawUrl), canonicalUrl };
 }
 
+/** A ref git takes as a branch, tag or commit and never as an option: no whitespace, `~^:?*[\`, `..` or `@{`. */
+function isUsableRef(ref: string): boolean {
+  return /^[A-Za-z0-9._/@+-]+$/.test(ref) && !ref.startsWith("-") && !ref.includes("..");
+}
+
 /** A non-GitHub locator's `#<ref>` suffix (`akm bundle add git+<url>#<ref>` stores it so): git cannot clone it as part of the URL. */
 function withRef(rawUrl: string): { cloneUrl: string; ref: string | null } {
   const hash = rawUrl.indexOf("#");
@@ -129,13 +135,13 @@ export function validateGitUrl(url: string): void {
   try {
     parsed = new URL(url);
   } catch {
-    throw new UsageError(`Invalid git URL: ${url}`);
+    throw new UsageError(`Invalid git URL: ${redactUrlCredentials(url)}`);
   }
 
   const allowed = ["https:", "http:", "ssh:", "git:"];
   if (!allowed.includes(parsed.protocol)) {
     throw new UsageError(
-      `Unsafe git URL scheme "${parsed.protocol}" in "${url}". Allowed: https, http, ssh, git, git@host:path`,
+      `Unsafe git URL scheme "${parsed.protocol}" in "${redactUrlCredentials(url)}". Allowed: https, http, ssh, git, git@host:path`,
     );
   }
 }

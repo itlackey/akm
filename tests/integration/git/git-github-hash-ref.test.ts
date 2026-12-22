@@ -13,7 +13,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadConfig, saveConfig } from "../../../src/core/config/config";
 import { getDataDir } from "../../../src/core/paths";
+import {
+  applyBundleCheckoutsMigration,
+  inspectBundleCheckoutsMigration,
+} from "../../../src/migrate/steps/bundle-checkouts/bundle-checkouts-migrate";
 import { getCachePaths } from "../../../src/sources/git-url";
+import { cloneMissingBundles } from "../../../src/sources/providers/git-checkout";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
@@ -137,6 +142,39 @@ describe("a #<ref> on a github.com address", () => {
         expect(loadConfig().bundles?.x?.git).toBe(address);
       });
       expect(fs.existsSync(path.join(mirror, "skills", "on-main"))).toBe(true);
+    }, 60_000);
+  });
+
+  describe("a bundle whose address akm cannot read", () => {
+    const unreadable = "https://github.com/t/repo#a..b";
+    beforeEach(() => {
+      saveConfig({
+        semanticSearchMode: "off",
+        bundles: { bad: { git: unreadable }, good: { git: "https://github.com/t/repo.git#dev" } },
+      });
+    });
+
+    test("does not stop another bundle's migration", async () => {
+      git(
+        storage.root,
+        "clone",
+        "--branch",
+        "dev",
+        remote,
+        getCachePaths("https://github.com/t/repo/tree/dev").repoDir,
+      );
+      expect(inspectBundleCheckoutsMigration().bundleCheckouts.bundles.map((b) => b.bundleId)).toEqual(["good"]);
+      const applied = await applyBundleCheckoutsMigration();
+      expect(applied.status).toBe("current");
+      expect(git(checkoutOf("good"), "symbolic-ref", "--short", "HEAD")).toBe("dev");
+    }, 60_000);
+
+    test("does not stop another bundle's clone", async () => {
+      await mapped(async () => {
+        cloneMissingBundles(loadConfig());
+      });
+      expect(git(checkoutOf("good"), "symbolic-ref", "--short", "HEAD")).toBe("dev");
+      expect(fs.existsSync(checkoutOf("bad"))).toBe(false);
     }, 60_000);
   });
 });
