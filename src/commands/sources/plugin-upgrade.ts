@@ -20,7 +20,7 @@ import {
   type UpgradeResponse,
 } from "../../sources/types";
 import { collectPluginStalenessAdvisories } from "../health/plugin-staleness";
-import { PLUGIN_HOST_LIST, PLUGIN_HOSTS } from "./plugin-hosts";
+import { PLUGIN_HOSTS } from "./plugin-hosts";
 import type { MarketplacePlan } from "./plugin-marketplace";
 import { keepNewerOpenCode } from "./plugin-opencode-host";
 import { type OpenCodeTarget, resolveOpenCodeTargets } from "./plugin-upgrade-opencode";
@@ -37,12 +37,14 @@ export function upgradePlugins(opts: {
   allowDowngrade?: boolean;
 }): PluginUpgradeEntry[] {
   const run = { ...opts, plans: opts.plans ?? {} };
-  return PLUGIN_HOST_LIST.flatMap((host) => host.upgrade(run) ?? []).map((entry) => ({
-    ...entry,
-    ...(entry.channel && entry.channel !== "unknown" && opts.currentChannel
-      ? { channelMismatch: entry.channel !== opts.currentChannel }
-      : {}),
-  }));
+  return Object.values(PLUGIN_HOSTS)
+    .flatMap((host) => host.upgrade(run) ?? [])
+    .map((entry) => ({
+      ...entry,
+      ...(entry.channel && entry.channel !== "unknown" && opts.currentChannel
+        ? { channelMismatch: entry.channel !== opts.currentChannel }
+        : {}),
+    }));
 }
 
 /** Adds the `akm health` verdict to a plugin whose bundled akm-cli differs from the CLI, so the upgrade names the skew it leaves. */

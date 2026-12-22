@@ -12,8 +12,17 @@ import { UsageError } from "../../core/errors";
 import { isExactSemver } from "../../registry/semver";
 import { semverOrder } from "../../runtime";
 import type { PluginHarness, PluginUpgradeEntry, UpgradeChannel } from "../../sources/types";
-import { MARKETPLACE, PLUGIN_NAME } from "./plugin-lists";
-import { marketplaceReader, refreshed } from "./plugin-upgrade-commands";
+import { type ChannelEdit, writeChannelEdits } from "./plugin-channels";
+import {
+  MARKETPLACE,
+  MARKETPLACE_LIST,
+  PLUGIN_NAME,
+  type PluginHostAccess,
+  type PluginInstallPlan,
+  type PluginState,
+  parseMarketplaceList,
+} from "./plugin-lists";
+import { channelWriteFailure, marketplaceReader, refreshed } from "./plugin-upgrade-commands";
 /** What one `akm upgrade` run asks of every plugin row. */
 export interface UpgradeRun {
   dryRun: boolean;
@@ -30,7 +39,7 @@ export interface UpgradeRun {
  * with nothing newer returns `keep`, the plugin the real switch leaves alone. A marketplace that cannot be read leaves
  * the entry `unknown`, with the reason.
  */
-export function planEntry(
+function planEntry(
   harness: "claude-code" | "codex",
   installed: (string | undefined)[],
   source: () => string,
@@ -64,13 +73,13 @@ export function planEntry(
 }
 
 /** A marketplace plugin a channel switch leaves untouched, and why when it is not "nothing newer". */
-export interface Kept {
+interface Kept {
   installed: string;
   reason?: string;
 }
 
 /** A component a channel switch leaves untouched because the channel has nothing newer than what is installed. */
-export function stays(
+function stays(
   harness: PluginUpgradeEntry["harness"],
   installed: string,
   channel: UpgradeChannel,
@@ -117,7 +126,7 @@ export function channelResult(
 }
 
 /** The note `--next` adds to a marketplace harness; only an explicit `--channel` switches the ref it follows. */
-export function withChannelNote(entry: PluginUpgradeEntry, ref: string | undefined): PluginUpgradeEntry {
+function withChannelNote(entry: PluginUpgradeEntry, ref: string | undefined): PluginUpgradeEntry {
   if (entry.outcome === "skipped") return entry;
   const note =
     ref === "next"
@@ -194,7 +203,7 @@ export interface MarketplacePlan {
  * version that switch leaves alone because the channel has nothing newer. The real switch and `--check` both decide
  * from this.
  */
-export function marketplacePlan(
+function marketplacePlan(
   harness: "claude-code" | "codex",
   source: string,
   installed: (string | undefined)[],
@@ -217,4 +226,94 @@ export function marketplacePlan(
       keep = { installed: version };
   }
   return { target, ...(keep ? { keep } : {}) };
+}
+
+/** What a marketplace host read of its harness, or the entry (skipped or failed) that ends its run. */
+export type MarketplaceInventory =
+  | { entry: PluginUpgradeEntry }
+  | {
+      /** The installed plugin version of each installation. */
+      versions: (string | undefined)[];
+      /** The ref the registered marketplace follows. */
+      ref: string | undefined;
+      /** The edits that move this harness's settings to `channel`; throws when they cannot be made. */
+      edits: (channel: UpgradeChannel) => ChannelEdit[];
+      /** Refreshes the marketplace and the plugin; `channel` is set when the run is a channel switch. */
+      refresh: (channel?: UpgradeChannel) => PluginUpgradeEntry;
+    };
+
+/** What differs between the marketplace hosts; {@link marketplaceHost} supplies the rest of the row. */
+export interface MarketplaceSpec {
+  id: "claude-code" | "codex";
+  /** How the refusals name the harness. */
+  label: string;
+  /** The `akm health` advisory about this plugin's bundled akm-cli. */
+  advisory: string;
+  /** A switch to the channel the marketplace already follows still rewrites the settings (Claude has several files). */
+  rewritesFollowedChannel: boolean;
+  inventory: () => MarketplaceInventory;
+  /** The Git source of the registered marketplace; throws when it cannot be determined. */
+  source: () => string;
+  /** The arguments of `plugin marketplace add` for a channel, and of the plugin install, each after `plugin`. */
+  addMarketplace: (channel: UpgradeChannel) => string[];
+  install: string[];
+  state: (access: PluginHostAccess) => Promise<PluginState>;
+}
+
+/** The row of a plugin installed through a marketplace: Claude Code and Codex differ only by their spec. */
+export function marketplaceHost(spec: MarketplaceSpec) {
+  const { id } = spec;
+  return {
+    advisory: spec.advisory,
+    state: spec.state,
+    prepare(channel: UpgradeChannel, allowDowngrade: boolean): MarketplacePlan | undefined {
+      const found = spec.inventory();
+      if ("entry" in found) {
+        if (found.entry.outcome === "failed")
+          throw new UsageError(`Could not inventory ${spec.label} before switching channels: ${found.entry.message}`);
+        return undefined;
+      }
+      found.edits(channel);
+      return marketplacePlan(id, spec.source(), found.versions, channel, allowDowngrade);
+    },
+    upgrade({ dryRun, next, channel, plans, allowDowngrade = false }: UpgradeRun): PluginUpgradeEntry {
+      const found = spec.inventory();
+      if ("entry" in found) return found.entry;
+      const plan = plans[id];
+      const before = refChannel(found.ref);
+      const planned = dryRun
+        ? planEntry(id, found.versions, spec.source, found.ref, channel, allowDowngrade, plan)
+        : undefined;
+      const keep = plan?.keep ?? planned?.keep;
+      if (channel && keep !== undefined) return stays(id, keep.installed, channel, before, keep.reason);
+      let backups: string[] = [];
+      if (channel && !dryRun && (spec.rewritesFollowedChannel || before !== channel)) {
+        try {
+          backups = writeChannelEdits(found.edits(channel));
+        } catch (error) {
+          return channelWriteFailure(id, error, before);
+        }
+      }
+      const entry = planned?.entry ?? found.refresh(channel);
+      return channelResult(
+        next && !channel ? withChannelNote(entry, found.ref) : entry,
+        before,
+        channel,
+        dryRun,
+        backups,
+      );
+    },
+    async installPlan({ run }: PluginHostAccess, channel: UpgradeChannel): Promise<PluginInstallPlan> {
+      const listed = parseMarketplaceList(await run(MARKETPLACE_LIST));
+      if (!listed) throw new Error("Unrecognized marketplace inventory.");
+      const keepsMarketplace = listed.some((item) => item.name === MARKETPLACE);
+      return {
+        keepsMarketplace,
+        steps: [
+          ...(keepsMarketplace ? [] : [["plugin", "marketplace", "add", ...spec.addMarketplace(channel)]]),
+          ["plugin", ...spec.install],
+        ],
+      };
+    },
+  };
 }

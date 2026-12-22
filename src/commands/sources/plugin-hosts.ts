@@ -48,11 +48,6 @@ export const PLUGIN_HOSTS: Record<PluginHarness, PluginHost> = {
   "opencode-v2": openCodeHost(OPENCODE_V2),
 };
 
-/** The rows in report order. */
-export const PLUGIN_HOST_LIST: readonly PluginHost[] = (Object.keys(PLUGIN_HOSTS) as PluginHarness[]).map(
-  (harness) => PLUGIN_HOSTS[harness],
-);
-
 /** The row for a harness as a host reaches it; OpenCode's major picks the plugin. */
 export function pluginHostFor({ harness, version }: Pick<PluginHostAccess, "harness" | "version">): PluginHost {
   if (harness === "claude") return PLUGIN_HOSTS["claude-code"];

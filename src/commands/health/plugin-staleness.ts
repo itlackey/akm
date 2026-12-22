@@ -14,14 +14,13 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { tryParseJson } from "../../core/common";
-import type { OpenCodeFlavor } from "../../integrations/harnesses/opencode/plugin-layout";
-import { readPackageVersion } from "../../integrations/harnesses/opencode/plugin-layout";
+import { type OpenCodeFlavor, readPackageVersion } from "../../integrations/harnesses/opencode/plugin-layout";
 import { opencodeCacheDir } from "../../integrations/harnesses/opencode/roots";
 import { highestVersion, isExactSemver } from "../../registry/semver";
 import { semverOrder } from "../../runtime";
 import { claudeMarketplace, claudePluginsRoot } from "../sources/plugin-claude";
 import { codexConfigFile, codexMarketplaceEntry, codexPluginVersion } from "../sources/plugin-codex";
-import { PLUGIN_HOST_LIST } from "../sources/plugin-hosts";
+import { PLUGIN_HOSTS } from "../sources/plugin-hosts";
 import { CLAUDE_PLUGIN_LIST, parseClaudePluginList } from "../sources/plugin-lists";
 import { marketplaceTargetVersion, refChannel } from "../sources/plugin-marketplace";
 import { openCodeConfigSpec } from "../sources/plugin-upgrade-opencode";
@@ -386,7 +385,7 @@ export function collectPluginStalenessAdvisories(options: PluginStalenessOptions
   }
 
   const opencodeCacheRoot = options.opencodeCacheRoot ?? defaultOpencodeCacheRoot();
-  for (const plugin of PLUGIN_HOST_LIST.flatMap((host) => host.flavor ?? [])) {
+  for (const plugin of Object.values(PLUGIN_HOSTS).flatMap((host) => host.flavor ?? [])) {
     const configured = openCodeConfigSpec(plugin);
     if (configured && "error" in configured) {
       // Which spec OpenCode loads is unknown, so which cache it runs is too; a flavor with no cache has nothing to report.
