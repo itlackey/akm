@@ -20,6 +20,7 @@ import { getMdRendererHandler } from "../output/render-registry";
 import { shapeForCommand } from "../output/shapes";
 import { deliverRendered } from "../output/stdout";
 import { formatPlain, outputJsonl } from "../output/text";
+import type { CommandTraits } from "./command-traits";
 import { hasSubcommand } from "./parse-args";
 import { setUsageChildExit, setUsageError, setUsageErrorCode } from "./usage-kinds";
 
@@ -170,12 +171,11 @@ export async function runWithJsonErrors(fn: (() => void) | (() => Promise<void>)
  * inverse of hand-writing `run() { return runWithJsonErrors(() => { ... }); }`
  * at every site (123 such sites at WS6 baseline).
  */
-export type JsonCommandDef<T extends ArgsDef = ArgsDef> = Omit<CommandDef<T>, "run"> & {
-  /** Preserve an existing dynamic input named config instead of declaring the file selector. */
-  configFile?: false;
-  /** Command body. Throw to emit the JSON error envelope + mapped exit code. */
-  run?: (context: CommandContext<T>) => void | Promise<void>;
-};
+export type JsonCommandDef<T extends ArgsDef = ArgsDef> = Omit<CommandDef<T>, "run"> &
+  CommandTraits & {
+    /** Command body. Throw to emit the JSON error envelope + mapped exit code. */
+    run?: (context: CommandContext<T>) => void | Promise<void>;
+  };
 
 /**
  * The global output flags, redeclared on every leaf command.
@@ -307,24 +307,25 @@ function bareGroupUsageError<T extends ArgsDef>(meta: CommandDef<T>["meta"], sub
  * `run() { return runWithJsonErrors(() => { if (hasSubcommand(...)) return; … }); }`
  * boilerplate this replaces.
  */
-export function defineGroupCommand<const T extends ArgsDef = ArgsDef>(def: {
-  meta: CommandDef<T>["meta"];
-  args?: T;
-  // Mirrors citty's own `SubCommandsDef` (Record<string, CommandDef<any>>): the
-  // subcommands carry heterogeneous per-command arg shapes, and citty's
-  // `CommandDef` is invariant in its arg type, so a narrower element type would
-  // reject every concrete subcommand. Same precedent as `src/commands/completions.ts`.
-  // biome-ignore lint/suspicious/noExplicitAny: citty command tree uses dynamic shapes
-  subCommands: Record<string, CommandDef<any>>;
-  /** Omit for the canonical bare-group behavior (see {@link bareGroupUsageError}). */
-  defaultRun?: (context: CommandContext<T>) => void | Promise<void>;
-}): CommandDef<T> {
+export function defineGroupCommand<const T extends ArgsDef = ArgsDef>(
+  def: CommandTraits & {
+    meta: CommandDef<T>["meta"];
+    args?: T;
+    // Mirrors citty's own `SubCommandsDef` (Record<string, CommandDef<any>>): the
+    // subcommands carry heterogeneous per-command arg shapes, and citty's
+    // `CommandDef` is invariant in its arg type, so a narrower element type would
+    // reject every concrete subcommand. Same precedent as `src/commands/completions.ts`.
+    // biome-ignore lint/suspicious/noExplicitAny: citty command tree uses dynamic shapes
+    subCommands: Record<string, CommandDef<any>>;
+    /** Omit for the canonical bare-group behavior (see {@link bareGroupUsageError}). */
+    defaultRun?: (context: CommandContext<T>) => void | Promise<void>;
+  },
+): CommandDef<T> {
+  const { defaultRun: ownDefaultRun, ...definition } = def;
   const subcommandSet = new Set(Object.keys(def.subCommands));
-  const defaultRun = def.defaultRun ?? (() => bareGroupUsageError<T>(def.meta, subcommandSet));
+  const defaultRun = ownDefaultRun ?? (() => bareGroupUsageError<T>(def.meta, subcommandSet));
   return defineCommand({
-    meta: def.meta,
-    ...(def.args ? { args: def.args } : {}),
-    subCommands: def.subCommands,
+    ...definition,
     run: (context: CommandContext<T>) =>
       runWithJsonErrors(() => {
         if (hasSubcommand(context.args, subcommandSet)) return;

@@ -10,6 +10,7 @@ import { formatRulesText } from "../../output/text/rules";
 import { akmRules, type RulesResult } from "./rules";
 
 export const rulesCommand = defineJsonCommand({
+  help: { section: "AGENT LOOP", order: 40 },
   meta: {
     name: "rules",
     description:

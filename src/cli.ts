@@ -46,6 +46,7 @@ installCrashHandlers();
 import fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { type ArgsDef, type CommandDef, defineCommand, type ParsedArgs, renderUsage, runCommand } from "citty";
+import { type CommandTraits, commandsOnPath, HELP_SECTIONS, withTraits } from "./cli/command-traits";
 import { installCrashHandlers } from "./cli/crash-handlers";
 import { warnDeprecatedUse } from "./cli/deprecations";
 import {
@@ -135,7 +136,6 @@ import { info, isQuiet, setQuiet, setVerbose, warn, warnOnce } from "./core/warn
 import { installLlmUsagePersistenceIfAbsent } from "./llm/usage-persist";
 import { EMBEDDED_HINTS, EMBEDDED_HINTS_FULL } from "./output/cli-hints";
 import { getOutputMode, initOutputMode, parseDetailLevel } from "./output/context";
-import { isFormatExemptCommand } from "./output/format-exempt";
 import { consumeSchedulerContextArg } from "./tasks/scheduler-invocation";
 import { pkgVersion } from "./version";
 
@@ -188,164 +188,167 @@ function printSetupTtyHint(result: {
  * - installed-stashes   : Unified source operations (list, remove, update)
  */
 
-const setupCommand = defineCommand({
-  meta: {
-    name: "setup",
-    description:
-      "Interactive configuration wizard. Enables agent programs (Claude Code, Codex, OpenCode, ...), sets up a model connection and embeddings, and picks bundle sources and registries. Flags answer individual questions; --yes takes the detected default for the rest, for scripting.",
-  },
-  args: {
-    // `setup` is a raw `defineCommand` (not `defineJsonCommand`), so it does
-    // not get `GLOBAL_OUTPUT_ARGS` for free. Three of its four run branches
-    // call `output()`; spreading this in is a `--help` visibility fix.
-    ...GLOBAL_OUTPUT_ARGS,
-    endpoint: {
-      type: "string",
-      description: "OpenAI-compatible endpoint to add or update as a connection, e.g. http://localhost:11434/v1",
-    },
-    "api-key-env": {
-      type: "string",
-      description: "Environment variable holding the connection's API key (never passed on the command line)",
-    },
-    name: {
-      type: "string",
-      description: "Name for a further connection (with --endpoint); the first connection is named default",
-    },
-    harness: {
-      type: "string",
-      description: "Agent programs to enable, comma-separated (claude,codex,opencode,...); the first is the default",
-    },
-    embedding: {
-      type: "string",
-      description: "Embeddings: a model the connection serves, `local`, or `off`",
-    },
-    "embedding-endpoint": {
-      type: "string",
-      description: "Another endpoint that serves the --embedding model",
-    },
-    "embedding-api-key-env": {
-      type: "string",
-      description: "Name of the environment variable holding the embedding endpoint's API key",
-    },
-    from: {
-      type: "string",
-      description: "Config file (JSON or YAML) to bootstrap from",
-    },
-    yes: {
-      type: "boolean",
-      default: false,
-      description: "Take the detected default for every unanswered question; no prompts",
-    },
-    dir: {
-      type: "string",
-      description: "Bundle directory path (overrides defaultBundle in config)",
-    },
-    learning: {
-      type: "string",
+const setupCommand = withTraits(
+  defineCommand({
+    meta: {
+      name: "setup",
       description:
-        "on|off: turn background learning on or off on this host, for all bundles. Writes improve.enabled and nothing else; alone it needs no --yes",
+        "Interactive configuration wizard. Enables agent programs (Claude Code, Codex, OpenCode, ...), sets up a model connection and embeddings, and picks bundle sources and registries. Flags answer individual questions; --yes takes the detected default for the rest, for scripting.",
     },
-    // Declared as the POSITIVE name with `default: true` so citty's native
-    // `--no-<name>` negation (it strips a leading `--no-` from ANY token and
-    // negates the remainder BEFORE consulting the declared-args table) does
-    // the work, matching the `sync --push/--no-push` pattern. A flag
-    // DECLARED as `no-init` can never be negated: `--no-init` parses as
-    // "negate `init`", a name nothing declared, leaving the real key at its
-    // default forever.
-    init: {
-      type: "boolean",
-      default: true,
-      description: "Scaffold the bundle directory (--no-init skips it)",
+    args: {
+      // `setup` is a raw `defineCommand` (not `defineJsonCommand`), so it does
+      // not get `GLOBAL_OUTPUT_ARGS` for free. Three of its four run branches
+      // call `output()`; spreading this in is a `--help` visibility fix.
+      ...GLOBAL_OUTPUT_ARGS,
+      endpoint: {
+        type: "string",
+        description: "OpenAI-compatible endpoint to add or update as a connection, e.g. http://localhost:11434/v1",
+      },
+      "api-key-env": {
+        type: "string",
+        description: "Environment variable holding the connection's API key (never passed on the command line)",
+      },
+      name: {
+        type: "string",
+        description: "Name for a further connection (with --endpoint); the first connection is named default",
+      },
+      harness: {
+        type: "string",
+        description: "Agent programs to enable, comma-separated (claude,codex,opencode,...); the first is the default",
+      },
+      embedding: {
+        type: "string",
+        description: "Embeddings: a model the connection serves, `local`, or `off`",
+      },
+      "embedding-endpoint": {
+        type: "string",
+        description: "Another endpoint that serves the --embedding model",
+      },
+      "embedding-api-key-env": {
+        type: "string",
+        description: "Name of the environment variable holding the embedding endpoint's API key",
+      },
+      from: {
+        type: "string",
+        description: "Config file (JSON or YAML) to bootstrap from",
+      },
+      yes: {
+        type: "boolean",
+        default: false,
+        description: "Take the detected default for every unanswered question; no prompts",
+      },
+      dir: {
+        type: "string",
+        description: "Bundle directory path (overrides defaultBundle in config)",
+      },
+      learning: {
+        type: "string",
+        description:
+          "on|off: turn background learning on or off on this host, for all bundles. Writes improve.enabled and nothing else; alone it needs no --yes",
+      },
+      // Declared as the POSITIVE name with `default: true` so citty's native
+      // `--no-<name>` negation (it strips a leading `--no-` from ANY token and
+      // negates the remainder BEFORE consulting the declared-args table) does
+      // the work, matching the `sync --push/--no-push` pattern. A flag
+      // DECLARED as `no-init` can never be negated: `--no-init` parses as
+      // "negate `init`", a name nothing declared, leaving the real key at its
+      // default forever.
+      init: {
+        type: "boolean",
+        default: true,
+        description: "Scaffold the bundle directory (--no-init skips it)",
+      },
+      // There is no `--probe`: probing is the default, so only the opt-out is declared. citty parses `--no-probe`
+      // as the negation of `probe` whether or not `probe` is declared, so the value is `args.probe === false`;
+      // declaring `no-probe` is what puts the flag in `--help` and keeps the unknown-flag check from refusing it.
+      "no-probe": {
+        type: "boolean",
+        description: "Offline run: contact and download nothing",
+      },
     },
-    // There is no `--probe`: probing is the default, so only the opt-out is declared. citty parses `--no-probe`
-    // as the negation of `probe` whether or not `probe` is declared, so the value is `args.probe === false`;
-    // declaring `no-probe` is what puts the flag in `--help` and keeps the unknown-flag check from refusing it.
-    "no-probe": {
-      type: "boolean",
-      description: "Offline run: contact and download nothing",
-    },
-  },
-  async run({ args }) {
-    await runWithJsonErrors(async () => {
-      const noInit = !args.init;
-      const noProbe = (args as { probe?: boolean }).probe === false;
-      const { hasSetupFlags, parseSetupFlags } = await import("./setup/setup-flags");
-      const flags = parseSetupFlags({
-        endpoint: args.endpoint,
-        apiKeyEnv: args["api-key-env"],
-        name: args.name,
-        harness: args.harness,
-        embedding: args.embedding,
-        embeddingEndpoint: args["embedding-endpoint"],
-        embeddingApiKeyEnv: args["embedding-api-key-env"],
-      });
-      if (args.learning !== undefined) {
-        // Alone it is one step: it writes the one switch and nothing else.
-        if (args.learning !== "on" && args.learning !== "off")
-          throw new UsageError("--learning takes `on` or `off`.", "INVALID_FLAG_VALUE");
-        if (hasSetupFlags(flags) || args.from || args.dir)
-          throw new UsageError(
-            "--learning runs on its own; do not combine it with --endpoint, --harness, --dir or the other answer flags.",
-            "INVALID_FLAG_VALUE",
-          );
-        for (const [given, flag] of [
-          [args.yes, "--yes"],
-          [noProbe, "--no-probe"],
-          [noInit, "--no-init"],
-        ] as const)
-          if (given) warnOnce(`setup-learning:${flag}`, `[setup] ${flag} is ignored with --learning.`);
-        const { setLearning } = await import("./setup/learning");
-        output("setup", { learning: setLearning(args.learning === "on") });
-        return;
-      }
-      if (args.from) {
-        if (hasSetupFlags(flags) && !args.yes) {
-          throw new UsageError(
-            "--from takes --endpoint, --harness and the other answer flags only with --yes.",
-            "INVALID_FLAG_VALUE",
-          );
-        }
-        // File-based bootstrap. `loadSetupConfigFromFile` expands a leading
-        // `~`, resolves relative paths against cwd, picks the YAML or JSON
-        // parser based on the file extension, and surfaces any
-        // read/parse/shape errors as ConfigError("INVALID_CONFIG_FILE").
-        // `runSetupFromConfig` is fully non-interactive; with `--yes` it also
-        // fills defaults for keys the file leaves missing.
-        const { loadSetupConfigFromFile, runSetupFromConfig } = await import("./setup/setup");
-        const loaded = await loadSetupConfigFromFile(args.from);
-        const result = await runSetupFromConfig({
-          configJson: loaded.configJson,
-          dir: args.dir,
-          noInit,
-          noProbe,
-          flags,
-          applyDefaults: args.yes,
+    async run({ args }) {
+      await runWithJsonErrors(async () => {
+        const noInit = !args.init;
+        const noProbe = (args as { probe?: boolean }).probe === false;
+        const { hasSetupFlags, parseSetupFlags } = await import("./setup/setup-flags");
+        const flags = parseSetupFlags({
+          endpoint: args.endpoint,
+          apiKeyEnv: args["api-key-env"],
+          name: args.name,
+          harness: args.harness,
+          embedding: args.embedding,
+          embeddingEndpoint: args["embedding-endpoint"],
+          embeddingApiKeyEnv: args["embedding-api-key-env"],
         });
-        output("setup", result);
-        printSetupTtyHint(result);
-      } else if (args.yes) {
-        // Defaults mode — no prompts
-        const { runSetupWithDefaults } = await import("./setup/setup");
-        const result = await runSetupWithDefaults({ dir: args.dir, noInit, noProbe, flags });
-        output("setup", result);
-        printSetupTtyHint(result);
-      } else {
-        // Interactive wizard. Guard the TTY first: the wizard's prompts read
-        // from stdin, so a piped/redirected/CI invocation would render the
-        // first prompt and then block forever instead of failing — and `akm
-        // setup` is the first command users automate.
-        if (!isTerminal(0)) {
-          throw new UsageError(
-            "Interactive setup requires a TTY. Pass --yes to take the detected defaults (flags such as --endpoint answer questions), or --from <file> to configure from a file.",
-            "NON_INTERACTIVE_REQUIRES_YES",
-          );
+        if (args.learning !== undefined) {
+          // Alone it is one step: it writes the one switch and nothing else.
+          if (args.learning !== "on" && args.learning !== "off")
+            throw new UsageError("--learning takes `on` or `off`.", "INVALID_FLAG_VALUE");
+          if (hasSetupFlags(flags) || args.from || args.dir)
+            throw new UsageError(
+              "--learning runs on its own; do not combine it with --endpoint, --harness, --dir or the other answer flags.",
+              "INVALID_FLAG_VALUE",
+            );
+          for (const [given, flag] of [
+            [args.yes, "--yes"],
+            [noProbe, "--no-probe"],
+            [noInit, "--no-init"],
+          ] as const)
+            if (given) warnOnce(`setup-learning:${flag}`, `[setup] ${flag} is ignored with --learning.`);
+          const { setLearning } = await import("./setup/learning");
+          output("setup", { learning: setLearning(args.learning === "on") });
+          return;
         }
-        const { runSetupWizard } = await import("./setup/setup");
-        await runSetupWizard({ dir: args.dir, noInit, noProbe, flags });
-      }
-    });
-  },
-});
+        if (args.from) {
+          if (hasSetupFlags(flags) && !args.yes) {
+            throw new UsageError(
+              "--from takes --endpoint, --harness and the other answer flags only with --yes.",
+              "INVALID_FLAG_VALUE",
+            );
+          }
+          // File-based bootstrap. `loadSetupConfigFromFile` expands a leading
+          // `~`, resolves relative paths against cwd, picks the YAML or JSON
+          // parser based on the file extension, and surfaces any
+          // read/parse/shape errors as ConfigError("INVALID_CONFIG_FILE").
+          // `runSetupFromConfig` is fully non-interactive; with `--yes` it also
+          // fills defaults for keys the file leaves missing.
+          const { loadSetupConfigFromFile, runSetupFromConfig } = await import("./setup/setup");
+          const loaded = await loadSetupConfigFromFile(args.from);
+          const result = await runSetupFromConfig({
+            configJson: loaded.configJson,
+            dir: args.dir,
+            noInit,
+            noProbe,
+            flags,
+            applyDefaults: args.yes,
+          });
+          output("setup", result);
+          printSetupTtyHint(result);
+        } else if (args.yes) {
+          // Defaults mode — no prompts
+          const { runSetupWithDefaults } = await import("./setup/setup");
+          const result = await runSetupWithDefaults({ dir: args.dir, noInit, noProbe, flags });
+          output("setup", result);
+          printSetupTtyHint(result);
+        } else {
+          // Interactive wizard. Guard the TTY first: the wizard's prompts read
+          // from stdin, so a piped/redirected/CI invocation would render the
+          // first prompt and then block forever instead of failing — and `akm
+          // setup` is the first command users automate.
+          if (!isTerminal(0)) {
+            throw new UsageError(
+              "Interactive setup requires a TTY. Pass --yes to take the detected defaults (flags such as --endpoint answer questions), or --from <file> to configure from a file.",
+              "NON_INTERACTIVE_REQUIRES_YES",
+            );
+          }
+          const { runSetupWizard } = await import("./setup/setup");
+          await runSetupWizard({ dir: args.dir, noInit, noProbe, flags });
+        }
+      });
+    },
+  }),
+  { help: { section: "SYSTEM", order: 10 }, bypassConfig: true, positionalFlag: "--dir" },
+);
 
 const healthArgs = {
   // `health` is a raw `defineCommand` (not `defineJsonCommand`), so it does
@@ -528,131 +531,140 @@ const doctorSubCommands = {
 };
 const doctorScanArgs = Object.assign({}, healthArgs, ...Object.values(doctorSubCommands).map((cmd) => cmd.args));
 
-const doctorCommand = defineCommand({
-  ...defineGroupCommand({
-    meta: {
-      name: "doctor",
-      description:
-        "Check runtime health, or inspect metrics, system information, events and model judges. Exits 0 when healthy, 4 on a warning, 1 on a failure",
-    },
-    args: healthArgs,
-    subCommands: doctorSubCommands,
-    async defaultRun(context) {
-      await runHealth(context.args, true);
+const doctorCommand = withTraits(
+  defineCommand({
+    ...defineGroupCommand({
+      meta: {
+        name: "doctor",
+        description:
+          "Check runtime health, or inspect metrics, system information, events and model judges. Exits 0 when healthy, 4 on a warning, 1 on a failure",
+      },
+      args: healthArgs,
+      subCommands: doctorSubCommands,
+      async defaultRun(context) {
+        await runHealth(context.args, true);
+      },
+    }),
+    setup({ rawArgs }) {
+      const index = findCittyTopLevelCommandIndex(rawArgs, doctorScanArgs);
+      const subcommand = index >= 0 ? rawArgs[index] : undefined;
+      const ownArgs = getParsedInvocation().ownArgsOf(rawArgs);
+      if (subcommand === undefined) {
+        assertKnownFlags(scanRoot(["doctor"], healthCommand as FlagScanCommand), ["doctor", ...ownArgs]);
+        return;
+      }
+      if (!(subcommand in doctorSubCommands)) return;
+      // Citty discards parent options when dispatching a child. Only global
+      // options work before the child; they are already read from the invocation.
+      try {
+        assertKnownFlags({ args: GLOBAL_OUTPUT_ARGS }, ownArgs.slice(0, index));
+      } catch (error) {
+        if (!(error instanceof UsageError)) throw error;
+        throw new UsageError(
+          `Put options for doctor ${subcommand} after the subcommand.`,
+          "INVALID_FLAG_VALUE",
+          `Use \`akm doctor ${subcommand} <options>\`; health options belong to bare \`akm doctor\`.`,
+        );
+      }
+      let childArgs = ownArgs.slice(index + 1);
+      if (subcommand === "info") {
+        // The root already warned about unknown info flags, except health flags
+        // it treated as inherited. Warn about those once here, without refusing.
+        childArgs = childArgs.filter((token) => {
+          if (!token.startsWith("--")) return false;
+          const name = cittyComparableName(token.slice(2).split("=")[0]!);
+          return Object.entries(healthArgs).some(([key, def]) => {
+            if (key in GLOBAL_OUTPUT_ARGS) return false;
+            const flag = cittyComparableName(key);
+            return name === flag || (def.type === "boolean" && name === cittyComparableName(`no-${key}`));
+          });
+        });
+      }
+      // Validate the child without health's parent flags, so unsupported options
+      // cannot be silently accepted merely because bare doctor declares them.
+      assertKnownFlags(
+        scanRoot(["doctor"], { subCommands: doctorSubCommands } as FlagScanCommand),
+        ["doctor", subcommand, ...childArgs],
+        { untilTarget: true },
+      );
     },
   }),
-  setup({ rawArgs }) {
-    const index = findCittyTopLevelCommandIndex(rawArgs, doctorScanArgs);
-    const subcommand = index >= 0 ? rawArgs[index] : undefined;
-    const ownArgs = getParsedInvocation().ownArgsOf(rawArgs);
-    if (subcommand === undefined) {
-      assertKnownFlags(scanRoot(["doctor"], healthCommand as FlagScanCommand), ["doctor", ...ownArgs]);
-      return;
-    }
-    if (!(subcommand in doctorSubCommands)) return;
-    // Citty discards parent options when dispatching a child. Only global
-    // options work before the child; they are already read from the invocation.
-    try {
-      assertKnownFlags({ args: GLOBAL_OUTPUT_ARGS }, ownArgs.slice(0, index));
-    } catch (error) {
-      if (!(error instanceof UsageError)) throw error;
-      throw new UsageError(
-        `Put options for doctor ${subcommand} after the subcommand.`,
-        "INVALID_FLAG_VALUE",
-        `Use \`akm doctor ${subcommand} <options>\`; health options belong to bare \`akm doctor\`.`,
-      );
-    }
-    let childArgs = ownArgs.slice(index + 1);
-    if (subcommand === "info") {
-      // The root already warned about unknown info flags, except health flags
-      // it treated as inherited. Warn about those once here, without refusing.
-      childArgs = childArgs.filter((token) => {
-        if (!token.startsWith("--")) return false;
-        const name = cittyComparableName(token.slice(2).split("=")[0]!);
-        return Object.entries(healthArgs).some(([key, def]) => {
-          if (key in GLOBAL_OUTPUT_ARGS) return false;
-          const flag = cittyComparableName(key);
-          return name === flag || (def.type === "boolean" && name === cittyComparableName(`no-${key}`));
-        });
-      });
-    }
-    // Validate the child without health's parent flags, so unsupported options
-    // cannot be silently accepted merely because bare doctor declares them.
-    assertKnownFlags(
-      scanRoot(["doctor"], { subCommands: doctorSubCommands } as FlagScanCommand),
-      ["doctor", subcommand, ...childArgs],
-      { untilTarget: true },
-    );
-  },
-});
+  { help: { section: "SYSTEM", order: 40 } },
+);
 
-const hintsCommand = defineCommand({
-  meta: {
-    name: "hints",
-    description:
-      "Print agent instructions on how to use akm — the short guide by default; pass --detail full for the complete one",
-  },
-  args: {
-    detail: {
-      type: "string",
+const hintsCommand = withTraits(
+  defineCommand({
+    meta: {
+      name: "hints",
       description:
-        "Hints detail level (brief|normal|full). `brief` (default) prints the short guide; `normal`/`full` print the complete guide (Deprecated, removed in 0.11).",
-      default: "brief",
+        "Print agent instructions on how to use akm — the short guide by default; pass --detail full for the complete one",
     },
-  },
-  run({ args }) {
-    return runWithJsonErrors(() => {
-      const detail = parseDetailLevel(args.detail as string | undefined) ?? "brief";
-      stdout().write(detail === "brief" ? EMBEDDED_HINTS : EMBEDDED_HINTS_FULL);
-    });
-  },
-});
+    args: {
+      detail: {
+        type: "string",
+        description:
+          "Hints detail level (brief|normal|full). `brief` (default) prints the short guide; `normal`/`full` print the complete guide (Deprecated, removed in 0.11).",
+        default: "brief",
+      },
+    },
+    run({ args }) {
+      return runWithJsonErrors(() => {
+        const detail = parseDetailLevel(args.detail as string | undefined) ?? "brief";
+        stdout().write(detail === "brief" ? EMBEDDED_HINTS : EMBEDDED_HINTS_FULL);
+      });
+    },
+  }),
+  { help: { section: "SYSTEM", order: 140 }, bypassConfig: true, formatExempt: true },
+);
 
-const completionsCommand = defineCommand({
-  meta: {
-    name: "completions",
-    description: "Generate or install shell completion script",
-  },
-  args: {
-    install: {
-      type: "boolean",
-      description: "Install completions to the appropriate directory",
-      default: false,
+const completionsCommand = withTraits(
+  defineCommand({
+    meta: {
+      name: "completions",
+      description: "Generate or install shell completion script",
     },
-    shell: {
-      type: "string",
-      description: "Shell type (bash)",
-      default: "bash",
+    args: {
+      install: {
+        type: "boolean",
+        description: "Install completions to the appropriate directory",
+        default: false,
+      },
+      shell: {
+        type: "string",
+        description: "Shell type (bash)",
+        default: "bash",
+      },
     },
-  },
-  run({ args }) {
-    // An unsupported `--shell` value must reach the standard JSON envelope as
-    // the classified exit-2 usage error, not escape to citty's top-level error
-    // handling as a raw stack trace (`completions` is format-exempt, so it
-    // stays a raw `defineCommand` rather than `defineJsonCommand`, but still
-    // needs the same error-classification wrapper other bare `defineCommand`s
-    // in this file use, e.g. `help migrate` below).
-    return runWithJsonErrors(() => {
-      if (args.shell !== "bash") {
-        throw new UsageError(`Unsupported shell: ${args.shell}. Only bash is supported.`);
-      }
-      const script = generateBashCompletions(main);
-      if (args.install) {
-        const dest = installBashCompletions(script);
-        info(`Completions installed to ${dest}`);
-        info(`Restart your shell or run:  source ${dest}`);
-      } else {
-        stdout().write(script);
-      }
-    });
-  },
-});
+    run({ args }) {
+      // An unsupported `--shell` value must reach the standard JSON envelope as
+      // the classified exit-2 usage error, not escape to citty's top-level error
+      // handling as a raw stack trace (`completions` is format-exempt, so it
+      // stays a raw `defineCommand` rather than `defineJsonCommand`, but still
+      // needs the same error-classification wrapper other bare `defineCommand`s
+      // in this file use, e.g. `help migrate` below).
+      return runWithJsonErrors(() => {
+        if (args.shell !== "bash") {
+          throw new UsageError(`Unsupported shell: ${args.shell}. Only bash is supported.`);
+        }
+        const script = generateBashCompletions(main);
+        if (args.install) {
+          const dest = installBashCompletions(script);
+          info(`Completions installed to ${dest}`);
+          info(`Restart your shell or run:  source ${dest}`);
+        } else {
+          stdout().write(script);
+        }
+      });
+    },
+  }),
+  { help: { section: "SYSTEM", order: 160 }, formatExempt: true },
+);
 
 const commands = {
   setup: setupCommand,
   index: indexCommand,
   doctor: doctorCommand,
-  health: healthCommand,
+  health: withTraits(healthCommand, { help: { section: "SYSTEM", order: 50 }, doctorPath: ["doctor"] }),
   ...DOCTOR_ALIASES,
   bundle: bundleCommand,
   upgrade: upgradeCommand,
@@ -707,7 +719,7 @@ function commandHelpTopic(name: string, command: AnyCittyCommand): AnyCittyComma
 }
 
 // `migrate` is excluded here even though it's a normal, now-visible SYSTEM
-// command (see HELP_SECTIONS below): `help`'s own `migrate` subcommand
+// command (see `renderCommandSections` below): `help`'s own `migrate` subcommand
 // (registered below) intentionally shadows this generic command-usage
 // renderer with release-notes lookup instead — `akm help migrate <version>`
 // prints migration guidance, not `migrate`'s own `--help` usage block. That
@@ -719,6 +731,9 @@ const commandHelpTopics = Object.fromEntries(
 );
 
 const helpCommand = defineGroupCommand({
+  help: { section: "SYSTEM", order: 130 },
+  bypassConfig: true,
+  formatExempt: true,
   meta: {
     name: "help",
     description:
@@ -824,22 +839,8 @@ export function shouldBypassConfigStartup(invocation: ParsedInvocation): boolean
   // Bare `akm` (no subcommand at all) renders the same sectioned root-help
   // text as `akm help` — never touches config either.
   if (args.length === 0) return true;
-  const commandIndex = findCittyTopLevelCommandIndex(args, MAIN_TOP_LEVEL_ARGS);
-  const command = commandIndex >= 0 ? args[commandIndex] : undefined;
-  if (command === "setup" || command === "migrate") return true;
-  // `help` and `hints` are pure-text surfaces (bundled release notes, static
-  // agent-guide text, command usage rendered from `meta` alone) — none of
-  // their run bodies read config. The documented recovery path
-  // (`akm help migrate <version>`) is only ever run against a config that
-  // startup's own load would reject, so both must bypass it the same way
-  // `setup`/`migrate` do, or the recovery instructions are themselves
-  // unreachable.
-  if (command === "help" || command === "hints") return true;
   if (isTaskRunWithId(invocation.argv) || isUnresolvedScheduledRun()) return true;
-  if (command !== "config") return false;
-  const configIndex = args.indexOf("config");
-  const subcommand = args.slice(configIndex + 1).find((arg) => !arg.startsWith("-"));
-  return subcommand === "path";
+  return commandsOnPath(main, resolveCittyCommandPath(main, args)).some((command) => command.bypassConfig);
 }
 
 /**
@@ -984,42 +985,6 @@ function buildUsageParentForPath(path: readonly string[]): AnyCittyCommand {
 // banner/USAGE/OPTIONS portion (so it stays byte-identical to every
 // subcommand's own `--help`) and replacing only the COMMANDS section.
 
-const HELP_SECTIONS: ReadonlyArray<{
-  readonly title: string;
-  readonly commands: readonly string[];
-}> = [
-  {
-    title: "AGENT LOOP",
-    commands: ["curate", "search", "show", "rules", "feedback", "remember"],
-  },
-  {
-    title: "ASSETS",
-    commands: ["import", "clone", "bundle", "env", "secret", "sync", "proposal"],
-  },
-  { title: "AUTOMATION", commands: ["run", "exec", "improve", "judge", "agent", "command", "workflow", "task"] },
-  {
-    title: "SYSTEM",
-    commands: [
-      "setup",
-      "index",
-      "lint",
-      "doctor",
-      "health",
-      "metrics",
-      "config",
-      "models",
-      "registry",
-      "info",
-      "log",
-      "migrate",
-      "help",
-      "hints",
-      "upgrade",
-      "completions",
-    ],
-  },
-];
-
 /** Abbreviations whose trailing period does not end a sentence. */
 const NON_TERMINAL_ABBREVIATIONS = ["e.g.", "i.e.", "etc.", "vs."];
 
@@ -1055,7 +1020,13 @@ function formatCommandRows(names: readonly string[]): string {
 }
 
 function renderCommandSections(): string {
-  return HELP_SECTIONS.map(({ title, commands }) => `${title}\n${formatCommandRows(commands)}`).join("\n\n");
+  const listed = Object.entries(main.subCommands as Record<string, CommandTraits>).flatMap(([name, { help }]) =>
+    help ? [{ name, ...help }] : [],
+  );
+  return HELP_SECTIONS.map((title) => {
+    const rows = listed.filter(({ section }) => section === title).sort((a, b) => a.order - b.order);
+    return `${title}\n${formatCommandRows(rows.map(({ name }) => name))}`;
+  }).join("\n\n");
 }
 
 /**
@@ -1171,20 +1142,19 @@ export function normalizeCittyCliError(error: unknown, rawArgs: readonly string[
   return isCittyCliError(error) ? toUsageErrorFromCliError(error, rawArgs) : error;
 }
 
-/** Groups whose bare form (`akm <group>`) is `akm <group> list` (#1485). Others keep the usage error. */
-const BARE_LISTS = new Set(["bundle", "config", "env", "proposal", "registry", "secret", "workflow"]);
-
 /**
- * Splice `list` after a bare listing group so its flags parse exactly as on
- * `akm <group> list`. Help requests are left alone.
+ * Splice `list` after a bare group that has a `list` subcommand (`akm <group>` is `akm <group> list`, #1485; the
+ * other groups keep the usage error) so its flags parse exactly as on `akm <group> list`. Help requests are left alone.
  */
 export function insertBareListSubcommand(argv: string[]): string[] {
   const rawArgs = argv.slice(2);
   if (requestsHelp(createParsedInvocation(argv))) return argv;
   const index = findCittyTopLevelCommandIndex(rawArgs, (main.args ?? {}) as CittyArgsDefinitionForScan);
   const group = index >= 0 ? rawArgs[index] : undefined;
-  if (group === undefined || !BARE_LISTS.has(group)) return argv;
-  if (resolveCittyCommandPath(main, rawArgs).length !== 1) return argv;
+  if (group === undefined) return argv;
+  const path = resolveCittyCommandPath(main, rawArgs);
+  const groupCommand = commandsOnPath(main, path)[0];
+  if (path.length !== 1 || !Object.hasOwn((groupCommand?.subCommands ?? {}) as object, "list")) return argv;
   // A word right after the group is an attempted (unknown) subcommand: let citty report it.
   const next = rawArgs[index + 1];
   if (next !== undefined && !next.startsWith("-")) return argv;
@@ -1351,13 +1321,13 @@ async function runCliInvocation(invocation: ParsedInvocation): Promise<void> {
   const commandPath = resolveCittyCommandPath(main, invocation.cittyArgs);
 
   // Every command that renders through output() honours all five --format
-  // values. The declared exempt set (src/output/format-exempt.ts) does not
+  // values. The commands declared `formatExempt` do not
   // render an envelope at all, so warn rather than pretend: silently ignoring
   // the flag makes the behaviour hard to discover. A warning, not an error, because the flag is harmless here and scripts that
   // pass --format globally to a mixed batch of commands should still work.
   if (
     (invocation.hasFlag("--format") || invocation.getFlagValue("--format") !== undefined) &&
-    isFormatExemptCommand(commandPath)
+    commandsOnPath(main, commandPath).some((command) => command.formatExempt)
   ) {
     warn(`[output] '--format' has no effect on 'akm ${commandPath.join(" ")}' — its output is not a result envelope.`);
   }

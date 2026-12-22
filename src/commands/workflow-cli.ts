@@ -454,6 +454,7 @@ const workflowResumeCommand = defineJsonCommand({
 });
 
 export const workflowCommand = defineGroupCommand({
+  help: { section: "AUTOMATION", order: 70 },
   meta: {
     name: "workflow",
     description:
