@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A GitHub address accepts branch and tag names with `@` and `+`, such as `pkg@1.0.0`. A name akm cannot use, after `#` or `/tree/`, is now an error for that bundle; it used to be ignored.
 - One bundle with a git address akm cannot read no longer stops `akm doctor` or `akm migrate`. Both name the bundle and the reason and go on with the rest.
 - Messages about a git address that cannot be read no longer show a credential in it.
+- A bare `akm doctor scheduler` or `akm doctor backups` names the command you typed in its error and hint, instead of `akm scheduler` or `akm backups`. The errors of `akm doctor judge` and the headings of `akm doctor metrics` reports name the `akm doctor` form, not the deprecated one.
+- The configuration reference says what a strategy inherits: the built-in `default`, never your own `improve.strategies.default` block, which applies only when `default` is the selected strategy.
 
 ## [0.10.261212] - 2026-12-22
 
