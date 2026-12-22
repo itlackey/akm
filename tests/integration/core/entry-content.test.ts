@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { createProposal } from "../../../src/commands/proposal/repository";
-import { type SourceConfigEntry, saveConfig } from "../../../src/core/config/config";
+import { loadConfig, type SourceConfigEntry, saveConfig } from "../../../src/core/config/config";
+import { resolveWriteTarget } from "../../../src/core/write-source";
 import { writeLockfile } from "../../../src/integrations/lockfile";
 import { resolveEntryContent } from "../../../src/sources/providers/entry-content";
 import { getWebsiteCachePaths, validateWebsiteUrl } from "../../../src/sources/website-url";
@@ -133,6 +134,24 @@ describe("a website bundle's cache is never written", () => {
     );
     expect(result.code).toBe(78);
     expect(result.stdout + result.stderr).toContain('"error": "defaultBundle \\"site\\" is not writable"');
+    expect(result.stdout + result.stderr).toContain(
+      "Set `defaultWriteTarget` to a writable bundle. A git or path bundle also takes `writable: true`; a website or npm bundle does not.",
+    );
     expect(fs.readdirSync(cache)).toEqual([]);
+  });
+});
+
+describe("a git bundle whose locator cannot be read", () => {
+  test("has no checkout, so it has no write target, and it does not break another bundle's", () => {
+    saveConfig({
+      semanticSearchMode: "off",
+      bundles: { main: { path: storage.stashDir }, broken: { git: "owner/repo", writable: true } as never },
+      defaultBundle: "main",
+    });
+    const config = loadConfig();
+    expect(() => resolveWriteTarget(config, "broken")).toThrow(
+      'Source "broken" has no resolvable on-disk path; writes are unsupported for this entry.',
+    );
+    expect(resolveWriteTarget(config, "main").source.path).toBe(storage.stashDir);
   });
 });

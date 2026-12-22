@@ -203,7 +203,7 @@ export function resolveWorkingStashTarget(
     throw new ConfigError(
       `defaultBundle "${akmConfig.defaultBundle}" is not writable`,
       "INVALID_CONFIG_FILE",
-      `Set \`writable: true\` on the "${akmConfig.defaultBundle}" bundle, or set \`defaultWriteTarget\` to a writable source.`,
+      "Set `defaultWriteTarget` to a writable bundle. A git or path bundle also takes `writable: true`; a website or npm bundle does not.",
     );
   }
   return { ...target, selector: undefined };
