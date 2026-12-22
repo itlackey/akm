@@ -873,6 +873,40 @@ posixOnly("mixed channels: stable CLI, plugins on next, OpenCode on another chan
   });
 });
 
+posixOnly("akm upgrade --check output, as the plugin table must leave it", () => {
+  const render = (run: Awaited<ReturnType<typeof upgrade>>) => ({
+    json: JSON.parse(JSON.stringify(shapeForCommand("upgrade", run.result as never, "normal"))),
+    text: formatUpgradePlain(run.result as never),
+  });
+
+  test("with all four plugins present", async () => {
+    stubClaude({ from: "0.9.26", to: "0.9.27", ref: "next" });
+    stubCodex({ from: "0.9.26", to: "0.9.27" });
+    writeCodexConfig("next");
+    const config = path.join(world.root, "xdg-config", "opencode");
+    fs.mkdirSync(config, { recursive: true });
+    fs.writeFileSync(
+      path.join(config, "opencode.json"),
+      JSON.stringify({ plugin: ["akm-opencode@next"], plugins: ["akm-opencode-v2@next"] }),
+    );
+    writeCachedOpenCode("0.9.26-rc.1", "next");
+    const v2 = path.join(world.cache, "opencode", "npm", "akm-opencode-v2@next", "1700000000000", "node_modules");
+    fs.mkdirSync(path.join(v2, "akm-opencode-v2"), { recursive: true });
+    fs.writeFileSync(path.join(v2, "akm-opencode-v2", "package.json"), JSON.stringify({ version: "0.9.26-rc.1" }));
+    stub(
+      "npm",
+      `case "$2" in akm-opencode@next|akm-opencode-v2@next) printf '{"version":"0.9.27-rc.2"}\\n';; *) exit 2;; esac`,
+    );
+    stub("opencode", `case "$*" in "--version") echo 1.0.0;; *) exit 2;; esac`);
+    stub("pgrep", "exit 1");
+    expect(render(await upgrade(CHECK))).toMatchSnapshot();
+  });
+
+  test("with no plugin present", async () => {
+    expect(render(await upgrade(CHECK))).toMatchSnapshot();
+  });
+});
+
 describe("upgrade output shape", () => {
   test("the plugin fields pass through beside the existing ones", () => {
     const result = {

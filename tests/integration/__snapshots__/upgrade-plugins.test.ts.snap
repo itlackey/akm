@@ -1,0 +1,92 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`akm upgrade --check output, as the plugin table must leave it with all four plugins present 1`] = `
+{
+  "json": {
+    "channel": "latest",
+    "currentChannel": "latest",
+    "currentVersion": "0.9.28",
+    "installMethod": "npm",
+    "latestVersion": "0.9.28",
+    "ok": true,
+    "plugins": [
+      {
+        "channel": "next",
+        "channelMismatch": true,
+        "from": "0.9.26",
+        "harness": "claude-code",
+        "message": "the next build could not be read (ENOENT: no such file or directory, open '/home/founder3/.cache/akm-261212/tmp-1953/akm-test-suite-sGKlyC/claude-home/plugins/known_marketplaces.json'); \`akm upgrade\` refreshes it",
+        "outcome": "unknown",
+      },
+      {
+        "channel": "next",
+        "channelMismatch": true,
+        "from": "0.9.26",
+        "harness": "codex",
+        "message": "the next build could not be read (Could not determine the Codex marketplace Git source; no channel was changed); \`akm upgrade\` refreshes it",
+        "outcome": "unknown",
+      },
+      {
+        "channel": "next",
+        "channelMismatch": true,
+        "from": "0.9.26-rc.1",
+        "harness": "opencode",
+        "outcome": "pending",
+        "to": "0.9.27-rc.2",
+      },
+      {
+        "channel": "next",
+        "channelMismatch": true,
+        "from": "0.9.26-rc.1",
+        "harness": "opencode-v2",
+        "outcome": "pending",
+        "to": "0.9.27-rc.2",
+      },
+    ],
+    "schemaVersion": 1,
+    "shape": "upgrade",
+    "updateAvailable": false,
+  },
+  "text": 
+"akm v0.9.28 is already the latest version
+Claude Code plugin unknown [channel next; differs from CLI] (the next build could not be read (ENOENT: no such file or directory, open '/home/founder3/.cache/akm-261212/tmp-1953/akm-test-suite-sGKlyC/claude-home/plugins/known_marketplaces.json'); \`akm upgrade\` refreshes it)
+Codex plugin unknown [channel next; differs from CLI] (the next build could not be read (Could not determine the Codex marketplace Git source; no channel was changed); \`akm upgrade\` refreshes it)
+OpenCode plugin pending v0.9.26-rc.1 → v0.9.27-rc.2 [channel next; differs from CLI]
+OpenCode 2 plugin pending v0.9.26-rc.1 → v0.9.27-rc.2 [channel next; differs from CLI]"
+,
+}
+`;
+
+exports[`akm upgrade --check output, as the plugin table must leave it with no plugin present 1`] = `
+{
+  "json": {
+    "channel": "latest",
+    "currentChannel": "latest",
+    "currentVersion": "0.9.28",
+    "installMethod": "npm",
+    "latestVersion": "0.9.28",
+    "ok": true,
+    "plugins": [
+      {
+        "harness": "claude-code",
+        "message": "claude is not on PATH",
+        "outcome": "skipped",
+      },
+      {
+        "harness": "codex",
+        "message": "codex is not on PATH",
+        "outcome": "skipped",
+      },
+      {
+        "harness": "opencode",
+        "message": "no cached akm-opencode@latest plugin",
+        "outcome": "skipped",
+      },
+    ],
+    "schemaVersion": 1,
+    "shape": "upgrade",
+    "updateAvailable": false,
+  },
+  "text": "akm v0.9.28 is already the latest version",
+}
+`;
