@@ -10,8 +10,9 @@ import { findGitRepoRoot, isGitBackedStash } from "../../core/git-path-safety";
 import { type PullOutcome, runGit } from "../../core/git-run";
 import { getCacheDir } from "../../core/paths";
 import { gitCredentialEnvironment } from "../../registry/resolve";
-import { gitBundleCheckout, gitCredentialFor } from "./git-checkout";
-import { parseGitRepoUrl } from "./git-provider";
+import { parseGitRepoUrl } from "../git-url";
+import { gitBundleCheckout } from "./entry-content";
+import { gitCredentialFor } from "./git-checkout";
 import { publishBundle } from "./git-pull";
 import { commitBundle } from "./git-stash";
 

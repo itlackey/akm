@@ -8,10 +8,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { createProposal } from "../../../src/commands/proposal/repository";
 import { type SourceConfigEntry, saveConfig } from "../../../src/core/config/config";
-import { resolveEntryContent } from "../../../src/indexer/search/search-source";
 import { writeLockfile } from "../../../src/integrations/lockfile";
+import { resolveEntryContent } from "../../../src/sources/providers/entry-content";
+import { getWebsiteCachePaths, validateWebsiteUrl } from "../../../src/sources/website-url";
 import { runCliCapture } from "../../_helpers/cli";
-import { type IsolatedAkmStorage, withIsolatedAkmStorage, withTTY } from "../../_helpers/sandbox";
+import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage, withTTY } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
 
@@ -98,5 +99,40 @@ describe("a bundle akm cannot write is refused by every write command", () => {
       expect(result.stderr + result.stdout, args.join(" ")).toContain(refusal);
     }
     expect(fs.readdirSync(storage.stashDir, { recursive: true }).sort()).toEqual(before);
+  });
+});
+
+describe("a website bundle's cache is never written", () => {
+  const url = "https://docs.example.test";
+
+  function configure(): string {
+    const cache = getWebsiteCachePaths(validateWebsiteUrl(url)).rootDir;
+    fs.mkdirSync(cache, { recursive: true });
+    saveConfig({
+      semanticSearchMode: "off",
+      bundles: { main: { path: storage.stashDir }, site: { website: { url } } },
+      defaultBundle: "site",
+    });
+    return cache;
+  }
+
+  test("AKM_BUNDLE_DIR at the cache is refused", async () => {
+    const cache = configure();
+    const result = await withEnv({ AKM_BUNDLE_DIR: cache }, () =>
+      withTTY(false, () => runCliCapture(["remember", "x", "--format=json"])),
+    );
+    expect(result.code).toBe(78);
+    expect(result.stdout + result.stderr).toContain('"error": "Bundle \\"site\\" is not writable."');
+    expect(fs.readdirSync(cache)).toEqual([]);
+  });
+
+  test("a website default bundle is refused as the default", async () => {
+    const cache = configure();
+    const result = await withEnv({ AKM_BUNDLE_DIR: undefined }, () =>
+      withTTY(false, () => runCliCapture(["remember", "x", "--format=json"])),
+    );
+    expect(result.code).toBe(78);
+    expect(result.stdout + result.stderr).toContain('"error": "defaultBundle \\"site\\" is not writable"');
+    expect(fs.readdirSync(cache)).toEqual([]);
   });
 });

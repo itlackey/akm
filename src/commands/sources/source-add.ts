@@ -26,13 +26,9 @@ import { deriveBundleId } from "../../indexer/installations";
 import { readLockfile, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, toReadableLocalId } from "../../registry/resolve";
 import type { InstalledBundle, ParsedGithubRef, ParsedGitRef } from "../../registry/types";
-import {
-  beforeGitRefresh,
-  dropCheckoutForRef,
-  gitBundleCheckout,
-  updateBundleCheckout,
-} from "../../sources/providers/git-checkout";
-import { parseGitRepoUrl } from "../../sources/providers/git-provider";
+import { parseGitRepoUrl } from "../../sources/git-url";
+import { gitBundleCheckout } from "../../sources/providers/entry-content";
+import { beforeGitRefresh, dropCheckoutForRef, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { currentBranch } from "../../sources/providers/git-pull";
 import { cleanupDirectoryBestEffort, deletableSnapshotDir } from "../../sources/providers/install-dir";
 import { detectStashRoot } from "../../sources/providers/provider-utils";

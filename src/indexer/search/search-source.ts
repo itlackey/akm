@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { detectBundleAdapter } from "../../core/assets/gate";
 import { deriveBundleId } from "../../core/bundle-id";
-import { isWithin, relativeToRoot, resolveStashDir, safeRealpath, toErrorMessage } from "../../core/common";
+import { isWithin, relativeToRoot, resolveStashDir, safeRealpath } from "../../core/common";
 import type { AkmConfig, SourceConfigEntry } from "../../core/config/config";
 import { bundleAtDir, bundlesToSourceEntries, getSources, isBundleEnabled, loadConfig } from "../../core/config/config";
 import { ConfigError } from "../../core/errors";
@@ -14,7 +14,8 @@ import { getBundleDirOverride } from "../../core/paths";
 import { warn } from "../../core/warn";
 import { resolveWritable } from "../../core/write-source";
 import { lockContentRootFor } from "../../integrations/lockfile";
-import { resolveSourceProviderFactory } from "../../sources/provider-factory";
+import { resolveEntryContent } from "../../sources/providers/entry-content";
+import { createWebsiteProvider, type WebsiteSourceProvider } from "../../sources/providers/website";
 import { ensureWebsiteMirror } from "../../sources/snapshot-fetchers/website-ingest";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -210,29 +211,6 @@ export function resolveSourceEntries(overrideStashDir?: string | null, existingC
 }
 
 /**
- * The content directory the indexer should walk for a config entry: `{ dir }`, or `{ error }` with the
- * provider's own reason there is none, so the caller can skip the entry and say why.
- *
- * Each provider owns its own path: an npm bundle's lock row records it, and for any other entry we instantiate the
- * registered {@link import("../../sources/provider").SourceProvider} and call `provider.path()` (a git bundle's is its
- * checkout's, which writes use too).
- */
-export function resolveEntryContent(entry: SourceConfigEntry): { dir: string } | { error: string } {
-  // A git bundle's lock row is one step of gitBundleCheckout's order, below.
-  const localRoot = entry.type === "git" ? undefined : lockContentRootFor(entry.name, entry.type);
-  if (localRoot != null) return { dir: localRoot };
-
-  const factory = resolveSourceProviderFactory(entry.type);
-  if (!factory) return { error: `no source provider is registered for type "${entry.type}"` };
-
-  try {
-    return { dir: factory(entry).path() };
-  } catch (err) {
-    return { error: toErrorMessage(err) };
-  }
-}
-
-/**
  * A bundle's root as `akm bundle list` shows it: its lock entry's root, else its configured path, else the directory
  * {@link resolveEntryContent} reads it from (a git or website bundle named only in config), or "" when that is not on
  * disk (not fetched yet).
@@ -388,7 +366,7 @@ export async function ensureSourceCaches(
   // each provider once, exactly as before), so the progress count ("i/n")
   // reflects real syncs rather than every configured entry including managed/
   // unsyncable ones; then sync them in order, reporting progress per source.
-  const toSync: import("../../sources/provider").SourceProvider[] = [];
+  const toSync: WebsiteSourceProvider[] = [];
   for (const entry of getSources(cfg)) {
     if (entry.enabled === false) continue;
     if (entry.type === "git") {
@@ -414,43 +392,43 @@ export async function ensureSourceCaches(
       // and writes continue using the lock root.
       continue;
     }
-    if (entry.type === "npm") {
-      // A configured npm bundle with no lock entry has no walkable path (its
-      // provider path is the package spec), and nothing marks it materialized,
-      // so syncing it here would hit the npm registry on every index run and
-      // still leave it unindexed. `akm bundle update` installs it and writes
-      // the lock entry.
-      warn(
-        `Warning: npm source "${entry.name}" is not installed; skipping it. ` +
-          `Run \`akm bundle update ${entry.name}\` to install it.`,
-      );
-      continue;
+    switch (entry.type) {
+      case "npm":
+        // A configured npm bundle with no lock entry has no walkable path (its
+        // provider path is the package spec), and nothing marks it materialized,
+        // so syncing it here would hit the npm registry on every index run and
+        // still leave it unindexed. `akm bundle update` installs it and writes
+        // the lock entry.
+        warn(
+          `Warning: npm source "${entry.name}" is not installed; skipping it. ` +
+            `Run \`akm bundle update ${entry.name}\` to install it.`,
+        );
+        break;
+      case "website": {
+        let provider: WebsiteSourceProvider;
+        try {
+          provider = createWebsiteProvider(entry);
+        } catch (err) {
+          warn(
+            `Warning: failed to construct ${entry.type} source provider for "${entry.name ?? entry.url ?? entry.path}": ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+          break;
+        }
+        if (!materialize) {
+          // READ path: never clone/pull/fetch. Serve an already-materialized cache
+          // as last-known-good; skip an absent/partial one with a single warning.
+          warnIfSourceUnavailableForRead(entry, provider.name);
+          break;
+        }
+        toSync.push(provider);
+        break;
+      }
+      case "filesystem":
+      case "location":
+        break;
     }
-    const factory = resolveSourceProviderFactory(entry.type);
-    if (!factory) continue;
-
-    let provider: import("../../sources/provider").SourceProvider;
-    try {
-      provider = factory(entry);
-    } catch (err) {
-      warn(
-        `Warning: failed to construct ${entry.type} source provider for "${entry.name ?? entry.url ?? entry.path}": ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-      continue;
-    }
-
-    if (!provider.sync) continue;
-
-    if (!materialize) {
-      // READ path: never clone/pull/fetch. Serve an already-materialized cache
-      // as last-known-good; skip an absent/partial one with a single warning.
-      warnIfSourceUnavailableForRead(entry, provider.name);
-      continue;
-    }
-
-    toSync.push(provider);
   }
 
   for (const [i, provider] of toSync.entries()) {
@@ -460,10 +438,7 @@ export async function ensureSourceCaches(
       heartbeat = setInterval(() => {
         onProgress(`Still hydrating source ${i + 1}/${toSync.length}: ${provider.name}...`);
       }, 15000);
-      // `toSync` only ever holds providers whose `.sync` passed the check
-      // above; the optional-chain here is just to satisfy the type (the
-      // narrowing does not survive the array round-trip).
-      await provider.sync?.({ secrets: options?.secrets, ensureWebsiteMirror });
+      await provider.sync({ secrets: options?.secrets, ensureWebsiteMirror });
     } catch (err) {
       warn(
         `Warning: failed to refresh ${provider.kind} source "${provider.name}": ${err instanceof Error ? err.message : String(err)}`,

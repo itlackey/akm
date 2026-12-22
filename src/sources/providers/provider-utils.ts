@@ -14,13 +14,6 @@ import { writeResponseToFileCapped } from "../../runtime";
 
 const REGISTRY_STASH_DIR_NAMES = new Set<string>(stashDirNames());
 
-/** Strip terminal control characters from untrusted strings. */
-export function sanitizeString(value: unknown, maxLength = 255): string {
-  if (typeof value !== "string") return "";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional — strip control chars from untrusted remote data
-  return value.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, maxLength);
-}
-
 /**
  * Find the directory inside `extractedDir` that should be treated as the
  * bundle/stash root. Probes the top-level dir via the ordered registry

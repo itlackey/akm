@@ -10,8 +10,8 @@ import { sanitizeCommitMessage } from "../../core/git-message";
 import { type GitPathQueryResult, tryListGitChangedPaths } from "../../core/git-path-safety";
 import { readOptionalHead, runGit } from "../../core/git-run";
 import { warn } from "../../core/warn";
+import { parseGitRepoUrl } from "../git-url";
 import type { GitTarget } from "./git-policy";
-import { parseGitRepoUrl } from "./git-provider";
 import { assertFollowedBranch } from "./git-pull";
 
 interface GitExactPathState {

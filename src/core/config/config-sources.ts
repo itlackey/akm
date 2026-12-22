@@ -9,9 +9,9 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { lockContentRootFor } from "../../integrations/lockfile";
+import { resolveEntryContent } from "../../sources/providers/entry-content";
 import { ConfigError } from "../errors";
-import { bundleCheckoutDir, workingBundleDir } from "../paths";
+import { workingBundleDir } from "../paths";
 import type {
   AkmConfig,
   BundleConfigEntry,
@@ -201,24 +201,18 @@ export function bundleOverlaps(config: AkmConfig): BundleOverlap[] {
 }
 
 /**
- * The configured bundle at the directory `dir`: the one whose content root is `dir` (a directory bundle's `path` and
- * `root`, a git bundle's clone at `$DATA/bundles/<name>` and `root`, else a git or npm install's lock root), compared
- * by real path, the default bundle first and then in configured order. A location bundle has no directory, so none is
- * at `dir`. The one root-to-bundle lookup (§4.3); it asks no adapter.
+ * The configured bundle at the directory `dir`: the one whose content root is `dir`, the directory
+ * {@link resolveEntryContent} finds for it plus its `root`, compared by real path, the default bundle first and then in
+ * configured order. A location bundle has no directory, so none is at `dir`. The one root-to-bundle lookup (§4.3); it
+ * asks no adapter.
  */
 export function bundleAtDir(config: AkmConfig, dir: string): string | undefined {
   const physical = physicalPath(dir);
   for (const entry of bundlesToSourceEntries(config) ?? []) {
-    const bundle = config.bundles?.[entry.name ?? ""];
-    const clone = entry.type === "git" ? bundleCheckoutDir(entry.name) : undefined;
-    const root =
-      clone && fs.existsSync(clone)
-        ? bundlePhysicalContentRoot(clone, bundle?.root)
-        : (lockContentRootFor(entry.name, entry.type) ??
-          (bundle?.path !== undefined && bundle.path.length > 0
-            ? bundlePhysicalContentRoot(bundle.path, bundle.root)
-            : undefined));
-    if (root !== undefined && physicalPath(root) === physical) return entry.name;
+    const content = resolveEntryContent(entry);
+    if (!("dir" in content)) continue;
+    const root = bundlePhysicalContentRoot(content.dir, config.bundles?.[entry.name]?.root);
+    if (physicalPath(root) === physical) return entry.name;
   }
   return undefined;
 }

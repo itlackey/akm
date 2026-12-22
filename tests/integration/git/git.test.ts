@@ -4,7 +4,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmSync } from "../../../src/commands/sources/sync";
 import { resetConfigCache, saveConfig } from "../../../src/core/config/config";
-import { resolveSourceProviderFactory } from "../../../src/sources/provider-factory";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
 import { syncDir } from "../../_helpers/git-sync";
 import { type Cleanup, sandboxStashDir, sandboxXdgCacheHome, sandboxXdgConfigHome } from "../../_helpers/sandbox";
@@ -41,42 +40,7 @@ afterEach(() => {
   envCleanup = () => {};
 });
 
-describe("GitSourceProvider", () => {
-  test("resolves 'git' only (legacy aliases removed)", () => {
-    expect(resolveSourceProviderFactory("git")).toBeTruthy();
-    expect(resolveSourceProviderFactory("context-hub")).toBeNull();
-    expect(resolveSourceProviderFactory("github")).toBeNull();
-  });
-
-  test("provider exposes only the v1 SourceProvider surface (no search/show stubs)", () => {
-    const factory = resolveSourceProviderFactory("git");
-    expect(factory).toBeTruthy();
-    const provider = factory!({
-      type: "git",
-      url: "https://github.com/andrewyng/context-hub",
-      name: "context-hub",
-    });
-
-    expect(provider.kind).toBe("git");
-    expect(provider.name).toBe("context-hub");
-    expect(typeof provider.path).toBe("function");
-    // It never clones or fetches: `akm bundle add`, `akm bundle update` and `akm setup` do.
-    expect(provider.sync).toBeUndefined();
-    // The v1 interface intentionally drops these stubs.
-    expect((provider as unknown as { search?: unknown }).search).toBeUndefined();
-    expect((provider as unknown as { show?: unknown }).show).toBeUndefined();
-    expect((provider as unknown as { canShow?: unknown }).canShow).toBeUndefined();
-  });
-
-  test("path() of a bundle with no checkout names the command that clones it", () => {
-    const provider = resolveSourceProviderFactory("git")!({
-      type: "git",
-      url: "https://github.com/andrewyng/context-hub",
-      name: "test",
-    });
-    expect(() => provider.path()).toThrow("run `akm bundle update test`");
-  });
-
+describe("git locators", () => {
   test("getCachePaths uses 'git-' prefix (not legacy 'context-hub-')", () => {
     const cachePaths = getCachePaths("https://github.com/example/repo");
     expect(path.basename(cachePaths.rootDir).startsWith("git-")).toBe(true);

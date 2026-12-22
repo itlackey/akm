@@ -27,9 +27,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { parseGitRepoUrl } from "../sources/git-url";
+import { gitBundleCheckout, resolveEntryContent } from "../sources/providers/entry-content";
 import { commitBundle, gitTargetAt, isGitBackedStash, runGit } from "../sources/providers/git";
-import { gitBundleCheckout } from "../sources/providers/git-checkout";
-import { parseGitRepoUrl } from "../sources/providers/git-provider";
 import { assertFollowedBranch } from "../sources/providers/git-pull";
 import { listIgnoredExactPaths } from "../sources/providers/git-stash";
 import type { AssetRef } from "./asset/resolve-ref";
@@ -251,15 +251,7 @@ function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
       },
     };
   }
-  if (!isWriteCapableSourceKind(runtime.type)) {
-    throw new ConfigError(
-      `write-source: source "${runtime.name}" has unsupported kind "${runtime.type}" for writes. ` +
-        "Writes are only defined for `filesystem` and `git` sources.",
-      "INVALID_CONFIG_FILE",
-      'Use `kind: "filesystem"` or `kind: "git"` for writable sources.',
-    );
-  }
-  const kind: "filesystem" | "git" = runtime.type;
+  const kind = runtime.type;
   const checkout = checkoutOf(runtime);
   if (!checkout) {
     throw new ConfigError(
@@ -289,18 +281,25 @@ function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
   };
 }
 
-/** A filesystem bundle's directory, or a git bundle's checkout; undefined when it has none. */
+/** A bundle's directory (a git bundle's is its checkout); undefined when it has none. Only a filesystem or git bundle takes writes. */
 function checkoutOf(runtime: ConfiguredSource) {
   const spec = runtime.source;
   if (spec.type === "filesystem") return { repoDir: spec.path, contentRoot: spec.path };
-  if (spec.type !== "git") return undefined;
-  try {
-    return gitBundleCheckout({ name: runtime.name, url: spec.url });
-  } catch (error) {
-    // A URL git cannot use names no checkout.
-    rethrowIfTestIsolationError(error);
-    return undefined;
+  if (spec.type === "git") {
+    try {
+      return gitBundleCheckout({ name: runtime.name, url: spec.url });
+    } catch (error) {
+      // A URL git cannot use names no checkout.
+      rethrowIfTestIsolationError(error);
+      return undefined;
+    }
   }
+  const content = resolveEntryContent({
+    type: runtime.type,
+    name: runtime.name,
+    ...(spec.type === "website" ? { url: spec.url } : {}),
+  });
+  return "dir" in content ? { repoDir: content.dir, contentRoot: content.dir } : undefined;
 }
 
 // ── Preparing a target for mutation ─────────────────────────────────────────

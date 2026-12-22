@@ -35,10 +35,11 @@ import { type Notice, noticeSet } from "../../execution/notices";
 import { buildIndex, isSkippedIndexBuild } from "../../indexer/index-build";
 import type { IndexResponse } from "../../indexer/indexer";
 import { countPendingMemoriesNeedingDecision } from "../../indexer/passes/memory-inference";
-import { resolveEntryContent, resolveSourceEntries } from "../../indexer/search/search-source";
+import { resolveSourceEntries } from "../../indexer/search/search-source";
 import { installLlmUsagePersistence } from "../../llm/usage-persist";
 import { type LlmUsageRecord, withLlmStage } from "../../llm/usage-telemetry";
 import type { EligibilitySource } from "../../proposals/proposal-types";
+import { resolveEntryContent } from "../../sources/providers/entry-content";
 import {
   gitTargetAt,
   isGitBackedStash,

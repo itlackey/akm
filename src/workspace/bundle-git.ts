@@ -10,8 +10,9 @@ import { findGitRepoRoot, isGitBackedStash, listGitChangedPaths } from "../core/
 import { getCacheDir } from "../core/paths";
 import { resolveWritable } from "../core/write-source";
 import { gitCredentialEnvironment } from "../registry/resolve";
-import { gitBundleCheckout, gitCredentialFor } from "../sources/providers/git-checkout";
-import { parseGitRepoUrl } from "../sources/providers/git-provider";
+import { parseGitRepoUrl } from "../sources/git-url";
+import { gitBundleCheckout } from "../sources/providers/entry-content";
+import { gitCredentialFor } from "../sources/providers/git-checkout";
 import { fetchBundle, GitStashPushError, pushBundle } from "../sources/providers/git-pull";
 import { readBundleGitStatus } from "../sources/providers/git-read";
 

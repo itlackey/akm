@@ -9,7 +9,7 @@ import path from "node:path";
 import type { AkmConfig } from "../../../src/core/config/config";
 import { bundleAtDir } from "../../../src/core/config/config-sources";
 import { bundleCheckoutDir } from "../../../src/core/paths";
-import { writeTargetAt } from "../../../src/core/write-source";
+import { ensureWritable, writeTargetAt } from "../../../src/core/write-source";
 import { resolveSourceEntries } from "../../../src/indexer/search/search-source";
 import { writeLockfile } from "../../../src/integrations/lockfile";
 import { getCachePaths } from "../../../src/sources/providers/git";
@@ -67,18 +67,17 @@ describe("the bundle at a directory", () => {
     expect(bundleAtDir(config, locked)).toBe("pack");
   });
 
-  // The three directories below are read as a bundle's content but are not found as the bundle's directory.
-  test("a locked bundle with a root: the lock root is its directory, though reads walk <lock root>/<root>", async () => {
+  test("a locked bundle with a root: reads walk <lock root>/<root>, and that is its directory", async () => {
     const config = configOf({ team: { git: "https://example.test/acme/team.git", root: "kb" } });
     const locked = dir("locked-team");
     dir("locked-team", "kb");
     await writeLockfile([{ id: "team", source: "git", ref: "git:team", localRoot: locked }]);
 
-    expect(bundleAtDir(config, locked)).toBe("team");
-    expect(bundleAtDir(config, path.join(locked, "kb"))).toBeUndefined();
+    expect(bundleAtDir(config, path.join(locked, "kb"))).toBe("team");
+    expect(bundleAtDir(config, locked)).toBeUndefined();
   });
 
-  test("the mirror an older akm cloned a lockless git bundle into is read as the bundle, and is not found as it", () => {
+  test("the mirror an older akm cloned a lockless git bundle into is read as the bundle, and is found as it", () => {
     const url = "https://example.test/acme/legacy.git";
     const config = configOf({ legacy: { git: url } });
     const mirror = getCachePaths(url).repoDir;
@@ -87,11 +86,13 @@ describe("the bundle at a directory", () => {
     expect(resolveSourceEntries(null, config).find((source) => source.registryId === "legacy")?.path).toBe(
       fs.realpathSync(mirror),
     );
-    expect(bundleAtDir(config, mirror)).toBeUndefined();
-    expect(writeTargetAt(mirror, config)).toMatchObject({ source: { kind: "filesystem" }, config: { writable: true } });
+    expect(bundleAtDir(config, mirror)).toBe("legacy");
+    const target = writeTargetAt(mirror, config);
+    expect(target).toMatchObject({ source: { kind: "git" } });
+    expect(() => ensureWritable(target.source, target.config)).toThrow('Source "legacy" is not writable.');
   });
 
-  test("a website bundle's cache is read as the bundle, and is not found as it", () => {
+  test("a website bundle's cache is read as the bundle, and is found as it", () => {
     const url = "https://docs.example.test";
     const config = configOf({ site: { website: { url } } });
     const cache = getWebsiteCachePaths(validateWebsiteUrl(url)).rootDir;
@@ -100,7 +101,9 @@ describe("the bundle at a directory", () => {
     expect(resolveSourceEntries(null, config).find((source) => source.registryId === "site")?.path).toBe(
       fs.realpathSync(cache),
     );
-    expect(bundleAtDir(config, cache)).toBeUndefined();
-    expect(writeTargetAt(cache, config)).toMatchObject({ source: { kind: "filesystem" }, config: { writable: true } });
+    expect(bundleAtDir(config, cache)).toBe("site");
+    const target = writeTargetAt(cache, config);
+    expect(target).toMatchObject({ source: { kind: "website" } });
+    expect(() => ensureWritable(target.source, target.config)).toThrow('Source "site" is not writable.');
   });
 });

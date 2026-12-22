@@ -22,7 +22,7 @@ import {
   applyTaskFilesV5Migration,
   inspectTaskFilesV5Migration,
 } from "../../../src/migrate/steps/task-v5/task-v5-migrate";
-import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git-provider";
+import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/git-url";
 import type { Database } from "../../../src/storage/database";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
 import { openStateDatabase } from "../../../src/storage/state-db";

@@ -4,7 +4,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { isBundleSlug } from "../../core/asset/asset-ref";
 import { resolveStashDir, toErrorMessage } from "../../core/common";
 import { type AkmConfig, getSources, resolveSecret, type SourceConfigEntry } from "../../core/config/config";
 import { ConfigError, UsageError } from "../../core/errors";
@@ -12,11 +11,11 @@ import { findGitRepoRoot } from "../../core/git-path-safety";
 import { runGit } from "../../core/git-run";
 import { bundleCheckoutDir, getCacheDir } from "../../core/paths";
 import { warn } from "../../core/warn";
-import { lockContentRootFor } from "../../integrations/lockfile";
 import { gitCredentialEnvironment } from "../../registry/resolve";
+import { parseGitRepoUrl } from "../git-url";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
+import { gitBundleCheckout } from "./entry-content";
 import { assertCheckoutHasNoLocalWork, classifyCloneFailure } from "./git-install";
-import { getCachePaths, parseGitRepoUrl } from "./git-provider";
 import { currentBranch, type PullResult, pullBundle } from "./git-pull";
 import { deletableSnapshotDir } from "./install-dir";
 
@@ -34,40 +33,7 @@ export function beforeGitRefresh(config: AkmConfig, targets: (string | undefined
   return resolveStashDir();
 }
 
-/** Where a git bundle's checkout is on disk. */
-interface GitBundleCheckout {
-  /**
-   * The directory akm keeps the checkout in, and the extent of what `akm sync` commits. A legacy lock row's is the
-   * install root it recorded, which can sit below the repository's top level.
-   */
-  readonly repoDir: string;
-  /** The directory the bundle's content is read from, before its configured `root`. */
-  readonly contentRoot: string;
-}
-
 const CLONE_TIMEOUT_MS = 120_000;
-
-/**
- * The one place that finds a git bundle's checkout: `$DATA/bundles/<name>` when it exists, else the install root its
- * lock row records, else the mirror an older akm cloned from the URL, when it exists. Undefined when there is none.
- */
-export function gitBundleCheckout(bundle: Pick<SourceConfigEntry, "name" | "url">): GitBundleCheckout | undefined {
-  const own = bundle.name && isBundleSlug(bundle.name) ? bundleCheckoutDir(bundle.name) : undefined;
-  if (own && fs.existsSync(own)) return { repoDir: own, contentRoot: own };
-  // TODO(0.11:reader-conversions): the install root a legacy lock row records.
-  const locked = lockContentRootFor(bundle.name, "git");
-  if (locked) return { repoDir: locked, contentRoot: locked };
-  // TODO(0.11:reader-conversions): the legacy lockless mirror, whose content is its content/ directory when it has one.
-  if (!bundle.url) return undefined;
-  const mirror = getCachePaths(parseGitRepoUrl(bundle.url).canonicalUrl).repoDir;
-  if (!fs.existsSync(mirror)) return undefined;
-  const content = path.join(mirror, "content");
-  // asset-io: bundle-root git checkout layout
-  return {
-    repoDir: mirror,
-    contentRoot: fs.statSync(content, { throwIfNoEntry: false })?.isDirectory() ? content : mirror,
-  };
-}
 
 /**
  * Move a git bundle's clone from `$DATA/bundles/<from>` to `$DATA/bundles/<to>` (`akm bundle rename`). False when it
