@@ -112,6 +112,39 @@ describe("every --format value produces real output on every read command", () =
   }
 });
 
+/** Values planted in an env file (assignment and comment) and a secret: no output may carry them. */
+const LEAK_SENTINELS = ["env-value-sentinel-7f3a", "env-comment-sentinel-7f3a", "secret-value-sentinel-7f3a"];
+
+describe("no read command prints a planted env or secret value in any format", () => {
+  beforeEach(async () => {
+    fs.mkdirSync(path.join(stashDir, "env"), { recursive: true });
+    fs.writeFileSync(
+      path.join(stashDir, "env", "leak.env"),
+      `LEAK_KEY=${LEAK_SENTINELS[0]}\n# OLD_KEY=${LEAK_SENTINELS[1]}\n`,
+      "utf8",
+    );
+    fs.mkdirSync(path.join(stashDir, "secrets"), { recursive: true });
+    fs.writeFileSync(path.join(stashDir, "secrets", "leak.key"), `${LEAK_SENTINELS[2]}\n`, "utf8");
+    await runCliCapture(["index"]);
+  });
+
+  test("the planted assets are listed by name", async () => {
+    expect((await runCliCapture(["env", "list", "--format=json"])).stdout).toContain("leak");
+    expect((await runCliCapture(["secret", "list", "--format=json"])).stdout).toContain("leak.key");
+  });
+
+  const commands = [...READ_COMMANDS, ["show", "env/leak"], ["show", "secrets/leak.key"]];
+  for (const command of commands) {
+    for (const format of FORMATS) {
+      test(`akm ${command.join(" ")} --format ${format}`, async () => {
+        const result = await runCliCapture([...command, `--format=${format}`]);
+        expect([0, 4]).toContain(result.code);
+        for (const sentinel of LEAK_SENTINELS) expect(`${result.stdout}${result.stderr}`).not.toContain(sentinel);
+      });
+    }
+  }
+});
+
 describe("--format html is refused", () => {
   test("a read command exits 2 and names AKM Desktop and --format md", async () => {
     const result = await runCliCapture(["bundle", "list", "--format=html"]);
