@@ -9,10 +9,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import type { InstalledSchedulerBinding } from "../src/tasks/backends/types";
-import { schedulerModeOf } from "../src/tasks/dispatch-mode";
-import type { ScheduledRowEnvironment } from "../src/tasks/scheduler-invocation";
-import { makeSandboxDir } from "./_helpers/sandbox";
+import type { InstalledSchedulerBinding } from "../../src/tasks/backends/types";
+import { schedulerModeOf } from "../../src/tasks/dispatch-mode";
+import type { ScheduledRowEnvironment } from "../../src/tasks/scheduler-invocation";
+import { makeSandboxDir } from "../_helpers/sandbox";
 
 const SAVED = ["HOME", "AKM_BUNDLE_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "AKM_CACHE_DIR"] as const;
 let saved: Record<string, string | undefined>;
