@@ -118,6 +118,13 @@ export function assertBundleNotDisabled(akmConfig: AkmConfig, name: string): voi
   }
 }
 
+/** What makes a write to a read-only bundle possible. Config refuses `writable: true` on a website or npm bundle. */
+function notWritableHint(bundle: ConfiguredSource, instead: string): string {
+  return bundle.type === "website" || bundle.type === "npm"
+    ? `Website and npm bundles are always read-only: ${instead}.`
+    : `Set \`writable: true\` on the "${bundle.name}" source in your config, or ${instead}.`;
+}
+
 /**
  * Resolve the destination for a write: explicit `--bundle`, then
  * `defaultWriteTarget`, then the working stash (`defaultBundle`). There is no
@@ -145,7 +152,7 @@ export function resolveWriteTarget(
       throw new ConfigError(
         `source ${explicitTarget} is not writable`,
         "INVALID_CONFIG_FILE",
-        `Set \`writable: true\` on the "${explicitTarget}" source in your config, or pass ${flag} to a different source.`,
+        notWritableHint(match, `pass ${flag} to a different source`),
       );
     }
     return adaptConfiguredSource(match);
@@ -164,7 +171,7 @@ export function resolveWriteTarget(
       throw new ConfigError(
         `defaultWriteTarget "${akmConfig.defaultWriteTarget}" is not writable`,
         "INVALID_CONFIG_FILE",
-        `Set \`writable: true\` on the "${akmConfig.defaultWriteTarget}" source in your config, or change \`defaultWriteTarget\` to a writable source.`,
+        notWritableHint(match, "change `defaultWriteTarget` to a writable source"),
       );
     }
     return adaptConfiguredSource(match);
