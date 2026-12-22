@@ -15,7 +15,9 @@
  * write after a failed removal is held.
  */
 
+import path from "node:path";
 import { UsageError } from "../core/errors";
+import { IS_WINDOWS } from "../core/platform";
 import type { SchedulerBackend } from "./backends/types";
 import {
   DISPATCH_BINDING,
@@ -24,7 +26,7 @@ import {
   type SchedulerBinding,
   type SchedulerInstallOptions,
 } from "./scheduler-binding";
-import { type ScheduledRowEnvironment, scheduledTaskSubject } from "./scheduler-invocation";
+import { defaultTaskLogDir, type ScheduledRowEnvironment, scheduledTaskSubject } from "./scheduler-invocation";
 import {
   installedRowNativeId,
   installedRowOwner,
@@ -49,6 +51,26 @@ function configOf(environment: ScheduledRowEnvironment | undefined): string | un
   return environment?.AKM_CONFIG_FILE ?? environment?.AKM_CONFIG_DIR;
 }
 
+function sameFolder(a: string, b: string): boolean {
+  const [x, y] = [path.resolve(a), path.resolve(b)];
+  return IS_WINDOWS ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
+/**
+ * Whether a dispatch row is this installation's. Rows that name the same config, or neither, read the same config only
+ * if they run in the same home, and a row names no home: its log folder does, when it is the default one (the row sets
+ * no `AKM_CACHE_DIR`) and the default of this process's own home.
+ */
+function isOwnDispatchRow(
+  row: InstalledSchedulerBinding,
+  ownEnvironment: ScheduledRowEnvironment | undefined,
+): boolean {
+  if (configOf(row.environment) !== configOf(ownEnvironment)) return false;
+  if (configOf(ownEnvironment) !== undefined || row.environment?.AKM_CACHE_DIR || !row.logFile) return true;
+  const own = defaultTaskLogDir();
+  return own === undefined || sameFolder(path.dirname(row.logFile), own);
+}
+
 /**
  * The environment the dispatch row sets: the sync's own without `AKM_BUNDLE_DIR`, which is Deprecated, unless the
  * syncing process was given it, as the stash it still selects that way.
@@ -70,13 +92,14 @@ export function schedulerModeOf(
 ): SchedulerMode {
   const dispatchRow = rows.find(isDispatchRow);
   const ownDispatchRow =
-    dispatchRow !== undefined && configOf(dispatchRow.environment) === configOf(ownEnvironment)
-      ? dispatchRow
-      : undefined;
+    dispatchRow !== undefined && isOwnDispatchRow(dispatchRow, ownEnvironment) ? dispatchRow : undefined;
   const dispatch = requested ?? ownDispatchRow !== undefined;
   if (dispatch && dispatchRow !== undefined && ownDispatchRow === undefined) {
     const config = configOf(dispatchRow.environment);
-    const owner = config === undefined ? "the default config" : JSON.stringify(config);
+    const logs = dispatchRow.logFile
+      ? ` of the home that logs to ${JSON.stringify(path.dirname(dispatchRow.logFile))}`
+      : "";
+    const owner = config === undefined ? `the default config${logs}` : JSON.stringify(config);
     throw new UsageError(
       `Scheduler id "dispatch" is already scheduled by the installation that reads ${owner}; one installation per user can use dispatch mode. Run this installation without \`--dispatch\`.`,
       "INVALID_FLAG_VALUE",

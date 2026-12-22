@@ -158,6 +158,7 @@ export function LAUNCHD_BACKEND(options: LaunchdBackendOptions = {}): SchedulerB
         const raw = fsLike.readFile(plistPath(nativeId));
         const parsed = extractPlistInvocation(raw);
         if (!parsed) continue;
+        const logFile = plistLogPath(raw);
         const enabled = !disabledLabels.has(label(nativeId));
         const loaded = loadedLabels.has(label(nativeId));
         rows.push({
@@ -171,6 +172,7 @@ export function LAUNCHD_BACKEND(options: LaunchdBackendOptions = {}): SchedulerB
           binding: parsed.binding,
           ...(parsed.contextPath !== undefined ? { contextPath: parsed.contextPath } : {}),
           ...(parsed.environment !== undefined ? { environment: parsed.environment } : {}),
+          ...(logFile !== undefined ? { logFile } : {}),
           invocation: parsed.invocation,
         });
       }
@@ -200,6 +202,12 @@ export function extractPlistInvocation(xml: string): ParsedScheduledInvocation |
   }
   const environment = scheduledRowEnvironmentFrom(variables);
   return environment ? { ...parsed, environment } : parsed;
+}
+
+/** The log file an installed plist writes to (`StandardOutPath`). */
+export function plistLogPath(xml: string): string | undefined {
+  const out = xml.match(/<key>StandardOutPath<\/key>\s*<string>([\s\S]*?)<\/string>/)?.[1];
+  return out === undefined ? undefined : decodeXmlEntities(out);
 }
 
 function decodeXmlEntities(value: string): string {

@@ -801,7 +801,7 @@ function prepareSchedulerRuntime(deps: SchedulerDeps): {
 }
 
 /** One read of the akm-owned rows, each attributed to the bundle path it names (#846). */
-async function listInstalledRows(sched: SchedulerBackend): Promise<InstalledSchedulerBinding[]> {
+export async function listInstalledRows(sched: SchedulerBackend): Promise<InstalledSchedulerBinding[]> {
   return (await sched.list()).map((row) => {
     const ownerBundlePath = installedRowBundleDir(row);
     return ownerBundlePath !== undefined ? { ...row, ownerBundlePath } : row;
@@ -824,7 +824,7 @@ function installedRowBundleDir(row: InstalledSchedulerBinding): string | undefin
 }
 
 /** The primary bundle proves its rows by path (#846); any other bundle by its config name. */
-function bundleScope(bundleName: string, stashDir: string): SchedulerBundleScope {
+export function bundleScope(bundleName: string, stashDir: string): SchedulerBundleScope {
   return isPrimaryStashPath(stashDir) ? { bundleName, bundlePath: path.resolve(stashDir) } : { bundleName };
 }
 

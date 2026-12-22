@@ -156,6 +156,7 @@ export function SCHTASKS_BACKEND(options: SchtasksBackendOptions = {}): Schedule
         const xml = queryXml(nativeId);
         const parsed = extractSchtasksInvocation(xml);
         if (!parsed) continue;
+        const logFile = schtasksLogPath(xml);
         rows.push({
           id: schedulerLogicalBindingId(nativeId, parsed.invocation),
           nativeId,
@@ -165,6 +166,7 @@ export function SCHTASKS_BACKEND(options: SchtasksBackendOptions = {}): Schedule
           binding: parsed.binding,
           ...(parsed.contextPath !== undefined ? { contextPath: parsed.contextPath } : {}),
           ...(parsed.environment !== undefined ? { environment: parsed.environment } : {}),
+          ...(logFile !== undefined ? { logFile } : {}),
           invocation: parsed.invocation,
         });
       }
@@ -196,6 +198,12 @@ export function extractSchtasksInvocation(xml: string): ParsedScheduledInvocatio
   }
   const environment = scheduledRowEnvironmentFrom(variables);
   return environment ? { ...parsed, environment } : parsed;
+}
+
+/** The log file a task definition documents (schtasks itself redirects nothing). */
+export function schtasksLogPath(xml: string): string | undefined {
+  const documented = xml.match(/Log target \(informational only[^)]*\): ([^<]*)</)?.[1];
+  return documented === undefined ? undefined : decodeXml(documented);
 }
 
 function findPowerShellInvocationOperator(script: string): number | undefined {

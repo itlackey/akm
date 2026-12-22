@@ -81,6 +81,8 @@ export interface InstalledSchedulerBinding {
   readonly signature?: string;
   /** Bundle named by the row's own invocation (`--bundle <x>`, or a workflow ref's bundle). */
   readonly target?: string;
+  /** The log file the row writes to; absent when the row names none. */
+  readonly logFile?: string;
   /** Parsed public CLI tail. */
   readonly invocation?: readonly string[];
   /**
