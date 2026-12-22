@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261212] - 2026-12-22
+
 ### Added
 
 - The workspace SDK has two experimental operations, `plugins.state` and `plugins.installPlan`. They report whether a harness has the akm plugin and the commands that install it.
