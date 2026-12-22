@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Adding a git bundle at a branch or tag that does not exist says so, instead of "repository not found".
+
 ## [0.10.261213] - 2026-12-22
 
 ### Changed

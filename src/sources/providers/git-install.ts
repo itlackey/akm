@@ -132,6 +132,14 @@ export function classifyCloneFailure(
     );
   }
 
+  // Branch / ref-specific failures.
+  if (/Remote branch .* not found in upstream origin|couldn't find remote ref/i.test(raw)) {
+    return (
+      `Failed to clone ${safeUrl}: the requested branch/tag does not exist on the remote. ` +
+      `Verify the ref name and re-run.`
+    );
+  }
+
   // 404-style messages from git http.
   if (/repository '.*' not found|HTTP 404|fatal: remote error|not found:|Not Found/i.test(raw)) {
     return (
@@ -147,14 +155,6 @@ export function classifyCloneFailure(
     return (
       `Failed to clone ${safeUrl}: network or SSH failure. ` +
       `Check connectivity, your SSH agent, and the remote host's availability.`
-    );
-  }
-
-  // Branch / ref-specific failures.
-  if (/Remote branch .* not found in upstream origin|couldn't find remote ref/i.test(raw)) {
-    return (
-      `Failed to clone ${safeUrl}: the requested branch/tag does not exist on the remote. ` +
-      `Verify the ref name and re-run.`
     );
   }
 

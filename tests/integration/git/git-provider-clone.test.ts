@@ -67,6 +67,18 @@ describe("cloneRepository: a failed clone", () => {
   });
 });
 
+describe("classifyCloneFailure: cause", () => {
+  test("a missing branch is not reported as a missing repository", () => {
+    const url = "https://github.com/owner/repo";
+    expect(classifyCloneFailure(url, "fatal: Remote branch nope not found in upstream origin", undefined)).toContain(
+      "the requested branch/tag does not exist on the remote",
+    );
+    expect(classifyCloneFailure(url, `fatal: repository '${url}/' not found`, undefined)).toContain(
+      "repository not found",
+    );
+  });
+});
+
 describe("classifyCloneFailure: credential redaction", () => {
   test("redacts embedded credentials in the reported clone URL", () => {
     const message = classifyCloneFailure(
