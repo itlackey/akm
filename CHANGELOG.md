@@ -8,9 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- An akm that runs with another home directory no longer takes over your scheduled tasks. `akm bundle rename`, `akm doctor scheduler sync` and the task commands leave the `akm task dispatch` row of another installation as it is, and a rename no longer removes another installation's task rows.
-- `akm bundle add https://github.com/owner/repo.git#dev` follows `dev`, as `github:owner/repo#dev` does. It used to follow the default branch without saying so. If you added a bundle this way and its checkout is on the default branch, `akm bundle update` now refuses until you run `git checkout dev` in the checkout; nothing is overwritten. A branch name akm cannot use, after `#` or `/tree/`, is an error.
-- One bundle with a git address akm cannot read no longer stops `akm doctor`. The bundle-checkouts check names the bundle and the reason, and the other checks run.
+- An akm that runs with another home directory no longer takes over your scheduled tasks. `akm bundle rename`, `akm doctor scheduler sync` and the task commands leave the `akm task dispatch` row of another installation as it is, and a rename no longer removes another installation's task rows. The exception is a row that sets `AKM_CACHE_DIR`: akm still tells it by its config alone.
+- `akm bundle add https://github.com/owner/repo.git#dev` follows `dev`, as `github:owner/repo#dev` does. It used to follow the default branch without saying so. A bundle you already added this way may have its checkout on the default branch: updating it, syncing it and writing to it are then refused, with nothing overwritten, until you check out `dev` there. If the part after `#` is not a branch or tag, such as `#readme`, remove it from the address in your config. `akm doctor` lists the bundles this affects.
+- A GitHub address accepts branch and tag names with `@` and `+`, such as `pkg@1.0.0`. A name akm cannot use, after `#` or `/tree/`, is now an error for that bundle; it used to be ignored.
+- One bundle with a git address akm cannot read no longer stops `akm doctor` or `akm migrate`. Both name the bundle and the reason and go on with the rest.
+- Messages about a git address that cannot be read no longer show a credential in it.
 
 ## [0.10.261212] - 2026-12-22
 
