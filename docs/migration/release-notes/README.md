@@ -7,6 +7,7 @@ live one level up in `docs/migration/`.
 
 ## Available notes
 
+- [0.10.261213](0.10.261213.md) — GitHub addresses that name a branch, and two installations sharing one crontab.
 - [0.10.261210](0.10.261210.md) — Learning settings, playbook migration and Desktop task setup.
 - [0.10.261209](0.10.261209.md) — Disabled project sources and optional endpoint probe timeouts.
 - [0.10.261130](0.10.261130.md) — Workflows convert to tasks with `akm migrate apply`, opt-in task source v5, `env run`/`secret run` replacements, and `migrate status` as the preview.
