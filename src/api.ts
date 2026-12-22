@@ -12,7 +12,6 @@
  * and no process-level output-mode, quiet or verbose state left changed.
  */
 
-import { renderOutput } from "./cli/shared";
 import { runCurate } from "./commands/read/curate-request";
 import { loadConfig } from "./core/config/config";
 import { UsageError } from "./core/errors";
@@ -20,6 +19,7 @@ import { normalizeInclude } from "./core/include";
 import { withQuiet } from "./core/warn";
 import { installLlmUsagePersistenceIfAbsent } from "./llm/usage-persist";
 import { curateAttributionProjection, resolveOutputMode } from "./output/context";
+import { renderOutput } from "./output/render-output";
 import { stdoutText } from "./output/stdout";
 import type { RecallOptions } from "./sources/types";
 

@@ -10,16 +10,14 @@
  */
 
 import { type ArgsDef, type CommandContext, type CommandDef, defineCommand } from "citty";
-import { stringify as yamlStringify } from "yaml";
 import { assertNever } from "../core/assert";
 import { AkmError, type NotFoundErrorCode, UsageError } from "../core/errors";
 import { parseAllFlagValues } from "../core/invocation";
-import { getOutputMode, type OutputFormat, type OutputMode } from "../output/context";
-import { renderGenericMarkdown, renderGenericText } from "../output/generic-render";
-import { getMdRendererHandler } from "../output/render-registry";
+import { getOutputMode, type OutputMode } from "../output/context";
+import { renderOutput } from "../output/render-output";
 import { shapeForCommand } from "../output/shapes";
 import { deliverRendered } from "../output/stdout";
-import { formatPlain, outputJsonl } from "../output/text";
+import { outputJsonl } from "../output/text";
 import type { CommandTraits } from "./command-traits";
 import { hasSubcommand } from "./parse-args";
 import { setUsageChildExit, setUsageError, setUsageErrorCode } from "./usage-kinds";
@@ -367,37 +365,6 @@ export function output(command: string, result: unknown): void {
     return;
   }
   deliverRendered(renderOutput(command, result, { ...mode, format }), mode.outputPath);
-}
-
-/** An output mode with a single-document format (everything but `jsonl`, a line-streaming protocol). */
-type DocumentOutputMode = Pick<OutputMode, "detail" | "shape"> & { format: Exclude<OutputFormat, "jsonl"> };
-
-/**
- * Shape and render a command result into the document `output()` delivers.
- * Pure: reads no process-level output mode and writes nothing, so in-process
- * callers (`src/api.ts`) get text byte-identical to the CLI's stdout from an
- * explicit `mode`.
- */
-export function renderOutput(command: string, result: unknown, mode: DocumentOutputMode): string {
-  const shaped = shapeForCommand(command, result, mode.detail, mode.shape);
-  switch (mode.format) {
-    case "json":
-      return JSON.stringify(shaped, null, 2);
-    case "yaml":
-      return yamlStringify(shaped);
-    case "text":
-      // D7 — registry first, generic rendering of the shaped envelope second.
-      // A command with no registered text formatter gets generic text, never JSON
-      // under `--format text`. `renderGenericText` renders flat
-      // `key=value` text matching the house style of registered formatters
-      // like `config list`; it is a DISTINCT function from
-      // `renderGenericMarkdown` (see src/output/generic-render.ts).
-      return formatPlain(command, shaped, mode.detail) ?? renderGenericText(command, shaped);
-    case "md":
-      // D7 — registry first, generic rendering second; no command emits JSON
-      // under `--format md`.
-      return getMdRendererHandler(command)?.(shaped, mode.detail) ?? renderGenericMarkdown(command, shaped);
-  }
 }
 
 // parseAllFlagValues moved to ./invocation (argv normalization); re-exported above so every existing importer of this module is
