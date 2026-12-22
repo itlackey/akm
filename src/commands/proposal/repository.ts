@@ -75,7 +75,6 @@ import {
 } from "./validators/proposal-validators";
 
 export {
-  AUTOMATED_PROPOSAL_SOURCES,
   isAutomatedProposalSource,
   isValidProposalSource,
   PROPOSAL_SOURCES,

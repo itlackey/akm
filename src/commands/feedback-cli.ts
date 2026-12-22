@@ -10,6 +10,7 @@ import { recordFeedback } from "./feedback";
 // ── Command definition ────────────────────────────────────────────────────────
 
 export const feedbackCommand = defineJsonCommand({
+  help: { section: "AGENT LOOP", order: 50 },
   meta: {
     name: "feedback",
     description:

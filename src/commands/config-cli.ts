@@ -23,9 +23,12 @@ import {
 // `akm registry add|remove`.
 
 export const configCommand = defineGroupCommand({
+  help: { section: "SYSTEM", order: 70 },
   meta: { name: "config", description: "Show and manage configuration" },
   subCommands: {
     path: defineJsonCommand({
+      bypassConfig: true,
+      formatExempt: true,
       meta: { name: "path", description: "Print the path to the config file" },
       run() {
         console.log(getConfigPath());

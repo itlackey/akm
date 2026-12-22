@@ -14,7 +14,6 @@ import {
   akmProposalShow,
 } from "../../../src/commands/proposal/proposal";
 import {
-  AUTOMATED_PROPOSAL_SOURCES,
   archiveProposal,
   createProposal as createProposalImpl,
   createRetireProposal,
@@ -854,7 +853,15 @@ describe("F-4: source allow-list validation and sourceRun advisory (#385)", () =
   });
 
   test("isAutomatedProposalSource returns true for reflect/distill/consolidate/improve", () => {
-    for (const src of AUTOMATED_PROPOSAL_SOURCES) {
+    for (const src of [
+      "reflect",
+      "distill",
+      "consolidate",
+      "consolidate-pair",
+      "extract",
+      "improve",
+      "schema-repair",
+    ]) {
       expect(isAutomatedProposalSource(src)).toBe(true);
     }
   });

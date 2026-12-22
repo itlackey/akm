@@ -104,7 +104,7 @@ await writeFile(
       repository: { type: "git", url: "git+https://github.com/itlackey/akm.git", directory: "desktop" },
       exports: { "./operations": "./operations.js", "./catalog": "./catalog.js", "./*": "./*" },
       bin: { "akm-web": "server/server.mjs" },
-      dependencies: { "akm-cli": version, "jsonc-parser": manifest.dependencies["jsonc-parser"] },
+      dependencies: { "akm-cli": version },
       engines: { node: manifest.engines.node },
     },
     null,

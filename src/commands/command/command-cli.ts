@@ -16,6 +16,7 @@ export const commandRunCommand = defineJsonCommand({
 });
 
 export const commandCommand = defineGroupCommand({
+  help: { section: "AUTOMATION", order: 60 },
   meta: {
     name: "command",
     description:

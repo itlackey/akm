@@ -57,6 +57,7 @@ function isWorkflowRef(ref: string): boolean {
 }
 
 export const doctorExplainCommand = defineJsonCommand({
+  checksOwnFlags: true,
   configFile: false,
   meta: {
     name: "explain",

@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import path from "node:path";
-import { defineCommand, runCommand } from "citty";
+import { runCommand } from "citty";
+import { defineCommand } from "../../cli/command-traits";
 import {
   findCittyTopLevelCommandIndex,
   getStringArg,
@@ -147,6 +148,7 @@ const IMPROVE_SUBCOMMANDS = {
 };
 
 export const improveCommand = defineCommand({
+  help: { section: "AUTOMATION", order: 30 },
   meta: {
     name: "improve",
     description:
@@ -418,6 +420,7 @@ export const improveCommand = defineCommand({
 
 /** Diagnostic alias: the legacy preview handler remains the single implementation. */
 export const doctorPromptCommand = defineCommand({
+  ownPositionals: true,
   meta: {
     name: "prompt",
     description: "Inspect the composed reflect prompt for one asset without executing or writing",

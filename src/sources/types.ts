@@ -579,8 +579,9 @@ export interface ShowResponse extends FragmentProvenance {
   contentBudget?: { maxTokens: number; estimatedTokens: number; truncated: boolean };
 }
 
-/** An agent harness whose akm plugin `akm upgrade` keeps current. */
-export type PluginHarness = "claude-code" | "codex" | "opencode" | "opencode-v2";
+/** The agent harnesses whose akm plugin `akm upgrade` keeps current: one row of `PLUGIN_HOSTS` each. */
+export const PLUGIN_HARNESSES = ["claude-code", "codex", "opencode", "opencode-v2"] as const;
+export type PluginHarness = (typeof PLUGIN_HARNESSES)[number];
 
 /**
  * What `akm upgrade` did (or, under `--check`, would do) for one harness's akm

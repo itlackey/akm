@@ -8,8 +8,9 @@
  * for the end-of-run stderr summary and `akm improve report`.
  */
 
+import { processSpec } from "../../core/config/engine-semantics";
 import type { LlmUsageCrossTabRow } from "../health/types";
-import type { AutonomyLane, GatedLane } from "./autonomy-gate";
+import type { GatedLane } from "./autonomy-gate";
 import {
   eligibleRefCount,
   type ImproveProcessName,
@@ -19,11 +20,6 @@ import {
   type ResolvedImprovePlan,
 } from "./improve-strategies";
 import type { DistillSkippedAggregate, ImproveActionResult, ImproveEligibleRef } from "./improve-types";
-
-/** The autonomy lane gating each model-calling process, if any. */
-const AUTONOMY_LANE_BY_PROCESS: Partial<Record<ImproveProcessName, AutonomyLane>> = {
-  memoryInference: "memoryInference",
-};
 
 export interface UsageReportNoCallRow {
   process: string;
@@ -66,7 +62,7 @@ export function deriveNoCallReason(args: {
 }): string | undefined {
   const { row } = args;
   if (row.unavailable) return "engine_unavailable";
-  const lane = AUTONOMY_LANE_BY_PROCESS[row.process];
+  const lane = processSpec(row.process).autonomyLane;
   const laneGated = lane !== undefined && args.autonomyGated.some((gated) => gated.lane === lane);
   if (!row.enabled) return laneGated ? "autonomy_gated" : undefined;
   if (args.eligibleRefs === 0 && args.strategyFilteredRefsCount > 0) return "strategy_filtered_all_passes";

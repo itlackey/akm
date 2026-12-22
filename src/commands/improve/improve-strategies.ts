@@ -14,8 +14,8 @@ import { ImproveProfileConfigSchema } from "../../core/config/config-schema";
 import { deepMergeConfig } from "../../core/config/deep-merge";
 import {
   BUILTIN_IMPROVE_STRATEGY_NAMES,
-  IMPROVE_ENGINE_PROCESSES,
   IMPROVE_PROCESS_NAMES,
+  processSpec,
   REMOVED_IMPROVE_STRATEGY_NAMES,
 } from "../../core/config/engine-semantics";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
@@ -79,15 +79,13 @@ export function shouldSkipRef(
   return { skip: false, reason: "" };
 }
 
-const REF_SCOPED_PROCESSES = new Set(["reflect", "distill", "consolidate"]);
-
 /** How many refs a ref-scoped process would act on (`undefined` for any other process). */
 export function eligibleRefCount(
   refs: readonly Pick<ImproveEligibleRef, "ref" | "type">[],
   process: string,
   strategy: ImproveProfileConfig,
 ): number | undefined {
-  if (!REF_SCOPED_PROCESSES.has(process)) return undefined;
+  if (!Object.hasOwn(DEFAULT_ALLOWED_TYPES, process)) return undefined;
   const name = process as "reflect" | "distill" | "consolidate";
   return refs.filter((entry) => !shouldSkipRef(entry, name, strategy).skip).length;
 }
@@ -171,7 +169,7 @@ export type ImproveProcessName = (typeof IMPROVE_PROCESS_NAMES)[number];
  * for each: every process that makes a model call but triage, whose connection or harness is its judgment's.
  */
 export const MODEL_CALLING_PROCESSES: ReadonlySet<ImproveProcessName> = new Set(
-  IMPROVE_ENGINE_PROCESSES.filter((name) => name !== "triage"),
+  IMPROVE_PROCESS_NAMES.filter((name) => processSpec(name).modelCalls === "own"),
 );
 
 export interface ResolvedImproveProcess {
