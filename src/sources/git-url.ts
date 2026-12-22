@@ -51,7 +51,7 @@ export function parseGitRepoUrl(rawUrl: string): ParsedRepoUrl {
     throw new ConfigError(`Git provider URL is not valid: "${rawUrl}"`);
   }
 
-  // GitHub web URLs: extract a clean clone URL and optional branch from /tree/<ref>
+  // GitHub web URLs: extract a clean clone URL and optional ref from #<ref> or /tree/<ref>
   if (parsed.hostname === "github.com" && parsed.protocol === "https:") {
     const segments = parsed.pathname.split("/").filter(Boolean);
     if (segments.length < 2) {
@@ -65,11 +65,26 @@ export function parseGitRepoUrl(rawUrl: string): ParsedRepoUrl {
       throw new ConfigError(`Unsupported repository URL: "${rawUrl}"`);
     }
 
+    // A `#<ref>` wins over `/tree/<ref>`; the registry parser reads a pasted address the same way.
+    let rawRef = "";
+    try {
+      rawRef = parsed.hash
+        ? decodeURIComponent(parsed.hash.slice(1))
+        : segments[2] === "tree" && segments.length >= 4
+          ? segments.slice(3).join("/")
+          : "";
+    } catch {
+      throw new ConfigError(`Git provider URL has an unusable ref: "${rawUrl}"`);
+    }
     let ref: string | null = null;
-    if (segments[2] === "tree" && segments.length >= 4) {
-      const rawRef = sanitizeString(segments.slice(3).join("/"), 255);
-      if (rawRef && !rawRef.includes("..") && /^[A-Za-z0-9._/-]+$/.test(rawRef)) {
-        ref = rawRef;
+    if (rawRef) {
+      ref = sanitizeString(rawRef, 255);
+      if (!ref || ref.includes("..") || !/^[A-Za-z0-9._/-]+$/.test(ref)) {
+        throw new ConfigError(
+          `Git provider URL has an unusable ref "${rawRef}": "${rawUrl}"`,
+          "INVALID_CONFIG_FILE",
+          "A ref is a branch, tag or full commit hash of letters, digits, '.', '_', '-' and '/', with no '..'.",
+        );
       }
     }
 
