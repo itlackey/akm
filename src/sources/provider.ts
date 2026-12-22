@@ -46,7 +46,7 @@ interface WebsiteMirrorOptions {
  */
 export type EnsureWebsiteMirror = (config: SourceConfigEntry, options?: WebsiteMirrorOptions) => Promise<unknown>;
 
-/** Options accepted by {@link SourceProvider.sync}. */
+/** Options accepted by the website provider's `sync()`. */
 export interface SyncOptions {
   /** Bypass the cache-freshness TTL and re-fetch unconditionally. */
   force?: boolean;
