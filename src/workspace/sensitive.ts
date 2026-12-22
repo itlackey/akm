@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { deriveCanonicalAssetName } from "../core/asset/asset-placement";
+import { heldAssetRef } from "../core/asset/asset-ref";
 import { protectedTypeOf } from "../core/assets/files";
 import { assetRevision as digest } from "../core/assets/read";
 import {
@@ -73,7 +74,7 @@ function selection(input: SensitiveSelector): { type: Kind; ref: string } {
   const dir = type === "env" ? "env" : "secrets";
   const name = deriveCanonicalAssetName(type, dir, input.file as string);
   if (!name) throw new UsageError("Use an .env filename for an environment file, or a filename under secrets/.");
-  return { type, ref: `${input.bundle}//${dir}/${name}` };
+  return { type, ref: heldAssetRef(input.bundle, `${dir}/${name}`) };
 }
 
 /** An existing env file or secret, found and read through its bundle's adapter. */
@@ -90,7 +91,7 @@ function locate(input: SensitiveSelector) {
     file,
     type,
     relative: asset.entry.key,
-    ref: ref.includes("//") ? ref : `${bundle}//${ref}`,
+    ref: ref.includes("//") ? ref : heldAssetRef(bundle, ref),
     content: () => asset.entry.content(),
   };
 }
@@ -164,7 +165,7 @@ function write(
     return {
       bundle,
       file: found ? found.entry.key : conceptId,
-      ref: `${bundle}//${conceptId}`,
+      ref: heldAssetRef(bundle, conceptId),
       warnings,
       resolution,
     };

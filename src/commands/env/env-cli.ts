@@ -120,6 +120,7 @@ const envCreateCommand = defineJsonCommand({
 });
 
 const envPathCommand = defineJsonCommand({
+  formatExempt: true,
   meta: {
     name: "path",
     description:
@@ -146,10 +147,9 @@ const envPathCommand = defineJsonCommand({
     // F3/B3: this stdout write IS the payload — a bare absolute path for
     // shell substitution (`$(akm env path <ref>)`, Docker `_FILE` /
     // `--env-file`) — not a field inside a result envelope. `env path` is
-    // now declared format-exempt (src/output/format-exempt.ts, same
-    // classification as `env run`/`secret run`/`help`), so `--format`
-    // WARNS rather than doing anything to this write (src/cli.ts's startup
-    // `isFormatExemptCommand` check). An earlier version of this fix routed
+    // declared `formatExempt` (like `env run`/`secret run`/`help`), so
+    // `--format` WARNS rather than doing anything to this write (src/cli.ts's
+    // startup check). An earlier version of this fix routed
     // this through `output()` with a `{ path }` envelope so `--format`
     // "worked" — but the CLI's process-wide default format is `json`, so a
     // bare `akm env path <ref>` (exactly how `$(akm env path foo)` is
@@ -270,6 +270,8 @@ function parseKeyListFlag(raw: string | undefined): string[] | undefined {
 }
 
 const envRunCommand = defineJsonCommand({
+  formatExempt: true,
+  childCommandTail: true,
   meta: {
     name: "run",
     description:
@@ -338,6 +340,7 @@ const envRemoveCommand = defineJsonCommand({
 });
 
 export const envCommand = defineGroupCommand({
+  help: { section: "ASSETS", order: 40 },
   meta: {
     name: "env",
     description:

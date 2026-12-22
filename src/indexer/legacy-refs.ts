@@ -15,6 +15,7 @@
  */
 
 import { stashDirFor } from "../core/asset/asset-placement";
+import { heldAssetRef } from "../core/asset/asset-ref";
 import type { Database } from "../storage/database";
 import type { RefMove } from "./ref-moves";
 
@@ -22,7 +23,7 @@ import type { RefMove } from "./ref-moves";
 export function legacyRefMove(bundleId: string, type: string, conceptId: string): RefMove | undefined {
   const dir = stashDirFor(type);
   if (dir === undefined || conceptId.startsWith(`${dir}/`)) return undefined;
-  return { oldItemRef: `${bundleId}//${dir}/${conceptId}`, newItemRef: `${bundleId}//${conceptId}` };
+  return { oldItemRef: heldAssetRef(bundleId, `${dir}/${conceptId}`), newItemRef: heldAssetRef(bundleId, conceptId) };
 }
 
 /** Re-key the `entries` row the old ref names, in place, when the same file holds it. Returns whether one moved. */

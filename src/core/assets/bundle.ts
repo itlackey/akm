@@ -26,6 +26,7 @@ import type {
 import { bundleAdapterId } from "../adapter/detect-adapter";
 import { bundleOf, requireAdapter } from "../adapter/registry";
 import type { AssetEdit, Bundle, Diagnostic, IndexDocument, ValidateContext } from "../adapter/types";
+import { heldAssetRef } from "../asset/asset-ref";
 import { type AkmConfig, loadConfig } from "../config/config";
 import { readCredential } from "../env-secret-ref";
 import { ConfigError, UsageError, type UsageErrorCode } from "../errors";
@@ -124,7 +125,7 @@ export class AssetBundle {
     return readUsableIndex((db) => {
       const row = db
         .prepare("SELECT document_json FROM entries WHERE item_ref = ?")
-        .get(`${this.name}//${conceptId}`) as { document_json: string } | undefined;
+        .get(heldAssetRef(this.name, conceptId)) as { document_json: string } | undefined;
       return row ? (JSON.parse(row.document_json) as IndexDocument).locator : undefined;
     }, undefined);
   }

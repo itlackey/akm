@@ -60,6 +60,7 @@ import { REFLECT_ALLOWED_TYPES } from "./improve-strategies";
 import type { AkmReflectFailure, AkmReflectResult } from "./improve-types";
 import { recordLedgerAttempt, stateKey } from "./ledger";
 import { enrichesMemory, proposeMemoryTags, withEnrichedPatch } from "./memory-enrichment";
+import { routeQualityVerdict } from "./quality-route";
 import {
   bodyHasH1,
   classifyReflectChange,
@@ -77,7 +78,6 @@ import {
   callStageOnce,
   errMessage,
   mintProposal,
-  type QualityJudgeResult,
   rejectedProposalContext,
   resolveQualityGateJudge,
   runReflectQualityJudge,
@@ -904,41 +904,30 @@ async function finalizeReflectProposal(args: {
   // A defect no judge needs to weigh is refused before any judge call, whether or not the gate is on.
   const defect = findReflectDefect(assetContent, content, options.defectFilter);
   if (defect) return refuse(defect, { reflectDefect: defect }, `Reflect proposal refused before the judge: ${defect}`);
-  let verdict: QualityJudgeResult | undefined;
-  let judgeFailed = false;
-  let judgeUncertain = false;
-  if (judge.enabled) {
-    verdict = await runReflectQualityJudge(run.config, content, assetContent, feedback, options.chat, {
-      runnerSelectionFrozen: true,
-      ref: payload.ref,
-      ...(judge.runner ? { llmRunner: judge.runner } : {}),
-      ...(Object.hasOwn(options, "timeoutMs") ? { timeoutMs: options.timeoutMs } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
-      onNotices: run.notices.add,
-    });
-    // A judge that timed out, errored or replied unparseably gave no verdict: a person reviews the revision.
-    judgeFailed = verdict.reviewNeeded === true && verdict.score === -1;
-    // A real score the judge marks for review is uncertain, not bad: a person decides, and no window is recorded.
-    judgeUncertain = verdict.reviewNeeded === true && !judgeFailed;
-    if (!verdict.pass && !judgeFailed && !judgeUncertain) {
-      return refuse(
-        verdict.reason,
-        {
-          qualityScore: verdict.score,
-          qualityReason: verdict.reason,
-          ...(verdict.criteria ? { qualityCriteria: verdict.criteria } : {}),
-        },
-        `Reflect proposal quality gate rejected: score=${verdict.score}, reason="${verdict.reason}"`,
-      );
-    }
+  const verdict = judge.enabled
+    ? await runReflectQualityJudge(run.config, content, assetContent, feedback, options.chat, {
+        runnerSelectionFrozen: true,
+        ref: payload.ref,
+        ...(judge.runner ? { llmRunner: judge.runner } : {}),
+        ...(Object.hasOwn(options, "timeoutMs") ? { timeoutMs: options.timeoutMs } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+        onNotices: run.notices.add,
+      })
+    : undefined;
+  const routed = routeQualityVerdict(verdict, judge.skippedNoJudge);
+  if (routed.route === "reject") {
+    return refuse(
+      routed.verdict.reason,
+      {
+        qualityScore: routed.verdict.score,
+        qualityReason: routed.verdict.reason,
+        ...(routed.verdict.criteria ? { qualityCriteria: routed.verdict.criteria } : {}),
+      },
+      `Reflect proposal quality gate rejected: score=${routed.verdict.score}, reason="${routed.verdict.reason}"`,
+    );
   }
+  const { judgeFailed, judgeUncertain } = routed;
 
-  const reviewReasons = [
-    ...(judge.skippedNoJudge ? ["no-judge-configured"] : []),
-    ...(judgeFailed ? ["judge-error"] : []),
-    ...(judgeUncertain ? ["judge-uncertain"] : []),
-  ];
-  const gateReview = judgeFailed || judgeUncertain;
   const proposal = mintProposal(
     run.stash,
     options.ctx,
@@ -952,14 +941,11 @@ async function finalizeReflectProposal(args: {
       ...(options.eligibilitySource ? { eligibilitySource: options.eligibilitySource } : {}),
       ...(options.itemRef ? { itemRef: options.itemRef, attemptedRefs: [options.itemRef] } : {}),
     },
-    reviewReasons.length > 0
+    routed.review
       ? {
           review: {
-            reason: reviewReasons.join("+"),
-            // The quality gate's hand-off to a person, as distill's: the triage drain leaves it alone.
-            gate: gateReview ? "quality-gate" : "reflect",
-            ...(gateReview && verdict?.criteria ? { scores: verdict.criteria } : {}),
-            ...(gateReview && verdict?.reason ? { judgeReason: verdict.reason } : {}),
+            ...routed.review,
+            ...(verdict?.reviewNeeded && verdict.reason ? { judgeReason: verdict.reason } : {}),
           },
         }
       : { judged: verdict },

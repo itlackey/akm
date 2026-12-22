@@ -5,7 +5,6 @@ import {
   unregisterRegistryProvider,
 } from "../src/registry/factory";
 import type { RegistryProviderFactory } from "../src/registry/providers/types";
-import { resolveSourceProviderFactory } from "../src/sources/provider-factory";
 
 describe("provider-registry", () => {
   test("resolveRegistryProviderFactory returns null for unknown type", () => {
@@ -39,12 +38,5 @@ describe("provider-registry", () => {
   test("skills-sh is registered after import", async () => {
     await import("../src/registry/providers/skills-sh");
     expect(resolveRegistryProviderFactory("skills-sh")).not.toBeNull();
-  });
-
-  test("source provider factories resolve the four supported kinds and nothing else", () => {
-    for (const kind of ["filesystem", "git", "npm", "website"]) {
-      expect(resolveSourceProviderFactory(kind)).not.toBeNull();
-    }
-    expect(resolveSourceProviderFactory("github")).toBeNull();
   });
 });

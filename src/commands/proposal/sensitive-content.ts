@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import path from "node:path";
+import { isValueBearingType } from "../../core/asset/asset-placement";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { isProtectedPlace, protectedTypeOf } from "../../core/assets/files";
 import { legacyProposalRefType } from "../../proposals/legacy-records";
@@ -13,8 +14,7 @@ function isSensitiveRef(ref: string): boolean {
     const { conceptId } = parseBundleRef(ref);
     const legacyType = legacyProposalRefType(ref);
     return (
-      legacyType === "env" ||
-      legacyType === "secret" ||
+      isValueBearingType(legacyType) ||
       protectedTypeOf(conceptId) !== undefined ||
       isProtectedPlace(path.posix.dirname(conceptId))
     );

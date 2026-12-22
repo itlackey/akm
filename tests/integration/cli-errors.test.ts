@@ -8,7 +8,6 @@ import { GLOBAL_OUTPUT_ARGS } from "../../src/cli/shared";
 import { adapterIds } from "../../src/core/adapter/registry";
 import { ConfigError, NotFoundError, UsageError } from "../../src/core/errors";
 import { MIGRATION_FLOOR } from "../../src/core/migration-floor";
-import { formatExemptSurfaces } from "../../src/output/format-exempt";
 import { runCliCapture } from "../_helpers/cli";
 import { makeSandboxDir, makeStashDir, type SandboxedDir, withEnv } from "../_helpers/sandbox";
 
@@ -904,9 +903,13 @@ describe("GLOBAL_OUTPUT_ARGS coverage guard (R-051)", () => {
   type AnyCittyCommandForTest = Record<string, any>;
 
   interface RunnableCommand {
-    /** Space-joined path, e.g. "log tail" — matches format-exempt.ts's naming. */
+    /** Space-joined path, e.g. "log tail". */
     path: string;
     args: Record<string, unknown>;
+    /** The command or one above it is declared `formatExempt`. */
+    formatExempt: boolean;
+    /** The command owns `--config` as a dynamic input (`configFile: false`). */
+    ownsConfigInput: boolean;
   }
 
   /**
@@ -924,35 +927,37 @@ describe("GLOBAL_OUTPUT_ARGS coverage guard (R-051)", () => {
   function collectTerminalLeafCommands(
     cmd: AnyCittyCommandForTest,
     parentPath: readonly string[] = [],
+    inheritedExempt = false,
   ): RunnableCommand[] {
+    const formatExempt = inheritedExempt || cmd.formatExempt === true;
     const results: RunnableCommand[] = [];
     const subCommands = cmd.subCommands as Record<string, AnyCittyCommandForTest> | undefined;
     const hasSubCommands = !!subCommands && Object.keys(subCommands).length > 0;
     if (typeof cmd.run === "function" && parentPath.length > 0 && !hasSubCommands) {
-      results.push({ path: parentPath.join(" "), args: (cmd.args ?? {}) as Record<string, unknown> });
+      results.push({
+        path: parentPath.join(" "),
+        args: (cmd.args ?? {}) as Record<string, unknown>,
+        formatExempt,
+        ownsConfigInput: cmd.configFile === false,
+      });
     }
     if (subCommands) {
       for (const [key, sub] of Object.entries(subCommands)) {
-        results.push(...collectTerminalLeafCommands(sub, [...parentPath, key]));
+        results.push(...collectTerminalLeafCommands(sub, [...parentPath, key], formatExempt));
       }
     }
     return results;
   }
 
   test("every non-format-exempt terminal leaf declares GLOBAL_OUTPUT_ARGS", () => {
-    const { commands: exemptCommands, subcommands: exemptSubcommands } = formatExemptSurfaces();
     const requiredKeys = Object.keys(GLOBAL_OUTPUT_ARGS);
     const leaves = collectTerminalLeafCommands(main as unknown as AnyCittyCommandForTest);
     expect(leaves.length).toBeGreaterThan(20); // sanity: the walk actually found the tree
 
-    const dynamicConfigInputs = new Set(["run", "workflow run", "task run", "task explain", "doctor explain"]);
     const missing: string[] = [];
-    for (const { path, args } of leaves) {
-      const topLevel = path.split(" ")[0] ?? path;
-      if (exemptCommands.includes(topLevel)) continue;
-      if (exemptSubcommands.includes(path)) continue;
+    for (const { path, args, formatExempt, ownsConfigInput } of leaves) {
+      if (formatExempt) continue;
       const argKeys = new Set(Object.keys(args));
-      const ownsConfigInput = dynamicConfigInputs.has(path);
       const hasAll = requiredKeys.every((key) => (key === "config" && ownsConfigInput) || argKeys.has(key));
       if (!hasAll) missing.push(`akm ${path}`);
     }

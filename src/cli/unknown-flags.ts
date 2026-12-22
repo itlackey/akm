@@ -35,6 +35,7 @@ import { closestMatch } from "../core/closest-match";
 import { UsageError } from "../core/errors";
 import type { ParsedInvocation } from "../core/invocation";
 import { warn } from "../core/warn";
+import type { CommandTraits } from "./command-traits";
 import {
   type CittyArgsDefinitionForScan,
   cittyComparableName,
@@ -42,30 +43,13 @@ import {
   toAliasArray,
 } from "./invocation";
 
-/**
- * Commands that must never refuse on an unrecognized flag or a stray
- * positional — `akm info` warns and continues instead of exiting 2, the same
- * tolerance a bare `akm help --whatever` already gets for free from its
- * group-command fallback (no resolved subcommand, so this gate stands down
- * entirely). `info` is a leaf command, so it needs an explicit opt-in here
- * instead.
- */
-const TOLERANT_COMMANDS: ReadonlySet<string> = new Set(["info", "doctor info"]);
-
 /** The structural subset of a citty command this module reads. */
-export interface FlagScanCommand {
+export interface FlagScanCommand extends CommandTraits {
   readonly args?: Record<
     string,
     { readonly type?: string; readonly alias?: string | readonly string[]; readonly hidden?: boolean }
   >;
   readonly subCommands?: Record<string, FlagScanCommand> | undefined;
-  /**
-   * `false` when the command owns a dynamic namespace of named inputs (a workflow's parameters, a task's inputs),
-   * which may include `config`: `--config` after the command is then an input, not the file selector, and its long
-   * options are not rejected by the generic flag scan. The command checks them against the frozen plan or task
-   * source's own contract from inside its body, where `runWithJsonErrors` renders the JSON envelope.
-   */
-  readonly configFile?: false;
 }
 
 /** The command a flag scan resolves `path` to, as the root of its tree. */
@@ -287,19 +271,16 @@ function throwUnknownFlag(shown: string, attempted: string, known: KnownArgs): n
   );
 }
 
-/** The {@link TOLERANT_COMMANDS} counterpart to {@link throwUnknownFlag}: report, don't refuse. */
+/** The counterpart, for a command with `tolerantFlags`, to {@link throwUnknownFlag}: report, don't refuse. */
 function warnUnknownFlag(shown: string, known: KnownArgs): void {
   warn(`[akm ${known.path.join(" ")}] ignoring unknown flag "${shown}" — run with --help to see its accepted flags.`);
 }
-
-/** The commands whose tokens after their target (a ref or a task id) are checked by the command, which knows what that target declares. */
-const CHECKED_AFTER_TARGET: ReadonlySet<string> = new Set(["run", "task run", "task explain", "doctor explain"]);
 
 /**
  * Throw a {@link UsageError} naming the first flag the resolved command does
  * not declare. Returns silently when every flag is known.
  *
- * `untilTarget` is the pre-dispatch gate's: for {@link CHECKED_AFTER_TARGET} it checks only up to the target, and the
+ * `untilTarget` is the pre-dispatch gate's: for a command with `checksOwnFlags` it checks only up to the target, and the
  * command checks the rest from inside its body, where a failure is rendered as the command's own error.
  */
 export function assertKnownFlags(
@@ -310,7 +291,7 @@ export function assertKnownFlags(
   let ownArgs = rawArgs;
   const known = collectKnownArgs(root, rawArgs);
   if (!known.resolved) return;
-  if (options.untilTarget === true && CHECKED_AFTER_TARGET.has(known.path.join(" "))) {
+  if (options.untilTarget === true && known.command.checksOwnFlags === true) {
     const target = findCittyTopLevelCommandIndex(
       known.commandArgs,
       (known.command.args ?? {}) as CittyArgsDefinitionForScan,
@@ -318,7 +299,7 @@ export function assertKnownFlags(
     if (target >= 0) ownArgs = ownArgs.slice(0, rawArgs.length - known.commandArgs.length + target + 1);
   }
   const dynamicWorkflowParams = known.command.configFile === false;
-  const tolerant = TOLERANT_COMMANDS.has(known.path.join(" "));
+  const tolerant = known.command.tolerantFlags === true;
 
   for (let i = 0; i < ownArgs.length; i += 1) {
     const token = ownArgs[i] as string;
@@ -380,27 +361,6 @@ export function assertKnownFlags(
   }
 }
 
-/** The flag that takes the value, for a command where a positional is an easy mistake for it. */
-const POSITIONAL_FLAG: Readonly<Record<string, string>> = { "bundle create": "--dir", setup: "--dir" };
-
-/**
- * Commands whose handler reads `args._` itself: `proposal accept` and
- * `proposal reopen` take any number of ids, `migrate apply` and `migrate status` any number of task and workflow
- * files, and `show` and `doctor prompt`
- * refuse an extra token with a message of their own.
- */
-const OWN_POSITIONALS: ReadonlySet<string> = new Set([
-  "proposal accept",
-  "proposal reopen",
-  "migrate apply",
-  "migrate status",
-  "show",
-  "doctor prompt",
-]);
-
-/** Commands whose `--` tail is the child command to run, not positionals of their own. */
-const CHILD_COMMAND_TAIL: ReadonlySet<string> = new Set(["exec", "env run", "secret run"]);
-
 /** The tokens citty collects as positionals: neither a flag nor the value of a declared value flag. */
 function positionalsIn(args: readonly string[], valueFlags: ReadonlySet<string>): string[] {
   const found: string[] = [];
@@ -432,7 +392,7 @@ export function assertNoStrayPositionals(root: FlagScanCommand, rawArgs: readonl
   if (known.path[0] === "help") return;
   const command = known.path.join(" ");
   // A dynamic input's value (`--scope all`) is not a positional, and only the command knows its inputs.
-  if (known.command.configFile === false || OWN_POSITIONALS.has(command)) return;
+  if (known.command.configFile === false || known.command.ownPositionals) return;
 
   const declared = Object.values(known.command.args ?? {}).filter((def) => def.type === "positional").length;
   const separator = known.commandArgs.indexOf("--");
@@ -441,17 +401,17 @@ export function assertNoStrayPositionals(root: FlagScanCommand, rawArgs: readonl
     known.valueFlags,
   );
   // After `--` every token is a positional, which citty assigns like any other (`akm bundle remove -- <name>`).
-  if (separator !== -1 && !CHILD_COMMAND_TAIL.has(command)) given.push(...known.commandArgs.slice(separator + 1));
+  if (separator !== -1 && !known.command.childCommandTail) given.push(...known.commandArgs.slice(separator + 1));
   if (given.length <= declared) return;
 
   const got = given.map((token) => `"${token}"`).join(" ");
-  if (TOLERANT_COMMANDS.has(command)) {
+  if (known.command.tolerantFlags) {
     warn(`[akm ${command}] ignoring positional argument ${got} — it takes none.`);
     return;
   }
   const help = `Run \`akm ${command} --help\` to see what it accepts.`;
   if (declared === 0) {
-    const flag = POSITIONAL_FLAG[command];
+    const flag = known.command.positionalFlag;
     throw new UsageError(
       `akm ${command} takes no positional arguments, but got ${got}.`,
       "INVALID_FLAG_VALUE",

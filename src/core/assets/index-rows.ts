@@ -21,6 +21,7 @@ import { deleteEntriesByIds } from "../../storage/repositories/index-entries-rep
 import { isSqliteContentionError } from "../../storage/sqlite-transaction";
 import { fileContextOfEntry } from "../adapter/directory/file-context";
 import type { IndexDocument } from "../adapter/types";
+import { heldAssetRef } from "../asset/asset-ref";
 import { loadConfig } from "../config/config";
 import { assetNotFound, isDataDirUnreadableError, TransientError } from "../errors";
 import { addIndexOnMissRefs } from "../index-on-miss";
@@ -242,7 +243,7 @@ export function forgetIndexedAsset(bundle: AssetBundle, conceptId: string): bool
         try {
           const rows = usable.db
             .prepare("SELECT id FROM entries WHERE item_ref = ?")
-            .all(`${bundle.name}//${conceptId}`);
+            .all(heldAssetRef(bundle.name, conceptId));
           deleteEntriesByIds(
             usable.db,
             (rows as Array<{ id: number }>).map((row) => row.id),

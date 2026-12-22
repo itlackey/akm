@@ -14,7 +14,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { parseBundleRef } from "../asset/asset-ref";
+import { heldAssetRef, parseBundleRef } from "../asset/asset-ref";
 import { compareCodePoints } from "../common";
 import { assetNotFound, ConfigError, UsageError } from "../errors";
 import { presentationFor } from "../type-presentation";
@@ -49,7 +49,7 @@ function secretNameOf(entry: string): string | undefined {
 /** The secret `conceptId` names. The facade reads the asset before it changes it, so an id outside `secrets/` is never asked of an adapter. */
 function requireSecretName(bundle: string, conceptId: string): string {
   const name = secretNameOf(conceptId);
-  if (name === undefined) throw assetNotFound(`${bundle}//${conceptId}`);
+  if (name === undefined) throw assetNotFound(heldAssetRef(bundle, conceptId));
   return name;
 }
 
@@ -275,7 +275,7 @@ export abstract class SecretManagerAdapterBase implements BundleAdapter {
     const name = secretNameOf(entry.key);
     if (name === undefined) return null;
     return {
-      ref: `${b.id}//${entry.key}`,
+      ref: heldAssetRef(b.id, entry.key),
       bundle: b.id,
       conceptId: entry.key,
       // An entry is its name and where the store holds it: an unchanged listing rewrites no row.
@@ -291,13 +291,13 @@ export abstract class SecretManagerAdapterBase implements BundleAdapter {
   private findings(b: Bundle, held: Store): Diagnostic[] {
     return [
       ...held.invalid.map(({ name, id }) => ({
-        ref: `${b.id}//${secretEntryPath(name)}`,
+        ref: heldAssetRef(b.id, secretEntryPath(name)),
         issue: "invalid-name",
         detail: `The entry "${name}" (${id}) is not a name a secret can have, so it is not listed. Rename it in ${this.what}.`,
         fixed: false as const,
       })),
       ...held.shadowed.map(({ name, winner, ignored }) => ({
-        ref: `${b.id}//${secretEntryPath(name)}`,
+        ref: heldAssetRef(b.id, secretEntryPath(name)),
         issue: "shadowed-spelling",
         detail: `"${secretEntryPath(name)}" is held by more than one entry; ${winner.id} is used and ${ignored.map((item) => item.id).join(", ")} ignored. Remove the ignored ${ignored.length === 1 ? "entry" : "entries"}.`,
         fixed: false as const,
@@ -324,7 +324,7 @@ export abstract class SecretManagerAdapterBase implements BundleAdapter {
     const existing = this.findSecret(location, name, options.locator);
     if (existing && !options.replace) {
       throw new Error(
-        `Adapter "${this.id}" will not create "${b.id}//${secretEntryPath(name)}" over an existing secret without \`replace\`; the asset facade checks \`exclusive\` first.`,
+        `Adapter "${this.id}" will not create "${heldAssetRef(b.id, secretEntryPath(name))}" over an existing secret without \`replace\`; the asset facade checks \`exclusive\` first.`,
       );
     }
     const stored = this.writing(location, () => this.storeSecret(location, name, Buffer.from(asset.content), existing));
@@ -335,7 +335,7 @@ export abstract class SecretManagerAdapterBase implements BundleAdapter {
     const location = this.locationOf(b);
     const name = requireSecretName(b.id, conceptId);
     const existing = this.findSecret(location, name, options.locator);
-    if (!existing) throw assetNotFound(`${b.id}//${conceptId}`);
+    if (!existing) throw assetNotFound(heldAssetRef(b.id, conceptId));
     const stored = this.writing(location, () => this.storeSecret(location, name, Buffer.from(content), existing));
     return this.change(name, content, stored);
   }
@@ -344,7 +344,7 @@ export abstract class SecretManagerAdapterBase implements BundleAdapter {
     const location = this.locationOf(b);
     const name = requireSecretName(b.id, conceptId);
     const existing = this.findSecret(location, name, options.locator);
-    if (!existing) throw assetNotFound(`${b.id}//${conceptId}`);
+    if (!existing) throw assetNotFound(heldAssetRef(b.id, conceptId));
     this.writing(location, () => this.deleteSecret(location, existing));
     return [this.change(name)];
   }

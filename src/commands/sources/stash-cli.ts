@@ -16,8 +16,8 @@
  */
 
 import path from "node:path";
-import { defineCommand } from "citty";
 import * as p from "../../cli/clack";
+import { defineCommand } from "../../cli/command-traits";
 import { defineJsonCommand, GLOBAL_OUTPUT_ARGS, output, parseAllFlagValues, runWithJsonErrors } from "../../cli/shared";
 import { assertFlatAssetName } from "../../core/asset/asset-create";
 import { placementTypes } from "../../core/asset/asset-placement";
@@ -51,6 +51,7 @@ import { akmClone } from "./source-clone";
 const EMBEDDED_BATCH_PROGRESS_PATTERN = /^Embedded \d+\/\d+ entries\.$/;
 
 export const indexCommand = defineCommand({
+  help: { section: "SYSTEM", order: 20 },
   meta: { name: "index", description: "Build search index (incremental by default; --full forces full reindex)" },
   args: {
     // `index` is a raw `defineCommand` (not `defineJsonCommand`), so it
@@ -174,6 +175,7 @@ export const indexCommand = defineCommand({
 });
 
 export const infoCommand = defineJsonCommand({
+  tolerantFlags: true,
   meta: { name: "info", description: "Show system capabilities, configuration, and index stats" },
   run() {
     // `akm info` must behave like a help command: always exit 0 with a
@@ -199,6 +201,7 @@ export const infoCommand = defineJsonCommand({
 });
 
 export const importKnowledgeCommand = defineJsonCommand({
+  help: { section: "ASSETS", order: 10 },
   meta: {
     name: "import",
     description: "Import a document, explicit asset ref, or typed task file",

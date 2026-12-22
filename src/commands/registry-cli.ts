@@ -16,6 +16,7 @@ import { stderr } from "../core/stdio";
 import { warn } from "../core/warn";
 
 export const registryCommand = defineGroupCommand({
+  help: { section: "SYSTEM", order: 90 },
   meta: { name: "registry", description: "Manage bundle registries" },
   subCommands: {
     list: defineJsonCommand({

@@ -3,7 +3,7 @@
  *
  * Bundle adapters are the one layer that reads and writes assets. Code outside it works with assets through the
  * facade in `src/core/assets/` and never learns which adapter holds one, where, or under what file name. This script
- * counts what still breaks that, in thirteen rules, over `src/` and `desktop/src/lib/server/` (outside
+ * counts what still breaks that, in fourteen rules, over `src/` and `desktop/src/lib/server/` (outside
  * `src/core/adapter/` and `src/core/assets/`, except where a rule says otherwise). The migrator rewrites old-shape
  * files below the adapters on purpose, so only the SQL rule applies in `src/migrate/`:
  *
@@ -37,6 +37,9 @@
  *   entry-file-logic `entry.file` as an operand of a comparison, or as a map/set key (`get set has delete add`, `m[entry.file]`,
  *                    `{ [entry.file]: x }`). A `display` or `exec` exemption does not cover it: display is print/format only.
  *                    A test against `undefined` is not logic: a file-less asset has no path to show or run (§7.3).
+ *   ref-spelling     a ref built by hand: a template `${a}//${b}` or a string addition `a + "//" + b`. `heldAssetRef` formats
+ *                    a ref (`makeBundleRef` when the input needs checking); only its home, `REF_SPELLING_HOME`, spells `//`.
+ *                    No exemption is accepted.
  *
  * A line may carry `// asset-io: <reason>` (same line, or a comment line before it) for access that is not an
  * asset: the reason is one word from REASONS, optionally followed by text. Each rule accepts only the reasons in
@@ -70,6 +73,7 @@ const RULES = [
   "store-sniff",
   "storage-sql",
   "entry-file-logic",
+  "ref-spelling",
 ] as const;
 export type Rule = (typeof RULES)[number];
 /** One violation: where, which rule, the line, and what it was (the callee, module, literal or export name). */
@@ -81,6 +85,8 @@ const SCAN_ROOTS = ["src", "desktop/src/lib/server"];
 const ADAPTER_LAYER = ["src/core/adapter/", "src/core/assets/"];
 /** The migrator: it converts files written in old shapes, so it reads and writes them directly. */
 const MIGRATOR = "src/migrate/";
+/** The one module that spells a ref: `heldAssetRef` and `makeBundleRef` join the bundle and the concept id here. */
+const REF_SPELLING_HOME = "src/core/asset/asset-ref.ts";
 /** What may import `src/core/adapter/**` modules: the layer, and the recognition helpers in `src/indexer/passes/metadata.ts`. */
 const ADAPTER_IMPORT_LAYER = [...ADAPTER_LAYER, "src/indexer/passes/metadata.ts"];
 /**
@@ -150,7 +156,8 @@ function reasonsFor(rule: Rule): readonly string[] {
   if (rule === "adapter-import") return ["base", "deprecated"];
   if (rule === "store-sniff") return ["config", "deprecated"];
   if (rule === "facade-reexport") return ["files-view"];
-  if (rule === "facade-export" || rule === "entry-file-logic" || rule === "storage-sql") return [];
+  if (rule === "facade-export" || rule === "entry-file-logic" || rule === "storage-sql" || rule === "ref-spelling")
+    return [];
   return ["deprecated"];
 }
 
@@ -340,6 +347,20 @@ function lastName(node: ts.Expression): string | undefined {
   return undefined;
 }
 
+/** `${a}//${b}` (a template part that is exactly `//` between two interpolations) or `a + "//" + b`. */
+function isHandBuiltRef(node: ts.Node): boolean {
+  if (ts.isTemplateExpression(node)) {
+    return node.templateSpans.slice(0, -1).some((span) => span.literal.text === "//");
+  }
+  return (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+    ts.isStringLiteralLike(node.right) &&
+    node.right.text === "//" &&
+    isStringAddition(node.parent)
+  );
+}
+
 /** The names a statement exports, with the line of each. */
 function exportedNames(source: ts.SourceFile): Array<[name: string, line: number]> {
   const out: Array<[string, number]> = [];
@@ -497,6 +518,7 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
         const callee = ioOk ? undefined : ioKey(node, fsFrom);
         if (callee) report(node, "asset-io", callee);
       }
+      if (file !== REF_SPELLING_HOME && isHandBuiltRef(node)) report(node, "ref-spelling", "//");
       const specifier = moduleSpecifier(node);
       if (specifier?.startsWith(".")) {
         const target = path

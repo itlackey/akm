@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { parseBundleRef } from "../core/asset/asset-ref";
+import { heldAssetRef, parseBundleRef } from "../core/asset/asset-ref";
 import { parseBuiltinCommandAction } from "../core/builtin-action";
 import type { AkmConfig } from "../core/config/config-types";
 import { SHIPPED_ALIAS } from "../core/config/model-aliases";
@@ -171,7 +171,7 @@ function defaultSourceLoader(
 
 function qualifyCommandSelectedPersona(selector: string, command: AdapterRenderedCommandSource | undefined): string {
   if (!command || selector.includes("//")) return selector;
-  return `${command.identity.bundle}//${selector}`;
+  return heldAssetRef(command.identity.bundle, selector);
 }
 
 export async function prepareCommandInvocation(

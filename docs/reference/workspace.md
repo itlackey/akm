@@ -954,6 +954,33 @@ platform improve runs on (`null` for a connection, or nowhere); and `scheduled`,
 }
 ```
 
+## `plugins.state` and `plugins.installPlan`
+
+How a host that runs the agent programs itself (Desktop) learns what a harness has of the akm plugin and what installing
+it takes. akm decides what to ask and how to read the answer, from the same table that drives `akm upgrade`; the host
+runs the program, so it keeps its own PATH, environment, process group and time limits. Both only read, and both reject
+when the harness fails, answers something unrecognised, or is an OpenCode of an unsupported major.
+
+Input, for both:
+
+```json
+{ "harness": "claude", "version": "2.1.0", "env": {}, "run": "async (args) => stdout" }
+```
+
+`harness` is `claude`, `codex` or `opencode`. `version` is what the harness reports: for `opencode` its major picks
+`akm-opencode` (1) or `akm-opencode-v2` (2). `env` is the harness's own environment; only OpenCode's config lookup reads it
+(`OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG`, `XDG_CONFIG_HOME`, `HOME`). `run(args)` runs that harness's program with the
+arguments and returns its standard output. `plugins.installPlan` also takes `channel` (`latest` or `next`).
+
+`plugins.state` returns `{ state, version?, spec?, file? }`. `state` is `missing`, `disabled` (Claude Code, for the
+user-scope or unscoped installation), `installed` (Claude Code and Codex, with `version`) or `configured` (OpenCode,
+with the package `spec` its global config names and the `file` that names it). It rejects for an OpenCode config that
+cannot be read or has a plugin key that is not a list.
+
+`plugins.installPlan` returns `{ steps, keepsMarketplace }`. `steps` are argument lists for the harness's own program,
+to run in order. `keepsMarketplace` is true when the akm-plugins marketplace is already registered: the plan then does
+not add it, and it keeps the channel it follows.
+
 ## Workspace actions
 
 The other writing operations. Each takes the input shown, applies the operation named, and keeps the guards of the

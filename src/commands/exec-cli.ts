@@ -25,6 +25,9 @@ function definedEntries(env: Record<string, string | undefined>): Record<string,
 
 /** `akm exec`: any program, with env assets and secrets injected. Experimental and off by default. `akm run` is the same for an akm asset. */
 export const execCommand = defineJsonCommand({
+  help: { section: "AUTOMATION", order: 20 },
+  formatExempt: true,
+  childCommandTail: true,
   meta: {
     name: "exec",
     description:

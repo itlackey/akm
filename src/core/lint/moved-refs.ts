@@ -8,6 +8,7 @@
  * carries the new ref, and `--fix` rewrites it: only a ref with a recorded move is ever rewritten.
  */
 
+import { heldAssetRef } from "../asset/asset-ref";
 import { rewritePathTokens } from "../asset/ref-rewrite";
 import type { EventEnvelope } from "../events-types";
 import { findFenceRegions } from "./markdown-insertion";
@@ -80,6 +81,6 @@ export function rewriteMovedLinks(raw: string, spellings: ReadonlyMap<string, st
   const fenced = new Set<number>();
   for (const { start, end } of findFenceRegions(lines)) for (let i = start; i <= end; i++) fenced.add(i);
   const spell = (bundleId: string | undefined, stem: string) =>
-    spellings.get(bundleId === undefined ? stem : `${bundleId}//${stem}`);
+    spellings.get(bundleId === undefined ? stem : heldAssetRef(bundleId, stem));
   return lines.map((line, index) => (fenced.has(index) ? line : rewritePathTokens(line, spell).text)).join("\n");
 }

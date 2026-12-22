@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * Two hosts share one bare remote (a filesystem-kind git bundle on each). `saveGitStash`
+ * Two hosts share one bare remote (a filesystem-kind git bundle on each). `syncBundle`
  * (`akm sync`) fetches before it pushes, so a remote that another host moved is brought in:
  * fast-forward when it can, a plain `git merge` otherwise. A merge that conflicts is aborted,
  * the local commit stays, and only the push is skipped.
@@ -15,8 +15,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { saveConfig } from "../../../src/core/config/config";
-import { saveGitStash } from "../../../src/sources/providers/git";
 import { runCliCapture } from "../../_helpers/cli";
+import { syncDir } from "../../_helpers/git-sync";
 import { withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 const tempDirs: string[] = [];
@@ -66,14 +66,14 @@ function setup(): { remote: string; a: string; b: string } {
 
 const syncA = (a: string, file: string, content: string) => {
   fs.writeFileSync(path.join(a, file), content);
-  return saveGitStash(undefined, "host A sync", true, { repoDir: a, paths: [file] });
+  return syncDir("host A sync", true, { repoDir: a, paths: [file] });
 };
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe("saveGitStash across two hosts", () => {
+describe("syncBundle across two hosts", () => {
   test("B pushed first: A fetches, merges, and pushes, so both hosts converge", () => {
     const { remote, a, b } = setup();
     commitFile(b, "from-b.md", "b\n", "host B change");
@@ -90,7 +90,7 @@ describe("saveGitStash across two hosts", () => {
     expect(subjects).toContain("host B change");
 
     // B picks A's change up with its own sync, which has nothing to commit.
-    const second = saveGitStash(undefined, "host B sync", true, { repoDir: b });
+    const second = syncDir("host B sync", true, { repoDir: b });
     expect(second).toMatchObject({ committed: false, pushed: false });
     expect(fs.readFileSync(path.join(b, "from-a.md"), "utf8")).toBe("a\n");
   });
@@ -114,7 +114,7 @@ describe("saveGitStash across two hosts", () => {
     git(a, "push", "origin", "main");
     const before = git(b, "rev-parse", "HEAD");
 
-    const result = saveGitStash(undefined, "host B sync", true, { repoDir: b });
+    const result = syncDir("host B sync", true, { repoDir: b });
 
     expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
     expect(result.output).toContain("fast-forward");
@@ -162,7 +162,7 @@ describe("saveGitStash across two hosts", () => {
     git(b, "push", "origin", "main");
     fs.writeFileSync(path.join(a, "run.md"), "run\n");
 
-    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a, paths: ["run.md"], push: false });
+    const result = syncDir("host A sync", true, { repoDir: a, paths: ["run.md"], push: false });
 
     expect(result).toMatchObject({ committed: true, pushed: false });
     expect(fs.existsSync(path.join(a, "from-b.md"))).toBe(false);
@@ -174,7 +174,7 @@ describe("saveGitStash across two hosts", () => {
       const { remote, a } = setup();
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
 
-      const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+      const result = syncDir("host A sync", true, { repoDir: a });
 
       expect(result).toMatchObject({ committed: false, pushed: true, skipped: false });
       expect(result.output).toBeTruthy();
@@ -186,7 +186,7 @@ describe("saveGitStash across two hosts", () => {
       const { remote, a } = setup();
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
 
-      const result = saveGitStash(undefined, "host A sync", true, { repoDir: a, paths: ["nothing-changed.md"] });
+      const result = syncDir("host A sync", true, { repoDir: a, paths: ["nothing-changed.md"] });
 
       expect(result).toMatchObject({ committed: false, pushed: true });
       expect(git(remote, "rev-parse", "main")).toBe(git(a, "rev-parse", "HEAD"));
@@ -198,7 +198,7 @@ describe("saveGitStash across two hosts", () => {
       git(b, "push", "origin", "main");
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
 
-      const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+      const result = syncDir("host A sync", true, { repoDir: a });
 
       expect(result).toMatchObject({ committed: false, pushed: true });
       expect(git(remote, "rev-parse", "main")).toBe(git(a, "rev-parse", "HEAD"));
@@ -210,7 +210,7 @@ describe("saveGitStash across two hosts", () => {
       const remoteBefore = git(remote, "rev-parse", "main");
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
 
-      const result = saveGitStash(undefined, "host A sync", true, { repoDir: a, push: false });
+      const result = syncDir("host A sync", true, { repoDir: a, push: false });
 
       expect(result).toMatchObject({ committed: false, pushed: false });
       expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
@@ -221,7 +221,7 @@ describe("saveGitStash across two hosts", () => {
       const remoteBefore = git(remote, "rev-parse", "main");
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
 
-      const result = saveGitStash(undefined, "host A sync", false, { repoDir: a });
+      const result = syncDir("host A sync", false, { repoDir: a });
 
       expect(result).toMatchObject({ committed: false, pushed: false });
       expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
@@ -233,7 +233,7 @@ describe("saveGitStash across two hosts", () => {
       git(a, "checkout", "-q", "-b", "topic");
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
 
-      const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+      const result = syncDir("host A sync", true, { repoDir: a });
 
       expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
       expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
@@ -245,7 +245,7 @@ describe("saveGitStash across two hosts", () => {
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
       git(a, "checkout", "--detach");
 
-      const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+      const result = syncDir("host A sync", true, { repoDir: a });
 
       expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
       expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
@@ -258,7 +258,7 @@ describe("saveGitStash across two hosts", () => {
       commitFile(a, "earlier.md", "x\n", "committed outside akm sync");
       const head = git(a, "rev-parse", "HEAD");
 
-      const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+      const result = syncDir("host A sync", true, { repoDir: a });
 
       // Nothing was committed by this call, so callers must not report a new commit.
       expect(result).toMatchObject({ committed: false, pushed: false });
@@ -273,14 +273,14 @@ describe("saveGitStash across two hosts", () => {
     const { remote, a } = setup();
     const remoteBefore = git(remote, "rev-parse", "main");
 
-    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+    const result = syncDir("host A sync", true, { repoDir: a });
 
     expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
     expect(git(remote, "rev-parse", "main")).toBe(remoteBefore);
   });
 });
 
-describe("saveGitStash never loses work it did not write", () => {
+describe("syncBundle never loses work it did not write", () => {
   test("a branch reset after akm checked it, while akm pushes, does not rewrite the remote", () => {
     const { remote, a, b } = setup();
     const seed = git(a, "rev-parse", "HEAD");
@@ -288,7 +288,7 @@ describe("saveGitStash never loses work it did not write", () => {
     commitFile(b, "b2.md", "b2\n", "host B second");
     git(b, "push", "origin", "main");
     const published = git(remote, "rev-parse", "main");
-    expect(saveGitStash(undefined, "host A catches up", true, { repoDir: a }).output).toContain("fast-forward");
+    expect(syncDir("host A catches up", true, { repoDir: a }).output).toContain("fast-forward");
     // A person resets host A to the seed, behind the upstream, once akm has checked the commit it pushes: git runs the
     // pre-push hook inside akm's push.
     fs.writeFileSync(path.join(a, ".git", "hooks", "pre-push"), `#!/bin/sh\ngit reset -q --hard ${seed}\n`, {
@@ -319,7 +319,7 @@ describe("saveGitStash never loses work it did not write", () => {
     git(b, "push", "origin", "main");
     const remoteBefore = git(remote, "rev-parse", "main");
 
-    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a, paths: ["nothing-changed.md"] });
+    const result = syncDir("host A sync", true, { repoDir: a, paths: ["nothing-changed.md"] });
 
     expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
     expect(result.reason).toContain("not pushed:");
@@ -344,7 +344,7 @@ describe("saveGitStash never loses work it did not write", () => {
     git(b, "push", "origin", "main");
     const before = git(a, "rev-parse", "HEAD");
 
-    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+    const result = syncDir("host A sync", true, { repoDir: a });
 
     expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
     expect(result.reason).toContain("not pushed:");
@@ -362,7 +362,7 @@ describe("saveGitStash never loses work it did not write", () => {
     const before = git(a, "rev-parse", "HEAD");
     const remoteBefore = git(remote, "rev-parse", "main");
 
-    const result = saveGitStash(undefined, "host A sync", true, { repoDir: a });
+    const result = syncDir("host A sync", true, { repoDir: a });
 
     expect(result).toMatchObject({ committed: false, pushed: false, skipped: false });
     expect(result.reason).toContain("sign");

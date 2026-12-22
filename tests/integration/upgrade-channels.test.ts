@@ -574,6 +574,25 @@ afterEach(() => cleanup());
   });
 });
 
+(process.platform === "win32" ? describe.skip : describe)("a Claude channel edit that cannot be made", () => {
+  test("check and run refuse with the same message before the CLI is replaced, and change nothing", async () => {
+    write("claude/plugins/known_marketplaces.json", JSON.stringify({ "akm-plugins": { source: { source: "npm" } } }));
+    const broken = read("claude/plugins/known_marketplaces.json");
+    const dependency = deps();
+    const refused = async (check: boolean) =>
+      withEnv(env, () => runUpgrade({ ...opts, check, channel: "next" }, "0.10.1", dependency)).then(
+        () => undefined,
+        (error: Error) => error.message,
+      );
+    const checkMessage = await refused(true);
+    const runMessage = await refused(false);
+    expect(checkMessage).toContain("no Git source whose channel can be switched");
+    expect(checkMessage).toBe(runMessage);
+    expect(dependency.calls).toHaveLength(0);
+    expect(read("claude/plugins/known_marketplaces.json")).toBe(broken);
+  });
+});
+
 (process.platform === "win32" ? describe.skip : describe)("a channel edit that cannot be made", () => {
   test("check and run refuse with the same message and change nothing", async () => {
     write("codex/config.toml", '[marketplaces."akm-plugins"]\nsource = "https://example.test/plugins.git"\n');

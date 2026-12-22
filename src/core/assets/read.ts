@@ -15,7 +15,7 @@ import type { SearchSource } from "../../indexer/search/search-source";
 import type { AssetEntry, BundleListing, PackageFile } from "../adapter/bundle-adapter";
 import { fileContextOfEntry } from "../adapter/directory/file-context";
 import type { FileContext, IndexDocument } from "../adapter/types";
-import { makeBundleRef, parseBundleRef } from "../asset/asset-ref";
+import { heldAssetRef, makeBundleRef, parseBundleRef } from "../asset/asset-ref";
 import { compareCodePoints } from "../common";
 import { assetNotFound, ConfigError } from "../errors";
 import { warnOnce } from "../warn";
@@ -131,7 +131,7 @@ export function assetAtKey(bundle: BundleAddress, key: string): Asset | undefine
 export function packageFilesAt(bundle: BundleAddress, key: string): PackageFile[] {
   const held = bundleFor(bundle);
   const conceptId = held.identifyKey(key);
-  if (conceptId === null) throw assetNotFound(`${bundleNameOf(bundle)}//${key}`);
+  if (conceptId === null) throw assetNotFound(heldAssetRef(bundleNameOf(bundle), key));
   return held.packageFiles(conceptId);
 }
 

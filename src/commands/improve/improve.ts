@@ -35,15 +35,17 @@ import { type Notice, noticeSet } from "../../execution/notices";
 import { buildIndex, isSkippedIndexBuild } from "../../indexer/index-build";
 import type { IndexResponse } from "../../indexer/indexer";
 import { countPendingMemoriesNeedingDecision } from "../../indexer/passes/memory-inference";
-import { resolveEntryContent, resolveSourceEntries } from "../../indexer/search/search-source";
+import { resolveSourceEntries } from "../../indexer/search/search-source";
 import { installLlmUsagePersistence } from "../../llm/usage-persist";
 import { type LlmUsageRecord, withLlmStage } from "../../llm/usage-telemetry";
 import type { EligibilitySource } from "../../proposals/proposal-types";
+import { resolveEntryContent } from "../../sources/providers/entry-content";
 import {
+  gitTargetAt,
   isGitBackedStash,
   listGitChangedPaths,
   listIgnoredExactPaths,
-  saveGitStash,
+  syncBundle,
 } from "../../sources/providers/git";
 import type { Database } from "../../storage/database";
 import { appendEvent, type EventsContext } from "../../storage/events";
@@ -952,12 +954,12 @@ type ImproveSyncOutcome = NonNullable<AkmImproveResult["sync"]>;
 
 /** True when the run's end-of-run sync will commit what it wrote: sync is on and the write target is a git repository. */
 function syncsStash(run: ImproveRunSetup): boolean {
-  const repoDir = run.writeTarget?.source.repoPath ?? run.primaryStashDir;
-  return Boolean(run.primaryStashDir && repoDir && run.effectiveSync.enabled !== false && isGitBackedStash(repoDir));
+  const { primaryStashDir, syncRepoDir, effectiveSync } = run;
+  return Boolean(primaryStashDir && syncRepoDir && effectiveSync.enabled !== false && isGitBackedStash(syncRepoDir));
 }
 
 /**
- * One `saveGitStash` call for the run's write-target bundle, shared by the
+ * One `syncBundle` call for the run's write-target bundle, shared by the
  * pre-run sync and the auto-sync commit: never throws, records a `stash_synced`
  * event, and returns undefined when the bundle is not git-backed, there is no
  * primary stash, or sync is disabled (`--no-sync` / `sync.enabled: false`).
@@ -974,12 +976,10 @@ function runStashSync(
     scopePaths: (target: { repoDir: string; assetRoot: string }) => { paths?: string[]; unattributed?: number };
   },
 ): ImproveSyncOutcome | undefined {
-  const { writeTarget, primaryStashDir, options, improveProfile } = run;
-  const repoDir = writeTarget?.source.repoPath ?? primaryStashDir;
+  const { writeTarget, primaryStashDir, options, syncRepoDir: repoDir } = run;
   if (!primaryStashDir || !repoDir || !syncsStash(run)) return undefined;
-  const saveGitStashFn = options.saveGitStashFn ?? saveGitStash;
-  const writable = writeTarget && resolveWritable(writeTarget.config);
-  const push = input.push ?? options.sync?.push ?? improveProfile.sync?.push ?? true;
+  const syncBundleFn = options.syncBundleFn ?? syncBundle;
+  const push = input.push ?? run.effectiveSync.push ?? true;
   const record = (metadata: Record<string, unknown>) =>
     appendEvent({ eventType: "stash_synced", metadata: { phase, ...metadata } }, eventsCtx);
   try {
@@ -987,27 +987,23 @@ function runStashSync(
       repoDir,
       assetRoot: writeTarget?.source.path ?? primaryStashDir,
     });
-    const syncResult = saveGitStashFn(undefined, input.message, writable, {
+    const { committed, pushed, skipped, reason } = syncBundleFn(gitTargetAt(repoDir), {
+      message: input.message,
+      writable: writeTarget !== undefined && resolveWritable(writeTarget.config),
       push,
-      repoDir,
       ...(paths ? { paths } : {}),
     });
     record({
-      committed: syncResult.committed,
-      pushed: syncResult.pushed,
-      skipped: syncResult.skipped,
-      reason: syncResult.reason ?? null,
+      committed,
+      pushed,
+      skipped,
+      reason: reason ?? null,
       ...(paths ? { attributed: paths.length, unattributed: unattributed ?? 0 } : {}),
     });
     // A push the sync skipped (behind, diverged, a merge in progress, no credential) says why, at both phases; the run
     // goes on with the local state.
-    if (syncResult.reason) warn(`[improve] ${phase} sync: ${syncResult.reason}`);
-    return {
-      committed: syncResult.committed,
-      pushed: syncResult.pushed,
-      skipped: syncResult.skipped,
-      ...(syncResult.reason !== undefined ? { reason: syncResult.reason } : {}),
-    };
+    if (reason) warn(`[improve] ${phase} sync: ${reason}`);
+    return { committed, pushed, skipped, ...(reason !== undefined ? { reason } : {}) };
   } catch (syncErr) {
     const reason = errMessage(syncErr);
     warn(`improve: stash sync failed (non-fatal): ${reason}`);

@@ -22,7 +22,7 @@ import path from "node:path";
 
 import { parseFrontmatter } from "../../../src/core/asset/frontmatter";
 import { type AssetWriter, writeAssets } from "../../../src/core/assets/write";
-import { type SourceConfigEntry, saveConfig } from "../../../src/core/config/config";
+import { type AkmConfig, type SourceConfigEntry, saveConfig } from "../../../src/core/config/config";
 import { ConfigError, NotFoundError, UsageError } from "../../../src/core/errors";
 import { sanitizeCommitMessage } from "../../../src/core/git-message";
 import {
@@ -555,6 +555,38 @@ describe("resolveWriteTarget", () => {
     expect(failure("frozen").hint).toContain("or pass --bundle to a different source");
     expect(failure("frozen", "--into").hint).toContain("or pass --into to a different source");
     expect(failure("frozen", "--into").hint).not.toContain("--bundle");
+  });
+
+  test("suggests `writable: true` only for a bundle that config lets be writable", () => {
+    const bundles = {
+      site: { website: { url: "https://example.com" } },
+      pkg: { npm: "some-package" },
+      repo: { git: "https://example.com/o/r.git" },
+      frozen: { path: "/tmp/akm-frozen", writable: false },
+    };
+    const hint = (config: Record<string, unknown>, target?: string): string | undefined => {
+      try {
+        resolveWriteTarget({ semanticSearchMode: "off", bundles, ...config } as AkmConfig, target);
+      } catch (error) {
+        return (error as ConfigError).hint();
+      }
+      throw new Error("expected resolveWriteTarget to throw");
+    };
+
+    for (const name of ["site", "pkg"]) {
+      expect(hint({}, name)).toBe("Website and npm bundles are always read-only: pass --bundle to a different source.");
+      expect(hint({ defaultWriteTarget: name })).toBe(
+        "Website and npm bundles are always read-only: change `defaultWriteTarget` to a writable source.",
+      );
+    }
+    for (const name of ["repo", "frozen"]) {
+      expect(hint({}, name)).toBe(
+        `Set \`writable: true\` on the "${name}" source in your config, or pass --bundle to a different source.`,
+      );
+      expect(hint({ defaultWriteTarget: name })).toBe(
+        `Set \`writable: true\` on the "${name}" source in your config, or change \`defaultWriteTarget\` to a writable source.`,
+      );
+    }
   });
 });
 

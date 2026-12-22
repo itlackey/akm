@@ -49,6 +49,7 @@ function parseKindFilter(raw: string | undefined): SourceKind[] | undefined {
 }
 
 const createCommand = defineJsonCommand({
+  positionalFlag: "--dir",
   meta: {
     name: "create",
     description: "Initialize akm's working bundle directory and persist it in config",
@@ -268,6 +269,7 @@ const pushCommand = defineJsonCommand({
 });
 
 export const bundleCommand = defineGroupCommand({
+  help: { section: "ASSETS", order: 30 },
   meta: {
     name: "bundle",
     description: "Create, add to, inspect, and manage your bundles (working bundle + configured sources)",

@@ -8,7 +8,7 @@ import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
 import type { ResolvedWriteTarget } from "../../core/write-source";
 import type { MemoryInferenceResult, runMemoryInferencePass } from "../../indexer/passes/memory-inference";
 import type { SessionLogHarness } from "../../integrations/session-logs/types";
-import type { saveGitStash } from "../../sources/providers/git";
+import type { syncBundle } from "../../sources/providers/git";
 import type { EventsContext } from "../../storage/events";
 import type { drainProposals } from "../proposal/drain";
 import type { DeadUrl, DeadUrlCoverage } from "../url-checker";
@@ -81,7 +81,7 @@ export interface AkmImproveOptions {
   /** Builds the index. `Promise<unknown>` keeps test stubs simple; the default is `buildIndex(options)`. */
   reindexFn?: ReindexFn;
   drainProposalsFn?: typeof drainProposals;
-  saveGitStashFn?: typeof saveGitStash;
+  syncBundleFn?: typeof syncBundle;
 }
 
 export interface ImprovePreparationResult {

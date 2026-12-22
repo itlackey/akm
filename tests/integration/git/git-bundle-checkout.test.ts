@@ -22,7 +22,7 @@ import { getCacheDir, getDataDir, getRegistryCacheDir } from "../../../src/core/
 import { resolveWriteTarget } from "../../../src/core/write-source";
 import { resolveSourceEntries } from "../../../src/indexer/search/search-source";
 import type { LockfileEntry } from "../../../src/integrations/lockfile";
-import { getCachePaths } from "../../../src/sources/providers/git-provider";
+import { getCachePaths } from "../../../src/sources/git-url";
 import { seedLockEntries } from "../../_helpers/lockfile";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 

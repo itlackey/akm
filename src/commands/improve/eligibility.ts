@@ -5,7 +5,7 @@
 /** The refs an improve run may consider, read from the index, and the small predicates over them. */
 
 import path from "node:path";
-import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
+import { heldAssetRef, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { type AssetRef, conceptIdFromTypeName, parsePlacementRef, resolveRef } from "../../core/asset/resolve-ref";
 import { findAsset } from "../../core/assets/read";
 import { bundleAt } from "../../core/bundle-at-dir";
@@ -237,7 +237,7 @@ async function collectEligibleRefsFromIndex(
           defaultBundle: config.defaultBundle,
           bundles: sources.map(({ bundleId }) => ({
             id: bundleId,
-            hasConcept: (conceptId) => entriesByItemRef.has(`${bundleId}//${conceptId}`),
+            hasConcept: (conceptId) => entriesByItemRef.has(heldAssetRef(bundleId, conceptId)),
           })),
           ...(runBundleId ? { only: runBundleId } : {}),
         });
@@ -246,16 +246,16 @@ async function collectEligibleRefsFromIndex(
         // Name the bundle that owns the ref; a typo or an unindexed ref keeps the default advice.
         const { conceptId } = parseBundleRef(scope.value);
         const owner = sources.find(
-          ({ bundleId }) => bundleId !== runBundleId && entriesByItemRef.has(`${bundleId}//${conceptId}`),
+          ({ bundleId }) => bundleId !== runBundleId && entriesByItemRef.has(heldAssetRef(bundleId, conceptId)),
         )?.bundleId;
         if (!owner) throw error;
         throw new NotFoundError(
           error.message,
           error.code,
-          `"${conceptId}" is in bundle "${owner}"; this run improves bundle "${runBundleId}" only. Run \`akm improve ${owner}//${conceptId}\` (or pass \`--bundle ${owner}\`).`,
+          `"${conceptId}" is in bundle "${owner}"; this run improves bundle "${runBundleId}" only. Run \`akm improve ${heldAssetRef(owner, conceptId)}\` (or pass \`--bundle ${owner}\`).`,
         );
       }
-      const indexed = entriesByItemRef.get(`${resolved.bundle}//${resolved.conceptId}`);
+      const indexed = entriesByItemRef.get(heldAssetRef(resolved.bundle, resolved.conceptId));
       if (!indexed?.bundleId || !indexed.conceptId || !indexedAsset(indexed.bundleId, indexed.conceptId)) {
         if (findAssetOnDisk(scope.value, { stashDir })) return empty(ready);
         throw new NotFoundError(`Asset not found in the selected writable source: ${scope.value}`, "ASSET_NOT_FOUND");

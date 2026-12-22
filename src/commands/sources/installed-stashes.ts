@@ -32,7 +32,8 @@ import type { LockfileEntry } from "../../integrations/lockfile";
 import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integrations/lockfile";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { ParsedNpmRef } from "../../registry/types";
-import { beforeGitRefresh, gitBundleCheckout, updateBundleCheckout } from "../../sources/providers/git-checkout";
+import { gitBundleCheckout } from "../../sources/providers/entry-content";
+import { beforeGitRefresh, pullTargetOf, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
 import { type PullResult, pullBundle } from "../../sources/providers/git-pull";
 import { readBundleGitStatus } from "../../sources/providers/git-read";
@@ -79,15 +80,19 @@ function managedInstalls(config: AkmConfig): Map<string, ManagedInstall> {
   );
 }
 
-function describeBundleSource(entry: BundleConfigEntry): SourceDescriptor {
-  if (entry.path) return { kind: "path", locator: entry.path };
-  if (entry.git) return { kind: "git", locator: entry.git };
-  // asset-io: config the config entry's kind, described
-  if (entry.location !== undefined) return { kind: "location", locator: entry.location };
-  if (entry.website) {
-    return { kind: "website", locator: entry.website.url, maxPages: entry.website.maxPages };
+function describeBundleSource(type: SourceKind, entry: BundleConfigEntry): SourceDescriptor {
+  switch (type) {
+    case "filesystem":
+      return { kind: "path", locator: entry.path ?? "" };
+    case "git":
+      return { kind: "git", locator: entry.git ?? "" };
+    case "location":
+      return { kind: "location", locator: entry.location ?? "" };
+    case "website":
+      return { kind: "website", locator: entry.website?.url ?? "", maxPages: entry.website?.maxPages };
+    case "npm":
+      return { kind: "npm", locator: entry.npm ?? "" };
   }
-  return { kind: "npm", locator: entry.npm ?? "" };
 }
 
 /**
@@ -173,7 +178,7 @@ export async function akmListSources(input?: { stashDir?: string; kind?: SourceK
     // getSources reads the bundles map, so every key is in it.
     const configured = config.bundles?.[key] as BundleConfigEntry;
     const lock = locks.get(key);
-    const kind = bundle.type as SourceKind;
+    const kind = bundle.type;
     if (kindFilter && !kindFilter.includes(kind)) continue;
     const root = listedBundleRoot(bundle, lock?.localRoot);
     const described = describeAdapter(configured, root || undefined);
@@ -182,7 +187,7 @@ export async function akmListSources(input?: { stashDir?: string; kind?: SourceK
       name: key,
       kind,
       default: key === config.defaultBundle,
-      source: describeBundleSource(configured),
+      source: describeBundleSource(kind, configured),
       path: root || undefined,
       ref: lock?.ref,
       provider: bundle.url != null ? bundle.type : undefined,
@@ -421,8 +426,7 @@ export async function akmUpdate(input?: {
   ];
   for (const source of ordered) {
     try {
-      const sourceType = source.type as SourceKind;
-      switch (sourceType) {
+      switch (source.type) {
         case "git": {
           const updated = updateBundleCheckout(source, resolveWritable(source), fastForwardOnly);
           const state = updated ? await checkoutState(updated.repoDir, updated.pulled) : {};
@@ -456,13 +460,7 @@ export async function akmUpdate(input?: {
         }
         case "filesystem":
           if (source.path && isGitBackedStash(source.path)) {
-            const pulled = pullBundle({
-              name: source.name,
-              repoDir: source.path,
-              writable: resolveWritable(source),
-              fastForwardOnly,
-              path: true,
-            });
+            const pulled = pullBundle(pullTargetOf(source.path, resolveWritable(source), source, fastForwardOnly));
             if ("skipped" in pulled)
               skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason: pulled.skipped });
             else {
@@ -477,17 +475,13 @@ export async function akmUpdate(input?: {
         case "location":
           readInPlace.push(source);
           break;
-        default: {
-          const unhandled: never = sourceType;
-          throw new Error(`Unhandled source type: ${String(unhandled)}`);
-        }
       }
     } catch (error) {
       if (!all) throw error;
       const code = error instanceof AkmError ? error.code : undefined;
       const reason = `failed: ${toErrorMessage(error)}`;
       const id = managedByKey.get(source.name)?.installId ?? source.name;
-      skipped.push({ id, kind: source.type as SourceKind, status: "failed", code, reason });
+      skipped.push({ id, kind: source.type, status: "failed", code, reason });
     }
   }
 

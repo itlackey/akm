@@ -477,7 +477,7 @@ test("usage keeps root config selection separate from dynamic leaf config input"
   const root = {
     args: { config: { type: "string" } },
     subCommands: {
-      run: { args: { ref: { type: "positional" }, format: { type: "string" } } },
+      run: { configFile: false as const, args: { ref: { type: "positional" }, format: { type: "string" } } },
     },
   };
   const usage = describeUsage(root, ["--config", "PRIVATE_FILE", "run", "tasks/check", "--config", "PRIVATE_INPUT"]);

@@ -11,7 +11,7 @@ import { bundleEntryToSourceEntry, bundlesToSourceEntries, getSources, mutateCon
 import { ConfigError, UsageError } from "../../core/errors";
 import { readLockfile } from "../../integrations/lockfile";
 import { parseRegistryRef } from "../../registry/resolve";
-import { parseGitRepoUrl } from "../../sources/providers/git-provider";
+import { parseGitRepoUrl } from "../../sources/git-url";
 import {
   type BundleInsertPosition,
   bundleKeyForPath,

@@ -71,6 +71,7 @@ const PROBE_ARG = {
 const probes = (args: object): boolean => (args as { probe?: boolean }).probe !== false;
 
 export const modelsCommand = defineGroupCommand({
+  help: { section: "SYSTEM", order: 80 },
   meta: {
     name: "models",
     description:

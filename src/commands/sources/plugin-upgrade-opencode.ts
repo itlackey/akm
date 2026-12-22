@@ -49,23 +49,26 @@ interface OpenCodeConfigSpec {
 }
 
 /**
- * The plugin spec the user's global OpenCode config names for this flavor's
- * package (bare, `@latest`, `@next`, an exact version, ...), with the config key
- * it sits under, or undefined when none does. A config file that exists and cannot
- * be read or parsed is `{ error }`, not an absent spec. OpenCode caches each spec in its
- * own folder, so this says which cache it loads. The config is only read, never
- * written; project configs are not looked at (akm does not know which project
- * OpenCode runs in).
+ * Reads the user's global OpenCode config for the plugin spec it names for this flavor's package (bare, `@latest`,
+ * `@next`, an exact version, ...), with the config key it sits under. A config file that exists and cannot be read or
+ * parsed is `error`, not an absent spec. A plugin key that holds something other than a list is skipped, and its key is
+ * reported as `notList` when it was met before the answer was found. OpenCode caches each spec in its own folder, so the
+ * spec says which cache it loads. The config is only read, never written; project configs are not looked at (akm does
+ * not know which project OpenCode runs in).
  */
-export function openCodeConfigSpec(flavor: OpenCodeFlavor): OpenCodeConfigSpec | { error: string } | undefined {
-  const configDir = opencodeConfigDir();
-  const explicit = flavor.globalConfigOnly ? undefined : process.env.OPENCODE_CONFIG?.trim();
+export function scanOpenCodeConfig(
+  flavor: OpenCodeFlavor,
+  env: NodeJS.ProcessEnv,
+): { found?: OpenCodeConfigSpec; error?: string; notList?: string } {
+  const configDir = opencodeConfigDir(env);
+  const explicit = flavor.globalConfigOnly ? undefined : env.OPENCODE_CONFIG?.trim();
   const files = [
     explicit,
     // OpenCode loads opencode.jsonc after opencode.json, so its plugin list wins.
     path.join(configDir, "opencode.jsonc"),
     path.join(configDir, "opencode.json"),
   ];
+  let notList: string | undefined;
   for (const file of files) {
     if (!file) continue;
     let text: string;
@@ -88,21 +91,33 @@ export function openCodeConfigSpec(flavor: OpenCodeFlavor): OpenCodeConfigSpec |
     let setsList = false;
     for (const key of flavor.configKeys) {
       const entries = config[key];
-      if (!Array.isArray(entries)) continue;
+      if (!Array.isArray(entries)) {
+        if (entries !== undefined) notList ??= key;
+        continue;
+      }
       setsList = true;
       for (const [index, entry] of entries.entries()) {
         // A plugin entry is a spec string or a `[spec, options]` pair.
         const first = Array.isArray(entry) ? entry[0] : entry;
         const spec = typeof first === "string" ? first : undefined;
         if (spec !== undefined && namesPackage(spec, flavor.pkg))
-          return { spec, key, file, jsonPath: [key, index, ...(Array.isArray(entry) ? [0] : [])] };
+          return { found: { spec, key, file, jsonPath: [key, index, ...(Array.isArray(entry) ? [0] : [])] }, notList };
       }
     }
     // OpenCode 1: a global file's plugin list replaces the earlier one, so a list that omits the package means it
     // is not loaded. OpenCode 2's handling of `plugin`/`plugins` across files is not measured, so it keeps looking.
-    if (setsList && file !== explicit && flavor.major === 1) return undefined;
+    if (setsList && file !== explicit && flavor.major === 1) return { notList };
   }
-  return undefined;
+  return { notList };
+}
+
+/** The plugin spec the config names for this flavor, `{ error }` when the config cannot be read, or undefined when none does. */
+export function openCodeConfigSpec(
+  flavor: OpenCodeFlavor,
+  env: NodeJS.ProcessEnv = process.env,
+): OpenCodeConfigSpec | { error: string } | undefined {
+  const { found, error } = scanOpenCodeConfig(flavor, env);
+  return error !== undefined ? { error } : found;
 }
 
 /** Whether OpenCode 2 has ever cached `akm-opencode-v2` on this host. */

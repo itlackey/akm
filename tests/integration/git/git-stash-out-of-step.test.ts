@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * `saveGitStash` (the end-of-run sync and `akm sync`) always commits the paths it
+ * `syncBundle` (the end-of-run sync and `akm sync`) always commits the paths it
  * is given. A branch it cannot push — one origin does not have — only skips the push, and the result
  * says why. A branch that is ahead of its upstream (an accept commits locally) is pushed along with
  * the new commit. Behind or diverged branches fetch and merge first (git-sync-two-host.test.ts).
@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { saveGitStash } from "../../../src/sources/providers/git";
+import { syncDir } from "../../_helpers/git-sync";
 
 const tempDirs: string[] = [];
 let remoteDir = "";
@@ -67,7 +67,7 @@ function advanceRemote(): void {
 
 const save = () => {
   fs.writeFileSync(path.join(workDir, "run.md"), "run output\n");
-  return saveGitStash(undefined, "end of run", true, { repoDir: workDir, paths: ["run.md"] });
+  return syncDir("end of run", true, { repoDir: workDir, paths: ["run.md"] });
 };
 const remoteSubject = () => git(remoteDir, "log", "-1", "--format=%s", "main");
 
@@ -80,7 +80,7 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe("saveGitStash with a branch it cannot push", () => {
+describe("syncBundle with a branch it cannot push", () => {
   test("a branch origin does not have: commits and skips the push, saying so", () => {
     setup(false);
 

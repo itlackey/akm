@@ -47,30 +47,6 @@ export function gitCredentialEnvironment(credential?: string): NodeJS.ProcessEnv
   };
 }
 
-/**
- * Validate that a URL is safe to pass to git.
- * Allowlists https:, http:, ssh:, git: schemes and git@ SSH shorthand.
- * Rejects git protocol helpers (ext::, fd::) that can execute arbitrary commands.
- */
-export function validateGitUrl(url: string): void {
-  // git@ SSH shorthand: git@host:path
-  if (/^git@[^:]+:.+$/.test(url)) return;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new UsageError(`Invalid git URL: ${url}`);
-  }
-
-  const allowed = ["https:", "http:", "ssh:", "git:"];
-  if (!allowed.includes(parsed.protocol)) {
-    throw new UsageError(
-      `Unsafe git URL scheme "${parsed.protocol}" in "${url}". Allowed: https, http, ssh, git, git@host:path`,
-    );
-  }
-}
-
 /** Validate that a git ref (branch/tag/commit) contains only safe characters. */
 export function validateGitRef(ref: string): void {
   if (!/^[a-zA-Z0-9._\-/]+$/.test(ref)) {

@@ -17,7 +17,7 @@
  * `clone`/`upgrade` are top-level (the shipped `core/sync.yml` task calls
  * `akm sync` directly).
  */
-import { defineCommand } from "citty";
+import { defineCommand } from "../../cli/command-traits";
 import {
   defineJsonCommand,
   EXIT_CODES,
@@ -36,6 +36,7 @@ import { akmClone } from "./source-clone";
 import { akmSyncAll, syncOne } from "./sync";
 
 export const upgradeCommand = defineJsonCommand({
+  help: { section: "SYSTEM", order: 150 },
   meta: {
     name: "upgrade",
     description:
@@ -128,6 +129,7 @@ async function runSyncBody(args: { name?: string; message?: string; push?: boole
 }
 
 export const syncCommand = defineCommand({
+  help: { section: "ASSETS", order: 60 },
   meta: {
     name: "sync",
     description:
@@ -160,6 +162,7 @@ export const syncCommand = defineCommand({
 });
 
 export const cloneCommand = defineJsonCommand({
+  help: { section: "ASSETS", order: 20 },
   meta: {
     name: "clone",
     description:

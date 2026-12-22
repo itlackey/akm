@@ -16,7 +16,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { SecretResolver } from "../../src/sources/provider";
-import { resolveSourceProviderFactory } from "../../src/sources/provider-factory";
+import { createWebsiteProvider } from "../../src/sources/providers/website";
 import { ensureWebsiteMirror, getWebsiteCachePaths } from "../../src/sources/snapshot-fetchers/website-ingest";
 import { withMockedFetch } from "../_helpers/sandbox";
 
@@ -48,10 +48,7 @@ describe("SecretResolver reaches provider sync()", () => {
       },
     };
 
-    const factory = resolveSourceProviderFactory("website");
-    expect(factory).not.toBeNull();
-    const provider = factory?.(websiteEntry("http://127.0.0.1:9/x-user-profile"));
-    expect(provider?.sync).toBeDefined();
+    expect(createWebsiteProvider(websiteEntry("http://127.0.0.1:9/x-user-profile")).sync).toBeDefined();
 
     let sawBearer = false;
     let snapshotJson = "";
@@ -59,8 +56,8 @@ describe("SecretResolver reaches provider sync()", () => {
       async () => {
         // The website provider treats the URL as an x.com profile only if it
         // matches; use a real x.com URL so the X fetcher engages.
-        const p = resolveSourceProviderFactory("website")?.(websiteEntry("https://x.com/jack"));
-        await p?.sync?.({ force: true, secrets: resolver, ensureWebsiteMirror });
+        const p = createWebsiteProvider(websiteEntry("https://x.com/jack"));
+        await p.sync({ force: true, secrets: resolver, ensureWebsiteMirror });
         const { stashDir } = getWebsiteCachePaths("https://x.com/jack");
         const fs = await import("node:fs");
         const path = await import("node:path");

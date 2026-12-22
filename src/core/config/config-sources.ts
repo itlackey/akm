@@ -9,10 +9,10 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { lockContentRootFor } from "../../integrations/lockfile";
+import { resolveEntryContent } from "../../sources/providers/entry-content";
 import { ConfigError } from "../errors";
-import { bundleCheckoutDir, workingBundleDir } from "../paths";
-import type { AkmConfig, BundleConfigEntry, ConfiguredSource, SourceConfigEntry, SourceSpec } from "./config-types";
+import { workingBundleDir } from "../paths";
+import type { AkmConfig, BundleConfigEntry, ConfiguredSource, SourceConfigEntry, SourceKind } from "./config-types";
 
 /**
  * A bundle's true identity: its configured `path` plus its
@@ -194,24 +194,18 @@ export function bundleOverlaps(config: AkmConfig): BundleOverlap[] {
 }
 
 /**
- * The configured bundle at the directory `dir`: the one whose content root is `dir` (a directory bundle's `path` and
- * `root`, a git bundle's clone at `$DATA/bundles/<name>` and `root`, else a git or npm install's lock root), compared
- * by real path, the default bundle first and then in configured order. A location bundle has no directory, so none is
- * at `dir`. The one root-to-bundle lookup (§4.3); it asks no adapter.
+ * The configured bundle at the directory `dir`: the one whose content root is `dir`, the directory
+ * {@link resolveEntryContent} finds for it plus its `root`, compared by real path, the default bundle first and then in
+ * configured order. A location bundle has no directory, so none is at `dir`. The one root-to-bundle lookup (§4.3); it
+ * asks no adapter.
  */
 export function bundleAtDir(config: AkmConfig, dir: string): string | undefined {
   const physical = physicalPath(dir);
   for (const entry of bundlesToSourceEntries(config) ?? []) {
-    const bundle = config.bundles?.[entry.name ?? ""];
-    const clone = entry.type === "git" ? bundleCheckoutDir(entry.name) : undefined;
-    const root =
-      clone && fs.existsSync(clone)
-        ? bundlePhysicalContentRoot(clone, bundle?.root)
-        : (lockContentRootFor(entry.name, entry.type) ??
-          (bundle?.path !== undefined && bundle.path.length > 0
-            ? bundlePhysicalContentRoot(bundle.path, bundle.root)
-            : undefined));
-    if (root !== undefined && physicalPath(root) === physical) return entry.name;
+    const content = resolveEntryContent(entry);
+    if (!("dir" in content)) continue;
+    const root = bundlePhysicalContentRoot(content.dir, config.bundles?.[entry.name]?.root);
+    if (physicalPath(root) === physical) return entry.name;
   }
   return undefined;
 }
@@ -245,6 +239,19 @@ export function bundlesToSourceEntries(config: AkmConfig): (SourceConfigEntry & 
   return entries;
 }
 
+/**
+ * The kind a bundle entry is: the one source descriptor it carries (the schema allows exactly one), or undefined when
+ * it carries none that is usable.
+ */
+export function bundleKind(bundle: BundleConfigEntry): SourceKind | undefined {
+  if (typeof bundle.path === "string" && bundle.path.length > 0) return "filesystem";
+  if (typeof bundle.git === "string" && bundle.git.length > 0) return "git";
+  if (bundle.website && typeof bundle.website.url === "string") return "website";
+  if (typeof bundle.npm === "string" && bundle.npm.length > 0) return "npm";
+  if (typeof bundle.location === "string" && bundle.location.length > 0) return "location";
+  return undefined;
+}
+
 /** Map one `bundles.<key>` entry to a runtime {@link SourceConfigEntry}. */
 export function bundleEntryToSourceEntry(
   key: string,
@@ -258,30 +265,29 @@ export function bundleEntryToSourceEntry(
     ...(bundle.enabled !== undefined ? { enabled: bundle.enabled } : {}),
     ...(isPrimary ? { primary: true } : {}),
   };
-  if (typeof bundle.path === "string" && bundle.path.length > 0) {
-    return { type: "filesystem", path: bundle.path, ...base };
+  switch (bundleKind(bundle)) {
+    case "filesystem":
+      return { type: "filesystem", path: bundle.path as string, ...base };
+    case "git":
+      return { type: "git", url: normalizeInstalledGitRef("", bundle.git as string), ...base };
+    case "website": {
+      // All non-`url` website-descriptor keys become provider options.
+      const { url, ...rest } = bundle.website as NonNullable<BundleConfigEntry["website"]>;
+      return {
+        type: "website",
+        url,
+        ...(Object.keys(rest).length > 0 ? { options: rest } : {}),
+        ...base,
+      };
+    }
+    case "npm":
+      // Today's npm source carries the package spec in `path`.
+      return { type: "npm", path: bundle.npm as string, ...base };
+    case "location":
+      return { type: "location", location: bundle.location as string, ...base };
+    case undefined:
+      return undefined;
   }
-  if (typeof bundle.git === "string" && bundle.git.length > 0) {
-    return { type: "git", url: normalizeInstalledGitRef("", bundle.git), ...base };
-  }
-  if (bundle.website && typeof bundle.website.url === "string") {
-    // All non-`url` website-descriptor keys become provider options.
-    const { url, ...rest } = bundle.website;
-    return {
-      type: "website",
-      url,
-      ...(Object.keys(rest).length > 0 ? { options: rest } : {}),
-      ...base,
-    };
-  }
-  if (typeof bundle.npm === "string" && bundle.npm.length > 0) {
-    // Today's npm source carries the package spec in `path` (see parseSourceSpec).
-    return { type: "npm", path: bundle.npm, ...base };
-  }
-  if (typeof bundle.location === "string" && bundle.location.length > 0) {
-    return { type: "location", location: bundle.location, ...base };
-  }
-  return undefined;
 }
 
 /**
@@ -329,80 +335,26 @@ function normalizeInstalledGitRef(source: string, ref: string): string {
 }
 
 /**
- * Convert a provider-ready {@link SourceConfigEntry} into the runtime
- * {@link SourceSpec} discriminated union. Returns `undefined` when the entry
- * is missing the fields its provider type requires (e.g. a `filesystem`
- * entry with no `path`); callers should drop or warn for those.
- */
-export function parseSourceSpec(entry: SourceConfigEntry): SourceSpec | undefined {
-  switch (entry.type) {
-    case "filesystem":
-      return entry.path ? { type: "filesystem", path: entry.path } : undefined;
-    case "git":
-      return entry.url ? { type: "git", url: entry.url } : undefined;
-    case "website":
-      return entry.url
-        ? {
-            type: "website",
-            url: entry.url,
-            ...(typeof entry.options?.maxPages === "number" ? { maxPages: entry.options.maxPages as number } : {}),
-          }
-        : undefined;
-    case "npm":
-      return entry.path ? { type: "npm", package: entry.path } : undefined;
-    case "location":
-      return entry.location ? { type: "location", location: entry.location } : undefined;
-    default:
-      return undefined;
-  }
-}
-
-/**
  * Build the full ordered list of runtime {@link ConfiguredSource} values from a
  * loaded {@link AkmConfig}, resolved from `bundles` + `defaultBundle` (spec
  * §10.1): the `defaultBundle` (primary) first, then map insertion order. The
  * retired `stashDir`/`sources[]`/`installed[]` trio is never read or normalized.
  *
  * Entries with `enabled: false` are still emitted — callers decide whether to
- * honour the flag. Entries that fail {@link parseSourceSpec} drop silently.
- * Returns `[]` when no bundles are configured.
+ * honour the flag. Returns `[]` when no bundles are configured.
  */
 export function resolveConfiguredSources(config: AkmConfig): ConfiguredSource[] {
-  const bundleEntries = bundlesToSourceEntries(config);
-  if (!bundleEntries) return [];
-  const out: ConfiguredSource[] = [];
-  for (const persisted of bundleEntries) {
-    const runtime = toConfiguredSource(persisted, persisted.primary === true);
-    if (runtime) {
-      const bundle = config.bundles?.[persisted.name ?? ""];
-      out.push({
-        ...runtime,
-        ...(bundle?.adapter ? { adapterId: bundle.adapter } : {}),
-        ...(bundle?.root ? { root: bundle.root } : {}),
-      });
-    }
-  }
-  return out;
+  return (bundlesToSourceEntries(config) ?? []).map((entry) => {
+    const bundle = config.bundles?.[entry.name];
+    return {
+      ...entry,
+      ...(bundle?.adapter ? { adapterId: bundle.adapter } : {}),
+      ...(bundle?.root ? { root: bundle.root } : {}),
+    };
+  });
 }
 
 /** Active sources in the same deterministic order as `resolveConfiguredSources`. */
 export function resolveActiveConfiguredSources(config: AkmConfig): ConfiguredSource[] {
   return resolveConfiguredSources(config).filter((source) => source.enabled !== false);
-}
-
-function toConfiguredSource(
-  persisted: SourceConfigEntry & { name: string },
-  isPrimary: boolean,
-): ConfiguredSource | undefined {
-  const source = parseSourceSpec(persisted);
-  if (!source) return undefined;
-  return {
-    name: persisted.name,
-    type: persisted.type,
-    source,
-    ...(persisted.enabled !== undefined ? { enabled: persisted.enabled } : {}),
-    ...(persisted.writable !== undefined ? { writable: persisted.writable } : {}),
-    ...(isPrimary || persisted.primary ? { primary: true } : {}),
-    ...(persisted.options ? { options: persisted.options } : {}),
-  };
 }

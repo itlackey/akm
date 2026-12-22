@@ -13,38 +13,14 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { SourceConfigEntry } from "../../core/config/config";
-import { ConfigError, UsageError } from "../../core/errors";
+import { UsageError } from "../../core/errors";
 import { getRegistryCacheDir } from "../../core/paths";
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { ParsedNpmRef } from "../../registry/types";
-import type { SourceProvider } from "../provider";
 import { replaceDirectory } from "./git-install";
 import type { SourceLockData, SyncOptions } from "./install-types";
 import { buildInstallCacheDir, computeFileHash, detectStashRoot, downloadArchive, isDirectory } from "./provider-utils";
 import { extractTarGzSecure, verifyArchiveIntegrity } from "./tar-utils";
-
-/**
- * NPM source provider. It has no `sync()`: an npm bundle is installed and
- * refreshed only by `akm bundle add` and `akm bundle update`, through
- * `syncNpmRef` below, which returns the {@link SourceLockData} the lockfile
- * records.
- */
-class NpmSourceProvider implements SourceProvider {
-  readonly kind = "npm" as const;
-  readonly name: string;
-
-  constructor(config: SourceConfigEntry) {
-    this.name = config.name ?? config.url ?? "npm";
-  }
-
-  /** A recorded npm package has no directory of its own: its extracted content is the lock's `localRoot`. */
-  path(): string {
-    throw new ConfigError(
-      `npm source "${this.name}" has no resolved content path — run \`akm bundle update\` to sync it before indexing.`,
-    );
-  }
-}
 
 /**
  * Fetch and extract an npm tarball, returning a populated `SourceLockData`.
@@ -141,5 +117,3 @@ async function doSyncNpm(parsed: ParsedNpmRef, options?: SyncOptions): Promise<S
     syncedAt,
   };
 }
-
-export { NpmSourceProvider };
