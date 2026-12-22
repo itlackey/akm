@@ -24,8 +24,8 @@ import {
 } from "../../../src/commands/proposal/proposal";
 import { createProposal } from "../../../src/commands/proposal/repository";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
-import { saveGitStash } from "../../../src/sources/providers/git";
 import { makeConfig } from "../../_helpers/factories";
+import { syncDir } from "../../_helpers/git-sync";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 const LESSON = `---\ndescription: Use ripgrep before grep\nwhen_to_use: Searching large repos for patterns\n---\n\nPrefer rg over grep.\n`;
@@ -108,7 +108,7 @@ describe("an accept into a stash that is a git repository", () => {
 
     // The branch is now ahead of its upstream, which must not stop the end-of-run push.
     fs.writeFileSync(path.join(storage.stashDir, "notes.md"), "run output\n");
-    const sync = saveGitStash(undefined, "end of run", true, { repoDir: storage.stashDir, paths: ["notes.md"] });
+    const sync = syncDir("end of run", true, { repoDir: storage.stashDir, paths: ["notes.md"] });
 
     expect(sync).toMatchObject({ committed: true, pushed: true });
     expect(remoteSubject()).toBe("end of run");

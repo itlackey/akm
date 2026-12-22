@@ -11,7 +11,7 @@ import { type AkmConfig, loadConfig, sanitizeConfigForWrite } from "../core/conf
 import { getConfigValueSource } from "../core/config/config-extends";
 import { bundleAtDir } from "../core/config/config-sources";
 import { UsageError } from "../core/errors";
-import { resolveWorkingStashTarget } from "../core/write-source";
+import { isWriteCapableSourceKind, resolveWorkingStashTarget } from "../core/write-source";
 import { readUsableIndex } from "../indexer/index-readiness";
 import { implicitStashDir } from "../indexer/search/search-source";
 import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/index-entries-repository";
@@ -112,7 +112,9 @@ export function configSource(path: string[]): string | null {
 /** Where an automatic write goes (no defaultWriteTarget): AKM_BUNDLE_DIR first, then the default bundle. */
 export function automaticWriteTarget(config: AkmConfig) {
   try {
-    const { source } = resolveWorkingStashTarget(config, { requireWritable: false });
+    const { source, config: entry } = resolveWorkingStashTarget(config, { requireWritable: false });
+    // A bundle akm does not write (npm, website) is no automatic target.
+    if (entry.type !== "location" && !isWriteCapableSourceKind(entry.type)) return null;
     const path = source.path ?? null;
     return { name: source.name, path, workingStash: path !== null && path === workingStashDir(config) };
   } catch {

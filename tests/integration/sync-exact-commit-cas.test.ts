@@ -5,7 +5,7 @@
 /**
  * Issue #759 (2/3) — `akm sync` never loses a concurrent commit.
  *
- * `akm sync` commits through `saveGitStash` → `createExactPathCommit`
+ * `akm sync` commits through `syncBundle` → `createExactPathCommit`
  * (src/sources/providers/git-stash.ts), whose `git update-ref <branch> <new>
  * <old>` swap is the one guard on this path: a commit that lands while the
  * publication is in flight makes the swap fail instead of being overwritten,
@@ -22,11 +22,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import {
-  _setGitExactCommitHookForTests,
-  type GitExactCommitPoint,
-  saveGitStash,
-} from "../../src/sources/providers/git";
+import { _setGitExactCommitHookForTests, type GitExactCommitPoint } from "../../src/sources/providers/git";
+import { syncDir } from "../_helpers/git-sync";
 import {
   type Cleanup,
   sandboxStashDir,
@@ -122,7 +119,7 @@ describe("akm sync — createExactPathCommit compare-and-swap", () => {
 
     expect(() =>
       // Exactly what `akm sync` calls.
-      saveGitStash(undefined, "sync race", undefined, { push: false, paths: ["memories/owned.md"] }),
+      syncDir("sync race", undefined, { push: false, paths: ["memories/owned.md"] }),
     ).toThrow(/advanced before its exact commit/);
 
     // The race really interleaved: the hook fired once, and at that instant
@@ -146,7 +143,7 @@ describe("akm sync — createExactPathCommit compare-and-swap", () => {
     writeFile(path.join(repoDir, "memories", "owned.md"), "AKM snapshot\n");
     const baseHead = git(repoDir, ["rev-parse", "HEAD"]);
 
-    const result = saveGitStash(undefined, "sync clean", undefined, {
+    const result = syncDir("sync clean", undefined, {
       push: false,
       paths: ["memories/owned.md"],
     });
@@ -158,13 +155,13 @@ describe("akm sync — createExactPathCommit compare-and-swap", () => {
   });
 
   test("a commit that lands BEFORE the call is adopted as the new base, not rejected", () => {
-    // A predecessor that lands before `saveGitStash` starts is an ordinary
+    // A predecessor that lands before `syncBundle` starts is an ordinary
     // prior commit.
     const { repoDir } = seedRepo();
     writeFile(path.join(repoDir, "memories", "owned.md"), "AKM snapshot\n");
     const predecessor = landPredecessorCommit(repoDir, "user.txt");
 
-    const result = saveGitStash(undefined, "sync after predecessor", undefined, {
+    const result = syncDir("sync after predecessor", undefined, {
       push: false,
       paths: ["memories/owned.md"],
     });

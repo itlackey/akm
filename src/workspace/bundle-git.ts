@@ -9,9 +9,8 @@ import { NotFoundError, UsageError } from "../core/errors";
 import { findGitRepoRoot, isGitBackedStash, listGitChangedPaths } from "../core/git-path-safety";
 import { getCacheDir } from "../core/paths";
 import { resolveWritable } from "../core/write-source";
-import { gitCredentialEnvironment } from "../registry/resolve";
-import { gitBundleCheckout, gitCredentialFor } from "../sources/providers/git-checkout";
-import { parseGitRepoUrl } from "../sources/providers/git-provider";
+import { gitBundleCheckout } from "../sources/providers/entry-content";
+import { pullTargetOf } from "../sources/providers/git-checkout";
 import { fetchBundle, GitStashPushError, pushBundle } from "../sources/providers/git-pull";
 import { readBundleGitStatus } from "../sources/providers/git-read";
 
@@ -35,9 +34,8 @@ function checkout(selector?: string) {
   const repoDir =
     root && (type === "filesystem" ? isGitBackedStash(root) && root : findGitRepoRoot(root, getCacheDir()));
   if (!repoDir) throw new UsageError(`Bundle "${name}" has no Git checkout.`);
-  const ref = type === "git" ? parseGitRepoUrl(source.url ?? "").ref : undefined;
-  const target = { name, repoDir, ref, writable: resolveWritable(source), path: type === "filesystem" };
-  return { target, remote: () => ({ ...target, env: gitCredentialEnvironment(gitCredentialFor(source)) }) };
+  const writable = resolveWritable(source);
+  return { target: { name, repoDir, writable }, remote: () => pullTargetOf(repoDir, writable, source) };
 }
 
 export async function status(input: { bundle?: string; fetch?: boolean } = {}) {

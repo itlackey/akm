@@ -17,7 +17,8 @@ import type { AkmConfig } from "../core/config/config-types";
 import { ConfigError, NotFoundError, UsageError } from "../core/errors";
 import { warnOnce } from "../core/warn";
 import { type IndexEntry, lookupBundleRef } from "../indexer/indexer";
-import { resolveEntryContent, resolveSourceEntries } from "../indexer/search/search-source";
+import { resolveSourceEntries } from "../indexer/search/search-source";
+import { resolveEntryContent } from "../sources/providers/entry-content";
 import type {
   AdapterRenderedCommandSource,
   AdapterRenderedExecutionSource,

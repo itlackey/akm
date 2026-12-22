@@ -469,7 +469,7 @@ describe("akm improve — triage pre-pass", () => {
       const lockPath = path.join(getStashLocksDir(stashDir), "improve.lock");
 
       // Make the primary stash git-backed so the end-of-run sync gate fires, then
-      // inject a throwing saveGitStashFn to exercise the sync error path inside
+      // inject a throwing syncBundleFn to exercise the sync error path inside
       // the unified try/finally.
       fs.mkdirSync(path.join(stashDir, ".git"), { recursive: true });
 
@@ -478,7 +478,7 @@ describe("akm improve — triage pre-pass", () => {
         stashDir,
         config: triageEnabledConfig(true),
         drainProposalsFn: (async () => emptyDrainResult()) as never,
-        saveGitStashFn: (() => {
+        syncBundleFn: (() => {
           throw new Error("simulated sync failure");
         }) as never,
       });

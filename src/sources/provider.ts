@@ -3,25 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * SourceProvider — minimal interface.
- *
- * A SourceProvider gets files into a directory. The indexer walks `path()` and
- * reads files from disk; search and show go through the indexer, not through
- * provider methods.
- *
- *   - name      configured source name
- *   - kind      "filesystem" | "git" | "website" | "npm"
- *   - path()    the directory the indexer walks (stable for instance lifetime)
- *   - sync?()   refresh the directory from upstream (no-op for filesystem)
- *
- * All other writing/reading concerns live outside this interface:
- *   - Writes:    src/core/write-source.ts
- *   - Reads:     src/indexer/indexer.ts
- *   - Install:   src/sources/providers/sync-from-ref.ts
+ * What a source needs to refresh itself, without importing the concrete store or fetcher:
+ * the secret resolver and the website mirror capability, injected from a composition root.
  */
 
 import type { SourceConfigEntry } from "../core/config/config";
-import type { SourceKind } from "./types";
 
 /**
  * Resolves a secret-store ref (e.g. `secrets/x-bearer-token`) to its value, or
@@ -78,22 +64,3 @@ export interface SyncOptions {
    */
   ensureWebsiteMirror?: EnsureWebsiteMirror;
 }
-
-export interface SourceProvider {
-  readonly name: string;
-  readonly kind: SourceKind;
-
-  /**
-   * The directory the indexer walks. Must return the same path for the
-   * lifetime of the provider instance.
-   */
-  path(): string;
-
-  /**
-   * Refresh the directory from upstream. No-op for filesystem.
-   */
-  sync?(options?: SyncOptions): Promise<void>;
-}
-
-/** Factory that builds a provider for a configured source. */
-export type SourceProviderFactory = (config: SourceConfigEntry) => SourceProvider;

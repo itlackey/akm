@@ -18,7 +18,8 @@ import { bundleAtDir, bundlesToSourceEntries } from "../core/config/config-sourc
 import { ConfigError } from "../core/errors";
 import { warn } from "../core/warn";
 import { commitLandedPaths, resolveWritable, resolveWriteTarget, writeTargetAt } from "../core/write-source";
-import { implicitStashDir, resolveEntryContent } from "../indexer/search/search-source";
+import { implicitStashDir } from "../indexer/search/search-source";
+import { resolveEntryContent } from "../sources/providers/entry-content";
 import { contained } from "./files";
 
 export interface BundleRoot {

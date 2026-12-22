@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseGitRepoUrl } from "../../src/sources/providers/git";
 import { type CliResult, runCliCapture } from "../_helpers/cli";
+import { syncDir } from "../_helpers/git-sync";
 import { withEnv } from "../_helpers/sandbox";
 
 // INTEGRATION TEST — real git subprocesses against temp repos and a local bare
@@ -443,9 +444,8 @@ exec "${real}" "$@"
     expect(git(remote, "rev-parse", "main")).not.toBe(git(repo, "rev-parse", "HEAD"));
   });
 
-  /** In-process unnamed `saveGitStash` for the cache checkout of the credentialed `priv` bundle. */
+  /** In-process unnamed `syncBundle` for the cache checkout of the credentialed `priv` bundle. */
   async function unnamedSync(credential: string, extraBundles: Record<string, unknown> = {}) {
-    const { saveGitStash } = await import("../../src/sources/providers/git");
     const cacheHome = tmp("akm-sync-cache-");
     const { repo, remote } = repoWithRemote({ "knowledge/a.md": "a\n" }, cacheRepoDir(cacheHome));
     write(repo, "knowledge/b.md", "b\n");
@@ -471,7 +471,7 @@ exec "${real}" "$@"
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_CONFIG_GLOBAL: "/dev/null",
       },
-      () => saveGitStash(undefined, "auto", true, { repoDir: repo }),
+      () => syncDir("auto", true, { repoDir: repo }),
     );
     return { repo, remote, result, recorded: calls(shim.log) };
   }

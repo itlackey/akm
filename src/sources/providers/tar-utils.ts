@@ -18,8 +18,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isWithin } from "../../core/common";
-import type { SourceSpec } from "../../core/config/config";
 import { warn } from "../../core/warn";
+import type { InstallKind } from "../../registry/types";
 import { spawnSync } from "../../runtime";
 
 /**
@@ -30,11 +30,7 @@ import { spawnSync } from "../../runtime";
  * Skips verification for git/github sources (revisions are commit SHAs,
  * not content hashes).
  */
-export function verifyArchiveIntegrity(
-  archivePath: string,
-  expected: string | undefined,
-  source?: SourceSpec["type"],
-): void {
+export function verifyArchiveIntegrity(archivePath: string, expected: string | undefined, source?: InstallKind): void {
   if (!expected) return;
 
   // For GitHub and git sources, resolvedRevision is a commit SHA, not a content hash.

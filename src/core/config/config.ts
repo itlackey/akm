@@ -81,7 +81,6 @@ export type {
   RegistryConfigEntry,
   SchedulerConfig,
   SourceConfigEntry,
-  SourceSpec,
 } from "./config-types";
 // Canonical harness-id source of truth (#565) — runtime value re-export.
 export { VALID_HARNESS_IDS } from "./config-types";
@@ -1060,7 +1059,6 @@ export {
   bundlesToSourceEntries,
   installedSourceDescriptor,
   isBundleEnabled,
-  parseSourceSpec,
   primaryBundlePath,
   resolveActiveConfiguredSources,
   resolveConfiguredSources,

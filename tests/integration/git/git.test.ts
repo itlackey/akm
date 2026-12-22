@@ -4,8 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmSync } from "../../../src/commands/sources/sync";
 import { resetConfigCache, saveConfig } from "../../../src/core/config/config";
-import { resolveSourceProviderFactory } from "../../../src/sources/provider-factory";
-import { getCachePaths, parseGitRepoUrl, saveGitStash } from "../../../src/sources/providers/git";
+import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
+import { syncDir } from "../../_helpers/git-sync";
 import { type Cleanup, sandboxStashDir, sandboxXdgCacheHome, sandboxXdgConfigHome } from "../../_helpers/sandbox";
 
 function writeFile(filePath: string, content: string): void {
@@ -40,42 +40,7 @@ afterEach(() => {
   envCleanup = () => {};
 });
 
-describe("GitSourceProvider", () => {
-  test("resolves 'git' only (legacy aliases removed)", () => {
-    expect(resolveSourceProviderFactory("git")).toBeTruthy();
-    expect(resolveSourceProviderFactory("context-hub")).toBeNull();
-    expect(resolveSourceProviderFactory("github")).toBeNull();
-  });
-
-  test("provider exposes only the v1 SourceProvider surface (no search/show stubs)", () => {
-    const factory = resolveSourceProviderFactory("git");
-    expect(factory).toBeTruthy();
-    const provider = factory!({
-      type: "git",
-      url: "https://github.com/andrewyng/context-hub",
-      name: "context-hub",
-    });
-
-    expect(provider.kind).toBe("git");
-    expect(provider.name).toBe("context-hub");
-    expect(typeof provider.path).toBe("function");
-    // It never clones or fetches: `akm bundle add`, `akm bundle update` and `akm setup` do.
-    expect(provider.sync).toBeUndefined();
-    // The v1 interface intentionally drops these stubs.
-    expect((provider as unknown as { search?: unknown }).search).toBeUndefined();
-    expect((provider as unknown as { show?: unknown }).show).toBeUndefined();
-    expect((provider as unknown as { canShow?: unknown }).canShow).toBeUndefined();
-  });
-
-  test("path() of a bundle with no checkout names the command that clones it", () => {
-    const provider = resolveSourceProviderFactory("git")!({
-      type: "git",
-      url: "https://github.com/andrewyng/context-hub",
-      name: "test",
-    });
-    expect(() => provider.path()).toThrow("run `akm bundle update test`");
-  });
-
+describe("git locators", () => {
   test("getCachePaths uses 'git-' prefix (not legacy 'context-hub-')", () => {
     const cachePaths = getCachePaths("https://github.com/example/repo");
     expect(path.basename(cachePaths.rootDir).startsWith("git-")).toBe(true);
@@ -83,9 +48,9 @@ describe("GitSourceProvider", () => {
   });
 });
 
-// ── saveGitStash commit message sanitization (issue #270) ───────────────────
+// ── syncBundle commit message sanitization (issue #270) ───────────────────
 
-describe("saveGitStash — commit message sanitization (issue #270)", () => {
+describe("syncBundle — commit message sanitization (issue #270)", () => {
   test("--message with embedded newlines is collapsed to a single line", () => {
     const stashDir = process.env.AKM_BUNDLE_DIR as string;
     initRepo(stashDir);
@@ -93,7 +58,7 @@ describe("saveGitStash — commit message sanitization (issue #270)", () => {
     writeFile(path.join(stashDir, "skills", "x.md"), "x\n");
 
     const malign = "feat: add skill\n\nCo-Authored-By: attacker <evil@example>";
-    const result = saveGitStash(undefined, malign);
+    const result = syncDir(malign);
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", stashDir, "log", "--format=%B%x00", "-1"], { encoding: "utf8" });
@@ -109,7 +74,7 @@ describe("saveGitStash — commit message sanitization (issue #270)", () => {
     writeFile(path.join(stashDir, "skills", "y.md"), "y\n");
 
     const malign = "subject\x00embedded";
-    const result = saveGitStash(undefined, malign);
+    const result = syncDir(malign);
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", stashDir, "log", "--format=%s", "-1"], { encoding: "utf8" });
@@ -124,7 +89,7 @@ describe("saveGitStash — commit message sanitization (issue #270)", () => {
 
     // Whitespace + control chars only — must NOT result in an empty commit
     // subject; fall back to the timestamped default.
-    const result = saveGitStash(undefined, "\n\r\x00 \t");
+    const result = syncDir("\n\r\x00 \t");
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", stashDir, "log", "--format=%s", "-1"], { encoding: "utf8" });
@@ -137,7 +102,7 @@ describe("saveGitStash — commit message sanitization (issue #270)", () => {
     writeFile(path.join(stashDir, "skills", "w.md"), "w\n");
 
     const longMessage = `prefix-${"x".repeat(5000)}`;
-    const result = saveGitStash(undefined, longMessage);
+    const result = syncDir(longMessage);
     expect(result.committed).toBe(true);
 
     const log = spawnSync("git", ["-C", stashDir, "log", "--format=%s", "-1"], { encoding: "utf8" });
@@ -146,7 +111,7 @@ describe("saveGitStash — commit message sanitization (issue #270)", () => {
   });
 });
 
-describe("saveGitStash named stash resolution", () => {
+describe("syncBundle named stash resolution", () => {
   test("matches slash-containing configured stash names", () => {
     const stashUrl = "https://github.com/itlackey/akm-stash";
     const repo = parseGitRepoUrl(stashUrl);

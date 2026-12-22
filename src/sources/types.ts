@@ -5,6 +5,7 @@
 import type { TargetRow } from "../commands/targets";
 import type { OkfProvenance } from "../core/adapter/types";
 import type { MarkdownTocEntry } from "../core/asset/markdown";
+import type { SourceKind } from "../core/config/config-types";
 import type { IncludeSelectors } from "../core/include";
 import type { ProjectView } from "../core/projects";
 import type { SkippedIndexReport } from "../indexer/index-build";
@@ -325,8 +326,7 @@ interface SourceInstallStatus extends InstalledBundle {
   extractedDir: string;
 }
 
-/** Canonical source provider kinds. */
-export type SourceKind = "filesystem" | "git" | "npm" | "website" | "location";
+export type { SourceKind } from "../core/config/config-types";
 
 export interface SourceDescriptor {
   kind: "path" | "git" | "npm" | "website" | "location";

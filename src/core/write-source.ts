@@ -14,7 +14,7 @@
  *     config loader rejects `writable: true` on them).
  *  2. Commit: write the file atomically inside the bundle root, and for a
  *     git-backed target commit exactly the operation's paths once, locally, at
- *     the boundary ({@link commitWriteTargetBoundary} → `saveGitStash`).
+ *     the boundary ({@link commitWriteTargetBoundary} → `commitBundle`).
  *     `akm sync` publishes the commits.
  *
  * Nothing commits per asset (issue #507). Callers write assets through
@@ -27,9 +27,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { isGitBackedStash, runGit, saveGitStash } from "../sources/providers/git";
-import { gitBundleCheckout } from "../sources/providers/git-checkout";
-import { parseGitRepoUrl } from "../sources/providers/git-provider";
+import { parseGitRepoUrl } from "../sources/git-url";
+import { gitBundleCheckout, resolveEntryContent } from "../sources/providers/entry-content";
+import { commitBundle, gitTargetAt, isGitBackedStash, runGit } from "../sources/providers/git";
 import { assertFollowedBranch } from "../sources/providers/git-pull";
 import { listIgnoredExactPaths } from "../sources/providers/git-stash";
 import type { AssetRef } from "./asset/resolve-ref";
@@ -40,7 +40,7 @@ import { bundleIdForDir } from "./bundle-id";
 import { existingFileMode, isWithin, resolveStashDir, writeFileAtomic } from "./common";
 import type { AkmConfig, ConfiguredSource, SourceConfigEntry } from "./config/config";
 import { bundleAtDir, loadConfig, resolveActiveConfiguredSources, resolveConfiguredSources } from "./config/config";
-import { ConfigError, rethrowIfTestIsolationError, UsageError } from "./errors";
+import { ConfigError, UsageError } from "./errors";
 import { sanitizeCommitMessage } from "./git-message";
 import { getBundleDirOverride } from "./paths";
 import { warn } from "./warn";
@@ -203,7 +203,7 @@ export function resolveWorkingStashTarget(
     throw new ConfigError(
       `defaultBundle "${akmConfig.defaultBundle}" is not writable`,
       "INVALID_CONFIG_FILE",
-      `Set \`writable: true\` on the "${akmConfig.defaultBundle}" bundle, or set \`defaultWriteTarget\` to a writable source.`,
+      "Set `defaultWriteTarget` to a writable bundle. A git or path bundle also takes `writable: true`; a website or npm bundle does not.",
     );
   }
   return { ...target, selector: undefined };
@@ -227,80 +227,45 @@ export function writeTargetAt(dir: string, config: AkmConfig = loadConfig()): Re
 }
 
 /**
- * Map a runtime {@link ConfiguredSource} onto a write target. A git bundle's
- * content root is its checkout's ({@link gitBundleCheckout}), the same one the
- * indexer's read path walks, so a write lands exactly where a read walks.
+ * Map a runtime {@link ConfiguredSource} onto a write target. Its content root is the one the indexer's read path
+ * walks ({@link resolveEntryContent}), so a write lands exactly where a read walks.
  */
 function adaptConfiguredSource(runtime: ConfiguredSource): ResolvedWriteTarget {
-  if (runtime.source.type === "location") {
+  const { type: kind, name, writable, location } = runtime;
+  if (runtime.type === "location") {
     // Its adapter reads and writes it; the adapter allowlists decide which writes it takes.
-    const { location } = runtime.source;
     return {
-      selector: runtime.name,
-      source: {
-        kind: "location",
-        name: runtime.name,
-        ...(runtime.adapterId ? { adapterId: runtime.adapterId } : {}),
-        location,
-      },
-      config: {
-        type: "location",
-        name: runtime.name,
-        location,
-        ...(runtime.writable !== undefined ? { writable: runtime.writable } : {}),
-      },
+      selector: name,
+      source: { kind: "location", name, ...(runtime.adapterId ? { adapterId: runtime.adapterId } : {}), location },
+      config: { type: "location", name, location, ...(writable !== undefined ? { writable } : {}) },
     };
   }
-  if (!isWriteCapableSourceKind(runtime.type)) {
+  const content = resolveEntryContent(runtime);
+  if (!("dir" in content)) {
     throw new ConfigError(
-      `write-source: source "${runtime.name}" has unsupported kind "${runtime.type}" for writes. ` +
-        "Writes are only defined for `filesystem` and `git` sources.",
-      "INVALID_CONFIG_FILE",
-      'Use `kind: "filesystem"` or `kind: "git"` for writable sources.',
-    );
-  }
-  const kind: "filesystem" | "git" = runtime.type;
-  const checkout = checkoutOf(runtime);
-  if (!checkout) {
-    throw new ConfigError(
-      `Source "${runtime.name}" has no resolvable on-disk path; writes are unsupported for this entry.`,
+      `Source "${name}" has no resolvable on-disk path; writes are unsupported for this entry.`,
       "INVALID_CONFIG_FILE",
     );
   }
-  const { repoDir: repoPath, contentRoot } = checkout;
-  const root = path.resolve(contentRoot, runtime.root ?? ".");
-  if (!isWithin(root, contentRoot)) {
-    throw new ConfigError(`Root "${runtime.root}" escapes bundle "${runtime.name}".`, "INVALID_CONFIG_FILE");
+  const root = path.resolve(content.dir, runtime.root ?? ".");
+  if (!isWithin(root, content.dir)) {
+    throw new ConfigError(`Root "${runtime.root}" escapes bundle "${name}".`, "INVALID_CONFIG_FILE");
   }
   const adapterId = runtime.adapterId ?? detectBundleAdapter(root);
-  const config: SourceConfigEntry = {
-    type: runtime.type,
-    name: runtime.name,
-    path: root,
-    // A git bundle's locator, whose `#ref` names the branch its checkout follows.
-    ...(runtime.source.type === "git" ? { url: runtime.source.url } : {}),
-    ...(runtime.writable !== undefined ? { writable: runtime.writable } : {}),
-    ...(runtime.options ? { options: runtime.options } : {}),
-  };
+  const repoPath = kind === "git" ? gitBundleCheckout(runtime)?.repoDir : undefined;
   return {
-    selector: runtime.name,
-    source: { kind, name: runtime.name, path: root, adapterId, ...(kind === "git" ? { repoPath } : {}) },
-    config,
+    selector: name,
+    source: { kind, name, path: root, adapterId, ...(repoPath !== undefined ? { repoPath } : {}) },
+    config: {
+      type: kind,
+      name,
+      path: root,
+      // A git bundle's locator, whose `#ref` names the branch its checkout follows.
+      ...(kind === "git" ? { url: runtime.url } : {}),
+      ...(writable !== undefined ? { writable } : {}),
+      ...(runtime.options ? { options: runtime.options } : {}),
+    },
   };
-}
-
-/** A filesystem bundle's directory, or a git bundle's checkout; undefined when it has none. */
-function checkoutOf(runtime: ConfiguredSource) {
-  const spec = runtime.source;
-  if (spec.type === "filesystem") return { repoDir: spec.path, contentRoot: spec.path };
-  if (spec.type !== "git") return undefined;
-  try {
-    return gitBundleCheckout({ name: runtime.name, url: spec.url });
-  } catch (error) {
-    // A URL git cannot use names no checkout.
-    rethrowIfTestIsolationError(error);
-    return undefined;
-  }
 }
 
 // ── Preparing a target for mutation ─────────────────────────────────────────
@@ -510,12 +475,12 @@ export function commitWriteTargetBoundary(
   }
   const committable = paths.filter((filePath) => !ignored.has(filePath));
   if (committable.length === 0) return { committed: false, reason: "ignored" };
-  const saved = saveGitStash(undefined, message, undefined, {
-    repoDir,
+  const { commit } = commitBundle(gitTargetAt(repoDir), {
+    message,
     paths: committable,
     ...(options?.body ? { body: options.body } : {}),
   });
-  return saved.commit ? { committed: true, sha: saved.commit } : { committed: false, reason: "nothing-to-commit" };
+  return commit ? { committed: true, sha: commit } : { committed: false, reason: "nothing-to-commit" };
 }
 
 /**

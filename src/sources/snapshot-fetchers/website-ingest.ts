@@ -8,9 +8,9 @@ import path from "node:path";
 import { isWithin, ResponseTooLargeError, readBodyWithByteCap, resolveStashDir, todayIso } from "../../core/common";
 import type { SourceConfigEntry } from "../../core/config/config";
 import { ConfigError, NotFoundError, UsageError } from "../../core/errors";
+import { sanitizeString } from "../../core/sanitize-string";
 import { warn, warnOnce, warnVerbose } from "../../core/warn";
 import { withFreshnessCache } from "../freshness";
-import { sanitizeString } from "../providers/provider-utils";
 import {
   getWebsiteCachePaths,
   normalizeSiteUrl,

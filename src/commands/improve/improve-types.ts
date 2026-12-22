@@ -937,7 +937,7 @@ export interface AkmImproveResult {
   /**
    * End-of-run auto-sync outcome for a git-backed primary stash. Present only
    * when sync was attempted (non-dry-run, git-backed stash, sync not disabled).
-   * `skipped: true` covers both a no-op `saveGitStash` and a caught failure
+   * `skipped: true` covers both a no-op `syncBundle` and a caught failure
    * (a sync failure is non-fatal and never fails the run).
    */
   sync?: { committed: boolean; pushed: boolean; skipped: boolean; reason?: string };

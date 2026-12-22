@@ -2,43 +2,21 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+/**
+ * Leaf git locator parsing and the legacy mirror's cache path, shared by the checkout finder and the git operations.
+ * Keep it free of config, providers and adapters, so low-level source resolution can import it.
+ */
+
 import { createHash } from "node:crypto";
 import path from "node:path";
-import type { SourceConfigEntry } from "../../core/config/config";
-import { ConfigError, UsageError } from "../../core/errors";
-import { getRegistryIndexCacheDir } from "../../core/paths";
-import { validateGitUrl } from "../../registry/resolve";
-import type { SourceProvider } from "../provider";
-import { gitBundleCheckout } from "./git-checkout";
-import { sanitizeString } from "./provider-utils";
+import { ConfigError, UsageError } from "../core/errors";
+import { getRegistryIndexCacheDir } from "../core/paths";
+import { sanitizeString } from "../core/sanitize-string";
 
 export interface ParsedRepoUrl {
   cloneUrl: string;
   ref: string | null;
   canonicalUrl: string;
-}
-
-/**
- * Git source provider: where a configured git bundle's checkout is ({@link gitBundleCheckout}). It never clones or
- * fetches: `akm bundle add`, `akm bundle update` and `akm setup` do.
- */
-export class GitSourceProvider implements SourceProvider {
-  readonly kind = "git" as const;
-  readonly name: string;
-  readonly #config: SourceConfigEntry;
-
-  constructor(config: SourceConfigEntry) {
-    this.#config = config;
-    this.name = config.name ?? "git";
-  }
-
-  path(): string {
-    const checkout = gitBundleCheckout(this.#config);
-    if (!checkout) {
-      throw new ConfigError(`Git bundle "${this.name}" has no checkout; run \`akm bundle update ${this.name}\`.`);
-    }
-    return checkout.contentRoot;
-  }
 }
 
 /** TODO(0.11:reader-conversions): the mirror an older akm cloned a lockless git bundle into, keyed by its URL. */
@@ -121,4 +99,28 @@ function withRef(rawUrl: string): { cloneUrl: string; ref: string | null } {
   const hash = rawUrl.indexOf("#");
   if (hash < 0) return { cloneUrl: rawUrl, ref: null };
   return { cloneUrl: rawUrl.slice(0, hash), ref: rawUrl.slice(hash + 1) || null };
+}
+
+/**
+ * Validate that a URL is safe to pass to git.
+ * Allowlists https:, http:, ssh:, git: schemes and git@ SSH shorthand.
+ * Rejects git protocol helpers (ext::, fd::) that can execute arbitrary commands.
+ */
+export function validateGitUrl(url: string): void {
+  // git@ SSH shorthand: git@host:path
+  if (/^git@[^:]+:.+$/.test(url)) return;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new UsageError(`Invalid git URL: ${url}`);
+  }
+
+  const allowed = ["https:", "http:", "ssh:", "git:"];
+  if (!allowed.includes(parsed.protocol)) {
+    throw new UsageError(
+      `Unsafe git URL scheme "${parsed.protocol}" in "${url}". Allowed: https, http, ssh, git, git@host:path`,
+    );
+  }
 }

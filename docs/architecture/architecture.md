@@ -381,7 +381,7 @@ The flow:
 
 Git-backed targets are committed in a single batch at the operation boundary via
 `commitWriteTargetBoundary(target, message, { push })`, which delegates to
-`saveGitStash`: write/delete helpers carry their exact changed paths to the
+`commitBundle`: write/delete helpers carry their exact changed paths to the
 boundary, which stages and commits only those files (so unrelated staged work,
 including work under the same asset directory, is not included). Improve
 auto-sync similarly subtracts the Git dirty-path baseline captured at invocation
