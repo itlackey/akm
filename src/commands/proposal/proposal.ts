@@ -45,7 +45,7 @@ import {
 } from "./repository";
 import { reopenProposals, revertProposal } from "./revert";
 import { proposalContainsSensitiveContent } from "./sensitive-content";
-import { bulkAcceptHold } from "./unattended-policy";
+import { carriesContinuityRisk } from "./unattended-policy";
 import { validateProposal } from "./validators/proposals";
 
 // ── Shared helpers ──────────────────────────────────────────────────────────
@@ -612,7 +612,7 @@ export async function bulkAdjudicateProposals(options: BulkAdjudicateOptions): P
   // the check flagged is never bulk-accepted, by generator or any other
   // sweep — only a person accepting it by id can. Bulk reject is unaffected:
   // declining a risky proposal is never the unsafe direction.
-  const isContinuityExcluded = (p: Proposal): boolean => options.action === "accept" && bulkAcceptHold(p) !== undefined;
+  const isContinuityExcluded = (p: Proposal): boolean => options.action === "accept" && carriesContinuityRisk(p);
   const skippedForContinuityRisk = matched.filter(isContinuityExcluded).length;
   const pending = matched.filter((p) => !isContinuityExcluded(p));
   const results: BulkAdjudicateResult["results"] = [];

@@ -52,14 +52,12 @@ export type ProposalSource = keyof typeof PROPOSAL_SOURCE_SPECS;
 
 export const PROPOSAL_SOURCES = Object.keys(PROPOSAL_SOURCE_SPECS) as ProposalSource[];
 
-export const AUTOMATED_PROPOSAL_SOURCES = PROPOSAL_SOURCES.filter((source) => PROPOSAL_SOURCE_SPECS[source].automated);
-
 export function isValidProposalSource(source: string): source is ProposalSource {
   return Object.hasOwn(PROPOSAL_SOURCE_SPECS, source);
 }
 
 export function isAutomatedProposalSource(source: string): boolean {
-  return (AUTOMATED_PROPOSAL_SOURCES as readonly string[]).includes(source);
+  return isValidProposalSource(source) && PROPOSAL_SOURCE_SPECS[source].automated;
 }
 
 /** `pending` is the live queue; the rest are archived rows kept for the audit trail. */
@@ -381,7 +379,6 @@ function isPromotionProposal(proposal: Pick<Proposal, "source" | "promotionSourc
 /** What a proposal does, from what the row stores: a retirement, a promotion, a feedback fix, or any other write. */
 export type ProposalChangeKind = "retire" | "promotion" | "feedback-fix" | "write";
 
-/** The kind of a proposal, checked in the order retire, promotion, feedback fix, else write. */
 export function proposalChangeKind(
   proposal: Pick<Proposal, "changes" | "source" | "promotionSource" | "feedback">,
 ): ProposalChangeKind {

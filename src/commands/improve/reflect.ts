@@ -914,7 +914,6 @@ async function finalizeReflectProposal(args: {
         onNotices: run.notices.add,
       })
     : undefined;
-  // A judge that gave no verdict, or a real score it marks for review, goes to a person; no window is recorded.
   const routed = routeQualityVerdict(verdict, judge.skippedNoJudge);
   if (routed.route === "reject") {
     return refuse(

@@ -26,7 +26,7 @@ interface ProcessSpec {
   /** The name its model calls are attributed to in the usage report; absent when it makes none of its own. */
   readonly stageLabel?: string;
   /** The autonomy lane (`experimental.improveAutonomy`) that gates the process, if one does. */
-  readonly autonomyLane?: string;
+  readonly autonomyLane?: "memoryInference";
 }
 
 export const PROCESS_SPECS = {
@@ -43,6 +43,8 @@ export const PROCESS_SPECS = {
 type Specs = typeof PROCESS_SPECS;
 type ProcessName = keyof Specs;
 type EngineProcessName = { [K in ProcessName]: Specs[K]["modelCalls"] extends "none" ? never : K }[ProcessName];
+/** The processes that make their own model calls. */
+export type OwnCallProcessName = { [K in ProcessName]: Specs[K]["modelCalls"] extends "own" ? K : never }[ProcessName];
 
 export function processSpec(name: ProcessName): ProcessSpec {
   return PROCESS_SPECS[name];
@@ -58,15 +60,3 @@ export const IMPROVE_PROCESS_NAMES = Object.keys(PROCESS_SPECS) as ProcessName[]
 export const IMPROVE_ENGINE_PROCESSES = IMPROVE_PROCESS_NAMES.filter(
   (name): name is EngineProcessName => processSpec(name).modelCalls !== "none",
 );
-
-/** The usage-report stage name of each process that makes its own model calls. */
-export const STAGE_LABELS = Object.fromEntries(
-  IMPROVE_PROCESS_NAMES.flatMap((name) => {
-    const { stageLabel } = processSpec(name);
-    return stageLabel === undefined ? [] : [[name, stageLabel]];
-  }),
-) as {
-  [K in ProcessName as Specs[K] extends { stageLabel: string } ? K : never]: Specs[K] extends { stageLabel: infer L }
-    ? L
-    : never;
-};

@@ -21,7 +21,7 @@
  * unsafe retirements, applied exact fixes unreviewed and changed notes no one had touched.
  *
  * Bulk accept is deliberately narrower: a person names the generator, so it applies one rule, the
- * continuity-risk exclusion (`bulkAcceptHold`), and no staging, hash or proactive rule. The drain runs
+ * continuity-risk exclusion (`carriesContinuityRisk`), and no staging, hash or proactive rule. The drain runs
  * with nobody looking and therefore needs every rule above.
  */
 
@@ -58,7 +58,7 @@ export function isEmptyDiff(proposal: Proposal): boolean {
 }
 
 /** The retirement continuity check flagged this proposal: a person accepts it by id or not at all. */
-function carriesContinuityRisk(proposal: Proposal): boolean {
+export function carriesContinuityRisk(proposal: Proposal): boolean {
   return Boolean(proposal.retirement?.continuityRisk);
 }
 
@@ -67,12 +67,6 @@ export function judgmentMayAccept(proposal: Proposal): boolean {
   return proposalChangeKind(proposal) === "promotion";
 }
 
-/** Whether bulk accept must skip this proposal, and why. Bulk reject has no such hold. */
-export function bulkAcceptHold(proposal: Proposal): "continuity-risk" | undefined {
-  return carriesContinuityRisk(proposal) ? "continuity-risk" : undefined;
-}
-
-/** The drain's decision for one pending proposal. */
 export function classifyForDrain(proposal: Proposal): DrainVerdict {
   const decision = proposal.gateDecision;
   if (proposalChangeKind(proposal) === "retire") {

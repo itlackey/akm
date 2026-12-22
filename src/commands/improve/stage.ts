@@ -12,7 +12,7 @@
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { stateBundleId } from "../../core/bundle-at-dir";
 import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
-import { STAGE_LABELS } from "../../core/config/engine-semantics";
+import { type OwnCallProcessName, PROCESS_SPECS } from "../../core/config/engine-semantics";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { ConfigError } from "../../core/errors";
 import { effectiveRequestFields, thinkingSetting } from "../../core/llm-inference";
@@ -138,12 +138,11 @@ export async function callStageOnce(call: StageLlmCall): Promise<StructuredOutco
 }
 
 /** Attribute a stage's LLM calls to its process and planned connection or harness (the usage report). */
-export function attributeStage<T>(
-  plan: ResolvedImprovePlan | undefined,
-  process: keyof typeof STAGE_LABELS,
-  fn: () => T,
-): T {
-  return withLlmStage(STAGE_LABELS[process], fn, { engine: plan?.processes[process].runner?.name, process });
+export function attributeStage<T>(plan: ResolvedImprovePlan | undefined, process: OwnCallProcessName, fn: () => T): T {
+  return withLlmStage(PROCESS_SPECS[process].stageLabel, fn, {
+    engine: plan?.processes[process].runner?.name,
+    process,
+  });
 }
 
 /** How many prior rejected proposals are shown to the model as "don't repeat this". */
