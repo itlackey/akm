@@ -874,9 +874,10 @@ posixOnly("mixed channels: stable CLI, plugins on next, OpenCode on another chan
 });
 
 posixOnly("akm upgrade --check output, as the plugin table must leave it", () => {
+  const hidePaths = (text: string) => text.replace(/open '[^']*'/g, "open '<path>'");
   const render = (run: Awaited<ReturnType<typeof upgrade>>) => ({
-    json: JSON.parse(JSON.stringify(shapeForCommand("upgrade", run.result as never, "normal"))),
-    text: formatUpgradePlain(run.result as never),
+    json: JSON.parse(hidePaths(JSON.stringify(shapeForCommand("upgrade", run.result as never, "normal")))),
+    text: hidePaths(formatUpgradePlain(run.result as never) ?? ""),
   });
 
   test("with all four plugins present", async () => {

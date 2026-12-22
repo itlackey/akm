@@ -15,7 +15,7 @@ exports[`akm upgrade --check output, as the plugin table must leave it with all 
         "channelMismatch": true,
         "from": "0.9.26",
         "harness": "claude-code",
-        "message": "the next build could not be read (ENOENT: no such file or directory, open '/home/founder3/.cache/akm-261212/tmp-1953/akm-test-suite-sGKlyC/claude-home/plugins/known_marketplaces.json'); \`akm upgrade\` refreshes it",
+        "message": "the next build could not be read (ENOENT: no such file or directory, open '<path>'); \`akm upgrade\` refreshes it",
         "outcome": "unknown",
       },
       {
@@ -49,7 +49,7 @@ exports[`akm upgrade --check output, as the plugin table must leave it with all 
   },
   "text": 
 "akm v0.9.28 is already the latest version
-Claude Code plugin unknown [channel next; differs from CLI] (the next build could not be read (ENOENT: no such file or directory, open '/home/founder3/.cache/akm-261212/tmp-1953/akm-test-suite-sGKlyC/claude-home/plugins/known_marketplaces.json'); \`akm upgrade\` refreshes it)
+Claude Code plugin unknown [channel next; differs from CLI] (the next build could not be read (ENOENT: no such file or directory, open '<path>'); \`akm upgrade\` refreshes it)
 Codex plugin unknown [channel next; differs from CLI] (the next build could not be read (Could not determine the Codex marketplace Git source; no channel was changed); \`akm upgrade\` refreshes it)
 OpenCode plugin pending v0.9.26-rc.1 → v0.9.27-rc.2 [channel next; differs from CLI]
 OpenCode 2 plugin pending v0.9.26-rc.1 → v0.9.27-rc.2 [channel next; differs from CLI]"
