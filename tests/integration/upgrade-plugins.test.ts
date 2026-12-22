@@ -309,6 +309,37 @@ posixOnly("akm upgrade: plugin step", () => {
       expect(mutations()).toEqual([]);
     });
 
+    test("the engine-skew note after an upgrade names the plugin's new bundled akm-cli, not the one it replaced", async () => {
+      const pluginsRoot = path.join(world.root, "claude-plugins");
+      fs.mkdirSync(path.join(pluginsRoot, "cache"), { recursive: true });
+      for (const [version, pin] of [
+        ["0.9.26", "0.9.20"],
+        ["0.9.27", "0.9.25"],
+      ]) {
+        const dir = path.join(world.root, `claude-plugin-${version}`);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ dependencies: { "akm-cli": pin } }));
+      }
+      setState("claude-version", "0.9.26");
+      setState("claude-next", "0.9.27");
+      stub(
+        "claude",
+        `case "$*" in
+"plugin marketplace list --json") printf '%s\\n' '[{"name":"akm-plugins"}]';;
+"plugin list --json") read v < "$STUB_STATE/claude-version"; printf '[{"id":"akm@akm-plugins","version":"%s","folderVersion":"%s","readFromFolder":"${world.root}/claude-plugin-%s","scope":"user","enabled":true}]\\n' "$v" "$v" "$v";;
+"plugin marketplace update akm-plugins") :;;
+"plugin update akm@akm-plugins") read n < "$STUB_STATE/claude-next"; printf '%s' "$n" > "$STUB_STATE/claude-version";;
+*) exit 2;;
+esac`,
+      );
+      const run = await withEnv({ ...world.env, AKM_CLAUDE_PLUGINS_DIR: pluginsRoot }, () =>
+        runUpgrade(UPGRADE, "0.9.28", fakeDeps("0.9.28", "0.9.28")),
+      );
+      expect(entry(run, "claude-code")).toMatchObject({ outcome: "updated", from: "0.9.26", to: "0.9.27" });
+      expect(entry(run, "claude-code").message).toContain("bundles akm-cli 0.9.25, older than the running CLI 0.9.28");
+      expect(entry(run, "claude-code").message).not.toContain("0.9.20");
+    });
+
     test("a failing refresh is captured on the entry and fails the run without losing the CLI step", async () => {
       stubClaude({ from: "0.9.26", to: "0.9.27", failOn: "marketplace" });
       const deps = fakeDeps("0.9.28");
