@@ -521,7 +521,7 @@ describe("LAUNCHD_BACKEND drift signatures", () => {
   test("list reads the log file a plist writes to", () => {
     const { backend } = makeBackend();
     backend.install(makeTask("0 9 * * *"));
-    expect(backend.list()).toMatchObject([{ id: "ping", logFile: "/tmp/logs/ping.log" }]);
+    expect(backend.list()).toMatchObject([{ id: "ping", logPath: "/tmp/logs/ping.log" }]);
   });
 
   test("an existing plist for an unloaded service is reported as drift", () => {

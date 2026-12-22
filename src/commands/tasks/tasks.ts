@@ -824,7 +824,7 @@ function installedRowBundleDir(row: InstalledSchedulerBinding): string | undefin
 }
 
 /** The primary bundle proves its rows by path (#846); any other bundle by its config name. */
-export function bundleScope(bundleName: string, stashDir: string): SchedulerBundleScope {
+function bundleScope(bundleName: string, stashDir: string): SchedulerBundleScope {
   return isPrimaryStashPath(stashDir) ? { bundleName, bundlePath: path.resolve(stashDir) } : { bundleName };
 }
 

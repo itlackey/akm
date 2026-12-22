@@ -156,7 +156,7 @@ export function SCHTASKS_BACKEND(options: SchtasksBackendOptions = {}): Schedule
         const xml = queryXml(nativeId);
         const parsed = extractSchtasksInvocation(xml);
         if (!parsed) continue;
-        const logFile = schtasksLogPath(xml);
+        const logPath = schtasksLogPath(xml);
         rows.push({
           id: schedulerLogicalBindingId(nativeId, parsed.invocation),
           nativeId,
@@ -166,7 +166,7 @@ export function SCHTASKS_BACKEND(options: SchtasksBackendOptions = {}): Schedule
           binding: parsed.binding,
           ...(parsed.contextPath !== undefined ? { contextPath: parsed.contextPath } : {}),
           ...(parsed.environment !== undefined ? { environment: parsed.environment } : {}),
-          ...(logFile !== undefined ? { logFile } : {}),
+          ...(logPath !== undefined ? { logPath } : {}),
           invocation: parsed.invocation,
         });
       }

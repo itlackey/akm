@@ -826,6 +826,52 @@ describe("akm bundle rename — native scheduler sync", () => {
     }
   });
 
+  describe("a row naming a bundle that is not the primary one", () => {
+    const taskRow = () =>
+      compileTaskSchedulerBindings({
+        id: "foo",
+        qualifiedRef: "team//tasks/foo",
+        schedules: [{ cron: "*/15 * * * *", source: "tasks/foo.yml", ordinal: 0 }],
+      })[0]!;
+
+    async function seedTeamBundle(enabled: boolean): Promise<void> {
+      const teamDir = path.join(storage.stashDir, "..", "team-stash");
+      fs.mkdirSync(teamDir, { recursive: true });
+      saveConfig({
+        semanticSearchMode: "off",
+        bundles: {
+          main: { path: storage.stashDir, adapter: "akm" },
+          team: { path: teamDir, adapter: "akm", ...(enabled ? {} : { enabled: false }) },
+        },
+        defaultBundle: "main",
+      });
+    }
+
+    test("is left alone when another installation wrote it", async () => {
+      await seedTeamBundle(true);
+      const exec = memoryExec();
+      await fakeCronBackend(exec).install(taskRow(), { environment: { AKM_BUNDLE_DIR: "/home/other/stash" } });
+      const before = exec.current();
+
+      const result = await renameBundle("team", "team2", {}, renameDeps(fakeCronBackend(exec)));
+
+      expect(result.nativeSchedulerRows).toEqual([]);
+      expect(exec.current()).toBe(before);
+    });
+
+    test("is removed when this installation wrote it, though the bundle is disabled", async () => {
+      await seedTeamBundle(false);
+      const exec = memoryExec();
+      await fakeCronBackend(exec).install(taskRow(), {
+        environment: { AKM_BUNDLE_DIR: path.resolve(storage.stashDir) },
+      });
+
+      await renameBundle("team", "team2", {}, renameDeps(fakeCronBackend(exec)));
+
+      expect(exec.current()).not.toContain("team//tasks/foo");
+    });
+  });
+
   // a binding that fails to re-sync must not be reported as success —
   // its old native row is already gone (removeStaleNativeSchedulerRows runs
   // before the sync), so a silent `ok: true` would leave it unscheduled

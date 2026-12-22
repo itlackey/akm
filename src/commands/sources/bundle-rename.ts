@@ -31,6 +31,7 @@
  */
 
 import fs from "node:fs";
+import path from "node:path";
 import { bundleRefToString, parseBundleRef } from "../../core/asset/asset-ref";
 import { findAsset } from "../../core/assets/read";
 import { validateExplicitBundleName } from "../../core/bundle-id";
@@ -69,8 +70,7 @@ import {
 import { getStateDbPath, withStateDb } from "../../storage/state-db";
 import { selectBackend } from "../../tasks/backends";
 import type { InstalledSchedulerBinding, SchedulerBackend } from "../../tasks/backends/types";
-import { installedRowScope, type SchedulerBundleScope } from "../../tasks/scheduler-sync";
-import { bundleScope, listInstalledRows, resolveTaskReadBundle, type TasksSyncResult } from "../tasks/tasks";
+import { listInstalledRows, type TasksSyncResult } from "../tasks/tasks";
 
 export interface BundleRenamePlan {
   oldId: string;
@@ -200,34 +200,18 @@ function invocationNamesBundle(invocation: readonly string[] | undefined, bundle
 }
 
 /**
- * The installed rows that belong to `bundleName`, by the attribution a sync uses: the rows of the primary bundle must
- * carry this installation's working stash, and those of any other bundle are told by name. Empty when the bundle cannot
- * be resolved.
- */
-async function installedRowsOfBundle(
-  sched: SchedulerBackend,
-  bundleName: string,
-): Promise<InstalledSchedulerBinding[]> {
-  let scope: SchedulerBundleScope;
-  try {
-    scope = bundleScope(bundleName, resolveTaskReadBundle(undefined, bundleName).source.path);
-  } catch {
-    return [];
-  }
-  return (await listInstalledRows(sched)).filter((row) => installedRowScope(row, [scope]) !== undefined);
-}
-
-/**
  * This installation's installed native scheduler rows whose invocation names `oldId`, best-effort (a backend whose
- * listing throws reports none). A row another installation wrote is not this one's to replace or remove.
+ * listing throws, or with no working stash, reports none). A row is this installation's when it names its working stash, as in dispatch mode: a
+ * row another installation wrote is not this one's to replace or remove.
  */
 async function nativeSchedulerRowsNamingBundle(
   sched: SchedulerBackend,
   oldId: string,
 ): Promise<InstalledSchedulerBinding[]> {
   try {
-    return (await installedRowsOfBundle(sched, oldId)).filter((entry) =>
-      invocationNamesBundle(entry.invocation, oldId),
+    const ownBundleDir = path.resolve(resolveStashDir());
+    return (await listInstalledRows(sched)).filter(
+      (entry) => invocationNamesBundle(entry.invocation, oldId) && entry.ownerBundlePath === ownBundleDir,
     );
   } catch {
     return [];
@@ -353,6 +337,7 @@ export async function renameBundle(
   const config = loadConfig();
   validateRename(config, oldId, newId);
   const sched = deps.backend ?? selectBackend();
+  // The working stash is read before the rename, while the old name still resolves.
   const staleRows = await nativeSchedulerRowsNamingBundle(sched, oldId);
   const plan = await buildPlan(config, oldId, newId, staleRows);
   if (options.dryRun) return { ...plan, applied: false };

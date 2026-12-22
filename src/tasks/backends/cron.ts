@@ -148,7 +148,7 @@ export function CRON_BACKEND(options: CronBackendOptions = {}): SchedulerBackend
       for (const { id, body } of listBlocks(readCrontab(exec))) {
         const parsed = extractCronInvocation(body) ?? extractCronWrapperInvocation(body, readFile);
         if (!parsed) continue;
-        const logFile = cronLogPath(body);
+        const logPath = cronLogPath(body);
         rows.push({
           id: schedulerLogicalBindingId(id, parsed.invocation),
           nativeId: id,
@@ -158,7 +158,7 @@ export function CRON_BACKEND(options: CronBackendOptions = {}): SchedulerBackend
           binding: parsed.binding,
           ...(parsed.contextPath !== undefined ? { contextPath: parsed.contextPath } : {}),
           ...(parsed.environment !== undefined ? { environment: parsed.environment } : {}),
-          ...(logFile !== undefined ? { logFile } : {}),
+          ...(logPath !== undefined ? { logPath } : {}),
           invocation: parsed.invocation,
         });
       }

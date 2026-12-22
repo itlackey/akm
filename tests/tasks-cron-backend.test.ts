@@ -386,7 +386,7 @@ describe("cron backend drift detection", () => {
   test("list() reads the log file a row writes to, from a direct row and from a spilled one", () => {
     const direct = CRON_BACKEND({ ...opts(memoryExec()), logDir: "/home/u/.cache/akm/tasks/logs" });
     direct.install(SYNC_TASK);
-    expect(listSync(direct)[0]!.logFile).toBe("/home/u/.cache/akm/tasks/logs/ping.log");
+    expect(listSync(direct)[0]!.logPath).toBe("/home/u/.cache/akm/tasks/logs/ping.log");
 
     const files = new Map<string, string>();
     const spilled = CRON_BACKEND({
@@ -400,7 +400,7 @@ describe("cron backend drift detection", () => {
       akmArgv: [`/${"x".repeat(1100)}`],
     });
     spilled.install(SYNC_TASK);
-    expect(listSync(spilled)[0]!.logFile).toBe("/home/u/.cache/akm/tasks/logs/ping.log");
+    expect(listSync(spilled)[0]!.logPath).toBe("/home/u/.cache/akm/tasks/logs/ping.log");
   });
 
   test("list() attributes a target-installed entry, and its signature matches the target-aware expectation", () => {
@@ -794,7 +794,7 @@ describe("cron backend drift detection", () => {
         target: "stash",
         binding: [`/${"x".repeat(1100)}`, "/opt/akm's cli.js"],
         environment,
-        logFile: "/var/log/akm/ping.log",
+        logPath: "/var/log/akm/ping.log",
         invocation: binding.invocation,
       },
     ]);

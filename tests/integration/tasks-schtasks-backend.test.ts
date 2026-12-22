@@ -488,7 +488,7 @@ describe("schtasks backend signatures", () => {
       logDir: "C:/log",
       userSid: USER_SID,
     });
-    expect(listSync(backend)[0]!.logFile).toBe(path.join("C:/Users/u/AppData/Local/akm/tasks/logs", "ping.log"));
+    expect(listSync(backend)[0]!.logPath).toBe(path.join("C:/Users/u/AppData/Local/akm/tasks/logs", "ping.log"));
   });
 
   test("list returns the installed signature expected for an unchanged task", () => {
@@ -516,7 +516,7 @@ describe("schtasks backend signatures", () => {
         enabled: true,
         signature: backend.expectedSignature?.(task),
         binding: ["C:/akm.exe"],
-        logFile: "C:/log/ping.log",
+        logPath: "C:/log/ping.log",
         invocation: task.invocation,
       },
     ]);

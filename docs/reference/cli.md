@@ -574,8 +574,11 @@ removed, then the per-task rows are written. A host never holds both: when a
 removal fails, sync writes nothing after it, reports it, and exits 1. The
 dispatch row sets no `AKM_BUNDLE_DIR` (Deprecated) unless the syncing process
 was given one: `akm task dispatch` finds the stash through the config. An
-installation's dispatch row is the one naming its config directory or file,
-none for the default. Only one installation per user can use dispatch mode;
+installation's dispatch row is the one naming its config directory or file. A row that names none
+is the default config's, which belongs to a home: it is this installation's when its log folder is the
+default task log folder of the home the syncing process runs in. A row that sets `AKM_CACHE_DIR` says nothing
+about its home, so it is matched by config alone. If the home that wrote a row no longer exists, remove
+the row's `dispatch` entry from the scheduler by hand. Only one installation per user can use dispatch mode;
 `--dispatch` is a usage error while another installation's dispatch row is
 installed. In dispatch mode an
 `@reboot` entry never starts, and sync reports it. Per-task rows are

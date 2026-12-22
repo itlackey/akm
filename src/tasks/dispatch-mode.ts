@@ -11,11 +11,14 @@
  * it is not. A per-task row names this installation's working stash (`AKM_BUNDLE_DIR`), which is how its rows are told
  * from another installation's. The dispatch row names no stash: `akm task dispatch` reads the config, and an
  * installation is its config, so the row is told apart by the config directory or file it carries, none for the
- * default one. A host never holds both kinds of row: switching removes one kind before it writes the other, and a
+ * default one. A default config belongs to a home, which the row shows by its log folder: this installation's when
+ * that folder is the default task log folder of this process's home. A row that sets `AKM_CACHE_DIR` says nothing
+ * about its home, so it is told by config alone. A host never holds both kinds of row: switching removes one kind before it writes the other, and a
  * write after a failed removal is held.
  */
 
 import path from "node:path";
+import { safeRealpath } from "../core/common";
 import { UsageError } from "../core/errors";
 import { IS_WINDOWS } from "../core/platform";
 import type { SchedulerBackend } from "./backends/types";
@@ -52,7 +55,7 @@ function configOf(environment: ScheduledRowEnvironment | undefined): string | un
 }
 
 function sameFolder(a: string, b: string): boolean {
-  const [x, y] = [path.resolve(a), path.resolve(b)];
+  const [x, y] = [safeRealpath(a), safeRealpath(b)];
   return IS_WINDOWS ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
 
@@ -66,9 +69,9 @@ function isOwnDispatchRow(
   ownEnvironment: ScheduledRowEnvironment | undefined,
 ): boolean {
   if (configOf(row.environment) !== configOf(ownEnvironment)) return false;
-  if (configOf(ownEnvironment) !== undefined || row.environment?.AKM_CACHE_DIR || !row.logFile) return true;
+  if (configOf(ownEnvironment) !== undefined || row.environment?.AKM_CACHE_DIR || !row.logPath) return true;
   const own = defaultTaskLogDir();
-  return own === undefined || sameFolder(path.dirname(row.logFile), own);
+  return own === undefined || sameFolder(path.dirname(row.logPath), own);
 }
 
 /**
@@ -96,12 +99,12 @@ export function schedulerModeOf(
   const dispatch = requested ?? ownDispatchRow !== undefined;
   if (dispatch && dispatchRow !== undefined && ownDispatchRow === undefined) {
     const config = configOf(dispatchRow.environment);
-    const logs = dispatchRow.logFile
-      ? ` of the home that logs to ${JSON.stringify(path.dirname(dispatchRow.logFile))}`
+    const logs = dispatchRow.logPath
+      ? ` of the home that logs to ${JSON.stringify(path.dirname(dispatchRow.logPath))}`
       : "";
     const owner = config === undefined ? `the default config${logs}` : JSON.stringify(config);
     throw new UsageError(
-      `Scheduler id "dispatch" is already scheduled by the installation that reads ${owner}; one installation per user can use dispatch mode. Run this installation without \`--dispatch\`.`,
+      `Scheduler id "dispatch" is already scheduled by the installation that reads ${owner}; one installation per user can use dispatch mode. Run this installation without \`--dispatch\`. If that home no longer exists, remove its \`dispatch\` entry: the \`akm:task dispatch\` block in the crontab, the \`com.akm.task.dispatch\` launchd job, or the \`\\akm\\dispatch\` Task Scheduler task.`,
       "INVALID_FLAG_VALUE",
     );
   }

@@ -158,7 +158,7 @@ export function LAUNCHD_BACKEND(options: LaunchdBackendOptions = {}): SchedulerB
         const raw = fsLike.readFile(plistPath(nativeId));
         const parsed = extractPlistInvocation(raw);
         if (!parsed) continue;
-        const logFile = plistLogPath(raw);
+        const logPath = plistLogPath(raw);
         const enabled = !disabledLabels.has(label(nativeId));
         const loaded = loadedLabels.has(label(nativeId));
         rows.push({
@@ -172,7 +172,7 @@ export function LAUNCHD_BACKEND(options: LaunchdBackendOptions = {}): SchedulerB
           binding: parsed.binding,
           ...(parsed.contextPath !== undefined ? { contextPath: parsed.contextPath } : {}),
           ...(parsed.environment !== undefined ? { environment: parsed.environment } : {}),
-          ...(logFile !== undefined ? { logFile } : {}),
+          ...(logPath !== undefined ? { logPath } : {}),
           invocation: parsed.invocation,
         });
       }

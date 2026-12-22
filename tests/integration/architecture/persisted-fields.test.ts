@@ -31,6 +31,7 @@ const ALLOWED: Record<string, string> = {
   "IndexDocument.path": "permanent (display)",
   "InstalledSchedulerBinding.contextPath": "4e.3",
   "InstalledSchedulerBinding.ownerBundlePath": "4e.3",
+  "InstalledSchedulerBinding.logPath": "permanent (the row's log file, which shows its home)",
 };
 
 /** The persisted record types: the file that declares each. */

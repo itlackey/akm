@@ -7,10 +7,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
 import path from "node:path";
 import type { InstalledSchedulerBinding } from "../src/tasks/backends/types";
 import { schedulerModeOf } from "../src/tasks/dispatch-mode";
 import type { ScheduledRowEnvironment } from "../src/tasks/scheduler-invocation";
+import { makeSandboxDir } from "./_helpers/sandbox";
 
 const SAVED = ["HOME", "AKM_BUNDLE_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "AKM_CACHE_DIR"] as const;
 let saved: Record<string, string | undefined>;
@@ -32,14 +34,14 @@ afterEach(() => {
   }
 });
 
-function dispatchRow(home: string, environment?: ScheduledRowEnvironment, logFile?: string): InstalledSchedulerBinding {
+function dispatchRow(home: string, environment?: ScheduledRowEnvironment, logPath?: string): InstalledSchedulerBinding {
   return {
     id: "dispatch",
     nativeId: "dispatch",
     binding: ["/opt/other/akm"],
     invocation: ["task", "dispatch"],
     ...(environment ? { environment } : {}),
-    logFile: logFile ?? path.join(home, ".cache", "akm", "tasks", "logs", "dispatch.log"),
+    logPath: logPath ?? path.join(home, ".cache", "akm", "tasks", "logs", "dispatch.log"),
   };
 }
 
@@ -64,6 +66,19 @@ describe("a dispatch row that names no config", () => {
     expect(schedulerModeOf([row], undefined, false).dispatch).toBe(false);
   });
 
+  test("is this installation's when this process reaches its home through a symlink", () => {
+    const sandbox = makeSandboxDir("akm-owner-link-");
+    try {
+      const real = path.join(sandbox.dir, "real");
+      fs.mkdirSync(real);
+      fs.symlinkSync(real, path.join(sandbox.dir, "link"));
+      runAsHome(path.join(sandbox.dir, "link"));
+      expect(owns(dispatchRow(real))).toBe(true);
+    } finally {
+      sandbox.cleanup();
+    }
+  });
+
   test("is this installation's in a container whose HOME is not the account's, when it was written from that HOME", () => {
     runAsHome("/srv/app-home");
     expect(owns(dispatchRow("/srv/app-home"))).toBe(true);
@@ -84,7 +99,7 @@ describe("a dispatch row that names no config", () => {
 
   test("is this installation's when it names no log file", () => {
     runAsHome("/home/alice");
-    const { logFile: _none, ...row } = dispatchRow("/home/bob");
+    const { logPath: _none, ...row } = dispatchRow("/home/bob");
     expect(owns(row)).toBe(true);
   });
 });
