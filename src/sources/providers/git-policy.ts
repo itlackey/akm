@@ -9,10 +9,9 @@ import { rethrowIfTestIsolationError, UsageError } from "../../core/errors";
 import { findGitRepoRoot, isGitBackedStash } from "../../core/git-path-safety";
 import { type PullOutcome, runGit } from "../../core/git-run";
 import { getCacheDir } from "../../core/paths";
-import { parseGitRepoUrl } from "../git-url";
 import { gitBundleCheckout } from "./entry-content";
 import { pullTargetOf } from "./git-checkout";
-import { assertFollowedBranch, type PullTarget, publishBundle } from "./git-pull";
+import { type PullTarget, publishBundle } from "./git-pull";
 import { commitBundle } from "./git-stash";
 
 /** The git repository akm commits to and publishes for one bundle (or for a directory a caller holds), and what config lets it do there. */
@@ -24,8 +23,6 @@ export interface GitTarget {
    * Absent: the whole repository.
    */
   contentRoot?: string;
-  /** The bundle the caller named, whose name messages carry. */
-  name?: string;
   /** The bundle whose checkout this is: the named one, else the configured git bundle at `repoDir`. Its locator's `#ref` is the branch to follow and its credential reaches the remote. */
   owner?: SourceConfigEntry;
 }
@@ -56,7 +53,7 @@ export function gitTargetOf(bundle: SourceConfigEntry): GitTarget {
   const contentRoot = bundle.type === "filesystem" ? bundle.path : gitBundleCheckout(bundle)?.repoDir;
   const repoDir = findGitRepoRoot(contentRoot ?? "", getCacheDir());
   if (!repoDir) throw new UsageError(`Bundle "${bundle.name}" is not a checkout at ${contentRoot}`);
-  return { repoDir, contentRoot, name: bundle.name, owner: bundle };
+  return { repoDir, contentRoot, owner: bundle };
 }
 
 /**
@@ -91,7 +88,7 @@ function publicationFor(
   // The configured credential reaches fetch and push through the child environment only. One that cannot be
   // resolved only skips the network step: the local commit still happens.
   try {
-    return { target: pullTargetOf(target.repoDir, true, target.owner, { name: target.name }) };
+    return { target: pullTargetOf(target.repoDir, true, target.owner) };
   } catch (error) {
     return { blocked: `${NOT_PUSHED}${error instanceof Error ? error.message : "credential could not be resolved"}` };
   }
@@ -116,15 +113,11 @@ export function syncBundle(
   target: GitTarget,
   options: { message?: string; paths?: string[]; body?: string[]; push?: boolean; writable?: boolean } = {},
 ): SyncBundleResult {
-  const { repoDir, owner } = target;
-  if (!isGitBackedStash(repoDir)) {
+  if (!isGitBackedStash(target.repoDir)) {
     return { committed: false, pushed: false, skipped: true, reason: "not a git repository", output: "" };
   }
-  // A checkout on the wrong branch is refused before the credential is read.
-  if (owner?.type === "git")
-    assertFollowedBranch({ name: owner.name ?? "", repoDir, ref: parseGitRepoUrl(owner.url ?? "").ref });
-  const publication = publicationFor(target, options.writable === true, options.push !== false);
   const { commit, partiallyStaged, output } = commitBundle(target, options);
+  const publication = publicationFor(target, options.writable === true, options.push !== false);
   const result: SyncBundleResult = {
     committed: commit !== null,
     pushed: false,

@@ -460,7 +460,7 @@ export async function akmUpdate(input?: {
         }
         case "filesystem":
           if (source.path && isGitBackedStash(source.path)) {
-            const pulled = pullBundle(pullTargetOf(source.path, resolveWritable(source), source, { fastForwardOnly }));
+            const pulled = pullBundle(pullTargetOf(source.path, resolveWritable(source), source, fastForwardOnly));
             if ("skipped" in pulled)
               skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason: pulled.skipped });
             else {

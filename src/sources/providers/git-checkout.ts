@@ -78,7 +78,7 @@ export function updateBundleCheckout(
     );
   const { ref } = parseGitRepoUrl(bundle.url ?? "");
   if (ref && !currentBranch(repoDir)) return { repoDir, pulled: { outcome: "unchanged" } };
-  return { repoDir, pulled: pullBundle(pullTargetOf(repoDir, writable, bundle, { fastForwardOnly })) };
+  return { repoDir, pulled: pullBundle(pullTargetOf(repoDir, writable, bundle, fastForwardOnly)) };
 }
 
 /**
@@ -91,13 +91,13 @@ export function pullTargetOf(
   repoDir: string,
   writable: boolean,
   owner?: SourceConfigEntry,
-  options: { name?: string; fastForwardOnly?: boolean } = {},
+  fastForwardOnly = false,
 ): PullTarget {
   return {
-    name: options.name ?? owner?.name ?? path.basename(repoDir),
+    name: owner?.name ?? path.basename(repoDir),
     repoDir,
     writable,
-    ...(options.fastForwardOnly ? { fastForwardOnly: true } : {}),
+    fastForwardOnly,
     path: owner?.type !== "git",
     ref: owner?.type === "git" ? parseGitRepoUrl(owner.url ?? "").ref : undefined,
     env: gitCredentialEnvironment(gitCredentialFor(owner ?? {})),
