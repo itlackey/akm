@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- An akm that runs with another home directory no longer takes over your scheduled tasks. `akm bundle rename`, `akm doctor scheduler sync` and the task commands leave the `akm task dispatch` row of another installation as it is, and a rename no longer removes another installation's task rows.
+- `akm bundle add https://github.com/owner/repo.git#dev` follows `dev`, as `github:owner/repo#dev` does. It used to follow the default branch without saying so. If you added a bundle this way and its checkout is on the default branch, `akm bundle update` now refuses until you run `git checkout dev` in the checkout; nothing is overwritten. A branch name akm cannot use, after `#` or `/tree/`, is an error.
+- One bundle with a git address akm cannot read no longer stops `akm doctor`. The bundle-checkouts check names the bundle and the reason, and the other checks run.
+
 ## [0.10.261212] - 2026-12-22
 
 ### Added
