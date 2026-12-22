@@ -12,14 +12,14 @@
 import { type ArgsDef, type CommandContext, type CommandDef, defineCommand } from "citty";
 import { assertNever } from "../core/assert";
 import { AkmError, type NotFoundErrorCode, UsageError } from "../core/errors";
-import { parseAllFlagValues } from "../core/invocation";
+import { getParsedInvocation, parseAllFlagValues } from "../core/invocation";
 import { getOutputMode, type OutputMode } from "../output/context";
 import { renderOutput } from "../output/render-output";
 import { shapeForCommand } from "../output/shapes";
 import { deliverRendered } from "../output/stdout";
 import { outputJsonl } from "../output/text";
 import type { CommandTraits } from "./command-traits";
-import { hasSubcommand } from "./parse-args";
+import { findCittyTopLevelCommandIndex, hasSubcommand } from "./parse-args";
 import { setUsageChildExit, setUsageError, setUsageErrorCode } from "./usage-kinds";
 
 export { parseAllFlagValues };
@@ -277,18 +277,31 @@ export function defineJsonCommand<const T extends ArgsDef = ArgsDef>(def: JsonCo
  * `<group> list`. `defaultRun` is optional; omitting it opts a group into
  * this error.
  */
-function bareGroupUsageError<T extends ArgsDef>(meta: CommandDef<T>["meta"], subcommandSet: Set<string>): never {
-  const name =
-    typeof meta === "object" && meta !== null && "name" in meta && typeof (meta as { name?: unknown }).name === "string"
-      ? (meta as { name: string }).name
-      : undefined;
-  const usage = name ? `\`akm ${name}\`` : "This command";
+function bareGroupUsageError(rawArgs: readonly string[], subcommandSet: Set<string>): never {
+  const command = `akm ${typedCommandPath(rawArgs).join(" ")}`;
   const subcommands = [...subcommandSet].sort().join(", ");
   throw new UsageError(
-    `${usage} requires a subcommand. Available: ${subcommands}.`,
+    `\`${command}\` requires a subcommand. Available: ${subcommands}.`,
     "MISSING_REQUIRED_ARGUMENT",
-    `Run \`akm ${name ?? "<command>"} --help\` to see usage for each subcommand.`,
+    `Run \`${command} --help\` to see usage for each subcommand.`,
   );
+}
+
+/**
+ * The command words the user typed to reach the running command: the invocation's tokens before the `rawArgs` citty
+ * handed it, less the global flags. A command mounted under more than one path (`akm backups`, `akm doctor backups`)
+ * thus names the one that was typed.
+ */
+function typedCommandPath(rawArgs: readonly string[]): string[] {
+  const { cittyArgs } = getParsedInvocation();
+  let rest = cittyArgs.slice(0, Math.max(0, cittyArgs.length - rawArgs.length));
+  const path: string[] = [];
+  for (let i = findCittyTopLevelCommandIndex(rest, GLOBAL_OUTPUT_ARGS); i >= 0; ) {
+    path.push(rest[i] as string);
+    rest = rest.slice(i + 1);
+    i = findCittyTopLevelCommandIndex(rest, GLOBAL_OUTPUT_ARGS);
+  }
+  return path;
 }
 
 /**
@@ -321,7 +334,7 @@ export function defineGroupCommand<const T extends ArgsDef = ArgsDef>(
 ): CommandDef<T> {
   const { defaultRun: ownDefaultRun, ...definition } = def;
   const subcommandSet = new Set(Object.keys(def.subCommands));
-  const defaultRun = ownDefaultRun ?? (() => bareGroupUsageError<T>(def.meta, subcommandSet));
+  const defaultRun = ownDefaultRun ?? ((context) => bareGroupUsageError(context.rawArgs, subcommandSet));
   return defineCommand({
     ...definition,
     run: (context: CommandContext<T>) =>

@@ -23,7 +23,7 @@ function renderTable(table: MetricsViewTable): string[] {
 export function formatMetricsPlain(result: Record<string, unknown>, detail: DetailLevel): string | null {
   if (!isMetricsResult(result)) return null;
   const view = buildMetricsView(result, detail);
-  const lines: string[] = [`akm metrics  ${view.window}`, `filters: ${view.filters}`];
+  const lines: string[] = [`akm doctor metrics  ${view.window}`, `filters: ${view.filters}`];
   for (const section of view.sections) {
     lines.push("", section.title.toUpperCase());
     const labelWidth = Math.max(0, ...section.facts.map(([label]) => label.length));

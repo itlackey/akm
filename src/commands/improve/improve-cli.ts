@@ -116,7 +116,7 @@ const improveJudgeCommand = defineJsonCommand({
   meta: {
     name: "judge",
     description:
-      "Deprecated, removed in 0.11: use `akm doctor judge`. Run reflect's quality judge on one revision, read as {source, candidate, feedback, ref} JSON from stdin (the same as `akm judge reflect.quality`). Writes nothing.",
+      "Deprecated, removed in 0.11: use `akm doctor judge`. Run reflect's quality judge on one revision, read as {source, candidate, feedback, ref} JSON from stdin (the same as `akm doctor judge reflect.quality`). Writes nothing.",
   },
   async run() {
     const input = isTerminal(0) ? {} : (JSON.parse((await readStdin()).toString("utf8")) as Record<string, unknown>);

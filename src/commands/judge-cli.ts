@@ -41,7 +41,7 @@ export const judgeCommand = defineJsonCommand({
     const name = typeof args.name === "string" ? args.name : undefined;
     if (name === undefined) {
       throw new UsageError(
-        "`akm judge` needs a judge name. `akm judge --list` names them.",
+        "`akm doctor judge` needs a judge name. `akm doctor judge --list` names them.",
         "MISSING_REQUIRED_ARGUMENT",
       );
     }
@@ -51,7 +51,10 @@ export const judgeCommand = defineJsonCommand({
       return;
     }
     if (isTerminal(0)) {
-      throw new UsageError(`\`akm judge ${name}\` reads its input as JSON on stdin.`, "MISSING_REQUIRED_ARGUMENT");
+      throw new UsageError(
+        `\`akm doctor judge ${name}\` reads its input as JSON on stdin.`,
+        "MISSING_REQUIRED_ARGUMENT",
+      );
     }
     let input: unknown;
     try {
