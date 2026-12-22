@@ -14,6 +14,7 @@ import {
   withProjectDefaults,
 } from "../commands/read/search";
 import { akmShowUnified } from "../commands/read/show";
+import { isValueBearingType } from "../core/asset/asset-placement";
 import { parseBundleRef } from "../core/asset/asset-ref";
 import { readFrontmatter } from "../core/asset/frontmatter-edit";
 import { parseMarkdownToc, uniqueHeadingSlugs } from "../core/asset/markdown";
@@ -188,7 +189,7 @@ export async function show(input: { ref: string }) {
   if (!ref) throw new UsageError("An asset ref is required.", "MISSING_REQUIRED_ARGUMENT");
   const owner = resolveRefOwner(ref);
   const type = owner ? assetType(owner) : undefined;
-  if (type === "env" || type === "secret") {
+  if (isValueBearingType(type)) {
     // Values never leave the machine's own files through the UI, whatever the renderers would show.
     return { redacted: true as const, type, ref, note: "Env and secret values are never shown in the UI." };
   }
