@@ -33,7 +33,7 @@ import { readLockfile, removeLockEntry, upsertLockEntry } from "../../integratio
 import { parseRegistryRef, resolveRegistryArtifact } from "../../registry/resolve";
 import type { ParsedNpmRef } from "../../registry/types";
 import { gitBundleCheckout } from "../../sources/providers/entry-content";
-import { beforeGitRefresh, updateBundleCheckout } from "../../sources/providers/git-checkout";
+import { beforeGitRefresh, pullTargetOf, updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { assertCheckoutHasNoLocalWork } from "../../sources/providers/git-install";
 import { type PullResult, pullBundle } from "../../sources/providers/git-pull";
 import { readBundleGitStatus } from "../../sources/providers/git-read";
@@ -460,13 +460,7 @@ export async function akmUpdate(input?: {
         }
         case "filesystem":
           if (source.path && isGitBackedStash(source.path)) {
-            const pulled = pullBundle({
-              name: source.name,
-              repoDir: source.path,
-              writable: resolveWritable(source),
-              fastForwardOnly,
-              path: true,
-            });
+            const pulled = pullBundle(pullTargetOf(source.path, resolveWritable(source), source, { fastForwardOnly }));
             if ("skipped" in pulled)
               skipped.push({ id: source.name, kind: "filesystem", status: "skipped", reason: pulled.skipped });
             else {

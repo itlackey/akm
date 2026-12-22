@@ -16,7 +16,7 @@ import { parseGitRepoUrl } from "../git-url";
 import { storeSecretResolver } from "../snapshot-fetchers/secret-seam";
 import { gitBundleCheckout } from "./entry-content";
 import { assertCheckoutHasNoLocalWork, classifyCloneFailure } from "./git-install";
-import { currentBranch, type PullResult, pullBundle } from "./git-pull";
+import { currentBranch, type PullResult, type PullTarget, pullBundle } from "./git-pull";
 import { deletableSnapshotDir } from "./install-dir";
 
 /** A managed default can be missing on a fresh host. Resolve its directory after the operation clones it. */
@@ -78,15 +78,30 @@ export function updateBundleCheckout(
     );
   const { ref } = parseGitRepoUrl(bundle.url ?? "");
   if (ref && !currentBranch(repoDir)) return { repoDir, pulled: { outcome: "unchanged" } };
-  const target = {
-    name,
+  return { repoDir, pulled: pullBundle(pullTargetOf(repoDir, writable, bundle, { fastForwardOnly })) };
+}
+
+/**
+ * The one description of a checkout for the pull, fetch and push of `git-pull.ts`: its name, whether it may be written,
+ * the branch its owner's locator follows (a path bundle follows whatever is checked out), and the environment its
+ * owner's credential reaches the remote with (which throws when it cannot be resolved). `owner` is the configured
+ * bundle whose checkout `repoDir` is; absent, the repository is a path bundle's.
+ */
+export function pullTargetOf(
+  repoDir: string,
+  writable: boolean,
+  owner?: SourceConfigEntry,
+  options: { name?: string; fastForwardOnly?: boolean } = {},
+): PullTarget {
+  return {
+    name: options.name ?? owner?.name ?? path.basename(repoDir),
     repoDir,
     writable,
-    fastForwardOnly,
-    ref,
-    env: gitCredentialEnvironment(gitCredentialFor(bundle)),
+    ...(options.fastForwardOnly ? { fastForwardOnly: true } : {}),
+    path: owner?.type !== "git",
+    ref: owner?.type === "git" ? parseGitRepoUrl(owner.url ?? "").ref : undefined,
+    env: gitCredentialEnvironment(gitCredentialFor(owner ?? {})),
   };
-  return { repoDir, pulled: pullBundle(target) };
 }
 
 /**

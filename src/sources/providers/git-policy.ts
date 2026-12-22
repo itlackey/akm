@@ -5,15 +5,14 @@
 import path from "node:path";
 import type { SourceConfigEntry } from "../../core/config/config";
 import { getSources, loadConfig } from "../../core/config/config";
-import { UsageError } from "../../core/errors";
+import { rethrowIfTestIsolationError, UsageError } from "../../core/errors";
 import { findGitRepoRoot, isGitBackedStash } from "../../core/git-path-safety";
 import { type PullOutcome, runGit } from "../../core/git-run";
 import { getCacheDir } from "../../core/paths";
-import { gitCredentialEnvironment } from "../../registry/resolve";
 import { parseGitRepoUrl } from "../git-url";
 import { gitBundleCheckout } from "./entry-content";
-import { gitCredentialFor } from "./git-checkout";
-import { publishBundle } from "./git-pull";
+import { pullTargetOf } from "./git-checkout";
+import { assertFollowedBranch, type PullTarget, publishBundle } from "./git-pull";
 import { commitBundle } from "./git-stash";
 
 /** The git repository akm commits to and publishes for one bundle (or for a directory a caller holds), and what config lets it do there. */
@@ -26,11 +25,9 @@ export interface GitTarget {
    */
   contentRoot?: string;
   /** The bundle the caller named, whose name messages carry. */
-  named?: SourceConfigEntry;
+  name?: string;
   /** The bundle whose checkout this is: the named one, else the configured git bundle at `repoDir`. Its locator's `#ref` is the branch to follow and its credential reaches the remote. */
   owner?: SourceConfigEntry;
-  /** Whether the bundle may be published. */
-  writable: boolean;
 }
 
 export interface SyncBundleResult {
@@ -55,36 +52,46 @@ const NOT_PUSHED = "not pushed: ";
  * The target of a configured bundle: a filesystem bundle's directory, or a git bundle's checkout, whose repository can
  * hold it below its top level (a legacy lock row's install root).
  */
-export function gitTargetOf(bundle: SourceConfigEntry, writable: boolean): GitTarget {
+export function gitTargetOf(bundle: SourceConfigEntry): GitTarget {
   const contentRoot = bundle.type === "filesystem" ? bundle.path : gitBundleCheckout(bundle)?.repoDir;
   const repoDir = findGitRepoRoot(contentRoot ?? "", getCacheDir());
   if (!repoDir) throw new UsageError(`Bundle "${bundle.name}" is not a checkout at ${contentRoot}`);
-  return { repoDir, contentRoot, named: bundle, owner: bundle, writable };
+  return { repoDir, contentRoot, name: bundle.name, owner: bundle };
 }
 
-/** The target of a repository a caller already holds (akm's own writes, improve's sync), whichever bundle it belongs to. */
-export function gitTargetAt(repoDir: string, writable: boolean): GitTarget {
+/**
+ * The target of a repository a caller already holds (akm's own writes, improve's sync), whichever bundle it belongs to.
+ * The owner is looked up only when the directory is a git repository, and a bundle whose locator cannot be read owns
+ * nothing here.
+ */
+export function gitTargetAt(repoDir: string): GitTarget {
   const top = path.resolve(repoDir);
-  const owner = getSources(loadConfig()).find(
-    (entry) =>
-      entry.type === "git" &&
-      entry.enabled !== false &&
-      findGitRepoRoot(gitBundleCheckout(entry)?.repoDir ?? "", getCacheDir()) === top,
-  );
-  return { repoDir, owner, writable };
+  const owns = (entry: SourceConfigEntry): boolean => {
+    try {
+      return findGitRepoRoot(gitBundleCheckout(entry)?.repoDir ?? "", getCacheDir()) === top;
+    } catch (error) {
+      rethrowIfTestIsolationError(error);
+      return false;
+    }
+  };
+  const owner = isGitBackedStash(repoDir)
+    ? getSources(loadConfig()).find((entry) => entry.type === "git" && entry.enabled !== false && owns(entry))
+    : undefined;
+  return { repoDir, owner };
 }
 
 /** The environment git reaches the remote with when the target is to be published, a refusal when it cannot be, or nothing when nothing is published. */
 function publicationFor(
   target: GitTarget,
+  writable: boolean,
   push: boolean,
-): { env: NodeJS.ProcessEnv | undefined } | { blocked: string } | undefined {
+): { target: PullTarget } | { blocked: string } | undefined {
   // `--no-push`, a read-only bundle and a bundle without an origin never touch the network.
-  if (!push || !target.writable || !hasOrigin(target.repoDir)) return undefined;
+  if (!push || !writable || !hasOrigin(target.repoDir)) return undefined;
   // The configured credential reaches fetch and push through the child environment only. One that cannot be
   // resolved only skips the network step: the local commit still happens.
   try {
-    return { env: gitCredentialEnvironment(gitCredentialFor(target.owner ?? {})) };
+    return { target: pullTargetOf(target.repoDir, true, target.owner, { name: target.name }) };
   } catch (error) {
     return { blocked: `${NOT_PUSHED}${error instanceof Error ? error.message : "credential could not be resolved"}` };
   }
@@ -107,13 +114,16 @@ function hasOrigin(repoDir: string): boolean {
  */
 export function syncBundle(
   target: GitTarget,
-  options: { message?: string; paths?: string[]; body?: string[]; push?: boolean } = {},
+  options: { message?: string; paths?: string[]; body?: string[]; push?: boolean; writable?: boolean } = {},
 ): SyncBundleResult {
   const { repoDir, owner } = target;
   if (!isGitBackedStash(repoDir)) {
     return { committed: false, pushed: false, skipped: true, reason: "not a git repository", output: "" };
   }
-  const publication = publicationFor(target, options.push !== false);
+  // A checkout on the wrong branch is refused before the credential is read.
+  if (owner?.type === "git")
+    assertFollowedBranch({ name: owner.name ?? "", repoDir, ref: parseGitRepoUrl(owner.url ?? "").ref });
+  const publication = publicationFor(target, options.writable === true, options.push !== false);
   const { commit, partiallyStaged, output } = commitBundle(target, options);
   const result: SyncBundleResult = {
     committed: commit !== null,
@@ -127,13 +137,5 @@ export function syncBundle(
     ...(partiallyStaged.length > 0 ? { partiallyStaged } : {}),
   };
   if (!publication || "blocked" in publication) return result;
-  const published = publishBundle({
-    name: target.named?.name ?? path.basename(repoDir),
-    repoDir,
-    writable: true,
-    path: owner?.type !== "git",
-    ref: owner?.type === "git" ? parseGitRepoUrl(owner.url ?? "").ref : undefined,
-    env: publication.env,
-  });
-  return { ...result, ...published };
+  return { ...result, ...publishBundle(publication.target) };
 }

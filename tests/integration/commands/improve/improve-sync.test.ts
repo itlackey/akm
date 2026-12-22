@@ -100,9 +100,9 @@ describe("akm improve — end-of-run auto-sync", () => {
       await akmIndex({ stashDir, full: true });
       makeGitBacked();
 
-      const calls: Array<{ named?: unknown; message?: string; push?: boolean }> = [];
+      const calls: Array<{ repoDir?: string; message?: string; push?: boolean }> = [];
       const syncBundleFn = mock((target: GitTarget, options?: { message?: string; push?: boolean }) => {
-        calls.push({ named: target.named, message: options?.message, push: options?.push });
+        calls.push({ repoDir: target.repoDir, message: options?.message, push: options?.push });
         return committedResult(true);
       });
 
@@ -115,8 +115,8 @@ describe("akm improve — end-of-run auto-sync", () => {
 
       expect(result.ok).toBe(true);
       expect(syncBundleFn).toHaveBeenCalledTimes(2);
-      // Primary stash → no named bundle; push defaults true.
-      expect(calls.map((call) => call.named)).toEqual([undefined, undefined]);
+      // Both syncs commit the primary stash's repository; push defaults true.
+      expect(calls.map((call) => call.repoDir)).toEqual([stashDir, stashDir]);
       expect(calls.map((call) => call.push)).toEqual([true, true]);
       expect(calls[0]?.message).toBe("akm improve pre-run sync");
       expect(calls[1]?.message).toBe("akm improve auto-sync");
@@ -140,10 +140,17 @@ describe("akm improve — end-of-run auto-sync", () => {
       );
       await akmIndex({ stashDir: contentRoot, full: true });
       const calls: Array<{ writable?: boolean; push?: boolean; repoDir?: string; paths?: string[] }> = [];
-      const syncBundleFn = mock((target: GitTarget, options?: { push?: boolean; paths?: string[] }) => {
-        calls.push({ writable: target.writable, push: options?.push, repoDir: target.repoDir, paths: options?.paths });
-        return committedResult(false);
-      });
+      const syncBundleFn = mock(
+        (target: GitTarget, options?: { push?: boolean; paths?: string[]; writable?: boolean }) => {
+          calls.push({
+            writable: options?.writable,
+            push: options?.push,
+            repoDir: target.repoDir,
+            paths: options?.paths,
+          });
+          return committedResult(false);
+        },
+      );
 
       await akmImprove({
         scope: "memory",

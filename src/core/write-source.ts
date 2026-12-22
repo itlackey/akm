@@ -509,7 +509,7 @@ export function commitWriteTargetBoundary(
   }
   const committable = paths.filter((filePath) => !ignored.has(filePath));
   if (committable.length === 0) return { committed: false, reason: "ignored" };
-  const { commit } = commitBundle(gitTargetAt(repoDir, false), {
+  const { commit } = commitBundle(gitTargetAt(repoDir), {
     message,
     paths: committable,
     ...(options?.body ? { body: options.body } : {}),

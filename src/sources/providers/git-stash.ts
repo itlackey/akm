@@ -107,7 +107,7 @@ export function commitBundle(
   });
   if (partiallyStaged.length > 0) {
     warn(
-      `warning: Git bundle ${target.named ? `"${target.named.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
+      `warning: Git bundle ${target.name ? `"${target.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
     );
   }
   return { commit, partiallyStaged, output: commit ? `commit ${commit}` : "nothing to commit" };

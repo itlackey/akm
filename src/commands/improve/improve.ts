@@ -989,8 +989,9 @@ function runStashSync(
       repoDir,
       assetRoot: writeTarget?.source.path ?? primaryStashDir,
     });
-    const syncResult = syncBundleFn(gitTargetAt(repoDir, writable === true), {
+    const syncResult = syncBundleFn(gitTargetAt(repoDir), {
       message: input.message,
+      writable: writable === true,
       push,
       ...(paths ? { paths } : {}),
     });

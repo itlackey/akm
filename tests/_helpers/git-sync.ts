@@ -8,5 +8,5 @@ export function syncDir(
   options: { repoDir?: string; paths?: string[]; push?: boolean; body?: string[] } = {},
 ) {
   const { repoDir, ...rest } = options;
-  return syncBundle(gitTargetAt(repoDir ?? resolveStashDir(), writable === true), { message, ...rest });
+  return syncBundle(gitTargetAt(repoDir ?? resolveStashDir()), { message, writable: writable === true, ...rest });
 }

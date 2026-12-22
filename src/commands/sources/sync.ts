@@ -41,10 +41,8 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
   const managedDefault = bundle?.type === "git" && !process.env.AKM_BUNDLE_DIR?.trim();
   const writable = bundle !== undefined && resolveWritable(bundle);
   const target =
-    bundle && (args.name !== undefined || managedDefault)
-      ? gitTargetOf(bundle, writable)
-      : gitTargetAt(resolveStashDir(), writable);
-  const result = syncBundle(target, { message: args.message, push: args.push !== false });
+    bundle && (args.name !== undefined || managedDefault) ? gitTargetOf(bundle) : gitTargetAt(resolveStashDir());
+  const result = syncBundle(target, { message: args.message, push: args.push !== false, writable });
   appendEvent({
     eventType: "sync",
     metadata: { name: args.name ?? null, message: args.message ?? null },
