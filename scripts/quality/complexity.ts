@@ -21,7 +21,7 @@ for (const x of rows) byAssessment.set(x.assessment, (byAssessment.get(x.assessm
 const cyclo = rows.reduce((a, x) => a + x.cyclo, 0);
 
 const summary = [
-  `complexity (fta-cli 3.1.0, src/): ${rows.length} files scored`,
+  `complexity (fta-cli 3.2.0, src/): ${rows.length} files scored`,
   `FTA score: mean ${round(mean)}, median ${round(median)}, max ${round(scores.at(-1) ?? 0)}; total cyclomatic ${cyclo}`,
   `assessments: ${[...byAssessment].map(([k, v]) => `${k} ${v}`).join(", ")}`,
   "worst 10 by FTA score:",
