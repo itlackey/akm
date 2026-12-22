@@ -238,7 +238,7 @@ function setupSourceDescriptor(source: SourceConfigEntry): BundleConfigEntry | u
       return source.url ? { website: { url: source.url, ...(source.options ?? {}) } } : undefined;
     case "npm":
       return source.path ? { npm: source.path } : undefined;
-    default:
+    case "location":
       return undefined;
   }
 }

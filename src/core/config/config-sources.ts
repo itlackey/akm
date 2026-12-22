@@ -12,7 +12,14 @@ import path from "node:path";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { ConfigError } from "../errors";
 import { bundleCheckoutDir, workingBundleDir } from "../paths";
-import type { AkmConfig, BundleConfigEntry, ConfiguredSource, SourceConfigEntry, SourceSpec } from "./config-types";
+import type {
+  AkmConfig,
+  BundleConfigEntry,
+  ConfiguredSource,
+  SourceConfigEntry,
+  SourceKind,
+  SourceSpec,
+} from "./config-types";
 
 /**
  * A bundle's true identity: its configured `path` plus its
@@ -245,6 +252,19 @@ export function bundlesToSourceEntries(config: AkmConfig): (SourceConfigEntry & 
   return entries;
 }
 
+/**
+ * The kind a bundle entry is: the one source descriptor it carries (the schema allows exactly one), or undefined when
+ * it carries none that is usable.
+ */
+export function bundleKind(bundle: BundleConfigEntry): SourceKind | undefined {
+  if (typeof bundle.path === "string" && bundle.path.length > 0) return "filesystem";
+  if (typeof bundle.git === "string" && bundle.git.length > 0) return "git";
+  if (bundle.website && typeof bundle.website.url === "string") return "website";
+  if (typeof bundle.npm === "string" && bundle.npm.length > 0) return "npm";
+  if (typeof bundle.location === "string" && bundle.location.length > 0) return "location";
+  return undefined;
+}
+
 /** Map one `bundles.<key>` entry to a runtime {@link SourceConfigEntry}. */
 export function bundleEntryToSourceEntry(
   key: string,
@@ -258,30 +278,29 @@ export function bundleEntryToSourceEntry(
     ...(bundle.enabled !== undefined ? { enabled: bundle.enabled } : {}),
     ...(isPrimary ? { primary: true } : {}),
   };
-  if (typeof bundle.path === "string" && bundle.path.length > 0) {
-    return { type: "filesystem", path: bundle.path, ...base };
+  switch (bundleKind(bundle)) {
+    case "filesystem":
+      return { type: "filesystem", path: bundle.path as string, ...base };
+    case "git":
+      return { type: "git", url: normalizeInstalledGitRef("", bundle.git as string), ...base };
+    case "website": {
+      // All non-`url` website-descriptor keys become provider options.
+      const { url, ...rest } = bundle.website as NonNullable<BundleConfigEntry["website"]>;
+      return {
+        type: "website",
+        url,
+        ...(Object.keys(rest).length > 0 ? { options: rest } : {}),
+        ...base,
+      };
+    }
+    case "npm":
+      // Today's npm source carries the package spec in `path` (see parseSourceSpec).
+      return { type: "npm", path: bundle.npm as string, ...base };
+    case "location":
+      return { type: "location", location: bundle.location as string, ...base };
+    case undefined:
+      return undefined;
   }
-  if (typeof bundle.git === "string" && bundle.git.length > 0) {
-    return { type: "git", url: normalizeInstalledGitRef("", bundle.git), ...base };
-  }
-  if (bundle.website && typeof bundle.website.url === "string") {
-    // All non-`url` website-descriptor keys become provider options.
-    const { url, ...rest } = bundle.website;
-    return {
-      type: "website",
-      url,
-      ...(Object.keys(rest).length > 0 ? { options: rest } : {}),
-      ...base,
-    };
-  }
-  if (typeof bundle.npm === "string" && bundle.npm.length > 0) {
-    // Today's npm source carries the package spec in `path` (see parseSourceSpec).
-    return { type: "npm", path: bundle.npm, ...base };
-  }
-  if (typeof bundle.location === "string" && bundle.location.length > 0) {
-    return { type: "location", location: bundle.location, ...base };
-  }
-  return undefined;
 }
 
 /**
@@ -352,8 +371,6 @@ export function parseSourceSpec(entry: SourceConfigEntry): SourceSpec | undefine
       return entry.path ? { type: "npm", package: entry.path } : undefined;
     case "location":
       return entry.location ? { type: "location", location: entry.location } : undefined;
-    default:
-      return undefined;
   }
 }
 

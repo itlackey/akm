@@ -78,6 +78,9 @@ export type RegistryConfigEntry = z.infer<typeof import("./config-schema").Regis
  */
 export type BundleConfigEntry = z.infer<typeof import("./config-schema").BundleConfigEntrySchema>;
 
+/** The kinds of bundle source akm reads. */
+export type SourceKind = "filesystem" | "git" | "npm" | "website" | "location";
+
 /**
  * SourceSpec — discriminated union describing *where* a stash comes from.
  * The on-disk config keeps the flat `{ type, path, url, ... }` shape; a
@@ -102,7 +105,7 @@ export interface ConfiguredSource {
   /** Stable bundle identifier. */
   name: string;
   /** Provider type discriminator (mirrors `source.type`). */
-  type: string;
+  type: SourceKind;
   /** Internal derived field — not persisted to disk. */
   source: SourceSpec;
   /** Default true. When false, the entry is loaded but skipped at runtime. */
@@ -124,7 +127,7 @@ export interface ConfiguredSource {
  * bundle descriptor. It is not an accepted top-level config shape.
  */
 export interface SourceConfigEntry {
-  type: string;
+  type: SourceKind;
   path?: string;
   url?: string;
   name?: string;
