@@ -52,16 +52,15 @@ export function codexMarketplaceEntry(): { entry: Record<string, unknown> | unde
   }
 }
 
-/** The Git source and ref Codex has registered for the akm-plugins marketplace. */
-function codexMarketplaceRegistration(): { source: string; ref: string | undefined } {
+/** The Git source Codex has registered for the akm-plugins marketplace. */
+function codexMarketplaceSource(): string {
   const registered = codexMarketplaceEntry();
   if ("error" in registered)
     throw new UsageError(`Could not read Codex's config: ${registered.error}; no channel was changed`);
   const source = registered.entry?.source;
   if (typeof source !== "string")
     throw new UsageError("Could not determine the Codex marketplace Git source; no channel was changed");
-  const ref = registered.entry?.ref;
-  return { source, ref: typeof ref === "string" ? ref : undefined };
+  return source;
 }
 
 function inventory(): MarketplaceInventory {
@@ -112,7 +111,7 @@ export const codexHost = marketplaceHost({
   advisory: "codex-plugin-version",
   rewritesFollowedChannel: false,
   inventory,
-  source: () => codexMarketplaceRegistration().source,
+  source: codexMarketplaceSource,
   addMarketplace: (channel) => [MARKETPLACE_REPO, ...(channel === "next" ? ["--ref", "next"] : [])],
   install: ["add", PLUGIN_ID],
   state,
