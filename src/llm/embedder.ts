@@ -236,7 +236,7 @@ export function resolveEmbedder(config?: EmbeddingConnectionConfig): ResolvedEmb
  * Remote and local results are cached in an LRU cache (max ~100 entries) keyed
  * by query text and embedding config.
  */
-export function embed(
+export async function embed(
   text: string,
   embeddingConfig?: EmbeddingConnectionConfig,
   signal?: AbortSignal,

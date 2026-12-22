@@ -14,7 +14,6 @@
 
 import path from "node:path";
 import { displayRef } from "../../core/asset/resolve-ref";
-import { compareCodePoints } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
 import { defaultExcludedTypes } from "../../core/config/schema/search";
 import { systemErrorCode } from "../../core/system-error";
@@ -39,7 +38,7 @@ import {
   getEntriesByIds,
   getEntryById,
 } from "../../storage/repositories/index-entries-repository";
-import type { CandidateFilter, DbVecResult } from "../../storage/repositories/index-entry-types";
+import type { CandidateFilter } from "../../storage/repositories/index-entry-types";
 import { getMeta } from "../../storage/repositories/index-meta-repository";
 import { type SearchCandidates, searchCandidates } from "../../storage/repositories/index-search-repository";
 import { getEmbeddingCount } from "../../storage/repositories/index-vec-repository";
@@ -56,7 +55,6 @@ import {
   applyRecency,
   type FeedbackCounts,
   type FusedCandidate,
-  type RankedRef,
   reciprocalRankFusion,
 } from "./ranking";
 import { attachSearchHitAttribution } from "./search-attribution";
@@ -195,7 +193,7 @@ export async function searchLocal(input: SearchLocalInput): Promise<{
 }> {
   const { stashDir, config } = input;
   const warnings: string[] = [];
-  // Semantic search is attempted fresh on every query (see `startVectorChannel`);
+  // Semantic search is attempted fresh on every query (see `startQueryVector`);
   // there is no cached readiness verdict to consult here. The only thing
   // worth flagging ahead of the attempt is a config that can never succeed.
   if (config.semanticSearchMode === "auto" && !hasConfiguredEmbeddingProvider(config)) {
@@ -377,7 +375,7 @@ async function searchDatabase(
   );
 
   const semanticWarning =
-    candidates.vectorError !== undefined ? buildVectorFallbackWarning(config, candidates.vectorError) : undefined;
+    "vectorError" in candidates ? buildVectorFallbackWarning(config, candidates.vectorError) : undefined;
   const mode: SearchExecutionMode = semanticWarning ? "fts-fallback" : candidates.vector ? "semantic" : "keyword";
   return { embedMs, rankMs, hits, mode, semanticWarning, feedbackWarning: feedback.warning };
 }
