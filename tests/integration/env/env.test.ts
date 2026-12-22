@@ -368,7 +368,7 @@ describe("env list", () => {
     );
   });
 
-  test("env list text output uses markdown headings and bullets", async () => {
+  test("env list text output is the ref and a bullet per key", async () => {
     const stashDir = makeTempDir("akm-envcli-stash-");
     fs.mkdirSync(path.join(stashDir, "env"), { recursive: true });
     fs.writeFileSync(path.join(stashDir, "env", "json.env"), "# json env\nAPI_KEY=secret\nSECOND=value\n", "utf8");
@@ -376,8 +376,8 @@ describe("env list", () => {
     const result = await runCli(["env", "list", "--format", "text"], { AKM_BUNDLE_DIR: stashDir });
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("## env/json");
-    expect(result.stdout).toContain("- API_KEY");
+    expect(result.stdout).toContain("env/json\n- API_KEY");
+    expect(result.stdout).not.toMatch(/^#/m);
     expect(result.stdout).toContain("- SECOND");
   });
 });
