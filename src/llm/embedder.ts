@@ -90,128 +90,179 @@ export function localEmbeddingRuntime(): LocalEmbedder["runtime"] {
   return _localEmbedder?.runtime;
 }
 
+// ── Resolver ────────────────────────────────────────────────────────────────
+
+/** One embedding provider, chosen once by {@link resolveEmbedder}. */
+export interface ResolvedEmbedder {
+  /** The `model_id` stored with vectors (and compared on mismatch to purge them). */
+  readonly modelId: string;
+  embed(text: string, signal?: AbortSignal): Promise<EmbeddingVector>;
+  embedBatch(
+    texts: string[],
+    signal?: AbortSignal,
+    onSkip?: EmbeddingSkipHandler,
+    onBatch?: EmbeddingBatchCommit,
+  ): Promise<(EmbeddingVector | undefined)[]>;
+  checkAvailability(): Promise<EmbeddingCheckResult>;
+}
+
+/** A query embedding through the LRU cache, keyed by text and embedding config. */
+function cachedEmbed(
+  config: EmbeddingConnectionConfig | undefined,
+  embedOnce: (text: string, signal?: AbortSignal) => Promise<EmbeddingVector>,
+): ResolvedEmbedder["embed"] {
+  return async (text, signal) => {
+    const key = embedCacheKey(text, config);
+    const cached = getCachedEmbedding(key);
+    if (cached) return cached;
+    const result = await embedOnce(text, signal);
+    setCachedEmbedding(key, result);
+    return result;
+  };
+}
+
+const deterministicEmbedder: ResolvedEmbedder = {
+  modelId: DETERMINISTIC_EMBED_MODEL_ID,
+  embed: async (text) => deterministicEmbed(text),
+  embedBatch: async (texts, _signal, _onSkip, onBatch) => {
+    if (texts.length === 0) return [];
+    const embeddings = texts.map((t) => deterministicEmbed(t));
+    // One onBatch commit for the whole call, like the local/remote batched
+    // paths: one per text opened one materializer transaction per entry.
+    onBatch?.(
+      embeddings.map((_embedding, i) => i),
+      embeddings,
+    );
+    return embeddings;
+  },
+  checkAvailability: async () => ({ available: true }),
+};
+
+// The client is built per call: its constructor throws on an incomplete config,
+// which only a real request should surface.
+function remoteEmbedder(config: EmbeddingConnectionConfig): ResolvedEmbedder {
+  return {
+    modelId: config.model ?? "remote",
+    embed: cachedEmbed(config, (text, signal) => new RemoteEmbedder(config).embed(text, signal)),
+    embedBatch: (texts, signal, onSkip, onBatch) =>
+      new RemoteEmbedder(config).embedBatch(texts, signal, onSkip, onBatch),
+    checkAvailability: async () => {
+      try {
+        await new RemoteEmbedder(config).embed("test");
+        return { available: true };
+      } catch (err) {
+        return {
+          available: false,
+          reason: "remote-unreachable",
+          message: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+  };
+}
+
+/**
+ * `localModel` is honoured exactly: the singleton has no default model, so its
+ * `embed()` would query with DEFAULT_LOCAL_MODEL while the index was built with
+ * another, and nothing would detect it. With a `localModel` texts embed one at a time.
+ */
+function localEmbedder(config?: EmbeddingConnectionConfig): ResolvedEmbedder {
+  const localModel = config?.localModel;
+  return {
+    modelId: localModel ?? DEFAULT_LOCAL_MODEL,
+    embed: cachedEmbed(config, (text, signal) =>
+      localModel ? getLocalEmbedder().embedWithModel(text, localModel) : getLocalEmbedder().embed(text, signal),
+    ),
+    embedBatch: async (texts, signal, _onSkip, onBatch) => {
+      if (!localModel) return getLocalEmbedder().embedBatch(texts, signal, onBatch);
+      const results: EmbeddingVector[] = [];
+      for (const [i, text] of texts.entries()) {
+        if (signal?.aborted) {
+          throw signal.reason instanceof Error ? signal.reason : new Error("embedding interrupted");
+        }
+        const embedding = await getLocalEmbedder().embedWithModel(text, localModel);
+        results.push(embedding);
+        onBatch?.([i], [embedding]);
+      }
+      return results;
+    },
+    checkAvailability: async () => {
+      try {
+        await getLocalEmbedder().getPipeline(localModel);
+        return { available: true };
+      } catch (err) {
+        return {
+          available: false,
+          reason: err instanceof LocalRuntimeUnavailableError ? "runtime-unavailable" : "model-download-failed",
+          message: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+  };
+}
+
+/**
+ * The one place the embedding provider is chosen: deterministic mode
+ * (env-gated, test/bench only), else the config's remote endpoint, else the
+ * local model. Resolving loads nothing; a model loads on first use.
+ */
+export function resolveEmbedder(config?: EmbeddingConnectionConfig): ResolvedEmbedder {
+  const chosen = isDeterministicEmbedEnabled()
+    ? deterministicEmbedder
+    : config && hasRemoteEndpoint(config)
+      ? remoteEmbedder(config)
+      : localEmbedder(config);
+  const fakes = embedderOverrides;
+  if (!fakes) return chosen;
+  // A faked method replaces the whole call, cache and empty-input shortcut included.
+  return {
+    get modelId() {
+      return fakes.resolveEmbeddingModelId ? fakes.resolveEmbeddingModelId(config) : chosen.modelId;
+    },
+    embed: (text, signal) => (fakes.embed ? fakes.embed(text, config, signal) : chosen.embed(text, signal)),
+    embedBatch: (texts, signal, onSkip, onBatch) =>
+      fakes.embedBatch
+        ? fakes.embedBatch(texts, config, signal, onSkip, onBatch)
+        : chosen.embedBatch(texts, signal, onSkip, onBatch),
+    checkAvailability: () =>
+      fakes.checkEmbeddingAvailability ? fakes.checkEmbeddingAvailability(config) : chosen.checkAvailability(),
+  };
+}
+
 // ── Public API ──────────────────────────────────────────────────────────────
 
 /**
- * Generate an embedding for the given text.
- * If embeddingConfig has a remote endpoint, uses the configured OpenAI-compatible endpoint.
- * Otherwise falls back to the local embedder using the model from
- * `embeddingConfig.localModel` or `DEFAULT_LOCAL_MODEL`.
- *
- * Results are cached in an LRU cache (max ~100 entries) keyed by query text
- * and embedding config. Repeated identical queries return the cached vector.
+ * Generate an embedding for the given text through the configured provider.
+ * Remote and local results are cached in an LRU cache (max ~100 entries) keyed
+ * by query text and embedding config.
  */
-export async function embed(
+export function embed(
   text: string,
   embeddingConfig?: EmbeddingConnectionConfig,
   signal?: AbortSignal,
 ): Promise<EmbeddingVector> {
-  if (embedderOverrides?.embed) return embedderOverrides.embed(text, embeddingConfig, signal);
-
-  // Deterministic mode (env-gated, test/bench only): model-free, stable.
-  if (isDeterministicEmbedEnabled()) {
-    return deterministicEmbed(text);
-  }
-
-  const key = embedCacheKey(text, embeddingConfig);
-
-  const cached = getCachedEmbedding(key);
-  if (cached) return cached;
-
-  const result = await embedOnce(text, embeddingConfig, signal);
-
-  setCachedEmbedding(key, result);
-  return result;
-}
-
-/**
- * Resolve a single embedding through the configured provider.
- *
- * The local branch must honour `localModel` exactly as {@link embedBatch}
- * does. The singleton is constructed with no default model, so routing through
- * `getLocalEmbedder().embed()` silently used DEFAULT_LOCAL_MODEL: queries were
- * embedded with a different model than the index was built with. Nothing
- * detected it, because the provider fingerprint keys on `localModel`, so no
- * purge or "pending" status ever fired — a dimension mismatch made semantic
- * ranking contribute nothing, and a same-dimension override silently produced
- * meaningless cross-model scores.
- */
-async function embedOnce(
-  text: string,
-  embeddingConfig: EmbeddingConnectionConfig | undefined,
-  signal?: AbortSignal,
-): Promise<EmbeddingVector> {
-  if (embeddingConfig && hasRemoteEndpoint(embeddingConfig)) {
-    return new RemoteEmbedder(embeddingConfig).embed(text, signal);
-  }
-  const localModel = embeddingConfig?.localModel;
-  if (localModel) {
-    return getLocalEmbedder().embedWithModel(text, localModel);
-  }
-  return getLocalEmbedder().embed(text, signal);
+  return resolveEmbedder(embeddingConfig).embed(text, signal);
 }
 
 /**
  * Generate embeddings for multiple texts in batch.
- * Uses the OpenAI-compatible batch API for remote endpoints, batched by an
+ * Remote endpoints use the OpenAI-compatible batch API, batched by an
  * estimated token budget (not a fixed document count, #874). A remote
  * sub-batch or oversized document that fails is skipped rather than
- * aborting the whole call — pass `onSkip` to learn which indices were
+ * aborting the whole call: pass `onSkip` to learn which indices were
  * skipped and why; the result array holds `undefined` at those indices.
- * Uses the LocalEmbedder.embedBatch path for the local model, which processes
- * texts in chunks of 32 for genuine batched inference.
- *
  * `onBatch`, when given, fires once per provider/local batch as it completes
  * (#954) so a caller can commit each batch's rows durably as they land
- * rather than buffering the whole call — see `EmbeddingBatchCommit`.
+ * rather than buffering the whole call; see `EmbeddingBatchCommit`.
  */
-export async function embedBatch(
+export function embedBatch(
   texts: string[],
   embeddingConfig?: EmbeddingConnectionConfig,
   signal?: AbortSignal,
   onSkip?: EmbeddingSkipHandler,
   onBatch?: EmbeddingBatchCommit,
 ): Promise<(EmbeddingVector | undefined)[]> {
-  if (embedderOverrides?.embedBatch) {
-    return embedderOverrides.embedBatch(texts, embeddingConfig, signal, onSkip, onBatch);
-  }
-
-  if (texts.length === 0) return [];
-
-  // Deterministic mode (env-gated, test/bench only): model-free, stable.
-  if (isDeterministicEmbedEnabled()) {
-    const embeddings = texts.map((t) => deterministicEmbed(t));
-    // One onBatch commit for the whole call, like the local/remote batched
-    // paths — firing once per text opened one materializer transaction per
-    // entry in deterministic (test/bench) mode.
-    onBatch?.(
-      embeddings.map((_embedding, i) => i),
-      embeddings,
-    );
-    return embeddings;
-  }
-
-  if (embeddingConfig && hasRemoteEndpoint(embeddingConfig)) {
-    return new RemoteEmbedder(embeddingConfig).embedBatch(texts, signal, onSkip, onBatch);
-  }
-
-  // Local model: use the batched path (chunks of 32 via LocalEmbedder).
-  // When a localModel override is set we cannot share the singleton (which uses
-  // the default model), so fall back to per-text embedWithModel in that case.
-  const localModel = embeddingConfig?.localModel;
-  if (!localModel) {
-    return getLocalEmbedder().embedBatch(texts, signal, onBatch);
-  }
-  const results: EmbeddingVector[] = [];
-  for (const [i, text] of texts.entries()) {
-    if (signal?.aborted) {
-      throw signal.reason instanceof Error ? signal.reason : new Error("embedding interrupted");
-    }
-    const embedding = await getLocalEmbedder().embedWithModel(text, localModel);
-    results.push(embedding);
-    onBatch?.([i], [embedding]);
-  }
-  return results;
+  return resolveEmbedder(embeddingConfig).embedBatch(texts, signal, onSkip, onBatch);
 }
 
 // ── Similarity ──────────────────────────────────────────────────────────────
@@ -224,58 +275,17 @@ export { cosineSimilarity } from "./embedders/types";
 // ── Model ID resolution ─────────────────────────────────────────────────────
 
 /**
- * Derive a stable string identifier for the embedding model in use.
- * This is the `model_id` stored in `body_embeddings` (and used for the
- * drop-all-on-mismatch purge when the model changes).
- *
- * Rules:
- *   - Remote endpoint: use `config.model` (the API-level model name).
- *   - Local model: use `config.localModel ?? DEFAULT_LOCAL_MODEL`.
- *   - No config: use `DEFAULT_LOCAL_MODEL` (the shared singleton model).
+ * The stable `model_id` stored in `body_embeddings` (and used for the
+ * drop-all-on-mismatch purge when the model changes): the remote model name,
+ * else `localModel`, else `DEFAULT_LOCAL_MODEL`.
  */
 export function resolveEmbeddingModelId(embeddingConfig?: EmbeddingConnectionConfig): string {
-  if (embedderOverrides?.resolveEmbeddingModelId) return embedderOverrides.resolveEmbeddingModelId(embeddingConfig);
-  if (isDeterministicEmbedEnabled()) return DETERMINISTIC_EMBED_MODEL_ID;
-  if (!embeddingConfig) return DEFAULT_LOCAL_MODEL;
-  if (hasRemoteEndpoint(embeddingConfig)) return embeddingConfig.model ?? "remote";
-  return embeddingConfig.localModel ?? DEFAULT_LOCAL_MODEL;
+  return resolveEmbedder(embeddingConfig).modelId;
 }
 
 // ── Availability check ──────────────────────────────────────────────────────
 
-/**
- * Check whether embedding is available with a detailed reason on failure.
- */
-export async function checkEmbeddingAvailability(
-  embeddingConfig?: EmbeddingConnectionConfig,
-): Promise<EmbeddingCheckResult> {
-  if (embedderOverrides?.checkEmbeddingAvailability) {
-    return embedderOverrides.checkEmbeddingAvailability(embeddingConfig);
-  }
-  // Deterministic mode (env-gated): always available — no model, no network.
-  if (isDeterministicEmbedEnabled()) {
-    return { available: true };
-  }
-  if (embeddingConfig && hasRemoteEndpoint(embeddingConfig)) {
-    try {
-      await new RemoteEmbedder(embeddingConfig).embed("test");
-      return { available: true };
-    } catch (err) {
-      return {
-        available: false,
-        reason: "remote-unreachable",
-        message: err instanceof Error ? err.message : String(err),
-      };
-    }
-  }
-  try {
-    await getLocalEmbedder().getPipeline(embeddingConfig?.localModel);
-    return { available: true };
-  } catch (err) {
-    return {
-      available: false,
-      reason: err instanceof LocalRuntimeUnavailableError ? "runtime-unavailable" : "model-download-failed",
-      message: err instanceof Error ? err.message : String(err),
-    };
-  }
+/** Check whether embedding is available, with a detailed reason on failure. */
+export function checkEmbeddingAvailability(embeddingConfig?: EmbeddingConnectionConfig): Promise<EmbeddingCheckResult> {
+  return resolveEmbedder(embeddingConfig).checkAvailability();
 }
