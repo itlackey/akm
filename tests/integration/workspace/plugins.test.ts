@@ -5,8 +5,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { installPlan, type PluginHostAccess, state } from "../../src/workspace/plugins";
-import { makeSandboxDir } from "../_helpers/sandbox";
+import { installPlan, type PluginHostAccess, state } from "../../../src/workspace/plugins";
+import { makeSandboxDir } from "../../_helpers/sandbox";
 
 let root: string;
 let cleanup: () => void;
