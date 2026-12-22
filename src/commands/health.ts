@@ -3,21 +3,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import fs from "node:fs";
-import path from "node:path";
-import { daysToMs, resolveStashDir, toErrorMessage } from "../core/common";
+import { daysToMs, resolveStashDir } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { ConfigError, rethrowIfTestIsolationError, UsageError } from "../core/errors";
 import { classifyPathAccess, describeInaccessiblePath } from "../core/path-access";
-import { getConfigPath, getDataDir, getStateDbPathInDataDir } from "../core/paths";
+import { getStateDbPathInDataDir } from "../core/paths";
 import { DURATION_UNITS, parseDuration, parseSinceToIso } from "../core/time";
-import { resolveSourceEntries, sourcePaths } from "../indexer/search/search-source";
 import { probeLlmEndpoint } from "../llm/client";
 import { type Database, openDatabase } from "../storage/database";
 import { insertEvent, verifyAndDeleteEvent } from "../storage/repositories/events-repository";
 import { getExtractOutcomeCountsSince } from "../storage/repositories/extract-sessions-repository";
-import { getAllEntries, itemRefLookup } from "../storage/repositories/index-entries-repository";
 import { queryTaskHistory } from "../storage/repositories/task-history-repository";
-import { iterateLinkedUsageEvents } from "../storage/repositories/usage-events-repository";
 import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
 import {
   classifyStateDbError,
@@ -29,31 +25,20 @@ import {
 } from "../storage/state-db";
 import { getStateDbFreelistInfo, runStateDbIntegrityCheck } from "../storage/state-db-integrity";
 import { pkgVersion } from "../version";
-import { collectArchiveUsageAdvisory } from "./health/archive-usage";
-import { collectAdapterSkipCheck, collectBundleChecks } from "./health/bundle-adapters-check";
-import { collectBundleSharedPathCheck } from "./health/bundle-shared-path-check";
+import { collectBundleChecks } from "./health/bundle-adapters-check";
 import {
-  HEALTH_CHECKS,
   type HealthCheckContext,
-  proposalQueueState,
+  runHealthChecks,
   runPendingStateMigrationsCheck,
   SESSION_EXTRACTION_LEDGER_WINDOW_DAYS,
 } from "./health/checks";
-import { collectCliUsageStoreAdvisory } from "./health/cli-usage-store";
-import { collectConfigSkewAdvisory } from "./health/config-skew";
 import { runConnectionsAndHarnessesCheck } from "./health/connections-and-harnesses-check";
-import { collectDataDirUsageAdvisory } from "./health/data-dir-usage";
-import { collectEgressAdvisory, type EgressConfigView } from "./health/egress";
 import { roundOrNull, type TaskRunCounts } from "./health/improve-metrics";
 import { collectIndexSourcesCheck } from "./health/index-sources";
 import { readLlmUsageAggregate } from "./health/llm-usage";
-import { collectOpencodeMajorAdvisory } from "./health/opencode-major";
-import { collectPluginStalenessAdvisories } from "./health/plugin-staleness";
-import { readHealthIndex } from "./health/read-index";
+import { proposalQueueState } from "./health/proposal-queue";
 import { collectSchedulerBinaryAdvisory } from "./health/scheduler-binary";
 import { readSemanticSearchHealth } from "./health/semantic-search-check";
-import { collectStateUnknownBundleCheck } from "./health/state-unknown-bundle-check";
-import { buildTypeDirectoryAdvisory } from "./health/type-directory-check";
 import {
   type AkmHealthResult,
   type DeltaEntry,
@@ -72,7 +57,6 @@ import {
   computeTaskWindowRates,
   resolveWindowCompare,
 } from "./health/windows";
-import { collectWorkflowFilesAdvisory } from "./health/workflow-files";
 
 export interface AkmHealthOptions {
   since?: string;
@@ -325,18 +309,6 @@ function gatherTaskHistoryPhase(
   };
 }
 
-/**
- * The config view the surfaces advisory needs. Best-effort: an unloadable
- * config leaves it undefined and the advisory degrades to its generic state.
- */
-function gatherEgressConfigView(): EgressConfigView | undefined {
-  try {
-    return loadConfig() as EgressConfigView;
-  } catch {
-    return undefined;
-  }
-}
-
 /** The configured `semanticSearchMode`; undefined when the config cannot load. */
 function gatherSemanticSearchMode(): string | undefined {
   try {
@@ -362,196 +334,6 @@ function gatherSessionExtractionLedgerPhase(
 ): HealthCheckContext["sessionExtractionLedger"] {
   const since = new Date(now() - daysToMs(SESSION_EXTRACTION_LEDGER_WINDOW_DAYS)).toISOString();
   return { since, rows: getExtractOutcomeCountsSince(db, since) };
-}
-
-/**
- * The best-effort advisory groups beyond the health-check registry: the 08 surfaces group (binary-config-skew,
- * egress-endpoints), `type-directory-disagreement` (#831), `data-dir-usage`
- * (#896), and `plugin-version` (itlackey/akm#832). Order matches emission
- * order in the returned array. A probe/filesystem failure in any try/catch
- * must not abort the health report — each group degrades to "no advisory"
- * independently.
- */
-function gatherAncillaryAdvisories(
-  db: Database,
-  options: AkmHealthOptions,
-  egressConfigView: EgressConfigView | undefined,
-): HealthCheckResult[] {
-  const advisories: HealthCheckResult[] = [];
-
-  const indexStateMismatch = detectIndexStateGenerationMismatch(db);
-  if (indexStateMismatch) advisories.push(indexStateMismatch);
-
-  // 08 surfaces: the remaining read-only advisory group (binary-config-skew,
-  // egress-endpoints). Best-effort — a filesystem probe failure must not abort
-  // the health report.
-  try {
-    const configSkew = collectConfigSkewAdvisory(getConfigPath());
-    if (configSkew) advisories.push(configSkew);
-    const egress = collectEgressAdvisory(egressConfigView);
-    if (egress) advisories.push(egress);
-  } catch {
-    // Non-fatal.
-  }
-
-  // A corrupt CLI usage store silently stops collection (capture is fail-open); report it.
-  try {
-    const usageStore = collectCliUsageStoreAdvisory();
-    if (usageStore) advisories.push(usageStore);
-  } catch {
-    // Non-fatal.
-  }
-
-  // #831: flag indexed assets whose resolved type disagrees with the type
-  // their containing directory declares (see health/type-directory-check.ts).
-  // Best-effort — an unreadable index must not abort the health report.
-  try {
-    const typeDirMismatch = detectTypeDirectoryDisagreements(options.stashDir ?? resolveStashDir());
-    if (typeDirMismatch) advisories.push(typeDirMismatch);
-  } catch {
-    // Non-fatal.
-  }
-
-  // A bundle with no git history of its own never gets the purge sweep, so its memory-cleanup archive only ever
-  // grows — report its size and file count instead. Best-effort — an
-  // unreadable archive must not abort the health report.
-  try {
-    const archiveUsage = collectArchiveUsageAdvisory(options.stashDir ?? resolveStashDir());
-    if (archiveUsage) advisories.push(archiveUsage);
-  } catch {
-    // Non-fatal.
-  }
-
-  const workflowFiles = collectWorkflowFilesAdvisory(db, options.stashDir);
-  if (workflowFiles) advisories.push(workflowFiles);
-
-  // What the bundles' configuration does to their content: nested bundles share files, a narrow adapter skips some.
-  const bundleSharedPath = collectBundleSharedPathCheck();
-  if (bundleSharedPath) advisories.push(bundleSharedPath);
-  const adapterSkips = collectAdapterSkipCheck();
-  if (adapterSkips) advisories.push(adapterSkips);
-  // State follows a bundle by its name: rows under a name no bundle has are left behind by a rename done by hand.
-  try {
-    const unknownBundle = collectStateUnknownBundleCheck();
-    if (unknownBundle) advisories.push(unknownBundle);
-  } catch {
-    // Non-fatal.
-  }
-
-  try {
-    const opencodeMajor = collectOpencodeMajorAdvisory(Boolean(options.probe));
-    if (opencodeMajor) advisories.push(opencodeMajor);
-  } catch (error) {
-    advisories.push({
-      name: "opencode-major",
-      kind: "deterministic",
-      confidence: "high",
-      status: "unknown",
-      reason: "blocked",
-      message: `Could not look for OpenCode 1 harnesses: ${toErrorMessage(error)}`,
-    });
-  }
-
-  // #896: report the data dir's total size and its largest top-level
-  // subdirectory, so a disk-usage blowup (e.g. unpruned migration snapshot
-  // backups, #897) is self-diagnosing instead of requiring `du` archaeology.
-  // Best-effort — an unreadable/missing data dir must not abort the health
-  // report.
-  try {
-    const dataDirUsage = collectDataDirUsageAdvisory(getDataDir());
-    if (dataDirUsage) advisories.push(dataDirUsage);
-  } catch {
-    // Non-fatal.
-  }
-
-  // itlackey/akm#832: report installed Claude Code harness plugin version(s)
-  // and warn when stale or when the plugin's own akm-cli version range no
-  // longer admits this CLI. Best-effort — no plugin installed, an unreadable
-  // manifest, or a network failure while checking the newest tag must not
-  // abort the health report. The newest-tag lookup honors `--no-probe`.
-  try {
-    advisories.push(...collectPluginStalenessAdvisories({ cliVersion: pkgVersion, probe: Boolean(options.probe) }));
-  } catch {
-    // Non-fatal.
-  }
-
-  return advisories;
-}
-
-/**
- * Open index.db read-only, project every entry to `{ filePath, type }`, and
- * build the `type-directory-disagreement` advisory. `stashRoot` is used only
- * to shorten displayed paths (relative to the stash) when it's an ancestor of
- * the entry's path; falls back to the absolute path otherwise. Returns
- * `undefined` when the index is absent/unreadable or nothing disagrees —
- * mirrors {@link detectIndexStateGenerationMismatch}'s best-effort shape.
- */
-function detectTypeDirectoryDisagreements(stashRoot: string): HealthCheckResult | undefined {
-  const read = readHealthIndex((indexDb) => {
-    // Directory intent is read only from inside the bundle root that owns the entry.
-    // Both spellings of each root: indexed paths may be realpaths (a symlinked
-    // stash, macOS /var -> /private/var) while config holds the configured path.
-    const roots = sourcePaths(resolveSourceEntries(stashRoot)).flatMap((root) => {
-      const resolved = path.resolve(root);
-      try {
-        return [resolved, fs.realpathSync.native(resolved)];
-      } catch {
-        return [resolved];
-      }
-    });
-    const entries = getAllEntries(indexDb).map((entry) => ({
-      ref: entry.itemRef,
-      filePath: entry.filePath,
-      type: entry.type,
-      adapterId: entry.adapterId,
-      root:
-        roots.filter((root) => entry.filePath.startsWith(root + path.sep)).sort((a, b) => b.length - a.length)[0] ?? "",
-    }));
-    return buildTypeDirectoryAdvisory(entries, undefined, (absPath) =>
-      absPath.startsWith(stashRoot) ? path.relative(stashRoot, absPath) : absPath,
-    );
-  });
-  return "value" in read ? read.value : undefined;
-}
-
-/**
- * Detect the durable signature of an interrupted cross-database update.
- *
- * `usage_events.entry_ref` is the stable identity while `entry_id` names the
- * current, regenerable index row. A linked event whose id is absent or resolves
- * to a different ref means index.db and state.db describe adjacent generations.
- * Legacy/bare refs and deliberately detached rows are excluded. The scan is
- * streaming and keeps only a bounded evidence sample so health cannot mirror
- * either database into the JS heap.
- *
- * Best-effort by design: an absent/unreadable/incompatible index has its own
- * diagnostics and must not make the state health path throw.
- */
-function detectIndexStateGenerationMismatch(stateDb: Database): HealthCheckResult | undefined {
-  const read = readHealthIndex((indexDb): HealthCheckResult | undefined => {
-    const itemRefOf = itemRefLookup(indexDb);
-    const rows = iterateLinkedUsageEvents(stateDb);
-    let mismatches = 0;
-    const sample: Array<{ entryId: number; entryRef: string; indexedRef: string | null }> = [];
-    for (const row of rows) {
-      const indexedRef = itemRefOf(row.entry_id) ?? null;
-      if (indexedRef === row.entry_ref) continue;
-      mismatches += 1;
-      if (sample.length < 5) sample.push({ entryId: row.entry_id, entryRef: row.entry_ref, indexedRef });
-    }
-    if (mismatches === 0) return undefined;
-    return {
-      name: "index-state-generation",
-      kind: "deterministic",
-      status: "warn",
-      confidence: "high",
-      message:
-        `${mismatches} durable usage link(s) disagree with the current searchable index generation. ` +
-        "Stop concurrent writers and run 'akm index --full' to relink state to the current index.",
-      evidence: { mismatches, sample },
-    };
-  });
-  return "value" in read ? read.value : undefined;
 }
 
 interface WindowComparePhaseResult {
@@ -698,8 +480,6 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
   const now = options.now ?? (() => Date.now());
   const since = parseHealthSince(options.since);
   const stateDbPath = options.stateDbPath ?? getStateDbPathInDataDir();
-  const hardChecks: HealthCheckResult[] = [];
-  const advisories: HealthCheckResult[] = [];
 
   // #791: an UNREADABLE state.db, or one whose pending migration failed to
   // apply, are the two failures `akm health` most needs to be able to report,
@@ -765,8 +545,6 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
     const taskHistory = gatherTaskHistoryPhase(db, since, stateDbPath, now, readOnly);
     const { tableNames, missingTables, probe } = taskHistory;
 
-    const egressConfigView = gatherEgressConfigView();
-
     // Same window bundle `--window-compare` builds per-window (windows.ts) —
     // reused here for the main `--since` window's improve summary and for
     // `--group-by run`, so neither re-reads `improve_runs`.
@@ -776,8 +554,6 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
       perRunSummaries,
       outcomes,
     } = buildImproveWindowSummary(db, stateDbPath, since, until, readOnly);
-
-    advisories.push(...gatherAncillaryAdvisories(db, options, egressConfigView));
 
     const sessionExtractionLedger = gatherSessionExtractionLedgerPhase(db, now);
     const proposalQueue = gatherProposalQueue();
@@ -789,13 +565,13 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
     // The `metrics.llmUsage` report field below.
     const llmUsage = readLlmUsageAggregate(stateDbPath, since, undefined, readOnly);
 
-    // Run the ordered health-check registry. Each check projects the shared
-    // context computed above into one HealthCheckResult; `channel` routes it to
-    // hardChecks or advisories. Declaration order in HEALTH_CHECKS is the
-    // emission order — see src/commands/health/checks.ts.
+    // Run the ordered health-check registry over the inputs and values gathered above.
     const checkContext: HealthCheckContext = {
       stateDbPath,
       since,
+      stateDb: db,
+      stashDir: options.stashDir,
+      probeEndpoints: Boolean(options.probe),
       tableNames,
       missingTables,
       probe,
@@ -820,11 +596,7 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
       versionDrift,
       schedulerBinaryDrift,
     };
-    for (const check of HEALTH_CHECKS) {
-      const result = check.run(checkContext);
-      if (check.channel === "hard") hardChecks.push(result);
-      else advisories.push(result);
-    }
+    const { hardChecks, advisories } = runHealthChecks(checkContext);
 
     const metrics: HealthMetrics = {
       taskFailRate: roundOrNull(taskHistory.taskFailRate),

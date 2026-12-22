@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { HEALTH_CHECKS, type HealthCheckContext } from "../src/commands/health/checks";
+import type { HealthCheckResult } from "../src/commands/health/types";
 
 // An `unknown` check says why it has no result, from the code path that knows.
 
 function run(name: string, ctx: Record<string, unknown>) {
   const check = HEALTH_CHECKS.find((c) => c.name === name);
   if (!check) throw new Error(`${name} check not registered`);
-  return check.run({ sessionExtractionLedger: { since: "", rows: [] }, ...ctx } as unknown as HealthCheckContext);
+  return check.run({
+    sessionExtractionLedger: { since: "", rows: [] },
+    ...ctx,
+  } as unknown as HealthCheckContext) as HealthCheckResult;
 }
 
 describe("session-extraction with no extraction recorded", () => {
