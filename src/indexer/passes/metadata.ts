@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { extractPackageMetadata } from "../../core/adapter/adapters/akm-metadata";
 import type { buildFileContext } from "../../core/adapter/directory/file-context";
+import { isValueBearingType } from "../../core/asset/asset-placement";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { parseFrontmatter, readFrontmatterDate } from "../../core/asset/frontmatter";
 import type { IndexDocument, ScopeFilters, ScopeKey, StashIntent } from "../../core/asset/index-document";
@@ -535,7 +536,9 @@ export function applyPreContributorFields(
     // Native Markdown has one bounded low-weight body projection. Sensitive
     // types and raw session/checkpoint material never cross this boundary.
     const safeForFragments =
-      entry.type !== "env" && entry.type !== "session" && !hasSessionMemoryMarker(parsed.data, parsed.content);
+      !isValueBearingType(entry.type) &&
+      entry.type !== "session" &&
+      !hasSessionMemoryMarker(parsed.data, parsed.content);
     setMarkdownFragmentContent(entry, safeForFragments ? projectMarkdownFragmentContent(content) : undefined);
     if (safeForFragments) {
       const truncationInfo = { truncated: false };
@@ -565,7 +568,7 @@ export function applyPreContributorFields(
   // Env files (.env) and secret files (whole-file secrets) are deliberately
   // excluded — their contents are secrets and must never be parsed for @param
   // or any other metadata that could embed a value into the entry.
-  if (ext !== ".md" && entry.type !== "env" && entry.type !== "secret") {
+  if (ext !== ".md" && !isValueBearingType(entry.type)) {
     const content = ctx.content();
     const scriptParams = extractScriptParameters(content);
     if (scriptParams) entry.parameters = scriptParams;

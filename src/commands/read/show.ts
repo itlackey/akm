@@ -22,7 +22,11 @@ import path from "node:path";
 // asset-io: base a script file no adapter lists (its extension is unknown), shown as plain text as show always did; a facade read goes through an adapter (facade-fs), and none lists it
 import { buildFileContext } from "../../core/adapter/directory/file-context";
 import type { MatchResult } from "../../core/adapter/types";
-import { deriveCanonicalAssetNameFromStashRoot, stashDirFor } from "../../core/asset/asset-placement";
+import {
+  deriveCanonicalAssetNameFromStashRoot,
+  isValueBearingType,
+  stashDirFor,
+} from "../../core/asset/asset-placement";
 import { type BundleRef, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { extractSection, markdownFragmentSlugs, markdownToc } from "../../core/asset/markdown";
@@ -286,7 +290,7 @@ function enforceSensitiveFragmentPolicy(
   contextMode: FragmentContextMode | undefined,
   contextFlag = "--context lead",
 ): void {
-  if (type !== "env" && type !== "secret") return;
+  if (!isValueBearingType(type)) return;
   if (contextMode === "lead") {
     throw new UsageError(`${contextFlag} is unavailable for sensitive ${type} assets.`, "INVALID_FLAG_VALUE");
   }

@@ -5,6 +5,7 @@
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse as yamlParse, stringify as yamlStringify } from "yaml";
+import { isValueBearingType } from "../core/asset/asset-placement";
 import { type BundleRef, makeBundleRef, parseBundleRef } from "../core/asset/asset-ref";
 import { assembleAsset, serializeFrontmatter } from "../core/asset/asset-serialize";
 import { parseFrontmatter, parseFrontmatterBlock, spliceFrontmatterLine } from "../core/asset/frontmatter";
@@ -281,7 +282,7 @@ function recordFeedbackUsage(
  */
 function judgedTextHash(type: string | undefined, filePath: string | undefined, itemRef: string): string | undefined {
   try {
-    if (!filePath || type === "env" || type === "secret") return undefined;
+    if (!filePath || isValueBearingType(type)) return undefined;
     const held = findAsset(itemRef);
     return held ? contentHash(held.entry.content(), "body") : undefined;
   } catch {
@@ -683,7 +684,7 @@ export async function recordFeedback(input: {
       assertProposalWritesFile(itemRef, root, filePath);
       let mark: HistoryMark | undefined;
       if (hasMark) {
-        if (entryType === "env" || entryType === "secret" || !filePath.toLowerCase().endsWith(".md")) {
+        if (isValueBearingType(entryType) || !filePath.toLowerCase().endsWith(".md")) {
           throw new UsageError(
             `--superseded-by and --outdated mark the frontmatter of a markdown asset, and ${itemRef} is not one.`,
             "INVALID_FLAG_VALUE",

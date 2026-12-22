@@ -9,6 +9,7 @@
  * configured, matching the `binary-config-skew` advisory's pattern.
  */
 
+import { loadConfig } from "../../core/config/config";
 import { redactCredentialPatterns } from "../../core/redaction";
 import { formatRegistryUrl } from "../../core/registry-url";
 import type { HealthCheckResult } from "./types";
@@ -25,6 +26,15 @@ export interface EgressConfigView {
   bundles?: Record<string, { path?: string; git?: string; website?: { url?: string }; npm?: string } | undefined>;
   connections?: Record<string, { endpoint?: string } | undefined>;
   embedding?: { endpoint?: string };
+}
+
+/** The effective config as the egress list reads it; undefined when it cannot be loaded, which leaves the list out. */
+export function loadEgressConfigView(): EgressConfigView | undefined {
+  try {
+    return loadConfig() as EgressConfigView;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

@@ -16,6 +16,7 @@
 
 import distillKnowledgeSystemPrompt from "../../assets/prompts/distill-knowledge-system.md" with { type: "text" };
 import distillLessonSystemPrompt from "../../assets/prompts/distill-lesson-system.md" with { type: "text" };
+import { isValueBearingType } from "../../core/asset/asset-placement";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { assembleAsset, assembleAssetFromString, serializeFrontmatterQuoted } from "../../core/asset/asset-serialize";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
@@ -498,7 +499,7 @@ export async function akmDistill(options: AkmDistillOptions): Promise<AkmDistill
   const owned = lookupAsset(inputRef, { bundle: bundleAt(stash) });
   const inputType = owned ? assetType(owned) : address.type;
   if (isDistillRefusedInputType(inputType)) {
-    const secret = inputType === "env" || inputType === "secret";
+    const secret = isValueBearingType(inputType);
     const proposalRef = secret ? inputRef : conceptIdFromTypeName("lesson", address.name);
     const skipReason = secret ? "refused_secret_input" : "recursive_lesson_input";
     const message = secret
