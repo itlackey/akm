@@ -9,6 +9,7 @@
  */
 
 import { opencode1DeprecationNotice } from "../../cli/deprecations";
+import { toErrorMessage } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
 import { detectOpencodeMajor } from "../../integrations/harnesses/opencode/version";
 import { targetRows } from "../targets";
@@ -34,6 +35,21 @@ function unreadableDetail(harness: { name: string; bin: string; runnable: boolea
  * `probe` no binary is run (`--no-probe`): the harnesses are named and their major is unknown.
  */
 export function collectOpencodeMajorAdvisory(probe: boolean): HealthCheckResult | undefined {
+  try {
+    return lookForOpencodeMajor(probe);
+  } catch (error) {
+    return {
+      name: "opencode-major",
+      kind: "deterministic",
+      confidence: "high",
+      status: "unknown",
+      reason: "blocked",
+      message: `Could not look for OpenCode 1 harnesses: ${toErrorMessage(error)}`,
+    };
+  }
+}
+
+function lookForOpencodeMajor(probe: boolean): HealthCheckResult | undefined {
   const base = { name: "opencode-major", kind: "deterministic", confidence: "high" } as const;
   const harnesses = opencodeHarnesses();
   if (harnesses.length === 0) return undefined;

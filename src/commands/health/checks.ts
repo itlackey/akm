@@ -2,9 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { toErrorMessage } from "../../core/common";
+import { resolveStashDir, toErrorMessage } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
+import { getConfigPath, getDataDir } from "../../core/paths";
 import { learningStatus } from "../../setup/learning";
+import type { Database } from "../../storage/database";
 import type { ExtractOutcomeCount } from "../../storage/repositories/extract-sessions-repository";
 import { listPendingStateMigrations, type StateDatabaseMigrationReport } from "../../storage/state-db";
 import {
@@ -12,24 +14,41 @@ import {
   type StateDbFreelistInfo,
   type StateDbIntegrityResult,
 } from "../../storage/state-db-integrity";
+import { pkgVersion } from "../../version";
 import { resolveImproveStrategy, resolveProcessEnabled } from "../improve/improve-strategies";
 import { EXTRACT_INFRASTRUCTURE_SKIP_REASONS } from "../improve/improve-types";
 import { resolveProposalQueueTarget } from "../proposal/repository";
+import { collectArchiveUsageAdvisory } from "./archive-usage";
+import { collectAdapterSkipCheck } from "./bundle-adapters-check";
+import { collectBundleSharedPathCheck } from "./bundle-shared-path-check";
+import { collectCliUsageStoreAdvisory } from "./cli-usage-store";
+import { collectConfigSkewAdvisory } from "./config-skew";
+import { collectDataDirUsageAdvisory } from "./data-dir-usage";
+import { collectEgressAdvisory, loadEgressConfigView } from "./egress";
 import type { ImproveRunOutcomes, TaskRunCounts } from "./improve-metrics";
+import { collectIndexStateGenerationAdvisory } from "./index-state-generation";
+import { collectOpencodeMajorAdvisory } from "./opencode-major";
+import { collectPluginStalenessAdvisories } from "./plugin-staleness";
 import { type SemanticSearchState, semanticSearchCheck } from "./semantic-search-check";
+import { collectStateUnknownBundleCheck } from "./state-unknown-bundle-check";
+import { collectTypeDirectoryAdvisory } from "./type-directory-check";
 import { type HealthCheckResult, type ImproveHealthMetrics, TASK_FAIL_RATE_WARN } from "./types";
+import { collectWorkflowFilesAdvisory } from "./workflow-files";
 
 /**
- * Pre-computed inputs shared by the health-check registry. `akmHealth` runs the
- * (verbatim) probes/queries once, populates this context, then dispatches each
- * registered {@link HealthCheck} in declaration order. Keeping all probe state
- * here lets every check be a pure projection — no check re-runs IO — so the
- * emitted hardChecks/advisories arrays are byte-identical to the previous
- * inline implementation.
+ * What the health-check registry runs on. `akmHealth` fills it with the run's inputs and with the values several
+ * checks share or that must start early (the probes), then {@link runHealthChecks} runs each registered
+ * {@link HealthCheck} in declaration order. A check reads what it needs from here or collects its own.
  */
 export interface HealthCheckContext {
   stateDbPath: string;
   since: string;
+  /** The open state.db connection. */
+  stateDb: Database;
+  /** The working stash dir the caller chose; checks that need one resolve the default themselves. */
+  stashDir: string | undefined;
+  /** `--probe`: checks may run binaries and reach the network. */
+  probeEndpoints: boolean;
   /** Sorted names of the state.db tables that exist among the required set. */
   tableNames: string[];
   /** Required tables absent from {@link tableNames}. */
@@ -148,14 +167,14 @@ export function proposalQueueState(config: AkmConfig, stashDir: string): Proposa
 export type HealthCheckChannel = "hard" | "advisory";
 
 /**
- * A single health check: a named probe that projects pre-computed context into
- * one {@link HealthCheckResult}. The `channel` decides whether the result lands
- * in `hardChecks` (can gate overall status) or `advisories`.
+ * A single health check: a named probe over the context. The `channel` decides whether its results land in
+ * `hardChecks` (can gate overall status) or `advisories`.
  */
 export interface HealthCheck {
   name: string;
   channel: HealthCheckChannel;
-  run(ctx: HealthCheckContext): HealthCheckResult;
+  /** Zero, one or several results; `undefined` when there is nothing to report. */
+  run(ctx: HealthCheckContext): HealthCheckResult | HealthCheckResult[] | undefined;
 }
 
 /** Rolling window the `session-extraction` check reads from the extract ledger (#914). */
@@ -256,11 +275,9 @@ function describeTaskRuns(counts: TaskRunCounts): string {
 }
 
 /**
- * The ordered health-check registry. ORDER IS LOAD-BEARING: `akmHealth`
- * iterates this array and appends to hardChecks/advisories in sequence, so the
- * declaration order below is exactly the emission order (hard checks first in
- * their array, advisories in theirs). Each `run` is a verbatim copy of the
- * corresponding former inline block.
+ * The ordered health-check registry. ORDER IS LOAD-BEARING: {@link runHealthChecks} appends to hardChecks/advisories
+ * in sequence, so the declaration order below is exactly the emission order (hard checks in their array, advisories
+ * in theirs). The advisories that look at the install come before the ones that project the window's metrics.
  */
 export const HEALTH_CHECKS: readonly HealthCheck[] = [
   {
@@ -420,6 +437,45 @@ export const HEALTH_CHECKS: readonly HealthCheck[] = [
     name: "connections-and-harnesses",
     channel: "hard",
     run: (ctx) => ctx.connectionsAndHarnesses,
+  },
+  // Best-effort advisories: {@link runHealthChecks} drops one that throws.
+  {
+    name: "index-state-generation",
+    channel: "advisory",
+    run: (ctx) => collectIndexStateGenerationAdvisory(ctx.stateDb),
+  },
+  { name: "binary-config-skew", channel: "advisory", run: () => collectConfigSkewAdvisory(getConfigPath()) },
+  { name: "egress-endpoints", channel: "advisory", run: () => collectEgressAdvisory(loadEgressConfigView()) },
+  { name: "cli-usage-store", channel: "advisory", run: () => collectCliUsageStoreAdvisory() },
+  {
+    name: "type-directory-disagreement",
+    channel: "advisory",
+    run: (ctx) => collectTypeDirectoryAdvisory(ctx.stashDir ?? resolveStashDir()),
+  },
+  {
+    name: "memory-cleanup-archive",
+    channel: "advisory",
+    run: (ctx) => collectArchiveUsageAdvisory(ctx.stashDir ?? resolveStashDir()),
+  },
+  {
+    name: "workflow-files",
+    channel: "advisory",
+    run: (ctx) => collectWorkflowFilesAdvisory(ctx.stateDb, ctx.stashDir),
+  },
+  { name: "bundle-shared-path", channel: "advisory", run: () => collectBundleSharedPathCheck() },
+  { name: "adapter-skipped-content", channel: "advisory", run: () => collectAdapterSkipCheck() },
+  { name: "state-unknown-bundle", channel: "advisory", run: () => collectStateUnknownBundleCheck() },
+  {
+    name: "opencode-major",
+    channel: "advisory",
+    run: (ctx) => collectOpencodeMajorAdvisory(ctx.probeEndpoints),
+  },
+  { name: "data-dir-usage", channel: "advisory", run: () => collectDataDirUsageAdvisory(getDataDir()) },
+  {
+    // Also reports `codex-plugin-version` and `opencode-plugin-version`.
+    name: "plugin-version",
+    channel: "advisory",
+    run: (ctx) => collectPluginStalenessAdvisories({ cliVersion: pkgVersion, probe: ctx.probeEndpoints }),
   },
   {
     name: "improve-failures",
@@ -735,3 +791,24 @@ export const HEALTH_CHECKS: readonly HealthCheck[] = [
     run: (ctx) => ctx.schedulerBinaryDrift,
   },
 ];
+
+/**
+ * Run the registry over `ctx`. A hard check that throws fails the run; an advisory that throws is left out, so one
+ * unreadable corner of the install never costs the rest of the report.
+ */
+export function runHealthChecks(ctx: HealthCheckContext): {
+  hardChecks: HealthCheckResult[];
+  advisories: HealthCheckResult[];
+} {
+  const hardChecks: HealthCheckResult[] = [];
+  const advisories: HealthCheckResult[] = [];
+  for (const check of HEALTH_CHECKS) {
+    try {
+      const results = [check.run(ctx) ?? []].flat();
+      (check.channel === "hard" ? hardChecks : advisories).push(...results);
+    } catch (error) {
+      if (check.channel === "hard") throw error;
+    }
+  }
+  return { hardChecks, advisories };
+}

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { akmHealth } from "../../../src/commands/health";
+import { type HealthCheckContext, runHealthChecks } from "../../../src/commands/health/checks";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
@@ -54,5 +55,20 @@ describe("advisory order", () => {
       "cli-version",
       "scheduler-binary",
     ]);
+  });
+
+  test("an advisory that throws is left out and the report still arrives", async () => {
+    // No bundle directory resolves, so the type-directory and archive checks throw.
+    writeSandboxConfig({ semanticSearchMode: "off", bundles: {} });
+    const result = await akmHealth({ since: "7d" });
+    expect(result.hardChecks.length).toBeGreaterThan(0);
+    const names = result.advisories.map((check) => check.name);
+    expect(names).not.toContain("type-directory-disagreement");
+    expect(names).not.toContain("memory-cleanup-archive");
+    expect(names).toContain("improve-failures");
+  });
+
+  test("a hard check that throws fails the run", () => {
+    expect(() => runHealthChecks({} as HealthCheckContext)).toThrow();
   });
 });
