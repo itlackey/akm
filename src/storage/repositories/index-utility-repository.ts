@@ -10,6 +10,7 @@
  * `recomputeUtilityScores` (`indexer/indexer.ts`); this repo only reads/writes.
  */
 
+import { heldAssetRef } from "../../core/asset/asset-ref";
 import type { Database, SqlValue } from "../database";
 import type { RetrievalCountOptions, UtilityScoreData, UtilityScoreRow } from "./index-entry-types";
 import { SQLITE_CHUNK_SIZE } from "./index-sql";
@@ -275,7 +276,7 @@ function getSourceScopedRetrievalCounts(
       const linkedToSelectedBundle = row.entry_id !== null && row.bundle_id === selectedBundle;
       const detached = row.entry_id === null;
       const qualifiedForSource =
-        detached && options.sourceName !== undefined && row.entry_ref === `${options.sourceName}//${bare}`;
+        detached && options.sourceName !== undefined && row.entry_ref === heldAssetRef(options.sourceName, bare);
       if (!linkedToSelectedBundle && !qualifiedForSource) continue;
       countsByBare.set(bare, (countsByBare.get(bare) ?? 0) + 1);
     }

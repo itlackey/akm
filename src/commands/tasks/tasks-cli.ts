@@ -112,6 +112,7 @@ const tasksAddCommand = defineJsonCommand({
 });
 
 export const tasksRunCommand = defineJsonCommand({
+  checksOwnFlags: true,
   meta: {
     name: "run",
     description:
@@ -308,6 +309,7 @@ export async function runTaskExplain(
 }
 
 const tasksExplainCommand = defineJsonCommand({
+  checksOwnFlags: true,
   configFile: false,
   meta: {
     name: "explain",
@@ -390,6 +392,7 @@ const tasksPruneCommand = defineJsonCommand({
 });
 
 export const taskCommand = defineGroupCommand({
+  help: { section: "AUTOMATION", order: 80 },
   meta: {
     name: "task",
     description:

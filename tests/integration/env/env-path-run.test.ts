@@ -10,7 +10,7 @@
  * boundary can observe the child's output.
  *
  * Exception: the "format-exempt" warning test below needs a real subprocess.
- * That warning is emitted by `src/cli.ts`'s startup block (`isFormatExemptCommand`),
+ * That warning is emitted by `src/cli.ts`'s startup block (the `formatExempt` check),
  * which `runCliCapture` (tests/_helpers/cli.ts) deliberately does not
  * replicate — see that harness's own module doc.
  */
@@ -81,13 +81,13 @@ describe("env path", () => {
   // foo)` is always written) started emitting `{"path":"..."}` instead of
   // the raw path, silently breaking every existing shell substitution. The
   // correct fix is declaring `env path` format-exempt
-  // (src/output/format-exempt.ts) like `env run`/`secret run`/`hints`: the
+  // (`formatExempt` on its definition) like `env run`/`secret run`/`hints`: the
   // bare path IS the payload, so `--format` cannot do anything useful to it.
   // This pins the exempt contract from STABILITY.md: passing `--format`
   // warns on stderr, but stdout — the thing a script actually captures via
   // `$(...)` — is untouched. NOTE: `runCliCapture` (tests/_helpers/cli.ts)
   // does not run `src/cli.ts`'s startup block, where the exempt-format
-  // warning is emitted (`isFormatExemptCommand`) — so this needs a real
+  // warning is emitted (the `formatExempt` check) — so this needs a real
   // subprocess, unlike the rest of this file.
   test("--format json warns on stderr but stdout stays the bare path (format-exempt)", () => {
     const stashDir = makeStash();

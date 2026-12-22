@@ -185,6 +185,8 @@ export function runPassthroughFrom(target: RunTarget): number | undefined {
 }
 
 export const runAssetCommand = defineJsonCommand({
+  help: { section: "AUTOMATION", order: 10 },
+  checksOwnFlags: true,
   configFile: false,
   meta: {
     name: "run",

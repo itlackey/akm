@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261212] - 2026-12-22
+
+### Added
+
+- The workspace SDK has two experimental operations, `plugins.state` and `plugins.installPlan`. They report whether a harness has the akm plugin and the commands that install it.
+
+### Changed
+
+- Desktop installs the akm plugin from the plan akm reports instead of its own copy of the steps.
+- A website cache, or the mirror an older akm cloned for a Git bundle, is treated as the bundle it belongs to. Pointing `AKM_BUNDLE_DIR` at one that is read-only now refuses writes with `Bundle "<name>" is not writable.` A website or npm default bundle is refused as `defaultBundle "<name>" is not writable`, and commands that only read work with one.
+- The warning about a website on a private host appears when akm fetches the site, not on every read.
+
+### Fixed
+
+- `akm env list --format text` prints each ref as a plain line instead of a Markdown heading.
+- `akm config --format json path` prints the path when `config.json` cannot be read.
+- A Git bundle with an address akm cannot read no longer stops `akm sync` from committing another bundle.
+- A refused write to a website or npm bundle no longer suggests `writable: true`, which config does not accept for those kinds.
+- Sync messages name the bundle they are about in more cases, where they used to give its directory name or no name.
+
 ## [0.10.261211] - 2026-12-22
 
 ### Changed

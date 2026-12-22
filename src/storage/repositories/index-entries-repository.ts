@@ -12,11 +12,12 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { parseBundleRef } from "../../core/asset/asset-ref";
+import { heldAssetRef, parseBundleRef } from "../../core/asset/asset-ref";
 import type { IndexDocument } from "../../core/asset/index-document";
 import { getMarkdownFragmentContent, hasMarkdownFragmentContent } from "../../core/asset/markdown-projection";
 import { conceptIdFromTypeName } from "../../core/asset/resolve-ref";
 import { bestEffort } from "../../core/best-effort";
+import { toErrorMessage } from "../../core/common";
 import { isPathAbsent } from "../../core/path-access";
 import { warn } from "../../core/warn";
 import { buildSearchText } from "../../indexer/search/search-fields";
@@ -304,7 +305,7 @@ export function getBaseBeliefStatesForDerivedTwins(db: Database, twinIds: number
  * full `akm index` picks the file up as a fresh entry).
  */
 export function rekeyEntryInPlace(db: Database, opts: RekeyEntryOptions): number | null {
-  const oldItemRef = `${opts.sourceName}//${opts.oldRef}`;
+  const oldItemRef = heldAssetRef(opts.sourceName, opts.oldRef);
   const row = db
     .prepare("SELECT id, file_path, document_json, embed_hash, type FROM entries WHERE item_ref = ?")
     .get(oldItemRef) as
@@ -345,7 +346,7 @@ export function rekeyEntryInPlace(db: Database, opts: RekeyEntryOptions): number
   if (opts.newRef !== expectedNewRef) {
     throw new Error(`Refusing to re-key entry ${oldItemRef}: target ref does not match the entry type and name.`);
   }
-  const newItemRef = `${opts.sourceName}//${opts.newRef}`;
+  const newItemRef = heldAssetRef(opts.sourceName, opts.newRef);
 
   db.transaction(() => {
     const stale = db.prepare("SELECT id FROM entries WHERE item_ref = ?").get(newItemRef) as
@@ -403,19 +404,17 @@ function rewriteUsageEventRefForMove(opts: RekeyEntryOptions): void {
   if (isPathAbsent(getStateDbPath())) return;
   // `usage_events.entry_ref` is the fully-qualified item_ref
   // (`<bundle>//<conceptId>`).
-  const rename = (stateDb: Database, oldR: string, newR: string): void => {
-    stateDb.prepare("DELETE FROM usage_events WHERE entry_id IS NULL AND entry_ref = ?").run(newR);
-    stateDb.prepare("UPDATE usage_events SET entry_ref = ? WHERE entry_ref = ?").run(newR, oldR);
-  };
+  const oldRef = heldAssetRef(opts.sourceName, opts.oldRef);
+  const newRef = heldAssetRef(opts.sourceName, opts.newRef);
   try {
     withStateDb((stateDb) => {
       stateDb.transaction(() => {
-        rename(stateDb, `${opts.sourceName}//${opts.oldRef}`, `${opts.sourceName}//${opts.newRef}`);
+        stateDb.prepare("DELETE FROM usage_events WHERE entry_id IS NULL AND entry_ref = ?").run(newRef);
+        stateDb.prepare("UPDATE usage_events SET entry_ref = ? WHERE entry_ref = ?").run(newRef, oldRef);
       })();
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to rewrite usage events for move: ${message}`, { cause: error });
+    throw new Error(`Failed to rewrite usage events for move: ${toErrorMessage(error)}`, { cause: error });
   }
 }
 
@@ -760,9 +759,9 @@ export function findEntryIdByRef(db: Database, ref: string): number | undefined 
   if (parsed.bundle === undefined) {
     throw new Error(`findEntryIdByRef takes a qualified ref; "${ref}" is not: qualify it with qualifyRef first.`);
   }
-  const row = db.prepare("SELECT id FROM entries WHERE item_ref = ?").get(`${parsed.bundle}//${parsed.conceptId}`) as
-    | { id: number }
-    | undefined;
+  const row = db
+    .prepare("SELECT id FROM entries WHERE item_ref = ?")
+    .get(heldAssetRef(parsed.bundle, parsed.conceptId)) as { id: number } | undefined;
   return row?.id;
 }
 
@@ -1004,7 +1003,7 @@ export function getLiveRefSnapshot(db: Database): LiveRefSnapshot {
  */
 export function isRefLiveInSnapshot(snapshot: LiveRefSnapshot, ref: string): boolean {
   const parsed = parseBundleRef(ref);
-  if (parsed.bundle !== undefined) return snapshot.itemRefs.has(`${parsed.bundle}//${parsed.conceptId}`);
+  if (parsed.bundle !== undefined) return snapshot.itemRefs.has(heldAssetRef(parsed.bundle, parsed.conceptId));
   return snapshot.conceptIds.has(parsed.conceptId);
 }
 

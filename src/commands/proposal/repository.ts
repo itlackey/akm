@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ensureAkmMarkdownType } from "../../core/asset/akm-markdown";
 import { placementTypes, stashDirFor } from "../../core/asset/asset-placement";
-import { isBundleSlug, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
+import { heldAssetRef, isBundleSlug, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { type AssetRef, parsePlacementRef } from "../../core/asset/resolve-ref";
 import { currentConceptId, qualifyRef, readAsset } from "../../core/assets/read";
 import { type AssetAddress, addressOf } from "../../core/assets/write";
@@ -75,7 +75,6 @@ import {
 } from "./validators/proposal-validators";
 
 export {
-  AUTOMATED_PROPOSAL_SOURCES,
   isAutomatedProposalSource,
   isValidProposalSource,
   PROPOSAL_SOURCES,
@@ -236,7 +235,7 @@ function refFilter(stashDir: string, ref: string): (proposalRef: string) => bool
   ).conceptId;
   const asked = new Map<string, string>();
   const current = (identity: ProposalRefIdentity): string => {
-    const key = `${identity.bundle ?? ""}//${identity.conceptId}`;
+    const key = heldAssetRef(identity.bundle ?? "", identity.conceptId);
     const known = asked.get(key);
     if (known !== undefined) return known;
     // A stored ref whose bundle is not configured names its asset by concept id alone: whichever bundle holds it now.
@@ -273,7 +272,7 @@ function proposalDurableRef(
       "INVALID_FLAG_VALUE",
     );
   }
-  return `${target.source}//${conceptId}`;
+  return heldAssetRef(target.source, conceptId);
 }
 
 function resolveCreateProposalTarget(

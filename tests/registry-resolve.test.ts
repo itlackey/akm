@@ -5,10 +5,10 @@ import {
   parseRegistryRef,
   resolveRegistryArtifact,
   validateGitRef,
-  validateGitUrl,
   validateNpmTarballUrl,
 } from "../src/registry/resolve";
 import type { ParsedNpmRef } from "../src/registry/types";
+import { validateGitUrl } from "../src/sources/git-url";
 import { withEnvSync, withMockedFetch } from "./_helpers/sandbox";
 
 // ── validateGitUrl ───────────────────────────────────────────────────────────

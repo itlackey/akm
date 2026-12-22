@@ -33,7 +33,7 @@
 
 import { NotFoundError, UsageError } from "../errors";
 import { placementSpecFor, refForFile, stashDirFor, typeForStashDir } from "./asset-placement";
-import { type BundleRef, isBundleSlug, parseBundleRef } from "./asset-ref";
+import { type BundleRef, heldAssetRef, isBundleSlug, parseBundleRef } from "./asset-ref";
 
 // ── Placement address ───────────────────────────────────────────────────────
 
@@ -108,7 +108,7 @@ export function resolveRef(input: string | BundleRef, ctx: RefContext): Resolved
   // 1. Qualified passthrough — an explicit bundle prefix wins.
   if (ref.bundle !== undefined) {
     if (ctx.only !== undefined && ref.bundle !== ctx.only) {
-      throw notFound(conceptId, [`${ref.bundle}//${conceptId}`], ctx);
+      throw notFound(conceptId, [heldAssetRef(ref.bundle, conceptId)], ctx);
     }
     return { bundle: ref.bundle, conceptId, fragment };
   }
@@ -205,7 +205,7 @@ export function displayRefForConceptId(
   // Default/primary bundle → SHORT conceptId (the flip).
   if (bundleId === undefined || bundleId === defaultBundleId) return conceptId;
   // Non-default bundle → the new fully-qualified `bundle//conceptId` grammar.
-  return `${bundleId}//${conceptId}`;
+  return heldAssetRef(bundleId, conceptId);
 }
 
 /**

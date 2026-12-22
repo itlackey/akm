@@ -5,6 +5,7 @@
 import type { TargetRow } from "../commands/targets";
 import type { OkfProvenance } from "../core/adapter/types";
 import type { MarkdownTocEntry } from "../core/asset/markdown";
+import type { SourceKind } from "../core/config/config-types";
 import type { IncludeSelectors } from "../core/include";
 import type { ProjectView } from "../core/projects";
 import type { SkippedIndexReport } from "../indexer/index-build";
@@ -325,8 +326,7 @@ interface SourceInstallStatus extends InstalledBundle {
   extractedDir: string;
 }
 
-/** Canonical source provider kinds. */
-export type SourceKind = "filesystem" | "git" | "npm" | "website" | "location";
+export type { SourceKind } from "../core/config/config-types";
 
 export interface SourceDescriptor {
   kind: "path" | "git" | "npm" | "website" | "location";
@@ -579,8 +579,9 @@ export interface ShowResponse extends FragmentProvenance {
   contentBudget?: { maxTokens: number; estimatedTokens: number; truncated: boolean };
 }
 
-/** An agent harness whose akm plugin `akm upgrade` keeps current. */
-export type PluginHarness = "claude-code" | "codex" | "opencode" | "opencode-v2";
+/** The agent harnesses whose akm plugin `akm upgrade` keeps current: one row of `PLUGIN_HOSTS` each. */
+export const PLUGIN_HARNESSES = ["claude-code", "codex", "opencode", "opencode-v2"] as const;
+export type PluginHarness = (typeof PLUGIN_HARNESSES)[number];
 
 /**
  * What `akm upgrade` did (or, under `--check`, would do) for one harness's akm

@@ -5,56 +5,18 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveStashDir } from "../../core/common";
-import type { SourceConfigEntry } from "../../core/config/config";
-import { getSources, loadConfig } from "../../core/config/config";
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
-import {
-  findGitRepoRoot,
-  type GitPathQueryResult,
-  isGitBackedStash,
-  tryListGitChangedPaths,
-} from "../../core/git-path-safety";
-import { type PullOutcome, readOptionalHead, runGit } from "../../core/git-run";
-import { getCacheDir } from "../../core/paths";
+import { type GitPathQueryResult, tryListGitChangedPaths } from "../../core/git-path-safety";
+import { readOptionalHead, runGit } from "../../core/git-run";
 import { warn } from "../../core/warn";
-import { gitCredentialEnvironment } from "../../registry/resolve";
-import { gitBundleCheckout, gitCredentialFor } from "./git-checkout";
-import { parseGitRepoUrl } from "./git-provider";
-import { assertFollowedBranch, GitStashPushError, publishBundle } from "./git-pull";
-
-export { GitStashPushError };
-
-export interface SaveGitStashResult {
-  committed: boolean;
-  pushed: boolean;
-  publication?: ReturnType<typeof publishBundle>["publication"];
-  skipped: boolean;
-  reason?: string;
-  output: string;
-  /** Exact commit created by this invocation. */
-  commit?: string;
-  /** Paths left out of the commit because a person staged only part of their change; their index and file are untouched. */
-  partiallyStaged?: string[];
-  /** What the pull before the push did, when there was one. */
-  outcome?: PullOutcome;
-}
-
-/** How a result's `reason` starts when the sync committed but could not push: `akm sync` then fails. */
-const NOT_PUSHED = "not pushed: ";
+import { parseGitRepoUrl } from "../git-url";
+import type { GitTarget } from "./git-policy";
+import { assertFollowedBranch } from "./git-pull";
 
 interface GitExactPathState {
   oid: string;
   mode: "100644" | "100755" | "120000";
-}
-
-export interface SaveGitStashOptions {
-  push?: boolean;
-  repoDir?: string;
-  paths?: string[];
-  /** Lines appended to the commit message after a blank line, each sanitized to one line. */
-  body?: string[];
 }
 
 const ZERO_OID = "0000000000000000000000000000000000000000";
@@ -91,151 +53,64 @@ function gitExactCommitHook(point: GitExactCommitPoint): void {
   exactCommitHookForTests?.(point);
 }
 
+/** What {@link commitBundle} made. */
+export interface BundleCommit {
+  /** The commit made, or null when there was nothing to commit. */
+  commit: string | null;
+  /** Paths left out because a person staged only part of their change. */
+  partiallyStaged: string[];
+  output: string;
+}
+
 /**
- * Commit (and optionally push) local changes in a git-backed stash.
+ * Commit a git bundle's changes locally; it never touches the network. The bundle's checkout must be on the branch it
+ * follows. Without `options.paths` it commits every unignored change inside the bundle's content root (a bundle below
+ * the repository's top commits only its own subtree); with them, exactly those paths, a path `.gitignore` matches
+ * refused. A person's partly staged file is left out, untouched.
  *
- * Behaviour:
- *   - Not a git repo → skipped (no-op)
- *   - Git repo, no remote → commit only
- *   - Git repo, has remote, but stash is not writable → commit only
- *   - Git repo, has remote, stash is writable → commit, then {@link publishBundle}: a pull that cannot be made keeps
- *     the commit and skips the push, and `reason` says why
- *
- * `bundle` is the configured bundle the caller resolved; when it is omitted
- * the primary stash directory is used. `writable` is the bundle's writability,
- * which the caller resolves from config.
- * When `message` is omitted a timestamp is used.
- *
- * `options.repoDir` overrides the primary-stash directory the commit targets
- * (only honoured when `bundle` is omitted). Callers that already resolved the
- * primary stash dir (e.g. `akm improve`'s end-of-run sync, whose pre-commit
- * gate validates that exact directory) pass it here so the gate and the commit
- * operate on the SAME directory instead of independently calling
- * `resolveStashDir()`. When absent, behaviour is unchanged.
+ * `options.message` is sanitized (CR/LF/NUL stripped, whitespace collapsed, length clamped) so a `--message` cannot
+ * forge trailers; empty falls back to a timestamped default. `options.body` lines follow a blank line, each sanitized.
  */
-export function saveGitStash(
-  bundle?: SourceConfigEntry,
-  message?: string,
-  writable?: boolean,
-  options?: SaveGitStashOptions,
-): SaveGitStashResult {
-  // `push: false` (from `akm sync --no-push`) commits but never pushes, even
-  // when the stash is writable with a remote configured.
-  const allowPush = options?.push !== false;
+export function commitBundle(
+  target: GitTarget,
+  options: { message?: string; paths?: string[]; body?: string[] } = {},
+): BundleCommit {
+  const { repoDir } = target;
+  const owner = target.owner;
+  if (owner?.type === "git") {
+    assertFollowedBranch({ name: owner.name ?? "", repoDir, ref: parseGitRepoUrl(owner.url ?? "").ref });
+  }
   const timestamp = new Date().toISOString().replace("T", " ").slice(0, 19);
-  // Sanitize the user-supplied message: strip CR/LF/NUL, collapse whitespace,
-  // clamp length. An attacker can otherwise pass `--message "subject\n\n\
-  // Co-Authored-By: someone-else"` and forge trailers in the commit log.
-  // Empty result falls back to the timestamped default.
-  const sanitized = message ? sanitizeCommitMessage(message) : "";
-  const bodyLines = (options?.body ?? []).map(sanitizeCommitMessage).filter(Boolean);
+  const sanitized = options.message ? sanitizeCommitMessage(options.message) : "";
+  const bodyLines = (options.body ?? []).map(sanitizeCommitMessage).filter(Boolean);
   const commitMessage = [
     sanitized || `akm save ${timestamp}`,
     ...(bodyLines.length > 0 ? ["", ...bodyLines] : []),
   ].join("\n");
 
-  // A filesystem bundle's directory, or a git bundle's checkout, whose repository can hold it below its top level (a
-  // legacy lock row's install root). Without a bundle: the caller's directory (keeping the improve gate and the commit
-  // on the same directory), else the primary stash.
-  const managedContentRoot =
-    bundle && (bundle.type === "filesystem" ? bundle.path : gitBundleCheckout(bundle)?.repoDir);
-  const repoDir = bundle
-    ? findGitRepoRoot(managedContentRoot ?? "", getCacheDir())
-    : (options?.repoDir ?? resolveStashDir());
-  if (!repoDir) throw new UsageError(`Bundle "${bundle?.name}" is not a checkout at ${managedContentRoot}`);
-
-  // No-op: not a git repo
-  if (!isGitBackedStash(repoDir)) {
-    return { committed: false, pushed: false, skipped: true, reason: "not a git repository", output: "" };
-  }
-
-  // The git bundle whose checkout this is, also when the caller names none (akm's own writes, improve's sync): one on
-  // another branch than it follows is refused before anything is committed, pulled or pushed.
-  const owner = bundle ?? gitBundleAt(repoDir);
-  const ref = owner?.type === "git" ? parseGitRepoUrl(owner.url ?? "").ref : undefined;
-  if (owner?.type === "git") assertFollowedBranch({ name: owner.name ?? "", repoDir, ref });
-
-  const hasRemote = readHasOrigin(repoDir);
-  // `--no-push`, a read-only bundle and a bundle without a remote never touch the network.
-  let syncWithRemote = hasRemote && writable === true && allowPush;
-  // The bundle's configured credential reaches fetch and push through the child environment only. One
-  // that cannot be resolved only skips the network step: the local commit still happens.
-  let remoteEnv: NodeJS.ProcessEnv | undefined;
-  let credentialFailure: string | undefined;
-  if (syncWithRemote) {
-    try {
-      remoteEnv = gitCredentialEnvironment(gitCredentialFor(owner ?? {}));
-    } catch (error) {
-      credentialFailure = `${NOT_PUSHED}${error instanceof Error ? error.message : "credential could not be resolved"}`;
-      syncWithRemote = false;
-    }
-  }
-
-  // Selection (#476, #1502): an explicit sync commits every unignored change inside the bundle, so a
-  // file outside the asset directories is never left behind. What it never does is reach beyond the
-  // bundle or sweep in work staged elsewhere: the commit is built from exact paths only.
-  //
-  // Precedence:
-  //   1. Explicit modified-file list (`options.paths`) — stage exactly those.
-  //   2. A lock-backed or filesystem content root below the repo — its changed paths only.
-  //   3. Otherwise (the bundle is the repo root) — every changed path.
-  //   Ignored paths and nested repositories are dropped from 2 and 3.
-  let output = "nothing to commit, working tree clean";
-  let commit: string | null = null;
-  let partiallyStaged: string[] = [];
-  const managedRelativeRoot = managedContentRoot
-    ? path.relative(repoDir, managedContentRoot).replaceAll(path.sep, "/")
+  const managedRelativeRoot = target.contentRoot
+    ? path.relative(repoDir, target.contentRoot).replaceAll(path.sep, "/")
     : "";
-  const selection: GitPathQueryResult = options?.paths
+  const selection: GitPathQueryResult = options.paths
     ? { paths: options.paths, ok: true }
     : pathsSyncWouldCommit(repoDir, managedRelativeRoot);
   if (!selection.ok)
     throw new NotFoundError(`git status failed: ${selection.error || "unknown error"}`, "BUNDLE_SYNC_FAILED");
   const requestedPaths = normalizeExactPaths(repoDir, selection.paths);
-  if (requestedPaths.length > 0) {
-    output = "nothing to commit";
-    assertNoIgnoredExactPaths(repoDir, requestedPaths);
-    ({ commit, partiallyStaged } = createExactPathCommit(repoDir, {
-      baseHead: readOptionalHead(repoDir),
-      commitMessage,
-      paths: requestedPaths,
-    }));
-    if (partiallyStaged.length > 0) {
-      warn(
-        `warning: Git bundle ${bundle ? `"${bundle.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
-      );
-    }
-    if (commit) output = `commit ${commit}`;
-  }
-  const result: SaveGitStashResult = {
-    committed: commit !== null,
-    pushed: false,
-    skipped: false,
-    output,
-    ...(commit ? { commit } : {}),
-    ...(credentialFailure ? { reason: credentialFailure, publication: "blocked" as const } : {}),
-    ...(partiallyStaged.length > 0 ? { partiallyStaged } : {}),
-  };
-  if (!syncWithRemote) return result;
-
-  const published = publishBundle({
-    name: bundle?.name ?? path.basename(repoDir),
-    repoDir,
-    writable: true,
-    path: owner?.type !== "git",
-    ref,
-    env: remoteEnv,
+  if (requestedPaths.length === 0)
+    return { commit: null, partiallyStaged: [], output: "nothing to commit, working tree clean" };
+  assertNoIgnoredExactPaths(repoDir, requestedPaths);
+  const { commit, partiallyStaged } = createExactPathCommit(repoDir, {
+    baseHead: readOptionalHead(repoDir),
+    commitMessage,
+    paths: requestedPaths,
   });
-  return { ...result, ...published };
-}
-
-/** Whether the repository has `origin`, the one remote akm pulls from and pushes to. */
-function readHasOrigin(repoDir: string): boolean {
-  const remoteResult = runGit(["-C", repoDir, "remote"]);
-  if (remoteResult.status !== 0) {
-    throw new Error(`git remote failed: ${remoteResult.stderr?.trim() || "unknown error"}`);
+  if (partiallyStaged.length > 0) {
+    warn(
+      `warning: Git bundle ${owner?.name ? `"${owner.name}" ` : ""}(${repoDir}): left out ${partiallyStaged.join(", ")}: partly staged; commit or unstage them`,
+    );
   }
-  return remoteResult.stdout.split("\n").some((name) => name.trim() === "origin");
+  return { commit, partiallyStaged, output: commit ? `commit ${commit}` : "nothing to commit" };
 }
 
 /**
@@ -264,17 +139,6 @@ function withoutDirectories(repoDir: string, paths: string[]): string[] {
       return true; // deleted
     }
   });
-}
-
-/** The enabled git bundle whose checkout is the repository at `repoDir`. */
-function gitBundleAt(repoDir: string): SourceConfigEntry | undefined {
-  const top = path.resolve(repoDir);
-  return getSources(loadConfig()).find(
-    (entry) =>
-      entry.type === "git" &&
-      entry.enabled !== false &&
-      findGitRepoRoot(gitBundleCheckout(entry)?.repoDir ?? "", getCacheDir()) === top,
-  );
 }
 
 /**

@@ -7,7 +7,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse as parseYaml } from "yaml";
 import { stashDirFor } from "../../core/asset/asset-placement";
-import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
+import { heldAssetRef, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { assembleAsset, serializeFrontmatter } from "../../core/asset/asset-serialize";
 import {
   carryForwardBookkeepingFrontmatter,
@@ -605,15 +605,15 @@ async function promoteProposalWithLease(
   const preflight = preflightProposalPromotion(config, proposal, { ...options, queueTarget: target }, ctx);
   const mutationTarget = prepareWriteTargetForMutation(target);
   const address = resolveAddressSafe(mutationTarget.source, proposal.ref);
-  const plannedPath = address?.file;
-  if (!address || !plannedPath)
+  const assetPath = address?.file;
+  if (!address || !assetPath)
     throw new UsageError(`Cannot resolve proposal target ${proposal.ref}.`, "INVALID_PROPOSAL");
   const backup = readFreshProposalTarget(proposal, mutationTarget.source, address, preflight.stampedContent);
   assertAdapterWrites(mutationTarget.source, address.type);
   const refIdentity = proposalRefIdentity(preflight.proposal.ref);
   const proposalForMutation: Proposal =
     refIdentity?.bundle === undefined
-      ? { ...preflight.proposal, ref: `${target.source.name}//${refIdentity?.conceptId ?? ""}` }
+      ? { ...preflight.proposal, ref: heldAssetRef(target.source.name, refIdentity?.conceptId ?? "") }
       : preflight.proposal;
   const decidedAt = nowIso(ctx);
   const stamped = preflight.stampedContent.endsWith("\n") ? preflight.stampedContent : `${preflight.stampedContent}\n`;
@@ -623,7 +623,6 @@ async function promoteProposalWithLease(
       ? w.update(address.conceptId, stamped)
       : w.create({ type: address.type, name: address.name, content: stamped }, { verbatim: true }),
   );
-  const assetPath = plannedPath;
   const content = String(written.content ?? stamped);
   const accepted = persistProposalDecision(
     stashDir,

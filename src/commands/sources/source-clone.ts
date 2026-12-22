@@ -8,7 +8,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { PackageFile } from "../../core/adapter/bundle-adapter";
 import { placementSpecFor, stashDirFor } from "../../core/asset/asset-placement";
-import { isBundleSlug, makeBundleRef } from "../../core/asset/asset-ref";
+import { heldAssetRef, isBundleSlug, makeBundleRef } from "../../core/asset/asset-ref";
 import { serializeFrontmatter } from "../../core/asset/asset-serialize";
 import { parseFrontmatter, replaceFrontmatterBlocks } from "../../core/asset/frontmatter";
 import { conceptIdFromTypeName, displayRef, parseQualifiedPlacementRef } from "../../core/asset/resolve-ref";
@@ -200,7 +200,7 @@ async function cloneAsset(options: CloneOptions, tempDirs: string[]): Promise<Cl
   const isSkill = cloneType === "skill";
   // A concept id is the path without its markdown extension.
   const originConceptId = (known ? conceptIdFromTypeName(parsed.type, parsed.name) : parsed.name).replace(/\.md$/i, "");
-  const originRef = sourceSource?.registryId ? `${sourceSource.registryId}//${originConceptId}` : undefined;
+  const originRef = sourceSource?.registryId ? heldAssetRef(sourceSource.registryId, originConceptId) : undefined;
 
   // Validate destName to prevent path traversal (parsed.name is already
   // validated by the ref parser, but newName comes directly from user input).

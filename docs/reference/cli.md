@@ -143,8 +143,8 @@ and `secret run`), document payloads (`help`,
 `help migrate`), and `env path` and `config path` (a bare filesystem path is the payload, the
 documented shell-substitution primitive — wrapping it in an envelope would
 break `$(akm env path <ref>)` substitutions). Passing `--format` to one of
-those **warns on stderr** and is otherwise ignored; the exempt set is declared
-in `src/output/format-exempt.ts`. `migrate status`/`apply` are NOT exempt: they
+those **warns on stderr** and is otherwise ignored; each declares it on its own
+command definition (`formatExempt`). `migrate status`/`apply` are NOT exempt: they
 run the migrator in process and render its plan through the normal `--format`
 pipeline, so `text`/`md`/`yaml` genuinely reformat it.
 
@@ -3390,11 +3390,10 @@ akm env list
 
 One entry per env file across all configured bundles. The structured shape is
 `envs: [{ ref, keys }]` — values are never included and the absolute `path` is
-omitted from JSON output. Text output uses Markdown sections:
+omitted from JSON output. Text output is the ref, then one line per key:
 
-```md
-## env/prod
-
+```text
+env/prod
 - DATABASE_URL
 - API_KEY
 ```
@@ -3411,7 +3410,7 @@ Prints the absolute path to the env file — for the Docker `_FILE` convention
 editing the file directly. By default a stderr warning steers you away from
 `source`-ing the raw file (its shell substitutions would execute); `--quiet`
 suppresses it for the legitimate file-path uses. Format-exempt
-(`src/output/format-exempt.ts`) — this command's stdout is always the bare
+(`formatExempt` on its definition) — this command's stdout is always the bare
 path, never a result envelope; passing `--format` warns rather than doing
 anything.
 

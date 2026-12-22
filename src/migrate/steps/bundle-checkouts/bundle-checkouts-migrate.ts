@@ -20,7 +20,8 @@ import { withAssetMutationLease } from "../../../core/index-writer-lock";
 import { bundleCheckoutDir, getCacheDir } from "../../../core/paths";
 import { buildIndex } from "../../../indexer/index-build";
 import { removeLockEntry } from "../../../integrations/lockfile";
-import { cloneBundle, gitBundleCheckout } from "../../../sources/providers/git-checkout";
+import { gitBundleCheckout } from "../../../sources/providers/entry-content";
+import { cloneBundle } from "../../../sources/providers/git-checkout";
 import { detectStashRoot } from "../../../sources/providers/provider-utils";
 
 export interface BundleCheckoutMove {

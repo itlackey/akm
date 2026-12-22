@@ -381,7 +381,7 @@ The flow:
 
 Git-backed targets are committed in a single batch at the operation boundary via
 `commitWriteTargetBoundary(target, message, { push })`, which delegates to
-`saveGitStash`: write/delete helpers carry their exact changed paths to the
+`commitBundle`: write/delete helpers carry their exact changed paths to the
 boundary, which stages and commits only those files (so unrelated staged work,
 including work under the same asset directory, is not included). Improve
 auto-sync similarly subtracts the Git dirty-path baseline captured at invocation
@@ -842,10 +842,7 @@ A module imports from its own layer or a lower one. From top to bottom the layer
 - `R5-upward-import`: `src/core/adapter/` and `src/core/assets/` do not import `src/commands/`, `src/tasks/` or `src/indexer/`.
 - `R6-core-leaves-point-down`: core leaves import from their own layer.
 
-R1 through R4 list exempt importing files in `.dependency-cruiser.cjs`. R5 lists exempt targets. Remove an exception when its import is gone.
-R6 tracks individual source and target pairs in `.dependency-cruiser-core-baseline.json`, including type-only imports.
-Lint checks that each R6 exception still matches an import. On pull requests, CI also rejects any new
-exception compared with the base commit once it has an R6 baseline.
+R1, R2, R3 and R6 list exempt importing files in `.dependency-cruiser.cjs`. R5 lists exempt targets. Remove an exception when its import is gone.
 
 No layer or rule covers `src/assets/`, `src/runtime.ts`, `src/version.ts` or `src/globals.d.ts` yet.
 

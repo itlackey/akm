@@ -29,6 +29,7 @@ export * as children from "./workspace/children";
 export * as config from "./workspace/config";
 export * as documents from "./workspace/documents";
 export * as feedback from "./workspace/feedback";
+export * as plugins from "./workspace/plugins";
 export * as proposals from "./workspace/proposals";
 export { scrubUrlCredentials } from "./workspace/redact";
 export type { SensitiveSelector, SensitiveWriteResult } from "./workspace/sensitive";

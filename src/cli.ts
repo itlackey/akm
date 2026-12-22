@@ -45,7 +45,8 @@ installCrashHandlers();
 
 import fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
-import { type ArgsDef, type CommandDef, defineCommand, type ParsedArgs, renderUsage, runCommand } from "citty";
+import { type ArgsDef, type CommandDef, type ParsedArgs, renderUsage, runCommand } from "citty";
+import { type CommandTraits, commandsOnPath, defineCommand, HELP_SECTIONS, withTraits } from "./cli/command-traits";
 import { installCrashHandlers } from "./cli/crash-handlers";
 import { warnDeprecatedUse } from "./cli/deprecations";
 import {
@@ -135,7 +136,6 @@ import { info, isQuiet, setQuiet, setVerbose, warn, warnOnce } from "./core/warn
 import { installLlmUsagePersistenceIfAbsent } from "./llm/usage-persist";
 import { EMBEDDED_HINTS, EMBEDDED_HINTS_FULL } from "./output/cli-hints";
 import { getOutputMode, initOutputMode, parseDetailLevel } from "./output/context";
-import { isFormatExemptCommand } from "./output/format-exempt";
 import { consumeSchedulerContextArg } from "./tasks/scheduler-invocation";
 import { pkgVersion } from "./version";
 
@@ -189,6 +189,9 @@ function printSetupTtyHint(result: {
  */
 
 const setupCommand = defineCommand({
+  help: { section: "SYSTEM", order: 10 },
+  bypassConfig: true,
+  positionalFlag: "--dir",
   meta: {
     name: "setup",
     description:
@@ -529,6 +532,7 @@ const doctorSubCommands = {
 const doctorScanArgs = Object.assign({}, healthArgs, ...Object.values(doctorSubCommands).map((cmd) => cmd.args));
 
 const doctorCommand = defineCommand({
+  help: { section: "SYSTEM", order: 40 },
   ...defineGroupCommand({
     meta: {
       name: "doctor",
@@ -587,6 +591,9 @@ const doctorCommand = defineCommand({
 });
 
 const hintsCommand = defineCommand({
+  help: { section: "SYSTEM", order: 140 },
+  bypassConfig: true,
+  formatExempt: true,
   meta: {
     name: "hints",
     description:
@@ -609,6 +616,8 @@ const hintsCommand = defineCommand({
 });
 
 const completionsCommand = defineCommand({
+  help: { section: "SYSTEM", order: 160 },
+  formatExempt: true,
   meta: {
     name: "completions",
     description: "Generate or install shell completion script",
@@ -652,7 +661,7 @@ const commands = {
   setup: setupCommand,
   index: indexCommand,
   doctor: doctorCommand,
-  health: healthCommand,
+  health: withTraits(healthCommand, { help: { section: "SYSTEM", order: 50 }, doctorPath: ["doctor"] }),
   ...DOCTOR_ALIASES,
   bundle: bundleCommand,
   upgrade: upgradeCommand,
@@ -707,7 +716,7 @@ function commandHelpTopic(name: string, command: AnyCittyCommand): AnyCittyComma
 }
 
 // `migrate` is excluded here even though it's a normal, now-visible SYSTEM
-// command (see HELP_SECTIONS below): `help`'s own `migrate` subcommand
+// command (see `renderCommandSections` below): `help`'s own `migrate` subcommand
 // (registered below) intentionally shadows this generic command-usage
 // renderer with release-notes lookup instead — `akm help migrate <version>`
 // prints migration guidance, not `migrate`'s own `--help` usage block. That
@@ -719,6 +728,9 @@ const commandHelpTopics = Object.fromEntries(
 );
 
 const helpCommand = defineGroupCommand({
+  help: { section: "SYSTEM", order: 130 },
+  bypassConfig: true,
+  formatExempt: true,
   meta: {
     name: "help",
     description:
@@ -824,22 +836,8 @@ export function shouldBypassConfigStartup(invocation: ParsedInvocation): boolean
   // Bare `akm` (no subcommand at all) renders the same sectioned root-help
   // text as `akm help` — never touches config either.
   if (args.length === 0) return true;
-  const commandIndex = findCittyTopLevelCommandIndex(args, MAIN_TOP_LEVEL_ARGS);
-  const command = commandIndex >= 0 ? args[commandIndex] : undefined;
-  if (command === "setup" || command === "migrate") return true;
-  // `help` and `hints` are pure-text surfaces (bundled release notes, static
-  // agent-guide text, command usage rendered from `meta` alone) — none of
-  // their run bodies read config. The documented recovery path
-  // (`akm help migrate <version>`) is only ever run against a config that
-  // startup's own load would reject, so both must bypass it the same way
-  // `setup`/`migrate` do, or the recovery instructions are themselves
-  // unreachable.
-  if (command === "help" || command === "hints") return true;
   if (isTaskRunWithId(invocation.argv) || isUnresolvedScheduledRun()) return true;
-  if (command !== "config") return false;
-  const configIndex = args.indexOf("config");
-  const subcommand = args.slice(configIndex + 1).find((arg) => !arg.startsWith("-"));
-  return subcommand === "path";
+  return commandsOnPath(main, resolveCittyCommandPath(main, args)).some((command) => command.bypassConfig);
 }
 
 /**
@@ -984,42 +982,6 @@ function buildUsageParentForPath(path: readonly string[]): AnyCittyCommand {
 // banner/USAGE/OPTIONS portion (so it stays byte-identical to every
 // subcommand's own `--help`) and replacing only the COMMANDS section.
 
-const HELP_SECTIONS: ReadonlyArray<{
-  readonly title: string;
-  readonly commands: readonly string[];
-}> = [
-  {
-    title: "AGENT LOOP",
-    commands: ["curate", "search", "show", "rules", "feedback", "remember"],
-  },
-  {
-    title: "ASSETS",
-    commands: ["import", "clone", "bundle", "env", "secret", "sync", "proposal"],
-  },
-  { title: "AUTOMATION", commands: ["run", "exec", "improve", "judge", "agent", "command", "workflow", "task"] },
-  {
-    title: "SYSTEM",
-    commands: [
-      "setup",
-      "index",
-      "lint",
-      "doctor",
-      "health",
-      "metrics",
-      "config",
-      "models",
-      "registry",
-      "info",
-      "log",
-      "migrate",
-      "help",
-      "hints",
-      "upgrade",
-      "completions",
-    ],
-  },
-];
-
 /** Abbreviations whose trailing period does not end a sentence. */
 const NON_TERMINAL_ABBREVIATIONS = ["e.g.", "i.e.", "etc.", "vs."];
 
@@ -1055,7 +1017,13 @@ function formatCommandRows(names: readonly string[]): string {
 }
 
 function renderCommandSections(): string {
-  return HELP_SECTIONS.map(({ title, commands }) => `${title}\n${formatCommandRows(commands)}`).join("\n\n");
+  const listed = Object.entries(main.subCommands as Record<string, CommandTraits>).flatMap(([name, { help }]) =>
+    help ? [{ name, ...help }] : [],
+  );
+  return HELP_SECTIONS.map((title) => {
+    const rows = listed.filter(({ section }) => section === title).sort((a, b) => a.order - b.order);
+    return `${title}\n${formatCommandRows(rows.map(({ name }) => name))}`;
+  }).join("\n\n");
 }
 
 /**
@@ -1171,20 +1139,19 @@ export function normalizeCittyCliError(error: unknown, rawArgs: readonly string[
   return isCittyCliError(error) ? toUsageErrorFromCliError(error, rawArgs) : error;
 }
 
-/** Groups whose bare form (`akm <group>`) is `akm <group> list` (#1485). Others keep the usage error. */
-const BARE_LISTS = new Set(["bundle", "config", "env", "proposal", "registry", "secret", "workflow"]);
-
 /**
- * Splice `list` after a bare listing group so its flags parse exactly as on
- * `akm <group> list`. Help requests are left alone.
+ * Splice `list` after a bare group that has a `list` subcommand (`akm <group>` is `akm <group> list`, #1485; the
+ * other groups keep the usage error) so its flags parse exactly as on `akm <group> list`. Help requests are left alone.
  */
 export function insertBareListSubcommand(argv: string[]): string[] {
   const rawArgs = argv.slice(2);
   if (requestsHelp(createParsedInvocation(argv))) return argv;
   const index = findCittyTopLevelCommandIndex(rawArgs, (main.args ?? {}) as CittyArgsDefinitionForScan);
   const group = index >= 0 ? rawArgs[index] : undefined;
-  if (group === undefined || !BARE_LISTS.has(group)) return argv;
-  if (resolveCittyCommandPath(main, rawArgs).length !== 1) return argv;
+  if (group === undefined) return argv;
+  const path = resolveCittyCommandPath(main, rawArgs);
+  const groupCommand = commandsOnPath(main, path)[0];
+  if (path.length !== 1 || !Object.hasOwn((groupCommand?.subCommands ?? {}) as object, "list")) return argv;
   // A word right after the group is an attempted (unknown) subcommand: let citty report it.
   const next = rawArgs[index + 1];
   if (next !== undefined && !next.startsWith("-")) return argv;
@@ -1351,13 +1318,13 @@ async function runCliInvocation(invocation: ParsedInvocation): Promise<void> {
   const commandPath = resolveCittyCommandPath(main, invocation.cittyArgs);
 
   // Every command that renders through output() honours all five --format
-  // values. The declared exempt set (src/output/format-exempt.ts) does not
+  // values. The commands declared `formatExempt` do not
   // render an envelope at all, so warn rather than pretend: silently ignoring
   // the flag makes the behaviour hard to discover. A warning, not an error, because the flag is harmless here and scripts that
   // pass --format globally to a mixed batch of commands should still work.
   if (
     (invocation.hasFlag("--format") || invocation.getFlagValue("--format") !== undefined) &&
-    isFormatExemptCommand(commandPath)
+    commandsOnPath(main, commandPath).some((command) => command.formatExempt)
   ) {
     warn(`[output] '--format' has no effect on 'akm ${commandPath.join(" ")}' — its output is not a result envelope.`);
   }

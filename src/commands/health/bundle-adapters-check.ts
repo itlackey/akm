@@ -42,7 +42,7 @@ export function collectBundleAdaptersCheck(readConfig: () => AkmConfig = loadCon
   try {
     for (const source of resolveConfiguredSources(config)) {
       if (source.adapterId !== undefined)
-        assertKnownAdapter(source.name, source.adapterId, { location: source.source.type === "location" });
+        assertKnownAdapter(source.name, source.adapterId, { location: source.type === "location" });
     }
   } catch (error) {
     return {

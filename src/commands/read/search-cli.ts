@@ -50,6 +50,7 @@ const beliefArg = {
 } as const;
 
 export const searchCommand = defineJsonCommand({
+  help: { section: "AGENT LOOP", order: 20 },
   meta: { name: "search", description: "Search the bundle" },
   args: {
     query: {
@@ -178,6 +179,7 @@ function parseDayFlag(raw: unknown, flag: string): string | undefined {
 }
 
 export const curateCommand = defineJsonCommand({
+  help: { section: "AGENT LOOP", order: 10 },
   meta: {
     name: "curate",
     description:
@@ -283,6 +285,8 @@ function rejectExtraShowPositionals(positionals: unknown, ref: string): void {
 }
 
 export const showCommand = defineJsonCommand({
+  help: { section: "AGENT LOOP", order: 30 },
+  ownPositionals: true,
   meta: {
     name: "show",
     description: "Show a bundle asset by ref (e.g. akm show knowledge/guide.md, akm show knowledge/guide.md#auth)",

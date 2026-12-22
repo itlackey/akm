@@ -5,10 +5,10 @@
 /**
  * Pre-run and end-of-run auto-sync: before the index and plan stages the run
  * syncs the bundle like `akm sync` (#1091), and once it finishes the primary
- * stash is committed (and optionally pushed) in one BATCH via `saveGitStash`. Recognition
+ * stash is committed (and optionally pushed) in one BATCH via `syncBundle`. Recognition
  * is by `.git` presence (NOT by a remote), decoupled from the per-write path.
  *
- * These tests drive the real `akmImprove` with an injected `saveGitStashFn` seam
+ * These tests drive the real `akmImprove` with an injected `syncBundleFn` seam
  * so the batch sync is observable without running real git:
  *
  *   - FIRES for a git-backed stash (default ON), called once with push:true,
@@ -26,7 +26,7 @@ import { akmImprove } from "../../../../src/commands/improve/improve";
 import type { AkmConfig } from "../../../../src/core/config/config";
 import { saveConfig } from "../../../../src/core/config/config";
 import { akmIndex } from "../../../../src/indexer/indexer";
-import type { SaveGitStashResult } from "../../../../src/sources/providers/git";
+import type { GitTarget, SyncBundleResult } from "../../../../src/sources/providers/git";
 import { type Cleanup, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 
 const TIMEOUT_MS = 20_000;
@@ -75,7 +75,7 @@ function cheapConfig(sync?: { enabled?: boolean; push?: boolean }): AkmConfig {
   } as unknown as AkmConfig;
 }
 
-function committedResult(pushed: boolean): SaveGitStashResult {
+function committedResult(pushed: boolean): SyncBundleResult {
   return { committed: true, pushed, skipped: false, output: "committed" };
 }
 
@@ -100,25 +100,23 @@ describe("akm improve — end-of-run auto-sync", () => {
       await akmIndex({ stashDir, full: true });
       makeGitBacked();
 
-      const calls: Array<{ name?: string; message?: string; push?: boolean }> = [];
-      const saveGitStashFn = mock(
-        (name?: string, message?: string, _writable?: boolean, options?: { push?: boolean }) => {
-          calls.push({ name, message, push: options?.push });
-          return committedResult(true);
-        },
-      );
+      const calls: Array<{ repoDir?: string; message?: string; push?: boolean }> = [];
+      const syncBundleFn = mock((target: GitTarget, options?: { message?: string; push?: boolean }) => {
+        calls.push({ repoDir: target.repoDir, message: options?.message, push: options?.push });
+        return committedResult(true);
+      });
 
       const result = await akmImprove({
         scope: "memory",
         stashDir,
         config: cheapConfig(),
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       expect(result.ok).toBe(true);
-      expect(saveGitStashFn).toHaveBeenCalledTimes(2);
-      // Primary stash → name undefined; push defaults true.
-      expect(calls.map((call) => call.name)).toEqual([undefined, undefined]);
+      expect(syncBundleFn).toHaveBeenCalledTimes(2);
+      // Both syncs commit the primary stash's repository; push defaults true.
+      expect(calls.map((call) => call.repoDir)).toEqual([stashDir, stashDir]);
       expect(calls.map((call) => call.push)).toEqual([true, true]);
       expect(calls[0]?.message).toBe("akm improve pre-run sync");
       expect(calls[1]?.message).toBe("akm improve auto-sync");
@@ -142,14 +140,14 @@ describe("akm improve — end-of-run auto-sync", () => {
       );
       await akmIndex({ stashDir: contentRoot, full: true });
       const calls: Array<{ writable?: boolean; push?: boolean; repoDir?: string; paths?: string[] }> = [];
-      const saveGitStashFn = mock(
-        (
-          _name?: string,
-          _message?: string,
-          writable?: boolean,
-          options?: { push?: boolean; repoDir?: string; paths?: string[] },
-        ) => {
-          calls.push({ writable, push: options?.push, repoDir: options?.repoDir, paths: options?.paths });
+      const syncBundleFn = mock(
+        (target: GitTarget, options?: { push?: boolean; paths?: string[]; writable?: boolean }) => {
+          calls.push({
+            writable: options?.writable,
+            push: options?.push,
+            repoDir: target.repoDir,
+            paths: options?.paths,
+          });
           return committedResult(false);
         },
       );
@@ -172,7 +170,7 @@ describe("akm improve — end-of-run auto-sync", () => {
           },
         },
         config: cheapConfig(),
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       // Pre-run: only the content subdirectory is staged (nothing changed); end of run: the journaled paths.
@@ -191,17 +189,17 @@ describe("akm improve — end-of-run auto-sync", () => {
       await akmIndex({ stashDir, full: true });
       // Deliberately NOT git-backed: no makeGitBacked().
 
-      const saveGitStashFn = mock(() => committedResult(true));
+      const syncBundleFn = mock(() => committedResult(true));
 
       const result = await akmImprove({
         scope: "memory",
         stashDir,
         config: cheapConfig(),
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       expect(result.ok).toBe(true);
-      expect(saveGitStashFn).not.toHaveBeenCalled();
+      expect(syncBundleFn).not.toHaveBeenCalled();
       expect(result.sync).toBeUndefined();
       expect(result.preRunSync).toBeUndefined();
     },
@@ -209,25 +207,25 @@ describe("akm improve — end-of-run auto-sync", () => {
   );
 
   test(
-    "SKIPPED on dry-run (saveGitStashFn never called)",
+    "SKIPPED on dry-run (syncBundleFn never called)",
     async () => {
       writeMemory("alpha", "Remember alpha details.");
       await akmIndex({ stashDir, full: true });
       makeGitBacked();
 
-      const saveGitStashFn = mock(() => committedResult(true));
+      const syncBundleFn = mock(() => committedResult(true));
 
       const result = await akmImprove({
         scope: "memory",
         stashDir,
         dryRun: true,
         config: cheapConfig(),
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       expect(result.ok).toBe(true);
       expect(result.dryRun).toBe(true);
-      expect(saveGitStashFn).not.toHaveBeenCalled();
+      expect(syncBundleFn).not.toHaveBeenCalled();
     },
     TIMEOUT_MS,
   );
@@ -239,17 +237,17 @@ describe("akm improve — end-of-run auto-sync", () => {
       await akmIndex({ stashDir, full: true });
       makeGitBacked();
 
-      const saveGitStashFn = mock(() => committedResult(true));
+      const syncBundleFn = mock(() => committedResult(true));
 
       const result = await akmImprove({
         scope: "memory",
         stashDir,
         config: cheapConfig({ enabled: false }),
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       expect(result.ok).toBe(true);
-      expect(saveGitStashFn).not.toHaveBeenCalled();
+      expect(syncBundleFn).not.toHaveBeenCalled();
     },
     TIMEOUT_MS,
   );
@@ -261,7 +259,7 @@ describe("akm improve — end-of-run auto-sync", () => {
       await akmIndex({ stashDir, full: true });
       makeGitBacked();
 
-      const saveGitStashFn = mock(() => committedResult(true));
+      const syncBundleFn = mock(() => committedResult(true));
 
       const result = await akmImprove({
         scope: "memory",
@@ -269,11 +267,11 @@ describe("akm improve — end-of-run auto-sync", () => {
         config: cheapConfig({ enabled: true }),
         // CLI override: --no-sync.
         sync: { enabled: false },
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       expect(result.ok).toBe(true);
-      expect(saveGitStashFn).not.toHaveBeenCalled();
+      expect(syncBundleFn).not.toHaveBeenCalled();
     },
     TIMEOUT_MS,
   );
@@ -286,12 +284,10 @@ describe("akm improve — end-of-run auto-sync", () => {
       makeGitBacked();
 
       const calls: Array<{ push?: boolean }> = [];
-      const saveGitStashFn = mock(
-        (_name?: string, _message?: string, _writable?: boolean, options?: { push?: boolean }) => {
-          calls.push({ push: options?.push });
-          return committedResult(false);
-        },
-      );
+      const syncBundleFn = mock((_target: GitTarget, options?: { push?: boolean }) => {
+        calls.push({ push: options?.push });
+        return committedResult(false);
+      });
 
       const result = await akmImprove({
         scope: "memory",
@@ -299,11 +295,11 @@ describe("akm improve — end-of-run auto-sync", () => {
         config: cheapConfig(),
         // CLI override: --no-push.
         sync: { push: false },
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       expect(result.ok).toBe(true);
-      expect(saveGitStashFn).toHaveBeenCalledTimes(2);
+      expect(syncBundleFn).toHaveBeenCalledTimes(2);
       expect(calls.map((call) => call.push)).toEqual([false, false]);
       expect(result.sync).toEqual({ committed: true, pushed: false, skipped: false });
     },
@@ -311,13 +307,13 @@ describe("akm improve — end-of-run auto-sync", () => {
   );
 
   test(
-    "NON-FATAL when saveGitStashFn throws — improve still returns ok:true",
+    "NON-FATAL when syncBundleFn throws — improve still returns ok:true",
     async () => {
       writeMemory("alpha", "Remember alpha details.");
       await akmIndex({ stashDir, full: true });
       makeGitBacked();
 
-      const saveGitStashFn = mock(() => {
+      const syncBundleFn = mock(() => {
         throw new Error("simulated push failure");
       });
 
@@ -325,10 +321,10 @@ describe("akm improve — end-of-run auto-sync", () => {
         scope: "memory",
         stashDir,
         config: cheapConfig(),
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
-      expect(saveGitStashFn).toHaveBeenCalledTimes(2);
+      expect(syncBundleFn).toHaveBeenCalledTimes(2);
       expect(result.ok).toBe(true);
       expect(result.preRunSync?.skipped).toBe(true);
       expect(result.sync?.skipped).toBe(true);
@@ -345,8 +341,8 @@ describe("akm improve — end-of-run auto-sync", () => {
       await akmIndex({ stashDir, full: true });
       makeGitBacked();
 
-      const saveGitStashFn = mock(
-        (): SaveGitStashResult => ({
+      const syncBundleFn = mock(
+        (): SyncBundleResult => ({
           committed: true,
           pushed: false,
           skipped: false,
@@ -359,7 +355,7 @@ describe("akm improve — end-of-run auto-sync", () => {
         scope: "memory",
         stashDir,
         config: cheapConfig(),
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       expect(result.ok).toBe(true);
@@ -376,7 +372,7 @@ describe("akm improve — end-of-run auto-sync", () => {
       makeGitBacked();
 
       const order: string[] = [];
-      const saveGitStashFn = mock(() => {
+      const syncBundleFn = mock(() => {
         order.push("sync");
         return committedResult(false);
       });
@@ -388,7 +384,7 @@ describe("akm improve — end-of-run auto-sync", () => {
         reindexFn: async () => {
           order.push("index");
         },
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       expect(order.slice(0, 2)).toEqual(["sync", "index"]);
@@ -405,7 +401,7 @@ describe("akm improve — end-of-run auto-sync", () => {
 
       const conflict = "not pushed: merging upstream conflicts in memories/a.md; the merge was aborted";
       let calls = 0;
-      const saveGitStashFn = mock(() => {
+      const syncBundleFn = mock(() => {
         calls += 1;
         return calls === 1
           ? { committed: true, pushed: false, skipped: false, reason: conflict, output: "" }
@@ -416,7 +412,7 @@ describe("akm improve — end-of-run auto-sync", () => {
         scope: "memory",
         stashDir,
         config: cheapConfig(),
-        saveGitStashFn: saveGitStashFn as never,
+        syncBundleFn: syncBundleFn as never,
       });
 
       expect(result.ok).toBe(true);

@@ -4,12 +4,11 @@
 
 import { type ChildProcessWithoutNullStreams, execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { access, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { activity } from "akm-cli/workspace";
-import { children } from "akm-cli/workspace";
-import { parse } from "jsonc-parser";
+import { children, plugins } from "akm-cli/workspace";
 
 type Env = NodeJS.ProcessEnv;
 // Native CLI output is untyped JSON; each reader below checks the fields it uses.
@@ -93,11 +92,8 @@ export interface HostState {
   unsettled?: string;
 }
 
-// The harness plugin-install recipe (plugin id, marketplace and channel syntax, OpenCode v1/v2 shapes) is kept here on
-// purpose, with no akm surface. The source of truth is akm's src/commands/sources/plugin-channels.ts and
-// plugin-upgrade.ts: change them together.
-const pluginId = "akm@akm-plugins";
-// OpenCode 1 and 2 are the same `opencode` program; its `--version` says which plugin it takes.
+// OpenCode 1 and 2 are the same `opencode` program; its `--version` says which plugin it takes. What each harness
+// reports about the plugin, and the commands that install it, come from akm (`plugins.state`, `plugins.installPlan`).
 export const harnessIds = ["claude", "codex", "opencode"];
 /** Bun's own installer, shown for the person to run: Desktop never runs it. https://bun.sh/docs/installation */
 export const bunInstallCommand = (platform: string) =>
@@ -232,46 +228,6 @@ function json(text: string): Loose {
   return value?.data ?? value;
 }
 
-// The same lookup as akm's `openCodeConfigSpec` (src/commands/sources/plugin-upgrade.ts), so Software and `akm upgrade`
-// agree on which plugin OpenCode loads: opencode.jsonc before opencode.json, OPENCODE_CONFIG only for OpenCode 1, and
-// for OpenCode 1 the first global file that sets the list decides. Unlike akm, a file Desktop cannot read stops the
-// check (the plugin shows as unverified) rather than being skipped.
-async function openCodePlugin(env: Env, home: string, major: number) {
-  const directory =
-    env.OPENCODE_CONFIG_DIR?.trim() || path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "opencode");
-  const explicit = major === 2 ? undefined : env.OPENCODE_CONFIG?.trim();
-  const files = [explicit, path.join(directory, "opencode.jsonc"), path.join(directory, "opencode.json")].filter(
-    Boolean,
-  );
-  const pkg = major === 2 ? "akm-opencode-v2" : "akm-opencode";
-  for (const file of files) {
-    let text: string;
-    try {
-      // asset-io: install harness plugin config
-      text = await readFile(file as string, "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw error;
-    }
-    const errors: unknown[] = [],
-      config = parse(text, errors as never[], { allowTrailingComma: true });
-    if (errors.length || !config || typeof config !== "object")
-      throw new Error("OpenCode configuration could not be read.");
-    let setsList = false;
-    for (const key of major === 2 ? ["plugins", "plugin"] : ["plugin"]) {
-      if (config[key] !== undefined && !Array.isArray(config[key]))
-        throw new Error("OpenCode plugin configuration is not a list.");
-      if (config[key] !== undefined) setsList = true;
-      for (const entry of config[key] ?? []) {
-        const spec = Array.isArray(entry) ? entry[0] : entry;
-        if (typeof spec === "string" && (spec === pkg || spec.startsWith(`${pkg}@`))) return { spec, file };
-      }
-    }
-    if (setsList && file !== explicit && major === 1) return undefined;
-  }
-  return undefined;
-}
-
 function errorMessage(error: Loose) {
   if (error instanceof SoftwareError) return error.message;
   if (error?.code === "EACCES" || error?.code === "EPERM")
@@ -366,33 +322,15 @@ export class HostTools {
         const harness = await this.detect(harnessId, env);
         if (!harness.runnable || !harness.path) return harness;
         try {
-          if (harnessId === "claude") {
-            const list = json(await this.invoke(harness.path, ["plugin", "list", "--json"], env));
-            if (!Array.isArray(list)) throw new Error("Unrecognized plugin inventory.");
-            const item = list.find((item: Loose) => item.id === pluginId && (!item.scope || item.scope === "user"));
-            harness.plugin = item
-              ? { state: item.enabled === false ? "disabled" : "installed", version: item.version }
-              : { state: "missing" };
-          } else if (harnessId === "codex") {
-            const list = json(
-              await this.invoke(harness.path, ["plugin", "list", "--marketplace", "akm-plugins", "--json"], env),
-            );
-            if (!Array.isArray(list?.installed)) throw new Error("Unrecognized plugin inventory.");
-            const item = list.installed.find((item: Loose) => item.pluginId === pluginId);
-            harness.plugin = item
-              ? {
-                  state: "installed",
-                  version: item.version,
-                  note: "Review the AKM hooks in Codex /hooks. Installation does not approve them.",
-                }
-              : { state: "missing" };
-          } else {
-            const major = Number(harness.version?.split(".")[0]);
-            if (![1, 2].includes(major)) throw new Error("Unsupported OpenCode major.");
-            const configured = await openCodePlugin(env, this.home, major);
-            harness.plugin = configured ? { state: "configured", ...configured } : { state: "missing" };
-            harness.major = major;
-          }
+          harness.plugin = await plugins.state({
+            harness: harnessId as "claude" | "codex" | "opencode",
+            version: harness.version,
+            env: { HOME: this.home, ...env },
+            run: (args) => this.invoke(harness.path as string, args, env),
+          });
+          if (harnessId === "codex" && harness.plugin.state === "installed")
+            harness.plugin.note = "Review the AKM hooks in Codex /hooks. Installation does not approve them.";
+          if (harnessId === "opencode") harness.major = Number(harness.version?.split(".")[0]);
         } catch (error) {
           harness.plugin = {
             state: "unknown",
@@ -675,41 +613,25 @@ export class HostTools {
       this.state.command = [harnessId, ...args].join(" ");
       await this.invoke(harnessPath, args, env, 180_000);
     };
-    let kept = false;
-    if (harnessId === "claude" || harnessId === "codex") {
-      if (!this.state.bun?.installed)
-        throw new SoftwareError("Install Bun first: the AKM hooks use it. No harness configuration was changed.");
-      // List first: preserve an existing marketplace's source and release channel.
-      const listed = json(await this.invoke(harnessPath, ["plugin", "marketplace", "list", "--json"], env));
-      const list = Array.isArray(listed) ? listed : listed?.marketplaces;
-      if (!Array.isArray(list)) throw new Error("Unrecognized marketplace inventory.");
-      const exists = list.some((item: Loose) => (item.name ?? item.marketplaceName) === "akm-plugins");
-      // The marketplace's own channel is its ref, which only an explicit channel switch changes: installing from one that
-      // is already there uses that channel, so the prerelease choice is not applied until the person agrees.
-      if (exists && channel === "next" && !options.consent) {
-        this.state.consent = harnessId;
-        throw new SoftwareError(
-          "The akm-plugins marketplace is already set up and keeps the channel it follows, so the prerelease choice would not apply to this install. Nothing was changed.",
-        );
-      }
-      kept = exists;
-      if (!exists)
-        await command([
-          "plugin",
-          "marketplace",
-          "add",
-          `itlackey/akm-plugins${harnessId === "claude" && channel === "next" ? "@next" : ""}`,
-          ...(harnessId === "codex" && channel === "next" ? ["--ref", "next"] : []),
-        ]);
-      await command(
-        harnessId === "claude" ? ["plugin", "install", pluginId, "--scope", "user"] : ["plugin", "add", pluginId],
-      );
-    } else {
-      const pkg = harness.major === 2 ? "akm-opencode-v2" : "akm-opencode";
-      await command(
-        harness.major === 2 ? ["plugin", "add", `${pkg}@${channel}`] : ["plugin", `${pkg}@${channel}`, "--global"],
+    if (harnessId !== "opencode" && !this.state.bun?.installed)
+      throw new SoftwareError("Install Bun first: the AKM hooks use it. No harness configuration was changed.");
+    const plan = await plugins.installPlan({
+      harness: harnessId as "claude" | "codex" | "opencode",
+      version: harness.version,
+      env: { HOME: this.home, ...env },
+      channel: channel as "latest" | "next",
+      run: (args) => this.invoke(harnessPath, args, env),
+    });
+    // The marketplace's own channel is its ref, which only an explicit channel switch changes: installing from one that
+    // is already there uses that channel, so the prerelease choice is not applied until the person agrees.
+    if (plan.keepsMarketplace && channel === "next" && !options.consent) {
+      this.state.consent = harnessId;
+      throw new SoftwareError(
+        "The akm-plugins marketplace is already set up and keeps the channel it follows, so the prerelease choice would not apply to this install. Nothing was changed.",
       );
     }
+    for (const args of plan.steps) await command(args);
+    const kept = plan.keepsMarketplace;
     await this.inventory(env);
     const after = this.state.harnesses.find((item) => item.id === harnessId)?.plugin;
     if (!after || !["installed", "configured"].includes(after.state))

@@ -422,8 +422,7 @@ available as JSON), never on the format alone.
 output is not a result envelope at all: `completions` (shell script source),
 child-process passthrough in `exec`, `env run` / `secret run`, a bare-path payload
 from `env path` and `config path`, and document payloads from `hints` and `help`
-(bare and `help migrate`). The set is declared in
-`src/output/format-exempt.ts`, and
+(bare and `help migrate`). Each declares it on its own command definition (`formatExempt`), and
 passing `--format` to one of them warns rather than silently doing something
 else. Scripted `setup` modes emit a normal format-aware result; interactive
 `setup` is a terminal UI and emits no result document. `agent` leaves
@@ -741,7 +740,7 @@ workspace namespace is Experimental, described below.
 ### Local workspace API (Experimental)
 
 `akm-cli/workspace` exposes typed operations (assets,
-documents, proposals, bundles, config, feedback, env/secrets, activity), URL
+documents, proposals, bundles, config, feedback, env/secrets, activity, plugins), URL
 redaction and the error classes for trusted local hosts. It is not a stable SDK: exports, signatures and
 result shapes may change in any release. Hosts own authentication and
 transport limits.

@@ -674,6 +674,15 @@ describe("Reflect quality gate — a judge that gives no verdict defers the revi
     expect(completed?.qualityRejected).toBeUndefined();
   });
 
+  test("an uncertain verdict with an empty reason is queued without a judge reason", async () => {
+    const result = await reflectJudgedBy(async () =>
+      JSON.stringify({ scores: { need: 2, preservation: 5, quality: 5 }, reason: "" }),
+    );
+    if (!result.ok) throw new Error(`expected the revision to wait for a person, got: ${result.error}`);
+    expect(result.proposal.gateDecision).toMatchObject({ outcome: "deferred", reason: "judge-uncertain" });
+    expect(result.proposal.gateDecision).not.toHaveProperty("judgeReason");
+  });
+
   test("triage never accepts a revision in the uncertain band: it waits for a person", async () => {
     const result = await reflectJudgedBy(async () =>
       JSON.stringify({ scores: { need: 2, preservation: 5, quality: 4 }, reason: "borderline" }),

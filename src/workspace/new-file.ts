@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { assertFlatAssetName, normalizeCreateSubPath } from "../core/asset/asset-create";
 import { documentStashDirFor, stashDirFor } from "../core/asset/asset-placement";
+import { heldAssetRef } from "../core/asset/asset-ref";
 import { serializeFrontmatter } from "../core/asset/asset-serialize";
 import { conceptIdFromTypeName } from "../core/asset/resolve-ref";
 import { frontmatterKeysFor } from "../core/asset/type-keys";
@@ -165,7 +166,7 @@ export async function createFile(input: CreateFileInput) {
           ? nameOfAsset
           : nameOfAsset.slice(0, nameOfAsset.length - path.posix.extname(nameOfAsset).length);
       const created = writeAssets(target, { purpose: "ui-file-create", message: `Create ${relative}` }, (w) => {
-        const address = w.address(`${bundle}//${conceptIdFromTypeName(type, bare)}`);
+        const address = w.address(heldAssetRef(bundle, conceptIdFromTypeName(type, bare)));
         if (address.exists) throw used();
         return w.create({ type, name: bare, content, label: relative }, { exclusive: true });
       });

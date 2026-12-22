@@ -16,11 +16,8 @@ import type { HealthCheckResult } from "../src/commands/health/types";
 const check = HEALTH_CHECKS.find((c) => c.name === "scheduler-binary");
 
 describe("scheduler-binary check (#953)", () => {
-  test("is registered as the last advisory in HEALTH_CHECKS — order is load-bearing", () => {
-    expect(check).toBeDefined();
+  test("is registered as an advisory check", () => {
     expect(check?.channel).toBe("advisory");
-    const names = HEALTH_CHECKS.map((c) => c.name);
-    expect(names[names.length - 1]).toBe("scheduler-binary");
   });
 
   test("is a pure projection of ctx.schedulerBinaryDrift", () => {

@@ -17,6 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { tryParseJson } from "../../../core/common";
+import { isExactSemver } from "../../../registry/semver";
 import type { PluginHarness } from "../../../sources/types";
 
 export interface OpenCodeFlavor {
@@ -38,6 +39,19 @@ export interface OpenCodeFlavor {
   nodeModulesDir: (folder: string) => string | undefined;
   /** The `opencode` arguments that bring the cache of `spec` up to date. */
   refresh: (spec: string) => string[];
+  /** The `opencode` arguments that install the plugin as `spec` where OpenCode has none. */
+  install: (spec: string) => string[];
+  /** The `name` of the `akm health` advisory about this plugin's bundled akm-cli. */
+  advisory: string;
+  /** How that advisory words the plugin. */
+  label: string;
+  /** The update remedy that advisory names. */
+  remedy: string;
+  /** The cache folders to read under the OpenCode cache root, with the spec each holds when the layout has one. */
+  bundledFolders: (
+    cacheRoot: string,
+    named: string | undefined,
+  ) => { spec?: string; pinned?: string; folder: string }[];
   /**
    * Whether `refresh` re-creates a cache that was moved away first (OpenCode 1, which must not be running: its
    * cache is replaced under it). Otherwise `refresh` installs the new build beside the old one and the running
@@ -80,6 +94,22 @@ export const OPENCODE_V1: OpenCodeFlavor = {
   nodeModulesDir: (folder) => path.join(folder, "node_modules"),
   // Any OpenCode command that resolves the config installs the plugin again.
   refresh: () => ["debug", "config"],
+  install: (spec) => ["plugin", spec, "--global"],
+  advisory: "opencode-plugin-version",
+  label: "OpenCode's",
+  remedy: "update the OpenCode plugin",
+  // <cache>/packages/<spec>/node_modules/akm-cli, the one spec the global config names. Cache residue is not an
+  // installation: only a configured bare name may use the legacy bare cache.
+  bundledFolders: (cacheRoot, named) => {
+    const pkg = "akm-opencode";
+    const bare = { folder: path.join(cacheRoot, OPENCODE_V1.cacheFolder(pkg)) };
+    if (named === undefined) return [];
+    const spec = named === pkg ? `${pkg}@latest` : named;
+    const folder = path.join(cacheRoot, OPENCODE_V1.cacheFolder(spec));
+    if (!fs.existsSync(folder)) return named === pkg ? [bare] : [];
+    const version = spec.slice(pkg.length + 1);
+    return [{ spec, folder, ...(isExactSemver(version) ? { pinned: version } : {}) }];
+  },
   replacesCache: true,
 };
 
@@ -99,5 +129,16 @@ export const OPENCODE_V2: OpenCodeFlavor = {
   // `plugin update <spec>` (the spec as the config names it) installs the new build into a fresh
   // `<epoch-ms>` folder and leaves the old ones; the running service stays on the old build until it restarts.
   refresh: (spec) => ["plugin", "update", spec],
+  install: (spec) => ["plugin", "add", spec],
+  advisory: "opencode-v2-plugin-version",
+  label: "OpenCode 2's akm-opencode-v2",
+  remedy: "update the akm-opencode-v2 plugin",
+  // <cache>/npm/akm-opencode-v2@<spec>/<epoch-ms>/node_modules/akm-cli, newest build per spec.
+  bundledFolders: (cacheRoot, named) => {
+    const pkg = "akm-opencode-v2";
+    if (named === undefined) return [];
+    const loaded = named === pkg ? `${pkg}@latest` : named;
+    return [{ spec: loaded, folder: path.join(cacheRoot, OPENCODE_V2.cacheFolder(""), loaded) }];
+  },
   replacesCache: false,
 };

@@ -17,7 +17,7 @@
  * Asset authoring is `akm proposal new` (src/commands/proposal/propose-cli.ts).
  */
 
-import { defineCommand } from "citty";
+import { defineCommand } from "../../cli/command-traits";
 import { getStringArg } from "../../cli/parse-args";
 import { AGENT_RUN_ARGS, executeAgent } from "../../cli/run/agent";
 import { failResult, GLOBAL_OUTPUT_ARGS, output, runWithJsonErrors } from "../../cli/shared";
@@ -25,6 +25,7 @@ import { getHyphenatedBoolean } from "../../output/context";
 import { akmLint } from "../lint/index";
 
 export const agentCommand = defineCommand({
+  help: { section: "AUTOMATION", order: 50 },
   meta: {
     name: "agent",
     description:
@@ -35,6 +36,7 @@ export const agentCommand = defineCommand({
 });
 
 export const lintCommand = defineCommand({
+  help: { section: "SYSTEM", order: 30 },
   meta: {
     name: "lint",
     description:

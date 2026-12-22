@@ -46,6 +46,8 @@ export interface AssetSpec {
    * files, which are never parsed as documents.
    */
   documentFormat?: "markdown" | "yaml";
+  /** The type's files are secret values: never parsed, indexed for content, compared, shown or sent to a model. */
+  valueBearing?: true;
   isRelevantFile: (fileName: string) => boolean;
   toCanonicalName: (typeRoot: string, filePath: string) => string | undefined;
   toAssetPath: (typeRoot: string, name: string) => string;
@@ -134,6 +136,7 @@ const BUILTIN_PLACEMENT_SPECS = {
   // routinely contain commented-out credentials).
   env: {
     stashDir: "env",
+    valueBearing: true,
     isRelevantFile: (fileName) => fileName === ".env" || fileName.endsWith(".env"),
     toCanonicalName: (typeRoot, filePath) => {
       const rel = toPosix(path.relative(typeRoot, filePath));
@@ -159,6 +162,7 @@ const BUILTIN_PLACEMENT_SPECS = {
   // sidecars; the canonical name preserves the natural filename.
   secret: {
     stashDir: "secrets",
+    valueBearing: true,
     isRelevantFile: (fileName) => !isSecretSidecar(fileName),
     toCanonicalName: (typeRoot, filePath) => toPosix(path.relative(typeRoot, filePath)),
     toAssetPath: (typeRoot, name) => path.join(typeRoot, name),
@@ -223,6 +227,17 @@ export function placementSpecList(): readonly AssetSpec[] {
 /** Every registered placement type key (the set of types that have a stash subdir). */
 export function placementTypes(): readonly string[] {
   return Object.keys(PLACEMENT_SPECS);
+}
+
+type ValueBearingType = {
+  [K in keyof typeof BUILTIN_PLACEMENT_SPECS]: (typeof BUILTIN_PLACEMENT_SPECS)[K] extends { valueBearing: true }
+    ? K
+    : never;
+}[keyof typeof BUILTIN_PLACEMENT_SPECS];
+
+/** Whether a type's files are secret values (`env`, `secret`): the one test for them. */
+export function isValueBearingType(type: string | undefined): type is ValueBearingType {
+  return type !== undefined && PLACEMENT_SPECS[type]?.valueBearing === true;
 }
 
 /** The stash subdir a type places into, or `undefined` for an unknown type. */

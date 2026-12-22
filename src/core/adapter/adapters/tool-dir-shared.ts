@@ -49,6 +49,7 @@
 
 import path from "node:path";
 import type { AdapterRenderedExecutionSource } from "../../../execution/source";
+import { heldAssetRef } from "../../asset/asset-ref";
 import { parseFrontmatter } from "../../asset/frontmatter";
 import { toPosix } from "../../recognition-util";
 import type { AssetEntry } from "../bundle-adapter";
@@ -248,7 +249,7 @@ export function renderToolDirExecutionSource(
     kind: cls.type === "command" ? "command" : "persona",
     raw,
     identity: {
-      ref: `${c.id}//${cls.conceptId}`,
+      ref: heldAssetRef(c.id, cls.conceptId),
       bundle: c.id,
       adapter: layout.adapterId,
       file: file.key,

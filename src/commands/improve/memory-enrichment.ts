@@ -20,6 +20,7 @@ import type { Judge } from "../../judges/registry";
 import { appendEvent } from "../../storage/events";
 import { parseEnrichTags } from "../remember";
 import type { AkmReflectResult, ImproveEligibleRef } from "./improve-types";
+import { routeQualityVerdict } from "./quality-route";
 import type { AkmReflectOptions } from "./reflect";
 import {
   boundedDocument,
@@ -136,24 +137,19 @@ export async function proposeMemoryTags(args: {
       { eventType: "reflect_completed", ref, metadata: { source: "reflect", tags: true, ...metadata } },
       options.eventsCtx,
     );
-  if (verdict && !verdict.pass && !verdict.reviewNeeded) {
-    event({ qualityRejected: true, qualityScore: verdict.score, qualityReason: verdict.reason });
+  const routed = routeQualityVerdict(verdict, judge.skippedNoJudge);
+  if (routed.route === "reject") {
+    event({ qualityRejected: true, qualityScore: routed.verdict.score, qualityReason: routed.verdict.reason });
     return {
       schemaVersion: 2,
       ok: false,
       reason: "quality_rejected",
-      error: `Memory tags quality gate rejected: score=${verdict.score}, reason="${verdict.reason}"`,
+      error: `Memory tags quality gate rejected: score=${routed.verdict.score}, reason="${routed.verdict.reason}"`,
       ref,
       engine: run.engineName,
       exitCode: 0,
     };
   }
-  // No verdict (an error or timeout, score -1) or an uncertain one: a person decides, as for a revision.
-  const judgeFailed = verdict?.reviewNeeded === true && verdict.score === -1;
-  const reviewReasons = [
-    ...(judge.skippedNoJudge ? ["no-judge-configured"] : []),
-    ...(verdict?.reviewNeeded ? [judgeFailed ? "judge-error" : "judge-uncertain"] : []),
-  ];
   const proposal = mintProposal(
     run.stash,
     options.ctx,
@@ -167,15 +163,8 @@ export async function proposeMemoryTags(args: {
       ...(options.eligibilitySource ? { eligibilitySource: options.eligibilitySource } : {}),
       ...(options.itemRef ? { itemRef: options.itemRef, attemptedRefs: [options.itemRef] } : {}),
     },
-    reviewReasons.length > 0
-      ? {
-          review: {
-            reason: reviewReasons.join("+"),
-            gate: verdict?.reviewNeeded ? "quality-gate" : "reflect",
-            ...(verdict?.reviewNeeded && verdict.criteria ? { scores: verdict.criteria } : {}),
-            ...(verdict?.reviewNeeded ? { judgeReason: verdict.reason } : {}),
-          },
-        }
+    routed.review
+      ? { review: { ...routed.review, ...(verdict?.reviewNeeded ? { judgeReason: verdict.reason } : {}) } }
       : { judged: verdict },
   );
   event({ proposalId: proposal.id, engine: run.engineName });

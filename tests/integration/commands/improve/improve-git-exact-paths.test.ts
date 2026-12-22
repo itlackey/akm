@@ -112,7 +112,7 @@ test("improve auto-sync excludes pre-staged WIP from the same content directory"
       allWarnings: [],
       memoryInferenceDurationMs: 0,
     })) as never,
-    saveGitStashFn: mock((_name?: string, _message?: string, _writable?: boolean, options?: { paths?: string[] }) => {
+    syncBundleFn: mock((_target: unknown, options?: { paths?: string[] }) => {
       calls.push(options?.paths);
       return { committed: true, pushed: false, skipped: false, output: "committed" };
     }) as never,

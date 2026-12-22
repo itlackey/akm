@@ -15,9 +15,9 @@ import { getDataDir } from "../../../src/core/paths";
 import { inspectWriteTarget } from "../../../src/core/write-source";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
 import { publishBundle, pullBundle, pushBundle } from "../../../src/sources/providers/git-pull";
-import { saveGitStash } from "../../../src/sources/providers/git-stash";
 import { runCliCapture } from "../../_helpers/cli";
 import { type GitDaemon, startGitDaemon } from "../../_helpers/git-daemon";
+import { syncDir } from "../../_helpers/git-sync";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, withTTY } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
@@ -396,7 +396,7 @@ describe("akm bundle update", () => {
     fs.writeFileSync(path.join(own, "knowledge", "draft.md"), "# Draft\n");
 
     expect(inspectWriteTarget(loadConfig(), "gb").blocker).toContain("is on branch feature; the bundle follows main");
-    expect(() => saveGitStash(undefined, "m", true, { repoDir: own, paths: ["knowledge/draft.md"] })).toThrow(
+    expect(() => syncDir("m", true, { repoDir: own, paths: ["knowledge/draft.md"] })).toThrow(
       /is on branch feature; the bundle follows main/,
     );
     expect(git(["-C", own, "status", "--porcelain"])).toBe("?? knowledge/draft.md");

@@ -176,7 +176,7 @@ export function formatEnvListPlain(r: Record<string, unknown>): string {
     const ref = String(v.ref ?? "?");
     const keys = Array.isArray(v.keys) ? (v.keys as unknown[]).map(String) : [];
     if (lines.length > 0) lines.push("");
-    lines.push(`## ${ref}`);
+    lines.push(ref);
     if (keys.length === 0) {
       lines.push("- (no keys)");
       continue;
