@@ -426,6 +426,23 @@ describe("lint-asset-io", () => {
     ).toEqual(Array(12).fill("src/feature/logic.ts"));
   });
 
+  test("ref-spelling flags a hand-built ref, even under an exemption, and not a URL, a prefix or the ref module", () => {
+    expect(
+      violationsOf(["ref-spelling"], {
+        "src/feature/template.ts": "export const a = `${bundle}//${conceptId}`;\n",
+        "src/feature/addition.ts": 'export const b = bundle + "//" + conceptId;\n',
+        "src/feature/exempt.ts": "// asset-io: deprecated\nexport const c = `${bundle}//${conceptId}`;\n",
+        "src/feature/url.ts": "export const d = `${scheme}://${host}`;\nexport const e = `https://${host}`;\n",
+        "src/feature/prefix.ts": "export const f = `${bundle}//`;\nexport const g = path.startsWith(`//${x}`);\n",
+        "src/core/asset/asset-ref.ts": "export const h = `${bundle}//${conceptId}`;\n",
+      }).sort(),
+    ).toEqual([
+      "src/feature/addition.ts ref-spelling",
+      "src/feature/exempt.ts ref-spelling",
+      "src/feature/template.ts ref-spelling",
+    ]);
+  });
+
   test("facade-export flags a public facade export nothing outside the facade imports", () => {
     expect(
       violationsOf(["facade-export"], {
