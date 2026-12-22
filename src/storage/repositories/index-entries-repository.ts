@@ -17,6 +17,7 @@ import type { IndexDocument } from "../../core/asset/index-document";
 import { getMarkdownFragmentContent, hasMarkdownFragmentContent } from "../../core/asset/markdown-projection";
 import { conceptIdFromTypeName } from "../../core/asset/resolve-ref";
 import { bestEffort } from "../../core/best-effort";
+import { toErrorMessage } from "../../core/common";
 import { isPathAbsent } from "../../core/path-access";
 import { warn } from "../../core/warn";
 import { buildSearchText } from "../../indexer/search/search-fields";
@@ -403,19 +404,17 @@ function rewriteUsageEventRefForMove(opts: RekeyEntryOptions): void {
   if (isPathAbsent(getStateDbPath())) return;
   // `usage_events.entry_ref` is the fully-qualified item_ref
   // (`<bundle>//<conceptId>`).
-  const rename = (stateDb: Database, oldR: string, newR: string): void => {
-    stateDb.prepare("DELETE FROM usage_events WHERE entry_id IS NULL AND entry_ref = ?").run(newR);
-    stateDb.prepare("UPDATE usage_events SET entry_ref = ? WHERE entry_ref = ?").run(newR, oldR);
-  };
+  const oldRef = heldAssetRef(opts.sourceName, opts.oldRef);
+  const newRef = heldAssetRef(opts.sourceName, opts.newRef);
   try {
     withStateDb((stateDb) => {
       stateDb.transaction(() => {
-        rename(stateDb, heldAssetRef(opts.sourceName, opts.oldRef), heldAssetRef(opts.sourceName, opts.newRef));
+        stateDb.prepare("DELETE FROM usage_events WHERE entry_id IS NULL AND entry_ref = ?").run(newRef);
+        stateDb.prepare("UPDATE usage_events SET entry_ref = ? WHERE entry_ref = ?").run(newRef, oldRef);
       })();
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to rewrite usage events for move: ${message}`, { cause: error });
+    throw new Error(`Failed to rewrite usage events for move: ${toErrorMessage(error)}`, { cause: error });
   }
 }
 

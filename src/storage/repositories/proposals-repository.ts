@@ -12,6 +12,7 @@
  */
 
 import { bundleRefToString, heldAssetRef, isBundleSlug, parseBundleRef } from "../../core/asset/asset-ref";
+import { toErrorMessage } from "../../core/common";
 import { warnOnce } from "../../core/warn";
 import {
   convertLegacyProposalMetadata,
@@ -548,7 +549,7 @@ export function listStateProposals(
     } catch (error) {
       // Once per row per process (#898): health alone reads this table several
       // times per invocation.
-      const message = error instanceof Error ? error.message : String(error);
+      const message = toErrorMessage(error);
       warnOnce(
         `unparseable-proposal-row:${row.id}`,
         `[akm] Skipping unparseable proposal row (id=${row.id}, ref=${row.ref}): ${message}`,
