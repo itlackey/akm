@@ -30,13 +30,10 @@ import { isWithin, resolveStashDir } from "../../core/common";
 import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
 import { getImproveProcessConfig, loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
-import { appendEvent, type EventsContext, readEvents } from "../../core/events";
-import type { AkmDistillResult, DistillOutcome } from "../../core/improve-types";
 import { lintLessonContent } from "../../core/lesson-lint";
 import { parseEmbeddedJsonResponse } from "../../core/parse";
 import { getDbPath } from "../../core/paths";
 import { resolveStandardsContext } from "../../core/standards/resolve-standards-context";
-import { withStateDb } from "../../core/state-db";
 import { warn, warnVerbose } from "../../core/warn";
 import { type NoticeSet, noticeSet } from "../../execution/notices";
 import type { ConfiguredExecutionSettings } from "../../execution/source";
@@ -50,10 +47,12 @@ import {
 import { findAssetOnDisk } from "../../indexer/path-resolver";
 import type { RunnerSpec } from "../../integrations/agent/runner";
 import type { chatCompletion } from "../../llm/client";
+import type { EligibilitySource, Proposal } from "../../proposals/proposal-types";
+import { appendEvent, type EventsContext, readEvents } from "../../storage/events";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../storage/repositories/index-connection";
 import { getAllEntries } from "../../storage/repositories/index-entries-repository";
-import type { EligibilitySource } from "../proposal/proposal-types";
-import { listProposals, type Proposal, type ProposalsContext } from "../proposal/repository";
+import { withStateDb } from "../../storage/state-db";
+import { listProposals, type ProposalsContext } from "../proposal/repository";
 import { detectDoubleFrontmatter, isValidDescription } from "../proposal/validators/proposal-quality-validators";
 import { akmSearch } from "../read/search";
 import {
@@ -74,6 +73,7 @@ import { buildClsContext, DEFAULT_CLS_ADJACENT_COUNT } from "./distill-guards";
 import { assessMemoryKnowledgePromotionCandidate, deriveKnowledgeRef } from "./distill-promotion-policy";
 import { buildRefVocabulary, scoreEncodingSalience } from "./encoding-salience";
 import { resolveImproveStrategy, resolveProcessEnabled } from "./improve-strategies";
+import type { AkmDistillResult, DistillOutcome } from "./improve-types";
 import { recordLedgerAttempt } from "./ledger";
 import { computeSalience, upsertAssetSalience } from "./salience";
 import {

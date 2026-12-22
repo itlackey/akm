@@ -8,7 +8,7 @@
  * are never recreated here.
  */
 
-import { usageStoreProblem } from "../../cli/usage";
+import { usageStoreProblem } from "../../storage/repositories/cli-usage-repository";
 import type { HealthCheckResult } from "./types";
 
 export function collectCliUsageStoreAdvisory(

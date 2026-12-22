@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { akmHealth } from "../../../src/commands/health";
 import type { HealthCheckResult } from "../../../src/commands/health/types";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 // C2 (13-bus-factor): a live 15–16% cron task-failure rate was invisible —

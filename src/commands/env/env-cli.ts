@@ -16,7 +16,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { getParsedInvocation } from "../../cli/invocation";
 import { getStringArg } from "../../cli/parse-args";
 import { defineGroupCommand, defineJsonCommand, output, reportChildExit } from "../../cli/shared";
 import { addressOf } from "../../core/assets/write";
@@ -30,6 +29,7 @@ import {
   writeEnvSecret,
 } from "../../core/env-secret-ref";
 import { NotFoundError, UsageError } from "../../core/errors";
+import { getParsedInvocation } from "../../core/invocation";
 import { stderr, stdout } from "../../core/stdio";
 import { assertWritePathsInsideSource, requireWriteTargetPath } from "../../core/write-source";
 import { buildChildEnv } from "../../execution/env/child-env";

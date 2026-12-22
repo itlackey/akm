@@ -7,7 +7,7 @@
  * and the p-chart limits for a weekly proportion. No I/O, so each is tested on its own.
  */
 
-import type { Proposal } from "../commands/proposal/proposal-types";
+import type { Proposal } from "../proposals/proposal-types";
 import { binomialQuantile, dayRange, isoWeekStart } from "./stats";
 
 export type OutcomeClass = "judge" | "you" | "unknown" | "rejected" | "reverted" | "pending";
@@ -120,3 +120,24 @@ export function weekRange(from: string, to: string): string[] {
 }
 
 export const weekOf = (iso: string): string => isoWeekStart(iso.slice(0, 10));
+
+/** Trailing daily retrieval rate, with gaps where too few searches were recorded. */
+export function rollingSearch(daily: Array<{ date: string; measured: number; zeroResults: number }>, until: string) {
+  const days = 90;
+  const windowDays = 7;
+  const minimumSearches = 5;
+  const today = new Date(until);
+  today.setUTCHours(0, 0, 0, 0);
+  const labels = Array.from({ length: days }, (_, i) =>
+    new Date(today.getTime() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+  );
+  const rows = new Map(daily.map((row) => [row.date, row]));
+  const rates = labels.map((_, index) => {
+    const selected = labels.slice(Math.max(0, index - windowDays + 1), index + 1).map((day) => rows.get(day));
+    if (selected.some((row) => row === undefined)) return null;
+    const searches = selected.reduce((sum, row) => sum + (row?.measured ?? 0), 0);
+    const misses = selected.reduce((sum, row) => sum + (row?.zeroResults ?? 0), 0);
+    return searches >= minimumSearches ? Math.round((1 - misses / searches) * 1000) / 10 : null;
+  });
+  return { labels, rates, days, windowDays, minimumSearches };
+}

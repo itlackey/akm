@@ -13,18 +13,18 @@ import {
   akmProposalRevert,
   type ProposalAcceptResult,
 } from "../commands/proposal/proposal";
-import { isRetireProposal, type Proposal, proposalWaitingSince } from "../commands/proposal/proposal-types";
+import { listStateProposals } from "../commands/proposal/read-records";
 import { resolveProposalIdIn } from "../commands/proposal/repository";
+import { proposalContainsSensitiveContent } from "../commands/proposal/sensitive-content";
 import { validateProposal } from "../commands/proposal/validators/proposals";
-import { parsePlacementRef } from "../core/asset/resolve-ref";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { AkmError, NotFoundError, UsageError } from "../core/errors";
 import { resolveWriteTarget } from "../core/write-source";
-import { listStateProposals } from "../storage/repositories/proposals-repository";
+import { isRetireProposal, type Proposal, proposalWaitingSince } from "../proposals/proposal-types";
+import { readRecentCommits } from "../sources/providers/git-read";
 import { classifyOutcome, decidedAt, weekOf } from "./derive";
-import { readRecentCommits } from "./git-read";
 import { interactive } from "./lease";
 import { PROPOSAL_AGE_BANDS, proposalAgeBand, proposalBacklog } from "./metrics";
 import { capSide, clampLimit, stateDbUnavailable, withReadonlyStateDb } from "./readers";
@@ -134,27 +134,15 @@ export function list(input: ListInput = {}) {
   );
 }
 
-/** True when the proposal's target is an env or secret asset, whose content never leaves the machine's files via the UI. */
-function targetsSensitiveAsset(proposal: Proposal): boolean {
-  const ref = proposal.changes[0]?.ref;
-  if (ref === undefined) return false;
-  try {
-    const { type } = parsePlacementRef(ref);
-    return type === "env" || type === "secret";
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The diff for the detail view: akm's unified text plus both sides, so the client can line them up itself.
  * `before`/`after` come from the same read as `unified` ({@link diffLoadedProposal}); they are `null` for a retire
  * proposal (the file leaves, nothing is proposed) and, with `redacted`, for an env or secret target.
  */
-function proposalDiffView(proposal: Proposal) {
+function proposalDiffView(proposal: Proposal, sensitive: boolean) {
   const result = diffLoadedProposal(loadConfig(), proposal);
   const base = { isNew: result.isNew, targetPath: result.targetPath ?? null };
-  if (targetsSensitiveAsset(proposal)) {
+  if (sensitive) {
     return {
       unified: "Env and secret values are never shown in the UI.",
       ...base,
@@ -183,10 +171,11 @@ export function get(input: { id: string }) {
   const { id } = input;
   const detail = withReadonlyStateDb((db) => {
     const proposal = resolveProposalIdIn(db, resolveStashDir(), id);
+    const sensitive = proposalContainsSensitiveContent(proposal);
     let diff: ReturnType<typeof proposalDiffView> | null = null;
     let diffError: string | null = null;
     try {
-      diff = proposalDiffView(proposal);
+      diff = proposalDiffView(proposal, sensitive);
     } catch (error) {
       diffError = error instanceof Error ? error.message : String(error);
     }
@@ -196,10 +185,10 @@ export function get(input: { id: string }) {
       proposal: {
         ...summary(proposal),
         ...rest,
-        payload: { frontmatter: payload.frontmatter ?? null },
+        payload: { frontmatter: sensitive ? null : (payload.frontmatter ?? null) },
         changes: changes.map((change) => ({ op: change.op, ref: change.ref })),
       },
-      validation: validateProposal(proposal),
+      validation: sensitive ? null : validateProposal(proposal),
       diff,
       diffError,
     };
@@ -284,7 +273,10 @@ export async function rejectMany(input: { ids: string[]; reason: string }) {
   const ids = batchIds(input.ids);
   const reason = rejectReason(input.reason);
   return interactive("ui-proposal-reject", async () => {
-    const results: Array<Record<string, unknown>> = [];
+    const results: Array<
+      | { ok: true; id: string; ref: string; proposal: ReturnType<typeof summary> }
+      | { ok: false; id: string; error: string; code: string }
+    > = [];
     for (const id of ids) {
       try {
         const result = await akmProposalReject({ id, reason });

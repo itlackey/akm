@@ -39,10 +39,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { createParsedInvocation, type ParsedInvocation } from "../cli/invocation";
 import { bundleRefToString, parseBundleRef } from "../core/asset/asset-ref";
 import { resolveStashDir } from "../core/common";
 import { ConfigError } from "../core/errors";
+import { createParsedInvocation, type ParsedInvocation } from "../core/invocation";
 import { getCacheDir, getConfigDir, getDataDir, getStateDir } from "../core/paths";
 import { INPUT_NAME_PATTERN } from "../execution/input-contract";
 import { normaliseTaskConceptId } from "./task-id";

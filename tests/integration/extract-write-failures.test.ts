@@ -13,9 +13,9 @@ import { akmImprove } from "../../src/commands/improve/improve";
 import * as proposalRepository from "../../src/commands/proposal/repository";
 import { listProposals } from "../../src/commands/proposal/repository";
 import type { AkmConfig } from "../../src/core/config/config";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import type { SessionData, SessionLogHarness } from "../../src/integrations/session-logs/types";
 import { getExtractedSession } from "../../src/storage/repositories/extract-sessions-repository";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

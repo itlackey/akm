@@ -6,10 +6,11 @@ import { getStringArg, PROJECT_ARG } from "../../cli/parse-args";
 import { defineJsonCommand, output, parseAllFlagValues } from "../../cli/shared";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { loadConfig } from "../../core/config/config";
-import { appendEvent } from "../../core/events";
 import { resolveProject } from "../../core/projects";
-import { resolveUsageEventSource, type UsageEventSource } from "../../indexer/usage/usage-events";
+import { resolveUsageEventSource } from "../../indexer/usage/usage-events";
 import type { SourceSearchHit } from "../../sources/types";
+import { appendEvent } from "../../storage/events";
+import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
 import {
   buildMemoryFrontmatter,
   parseDuration,

@@ -151,7 +151,7 @@ export const TRANSIENT_ERROR_CODES = [
   // contention a caller can retry once that process finishes.
   "RUN_LEASE_HELD",
   // #948: `withImmediateTransaction`/`beginImmediateTransaction`
-  // (src/core/state-db.ts) exhausted every BEGIN IMMEDIATE retry attempt and
+  // (src/storage/state-db.ts) exhausted every BEGIN IMMEDIATE retry attempt and
   // the failure is still contention-shaped (`isSqliteContentionError`) —
   // another akm process is writing state.db right now, not a genuine
   // corruption/unrelated failure. The original driver error survives as

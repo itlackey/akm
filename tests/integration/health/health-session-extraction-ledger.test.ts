@@ -17,8 +17,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { akmHealth } from "../../../src/commands/health";
 import type { HealthCheckResult } from "../../../src/commands/health/types";
 import { daysToMs } from "../../../src/core/common";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { upsertExtractedSession } from "../../../src/storage/repositories/extract-sessions-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

@@ -12,9 +12,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { readEvents } from "../../../src/core/events";
 import { buildExecution, currentLayer, resolveExecution } from "../../../src/integrations/agent/execution";
 import { runExecution } from "../../../src/integrations/agent/runner-dispatch";
+import { readEvents } from "../../../src/storage/events";
 import {
   collectWorkflowDispatchSensitiveValues,
   redactUnitOutcome,

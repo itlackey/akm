@@ -19,13 +19,13 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
-import { listExistingTableNames, openStateDatabase } from "../../../src/core/state-db";
 import type { Database } from "../../../src/storage/database";
 import { queryImproveRuns, recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
 import {
   queryCompletedTaskIntervals,
   upsertTaskHistory,
 } from "../../../src/storage/repositories/task-history-repository";
+import { listExistingTableNames, openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

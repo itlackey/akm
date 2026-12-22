@@ -3,9 +3,9 @@
  *
  * Bundle adapters are the one layer that reads and writes assets. Code outside it works with assets through the
  * facade in `src/core/assets/` and never learns which adapter holds one, where, or under what file name. This script
- * counts what still breaks that, in fourteen rules, over `src/` and `desktop/src/lib/server/` (outside
- * `src/core/adapter/` and `src/core/assets/`, except where a rule says otherwise). `src/migrate/` is read for what it
- * imports but never reported: the migrator rewrites old-shape files below the adapters on purpose:
+ * counts what still breaks that, in thirteen rules, over `src/` and `desktop/src/lib/server/` (outside
+ * `src/core/adapter/` and `src/core/assets/`, except where a rule says otherwise). The migrator rewrites old-shape
+ * files below the adapters on purpose, so only the SQL rule applies in `src/migrate/`:
  *
  *   asset-io         a call that reads, writes, stats or walks files, sync or async (`readFileSync`, `fs.promises.stat`,
  *                    `Bun.write`, `walkStash*`, ...), or asks the registry for an adapter (`adapterForId`), outside the
@@ -33,8 +33,7 @@
  *   store-sniff      a test of whether a bundle is a store: `.isStore`, its `BundleScan` spelling `.inDirectories`
  *                    (the indexer plans its scan by it), `addressedBy`, or `.location` compared (`=== undefined`
  *                    included), as a property or a destructured name, outside the adapter layer.
- *   entries-sql      raw SQL on the `entries` table or `index_meta` (`FROM entries`, `INSERT INTO index_meta`, ...)
- *                    outside `src/storage/`, `src/core/assets/` and `src/indexer/`.
+ *   storage-sql      SQL statements and query fragments outside `src/storage/` and the exact legacy paths below.
  *   entry-file-logic `entry.file` as an operand of a comparison, or as a map/set key (`get set has delete add`, `m[entry.file]`,
  *                    `{ [entry.file]: x }`). A `display` or `exec` exemption does not cover it: display is print/format only.
  *                    A test against `undefined` is not logic: a file-less asset has no path to show or run (§7.3).
@@ -69,7 +68,7 @@ const RULES = [
   "facade-adapter-id",
   "facade-reexport",
   "store-sniff",
-  "entries-sql",
+  "storage-sql",
   "entry-file-logic",
 ] as const;
 export type Rule = (typeof RULES)[number];
@@ -95,8 +94,31 @@ const IMPORTABLE_ADAPTER_MODULES = [
 ];
 /** The adapter modules a public facade module may re-export: the contract and the shared value types. */
 const REEXPORTABLE_ADAPTER_MODULES = ["src/core/adapter/bundle-adapter", "src/core/adapter/types"];
-/** Where raw SQL on the index tables is at home. */
-const ENTRIES_SQL_ALLOWED = ["src/storage/", "src/core/assets/", "src/indexer/"];
+/**
+ * Remaining SQL outside storage, counted as literals that contain statements or query fragments.
+ * Lower the count when SQL moves and remove the path when it reaches zero.
+ */
+const LEGACY_SQL_LIMITS = new Map<string, number>([
+  ["src/commands/health/improve-metrics.ts", 1],
+  ["src/commands/health/state-unknown-bundle-check.ts", 1],
+  ["src/core/assets/bundle.ts", 1],
+  ["src/core/assets/index-rows.ts", 4],
+  ["src/core/assets/read.ts", 1],
+  ["src/core/assets/type.ts", 2],
+  ["src/indexer/bundle-identity-guard.ts", 1],
+  ["src/indexer/index-context.ts", 1],
+  ["src/indexer/index-persist.ts", 3],
+  ["src/indexer/index-rows.ts", 1],
+  ["src/indexer/indexer.ts", 6],
+  ["src/indexer/legacy-refs.ts", 3],
+  ["src/indexer/ref-moves.ts", 2],
+  // These readers query OpenCode's database and track its format.
+  ["src/integrations/harnesses/opencode/session-log-v1.ts", 5],
+  ["src/integrations/harnesses/opencode/session-log-v2.ts", 6],
+  ["src/integrations/harnesses/opencode/session-log.ts", 1],
+  ["src/migrate/steps/proposal-records/proposal-records-migrate.ts", 3],
+  ["src/migrate/steps/workflow-history/export.ts", 4],
+]);
 /** Registry calls: asset-io flags them outside the layer; the facade is where they belong. */
 const REGISTRY_CALLS = new Set(["adapterForId", "getAdapters"]);
 const FACADE_INTERNAL_MODULES = ["src/core/assets/bundle", "src/core/assets/asset", "src/core/assets/index-rows"];
@@ -128,7 +150,7 @@ function reasonsFor(rule: Rule): readonly string[] {
   if (rule === "adapter-import") return ["base", "deprecated"];
   if (rule === "store-sniff") return ["config", "deprecated"];
   if (rule === "facade-reexport") return ["files-view"];
-  if (rule === "facade-export" || rule === "entry-file-logic") return [];
+  if (rule === "facade-export" || rule === "entry-file-logic" || rule === "storage-sql") return [];
   return ["deprecated"];
 }
 
@@ -190,7 +212,6 @@ const IO_ALLOWED: ReadonlyArray<readonly [prefix: string, reason: Reason | "adap
   ["src/core/assets/", "adapter layer"],
   ["src/core/config/", "config"],
   ["src/storage/", "state"],
-  ["src/core/state-db.ts", "state"],
   ["src/core/file-lock.ts", "state"],
   ["src/core/common.ts", "host"],
   ["src/core/warn.ts", "host"],
@@ -209,7 +230,7 @@ const IO_ALLOWED: ReadonlyArray<readonly [prefix: string, reason: Reason | "adap
   ["src/commands/health/data-dir-usage.ts", "disk-usage"],
   ["src/commands/health/archive-usage.ts", "disk-usage"],
   ["src/commands/health/plugin-staleness.ts", "install"],
-  ["src/commands/backups-cli.ts", "state"],
+  ["src/commands/backups.ts", "state"],
   ["src/commands/completions.ts", "host"],
   ["src/output/stdout.ts", "host"],
   ["src/core/asset/stash-meta.ts", "bundle-meta"],
@@ -361,15 +382,50 @@ function isEntryFile(node: ts.Node): boolean {
   );
 }
 
-/** The text of a string literal or template (its fixed parts), or undefined for any other node. */
+function isStringAddition(node: ts.Node): node is ts.BinaryExpression {
+  return ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken;
+}
+
+/** Read fixed string and template text, keeping a placeholder for each interpolation. */
 function stringText(node: ts.Node): string | undefined {
   if (ts.isStringLiteralLike(node)) return node.text;
   if (ts.isTemplateExpression(node))
-    return [node.head, ...node.templateSpans.map((span) => span.literal)].map((part) => part.text).join(" ");
+    return [node.head, ...node.templateSpans.map((span) => span.literal)].map((part) => part.text).join("_");
+  if (isStringAddition(node)) {
+    const left = stringText(node.left);
+    const right = stringText(node.right);
+    if (left !== undefined && right !== undefined) return left + right;
+  }
   return undefined;
 }
 
-const SQL_ON_INDEX_TABLE = /\b(?:from|join|into|update|table|exists)\s+(entries|index_meta)\b/i;
+/** Match SQL-shaped literals. Anchoring after whitespace and SQL comments keeps embedded examples and prose out. */
+const SQL_HEADS = [
+  /^(SELECT)\s+[^;]+?\s+FROM\s+\S/i,
+  /^(SELECT)\s+(?:\d+|NULL|\?)(?:\s*;|\s*$)/i,
+  /^(WITH)\s+(?:RECURSIVE\s+)?\w+\s*(?:\([^)]*\)\s*)?AS\s*\(/i,
+  /^(INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM)\s+\S/i,
+  /^(UPDATE)\s+(?:OR\s+\w+\s+)?\S+\s+SET\s+[^;=]+=/i,
+  /^(CREATE\s+(?:(?:TEMP(?:ORARY)?|VIRTUAL|UNIQUE)\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)|ALTER\s+TABLE|DROP\s+(?:TABLE|INDEX|VIEW|TRIGGER))\s+\S/i,
+  /^(PRAGMA)\s+[\w.]+\s*(?:[=(;]|$)/i,
+  /^(VACUUM|ATTACH|DETACH|BEGIN|COMMIT|ROLLBACK)\s*(?:;|$|\s+(?:INTO|DATABASE|IMMEDIATE|DEFERRED|EXCLUSIVE|TRANSACTION)\b)/i,
+  /^(FROM|JOIN|INTO|TABLE|EXISTS)\s+\S+(?:\s+(?:WHERE|JOIN|ON|USING|UNION|GROUP\s+BY|ORDER\s+BY|LIMIT|VALUES|SET)\b|\s*\()/i,
+];
+
+const INDEX_TABLE_REFERENCE =
+  /\b(FROM|JOIN|INTO|UPDATE(?:\s+OR\s+\w+)?|TABLE|EXISTS)\s+(?:(?:entries|index_meta)\b|"(?:entries|index_meta)"|`(?:entries|index_meta)`|\[(?:entries|index_meta)\])(?:\s*[,;(]|\s+(?:(?:AS\s+)?\w+\s+)?(?:WHERE|JOIN|ON|USING|UNION|GROUP\s+BY|ORDER\s+BY|LIMIT|VALUES|SET)\b|(?:\s+(?:AS\s+)?\w+)?\s*$)/i;
+
+/** Strip SQL comments between tokens while preserving quoted text. */
+const SQL_COMMENTS = /('(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\])|--[^\r\n]*|\/\*[\s\S]*?\*\//g;
+
+function sqlHead(query: string): string | undefined {
+  for (const pattern of SQL_HEADS) {
+    const head = pattern.exec(query)?.[1];
+    if (head) return head.toUpperCase();
+  }
+  return undefined;
+}
+
 const MAP_KEY_METHODS = new Set(["get", "set", "has", "delete", "add"]);
 const ORDERINGS = new Set([
   ts.SyntaxKind.LessThanToken,
@@ -409,7 +465,10 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
     const inAdapterLayer = ADAPTER_LAYER.some((prefix) => file.startsWith(prefix));
     const mayImportAdapter = ADAPTER_IMPORT_LAYER.some((prefix) => file.startsWith(prefix));
     const inFacade = file.startsWith("src/core/assets/");
-    const sqlOk = ENTRIES_SQL_ALLOWED.some((prefix) => file.startsWith(prefix));
+    const inStorage = file.startsWith("src/storage/");
+    const sqlLimit = LEGACY_SQL_LIMITS.get(file);
+    const indexSqlAllowed = inFacade || file.startsWith("src/indexer/");
+    let sqlCount = 0;
     const idRule: Rule = inFacade ? "facade-adapter-id" : "adapter-id";
     const ioOk = ioAllowed(file);
     const fsFrom = fsImports(source);
@@ -419,7 +478,7 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
     const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line;
     /** Records a violation unless `// asset-io: <reason>` with a reason the rule accepts is on its line or a comment line before. */
     const report = (node: ts.Node, rule: Rule, key: string) => {
-      if (file.startsWith(MIGRATOR)) return;
+      if (file.startsWith(MIGRATOR) && rule !== "storage-sql") return;
       const line = lineOf(node);
       const reason =
         /\/\/ asset-io: ([\w-]+)/.exec(lines[line] ?? "")?.[1] ??
@@ -480,10 +539,18 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
         const target = namespaces.get(node.expression.text);
         if (target) use(target, node.name.text);
       }
-      if (!sqlOk) {
-        const sql = stringText(node);
-        const table = sql === undefined ? undefined : SQL_ON_INDEX_TABLE.exec(sql)?.[1];
-        if (table) report(node, "entries-sql", table.toLowerCase());
+      if (!inStorage) {
+        const raw = stringText(node);
+        // Count the combined string once when SQL is split over a literal concatenation.
+        if (raw !== undefined && !(isStringAddition(node.parent) && stringText(node.parent) !== undefined)) {
+          const query = raw.replace(SQL_COMMENTS, (_match, quoted: string | undefined) => quoted ?? " ").trimStart();
+          const indexReference = INDEX_TABLE_REFERENCE.exec(query)?.[1];
+          const head = sqlHead(query) ?? indexReference?.toUpperCase();
+          if (head) {
+            sqlCount++;
+            if ((indexReference && !indexSqlAllowed) || sqlCount > (sqlLimit ?? 0)) report(node, "storage-sql", head);
+          }
+        }
       }
       if (!inAdapterLayer) {
         const operand = ts.isBinaryExpression(node) ? [node.left, node.right] : [];
@@ -552,6 +619,9 @@ export function scan(root: string, adapterIds: readonly string[], exemptions: st
       ts.forEachChild(node, visit);
     };
     visit(source);
+    if (sqlLimit !== undefined && sqlCount < sqlLimit) {
+      found.push([file, "storage-sql", 1, `lower the SQL allowance from ${sqlLimit} to ${sqlCount}`]);
+    }
   }
   for (const [module, exports] of facadeExports) {
     const used = facadeUsed.get(module);
@@ -566,6 +636,10 @@ if (import.meta.main) {
   const { adapterIds } = await import("../src/core/adapter/registry");
   const exemptions: string[] = [];
   const violations = scan(repoRoot, adapterIds(), exemptions);
+  for (const file of LEGACY_SQL_LIMITS.keys()) {
+    if (!fs.existsSync(path.join(repoRoot, file)))
+      violations.push([file, "storage-sql", 1, "remove the stale SQL allowance"]);
+  }
   if (violations.length > 0) {
     console.error("lint-asset-io: asset I/O outside the adapter layer.");
     console.error("Read and write assets through src/core/assets; see scripts/lint-asset-io.ts for the rules.");

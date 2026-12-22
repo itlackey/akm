@@ -15,14 +15,13 @@ import { akmHealth } from "../../../src/commands/health";
 import { collectOpencodeMajorAdvisory } from "../../../src/commands/health/opencode-major";
 import type { HealthCheckResult } from "../../../src/commands/health/types";
 import { recordImproveRunResult } from "../../../src/commands/improve/improve-result-file";
+import type { AkmImproveResult } from "../../../src/commands/improve/improve-types";
 import { createProposal } from "../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
-import type { ImproveResultEnvelope } from "../../../src/core/improve-result";
-import type { AkmImproveResult } from "../../../src/core/improve-types";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { _setOpencodeVersionProbeForTests } from "../../../src/integrations/harnesses/opencode/version";
 import { recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
@@ -229,7 +228,7 @@ describe("a corrupt improve run (B10-36)", () => {
         scopeValue: null,
         guidance: null,
         ok: true,
-        result: { schemaVersion: 99, ok: true } as unknown as ImproveResultEnvelope,
+        result: { schemaVersion: 99, ok: true } as unknown as AkmImproveResult,
       });
     } finally {
       db.close();

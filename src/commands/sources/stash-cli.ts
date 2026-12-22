@@ -25,7 +25,6 @@ import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { isHttpUrl, resolveStashDir } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { resolveBundleWriteTarget } from "../../core/mutation-target";
 import { getRunLogDir } from "../../core/paths";
 import { clearLogFile, info, isVerbose, setLogFile, warn } from "../../core/warn";
@@ -33,6 +32,7 @@ import { requireWriteTargetPath, resolveWriteTarget } from "../../core/write-sou
 import { exportVectors } from "../../indexer/export-vectors";
 import { buildIndex, isSkippedIndexBuild, skippedIndexReport } from "../../indexer/index-build";
 import { getOutputMode } from "../../output/context";
+import { appendEvent } from "../../storage/events";
 import { pkgVersion } from "../../version";
 import {
   inferAssetName,

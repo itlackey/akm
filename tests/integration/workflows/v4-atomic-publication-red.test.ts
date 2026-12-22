@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import type { Database } from "../../../src/storage/database";
 import { readStateEvents } from "../../../src/storage/repositories/events-repository";
 import {
@@ -20,6 +19,7 @@ import {
   WorkflowRunsRepository,
   withWorkflowRunsRepo,
 } from "../../../src/storage/repositories/workflow-runs-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { canonicalJson, canonicalPlanJson, computePlanHash } from "../../../src/workflows/ir/plan-hash";
 import type { WorkflowPlan } from "../../../src/workflows/plan";
 import { WORKFLOW_PLAN_VERSION } from "../../../src/workflows/plan";

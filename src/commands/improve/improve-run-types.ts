@@ -5,7 +5,17 @@
 /** Improve's run options and stage results (a type-only leaf the stages share). */
 
 import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
-import type { EventsContext } from "../../core/events";
+import type { ResolvedWriteTarget } from "../../core/write-source";
+import type { MemoryInferenceResult, runMemoryInferencePass } from "../../indexer/passes/memory-inference";
+import type { SessionLogHarness } from "../../integrations/session-logs/types";
+import type { saveGitStash } from "../../sources/providers/git";
+import type { EventsContext } from "../../storage/events";
+import type { drainProposals } from "../proposal/drain";
+import type { DeadUrl, DeadUrlCoverage } from "../url-checker";
+import type { akmDistill } from "./distill";
+import type { collectEligibleRefs, resolveImproveScope } from "./eligibility";
+import type { AkmExtractResult, countNewExtractCandidates } from "./extract";
+import type { ResolvedImprovePlan } from "./improve-strategies";
 import type {
   AkmDistillResult,
   AkmReflectResult,
@@ -14,17 +24,7 @@ import type {
   ImproveEligibleRef,
   ImproveExecutionPlan,
   ImprovePlanGate,
-} from "../../core/improve-types";
-import type { ResolvedWriteTarget } from "../../core/write-source";
-import type { MemoryInferenceResult, runMemoryInferencePass } from "../../indexer/passes/memory-inference";
-import type { SessionLogHarness } from "../../integrations/session-logs/types";
-import type { saveGitStash } from "../../sources/providers/git";
-import type { drainProposals } from "../proposal/drain";
-import type { DeadUrl, DeadUrlCoverage } from "../url-checker";
-import type { akmDistill } from "./distill";
-import type { collectEligibleRefs, resolveImproveScope } from "./eligibility";
-import type { AkmExtractResult, countNewExtractCandidates } from "./extract";
-import type { ResolvedImprovePlan } from "./improve-strategies";
+} from "./improve-types";
 import type { applyMemoryCleanup } from "./memory/memory-improve";
 import type { akmReflect } from "./reflect";
 

@@ -6,16 +6,16 @@
  * Pure aggregation behind `akm metrics`: rows read from the stores in, the
  * {@link AkmMetricsResult} envelope out. Nothing here touches a database, the
  * clock or the config, so every section is unit-testable from plain rows.
- * `metrics-cli.ts` reads the rows and calls {@link buildMetricsResult}.
+ * `metrics.ts` reads the rows and calls {@link buildMetricsResult}.
  */
 
 import type { EventEnvelope } from "../../core/events-types";
-import type { UsageEventRow } from "../../indexer/usage/usage-events";
 import { decodeLlmUsageRecord } from "../../llm/usage-telemetry";
 import type { UtilityWithRef } from "../../storage/repositories/index-utility-repository";
 import type { SelectEventRow } from "../../storage/repositories/metrics-repository";
 import type { AssetOutcomeRow } from "../../storage/repositories/outcome-repository";
 import { decodeTaskHistoryMetadata, type TaskHistoryRow } from "../../storage/repositories/task-history-repository";
+import type { UsageEventRow } from "../../storage/repositories/usage-events-repository";
 import { computeWallTimeStats } from "../health/improve-metrics";
 import { hasTokenUsage } from "../health/llm-usage";
 import type { LlmUsageAggregate } from "../health/types-metrics";

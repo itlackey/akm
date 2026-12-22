@@ -18,13 +18,14 @@ import {
   type ResolvedWriteTarget,
   requireWriteTargetPath,
 } from "../../core/write-source";
+import { isRetireProposal, type Proposal, proposalContent } from "../../proposals/proposal-types";
 import { insertEventOnce } from "../../storage/repositories/events-repository";
 import {
   forgetImproveLedgerDecision,
   recordImproveLedgerDecision,
   reopenImproveLedgerDecision,
 } from "../../storage/repositories/improve-ledger-repository";
-import { listStateProposals, upsertProposal } from "../../storage/repositories/proposals-repository";
+import { upsertProposal } from "../../storage/repositories/proposals-repository";
 import { contentHash } from "../improve/content-hash";
 import {
   acceptedAsset,
@@ -38,7 +39,7 @@ import {
   resolveProposalWriteTarget,
   resolveRecordedProposalTarget,
 } from "./accept";
-import { isRetireProposal, type Proposal, proposalContent } from "./proposal-types";
+import { listStateProposals } from "./read-records";
 import {
   getProposal,
   listProposalsReadOnly,

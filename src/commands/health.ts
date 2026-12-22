@@ -9,6 +9,16 @@ import { loadConfig } from "../core/config/config";
 import { ConfigError, rethrowIfTestIsolationError, UsageError } from "../core/errors";
 import { classifyPathAccess, describeInaccessiblePath } from "../core/path-access";
 import { getConfigPath, getDataDir, getStateDbPathInDataDir } from "../core/paths";
+import { DURATION_UNITS, parseDuration, parseSinceToIso } from "../core/time";
+import { resolveSourceEntries, sourcePaths } from "../indexer/search/search-source";
+import { probeLlmEndpoint } from "../llm/client";
+import { type Database, openDatabase } from "../storage/database";
+import { insertEvent, verifyAndDeleteEvent } from "../storage/repositories/events-repository";
+import { getExtractOutcomeCountsSince } from "../storage/repositories/extract-sessions-repository";
+import { getAllEntries, itemRefLookup } from "../storage/repositories/index-entries-repository";
+import { queryTaskHistory } from "../storage/repositories/task-history-repository";
+import { iterateLinkedUsageEvents } from "../storage/repositories/usage-events-repository";
+import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
 import {
   classifyStateDbError,
   isStateDbCorruption,
@@ -16,16 +26,7 @@ import {
   listPendingStateMigrations,
   openStateDatabaseWithReport,
   withStateDb,
-} from "../core/state-db";
-import { DURATION_UNITS, parseDuration, parseSinceToIso } from "../core/time";
-import { resolveSourceEntries, sourcePaths } from "../indexer/search/search-source";
-import { probeLlmEndpoint } from "../llm/client";
-import { type Database, openDatabase } from "../storage/database";
-import { insertEvent } from "../storage/repositories/events-repository";
-import { getExtractOutcomeCountsSince } from "../storage/repositories/extract-sessions-repository";
-import { getAllEntries, itemRefLookup } from "../storage/repositories/index-entries-repository";
-import { queryTaskHistory } from "../storage/repositories/task-history-repository";
-import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
+} from "../storage/state-db";
 import { getStateDbFreelistInfo, runStateDbIntegrityCheck } from "../storage/state-db-integrity";
 import { pkgVersion } from "../version";
 import { collectArchiveUsageAdvisory } from "./health/archive-usage";
@@ -202,20 +203,7 @@ export function probeStateDbRoundTrip(stateDbPath: string): {
         if (insertedId === undefined) {
           return { ok: false, durationMs, error: "probe event insert did not return a row id" };
         }
-        // The round-trip matches on the exact (id, eventType, ref) triple
-        // written above, then removes the row regardless of outcome — a
-        // failed round trip must not leak a row any more than a successful
-        // one should.
-        let roundTripOk = false;
-        try {
-          const row = db
-            .prepare("SELECT 1 AS present FROM events WHERE id = ? AND event_type = ? AND ref = ?")
-            .get(insertedId, HEALTH_PROBE_EVENT, HEALTH_PROBE_REF) as { present: number } | undefined;
-          roundTripOk = row !== undefined;
-        } finally {
-          db.prepare("DELETE FROM events WHERE id = ?").run(insertedId);
-        }
-        if (!roundTripOk) {
+        if (!verifyAndDeleteEvent(db, insertedId, HEALTH_PROBE_EVENT, HEALTH_PROBE_REF)) {
           return { ok: false, durationMs, error: "probe event was not readable after append" };
         }
         return { ok: true, durationMs };
@@ -542,12 +530,7 @@ function detectTypeDirectoryDisagreements(stashRoot: string): HealthCheckResult 
 function detectIndexStateGenerationMismatch(stateDb: Database): HealthCheckResult | undefined {
   const read = readHealthIndex((indexDb): HealthCheckResult | undefined => {
     const itemRefOf = itemRefLookup(indexDb);
-    const rows = stateDb
-      .prepare<{ entry_id: number; entry_ref: string }>(
-        "SELECT DISTINCT entry_id, entry_ref FROM usage_events " +
-          "WHERE entry_id IS NOT NULL AND entry_ref IS NOT NULL AND instr(entry_ref, '//') > 0",
-      )
-      .iterate();
+    const rows = iterateLinkedUsageEvents(stateDb);
     let mismatches = 0;
     const sample: Array<{ entryId: number; entryRef: string; indexedRef: string | null }> = [];
     for (const row of rows) {

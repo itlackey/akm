@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   ApiError,
   api,
+  apiPost,
   assetSource,
   countAxis,
   matchesAssetRef,
@@ -81,7 +82,39 @@ test("conflict error retains structured code needed by the draft recovery flow",
   globalThis.fetch = async () =>
     Response.json({ ok: false, code: "ASSET_CONTENT_CHANGED", error: "Changed on disk" }, { status: 409 });
   await assert.rejects(
-    api("/desktop/file/save", {}, { content: "draft" }),
+    apiPost("/desktop/file/save", { content: "draft" }),
     (error) => error instanceof ApiError && error.code === "ASSET_CONTENT_CHANGED" && error.status === 409,
+  );
+});
+
+test("a host denial preserves its error and code without an AKM success envelope", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  globalThis.fetch = async () => Response.json({ code: "DENIED", error: "Access revoked" }, { status: 401 });
+  await assert.rejects(
+    apiPost("/desktop/file/save", { content: "draft" }),
+    (error) => error instanceof ApiError && error.code === "DENIED" && error.message === "Access revoked",
+  );
+});
+
+test("an empty command payload still sends POST", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, "/api/session/logout");
+    assert.equal(options.method, "POST");
+    assert.equal(options.body, "{}");
+    return Response.json({ ok: true });
+  };
+  assert.deepEqual(await apiPost("/session/logout", undefined), { ok: true });
+});
+
+test("a success response must carry the route envelope", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  globalThis.fetch = async () => Response.json({ ok: true, asset: { name: "Unwrapped" } });
+  await assert.rejects(
+    api("/asset"),
+    (error) => error instanceof ApiError && error.message.includes("invalid response"),
   );
 });

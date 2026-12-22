@@ -13,7 +13,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { openExistingDatabase } from "../../../src/storage/repositories/index-connection";
 import { deleteEntriesByIds } from "../../../src/storage/repositories/index-entries-repository";
@@ -21,6 +20,7 @@ import { storeLayout } from "../../../src/storage/repositories/index-layout-repo
 import { upsertEmbedding } from "../../../src/storage/repositories/index-vec-repository";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
 import { withWorkflowRunsRepo } from "../../../src/storage/repositories/workflow-runs-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { activity, assets } from "../../../src/workspace";
 import { makeConfig } from "../../_helpers/factories";
 import { writeSandboxConfig } from "../../_helpers/sandbox";
@@ -545,14 +545,16 @@ describe("visualization reads", () => {
   test("workflow reads never create or migrate state.db: absent is unavailable, behind on migrations is untouched", async () => {
     const file = getStateDbPath();
     fs.rmSync(file, { force: true });
-    expect(await out(activity.workflowRuns())).toMatchObject({ available: false, runs: [] });
+    expect(await out(activity.workflowRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
+    expect(await out(activity.taskRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
     await expectAkmError(() => activity.workflowRun({ id: "any" }), { kind: "not-found", code: "WORKFLOW_NOT_FOUND" });
     expect(fs.existsSync(file)).toBe(false);
     // A database no migration has run on yet: read as unavailable, left exactly as it was.
     fs.mkdirSync(path.dirname(file), { recursive: true });
     new Database(file).close();
     const before = fs.readFileSync(file);
-    expect(await out(activity.workflowRuns())).toMatchObject({ available: false, runs: [] });
+    expect(await out(activity.workflowRuns())).toMatchObject({ available: false, reason: "needs-migration", runs: [] });
+    expect(await out(activity.taskRuns())).toMatchObject({ available: false, reason: "needs-migration", runs: [] });
     await expectAkmError(() => activity.workflowRun({ id: "any" }), { kind: "not-found" });
     expect(fs.readFileSync(file).equals(before)).toBe(true);
   });

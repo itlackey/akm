@@ -34,6 +34,25 @@ const failed = (error: unknown) => {
   return fail(status, code, message);
 };
 
+type OmittedJsonValue = undefined | symbol | ((...args: never[]) => unknown);
+
+/** The JSON payload of an operation after the route copies its enumerable data. */
+export type JsonPayload<T> = T extends OmittedJsonValue
+  ? undefined
+  : T extends bigint
+    ? never
+    : T extends Date | ReadonlyMap<unknown, unknown> | ReadonlySet<unknown>
+      ? Record<string, never>
+      : T extends readonly unknown[]
+        ? {
+            [K in keyof T]:
+              | Exclude<JsonPayload<T[K]>, undefined>
+              | (undefined extends JsonPayload<T[K]> ? null : never);
+          }
+        : T extends object
+          ? { [K in keyof T as K extends symbol ? never : K]: JsonPayload<T[K]> }
+          : T;
+
 // Operations return plain JSON-safe data (no bigint, no envelope).
 export const success = (data: unknown) => Response.json({ ok: true, data: scrubUrlCredentials(data) });
 /** A response that returns literal bytes (a file's text, an explicit reveal): not scrubbed and never cached. */

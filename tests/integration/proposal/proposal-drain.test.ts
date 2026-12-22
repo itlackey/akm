@@ -19,19 +19,19 @@ import {
   getProposal,
   listProposals,
   type Proposal,
-  proposalContent,
   proposalContentHash,
   recordGateDecision,
 } from "../../../src/commands/proposal/repository";
 import { writeAssets } from "../../../src/core/assets/write";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../../src/core/config/config";
-import type { EventsContext } from "../../../src/core/events";
-import { openStateDatabase, withStateDb } from "../../../src/core/state-db";
 import { writeTargetAt } from "../../../src/core/write-source";
 import type { RunnerSpec } from "../../../src/integrations/agent/runner";
 import type { ChatCompletionConfig } from "../../../src/llm/client";
+import { proposalContent } from "../../../src/proposals/proposal-types";
+import type { EventsContext } from "../../../src/storage/events";
 import { getImproveLedgerRow } from "../../../src/storage/repositories/improve-ledger-repository";
+import { openStateDatabase, withStateDb } from "../../../src/storage/state-db";
 import { harnessCalls, promptOf, writeFakeHarness } from "../../_helpers/engine-stubs";
 import { makeConfig } from "../../_helpers/factories";
 import { testLlmRunner } from "../../_helpers/llm-runner";
@@ -1199,7 +1199,7 @@ describe("drainProposals — terminal transition ordering", () => {
       fakeReject(),
     );
 
-    const { openStateDatabase } = await import("../../../src/core/state-db");
+    const { openStateDatabase } = await import("../../../src/storage/state-db");
     const db = openStateDatabase();
     try {
       db.prepare("UPDATE proposals SET content = content || ? WHERE id = ?").run("\nchanged", deferred.id);
@@ -1236,7 +1236,7 @@ describe("drainProposals — queue-mode staged accept (FIX 7)", () => {
     expect(result.deferred).toEqual([]);
 
     // No triage_deferred "left unresolved" event should be present.
-    const { readEvents } = await import("../../../src/core/events");
+    const { readEvents } = await import("../../../src/storage/events");
     const { events } = readEvents({ type: "triage_deferred" }, ctx);
     expect(events).toEqual([]);
   });

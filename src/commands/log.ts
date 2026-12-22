@@ -16,9 +16,9 @@ import { makeBundleRef, parseBundleRef } from "../core/asset/asset-ref";
 import { lookupAsset, qualifyRef } from "../core/assets/read";
 import { loadConfig } from "../core/config/config";
 import { ConfigError, UsageError } from "../core/errors";
-import { type EventsContext, readEvents } from "../core/events";
 import type { EventEnvelope } from "../core/events-types";
 import { parseSinceToIso } from "../core/time";
+import { type EventsContext, readEvents } from "../storage/events";
 
 export interface EventsListOptions {
   since?: string;

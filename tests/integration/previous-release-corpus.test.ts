@@ -96,6 +96,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { akmHealth } from "../../src/commands/health";
+import { listStateProposals } from "../../src/commands/proposal/read-records";
 import { createProposal as createProposalImpl } from "../../src/commands/proposal/repository";
 import { akmTasksSync, akmTasksSyncPlan } from "../../src/commands/tasks/tasks";
 import { stateBundleId } from "../../src/core/bundle-at-dir";
@@ -107,8 +108,8 @@ import {
   resetConfigCache,
   updateConfig,
 } from "../../src/core/config/config";
+import { belowFloorRemedy } from "../../src/core/migration-floor";
 import { getCacheDir, getConfigPath, getDbPath } from "../../src/core/paths";
-import { openStateDatabase } from "../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests, resetQuiet, setQuiet } from "../../src/core/warn";
 import { buildIndex } from "../../src/indexer/index-build";
 import { persistDirRecords } from "../../src/indexer/index-persist";
@@ -116,7 +117,6 @@ import { openUsableIndex } from "../../src/indexer/index-readiness";
 import { deriveEntryProvenance } from "../../src/indexer/installations";
 import { generateEmbeddingsForDb } from "../../src/indexer/materialize-embeddings";
 import { _setEmbedderForTests } from "../../src/llm/embedder";
-import { belowFloorRemedy } from "../../src/migrate/floor";
 import { runMigration } from "../../src/migrate/run";
 import { taskRoots } from "../../src/migrate/steps/task-v5/task-v5-migrate";
 import {
@@ -131,8 +131,8 @@ import { countLinksByKind, readEntryLinks } from "../../src/storage/repositories
 import { getMeta, setMeta } from "../../src/storage/repositories/index-meta-repository";
 import { VACUUM_PENDING_META } from "../../src/storage/repositories/index-schema";
 import { getEmbeddingCount } from "../../src/storage/repositories/index-vec-repository";
-import { listStateProposals } from "../../src/storage/repositories/proposals-repository";
 import { upsertTaskHistory } from "../../src/storage/repositories/task-history-repository";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { setSchedulerRefEnabled } from "../../src/tasks/activation-config";
 import { CRON_BACKEND, type CronExec, type CronExecResult } from "../../src/tasks/backends/cron";
 import { readTaskHistory } from "../../src/tasks/run/task-history";
@@ -614,7 +614,9 @@ describe("previous-release corpus — upgrade must not break reads", () => {
           const listDb = openStateDatabase();
           try {
             expect(() => {
-              listed = listStateProposals(listDb, { bundleId: stateBundleId(path.resolve(stash)) });
+              listed = listStateProposals(listDb, {
+                bundleId: stateBundleId(path.resolve(stash)),
+              });
             }).not.toThrow();
           } finally {
             listDb.close();

@@ -14,8 +14,8 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { openIndexDatabase } from "../../../src/storage/repositories/index-connection";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
@@ -35,14 +35,9 @@ const ALLOWED: Record<string, string> = {
 
 /** The persisted record types: the file that declares each. */
 const RECORD_TYPES: Record<string, string[]> = {
-  "src/commands/proposal/proposal-types.ts": [
-    "Proposal",
-    "ProposalChange",
-    "RetireAcceptIntent",
-    "RetiredArchiveRecord",
-  ],
-  "src/core/improve-types.ts": ["ArchivedMemoryCleanupRecord"],
-  "src/core/adapter/types.ts": ["IndexDocument"],
+  "src/proposals/proposal-types.ts": ["Proposal", "ProposalChange", "RetireAcceptIntent", "RetiredArchiveRecord"],
+  "src/commands/improve/improve-types.ts": ["ArchivedMemoryCleanupRecord"],
+  "src/core/asset/index-document.ts": ["IndexDocument"],
   "src/tasks/scheduler-binding.ts": ["InstalledSchedulerBinding"],
 };
 

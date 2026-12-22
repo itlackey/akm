@@ -6,9 +6,9 @@ import path from "node:path";
 import { akmCurate } from "../../src/commands/read/curate";
 import { akmSearch } from "../../src/commands/read/search";
 import { saveConfig } from "../../src/core/config/config";
-import { openStateDatabase } from "../../src/core/state-db";
 import { akmIndex } from "../../src/indexer/indexer";
 import * as indexConnection from "../../src/storage/repositories/index-connection";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

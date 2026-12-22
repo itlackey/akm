@@ -16,7 +16,7 @@ import { getCacheDir } from "../../core/paths";
 import { gitBundleCheckout } from "../../sources/providers/git-checkout";
 import { parseGitRepoUrl } from "../../sources/providers/git-provider";
 import { followedBranch } from "../../sources/providers/git-pull";
-import { readBundleGitStatus } from "../../workspace/git-read";
+import { readBundleGitStatus } from "../../sources/providers/git-read";
 import type { HealthCheckResult } from "./types";
 
 export async function collectBundleCheckoutsCheck(

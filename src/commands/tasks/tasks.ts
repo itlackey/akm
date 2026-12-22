@@ -413,12 +413,12 @@ function stepTaskRunner(scheduled: boolean): NonNullable<RunTaskOptions["taskSte
   };
 }
 
-export interface TasksActivationResult {
+export type TasksActivationResult = {
   readonly ref: string;
   readonly enabled: boolean;
   readonly changed: boolean;
   readonly sync: TasksSyncResult;
-}
+};
 
 function resolveTaskActivation(
   ref: string,

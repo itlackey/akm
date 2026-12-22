@@ -31,39 +31,45 @@
  */
 
 import fs from "node:fs";
-import type { TasksSyncResult } from "../commands/tasks/tasks";
-import { buildIndex } from "../indexer/index-build";
-import { renameUsageEventRefs } from "../indexer/usage/usage-events";
-import { readLockfile, renameLockEntry } from "../integrations/lockfile";
-import { moveBundleCheckout } from "../sources/providers/git-checkout";
-import { renameStateBundleId } from "../storage/bundle-id-columns";
-import { renameEventRefs } from "../storage/repositories/events-repository";
-import { renameImproveLedgerRefs } from "../storage/repositories/improve-ledger-repository";
+import { bundleRefToString, parseBundleRef } from "../../core/asset/asset-ref";
+import { findAsset } from "../../core/assets/read";
+import { validateExplicitBundleName } from "../../core/bundle-id";
+import { resolveStashDir } from "../../core/common";
+import type { AkmConfig, BundleConfigEntry } from "../../core/config/config";
+import { loadConfig, mutateConfig } from "../../core/config/config";
+import { NotFoundError, UsageError } from "../../core/errors";
+import { getDbPath } from "../../core/paths";
+import { buildIndex } from "../../indexer/index-build";
+import { readLockfile, renameLockEntry } from "../../integrations/lockfile";
+import { moveBundleCheckout } from "../../sources/providers/git-checkout";
+import { renameStateBundleId } from "../../storage/bundle-id-columns";
+import { renameEventRefs } from "../../storage/repositories/events-repository";
+import { renameImproveLedgerRefs } from "../../storage/repositories/improve-ledger-repository";
 import {
   closeDatabase,
   openIndexDatabase,
   openReadonlyExistingDatabase,
-} from "../storage/repositories/index-connection";
-import { getRefsAndFilesByBundle, renameEntriesBundleId } from "../storage/repositories/index-entries-repository";
-import { renameAssetOutcomeRefs } from "../storage/repositories/outcome-repository";
-import { countProposalsForBundleRename, renameProposalsBundleRef } from "../storage/repositories/proposals-repository";
-import { renameAssetSalienceRefs } from "../storage/repositories/salience-repository";
+} from "../../storage/repositories/index-connection";
+import { getRefsAndFilesByBundle, renameEntriesBundleId } from "../../storage/repositories/index-entries-repository";
+import { renameAssetOutcomeRefs } from "../../storage/repositories/outcome-repository";
+import {
+  countProposalsForBundleRename,
+  renameProposalsBundleRef,
+} from "../../storage/repositories/proposals-repository";
+import { renameAssetSalienceRefs } from "../../storage/repositories/salience-repository";
 import {
   countTaskHistoryTargetRefs,
   renameTaskHistoryTargetRefs,
-} from "../storage/repositories/task-history-repository";
-import { countWorkflowRunRefsForRename, renameWorkflowRunRefs } from "../storage/repositories/workflow-runs-repository";
-import { selectBackend } from "../tasks/backends";
-import type { InstalledSchedulerBinding, SchedulerBackend } from "../tasks/backends/types";
-import { bundleRefToString, parseBundleRef } from "./asset/asset-ref";
-import { findAsset } from "./assets/read";
-import { validateExplicitBundleName } from "./bundle-id";
-import { resolveStashDir } from "./common";
-import type { AkmConfig, BundleConfigEntry } from "./config/config";
-import { loadConfig, mutateConfig } from "./config/config";
-import { NotFoundError, UsageError } from "./errors";
-import { getDbPath } from "./paths";
-import { getStateDbPath, withStateDb } from "./state-db";
+} from "../../storage/repositories/task-history-repository";
+import { renameUsageEventRefs } from "../../storage/repositories/usage-events-repository";
+import {
+  countWorkflowRunRefsForRename,
+  renameWorkflowRunRefs,
+} from "../../storage/repositories/workflow-runs-repository";
+import { getStateDbPath, withStateDb } from "../../storage/state-db";
+import { selectBackend } from "../../tasks/backends";
+import type { InstalledSchedulerBinding, SchedulerBackend } from "../../tasks/backends/types";
+import type { TasksSyncResult } from "../tasks/tasks";
 
 export interface BundleRenamePlan {
   oldId: string;
@@ -315,11 +321,8 @@ async function removeStaleNativeSchedulerRows(sched: SchedulerBackend, oldId: st
  * a `applied: false` result the caller renders as the plan. `deps.backend`
  * lets a caller (tests) inject a fake scheduler backend instead of the real
  * OS one `selectBackend()` would otherwise pick. `deps.syncTasks` is how the
- * caller runs the post-rename `akmTasksSync` — `src/core` sits below
- * `src/commands` (see `src/core/improve-types.ts`'s note on the same
- * direction), so this module never imports `akmTasksSync` itself; the real
- * caller (`akm bundle rename`'s command handler) always supplies it, and is
- * required so a missing wire-up is a type error, not a silently skipped sync.
+ * caller provides the post-rename task sync. The `akm bundle rename`
+ * handler supplies `akmTasksSync`.
  */
 export async function renameBundle(
   oldId: string,

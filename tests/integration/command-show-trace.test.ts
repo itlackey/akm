@@ -2,13 +2,13 @@
 // their indexed type and entry name, built from the refs the dispatch holds.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { AkmConfig } from "../../src/core/config/config-types";
-import { readEvents } from "../../src/core/events";
 import {
   type CommandExecutionSourceLoader,
   dispatchPreparedCommandInvocation,
   prepareCommandInvocation,
 } from "../../src/execution/command-execution";
 import { createAdapterRenderedExecutionSource } from "../../src/execution/source";
+import { readEvents } from "../../src/storage/events";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

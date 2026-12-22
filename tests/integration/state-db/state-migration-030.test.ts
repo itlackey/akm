@@ -13,11 +13,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { STATE_MIGRATIONS } from "../../../src/core/state/migrations";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { openDatabase } from "../../../src/storage/database";
 import { listUsageEventRows } from "../../../src/storage/repositories/metrics-repository";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
+import { STATE_MIGRATIONS } from "../../../src/storage/state/migrations";
+import { openStateDatabase } from "../../../src/storage/state-db";
 
 const MIGRATION_ID = "030-usage-events-created-at-index";
 const roots: string[] = [];

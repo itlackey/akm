@@ -12,11 +12,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { STATE_BASELINE_IDS, STATE_MIGRATIONS } from "../../../src/core/state/migrations";
-import { listPendingStateMigrations, openStateDatabase } from "../../../src/core/state-db";
-import { belowFloorRemedy, MIGRATION_FLOOR } from "../../../src/migrate/floor";
+import { belowFloorRemedy, MIGRATION_FLOOR } from "../../../src/core/migration-floor";
 import { type Database, openDatabase } from "../../../src/storage/database";
 import { runMigrations } from "../../../src/storage/sqlite-migrations";
+import { STATE_BASELINE_IDS, STATE_MIGRATIONS } from "../../../src/storage/state/migrations";
+import { listPendingStateMigrations, openStateDatabase } from "../../../src/storage/state-db";
 
 const FIXTURE = fs.readFileSync(
   path.join(import.meta.dir, "../../fixtures/previous-release-corpus/state-v0.9.32.sql"),

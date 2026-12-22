@@ -4,6 +4,7 @@
 
 import { createHash } from "node:crypto";
 import { computeNormalizedContentHash, parseFrontmatter } from "../../core/asset/frontmatter";
+import { type Proposal, proposalContent } from "../../proposals/proposal-types";
 
 /** The markdown body with its frontmatter removed, trimmed (the raw text when it does not parse). */
 export function stripFrontmatterBody(raw: string): string {
@@ -29,4 +30,9 @@ export function contentHash(content: string | Uint8Array, mode: "raw" | "body" |
   if (mode === "raw") return createHash("sha256").update(content).digest("hex");
   const text = typeof content === "string" ? content : Buffer.from(content).toString("utf8");
   return mode === "body" ? contentHash(stripFrontmatterBody(text)) : computeNormalizedContentHash(text);
+}
+
+/** Compare proposed bodies independently of their frontmatter. */
+export function proposalBodyHash(proposal: Proposal): string {
+  return contentHash(proposalContent(proposal), "body");
 }

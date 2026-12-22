@@ -31,9 +31,9 @@ import {
 } from "../../../core/content-safety";
 import { detectTruncatedDescription, TRUNCATION_TRAILING_WORDS } from "../../../core/text-truncation";
 import { REFLECT_TRUNCATION_MARKER } from "../../../integrations/agent/prompts";
+import type { ProposalValidator } from "../../../proposals/proposal-types";
+import { proposalPreviewContent } from "../../../proposals/proposal-types";
 import { splitFrontmatter } from "../../improve/reflect-noise";
-import type { ProposalValidator } from "../proposal-types";
-import { proposalContent } from "../proposal-types";
 
 /** The asset name a ref names, lower-cased — what the "just restates the ref" checks compare. */
 function refNameTail(inputRef: string): string {
@@ -209,7 +209,7 @@ const descriptionQualityValidator: ProposalValidator = {
     if (typeof proposal.payload?.content !== "string" || proposal.payload.content.trim() === "") return [];
     let fm: Record<string, unknown>;
     try {
-      fm = parseFrontmatter(proposalContent(proposal)).data as Record<string, unknown>;
+      fm = parseFrontmatter(proposalPreviewContent(proposal)).data as Record<string, unknown>;
     } catch {
       return [];
     }
@@ -279,11 +279,11 @@ const lessonContentQualityValidator: ProposalValidator = {
     if (typeof proposal.payload?.content !== "string") return [];
     let fm: Record<string, unknown>;
     try {
-      fm = parseFrontmatter(proposalContent(proposal)).data as Record<string, unknown>;
+      fm = parseFrontmatter(proposalPreviewContent(proposal)).data as Record<string, unknown>;
     } catch {
       return [];
     }
-    return lessonQualityIssues(fm, proposalContent(proposal), proposal.ref).map((issue) => ({
+    return lessonQualityIssues(fm, proposalPreviewContent(proposal), proposal.ref).map((issue) => ({
       kind: issue.kind,
       message: `Lesson proposal ${proposal.id} (${proposal.ref})${issue.text}`,
       ...(issue.severity ? { severity: issue.severity } : {}),
@@ -317,7 +317,7 @@ const reflectSizeGuardValidator: ProposalValidator = {
   validate(proposal, ctx) {
     const sourceBody = splitFrontmatter(ctx.source?.content ?? "").body;
     const proposedBody =
-      typeof proposal.payload?.content === "string" ? splitFrontmatter(proposalContent(proposal)).body : "";
+      typeof proposal.payload?.content === "string" ? splitFrontmatter(proposalPreviewContent(proposal)).body : "";
     const outcome = checkReflectSize(sourceBody, proposedBody);
     if (outcome.ok) return [];
     const pct = (outcome.ratio * 100).toFixed(0);
@@ -347,7 +347,7 @@ const reflectTruncationMarkerValidator: ProposalValidator = {
     return proposal.source === "reflect" && typeof proposal.payload?.content === "string";
   },
   validate(proposal) {
-    if (!proposalContent(proposal).includes(REFLECT_TRUNCATION_MARKER)) return [];
+    if (!proposalPreviewContent(proposal).includes(REFLECT_TRUNCATION_MARKER)) return [];
     return [
       {
         kind: "reflect-truncation-marker-leak",
@@ -364,7 +364,7 @@ const redactedContentValidator: ProposalValidator = {
     return typeof proposal.payload?.content === "string";
   },
   validate(proposal) {
-    if (!containsRedactedContent(proposalContent(proposal))) return [];
+    if (!containsRedactedContent(proposalPreviewContent(proposal))) return [];
     return [
       {
         kind: "redacted-content",
@@ -385,7 +385,7 @@ const reflectPromptScaffoldingValidator: ProposalValidator = {
     return proposal.source === "reflect" && typeof proposal.payload?.content === "string";
   },
   validate(proposal) {
-    if (!containsReflectPromptScaffolding(proposalContent(proposal))) return [];
+    if (!containsReflectPromptScaffolding(proposalPreviewContent(proposal))) return [];
     return [
       {
         kind: "reflect-prompt-scaffolding",

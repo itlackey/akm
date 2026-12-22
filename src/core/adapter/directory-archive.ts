@@ -31,9 +31,10 @@ import path from "node:path";
 import { makeBundleRef } from "../asset/asset-ref";
 import { assembleAsset } from "../asset/asset-serialize";
 import { parseFrontmatter } from "../asset/frontmatter";
-import { toPosix, writeFileAtomic } from "../common";
+import { writeFileAtomic } from "../common";
 import { NotFoundError, UsageError } from "../errors";
 import { checkGitPathSafety, isGitBackedStash } from "../git-path-safety";
+import { toPosix } from "../recognition-util";
 import { warn } from "../warn";
 import type { RetireNote } from "./bundle-adapter";
 

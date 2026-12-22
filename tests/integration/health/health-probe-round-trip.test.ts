@@ -16,7 +16,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { probeStateDbRoundTrip } from "../../../src/commands/health";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 function countEventsTable(): number {

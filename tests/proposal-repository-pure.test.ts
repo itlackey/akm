@@ -4,7 +4,6 @@
 
 import { describe, expect, test } from "bun:test";
 import { formatRetireDiff, formatUnifiedDiff } from "../src/commands/proposal/diff-format";
-import { proposalWaitingSince } from "../src/commands/proposal/proposal-types";
 // Import directly from the relocated module (the proposals repository split
 // out of `validators/proposals.ts`).
 import {
@@ -13,11 +12,17 @@ import {
   PROPOSAL_SOURCES,
 } from "../src/commands/proposal/repository";
 import { validateProposal } from "../src/commands/proposal/validators/proposals";
+import { isLegacyProposalRef } from "../src/proposals/legacy-records";
+import { proposalWaitingSince } from "../src/proposals/proposal-types";
 import {
-  isLegacyProposalRef,
-  proposalRowToProposal,
+  type ProposalRow,
   proposalToRowValues,
+  proposalRowToProposal as readProposalRow,
 } from "../src/storage/repositories/proposals-repository";
+
+function proposalRowToProposal(row: ProposalRow) {
+  return readProposalRow(row, () => () => undefined);
+}
 
 const historicalRow = {
   id: "historical",

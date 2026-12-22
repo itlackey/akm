@@ -24,6 +24,7 @@ import {
   resolveImproveScope,
 } from "../../../../src/commands/improve/eligibility";
 import { akmImprove } from "../../../../src/commands/improve/improve";
+import type { AkmDistillResult, AkmReflectResult } from "../../../../src/commands/improve/improve-types";
 import { stateKey } from "../../../../src/commands/improve/ledger";
 import { buildSnapshotManifest } from "../../../../src/commands/improve/preparation";
 import type { AssetSalienceRow } from "../../../../src/commands/improve/salience";
@@ -35,17 +36,16 @@ import {
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import { saveConfig } from "../../../../src/core/config/config";
 import type { ConfigError } from "../../../../src/core/errors";
-import { appendEvent, readEvents } from "../../../../src/core/events";
-import type { AkmDistillResult, AkmReflectResult } from "../../../../src/core/improve-types";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import { _setWarnSinkForTests } from "../../../../src/core/warn";
 import { akmIndex } from "../../../../src/indexer/indexer";
+import { appendEvent, readEvents } from "../../../../src/storage/events";
 import {
   type ImproveLedgerOutcome,
   recordImproveLedger,
 } from "../../../../src/storage/repositories/improve-ledger-repository";
 import { closeDatabase, openExistingDatabase } from "../../../../src/storage/repositories/index-connection";
 import { getAllEntries } from "../../../../src/storage/repositories/index-entries-repository";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { withImproveAutonomy, withTestImproveLlm } from "../../../_helpers/improve-config";
 import { type IsolatedAkmStorage, mutateScopedEnv, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 

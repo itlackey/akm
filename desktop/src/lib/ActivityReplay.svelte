@@ -20,7 +20,7 @@
   import { onDestroy } from "svelte";
   import { api, appHref } from "./client";
   import { FAMILIES } from "./graph-model";
-  import { buildOverview, groupsOf, mindMap, type Overview, type OverviewPayload } from "./library-overview";
+  import { buildOverview, groupsOf, mindMap, type Overview } from "./library-overview";
   import { searchHref } from "./library-model";
   import MindMap from "./MindMap.svelte";
   import SimilarityMap from "./SimilarityMap.svelte";
@@ -43,7 +43,6 @@
     stepsOf,
     totalsAt,
     truncationNote,
-    type UsageEventRow,
     unplacedEvents,
     usedList,
   } from "./replay-model";
@@ -210,7 +209,7 @@
   let generation = 0;
   let overviewOnce: Promise<Overview | null> | null = null;
   async function readOverview(): Promise<Overview | null> {
-    const payload = await api<OverviewPayload>("/graph");
+    const payload = await api("/graph");
     if (!payload.available) {
       unavailable = payload.note;
       return null;
@@ -224,15 +223,7 @@
     pause();
     try {
       overviewOnce ??= readOverview();
-      const [built, events] = await Promise.all([
-        overviewOnce,
-        api<{
-          available: boolean;
-          window: { since: string; until: string };
-          truncated: boolean;
-          events: UsageEventRow[];
-        }>("/events", { since: period }),
-      ]);
+      const [built, events] = await Promise.all([overviewOnce, api("/events", { since: period })]);
       if (mine !== generation) return;
       if (!built) return;
       unavailable =

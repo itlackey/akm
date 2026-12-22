@@ -3,11 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The state.db schema migration registry. It starts with the baseline: the
-// schema an install at the migration floor (akm 0.9.32, `src/migrate/floor.ts`)
+// schema an install at the migration floor (akm 0.9.32, `src/core/migration-floor.ts`)
 // has after its 29 migrations, created in one step. The baseline keeps those 29
 // ledger ids, so a database at the floor matches this registry unchanged and a
 // fresh one records the same ledger. A ledger shorter than the baseline is
-// below the floor and refused (`src/core/state-db.ts`). Migrations after the
+// below the floor and refused (`src/storage/state-db.ts`). Migrations after the
 // baseline are APPENDED and an id is NEVER renumbered or reordered (that would
 // corrupt the schema_migrations ledger on deployed databases). A migration only
 // adds: it takes away no table or column, and a column it adds to an existing
@@ -16,7 +16,7 @@
 // (tests/contracts/state-migrations-only-add.test.ts). The shared runner at
 // src/storage/sqlite-migrations.ts applies them in array order.
 
-import { assertMigrationRegistry, type Migration } from "../../storage/sqlite-migrations";
+import { assertMigrationRegistry, type Migration } from "../sqlite-migrations";
 
 /** The ledger of a database at the migration floor: the ids akm 0.9.32 had applied, in order. */
 export const STATE_BASELINE_IDS: readonly string[] = [
@@ -349,7 +349,7 @@ export const STATE_MIGRATIONS: readonly Migration[] = [
   // id now (`bundle_id`, the config name), so a row follows the bundle when its
   // directory moves. Every value is copied as it was, a root; the state opener
   // rewrites each root to its bundle's id once it has the config in hand
-  // (`convertPathBundleIds`, src/core/state-db.ts), because a migration cannot
+  // (`convertPathBundleIds`, src/storage/state-db.ts), because a migration cannot
   // read config. The column is renamed in place, which keeps the rows, the
   // ledger's primary key and the indexes; the two indexes are recreated under
   // names that say what they hold.

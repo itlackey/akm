@@ -12,8 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmSearch } from "../../src/commands/read/search";
 import { resetConfigCache } from "../../src/core/config/config";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { akmIndex } from "../../src/indexer/indexer";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

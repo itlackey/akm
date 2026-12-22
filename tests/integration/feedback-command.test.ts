@@ -4,14 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { renderReflectPromptPreview } from "../../src/commands/improve/reflect";
 import { loadConfig, saveConfig } from "../../src/core/config/config";
-import { readEvents } from "../../src/core/events";
 import { getDbPath } from "../../src/core/paths";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { _resetWarnOnceForTests } from "../../src/core/warn";
 import { akmIndex, recomputeUtilityScores } from "../../src/indexer/indexer";
 import { resolveSourceEntries } from "../../src/indexer/search/search-source";
+import { readEvents } from "../../src/storage/events";
 import { closeDatabase, openIndexDatabase } from "../../src/storage/repositories/index-connection";
 import { getUtilityScore, upsertUtilityScore } from "../../src/storage/repositories/index-utility-repository";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { runCliCapture } from "../_helpers/cli";
 import { withTestImproveLlm } from "../_helpers/improve-config";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../_helpers/sandbox";
@@ -308,7 +308,7 @@ describe("akm feedback", () => {
 
     // Read events.jsonl directly and verify the note was persisted in metadata.
     // WI-8.5b: the feedback event keys on the resolved entry's item_ref.
-    const { readEvents } = await import("../../src/core/events");
+    const { readEvents } = await import("../../src/storage/events");
     const { events } = readEvents({ type: "feedback", ref: "stash//memories/deployment-notes" });
     expect(events.length).toBeGreaterThan(0);
     const md = (events.at(-1)?.metadata ?? {}) as Record<string, unknown>;

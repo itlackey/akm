@@ -34,8 +34,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse as yamlParse } from "yaml";
 import { resetConfigCache } from "../../../src/core/config/config";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { runCliCapture } from "../../_helpers/cli";
 import {
   type IsolatedAkmStorage,

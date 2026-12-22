@@ -12,7 +12,7 @@
  * The READ side carries no legacy-vocabulary mapping: `task_history` is
  * DB-owned data, so the remap to the current vocabulary is a one-time schema
  * migration (`025-task-history-vocabulary-backfill` in
- * src/core/state/migrations.ts) rather than a read-side shim run forever.
+ * src/storage/state/migrations.ts) rather than a read-side shim run forever.
  * Every row this function sees carries the current vocabulary's `target_kind`
  * strings; the null fallbacks still apply (workflow `ref` falls back to `""`,
  * the command arm's `engine` falls back to `null`).
@@ -26,7 +26,6 @@
 
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { rethrowIfTestIsolationError } from "../../core/errors";
-import { withStateDb } from "../../core/state-db";
 import { warn } from "../../core/warn";
 import {
   decodeTaskHistoryMetadata,
@@ -35,6 +34,7 @@ import {
   type TaskHistoryRow,
   upsertTaskHistory,
 } from "../../storage/repositories/task-history-repository";
+import { withStateDb } from "../../storage/state-db";
 import { classifyAttempt, hereNow } from "./attempt-liveness";
 import type { TaskRunResult, TaskRunStatus } from "./task-result";
 

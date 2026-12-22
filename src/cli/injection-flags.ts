@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { ArgsDef } from "citty";
+import { getParsedInvocation, type ParsedInvocation, withoutFlags } from "../core/invocation";
 import { type ResolvedInjections, resolveInjectionRefs } from "../execution/env/injection";
-import { getParsedInvocation, type ParsedInvocation, withoutFlags } from "./invocation";
 
 export const INJECTION_ARGS = {
   env: {

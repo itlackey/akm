@@ -11,10 +11,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmShowUnified } from "../../src/commands/read/show";
 import { getDbPath } from "../../src/core/paths";
-import { getStateDbPath, withStateDb } from "../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
 import { akmIndex } from "../../src/indexer/indexer";
 import { openDatabase } from "../../src/storage/database";
+import { getStateDbPath, withStateDb } from "../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 import { withSeam } from "../_helpers/seams";
 

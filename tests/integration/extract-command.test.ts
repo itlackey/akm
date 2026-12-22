@@ -16,7 +16,7 @@ import {
   resolveStandaloneExtractPlan,
 } from "../../src/commands/improve/extract";
 import { EXTRACT_JSON_SCHEMA } from "../../src/commands/improve/extract-prompt";
-import { akmMetrics } from "../../src/commands/metrics/metrics-cli";
+import { akmMetrics } from "../../src/commands/metrics/metrics";
 import { akmProposalAccept } from "../../src/commands/proposal/proposal";
 import * as proposalRepository from "../../src/commands/proposal/repository";
 import { listProposals } from "../../src/commands/proposal/repository";
@@ -26,8 +26,6 @@ import { stateBundleId } from "../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../src/core/config/config";
 import { ImproveProcessConfigSchema, ImproveProfileConfigSchema } from "../../src/core/config/config-schema";
 import { TransientError, UsageError } from "../../src/core/errors";
-import { appendEvent, readEvents } from "../../src/core/events";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { detectTruncatedDescription } from "../../src/core/text-truncation";
 import { ClaudeCodeProvider } from "../../src/integrations/harnesses/claude/session-log";
 import { CodexProvider } from "../../src/integrations/harnesses/codex/session-log";
@@ -38,12 +36,14 @@ import type {
   SessionRef,
   SessionSummary,
 } from "../../src/integrations/session-logs/types";
+import { appendEvent, readEvents } from "../../src/storage/events";
 import {
   getExtractedSession,
   getExtractedSessionsMap,
   upsertExtractedSession,
 } from "../../src/storage/repositories/extract-sessions-repository";
 import { recordImproveLedger } from "../../src/storage/repositories/improve-ledger-repository";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { codexMessage, writeCodexRollout } from "../_helpers/codex-rollout";
 import { durableItemRef } from "../_helpers/durable-ref";
 import { rejectJsonSchemaOn } from "../_helpers/json-schema-endpoint";

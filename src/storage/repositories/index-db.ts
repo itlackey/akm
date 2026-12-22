@@ -2,10 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import type { Database } from "../database";
+import { getDbPath } from "../../core/paths";
+import { type Database, openDatabase } from "../database";
 import { resolveStorageLocations } from "../locations";
 import { withManagedDb } from "../managed-db";
 import { openExistingDatabase, openReadonlyIndexOrRefuse } from "./index-connection";
+import { getEntryCountByType } from "./index-entries-repository";
 
 /**
  * Busy-timeout (ms) for read-path telemetry writers. Small on purpose: a
@@ -34,7 +36,7 @@ export interface WithIndexDbOptions {
  * Scoped-resource (loan pattern) helper for the index database (`index.db`).
  *
  * This is the `index.db` twin of the state.db loan helpers ({@link
- * ../../core/state-db withStateDb} / {@link ./workflow-runs-repository
+ * ../state-db withStateDb} / {@link ./workflow-runs-repository
  * withWorkflowRunsRepo}): it opens the index
  * database bound to {@link StorageLocations.indexDb}, runs `fn` against the live
  * {@link Database}, and closes the connection exactly once when `fn` returns —
@@ -71,4 +73,15 @@ export function withIndexDb<T>(fn: (db: Database) => T, opts?: WithIndexDbOption
       return fn(db);
     },
   );
+}
+
+/** The usage report reads the existing index with a short lock wait. */
+export function readIndexUsageCounts(): Record<string, number> {
+  const db = openDatabase(getDbPath(), { readonly: true, create: false });
+  try {
+    db.exec("PRAGMA busy_timeout=250; PRAGMA query_only=ON;");
+    return getEntryCountByType(db);
+  } finally {
+    db.close();
+  }
 }

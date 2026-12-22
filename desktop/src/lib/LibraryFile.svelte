@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
-  import { api, appHref } from "./client";
+  import { apiPost, appHref } from "./client";
   import { libraryRead } from "./library-model";
   import Markdown from "./Markdown.svelte";
   import Properties from "./Properties.svelte";
@@ -24,19 +24,15 @@
     unreadable = $state<TextCheck["unreadable"]>();
   const controller = new AbortController();
   onMount(() => {
-    libraryRead<Source>("/desktop/file", { bundle, file }, controller.signal)
+    libraryRead("/desktop/file", { bundle, file }, controller.signal)
       .then(async (value) => {
         source = value;
         // Why akm does not index this file, when it is an asset it could not read: akm's own reason.
-        void api<TextCheck>("/documents/check", {}, { bundle, path: file, content: value.content })
+        void apiPost("/documents/check", { bundle, path: file, content: value.content })
           .then((checked) => (unreadable = checked.unreadable))
           .catch(() => undefined);
         try {
-          properties = await api<FrontmatterRead>(
-            "/documents/frontmatter",
-            {},
-            { bundle, path: file, content: value.content },
-          );
+          properties = await apiPost("/documents/frontmatter", { bundle, path: file, content: value.content });
         } catch (cause) {
           if (!controller.signal.aborted) propertiesFailure = (cause as Error).message;
         }

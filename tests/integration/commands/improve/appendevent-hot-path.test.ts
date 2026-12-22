@@ -34,10 +34,10 @@ import { akmDistill } from "../../../../src/commands/improve/distill";
 import { akmImprove } from "../../../../src/commands/improve/improve";
 import { akmReflect } from "../../../../src/commands/improve/reflect";
 import { saveConfig } from "../../../../src/core/config/config";
-import { appendEvent, type EventsContext, readEvents } from "../../../../src/core/events";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import { akmIndex } from "../../../../src/indexer/indexer";
 import type { Database } from "../../../../src/storage/database";
+import { appendEvent, type EventsContext, readEvents } from "../../../../src/storage/events";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { withTestImproveLlm } from "../../../_helpers/improve-config";
 import { type IsolatedAkmStorage, makeSandboxDir, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 

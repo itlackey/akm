@@ -23,7 +23,7 @@ import { type DrainOptions, drainProposals } from "../../src/commands/proposal/d
 import type { ProposalAcceptResult, ProposalRejectResult } from "../../src/commands/proposal/proposal";
 import { createProposal, getProposal, type Proposal, recordGateDecision } from "../../src/commands/proposal/repository";
 import { repairProposalContent } from "../../src/commands/proposal/validators/proposals";
-import type { EventsContext } from "../../src/core/events";
+import type { EventsContext } from "../../src/storage/events";
 import { testLlmRunner } from "../_helpers/llm-runner";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

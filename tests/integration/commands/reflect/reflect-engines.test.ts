@@ -20,8 +20,8 @@ import { splitFrontmatter } from "../../../../src/commands/improve/reflect-noise
 import { listProposals } from "../../../../src/commands/proposal/repository";
 import { parseFrontmatter } from "../../../../src/core/asset/frontmatter";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { readEvents } from "../../../../src/core/events";
 import { REFLECT_CONTENT_CAP, REFLECT_TRUNCATION_MARKER } from "../../../../src/integrations/agent/prompts";
+import { readEvents } from "../../../../src/storage/events";
 import {
   clearHarnessCalls,
   fakeHarness,

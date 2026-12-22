@@ -7,8 +7,6 @@ import path from "node:path";
 import { defineCommand } from "citty";
 import { main, runCli } from "../../../src/cli";
 import { akmHealth } from "../../../src/commands/health";
-import { type EventsContext, readEvents } from "../../../src/core/events";
-import { openStateDatabase } from "../../../src/core/state-db";
 import {
   installLlmUsagePersistence,
   installLlmUsagePersistenceIfAbsent,
@@ -23,6 +21,8 @@ import {
   setLlmUsageSink,
   withLlmStage,
 } from "../../../src/llm/usage-telemetry";
+import { type EventsContext, readEvents } from "../../../src/storage/events";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { type Cleanup, type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

@@ -4,8 +4,8 @@
 
 import { expect, test } from "bun:test";
 import { akmImprove } from "../../../../src/commands/improve/improve";
+import { decodeImproveResult } from "../../../../src/commands/improve/improve-result";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { decodeImproveResult } from "../../../../src/core/improve-result";
 import type { LoweringNotice } from "../../../../src/execution/resolved-request";
 import { renderGenericText } from "../../../../src/output/generic-render";
 import { makeStashDir, withEnv } from "../../../_helpers/sandbox";

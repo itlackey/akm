@@ -8,7 +8,7 @@
   import { onMount, tick, type Snippet } from "svelte";
   import { afterNavigate, beforeNavigate } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, appHref, appPath, hosted, setCookieSession } from "../lib/client";
+  import { api, apiPost, type GetResult, appHref, appPath, hosted, setCookieSession } from "../lib/client";
   import { hasStoredDrafts, hasUnsaved } from "../lib/drafts";
   import { navigate } from "../lib/navigation";
   import { pageTitle } from "../lib/page-title";
@@ -34,7 +34,7 @@
     { name: "Activity", prefix: "activity" },
     { name: "Settings", prefix: "settings" },
   ] as const;
-  type Metadata = { hostname: string; native: boolean; akmVersion: string; version: string; commit?: string };
+  type Metadata = GetResult<"/desktop">;
 
   let ready = $state(false);
   let error = $state("");
@@ -77,7 +77,7 @@
   });
   afterNavigate((navigation) => {
     // The page opened, by its name in the usage counts (lib/usage-pages.ts); a failed count is not the person's concern.
-    void api("/desktop/usage/page", {}, { page: usagePage(page.route.id, page.params) }).catch(() => {});
+    void apiPost("/desktop/usage/page", { page: usagePage(page.route.id, page.params) }).catch(() => {});
     // A completed save may open its reader while a leave prompt is pending.
     // Once there is no unsaved work, that prompt no longer describes reality.
     if (pending && !hasUnsaved() && !workspace.guard.dirty) {
@@ -124,13 +124,13 @@
   async function load() {
     error = "";
     const outcomes = await Promise.allSettled([
-      api<Metadata>("/desktop").then((value) => {
+      api("/desktop").then((value) => {
         metadata = value;
         workspace.native = value.native;
       }),
       refreshBundles(),
       !hosted &&
-        api<{ session: boolean }>("/session").then((value) => {
+        api("/session").then((value) => {
           session = value.session;
           setCookieSession(value.session);
         }),
@@ -144,7 +144,7 @@
   }
   async function logout() {
     try {
-      await api("/session/logout", {}, {});
+      await apiPost("/session/logout", {});
       // The session is gone, so a reload shows the login form.
       location.reload();
     } catch (cause) {
@@ -155,7 +155,7 @@
     applyTheme();
     themeError = "";
     try {
-      const saved = await api<{ movedAside?: string }>("/desktop/preferences", {}, { theme: workspace.theme });
+      const saved = await apiPost("/desktop/preferences", { theme: workspace.theme });
       if (saved.movedAside)
         showToast({
           kind: "warning",
@@ -197,7 +197,7 @@
     applyTheme();
     void load();
     const initialTheme = workspace.theme;
-    void api<{ theme: string; unreadable?: { file: string; error: string } }>("/desktop/preferences")
+    void api("/desktop/preferences")
       .then((saved) => {
         if (saved.unreadable)
           showToast({

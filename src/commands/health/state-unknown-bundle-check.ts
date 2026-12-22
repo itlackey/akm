@@ -17,8 +17,8 @@ import { bundleKeyForDir } from "../../core/bundle-at-dir";
 import { resolveStashDir } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
-import { withReadonlyStateDb } from "../../core/state-db";
 import { BUNDLE_ID_COLUMNS, isPathKey } from "../../storage/bundle-id-columns";
+import { withReadonlyStateDb } from "../../storage/state-db";
 import type { HealthCheckResult } from "./types";
 
 interface UnknownRows {

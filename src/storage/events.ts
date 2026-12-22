@@ -25,10 +25,12 @@
  */
 
 import fs from "node:fs";
-import { type Database, openDatabase } from "../storage/database";
-import { insertEvent, readStateEvents } from "../storage/repositories/events-repository";
-import { rethrowIfTestIsolationError } from "./errors";
-import type { EventEnvelope } from "./events-types";
+import { rethrowIfTestIsolationError } from "../core/errors";
+import type { EventEnvelope } from "../core/events-types";
+import { isReadOnlyFilesystemError } from "../core/system-error";
+import { error } from "../core/warn";
+import { type Database, openDatabase } from "./database";
+import { insertEvent, readStateEvents } from "./repositories/events-repository";
 import {
   classifyStateDbError,
   damagedStateDbError,
@@ -38,8 +40,6 @@ import {
   withStateDb,
 } from "./state-db";
 import { borrowScopedStateDb } from "./state-db-scope";
-import { isReadOnlyFilesystemError } from "./system-error";
-import { error } from "./warn";
 
 /**
  * Stable, machine-readable event types. New types may be added freely.
@@ -229,7 +229,7 @@ function resolveNow(ctx?: EventsContext): () => number {
  * callers such as `akmImprove`.
  *
  * The same fast path is taken IMPLICITLY inside a `withStateDbScope` /
- * `withWorkflowRunsConnection` scope (`core/state-db-scope.ts`): the ambient
+ * `withWorkflowRunsConnection` scope (`storage/state-db-scope.ts`): the ambient
  * scoped handle for this event's resolved `dbPath` is borrowed, so a workflow
  * step's `workflow_unit_started` / `workflow_unit_finished` pair rides the same
  * connection its journal rows do instead of opening state.db twice per unit.
@@ -332,7 +332,7 @@ export function readEvents(options: ReadEventsOptions = {}, ctx?: EventsContext)
   if (ctx?.readOnlySnapshotUnavailable) return { events: [], nextOffset: 0 };
   const dbPath = resolveDbPath(ctx);
 
-  let db: import("../storage/database").Database | undefined;
+  let db: import("./database").Database | undefined;
   let ownsDb = false;
   try {
     if (ctx?.db) {
@@ -407,4 +407,9 @@ export function readEvents(options: ReadEventsOptions = {}, ctx?: EventsContext)
   } finally {
     if (ownsDb) db.close();
   }
+}
+
+/** The recorded moves in state.db, read without opening it for writes. */
+export function readRecordedMoves(): readonly EventEnvelope[] {
+  return readEvents({ type: "moved" }, { readOnly: true }).events;
 }

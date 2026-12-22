@@ -22,7 +22,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseFrontmatter } from "../../asset/frontmatter";
-import { toPosix } from "../../common";
+import { toPosix } from "../../recognition-util";
 import type { NewAsset } from "../bundle-adapter";
 import type { FileContext } from "../directory/file-context";
 import type { FileChange } from "../file-change";

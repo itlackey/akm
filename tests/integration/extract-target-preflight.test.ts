@@ -12,9 +12,9 @@ import { akmExtract } from "../../src/commands/improve/extract";
 import { listProposals } from "../../src/commands/proposal/repository";
 import type { AkmConfig } from "../../src/core/config/config";
 import { ConfigError, UsageError } from "../../src/core/errors";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import type { SessionData, SessionLogHarness } from "../../src/integrations/session-logs/types";
 import { upsertExtractedSession } from "../../src/storage/repositories/extract-sessions-repository";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;

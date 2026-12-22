@@ -19,8 +19,8 @@
 import { armAbortDeadline } from "../../core/abort-deadline";
 import { assertNever } from "../../core/assert";
 import { AkmError } from "../../core/errors";
-import type { TaskLogLineInput } from "../../core/logs-db";
 import type { WorkflowRunStatus, WorkflowRunSummary } from "../../sources/types";
+import type { TaskLogLineInput } from "../../storage/logs-db";
 import type { runWorkflowSteps } from "../../workflows/exec/run-workflow";
 import type { ExecutionProvenanceContext } from "../model/invocation";
 import type { PreparedTaskV3Workflow } from "../prepare/prepared-execution";

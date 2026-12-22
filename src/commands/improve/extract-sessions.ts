@@ -17,16 +17,16 @@ import {
   reclaimStaleLock,
   tryAcquireLockSync,
 } from "../../core/file-lock";
-import type { ExtractedSessionResult } from "../../core/improve-types";
-import { getStateDbPath } from "../../core/state-db";
 import { preFilterSession } from "../../integrations/session-logs/pre-filter";
 import type { SessionData, SessionLogHarness, SessionRef, SessionSummary } from "../../integrations/session-logs/types";
 import {
   type ExtractedSessionRow,
   shouldSkipAlreadyExtractedSession,
 } from "../../storage/repositories/extract-sessions-repository";
+import { getStateDbPath } from "../../storage/state-db";
 import { contentHash } from "./content-hash";
 import type { AkmExtractOptions } from "./extract";
+import type { ExtractedSessionResult } from "./improve-types";
 
 export function extractSessionLockPath(harness: string, sessionId: string, stateDbPath: string): string {
   const safe = `${harness}-${sessionId}`.replace(/[^A-Za-z0-9._-]/g, "_");

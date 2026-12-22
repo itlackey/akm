@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { openStateDatabase } from "../../../src/core/state-db";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { runCliCapture } from "../../_helpers/cli";
 import {
   type IsolatedAkmStorage,

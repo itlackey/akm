@@ -28,8 +28,8 @@ import {
   outcomeScoreToSalience,
   updateAssetOutcome,
 } from "../../../../src/commands/improve/outcome-loop";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import type { Database } from "../../../../src/storage/database";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { makeSandboxDir, type SandboxedDir } from "../../../_helpers/sandbox";
 
 const NOW = Date.parse("2026-07-02T00:00:00.000Z");

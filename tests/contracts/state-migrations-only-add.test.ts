@@ -11,9 +11,9 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { STATE_BASELINE_IDS, STATE_MIGRATIONS } from "../../src/core/state/migrations";
 import { type Database, openDatabase } from "../../src/storage/database";
 import { runMigrations } from "../../src/storage/sqlite-migrations";
+import { STATE_BASELINE_IDS, STATE_MIGRATIONS } from "../../src/storage/state/migrations";
 
 interface Column {
   name: string;

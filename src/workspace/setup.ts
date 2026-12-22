@@ -6,7 +6,7 @@
 
 import path from "node:path";
 import { importTaskFile } from "../commands/sources/import-task";
-import type { TasksSyncResult } from "../commands/tasks/tasks";
+import { akmInit } from "../commands/sources/init";
 import { defaultConnection, loadConfig, primaryBundlePath, resetConfigCache } from "../core/config/config";
 import { STANDARD_ALIASES } from "../core/config/model-aliases";
 import { sameEndpoint } from "../core/endpoint-url";
@@ -15,13 +15,16 @@ import { getDefaultStashDir } from "../core/paths";
 import { warn, warnOnce } from "../core/warn";
 import { detectEnvironment } from "../setup/detect";
 import { learningStatus, setLearning } from "../setup/learning";
+import { runSetupWithDefaults } from "../setup/setup";
 import { parseSetupFlags } from "../setup/setup-flags";
 import { describeRuns, runsReadOnly, unrestrictedModelWorkNote } from "../setup/summary";
 import { listEmbeddedTasks } from "../tasks/embedded";
-import { runCli } from "./cli-child";
+import { runAction } from "./action";
 import { change } from "./config";
 import { preserveUnrelatedConfig } from "./readers";
 import * as tasks from "./tasks";
+
+export type Detected = Awaited<ReturnType<typeof detect>>;
 
 const APPLY_FIELDS = ["dir", "harness", "learning", "connection"];
 /** The scheduled task that runs `akm improve`: akm's background learning. */
@@ -94,13 +97,16 @@ export async function apply(input: {
   const checked = connection && { ...connection, endpoint: flags?.endpoint as string, apiKeyEnv: flags?.apiKeyEnv };
   if (learning !== undefined && typeof learning?.on !== "boolean")
     throw new UsageError("learning must say whether it is on.");
-  const config = loadConfig();
-  preserveUnrelatedConfig(config);
-  await runCli(
-    harness?.length
-      ? ["setup", "--yes", "--no-probe", ...(dir ? [`--dir=${dir}`] : []), `--harness=${harness.join(",")}`]
-      : ["bundle", "create", `--dir=${dir ?? primaryBundlePath(config) ?? getDefaultStashDir()}`],
-  );
+  await runAction(async () => {
+    const config = loadConfig();
+    preserveUnrelatedConfig(config);
+    if (!harness?.length) {
+      await akmInit({ dir: dir ?? primaryBundlePath(config) ?? getDefaultStashDir() });
+      return;
+    }
+    const flags = parseSetupFlags({ harness: harness.join(",") });
+    await runSetupWithDefaults({ dir, noProbe: true, flags, preserveEnvironment: true });
+  });
   if (checked || learning) await writeLearning(checked, learning);
   return detect();
 }
@@ -174,7 +180,7 @@ async function enableLearningTask() {
     importedPath = imported.path;
   }
   const activation = await tasks.enable({ task: LEARNING_TASK });
-  const sync = activation.sync as TasksSyncResult;
+  const { sync } = activation;
   for (const warning of sync.warnings ?? []) warn(warning);
   const failure = sync.failures.find(({ ref }) => ref === activation.ref);
   if (failure) {

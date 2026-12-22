@@ -9,9 +9,9 @@ import { akmShowUnified, showByRef, showLocal } from "../../../src/commands/read
 import { parseBundleRef } from "../../../src/core/asset/asset-ref";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
-import { getStateDbPath } from "../../../src/core/state-db";
 import { akmIndex, lookupBundleRef } from "../../../src/indexer/indexer";
 import { closeDatabase, openExistingDatabase } from "../../../src/storage/repositories/index-connection";
+import { getStateDbPath } from "../../../src/storage/state-db";
 import { getWorkflowTemplate } from "../../../src/workflows/authoring/authoring";
 import { startWorkflowRun } from "../../../src/workflows/runtime/runs";
 import { loadWorkflowAsset } from "../../../src/workflows/runtime/workflow-asset-loader";

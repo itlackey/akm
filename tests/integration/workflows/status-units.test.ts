@@ -4,12 +4,12 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import path from "node:path";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { formatWorkflowStatusPlain } from "../../../src/output/text/helpers";
 import {
   type WorkflowRunsRepository,
   withWorkflowRunsRepo,
 } from "../../../src/storage/repositories/workflow-runs-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { getWorkflowStatus } from "../../../src/workflows/runtime/runs";
 import { type Cleanup, sandboxEnvDir } from "../../_helpers/sandbox";
 

@@ -2945,7 +2945,7 @@ you migrate; 0.11 stops reading them, so migrate before that upgrade (see
 `akm upgrade` runs `akm migrate apply` after its install step.
 
 **The floor and the bridge.** The migrator converts an install that akm 0.9.32
-or later wrote (the floor, `MIGRATION_FLOOR` in `src/migrate/floor.ts`). An
+or later wrote (the floor, `MIGRATION_FLOOR` in `src/core/migration-floor.ts`). An
 install older than 0.9.32 (a `state.db` with fewer than the 29 migrations 0.9.32
 applied, or a config in the legacy `stashDir`/`sources[]`/`installed` layout)
 is blocked before any step: no file changes, the plan has that one blocker, and
@@ -4563,7 +4563,9 @@ captured prior content, which `akm proposal revert` uses.
 
 #### proposal show
 
-Inspect a queued proposal and its validation findings.
+Inspect a queued proposal and its validation findings. For env or secret proposals,
+`proposal list` shows metadata only and `proposal show` and `proposal diff` refuse
+to display the proposal.
 
 ```sh
 akm proposal show <id>

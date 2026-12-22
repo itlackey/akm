@@ -10,10 +10,9 @@
 
 import fs from "node:fs";
 import { stateBundleId } from "../../core/bundle-at-dir";
-import type { EventsContext } from "../../core/events";
-import { getStateDbPath, openStateReadSnapshot, withImmediateTransaction, withStateDb } from "../../core/state-db";
 import { warn } from "../../core/warn";
 import type { Database } from "../../storage/database";
+import type { EventsContext } from "../../storage/events";
 import {
   type ImproveLedgerOutcome,
   type ImproveLedgerRow,
@@ -23,6 +22,7 @@ import {
   PAIR_PASS_LEDGER_SOURCE,
   recordImproveLedger,
 } from "../../storage/repositories/improve-ledger-repository";
+import { getStateDbPath, openStateReadSnapshot, withImmediateTransaction, withStateDb } from "../../storage/state-db";
 import type { ProposalsContext } from "../proposal/repository";
 
 export type { ImproveLedgerOutcome, ImproveLedgerRow };

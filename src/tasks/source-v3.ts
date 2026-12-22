@@ -8,7 +8,7 @@
  * `src` does not accept task v3 source — the v3 grammar (`parseTaskV3Yaml`,
  * `parseTaskV3Document`, `classifyTaskV3Uses`, and the GitHub Action locator
  * grammar) is gone: a v3 document is below the migration floor
- * (`src/migrate/floor.ts`) and is refused.
+ * (`src/core/migration-floor.ts`) and is refused.
  *
  * This file's surviving purpose is the `TaskV3*` type family
  * `src/tasks/prepare/prepare.ts` (`prepareTaskV3Execution`) and its

@@ -14,7 +14,6 @@ import { stateBundleId } from "../../core/bundle-at-dir";
 import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { ConfigError } from "../../core/errors";
-import type { EventsContext } from "../../core/events";
 import { effectiveRequestFields, thinkingSetting } from "../../core/llm-inference";
 import { parseEmbeddedJsonResponse } from "../../core/parse";
 import type { Parsed } from "../../core/structured";
@@ -28,15 +27,14 @@ import type { ChatCompletionConfig, ChatCompletionOptions, ChatMessage } from ".
 import { isRefused, type StructuredLoopOptions, type StructuredLoopResult, structuredLoop } from "../../llm/structured";
 import { type CallStructuredRequest, callStructured, type StructuredOutcome } from "../../llm/structured-call";
 import { currentLlmStage, withLlmStage } from "../../llm/usage-telemetry";
+import { isProceduralRejection, type Proposal, type ProposalGateDecision } from "../../proposals/proposal-types";
+import type { EventsContext } from "../../storage/events";
 import { getImproveLedgerRow } from "../../storage/repositories/improve-ledger-repository";
-import { getStateProposal } from "../../storage/repositories/proposals-repository";
-import { isProceduralRejection } from "../proposal/proposal-types";
+import { getStateProposal } from "../proposal/read-records";
 import {
   type CreateProposalInput,
   createProposal,
   listProposalsReadOnly,
-  type Proposal,
-  type ProposalGateDecision,
   type ProposalsContext,
   proposalContentHash,
   recordGateDecision,

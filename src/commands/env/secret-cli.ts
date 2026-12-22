@@ -17,7 +17,6 @@
  */
 
 import fs from "node:fs";
-import { getParsedInvocation } from "../../cli/invocation";
 import { getStringArg } from "../../cli/parse-args";
 import { defineGroupCommand, defineJsonCommand, output, reportChildExit } from "../../cli/shared";
 import { unindexedHint } from "../../core/assets/read";
@@ -29,11 +28,12 @@ import {
   writeEnvSecret,
 } from "../../core/env-secret-ref";
 import { NotFoundError, UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
+import { getParsedInvocation } from "../../core/invocation";
 import { isTerminal, stderr } from "../../core/stdio";
 import { buildChildEnv } from "../../execution/env/child-env";
 import { runProgram } from "../../execution/env/injection";
 import { readStdin } from "../../runtime";
+import { appendEvent } from "../../storage/events";
 
 function parseKeyListFlag(raw: string | undefined): string[] | undefined {
   if (raw === undefined) return undefined;

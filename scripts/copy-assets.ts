@@ -59,7 +59,6 @@ const runtimeFiles: [string, string][] = [
     "scripts/node-runtime/api-node.mjs",
     "scripts/node-runtime/api.d.ts",
     "scripts/node-runtime/workspace-node.mjs",
-    "scripts/node-runtime/workspace.d.ts",
   ].map((src): [string, string] => [src, src.replace(/^scripts\/node-runtime\//, "dist/")]),
 ];
 for (const [src, dest] of runtimeFiles) {

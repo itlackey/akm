@@ -4,17 +4,19 @@
 
 import { computeWallTimeStats } from "../commands/health/improve-metrics";
 import type { MetricsDailyUsage, MetricsUsageRow } from "../commands/metrics/types";
-import { type Proposal, proposalWaitingSince } from "../commands/proposal/proposal-types";
+import { type Proposal, proposalWaitingSince } from "../proposals/proposal-types";
 import { zeroFill } from "./stats";
 
 /** Drill-down over the same user-attributed summary rows that `akm metrics` counts. */
 export function retrievalSeries(rows: MetricsUsageRow[], window: { since: string; until: string }) {
-  const days = new Map<string, { searches: number; zeroResults: number; durations: number[] }>();
+  const days = new Map<string, { searches: number; measured: number; zeroResults: number; durations: number[] }>();
   for (const row of rows) {
     if (row.eventType !== "search" || row.ref !== undefined) continue;
     const date = row.at.slice(0, 10);
-    const day = days.get(date) ?? { searches: 0, zeroResults: 0, durations: [] };
+    const day = days.get(date) ?? { searches: 0, measured: 0, zeroResults: 0, durations: [] };
     day.searches++;
+    // Historical searches without a result count contribute to volume, but have no known outcome.
+    if (row.resultCount !== undefined && Number.isInteger(row.resultCount) && row.resultCount >= 0) day.measured++;
     if (row.totalMs !== undefined && row.totalMs >= 0) day.durations.push(row.totalMs);
     if (row.resultCount === 0) day.zeroResults++;
     days.set(date, day);
@@ -24,10 +26,15 @@ export function retrievalSeries(rows: MetricsUsageRow[], window: { since: string
     .map(([date, day]) => ({
       day: date,
       searches: day.searches,
+      measured: day.measured,
       zeroResults: day.zeroResults,
       medianMs: day.durations.length ? computeWallTimeStats(day.durations).medianMs : null,
     }));
-  const filled = zeroFill(present, (day) => ({ day, searches: 0, zeroResults: 0, medianMs: null }), window);
+  const filled = zeroFill(
+    present,
+    (day) => ({ day, searches: 0, measured: 0, zeroResults: 0, medianMs: null }),
+    window,
+  );
   return { daily: filled.map(({ day, ...row }) => ({ date: day, ...row })) };
 }
 

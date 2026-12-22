@@ -15,6 +15,15 @@ export interface EmbeddingBlock {
   apiKey?: string;
   [key: string]: unknown;
 }
+export function embeddingBlock(value: unknown): EmbeddingBlock | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  return {
+    endpoint: "endpoint" in value && typeof value.endpoint === "string" ? value.endpoint : undefined,
+    model: "model" in value && typeof value.model === "string" ? value.model : undefined,
+    apiKey: "apiKey" in value && typeof value.apiKey === "string" ? value.apiKey : undefined,
+  };
+}
+
 export interface EmbeddingDraft {
   source: EmbeddingSource;
   model: string;

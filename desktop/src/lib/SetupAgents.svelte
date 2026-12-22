@@ -5,8 +5,8 @@
 -->
 
 <script lang="ts">
-  import { api, appHref } from "./client";
-  import { classifyEngineSkew, updateHeld } from "./engine-skew";
+  import { apiPost, appHref } from "./client";
+  import { UNVERIFIED_RELEASE } from "./engine-skew";
   import Icon from "./Icon.svelte";
   import SetupLearning from "./SetupLearning.svelte";
   import {
@@ -54,10 +54,11 @@
     cli = $derived(host?.cli),
     channel = $derived(pluginChannel(engine, software.data?.preferences?.pluginChannel, host?.upgrade?.currentChannel)),
     planned = $derived(planIsFor(host?.upgrade, channel)),
-    skew = $derived(classifyEngineSkew(engine, cli?.version)),
-    desktopBehind = $derived(updateHeld(engine, host?.upgrade)),
+    skew = $derived(software.data?.hostVersion?.skew),
+    desktopBehind = $derived(planned && software.data?.hostVersion?.upgrade === "held"),
+    unverified = $derived(planned && software.data?.hostVersion?.upgrade === "unknown"),
     version = $derived(software.data?.desktop.version),
-    builtFor = $derived(engine?.split(".").slice(0, 2).join(".")),
+    builtFor = $derived(software.data?.hostVersion?.releaseLine),
     release = $derived(version && version !== "0.0.0" ? `akm ${version}` : "the latest akm"),
     wantsCli = $derived(installCli ?? true),
     cliMissing = $derived(Boolean(cli && !cli.installed)),
@@ -107,15 +108,11 @@
         const agentName = agent?.name;
         try {
           // akm says what is true afterwards; that, not the ticked boxes, is what the receipt reports.
-          const next = await api<Detected>(
-            "/setup/apply",
-            {},
-            {
-              harness: [...enabled],
-              ...(connection ? { connection } : {}),
-              ...(learning ? { learning } : {}),
-            },
-          );
+          const next = await apiPost("/setup/apply", {
+            harness: [...enabled],
+            ...(connection ? { connection } : {}),
+            ...(learning ? { learning } : {}),
+          });
           const wantedOn = learning?.on ?? learningRuns(next);
           onconfigured(next);
           use = {};
@@ -191,6 +188,7 @@
         {#if desktopBehind}<p class="notice notice-warn">
             A newer akm exists than the one built into this app. Update AKM Desktop first, then update the CLI.
           </p>
+        {:else if unverified}<p class="notice notice-warn">{UNVERIFIED_RELEASE}</p>
         {:else if skew === "host-older"}<p class="notice">
             This akm is older than the engine built into this app ({engine}).
             <button class="btn-secondary" aria-disabled={hostBusy} onclick={update}>Update CLI &amp; plugins</button>
@@ -245,7 +243,9 @@
               aria-describedby={card.needsBun ? `agent-${card.id}-bun` : undefined}
               onchange={(event) => (plugins[card.id] = event.currentTarget.checked)}
             />
-            Install the akm plugin for {card.name} ({channel === "next" ? "prerelease" : "stable"} channel, for akm {builtFor})
+            Install the akm plugin for {card.name} ({channel === "next" ? "prerelease" : "stable"} channel{builtFor
+              ? `, for akm ${builtFor}`
+              : ""})
           </label>
         {:else if plan && (needsUpdate || plan.reason)}
           <p class={needsUpdate ? "notice notice-warn" : "muted small"}>

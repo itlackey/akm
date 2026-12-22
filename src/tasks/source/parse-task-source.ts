@@ -34,8 +34,8 @@
 
 import { readBoundedTaskSourceYaml } from "../../core/asset/bounded-task-document";
 import { UsageError } from "../../core/errors";
+import { belowFloorRemedy } from "../../core/migration-floor";
 import { valueInputNames } from "../../execution/input-contract";
-import { belowFloorRemedy } from "../../migrate/floor";
 import {
   parseTaskSourceV5Document,
   TASK_SOURCE_V5_VERSION,

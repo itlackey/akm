@@ -15,11 +15,9 @@
 
 import { type AkmConfig, getSources, loadConfig } from "../../core/config/config";
 import { rethrowIfTestIsolationError, UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { type IncludeSelectors, includedTypes, includesProposed, normalizeInclude } from "../../core/include";
-import type { ResolvedProject } from "../../core/projects";
+import { projectView, type ResolvedProject } from "../../core/projects";
 import { redactCredentialPatterns } from "../../core/redaction";
-import { withStateDbTelemetry } from "../../core/state-db";
 import { indexLibraryForSource } from "../../indexer/index-persist";
 import type { ScopeFilters } from "../../indexer/passes/metadata";
 import { resolveReadSources } from "../../indexer/read-preflight";
@@ -29,7 +27,7 @@ import {
   getSearchHitAttribution,
   usageEventAttributionMetadata,
 } from "../../indexer/search/search-attribution";
-import { insertUsageEvent, type UsageEventSource } from "../../indexer/usage/usage-events";
+import { insertUsageEvent } from "../../indexer/usage/usage-events";
 import type {
   AkmSearchType,
   BeliefFilterMode,
@@ -39,7 +37,10 @@ import type {
   SearchSource,
   SourceSearchHit,
 } from "../../sources/types";
+import { appendEvent } from "../../storage/events";
 import { TELEMETRY_BUSY_TIMEOUT_MS } from "../../storage/repositories/index-db";
+import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
+import { withStateDbTelemetry } from "../../storage/state-db";
 import { searchRegistry } from "./registry-search";
 
 const DEFAULT_LIMIT = 20;
@@ -464,7 +465,7 @@ function configuredSource(sources: ReturnType<typeof getSources>, name: string) 
 }
 
 /** Only project defaults can skip disabled bundles. Unknown names still go through normal validation. */
-export function readSources(project: ResolvedProject | undefined, explicit?: string | string[]) {
+function readSources(project: ResolvedProject | undefined, explicit?: string | string[]) {
   const from = explicit ?? project?.from;
   const source = parseSearchSource(from);
   if (explicit !== undefined || !project || source === "local" || source === "registry" || source === "all") {
@@ -608,4 +609,49 @@ export function parseScopeFilterFlags(values: string[], flagName = "--filter"): 
     out[key] = [...(out[key] ?? []), value];
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** The value a project's writes carry as `project`: what its rules and usage are matched against. */
+export function stampedProject(project: ResolvedProject | undefined): string | undefined {
+  const value = project?.write.metadata.project;
+  return value === undefined ? undefined : String(value);
+}
+
+/** The project a search or curate runs under; a `project` filter in force has already decided eligibility. */
+export function projectContext(
+  project: ResolvedProject | undefined,
+  filters: ScopeFilters | undefined,
+): ProjectContext {
+  return {
+    name: stampedProject(project),
+    ...(filters && Object.hasOwn(filters, "project") ? { byFilter: true } : {}),
+  };
+}
+
+/**
+ * The read defaults a call runs with: each kind the caller gave replaces the
+ * project's value for that kind, and a kind neither gave stays at today's default.
+ * `view` is the project as applied: the same effective values, for the response to report.
+ */
+export function withProjectDefaults(
+  project: ResolvedProject | undefined,
+  explicit: { source?: string | string[]; filters?: ScopeFilters; prefer?: ScopeFilters; include?: IncludeSelectors },
+) {
+  const include = explicit.include ?? project?.include;
+  const { source, projectSources, from } = readSources(project, explicit.source);
+  const filters = explicit.filters ?? project?.filters;
+  const prefer = explicit.prefer ?? project?.prefer;
+  return {
+    source,
+    projectSources,
+    include,
+    filters,
+    prefer,
+    view: project && projectView({ ...project, from, filters, include, prefer: prefer ?? project.prefer }),
+  };
+}
+
+export function parseIncludeFlags(tokens: string[] | undefined): IncludeSelectors | undefined {
+  if (tokens === undefined) return undefined;
+  return normalizeInclude(parseScopeFilterFlags(tokens, "--include") ?? {});
 }

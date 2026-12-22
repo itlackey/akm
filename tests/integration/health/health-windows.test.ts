@@ -11,11 +11,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import os from "node:os";
 import { akmHealth } from "../../../src/commands/health";
 import { recordImproveRunResult } from "../../../src/commands/improve/improve-result-file";
-import { appendEvent } from "../../../src/core/events";
+import type { AkmImproveResult } from "../../../src/commands/improve/improve-types";
 import { processIdentity } from "../../../src/core/file-lock";
-import type { AkmImproveResult } from "../../../src/core/improve-types";
-import { openStateDatabase } from "../../../src/core/state-db";
+import { appendEvent } from "../../../src/storage/events";
 import { upsertTaskHistory } from "../../../src/storage/repositories/task-history-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 const MINUTE = 60_000;

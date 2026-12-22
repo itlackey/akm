@@ -29,19 +29,15 @@ export function traceRows(trace: WorkflowTrace, now = Date.now()) {
   const rows: TraceRow[] = [];
   const order = [...trace.steps].sort((a, b) => (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0));
   const known = new Set(order.map((step) => step.id));
-  const steps = order.map((step) => {
+  const steps: Array<{ id: string; label: string; status: string; units: Unit[] }> = order.map((step) => {
     const units = trace.units.filter((unit) => unit.stepId === step.id);
-    return { step, units };
+    return { id: step.id, label: step.title || step.id, status: step.status, units };
   });
   const loose = trace.units.filter((unit) => !unit.stepId || !known.has(unit.stepId));
-  if (loose.length)
-    steps.push({
-      step: { id: "", title: "Other units", status: "", sequenceIndex: null, completedAt: null },
-      units: loose,
-    });
+  if (loose.length) steps.push({ id: "", label: "Other units", status: "", units: loose });
   let done = 0;
-  const summary = steps.map(({ step, units }) => {
-    rows.push({ kind: "step", label: step.title || step.id });
+  const summary = steps.map(({ id, label, status, units }) => {
+    rows.push({ kind: "step", label });
     let first = Number.POSITIVE_INFINITY;
     let last = Number.NEGATIVE_INFINITY;
     for (const unit of units) {
@@ -97,10 +93,10 @@ export function traceRows(trace: WorkflowTrace, now = Date.now()) {
       });
     }
     return {
-      title: step.title || step.id,
-      status: step.status,
+      title: label,
+      status,
       // A step akm did not record (the units that name none) has no status of its own: say what its units report.
-      unitStatuses: step.id === "" ? statusCounts(units) : "",
+      unitStatuses: id === "" ? statusCounts(units) : "",
       units: units.length,
       failed: units.filter((unit) => unit.status === "failed").length,
       span: Number.isFinite(first) && Number.isFinite(last) ? last - first : null,

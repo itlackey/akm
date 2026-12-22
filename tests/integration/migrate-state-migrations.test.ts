@@ -16,13 +16,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig, resetConfigCache } from "../../src/core/config/config";
-import { STATE_MIGRATIONS } from "../../src/core/state/migrations";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
+import { belowFloorRemedy, MIGRATION_FLOOR } from "../../src/core/migration-floor";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
-import { belowFloorRemedy, MIGRATION_FLOOR } from "../../src/migrate/floor";
 import { runMigration } from "../../src/migrate/run";
 import { openDatabase } from "../../src/storage/database";
 import { runMigrations } from "../../src/storage/sqlite-migrations";
+import { STATE_MIGRATIONS } from "../../src/storage/state/migrations";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 
 // The ledger of an install at the migration floor: an older one is refused before any step (floor.test.ts).

@@ -10,13 +10,14 @@
  * with `akm lint --type workflows`.
  */
 
-import { getStringArg, parseNonNegativeIntFlag, parseTimeoutValue } from "../cli/parse-args";
+import { getStringArg } from "../cli/parse-args";
 import { defineGroupCommand, defineJsonCommand, EXIT_CODES, output, outputWithExitCode } from "../cli/shared";
 import { armAbortDeadline } from "../core/abort-deadline";
 import { assertFlatAssetName, combineCreatePath, normalizeCreateSubPath } from "../core/asset/asset-create";
 import { NotFoundError, TransientError, type TransientErrorCode, UsageError } from "../core/errors";
 import { stdout } from "../core/stdio";
 import { warn } from "../core/warn";
+import { parseNonNegativeIntFlag, parseTimeoutValue } from "../execution/flag-values";
 import { WORKFLOW_MAX_TIMEOUT_MS } from "../execution/resource-limits";
 import { assertWorkflowMarkdownName, createWorkflowAsset, getWorkflowTemplate } from "../workflows/authoring/authoring";
 import type { WorkflowParameterFlag } from "../workflows/ir/params";
@@ -170,7 +171,7 @@ const workflowCreateCommand = defineJsonCommand({
  * a `workflow run` failure into a graceful skip — `RUN_LEASE_HELD` (another
  * live akm process holds THIS run's lock file, `exec/run-workflow.ts`) and
  * `STATE_DB_CONTENDED` (an unrelated akm process is
- * writing state.db right now, `core/state-db.ts`'s BEGIN IMMEDIATE retry
+ * writing state.db right now, `storage/state-db.ts`'s BEGIN IMMEDIATE retry
  * exhaustion). Every other error — a bad flag, an unresolvable target —
  * still fails loudly.
  */

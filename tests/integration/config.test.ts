@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { setConfigValue } from "../../src/commands/config-cli";
+import { setConfigValue } from "../../src/commands/config";
 import { collectBundleAdaptersCheck } from "../../src/commands/health/bundle-adapters-check";
 import { resolveImproveExecution } from "../../src/commands/improve/execution";
 import {
@@ -24,9 +24,9 @@ import { getConfigValueSource } from "../../src/core/config/config-extends";
 import { backupExistingConfig, copyToConfigBackups } from "../../src/core/config/config-io";
 import { EmbeddingConnectionConfigSchema } from "../../src/core/config/config-schema";
 import { ConfigError } from "../../src/core/errors";
+import { belowFloorRemedy } from "../../src/core/migration-floor";
 import { getCacheDir, getConfigDir, getConfigPath } from "../../src/core/paths";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
-import { belowFloorRemedy } from "../../src/migrate/floor";
 import { schedulerEnabledRefs } from "../../src/tasks/activation-config";
 import {
   type Cleanup,

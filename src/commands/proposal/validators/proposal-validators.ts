@@ -10,26 +10,21 @@ import { addressOf } from "../../../core/assets/write";
 import { loadConfig } from "../../../core/config/config";
 import { lintLessonContent } from "../../../core/lesson-lint";
 import { resolveBundleWriteTarget } from "../../../core/mutation-target";
-import { isLegacyProposalRef } from "../../../storage/repositories/proposals-repository";
-import { parseTaskSource } from "../../../tasks/source/parse-task-source";
-import { compileWorkflowSource } from "../../../workflows/compile";
+import { isLegacyProposalRef } from "../../../proposals/legacy-records";
 import type {
   Proposal,
   ProposalValidationContext,
   ProposalValidationFinding,
   ProposalValidationReport,
   ProposalValidator,
-} from "../proposal-types";
-import { proposalContent } from "../proposal-types";
+} from "../../../proposals/proposal-types";
+import { proposalPreviewContent } from "../../../proposals/proposal-types";
+import { parseTaskSource } from "../../../tasks/source/parse-task-source";
+import { compileWorkflowSource } from "../../../workflows/compile";
 import { defaultProposalQualityValidators } from "./proposal-quality-validators";
 
-// ProposalValidationContext / ProposalValidator moved to ../proposal-types.ts
-// (proposal-quality-validators.ts needs ProposalValidator
-// back, and this module needs defaultProposalQualityValidators from
-// proposal-quality-validators.ts as a value; hoisting the shared interface to
-// the dependency-free leaf breaks that back-edge). Re-exported here so
-// existing import sites are unchanged.
-export type { ProposalValidationContext, ProposalValidator } from "../proposal-types";
+// Re-export the shared types for callers that also import the validators here.
+export type { ProposalValidationContext, ProposalValidator } from "../../../proposals/proposal-types";
 
 /**
  * The type and name a proposal's ref has. The bundle the proposal is bound to, when it is configured, says what an
@@ -102,9 +97,9 @@ const genericProposalValidator: ProposalValidator = {
       return findings;
     }
 
-    if (proposalContent(proposal).startsWith("---")) {
+    if (proposalPreviewContent(proposal).startsWith("---")) {
       try {
-        parseFrontmatter(proposalContent(proposal));
+        parseFrontmatter(proposalPreviewContent(proposal));
       } catch (err) {
         findings.push({
           kind: "invalid-frontmatter",
@@ -121,7 +116,7 @@ type CanonicalProposalValidator = (proposal: Proposal, ctx: ProposalValidationCo
 
 const canonicalProposalValidators: Readonly<Record<string, CanonicalProposalValidator>> = {
   lesson(proposal) {
-    return lintLessonContent(proposalContent(proposal), `proposal:${proposal.id}`).findings.map((finding) => ({
+    return lintLessonContent(proposalPreviewContent(proposal), `proposal:${proposal.id}`).findings.map((finding) => ({
       kind: finding.kind,
       message: finding.message,
     }));
@@ -135,13 +130,13 @@ const canonicalProposalValidators: Readonly<Record<string, CanonicalProposalVali
     // a pure swap; any parse failure (either version) is turned into an
     // `invalid-task-structure` finding by the try/catch this call sits in.
     parseTaskSource({
-      yaml: proposalContent(proposal),
+      yaml: proposalPreviewContent(proposal),
       filePath: bundleRelativeFile(proposal) ?? proposal.ref,
     });
     return [];
   },
   workflow(proposal) {
-    const content = proposalContent(proposal);
+    const content = proposalPreviewContent(proposal);
     if (!content.trim()) return [];
     // #859: proposedTarget is absent on legacy archived rows, but this
     // validator only ever runs on a proposal about to be minted or promoted

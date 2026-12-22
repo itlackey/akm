@@ -50,7 +50,7 @@
 import path from "node:path";
 import type { AdapterRenderedExecutionSource } from "../../../execution/source";
 import { parseFrontmatter } from "../../asset/frontmatter";
-import { toPosix } from "../../common";
+import { toPosix } from "../../recognition-util";
 import type { AssetEntry } from "../bundle-adapter";
 import type { FileContext } from "../directory/file-context";
 import { DirectoryAdapterBase } from "../directory-adapter";

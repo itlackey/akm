@@ -15,7 +15,6 @@
  * `akm reflect`. `propose_invoked` is emitted at command entry.
  */
 
-import type { SelectionFlags } from "../../cli/selection";
 import type { StashEntryScope } from "../../core/adapter/types";
 import { placementTypes, stashDirFor } from "../../core/asset/asset-placement";
 import { assembleAsset } from "../../core/asset/asset-serialize";
@@ -25,10 +24,10 @@ import type { AkmConfig } from "../../core/config/config";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { generatedContentRejection } from "../../core/content-safety";
 import { UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { resolveStandardsContext } from "../../core/standards/resolve-standards-context";
 import { warn } from "../../core/warn";
 import { requireWriteTargetPath, resolveWriteTarget } from "../../core/write-source";
+import type { ExecutionSelection } from "../../execution/flag-values";
 import type { LoweringNotice } from "../../execution/resolved-request";
 import { deriveEntryProvenance } from "../../indexer/installations";
 import { fillMetadata, sameScope, scopeFromFrontmatter, stampScope } from "../../indexer/passes/metadata";
@@ -43,6 +42,7 @@ import {
 import { runExecution } from "../../integrations/agent/runner-dispatch";
 import { isRefused, jsonParser, type StructuredLoopResult, structuredLoop } from "../../llm/structured";
 import { outcomeOf } from "../../llm/structured-call";
+import { appendEvent } from "../../storage/events";
 import { baseFailureFields, enoentHintMessage, isEnoentFailure } from "../agent/agent-support";
 import {
   type CreateProposalInput,
@@ -57,7 +57,7 @@ export interface AkmProposeOptions {
   name: string;
   task: string;
   /** Where to run and on which model (`--connection`, `--harness`, `--model`); omitted means the default. */
-  selection?: SelectionFlags;
+  selection?: ExecutionSelection;
   timeoutMs?: number;
   /** Configured bundle to queue the proposal for (`--bundle`); default: the working bundle. */
   bundle?: string;

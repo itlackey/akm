@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { openLogsDatabase, queryTaskLogs } from "../../src/core/logs-db";
 import type { SpawnFn } from "../../src/core/subprocess";
 import { _setWarnSinkForTests } from "../../src/core/warn";
+import { openLogsDatabase, queryTaskLogs } from "../../src/storage/logs-db";
 import { runTask } from "../../src/tasks/run/run-task";
 import { readTaskHistory } from "../../src/tasks/run/task-history";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";

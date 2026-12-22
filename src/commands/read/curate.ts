@@ -21,12 +21,10 @@ import { parseBundleRef } from "../../core/asset/asset-ref";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { findAsset, qualifyRef } from "../../core/assets/read";
 import { rethrowIfTestIsolationError, UsageError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { includesProposed, normalizeInclude } from "../../core/include";
 import { nonTaskInput } from "../../core/non-task-input";
 import type { ProjectView } from "../../core/projects";
 import { redactCredentialPatterns } from "../../core/redaction";
-import { withStateDbTelemetry } from "../../core/state-db";
 import { lookupBundleRef } from "../../indexer/indexer";
 import { applyCuratedFrontmatter } from "../../indexer/passes/metadata";
 import { resolveReadSources } from "../../indexer/read-preflight";
@@ -42,7 +40,7 @@ import {
   getSearchHitAttribution,
   usageEventAttributionMetadata,
 } from "../../indexer/search/search-attribution";
-import { insertUsageEvent, type UsageEventSource } from "../../indexer/usage/usage-events";
+import { insertUsageEvent } from "../../indexer/usage/usage-events";
 import { estimateTokenCount } from "../../llm/embedders/remote";
 import { truncateDescription } from "../../output/shapes/helpers";
 import type {
@@ -53,8 +51,11 @@ import type {
   ShowResponse,
   SourceSearchHit,
 } from "../../sources/types";
+import { appendEvent } from "../../storage/events";
 import { TELEMETRY_BUSY_TIMEOUT_MS, withIndexDb } from "../../storage/repositories/index-db";
 import { findEntryIdByRef, getEntryById } from "../../storage/repositories/index-entries-repository";
+import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
+import { withStateDbTelemetry } from "../../storage/state-db";
 import {
   akmSearch,
   narrowSourcesToName,

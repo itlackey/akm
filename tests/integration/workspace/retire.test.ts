@@ -12,15 +12,15 @@ import {
   listProposals,
 } from "../../../src/commands/proposal/repository";
 import { akmSearch } from "../../../src/commands/read/search";
+import { renameBundle } from "../../../src/commands/sources/bundle-rename";
 import { parseFrontmatter } from "../../../src/core/asset/frontmatter";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
-import { renameBundle } from "../../../src/core/bundle-rename";
 import { saveConfig } from "../../../src/core/config/config";
 import { UsageError } from "../../../src/core/errors";
-import { openStateDatabase } from "../../../src/core/state-db";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { writeLockfile } from "../../../src/integrations/lockfile";
 import { upsertProposal } from "../../../src/storage/repositories/proposals-repository";
+import { openStateDatabase } from "../../../src/storage/state-db";
 import type { SchedulerBackend } from "../../../src/tasks/backends/types";
 import { assets, documents } from "../../../src/workspace";
 import { git, makeGitRepo } from "../../_helpers/git";

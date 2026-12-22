@@ -7,6 +7,7 @@ import { constants } from "node:fs";
 import { access, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { activity } from "akm-cli/workspace";
 import { children } from "akm-cli/workspace";
 import { parse } from "jsonc-parser";
 
@@ -62,7 +63,7 @@ export interface UpgradeSummary {
   postUpgradeFailed?: boolean;
 }
 export interface StartOptions {
-  within?: (version: string | undefined) => boolean | undefined;
+  checkUpgrade?: (plan: UpgradeSummary) => ReturnType<typeof activity.hostVersion>["upgrade"];
   /** The person agreed to replace what is there (the CLI binary) or to use what is there (an existing marketplace). */
   consent?: boolean;
 }
@@ -412,8 +413,7 @@ export class HostTools {
     Object.assign(this.state, { cli, bun, harnesses, cliManaged });
   }
   /**
-   * `within` says whether a host release is one Desktop's own engine can still read: true when it is not newer, false
-   * when it is, undefined when it is not a version. Without it no release is refused.
+   * `checkUpgrade` applies the workspace version policy to the plan immediately before an upgrade.
    */
   start(action: string, harness?: string, chosen?: string, options: StartOptions = {}) {
     if (
@@ -447,7 +447,7 @@ export class HostTools {
           if (!this.state.cli?.runnable || !this.state.cli.path)
             throw new SoftwareError("Install a working CLI first.");
           const flags = ["--channel", await channelOf(env)];
-          await this.verifyTarget(env, flags, options.within);
+          await this.verifyTarget(env, flags, options.checkUpgrade);
           this.state.command = ["akm upgrade", ...flags, "--format json"].join(" ");
           const upgraded = await this.upgrade(env, flags);
           // Summarize only lifecycle fields, not complete migration/file payloads.
@@ -551,8 +551,8 @@ export class HostTools {
    * Ask akm which release the upgrade would install, right before it runs, so the guard never rests on an earlier
    * check. A target Desktop cannot read, or one that cannot be verified, stops the upgrade before anything changes.
    */
-  async verifyTarget(env: Env, flags: string[], within?: StartOptions["within"]) {
-    if (!within || !this.state.cli?.path) return;
+  async verifyTarget(env: Env, flags: string[], checkUpgrade?: StartOptions["checkUpgrade"]) {
+    if (!checkUpgrade || !this.state.cli?.path) return;
     this.state.command = ["akm upgrade --check", ...flags, "--format json"].join(" ");
     let summary: UpgradeSummary;
     try {
@@ -567,13 +567,12 @@ export class HostTools {
       );
     }
     this.state.upgrade = summary;
-    if (summary.updateAvailable === false) return;
-    const allowed = within(summary.latestVersion);
-    if (allowed === undefined)
+    const decision = checkUpgrade(summary);
+    if (decision === "unknown")
       throw new SoftwareError(
         "The release the update would install could not be verified, so nothing was changed. Use Check CLI & plugins and try again.",
       );
-    if (!allowed)
+    if (decision === "held")
       throw new SoftwareError(
         `Update AKM Desktop first. The CLI would upgrade to ${summary.latestVersion}, past the engine built into this app.`,
       );

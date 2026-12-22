@@ -11,12 +11,12 @@
  * idempotent: it touches only a value that is a path, and an id never is (a bundle name holds no `/`, `\` or `:`).
  */
 
-import { BUNDLE_ID_COLUMNS, isPathKey } from "../../storage/bundle-id-columns";
-import type { Database } from "../../storage/database";
-import { withImmediateTransaction } from "../../storage/sqlite-transaction";
-import { loadConfig } from "../config/config";
-import { bundleAtDir } from "../config/config-sources";
-import { rethrowIfTestIsolationError } from "../errors";
+import { loadConfig } from "../../core/config/config";
+import { bundleAtDir } from "../../core/config/config-sources";
+import { rethrowIfTestIsolationError } from "../../core/errors";
+import { BUNDLE_ID_COLUMNS, isPathKey } from "../bundle-id-columns";
+import type { Database } from "../database";
+import { withImmediateTransaction } from "../sqlite-transaction";
 
 /** The distinct values of a bundle-id column that are roots, oldest first by rowid: when two roots of one bundle both hold the same ledger key, the last write wins. */
 function pathKeys(db: Database, table: string, column: string): string[] {

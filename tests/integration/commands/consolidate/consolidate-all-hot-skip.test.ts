@@ -13,9 +13,9 @@ import path from "node:path";
 
 import { akmConsolidate } from "../../../../src/commands/improve/consolidate";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { getStateDbPath } from "../../../../src/core/state-db";
 import { _setWarnSinkForTests } from "../../../../src/core/warn";
 import type { LoweringNotice } from "../../../../src/execution/resolved-request";
+import { getStateDbPath } from "../../../../src/storage/state-db";
 import {
   type Cleanup,
   mutateScopedEnv,

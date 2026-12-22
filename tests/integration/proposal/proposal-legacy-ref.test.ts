@@ -25,10 +25,10 @@ import {
 import { createProposal, getProposal, listProposals, type Proposal } from "../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { AkmError } from "../../../src/core/errors";
-import { readEvents } from "../../../src/core/events";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
+import { readEvents } from "../../../src/storage/events";
 import type { ProposalRow } from "../../../src/storage/repositories/proposals-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
 import { makeConfig } from "../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 import { withSeam } from "../../_helpers/seams";

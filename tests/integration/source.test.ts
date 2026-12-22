@@ -6,10 +6,10 @@ import { akmSearch } from "../../src/commands/read/search";
 import { akmShowUnified as akmShow } from "../../src/commands/read/show";
 import { akmInit } from "../../src/commands/sources/init";
 import { resetConfigCache, saveConfig } from "../../src/core/config/config";
-import { readEvents } from "../../src/core/events";
 import { getConfigPath } from "../../src/core/paths";
 import { akmIndex } from "../../src/indexer/indexer";
 import type { SearchHit, SourceSearchHit } from "../../src/sources/types";
+import { readEvents } from "../../src/storage/events";
 import { seedLockEntries } from "../_helpers/lockfile";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../_helpers/sandbox";
 

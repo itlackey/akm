@@ -8,14 +8,14 @@ import fs from "node:fs";
 import path from "node:path";
 import type { AkmConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
-import { getLogsDbPath } from "../core/logs-db";
 import { getDbPath, getStateDbPathInDataDir } from "../core/paths";
 import { warn } from "../core/warn";
 import { effectiveEmbedding } from "../llm/embedders/connection";
+import { getLogsDbPath } from "../storage/logs-db";
 import { closeDatabase, openReadonlyExistingDatabase } from "../storage/repositories/index-connection";
 import { listEmbeddedSearchTexts } from "../storage/repositories/index-vec-repository";
+import { vectorTextHash, writeVectorFile } from "../storage/vector-file";
 import { deriveSemanticProviderFingerprint, embeddingInputBuilder } from "./materialize-embeddings";
-import { vectorTextHash, writeVectorFile } from "./vector-file";
 
 /** The file's real location: symlinks in its directory and in the file itself resolved where they exist. */
 function realLocation(file: string): string {

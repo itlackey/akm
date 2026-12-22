@@ -16,33 +16,35 @@
 import { resolveStashDir } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
-import { AkmError, NotFoundError } from "../../core/errors";
+import { AkmError, NotFoundError, UsageError } from "../../core/errors";
 import { withAssetMutationLease } from "../../core/index-writer-lock";
 import type { CommitOutcome, ResolvedWriteTarget } from "../../core/write-source";
 import { requireWriteTargetPath, resolveWriteTarget } from "../../core/write-source";
 import {
+  isRetireProposal,
+  type ProposalDecider,
+  proposalContent,
+  proposalWaitingSince,
+  type RetirementMetadata,
+} from "../../proposals/proposal-types";
+import {
   type AcceptCommitCollector,
   commitCollectedAccepts,
+  diffLoadedProposal,
   diffProposal,
   preflightProposalPromotion,
   promoteProposal,
 } from "./accept";
 import {
-  isRetireProposal,
-  type ProposalDecider,
-  proposalWaitingSince,
-  type RetirementMetadata,
-} from "./proposal-types";
-import {
   listProposals,
   type Proposal,
   type ProposalGateDecision,
   type ProposalsContext,
-  proposalContent,
   rejectProposalDurably,
   resolveProposalId,
 } from "./repository";
 import { reopenProposals, revertProposal } from "./revert";
+import { proposalContainsSensitiveContent } from "./sensitive-content";
 import { validateProposal } from "./validators/proposals";
 
 // ── Shared helpers ──────────────────────────────────────────────────────────
@@ -121,10 +123,17 @@ export interface ProposalShowResult {
   validation: { ok: boolean; findings: { kind: string; message: string }[] };
 }
 
+function requirePublicProposalContent(proposal: Proposal): void {
+  if (proposalContainsSensitiveContent(proposal)) {
+    throw new UsageError("Env and secret values are hidden in proposal show and diff.", "INVALID_PROPOSAL");
+  }
+}
+
 export function akmProposalShow(options: ProposalShowOptions): ProposalShowResult {
   const queue = resolveProposalQueue(options.stashDir, options.queue, options.config);
   const stash = queue.stashDir;
   const proposal = resolveProposalId(stash, options.id);
+  requirePublicProposalContent(proposal);
   let validation = validateProposal(proposal);
   // An explicit stashDir without config is an in-process storage test seam; it
   // has no authenticated write-target context to preflight against. A retire
@@ -439,7 +448,8 @@ export function akmProposalDiff(options: ProposalDiffOptions): ProposalDiffResul
   const queue = resolveProposalQueue(options.stashDir, options.queue, config);
   const stash = queue.stashDir;
   const proposal = resolveProposalId(stash, options.id);
-  const diff = diffProposal(stash, config, proposal.id, { target: options.target, queueTarget: queue.target });
+  requirePublicProposalContent(proposal);
+  const diff = diffLoadedProposal(config, proposal, { target: options.target, queueTarget: queue.target });
   return {
     schemaVersion: 1,
     id: proposal.id,

@@ -18,7 +18,6 @@ import {
 } from "../../../../src/commands/improve/consolidate/continuity-check";
 import type { AkmConfig } from "../../../../src/core/config/config";
 import { getDbPath } from "../../../../src/core/paths";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import { deriveEntryProvenance } from "../../../../src/indexer/installations";
 import type { IndexDocument } from "../../../../src/indexer/passes/metadata";
 import { insertUsageEvent } from "../../../../src/indexer/usage/usage-events";
@@ -29,6 +28,7 @@ import { upsertEntry } from "../../../../src/storage/repositories/index-entries-
 import { rebuildFts } from "../../../../src/storage/repositories/index-fts-repository";
 import { setMeta } from "../../../../src/storage/repositories/index-meta-repository";
 import { upsertEmbedding } from "../../../../src/storage/repositories/index-vec-repository";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 import { overrideSeam } from "../../../_helpers/seams";
 

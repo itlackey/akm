@@ -14,9 +14,9 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import type { ImproveEligibleRef } from "../../../../src/commands/improve/improve-types";
 import { runImprovePostLoopStage } from "../../../../src/commands/improve/loop-stages";
 import type { AkmConfig, ImproveProfileConfig } from "../../../../src/core/config/config";
-import type { ImproveEligibleRef } from "../../../../src/core/improve-types";
 import { makeStashDir, withMockedFetch } from "../../../_helpers/sandbox";
 
 function disabledProcesses(): ImproveProfileConfig["processes"] {

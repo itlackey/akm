@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Proposal } from "../../../src/commands/proposal/proposal-types";
 import { validateProposal } from "../../../src/commands/proposal/validators/proposals";
+import type { Proposal } from "../../../src/proposals/proposal-types";
 
 const workspaces: string[] = [];
 

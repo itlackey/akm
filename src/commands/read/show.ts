@@ -37,7 +37,7 @@ import { META_DIR, type MetaRef, parseMetaRef, readMetaFile } from "../../core/a
 import { adapterWrites } from "../../core/assets/gate";
 import { fileContextOf, findAsset } from "../../core/assets/read";
 import { presentationOf } from "../../core/assets/type";
-import { asNonEmptyString, isContainedResolvedPath, toPosix } from "../../core/common";
+import { asNonEmptyString, isContainedResolvedPath } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
 import {
   ConfigError,
@@ -46,8 +46,7 @@ import {
   rethrowIfTestIsolationError,
   UsageError,
 } from "../../core/errors";
-import { appendEvent } from "../../core/events";
-import { SCRIPT_EXTENSIONS } from "../../core/recognition-util";
+import { SCRIPT_EXTENSIONS, toPosix } from "../../core/recognition-util";
 import { warn, warnOnce } from "../../core/warn";
 import {
   lookupBundleRef,
@@ -64,13 +63,14 @@ import {
   sourcePaths,
 } from "../../indexer/search/search-source";
 import { recentShowCount, recordShowUsage } from "../../indexer/usage/show-usage";
-import type { UsageEventSource } from "../../indexer/usage/usage-events";
 import { buildRenderContext, getRenderer } from "../../output/renderer-registry";
 import { resolveSourcesForOrigin } from "../../registry/origin-resolve";
 import type { FragmentContextMode, ShowDetailLevel, ShowLinkGroup, ShowResponse } from "../../sources/types";
+import { appendEvent } from "../../storage/events";
 import { withIndexDb } from "../../storage/repositories/index-db";
 import { getIndexedMarkdownFragment } from "../../storage/repositories/index-fts-repository";
 import { readEntryLinks } from "../../storage/repositories/index-links-repository";
+import type { UsageEventSource } from "../../storage/repositories/usage-events-repository";
 import { buildWorkflowAction } from "../../workflows/renderer";
 
 /**

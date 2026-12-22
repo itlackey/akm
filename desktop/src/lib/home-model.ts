@@ -115,13 +115,7 @@ export function homeCoverage(data: ActivityOverview | null, pulse: ActivityPulse
   return [...unavailable];
 }
 
-export interface BackupsPrune {
-  dryRun: boolean;
-  olderThan: string;
-  count: number;
-  bytes: number;
-  folders: Array<{ folder: string; count: number; bytes: number; kept: number }>;
-}
+export type BackupsPrune = import("./client").PostResult<"/backups/prune">;
 /** `1610612736` -> `"1.5 GB"`. */
 export function formatBytes(bytes: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];

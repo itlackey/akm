@@ -22,8 +22,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { readEvents } from "../../src/core/events";
-import { openStateDatabase } from "../../src/core/state-db";
+import { readEvents } from "../../src/storage/events";
+import { openStateDatabase } from "../../src/storage/state-db";
 import { runCliCapture } from "../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 

@@ -177,6 +177,8 @@ function currentRevision(resolution: Resolution): string | undefined {
   return found && digest(found.entry.content());
 }
 
+export type SensitiveWriteResult = Pick<Awaited<ReturnType<typeof save>>, "bundle" | "file" | "ref" | "warnings">;
+
 /** Create the file (no `revision`; an existing file is refused) or replace it (the `revision` the owner last saw). */
 export async function save(input: SensitiveSelector & { content: string; revision?: string }) {
   if (typeof input.content !== "string" || input.content.includes("\0"))

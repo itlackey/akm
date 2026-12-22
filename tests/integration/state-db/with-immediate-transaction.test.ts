@@ -19,8 +19,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { TransientError } from "../../../src/core/errors";
-import { openStateDatabase, withImmediateTransaction } from "../../../src/core/state-db";
 import type { Database } from "../../../src/storage/database";
+import { openStateDatabase, withImmediateTransaction } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 describe("withImmediateTransaction", () => {

@@ -23,7 +23,6 @@ import { stateBundleId } from "../../core/bundle-at-dir";
 import { groupBy, toErrorMessage } from "../../core/common";
 import { type AkmConfig, loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
-import type { MemoryPruneCandidate } from "../../core/improve-types";
 import { withAssetMutationLease } from "../../core/index-writer-lock";
 import { runBaseChecks } from "../../core/lint/base-linter";
 import type { LintIssue, LintIssueType } from "../../core/lint/types";
@@ -42,24 +41,26 @@ import {
 } from "../../core/write-source";
 import { sameScope, scopeFromFrontmatter } from "../../indexer/passes/metadata";
 import { resolveSourceEntries, sourcePaths } from "../../indexer/search/search-source";
-import { upsertProposal } from "../../storage/repositories/proposals-repository";
-import { schedulerEnabledRefs, setSchedulerRefEnabled } from "../../tasks/activation-config";
-import { withSchedulerLock } from "../../tasks/scheduler-lock";
-import { pkgVersion } from "../../version";
-import { contentHash } from "../improve/content-hash";
-import { writeSupersededEdge } from "../improve/memory/memory-belief";
-import { derivedTwinOf, retireCleanupCandidate } from "../improve/memory/memory-improve";
-import { akmTasksDisable, akmTasksEnable, inspectTaskSchedulerBindings } from "../tasks/tasks";
-import { formatNewAssetDiff, formatRetireDiff, formatUnifiedDiff } from "./diff-format";
 import {
   isAutomatedProposalSource,
   isRetireProposal,
   type Proposal,
   type ProposalDecider,
   proposalContent,
+  proposalPreviewContent,
   type RetireAcceptIntent,
   type RetirementMetadata,
-} from "./proposal-types";
+} from "../../proposals/proposal-types";
+import { upsertProposal } from "../../storage/repositories/proposals-repository";
+import { schedulerEnabledRefs, setSchedulerRefEnabled } from "../../tasks/activation-config";
+import { withSchedulerLock } from "../../tasks/scheduler-lock";
+import { pkgVersion } from "../../version";
+import { contentHash } from "../improve/content-hash";
+import type { MemoryPruneCandidate } from "../improve/improve-types";
+import { writeSupersededEdge } from "../improve/memory/memory-belief";
+import { derivedTwinOf, retireCleanupCandidate } from "../improve/memory/memory-improve";
+import { akmTasksDisable, akmTasksEnable, inspectTaskSchedulerBindings } from "../tasks/tasks";
+import { formatNewAssetDiff, formatRetireDiff, formatUnifiedDiff } from "./diff-format";
 import {
   assertPending,
   type GateDecisionInput,
@@ -139,15 +140,15 @@ export function resolveProposalWriteTarget(
     ...target,
     source: { ...target.source, name: canonicalBundleIdForTarget(config, target) },
   });
+  const identity = proposalRefIdentity(proposal.ref);
+  // Only a legacy ref reaches this without an identity: the row codec refuses every other defect (#1513).
+  if (!identity) {
+    throw new UsageError(
+      `Proposal ${proposal.id} predates concept IDs: its ref "${proposal.ref}" names no asset, so it cannot be applied; \`akm proposal show ${proposal.id}\` says what it lacks.`,
+      "INVALID_PROPOSAL",
+    );
+  }
   if (!proposal.proposedTarget) {
-    const identity = proposalRefIdentity(proposal.ref);
-    // Only a legacy ref reaches this without an identity: the row codec refuses every other defect (#1513).
-    if (!identity) {
-      throw new UsageError(
-        `Proposal ${proposal.id} predates concept IDs: its ref "${proposal.ref}" names no asset, so it cannot be applied; \`akm proposal show ${proposal.id}\` says what it lacks.`,
-        "INVALID_PROPOSAL",
-      );
-    }
     if (identity.bundle !== undefined) {
       const target = named(resolveBundleWriteTarget(config, identity.bundle));
       if (
@@ -1105,29 +1106,25 @@ export function diffLoadedProposal(
   const address = resolveAddressSafe(target.source, proposal.ref);
   const targetPath = address?.file;
   const existing = address?.exists ? (readAsset(target.source, address.conceptId)?.entry.content() ?? null) : null;
+  const base = { existing, ...(targetPath ? { targetPath } : {}) };
   if (isRetireProposal(proposal)) {
-    // A retire proposal's primary change deletes its target rather than
-    // writing content (proposalContent() has nothing to read for a delete):
-    // accept archives the file, it never replaces it with a blank one, so the
-    // diff shows the file leaving — not a "proposed" side (#997).
+    // A retire proposal archives the asset; the diff shows it leaving.
     return {
-      existing,
+      ...base,
       proposed: "",
       unified: formatRetireDiff(proposal.ref, existing, proposal.retirement?.successorRef),
       isNew: false,
-      ...(targetPath ? { targetPath } : {}),
     };
   }
-  const proposed = proposalContent(proposal);
+  const proposed = proposalPreviewContent(proposal);
   return {
-    existing,
+    ...base,
     proposed,
     unified:
       existing === null
         ? formatNewAssetDiff(proposal.ref, proposed)
         : formatUnifiedDiff(existing, proposed, proposal.ref),
     isNew: existing === null,
-    ...(targetPath ? { targetPath } : {}),
   };
 }
 

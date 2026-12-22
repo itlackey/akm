@@ -24,8 +24,8 @@ import { akmImprove } from "../../../../src/commands/improve/improve";
 import { akmLint } from "../../../../src/commands/lint";
 import { saveConfig } from "../../../../src/core/config/config";
 import { getStashLocksDir } from "../../../../src/core/paths";
-import { getStateDbPath } from "../../../../src/core/state-db";
 import { akmIndex } from "../../../../src/indexer/indexer";
+import { getStateDbPath } from "../../../../src/storage/state-db";
 import {
   type Cleanup,
   makeSandboxDir,

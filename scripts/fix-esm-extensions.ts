@@ -4,7 +4,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Build-time post-processing step: rewrite extensionless RELATIVE import/export
-// specifiers in the emitted `dist/` to fully-qualified `.js` paths so the
+// specifiers in the emitted `dist/` code and declarations to fully-qualified `.js` paths so the
 // bundle is loadable by Node's strict ESM resolver.
 //
 // Why this is needed: src/ is compiled with `moduleResolution: "Bundler"` +
@@ -62,7 +62,7 @@ function rewriteSpec(spec: string, fromFileDir: string): string {
 let filesChanged = 0;
 let specsRewritten = 0;
 
-const glob = new Bun.Glob(`${DIST}/**/*.js`);
+const glob = new Bun.Glob(`${DIST}/**/*.{js,d.ts}`);
 for await (const file of glob.scan(".")) {
   const fromDir = dirname(file);
   const src = await readFile(file, "utf8");

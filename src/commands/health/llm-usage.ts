@@ -7,9 +7,9 @@
  * breakdown reported by `akm health`.
  */
 
-import { readEvents } from "../../core/events";
 import { LLM_USAGE_EVENT } from "../../llm/usage-persist";
 import { decodeLlmUsageRecord, type LlmUsageRecord } from "../../llm/usage-telemetry";
+import { readEvents } from "../../storage/events";
 import type { LlmUsageAggregate, LlmUsageCrossTabRow, LlmUsageStageAggregate } from "./types";
 
 /** Stage/process/engine/model key used for `llm_usage` events recorded with no value for that dimension. */

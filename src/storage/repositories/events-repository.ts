@@ -3,10 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * Repository for the state.db `events` table (append-only event bus) and the
- * one-time `events.jsonl` importer. Extracted verbatim from core/state-db.ts —
- * queries and behaviour unchanged, only relocated behind the repository
- * boundary. Re-exported by core/state-db.ts so existing importers resolve.
+ * Repository for the append-only `events` table in state.db and its
+ * one-time `events.jsonl` importer.
  *
  * @module events-repository
  */
@@ -88,6 +86,19 @@ export function insertEvent(
   }
 }
 
+/** Check the exact round-trip row, and remove it even if the read fails. */
+export function verifyAndDeleteEvent(db: Database, id: number, eventType: string, ref: string): boolean {
+  try {
+    return (
+      db
+        .prepare("SELECT 1 AS present FROM events WHERE id = ? AND event_type = ? AND ref = ?")
+        .get(id, eventType, ref) !== undefined
+    );
+  } finally {
+    db.prepare("DELETE FROM events WHERE id = ?").run(id);
+  }
+}
+
 /** Insert an event without best-effort error swallowing for transaction-coupled mutations. */
 export function insertEventStrict(
   db: Database,
@@ -165,7 +176,7 @@ export interface ReadStateEventsOptions {
    * (documented below) holds regardless of whether `limit` was supplied.
    *
    * Callers that also need to filter on event `metadata.tags` (not a SQL
-   * column — see `readEvents` in `src/core/events.ts`) must NOT pass `limit`
+   * column — see `readEvents` in `src/storage/events.ts`) must NOT pass `limit`
    * here: a SQL-level LIMIT is applied BEFORE any JS-side post-filter, so
    * rows a tag filter would later drop still count against the cap, silently
    * returning fewer than `limit` (or the wrong — oldest-in-the-SQL-window —

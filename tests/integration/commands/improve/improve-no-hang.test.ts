@@ -16,8 +16,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { akmImprove } from "../../../../src/commands/improve/improve";
+import type {
+  AkmDistillResult,
+  AkmReflectResult,
+  ConsolidateResult,
+} from "../../../../src/commands/improve/improve-types";
 import { saveConfig } from "../../../../src/core/config/config";
-import type { AkmDistillResult, AkmReflectResult, ConsolidateResult } from "../../../../src/core/improve-types";
 import { akmIndex } from "../../../../src/indexer/indexer";
 import { withTestImproveLlm } from "../../../_helpers/improve-config";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";

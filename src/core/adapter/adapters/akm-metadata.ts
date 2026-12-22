@@ -55,10 +55,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { IndexDocument } from "../../../indexer/passes/metadata";
 import { parseTaskSource } from "../../../tasks/source/parse-task-source";
 import { compileWorkflowSource, workflowStepInstructions } from "../../../workflows/compile";
 import { parseFrontmatter, readFrontmatterDate } from "../../asset/frontmatter";
+import type { IndexDocument } from "../../asset/index-document";
 import type { TocHeading } from "../../asset/markdown";
 import { parseMarkdownToc } from "../../asset/markdown";
 import type { ParsedBuiltinCommandAction } from "../../builtin-action";

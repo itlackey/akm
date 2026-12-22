@@ -39,7 +39,6 @@ import { akmProposalAccept, akmProposalRevert } from "../../../../src/commands/p
 import { getProposal, listProposals } from "../../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import { getDbPath } from "../../../../src/core/paths";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import type { IndexDocument } from "../../../../src/indexer/passes/metadata";
 import { insertUsageEvent } from "../../../../src/indexer/usage/usage-events";
 import { LlmCallError } from "../../../../src/llm/client";
@@ -51,6 +50,7 @@ import { closeDatabase, openIndexDatabase } from "../../../../src/storage/reposi
 import { upsertEntry } from "../../../../src/storage/repositories/index-entries-repository";
 import { upsertEmbedding } from "../../../../src/storage/repositories/index-vec-repository";
 import { upsertProposal } from "../../../../src/storage/repositories/proposals-repository";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { makeConfig } from "../../../_helpers/factories";
 import { testLlmRunner } from "../../../_helpers/llm-runner";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";

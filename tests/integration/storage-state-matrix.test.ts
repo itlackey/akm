@@ -24,7 +24,7 @@ import { splitMarkdownFragments } from "../../src/core/asset/markdown-fragments"
 import { saveConfig } from "../../src/core/config/config";
 import { AkmError } from "../../src/core/errors";
 import { getDbPath, getIndexRebuildLockPath } from "../../src/core/paths";
-import { getStateDbPath } from "../../src/core/state-db";
+import { getStateDbPath } from "../../src/storage/state-db";
 import { assets, documents } from "../../src/workspace";
 import { runCliCapture } from "../_helpers/cli";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../_helpers/sandbox";

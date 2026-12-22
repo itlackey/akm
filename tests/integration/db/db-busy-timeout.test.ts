@@ -13,7 +13,7 @@
  *
  * Covered open paths:
  *   - index.db:    openIndexDatabase() and openExistingDatabase() (src/indexer/db/db.ts)
- *   - state.db:    openStateDatabase()                       (src/core/state-db.ts)
+ *   - state.db:    openStateDatabase()                       (src/storage/state-db.ts)
  *
  * (Chunk-8 WI-8.3: workflow.db is deleted; its rows moved into state.db, so the
  * former openWorkflowDatabase() open path — which had set NO busy_timeout, an
@@ -24,14 +24,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-import { openStateDatabase } from "../../../src/core/state-db";
 import type { Database } from "../../../src/storage/database";
 import {
   closeDatabase,
   openExistingDatabase,
   openIndexDatabase,
 } from "../../../src/storage/repositories/index-connection";
+import { openStateDatabase } from "../../../src/storage/state-db";
 
 const EXPECTED_BUSY_TIMEOUT_MS = 30_000;
 

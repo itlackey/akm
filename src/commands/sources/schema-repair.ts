@@ -23,7 +23,6 @@ import { assetType } from "../../core/assets/type";
 import { authoringRulesForType } from "../../core/authoring-rules";
 import { bundleAt } from "../../core/bundle-at-dir";
 import { ConfigError } from "../../core/errors";
-import { appendEvent } from "../../core/events";
 import { parseEmbeddedJsonResponse } from "../../core/parse";
 import { resolveStandardsContext } from "../../core/standards/resolve-standards-context";
 import { info } from "../../core/warn";
@@ -32,6 +31,7 @@ import { resolveAssetPath } from "../../indexer/path-resolver";
 import type { RunnerSpec } from "../../integrations/agent/runner";
 import type { ChatMessage, chatCompletion } from "../../llm/client";
 import { callStructured } from "../../llm/structured-call";
+import { appendEvent } from "../../storage/events";
 import { isLedgerBlocked, ledgerKey, loadLedgerSnapshot } from "../improve/ledger";
 import { createProposal } from "../proposal/repository";
 

@@ -32,12 +32,12 @@ import { akmProposalAccept, akmProposalReject } from "../../../../src/commands/p
 import { createProposal, listProposals, recordGateDecision } from "../../../../src/commands/proposal/repository";
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../../../src/core/config/config";
-import { openStateDatabase } from "../../../../src/core/state-db";
 import { resolveWriteTarget } from "../../../../src/core/write-source";
 import {
   getImproveLedgerRow,
   listImproveLedgerRows,
 } from "../../../../src/storage/repositories/improve-ledger-repository";
+import { openStateDatabase } from "../../../../src/storage/state-db";
 import { makeConfig } from "../../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 

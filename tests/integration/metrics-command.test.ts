@@ -12,15 +12,15 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { akmMetrics } from "../../src/commands/metrics/metrics-cli";
+import { akmMetrics } from "../../src/commands/metrics/metrics";
 import type { AkmMetricsResult } from "../../src/commands/metrics/types";
 import { resetConfigCache } from "../../src/core/config/config";
-import { appendEvent } from "../../src/core/events";
 import { getDbPath } from "../../src/core/paths";
-import { getStateDbPath, openStateDatabase } from "../../src/core/state-db";
 import { akmIndex } from "../../src/indexer/indexer";
 import { type Database, openDatabase } from "../../src/storage/database";
+import { appendEvent } from "../../src/storage/events";
 import { closeDatabase, openIndexDatabase } from "../../src/storage/repositories/index-connection";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { runCliStatus } from "../_helpers/cli";
 import { type IsolatedAkmStorage, makeStashDir, withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
 

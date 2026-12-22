@@ -770,7 +770,7 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/core/assets/` | the asset facade: the only way code outside `src/core/adapter/` finds, lists, types, validates, reads and writes assets, whichever adapter holds them (`read.ts`, `type.ts`, `write.ts`, `validate.ts`, `gate.ts`). `scripts/lint-asset-io.ts` fails `bun run lint` on asset I/O anywhere else (see [Adapters](adapters.md#the-facade-srccoreassets)) |
 | `src/core/config/config.ts` | config loading, validation, env resolution; the default connection and harness |
 | `src/core/config/credentials.ts` | `credentials.json` and the dispatch-time resolution of a connection's key (`$VAR`, else the stored entry) |
-| `src/migrate/` | `akm migrate`: the migration floor (`floor.ts`), the ordered step list (`steps.ts`, `MIGRATION_STEPS`) and its runner (`run.ts`), one folder per step under `steps/`. `akm migrate` loads the runner on first use; the readers import the floor's remedy (`belowFloorRemedy`) and the config step's converters from here (see [Persisted-Data Compatibility](persisted-data-compat.md#what-akm-migrate-apply-converts)) |
+| `src/migrate/` | `akm migrate`: the migration preflight (`floor.ts`), the ordered step list (`steps.ts`, `MIGRATION_STEPS`) and its runner (`run.ts`), one folder per step under `steps/`. `akm migrate` loads the runner on first use; readers share the release floor and remedy from `src/core/migration-floor.ts` and the config step's converters from here (see [Persisted-Data Compatibility](persisted-data-compat.md#what-akm-migrate-apply-converts)) |
 | `src/migrate/steps/config-file/convert-engines.ts` | the one conversion of the older `engines` / `defaults` form to `connections` / `harnesses`, called by the loader and by `akm migrate apply` |
 | `src/core/errors.ts` | error classes with stable codes and hints |
 | `src/core/parse.ts` | shared JSON parsing: think/fence stripping, balanced-brace extraction |
@@ -786,17 +786,19 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/setup/` | the `akm setup` wizard (`setup.ts`), its steps (`steps/`), the plan it applies (`setup-plan.ts`) and its prompts |
 | `src/sources/provider.ts` | minimal `SourceProvider` interface |
 | `src/sources/providers/` | filesystem / git / website / npm implementations |
-| `src/storage/repositories/` | SQL for `index.db`, `state.db`, and `logs.db` (entries, FTS, proposals, task history, workflow runs, …) |
+| `src/storage/` | Database openers, migration registries, event storage and vector files. `scripts/lint-asset-io.ts` requires SQL here and records the remaining legacy callers by file. |
+| `src/storage/repositories/` | SQL and row mapping for the index and state databases and the CLI and Desktop usage tables in `metrics.db` |
 | `src/indexer/indexer.ts` | walking, metadata generation, index rebuilds, embeddings, utility recompute |
 | `src/core/adapter/directory/` | the directory adapters' walk: walker, matchers, file context, place rules; `scripts/lint-asset-io.ts` flags an import of it from outside the adapter layer and the facade |
 | `src/indexer/db/` | `llm-cache` — the persistence phase (entries/embeddings persistence lives in `src/storage/repositories/`) |
 | `src/indexer/search/` | `db-search`, `fts-query`, ranking, search-fields, search-source, enrichers — the search phase |
 | `src/indexer/passes/` | memory-inference, dir-staleness, metadata — LLM/metadata passes |
-| `src/indexer/usage/` | usage-events |
+| `src/indexer/usage/` | Retrieval telemetry and agent attribution |
 | `src/commands/read/search.ts` | `akm search` orchestration |
 | `src/commands/read/show.ts` | `akm show` orchestration |
 | `src/commands/improve/` | knowledge-evolution slice (improve/consolidate/distill/extract/reflect + `memory/`) |
 | `src/commands/proposal/` | proposal-queue slice (proposal/propose + `validators/` core 3-cycle) |
+| `src/proposals/` | Shared proposal types, queue helpers and legacy proposal record conversion |
 | `src/commands/sources/` | source/stash lifecycle command surface |
 | `src/commands/env/` | env/secret command surface |
 | `src/commands/tasks/` | scheduled-task command surface |
@@ -828,17 +830,22 @@ A module imports from its own layer or a lower one. From top to bottom the layer
 2. operations: `src/commands/` (apart from its `*-cli.ts` files, which are hosts), `src/setup/`, `src/migrate/`
 3. domain: `src/core/adapter/`, `src/core/assets/`, `src/sources/`, `src/registry/`, `src/indexer/`, `src/llm/`, `src/integrations/`, `src/execution/`, `src/tasks/`, `src/judges/`, `src/workflows/`
 4. storage: `src/storage/`
-5. the rest of `src/core/`
+5. leaf: the rest of `src/core/` and `src/proposals/`
 
-`bun run lint` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) with `.dependency-cruiser.cjs`. Five rules check part of this order today, not all of it:
+`bun run lint` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) with `.dependency-cruiser.cjs`. These rules check the following boundaries:
 
+- `proposals-remain-a-leaf` checks that shared proposal records cannot reach storage or higher layers, even indirectly.
 - `R1-storage-points-down`: `src/storage/` imports nothing from hosts, operations or domain.
 - `R2-cli-files-only-from-cli`: only CLI composition (`src/cli.ts`, `src/cli/`, other `*-cli.ts` files) imports a `*-cli.ts` file.
 - `R3-domain-not-commands`: domain modules do not import `src/commands/`.
 - `R4-nothing-below-hosts-imports-workspace`: only host code imports `src/workspace/` or `src/workspace.ts`.
 - `R5-upward-import`: `src/core/adapter/` and `src/core/assets/` do not import `src/commands/`, `src/tasks/` or `src/indexer/`.
+- `R6-core-leaves-point-down`: core leaves import from their own layer.
 
-The exception lists in `.dependency-cruiser.cjs` cover the imports that still point the wrong way. For R1 to R4 a list names importing files, and each one exempts every import of that rule from that file; R5's list names the imported modules. An exception is removed when the import it covers is gone; none is added.
+R1 through R4 list exempt importing files in `.dependency-cruiser.cjs`. R5 lists exempt targets. Remove an exception when its import is gone.
+R6 tracks individual source and target pairs in `.dependency-cruiser-core-baseline.json`, including type-only imports.
+Lint checks that each R6 exception still matches an import. On pull requests, CI also rejects any new
+exception compared with the base commit once it has an R6 baseline.
 
 No layer or rule covers `src/assets/`, `src/runtime.ts`, `src/version.ts` or `src/globals.d.ts` yet.
 

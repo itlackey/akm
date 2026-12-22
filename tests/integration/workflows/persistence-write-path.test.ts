@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { serializeByKey } from "../../../src/core/concurrent";
 import { releaseLock } from "../../../src/core/file-lock";
 import { tryAcquireRunLock } from "../../../src/core/run-lock";
-import { getStateDbPath, openStateDatabase } from "../../../src/core/state-db";
-import { borrowScopedStateDb, openScopedStateDbCount } from "../../../src/core/state-db-scope";
 import {
   withWorkflowRunsConnection,
   withWorkflowRunsRepo,
 } from "../../../src/storage/repositories/workflow-runs-repository";
+import { getStateDbPath, openStateDatabase } from "../../../src/storage/state-db";
+import { borrowScopedStateDb, openScopedStateDbCount } from "../../../src/storage/state-db-scope";
 import { reconcileAbandonedExecutionState } from "../../../src/tasks/run/reconcile-abandoned";
 import { workflowRunLockPath } from "../../../src/workflows/exec/run-workflow";
 import { enqueueUnitWrite } from "../../../src/workflows/exec/unit-writer";
