@@ -18,7 +18,7 @@
  * type-only under any tsconfig/toolchain and creates no runtime import cycle
  * (config-schema imports VALID_HARNESS_IDS from here at runtime).
  *
- * The only hand-written shapes below are `SourceSpec` / `ConfiguredSource`,
+ * The only hand-written shapes below are `SourceConfigEntry` / `ConfiguredSource`,
  * which are RUNTIME-derived at config load and never appear on disk, so they
  * have no schema counterpart.
  */
@@ -82,47 +82,6 @@ export type BundleConfigEntry = z.infer<typeof import("./config-schema").BundleC
 export type SourceKind = "filesystem" | "git" | "npm" | "website" | "location";
 
 /**
- * SourceSpec — discriminated union describing *where* a stash comes from.
- * The on-disk config keeps the flat `{ type, path, url, ... }` shape; a
- * SourceSpec value is derived at load time and attached to ConfiguredSource.
- */
-export type SourceSpec =
-  | { type: "filesystem"; path: string }
-  | { type: "git"; url: string; ref?: string }
-  | { type: "npm"; package: string; version?: string }
-  | { type: "github"; owner: string; repo: string; ref?: string }
-  | { type: "website"; url: string; maxPages?: number }
-  | { type: "location"; location: string }
-  | { type: "local"; path: string };
-
-/**
- * ConfiguredSource — runtime representation derived from a current bundle.
- *
- * Iteration order (see `resolveConfiguredSources()`): the `defaultBundle`
- * first, followed by the remaining bundle-map insertion order.
- */
-export interface ConfiguredSource {
-  /** Stable bundle identifier. */
-  name: string;
-  /** Provider type discriminator (mirrors `source.type`). */
-  type: SourceKind;
-  /** Internal derived field — not persisted to disk. */
-  source: SourceSpec;
-  /** Default true. When false, the entry is loaded but skipped at runtime. */
-  enabled?: boolean;
-  /** Whether the underlying repo accepts writes (e.g. git push). */
-  writable?: boolean;
-  /** Marks the configured default bundle. */
-  primary?: boolean;
-  /** Pass-through provider-specific options. */
-  options?: Record<string, unknown>;
-  /** The adapter the bundle is configured with. */
-  adapterId?: string;
-  /** The content root, relative to the provider's materialized content root. */
-  root?: string;
-}
-
-/**
  * SourceConfigEntry is the provider-ready internal projection of one current
  * bundle descriptor. It is not an accepted top-level config shape.
  */
@@ -137,6 +96,16 @@ export interface SourceConfigEntry {
   location?: string;
   primary?: boolean;
   options?: Record<string, unknown>;
+}
+
+/** A current bundle as a source: its entry plus what the bundle's config says about reading it. */
+export interface ConfiguredSource extends SourceConfigEntry {
+  /** Stable bundle identifier. */
+  name: string;
+  /** The adapter the bundle is configured with. */
+  adapterId?: string;
+  /** The content root, relative to the provider's materialized content root. */
+  root?: string;
 }
 
 /** Output defaults for CLI rendering (`output`). */

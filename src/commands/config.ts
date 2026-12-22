@@ -55,7 +55,7 @@ export function setConfigValue(config: AkmConfig, key: string, rawValue: string)
     for (const source of resolveConfiguredSources(next)) {
       if (touched !== undefined && source.name !== touched) continue;
       if (source.adapterId !== undefined)
-        assertKnownAdapter(source.name, source.adapterId, { location: source.source.type === "location" });
+        assertKnownAdapter(source.name, source.adapterId, { location: source.type === "location" });
     }
   }
   return next;

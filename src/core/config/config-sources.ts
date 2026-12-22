@@ -12,14 +12,7 @@ import path from "node:path";
 import { resolveEntryContent } from "../../sources/providers/entry-content";
 import { ConfigError } from "../errors";
 import { workingBundleDir } from "../paths";
-import type {
-  AkmConfig,
-  BundleConfigEntry,
-  ConfiguredSource,
-  SourceConfigEntry,
-  SourceKind,
-  SourceSpec,
-} from "./config-types";
+import type { AkmConfig, BundleConfigEntry, ConfiguredSource, SourceConfigEntry, SourceKind } from "./config-types";
 
 /**
  * A bundle's true identity: its configured `path` plus its
@@ -288,7 +281,7 @@ export function bundleEntryToSourceEntry(
       };
     }
     case "npm":
-      // Today's npm source carries the package spec in `path` (see parseSourceSpec).
+      // Today's npm source carries the package spec in `path`.
       return { type: "npm", path: bundle.npm as string, ...base };
     case "location":
       return { type: "location", location: bundle.location as string, ...base };
@@ -342,78 +335,26 @@ function normalizeInstalledGitRef(source: string, ref: string): string {
 }
 
 /**
- * Convert a provider-ready {@link SourceConfigEntry} into the runtime
- * {@link SourceSpec} discriminated union. Returns `undefined` when the entry
- * is missing the fields its provider type requires (e.g. a `filesystem`
- * entry with no `path`); callers should drop or warn for those.
- */
-export function parseSourceSpec(entry: SourceConfigEntry): SourceSpec | undefined {
-  switch (entry.type) {
-    case "filesystem":
-      return entry.path ? { type: "filesystem", path: entry.path } : undefined;
-    case "git":
-      return entry.url ? { type: "git", url: entry.url } : undefined;
-    case "website":
-      return entry.url
-        ? {
-            type: "website",
-            url: entry.url,
-            ...(typeof entry.options?.maxPages === "number" ? { maxPages: entry.options.maxPages as number } : {}),
-          }
-        : undefined;
-    case "npm":
-      return entry.path ? { type: "npm", package: entry.path } : undefined;
-    case "location":
-      return entry.location ? { type: "location", location: entry.location } : undefined;
-  }
-}
-
-/**
  * Build the full ordered list of runtime {@link ConfiguredSource} values from a
  * loaded {@link AkmConfig}, resolved from `bundles` + `defaultBundle` (spec
  * §10.1): the `defaultBundle` (primary) first, then map insertion order. The
  * retired `stashDir`/`sources[]`/`installed[]` trio is never read or normalized.
  *
  * Entries with `enabled: false` are still emitted — callers decide whether to
- * honour the flag. Entries that fail {@link parseSourceSpec} drop silently.
- * Returns `[]` when no bundles are configured.
+ * honour the flag. Returns `[]` when no bundles are configured.
  */
 export function resolveConfiguredSources(config: AkmConfig): ConfiguredSource[] {
-  const bundleEntries = bundlesToSourceEntries(config);
-  if (!bundleEntries) return [];
-  const out: ConfiguredSource[] = [];
-  for (const persisted of bundleEntries) {
-    const runtime = toConfiguredSource(persisted, persisted.primary === true);
-    if (runtime) {
-      const bundle = config.bundles?.[persisted.name ?? ""];
-      out.push({
-        ...runtime,
-        ...(bundle?.adapter ? { adapterId: bundle.adapter } : {}),
-        ...(bundle?.root ? { root: bundle.root } : {}),
-      });
-    }
-  }
-  return out;
+  return (bundlesToSourceEntries(config) ?? []).map((entry) => {
+    const bundle = config.bundles?.[entry.name];
+    return {
+      ...entry,
+      ...(bundle?.adapter ? { adapterId: bundle.adapter } : {}),
+      ...(bundle?.root ? { root: bundle.root } : {}),
+    };
+  });
 }
 
 /** Active sources in the same deterministic order as `resolveConfiguredSources`. */
 export function resolveActiveConfiguredSources(config: AkmConfig): ConfiguredSource[] {
   return resolveConfiguredSources(config).filter((source) => source.enabled !== false);
-}
-
-function toConfiguredSource(
-  persisted: SourceConfigEntry & { name: string },
-  isPrimary: boolean,
-): ConfiguredSource | undefined {
-  const source = parseSourceSpec(persisted);
-  if (!source) return undefined;
-  return {
-    name: persisted.name,
-    type: persisted.type,
-    source,
-    ...(persisted.enabled !== undefined ? { enabled: persisted.enabled } : {}),
-    ...(persisted.writable !== undefined ? { writable: persisted.writable } : {}),
-    ...(isPrimary || persisted.primary ? { primary: true } : {}),
-    ...(persisted.options ? { options: persisted.options } : {}),
-  };
 }

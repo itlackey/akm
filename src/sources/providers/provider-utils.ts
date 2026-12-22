@@ -8,8 +8,8 @@ import path from "node:path";
 import { stashDirNames } from "../../core/asset/asset-placement";
 import { isScratchPath } from "../../core/asset/scratch";
 import { looksLikeBundleRoot } from "../../core/assets/gate";
-import type { SourceSpec } from "../../core/config/config";
 import { fetchRegistry } from "../../registry/network";
+import type { InstallKind } from "../../registry/types";
 import { writeResponseToFileCapped } from "../../runtime";
 
 const REGISTRY_STASH_DIR_NAMES = new Set<string>(stashDirNames());
@@ -48,12 +48,7 @@ function uniqueSlug(): string {
  * Versioned sources get `${source}-${id}/${version}` for cache reuse;
  * `local` sources get a unique slug so each install is isolated.
  */
-export function buildInstallCacheDir(
-  cacheRootDir: string,
-  source: SourceSpec["type"],
-  id: string,
-  version?: string,
-): string {
+export function buildInstallCacheDir(cacheRootDir: string, source: InstallKind, id: string, version?: string): string {
   const safeId = id.replace(/[^a-zA-Z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "");
   const identitySuffix =
     version === "writable" ? `-${createHash("sha256").update(`${source}:${id}`).digest("hex").slice(0, 12)}` : "";
