@@ -1501,3 +1501,37 @@ describe("drainProposals — proactive-lane proposals wait for a person (#1147)"
     expect(second.deferred).toEqual([{ id: proactive.id, reason: "proactive-needs-review" }]);
   });
 });
+
+describe("drainProposals — order of the rules", () => {
+  test("an empty proactive proposal is rejected as an empty diff, not deferred for a person", async () => {
+    const stash = makeStashDir();
+    const empty = seed(stash, "lessons/lane-empty", "reflect", EMPTY_LESSON, "proactive");
+    const rejectFn = fakeReject();
+
+    const result = await drainProposals(baseOpts(stash), fakeAccept(), rejectFn);
+
+    expect(result.rejected).toEqual([empty.id]);
+    expect(result.deferred).toEqual([]);
+  });
+
+  test("a promotion staged by an earlier drain is accepted with the judgment-accept reason", async () => {
+    const stash = makeStashDir();
+    const promotion = seed(stash, "knowledge/staged-note", "consolidate", BIG_LESSON);
+    recordGateDecision(stash, promotion.id, {
+      outcome: "staged",
+      reason: "judgment-accept",
+      contentHash: proposalContentHash(promotion),
+      gate: "triage",
+    });
+    const promoteFn = fakeAccept();
+
+    const result = await drainProposals(baseOpts(stash), promoteFn, fakeReject());
+
+    expect(result.promoted).toEqual([promotion.id]);
+    expect(promoteFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        gateDecision: { outcome: "auto-accepted", reason: "judgment-accept", gate: "triage" },
+      }),
+    );
+  });
+});

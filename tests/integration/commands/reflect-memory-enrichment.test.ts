@@ -142,6 +142,28 @@ describe("reflect with experimental.memoryEnrichment", () => {
     expect(tagsOf(result).tags).toEqual(["deploy"]);
   });
 
+  test("on, with the quality gate: an uncertain tags verdict with an empty reason keeps the empty judge reason", async () => {
+    const result = await akmReflect({
+      ref: "memories/deploy-window",
+      stashDir: storage.stashDir,
+      config: gated(),
+      assetContent: UNTAGGED,
+      chat: async (_connection, messages) => {
+        const prompt = messages.map((m) => m.content).join("\n");
+        if (prompt.includes("Proposed tags:"))
+          return JSON.stringify({ scores: { relevance: 2, usefulness: 5 }, reason: "" });
+        return JSON.stringify({ confidence: 0.9, frontmatterPatch: { ...ENRICHED_NULL_PATCH, tags: ["deploy"] } });
+      },
+    });
+    if (!result.tags?.ok) throw new Error(`no tags proposal: ${JSON.stringify(result.tags ?? result)}`);
+    expect(result.tags.proposal.gateDecision).toMatchObject({
+      outcome: "deferred",
+      reason: "judge-uncertain",
+      gate: "quality-gate",
+      judgeReason: "",
+    });
+  });
+
   test("on: a memory that has tags is asked for the same three fields as before, and keeps its tags", async () => {
     const source = "---\ndescription: Deploy window\ntags: [ops]\nobserved: 2026-01-01\n---\n\nBody.\n";
     const { prompt, result } = await reflect("memories/has-tags", source, config(true), {
