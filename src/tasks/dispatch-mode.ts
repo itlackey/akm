@@ -13,8 +13,8 @@
  * installation is its config, so the row is told apart by the config directory or file it carries, none for the
  * default one. A default config belongs to a home, which the row shows by its log folder: this installation's when
  * that folder is the default task log folder of this process's home. A row that sets `AKM_CACHE_DIR` says nothing
- * about its home, so it is told by config alone. A host never holds both kinds of row: switching removes one kind before it writes the other, and a
- * write after a failed removal is held.
+ * about its home, so it is told by config alone. A host never holds both kinds of row: switching removes one kind
+ * before it writes the other, and a write after a failed removal is held.
  */
 
 import path from "node:path";

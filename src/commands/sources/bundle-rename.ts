@@ -201,8 +201,8 @@ function invocationNamesBundle(invocation: readonly string[] | undefined, bundle
 
 /**
  * This installation's installed native scheduler rows whose invocation names `oldId`, best-effort (a backend whose
- * listing throws, or with no working stash, reports none). A row is this installation's when it names its working stash, as in dispatch mode: a
- * row another installation wrote is not this one's to replace or remove.
+ * listing throws, or with no working stash, reports none). A row is this installation's when it names its working
+ * stash, as in dispatch mode: a row another installation wrote is not this one's to replace or remove.
  */
 async function nativeSchedulerRowsNamingBundle(
   sched: SchedulerBackend,
