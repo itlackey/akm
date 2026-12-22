@@ -8,7 +8,7 @@ export const repoRoot = path.resolve(import.meta.dir, "..", "..");
 
 // Exact tool pins. Tools run through bunx so nothing lands in package.json or the lockfile.
 export const pins = {
-  fta: "fta-cli@3.1.0",
+  fta: "fta-cli@3.2.0",
   jscpd: "jscpd@5.4.3",
   knip: "knip@6.47.0",
 };

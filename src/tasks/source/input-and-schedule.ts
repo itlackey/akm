@@ -28,7 +28,7 @@ import {
   validateInputs,
 } from "../../execution/input-contract";
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
-import { WORKFLOW_MAX_SCHEMA_BYTES } from "../../execution/resource-limits";
+import { EXECUTION_MAX_SCHEMA_BYTES } from "../../execution/resource-limits";
 import { detectSecretShapedParams } from "../../workflows/exec/param-secrets";
 import { TASK_RUN_RESERVED_FLAG_NAMES } from "../task-run-reserved-flags";
 
@@ -103,8 +103,8 @@ function parseInputDeclaration(name: string, raw: ExecutionJsonValue, ctx: Bound
   const definitionIssue = checkJsonSchemaDefinition(schema)[0];
   if (definitionIssue) sourceError(ctx, declPath, `is not a supported JSON schema: ${definitionIssue.message}`);
 
-  if (utf8Bytes(JSON.stringify(schema)) > WORKFLOW_MAX_SCHEMA_BYTES) {
-    sourceError(ctx, declPath, `serialized schema exceeds the ${WORKFLOW_MAX_SCHEMA_BYTES}-byte limit.`);
+  if (utf8Bytes(JSON.stringify(schema)) > EXECUTION_MAX_SCHEMA_BYTES) {
+    sourceError(ctx, declPath, `serialized schema exceeds the ${EXECUTION_MAX_SCHEMA_BYTES}-byte limit.`);
   }
 
   if (hasDefault) {

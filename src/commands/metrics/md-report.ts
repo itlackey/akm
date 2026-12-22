@@ -35,7 +35,13 @@ function renderTable(table: MetricsViewTable): string[] {
 export function renderMetricsMd(result: unknown, detail: DetailLevel): string | null {
   if (!isMetricsResult(result)) return null;
   const view = buildMetricsView(result, detail);
-  const lines: string[] = ["# akm metrics", "", `- **Window:** ${view.window}`, `- **Filters:** ${view.filters}`, ""];
+  const lines: string[] = [
+    "# akm doctor metrics",
+    "",
+    `- **Window:** ${view.window}`,
+    `- **Filters:** ${view.filters}`,
+    "",
+  ];
   for (const section of view.sections) {
     lines.push(`## ${section.title}`, "");
     for (const [label, value] of section.facts) lines.push(`- **${label}:** ${value}`);

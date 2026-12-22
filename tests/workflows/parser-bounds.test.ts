@@ -12,7 +12,8 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { WORKFLOW_MAX_CONCURRENCY, WORKFLOW_MAX_TIMEOUT_MS } from "../../src/execution/resource-limits";
+import { EXECUTION_MAX_TIMEOUT_MS } from "../../src/execution/limits";
+import { WORKFLOW_MAX_CONCURRENCY } from "../../src/execution/resource-limits";
 import { parseWorkflow } from "../../src/workflows/parser";
 import { parseErrors, workflowDoc as workflowWith } from "../_helpers/workflow";
 
@@ -68,13 +69,13 @@ describe("bug 9 — parser enforces the decoder's bounds with line anchors", () 
     const errors = parseErrors(markdown);
     expect(errors).toHaveLength(1);
     expect(errors[0]!.line).toBe(5);
-    expect(errors[0]!.message).toContain(`above the maximum of ${WORKFLOW_MAX_TIMEOUT_MS} ms`);
+    expect(errors[0]!.message).toContain(`above the maximum of ${EXECUTION_MAX_TIMEOUT_MS} ms`);
     expect(errors[0]!.message).toContain(`"none"`);
   });
 
   test("a bare-integer timeout above the ceiling is also rejected; the ceiling itself passes", () => {
-    expect(parseErrors(workflowWith([`    unit: { timeout: ${WORKFLOW_MAX_TIMEOUT_MS + 1} }`]))).toHaveLength(1);
-    expect(parseErrors(workflowWith([`    unit: { timeout: ${WORKFLOW_MAX_TIMEOUT_MS} }`]))).toHaveLength(0);
+    expect(parseErrors(workflowWith([`    unit: { timeout: ${EXECUTION_MAX_TIMEOUT_MS + 1} }`]))).toHaveLength(1);
+    expect(parseErrors(workflowWith([`    unit: { timeout: ${EXECUTION_MAX_TIMEOUT_MS} }`]))).toHaveLength(0);
   });
 
   test("a connection, harness or engine name outside the frozen-plan grammar is a line-anchored parser error (unit and defaults)", () => {

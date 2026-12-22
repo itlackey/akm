@@ -10,18 +10,16 @@
  */
 
 import { type ArgsDef, type CommandContext, type CommandDef, defineCommand } from "citty";
-import { stringify as yamlStringify } from "yaml";
 import { assertNever } from "../core/assert";
 import { AkmError, type NotFoundErrorCode, UsageError } from "../core/errors";
-import { parseAllFlagValues } from "../core/invocation";
-import { getOutputMode, type OutputFormat, type OutputMode } from "../output/context";
-import { renderGenericMarkdown, renderGenericText } from "../output/generic-render";
-import { getMdRendererHandler } from "../output/render-registry";
+import { getParsedInvocation, parseAllFlagValues } from "../core/invocation";
+import { getOutputMode, type OutputMode } from "../output/context";
+import { renderOutput } from "../output/render-output";
 import { shapeForCommand } from "../output/shapes";
 import { deliverRendered } from "../output/stdout";
-import { formatPlain, outputJsonl } from "../output/text";
+import { outputJsonl } from "../output/text";
 import type { CommandTraits } from "./command-traits";
-import { hasSubcommand } from "./parse-args";
+import { findCittyTopLevelCommandIndex, hasSubcommand } from "./parse-args";
 import { setUsageChildExit, setUsageError, setUsageErrorCode } from "./usage-kinds";
 
 export { parseAllFlagValues };
@@ -279,18 +277,31 @@ export function defineJsonCommand<const T extends ArgsDef = ArgsDef>(def: JsonCo
  * `<group> list`. `defaultRun` is optional; omitting it opts a group into
  * this error.
  */
-function bareGroupUsageError<T extends ArgsDef>(meta: CommandDef<T>["meta"], subcommandSet: Set<string>): never {
-  const name =
-    typeof meta === "object" && meta !== null && "name" in meta && typeof (meta as { name?: unknown }).name === "string"
-      ? (meta as { name: string }).name
-      : undefined;
-  const usage = name ? `\`akm ${name}\`` : "This command";
+function bareGroupUsageError(rawArgs: readonly string[], subcommandSet: Set<string>): never {
+  const command = `akm ${typedCommandPath(rawArgs).join(" ")}`;
   const subcommands = [...subcommandSet].sort().join(", ");
   throw new UsageError(
-    `${usage} requires a subcommand. Available: ${subcommands}.`,
+    `\`${command}\` requires a subcommand. Available: ${subcommands}.`,
     "MISSING_REQUIRED_ARGUMENT",
-    `Run \`akm ${name ?? "<command>"} --help\` to see usage for each subcommand.`,
+    `Run \`${command} --help\` to see usage for each subcommand.`,
   );
+}
+
+/**
+ * The command words the user typed to reach the running command: the invocation's tokens before the `rawArgs` citty
+ * handed it, less the global flags. A command mounted under more than one path (`akm backups`, `akm doctor backups`)
+ * thus names the one that was typed.
+ */
+function typedCommandPath(rawArgs: readonly string[]): string[] {
+  const { cittyArgs } = getParsedInvocation();
+  let rest = cittyArgs.slice(0, Math.max(0, cittyArgs.length - rawArgs.length));
+  const path: string[] = [];
+  for (let i = findCittyTopLevelCommandIndex(rest, GLOBAL_OUTPUT_ARGS); i >= 0; ) {
+    path.push(rest[i] as string);
+    rest = rest.slice(i + 1);
+    i = findCittyTopLevelCommandIndex(rest, GLOBAL_OUTPUT_ARGS);
+  }
+  return path;
 }
 
 /**
@@ -323,7 +334,7 @@ export function defineGroupCommand<const T extends ArgsDef = ArgsDef>(
 ): CommandDef<T> {
   const { defaultRun: ownDefaultRun, ...definition } = def;
   const subcommandSet = new Set(Object.keys(def.subCommands));
-  const defaultRun = ownDefaultRun ?? (() => bareGroupUsageError<T>(def.meta, subcommandSet));
+  const defaultRun = ownDefaultRun ?? ((context) => bareGroupUsageError(context.rawArgs, subcommandSet));
   return defineCommand({
     ...definition,
     run: (context: CommandContext<T>) =>
@@ -367,37 +378,6 @@ export function output(command: string, result: unknown): void {
     return;
   }
   deliverRendered(renderOutput(command, result, { ...mode, format }), mode.outputPath);
-}
-
-/** An output mode with a single-document format (everything but `jsonl`, a line-streaming protocol). */
-type DocumentOutputMode = Pick<OutputMode, "detail" | "shape"> & { format: Exclude<OutputFormat, "jsonl"> };
-
-/**
- * Shape and render a command result into the document `output()` delivers.
- * Pure: reads no process-level output mode and writes nothing, so in-process
- * callers (`src/api.ts`) get text byte-identical to the CLI's stdout from an
- * explicit `mode`.
- */
-export function renderOutput(command: string, result: unknown, mode: DocumentOutputMode): string {
-  const shaped = shapeForCommand(command, result, mode.detail, mode.shape);
-  switch (mode.format) {
-    case "json":
-      return JSON.stringify(shaped, null, 2);
-    case "yaml":
-      return yamlStringify(shaped);
-    case "text":
-      // D7 — registry first, generic rendering of the shaped envelope second.
-      // A command with no registered text formatter gets generic text, never JSON
-      // under `--format text`. `renderGenericText` renders flat
-      // `key=value` text matching the house style of registered formatters
-      // like `config list`; it is a DISTINCT function from
-      // `renderGenericMarkdown` (see src/output/generic-render.ts).
-      return formatPlain(command, shaped, mode.detail) ?? renderGenericText(command, shaped);
-    case "md":
-      // D7 — registry first, generic rendering second; no command emits JSON
-      // under `--format md`.
-      return getMdRendererHandler(command)?.(shaped, mode.detail) ?? renderGenericMarkdown(command, shaped);
-  }
 }
 
 // parseAllFlagValues moved to ./invocation (argv normalization); re-exported above so every existing importer of this module is

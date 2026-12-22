@@ -39,10 +39,10 @@ import { parseFrontmatterBlock } from "../core/asset/frontmatter";
 import { parseMarkdownToc } from "../core/asset/markdown";
 import { isRecord, toErrorMessage } from "../core/common";
 import {
+  EXECUTION_MAX_SCHEMA_BYTES,
   jsonBytes,
   utf8Bytes,
   WORKFLOW_MAX_INSTRUCTION_BYTES,
-  WORKFLOW_MAX_SCHEMA_BYTES,
   WORKFLOW_MAX_SOURCE_BYTES,
 } from "../execution/resource-limits";
 import { warnRetiredEngineKey } from "../execution/source";
@@ -561,7 +561,7 @@ function parseParams(ctx: Ctx, raw: unknown): Record<string, Record<string, unkn
       ctx.err(["params", paramName], `Param "${paramName}" must be a JSON Schema object (e.g. { type: string }).`);
       continue;
     }
-    if (jsonBytes(value) > WORKFLOW_MAX_SCHEMA_BYTES) {
+    if (jsonBytes(value) > EXECUTION_MAX_SCHEMA_BYTES) {
       ctx.err(["params", paramName], `Param "${paramName}" schema exceeds the 256 KiB resource limit.`);
     }
     checkSchemaDefinition(ctx, value, ["params", paramName], `Param "${paramName}" schema`);

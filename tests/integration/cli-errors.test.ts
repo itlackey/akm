@@ -577,6 +577,26 @@ describe("R-032: citty CLIError family exits 2, not 1", () => {
     });
   }
 
+  for (const typed of [["doctor", "scheduler"], ["doctor", "backups"], ["backups"]]) {
+    test(`bare akm ${typed.join(" ")} names the command that was typed`, () => {
+      const { status, stderr } = spawnCli(typed, { cwd: repoRoot });
+      expect(status).toBe(2);
+      const parsed = JSON.parse(stderr.trim());
+      expect(parsed.error).toContain(`\`akm ${typed.join(" ")}\` requires a subcommand`);
+      expect(parsed.hint).toContain(`\`akm ${typed.join(" ")} --help\``);
+    });
+  }
+
+  for (const typed of [["doctor", "judge"], ["judge"]]) {
+    test(`bare akm ${typed.join(" ")} names the replacement`, () => {
+      const { status, stderr } = spawnCli(typed, { cwd: repoRoot });
+      expect(status).toBe(2);
+      expect(JSON.parse(stderr.slice(stderr.indexOf("{"))).error).toContain(
+        "`akm doctor judge` needs a judge name. `akm doctor judge --list`",
+      );
+    });
+  }
+
   for (const group of ["config", "bundle", "env", "secret", "proposal", "registry", "workflow"]) {
     test(`bare akm ${group} runs its list and exits 0`, () => {
       const bundleDir = fs.mkdtempSync(path.join(os.tmpdir(), "akm-bare-list-"));

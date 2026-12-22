@@ -94,7 +94,7 @@ import {
 import { belowFloorRemedy } from "../../src/core/migration-floor";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../src/core/warn";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../src/execution/limits";
-import { WORKFLOW_MAX_SCHEMA_BYTES } from "../../src/execution/resource-limits";
+import { EXECUTION_MAX_SCHEMA_BYTES } from "../../src/execution/resource-limits";
 import { TASK_INPUT_DECLARATION_KEYS, TASK_SCHEDULE_KEYS } from "../../src/tasks/source/input-and-schedule";
 import * as ParseTaskSourceModule from "../../src/tasks/source/parse-task-source";
 import * as TaskSourceV4Module from "../../src/tasks/source/task-source-v4";
@@ -990,9 +990,9 @@ describe("task source v4 — typed input declarations (D2-N3, B-19..B-23)", () =
     );
   });
 
-  test("one declaration's serialized schema size is bounded by WORKFLOW_MAX_SCHEMA_BYTES, reused (D2-N3)", () => {
+  test("one declaration's serialized schema size is bounded by EXECUTION_MAX_SCHEMA_BYTES, reused (D2-N3)", () => {
     const bigEnum = Array.from({ length: 1024 }, (_, i) => `${"x".repeat(280)}${i}`);
-    expect(JSON.stringify(bigEnum).length).toBeGreaterThan(WORKFLOW_MAX_SCHEMA_BYTES);
+    expect(JSON.stringify(bigEnum).length).toBeGreaterThan(EXECUTION_MAX_SCHEMA_BYTES);
     expectTaskSourceInvalid(
       () =>
         parseTaskSourceV4Document(

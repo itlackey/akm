@@ -43,7 +43,7 @@ import { bundleRefToString, parseBundleRef } from "../core/asset/asset-ref";
 import { resolveStashDir } from "../core/common";
 import { ConfigError } from "../core/errors";
 import { createParsedInvocation, type ParsedInvocation } from "../core/invocation";
-import { getCacheDir, getConfigDir, getDataDir, getStateDir } from "../core/paths";
+import { getCacheDir, getConfigDir, getDataDir, getStateDir, getTaskLogDir } from "../core/paths";
 import { INPUT_NAME_PATTERN } from "../execution/input-contract";
 import { normaliseTaskConceptId } from "./task-id";
 
@@ -91,6 +91,18 @@ function resolveOrUndefined(resolve: (env: NodeJS.ProcessEnv) => string, env: No
   }
 }
 
+/** The environment that resolves every directory to its default: `env` without the variables that move one. */
+function defaultDirectoryEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const defaults = { ...env };
+  for (const name of DIRECTORY_VARIABLES) delete defaults[name];
+  return defaults;
+}
+
+/** The folder this process's default task logs go to, which rows written from the same home share; undefined when it cannot be resolved. */
+export function defaultTaskLogDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return resolveOrUndefined(getTaskLogDir, defaultDirectoryEnvironment(env));
+}
+
 /** The AKM directory context of the current process, so nested AKM commands stay in the same installation. */
 export function scheduledTaskContextEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {};
@@ -115,8 +127,7 @@ export function scheduledRowEnvironment(env: NodeJS.ProcessEnv = process.env): S
   } catch {
     // No working stash: there is no primary bundle to attribute rows to either.
   }
-  const defaults = { ...env };
-  for (const name of DIRECTORY_VARIABLES) delete defaults[name];
+  const defaults = defaultDirectoryEnvironment(env);
   for (const [key, resolve] of RESOLVED_DIRECTORIES) {
     const resolved = resolveOrUndefined(resolve, env);
     if (resolved !== undefined && resolved !== resolveOrUndefined(resolve, defaults)) out[key] = path.resolve(resolved);

@@ -148,6 +148,7 @@ export function CRON_BACKEND(options: CronBackendOptions = {}): SchedulerBackend
       for (const { id, body } of listBlocks(readCrontab(exec))) {
         const parsed = extractCronInvocation(body) ?? extractCronWrapperInvocation(body, readFile);
         if (!parsed) continue;
+        const logPath = cronLogPath(body);
         rows.push({
           id: schedulerLogicalBindingId(id, parsed.invocation),
           nativeId: id,
@@ -157,6 +158,7 @@ export function CRON_BACKEND(options: CronBackendOptions = {}): SchedulerBackend
           binding: parsed.binding,
           ...(parsed.contextPath !== undefined ? { contextPath: parsed.contextPath } : {}),
           ...(parsed.environment !== undefined ? { environment: parsed.environment } : {}),
+          ...(logPath !== undefined ? { logPath } : {}),
           invocation: parsed.invocation,
         });
       }
@@ -282,6 +284,14 @@ function malformedBlockError(id: string): ConfigError {
     `Crontab contains a malformed akm task block for "${id}"; refusing to modify it.`,
     "INVALID_CONFIG_FILE",
   );
+}
+
+/** The log file an installed cron body redirects to: after the `>` of a direct row, or of a wrapper's `sh <script>`. */
+export function cronLogPath(body: string): string | undefined {
+  const line = body.startsWith(DISABLED_PREFIX) ? body.slice(DISABLED_PREFIX.length) : body;
+  const fields = splitCronShellWords(line);
+  const redirect = fields.findIndex((field, index) => index >= 5 && (field === ">" || field === ">>"));
+  return redirect === -1 ? undefined : fields[redirect + 1];
 }
 
 /** The `--bundle <bundle>` token of an installed cron body; undefined for the primary/default form. */

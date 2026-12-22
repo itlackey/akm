@@ -473,6 +473,24 @@ describe("schtasks backend signatures", () => {
   const listSync = (backend: ReturnType<typeof SCHTASKS_BACKEND>): InstalledSchedulerBinding[] =>
     backend.list() as InstalledSchedulerBinding[];
 
+  test("list reads the log file a task documents", () => {
+    const installedXml = buildSchtasksXml(
+      makeTask("*/5 * * * *"),
+      ["C:/akm.exe"],
+      "C:/Users/u/AppData/Local/akm/tasks/logs",
+      {
+        userSid: USER_SID,
+      },
+    );
+    const backend = SCHTASKS_BACKEND({
+      exec: queryExec(installedXml),
+      akmArgv: ["C:/akm.exe"],
+      logDir: "C:/log",
+      userSid: USER_SID,
+    });
+    expect(listSync(backend)[0]!.logPath).toBe(path.join("C:/Users/u/AppData/Local/akm/tasks/logs", "ping.log"));
+  });
+
   test("list returns the installed signature expected for an unchanged task", () => {
     const task = makeTask("*/5 * * * *");
     const installedXml = buildSchtasksXml(
@@ -498,6 +516,7 @@ describe("schtasks backend signatures", () => {
         enabled: true,
         signature: backend.expectedSignature?.(task),
         binding: ["C:/akm.exe"],
+        logPath: "C:/log/ping.log",
         invocation: task.invocation,
       },
     ]);

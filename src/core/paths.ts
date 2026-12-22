@@ -469,8 +469,8 @@ export function childProcessEnv(host: NodeJS.ProcessEnv = process.env): Record<s
 
 // ── Scheduled-task runtime directory (logs; run history lives in state.db) ───
 
-export function getTaskLogDir(): string {
-  return path.join(getCacheDir(), "tasks", "logs");
+export function getTaskLogDir(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(getCacheDir(env), "tasks", "logs");
 }
 
 /** Per-run `akm improve` / `akm index` log files: flat `<ISO>.log` files under `$CACHE/logs/<kind>`. */

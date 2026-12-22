@@ -219,7 +219,7 @@ describe("metrics text formatter", () => {
 describe("metrics md renderer", () => {
   test("registers and renders headings with GFM tables", () => {
     const out = md(fixture())!;
-    expect(out).toContain("# akm metrics");
+    expect(out).toContain("# akm doctor metrics");
     expect(out).toContain("## Usage");
     expect(out).toContain("### Top assets");
     expect(out).toContain("| ref | shows | search hits | selects | + | - | last used |");

@@ -368,7 +368,7 @@ const MUTATIONS: readonly Mutation[] = [
   m(
     "env: may set a name that is not a variable name",
     SOURCE,
-    "if (!WORKFLOW_ENV_VAR_NAME_PATTERN.test(name)) fail([...at, name], `${name} is not a variable name.`);",
+    "if (!EXECUTION_ENV_VAR_NAME_PATTERN.test(name)) fail([...at, name], `${name} is not a variable name.`);",
     "void 0;",
   ),
   m(
@@ -386,7 +386,7 @@ const MUTATIONS: readonly Mutation[] = [
   m(
     "inherit: takes any name",
     SOURCE,
-    'if (typeof name !== "string" || !WORKFLOW_ENV_VAR_NAME_PATTERN.test(name))',
+    'if (typeof name !== "string" || !EXECUTION_ENV_VAR_NAME_PATTERN.test(name))',
     "if (false)",
   ),
   m(

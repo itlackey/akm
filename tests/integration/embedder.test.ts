@@ -10,6 +10,7 @@ import {
   embedBatch,
   localEmbeddingRuntime,
   resetLocalEmbedder,
+  resolveEmbedder,
 } from "../../src/llm/embedder";
 import { LocalEmbedder, LocalRuntimeUnavailableError } from "../../src/llm/embedders/local";
 import { buildTokenBoundedBatches, estimateTokenCount, RemoteEmbedder } from "../../src/llm/embedders/remote";
@@ -540,6 +541,31 @@ describe("local embedder", () => {
       reason: "model-download-failed",
       message: "HTTP 503",
     });
+  });
+});
+
+describe("resolveEmbedder", () => {
+  test("chooses the remote model, else the local model, else the default, and loads nothing", () => {
+    const remote = { endpoint: "http://127.0.0.1:9/v1", model: "remote-model" };
+    expect(resolveEmbedder(remote).modelId).toBe("remote-model");
+    expect(resolveEmbedder({ localModel: "Xenova/other" }).modelId).toBe("Xenova/other");
+    expect(resolveEmbedder().modelId).toBe(DEFAULT_LOCAL_MODEL);
+    expect(loadedModelNames).toEqual([]);
+  });
+
+  test("deterministic mode wins over the config and needs no model", async () => {
+    const saved = process.env.AKM_EMBED_DETERMINISTIC;
+    process.env.AKM_EMBED_DETERMINISTIC = "1";
+    try {
+      const embedder = resolveEmbedder({ endpoint: "http://127.0.0.1:9/v1", model: "remote-model" });
+      expect(embedder.modelId).toBe("akm-deterministic-hash-v1");
+      expect(await embedder.checkAvailability()).toEqual({ available: true });
+      expect(await embedder.embedBatch([])).toEqual([]);
+      expect(loadedModelNames).toEqual([]);
+    } finally {
+      if (saved === undefined) delete process.env.AKM_EMBED_DETERMINISTIC;
+      else process.env.AKM_EMBED_DETERMINISTIC = saved;
+    }
   });
 });
 

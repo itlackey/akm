@@ -11,11 +11,16 @@
  * it is not. A per-task row names this installation's working stash (`AKM_BUNDLE_DIR`), which is how its rows are told
  * from another installation's. The dispatch row names no stash: `akm task dispatch` reads the config, and an
  * installation is its config, so the row is told apart by the config directory or file it carries, none for the
- * default one. A host never holds both kinds of row: switching removes one kind before it writes the other, and a
- * write after a failed removal is held.
+ * default one. A default config belongs to a home, which the row shows by its log folder: this installation's when
+ * that folder is the default task log folder of this process's home. A row that sets `AKM_CACHE_DIR` says nothing
+ * about its home, so it is told by config alone. A host never holds both kinds of row: switching removes one kind
+ * before it writes the other, and a write after a failed removal is held.
  */
 
+import path from "node:path";
+import { safeRealpath } from "../core/common";
 import { UsageError } from "../core/errors";
+import { IS_WINDOWS } from "../core/platform";
 import type { SchedulerBackend } from "./backends/types";
 import {
   DISPATCH_BINDING,
@@ -24,7 +29,7 @@ import {
   type SchedulerBinding,
   type SchedulerInstallOptions,
 } from "./scheduler-binding";
-import { type ScheduledRowEnvironment, scheduledTaskSubject } from "./scheduler-invocation";
+import { defaultTaskLogDir, type ScheduledRowEnvironment, scheduledTaskSubject } from "./scheduler-invocation";
 import {
   installedRowNativeId,
   installedRowOwner,
@@ -49,6 +54,26 @@ function configOf(environment: ScheduledRowEnvironment | undefined): string | un
   return environment?.AKM_CONFIG_FILE ?? environment?.AKM_CONFIG_DIR;
 }
 
+function sameFolder(a: string, b: string): boolean {
+  const [x, y] = [safeRealpath(a), safeRealpath(b)];
+  return IS_WINDOWS ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
+/**
+ * Whether a dispatch row is this installation's. Rows that name the same config, or neither, read the same config only
+ * if they run in the same home, and a row names no home: its log folder does, when it is the default one (the row sets
+ * no `AKM_CACHE_DIR`) and the default of this process's own home.
+ */
+function isOwnDispatchRow(
+  row: InstalledSchedulerBinding,
+  ownEnvironment: ScheduledRowEnvironment | undefined,
+): boolean {
+  if (configOf(row.environment) !== configOf(ownEnvironment)) return false;
+  if (configOf(ownEnvironment) !== undefined || row.environment?.AKM_CACHE_DIR || !row.logPath) return true;
+  const own = defaultTaskLogDir();
+  return own === undefined || sameFolder(path.dirname(row.logPath), own);
+}
+
 /**
  * The environment the dispatch row sets: the sync's own without `AKM_BUNDLE_DIR`, which is Deprecated, unless the
  * syncing process was given it, as the stash it still selects that way.
@@ -70,15 +95,16 @@ export function schedulerModeOf(
 ): SchedulerMode {
   const dispatchRow = rows.find(isDispatchRow);
   const ownDispatchRow =
-    dispatchRow !== undefined && configOf(dispatchRow.environment) === configOf(ownEnvironment)
-      ? dispatchRow
-      : undefined;
+    dispatchRow !== undefined && isOwnDispatchRow(dispatchRow, ownEnvironment) ? dispatchRow : undefined;
   const dispatch = requested ?? ownDispatchRow !== undefined;
   if (dispatch && dispatchRow !== undefined && ownDispatchRow === undefined) {
     const config = configOf(dispatchRow.environment);
-    const owner = config === undefined ? "the default config" : JSON.stringify(config);
+    const logs = dispatchRow.logPath
+      ? ` of the home that logs to ${JSON.stringify(path.dirname(dispatchRow.logPath))}`
+      : "";
+    const owner = config === undefined ? `the default config${logs}` : JSON.stringify(config);
     throw new UsageError(
-      `Scheduler id "dispatch" is already scheduled by the installation that reads ${owner}; one installation per user can use dispatch mode. Run this installation without \`--dispatch\`.`,
+      `Scheduler id "dispatch" is already scheduled by the installation that reads ${owner}; one installation per user can use dispatch mode. Run this installation without \`--dispatch\`. If that home no longer exists, remove its \`dispatch\` entry: the \`akm:task dispatch\` block in the crontab, the \`com.akm.task.dispatch\` launchd job, or the \`\\akm\\dispatch\` Task Scheduler task.`,
       "INVALID_FLAG_VALUE",
     );
   }

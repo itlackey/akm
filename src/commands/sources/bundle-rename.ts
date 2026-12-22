@@ -31,6 +31,7 @@
  */
 
 import fs from "node:fs";
+import path from "node:path";
 import { bundleRefToString, parseBundleRef } from "../../core/asset/asset-ref";
 import { findAsset } from "../../core/assets/read";
 import { validateExplicitBundleName } from "../../core/bundle-id";
@@ -69,7 +70,7 @@ import {
 import { getStateDbPath, withStateDb } from "../../storage/state-db";
 import { selectBackend } from "../../tasks/backends";
 import type { InstalledSchedulerBinding, SchedulerBackend } from "../../tasks/backends/types";
-import type { TasksSyncResult } from "../tasks/tasks";
+import { listInstalledRows, type TasksSyncResult } from "../tasks/tasks";
 
 export interface BundleRenamePlan {
   oldId: string;
@@ -199,15 +200,19 @@ function invocationNamesBundle(invocation: readonly string[] | undefined, bundle
 }
 
 /**
- * Installed native scheduler rows whose invocation names `oldId`, best-effort
- * (a backend whose listing throws reports none — this is a preview, not a
- * correctness requirement).
+ * This installation's installed native scheduler rows whose invocation names `oldId`, best-effort (a backend whose
+ * listing throws, or with no working stash, reports none). A row is this installation's when it names its working
+ * stash, as in dispatch mode: a row another installation wrote is not this one's to replace or remove.
  */
-async function nativeSchedulerRowsNamingBundle(sched: SchedulerBackend, oldId: string): Promise<string[]> {
+async function nativeSchedulerRowsNamingBundle(
+  sched: SchedulerBackend,
+  oldId: string,
+): Promise<InstalledSchedulerBinding[]> {
   try {
-    return (await sched.list())
-      .filter((entry) => invocationNamesBundle(entry.invocation, oldId))
-      .map((entry) => entry.invocation?.join(" ") ?? entry.id);
+    const ownBundleDir = path.resolve(resolveStashDir());
+    return (await listInstalledRows(sched)).filter(
+      (entry) => invocationNamesBundle(entry.invocation, oldId) && entry.ownerBundlePath === ownBundleDir,
+    );
   } catch {
     return [];
   }
@@ -222,11 +227,11 @@ async function buildPlan(
   config: AkmConfig,
   oldId: string,
   newId: string,
-  sched: SchedulerBackend,
+  staleRows: readonly InstalledSchedulerBinding[],
 ): Promise<BundleRenamePlan> {
   const schedulerRefs = schedulerRefsToRewrite(config, oldId);
   const lockPresent = readLockfile().some((entry) => entry.id === oldId);
-  const nativeSchedulerRows = await nativeSchedulerRowsNamingBundle(sched, oldId);
+  const nativeSchedulerRows = staleRows.map((entry) => entry.invocation?.join(" ") ?? entry.id);
 
   let indexEntries = 0;
   let contentRefs: string[] = [];
@@ -281,7 +286,7 @@ function taskSyncErrorMessage(cause: unknown): string {
 }
 
 /**
- * Remove every installed native row still naming `oldId`, best-effort,
+ * Remove this installation's installed native rows still naming `oldId`, best-effort,
  * before the sync below installs the new-named ones. Without this, a plain
  * `akmTasksSync(deps, newId)` alone cannot clean the old rows up: a task
  * binding's native id depends only on the task id, so the OLD row and the
@@ -296,15 +301,11 @@ function taskSyncErrorMessage(cause: unknown): string {
  * `nativeSchedulerRowsNamingBundle` already found, by their native id, so
  * the sync that follows starts from a clean slate.
  */
-async function removeStaleNativeSchedulerRows(sched: SchedulerBackend, oldId: string): Promise<void> {
-  let installed: InstalledSchedulerBinding[];
-  try {
-    installed = await sched.list();
-  } catch {
-    return;
-  }
-  for (const entry of installed) {
-    if (!invocationNamesBundle(entry.invocation, oldId)) continue;
+async function removeStaleNativeSchedulerRows(
+  sched: SchedulerBackend,
+  staleRows: readonly InstalledSchedulerBinding[],
+): Promise<void> {
+  for (const entry of staleRows) {
     try {
       await sched.uninstall(entry.nativeId ?? entry.id);
     } catch {
@@ -336,7 +337,9 @@ export async function renameBundle(
   const config = loadConfig();
   validateRename(config, oldId, newId);
   const sched = deps.backend ?? selectBackend();
-  const plan = await buildPlan(config, oldId, newId, sched);
+  // The working stash is read before the rename, while the old name still resolves.
+  const staleRows = await nativeSchedulerRowsNamingBundle(sched, oldId);
+  const plan = await buildPlan(config, oldId, newId, staleRows);
   if (options.dryRun) return { ...plan, applied: false };
 
   // A git bundle's checkout is named for the bundle: move it first, so a refused move leaves everything as it was.
@@ -400,7 +403,7 @@ export async function renameBundle(
   // its old native row above and is not scheduled until a retry.
   let taskSync: BundleRenameResult["taskSync"];
   try {
-    await removeStaleNativeSchedulerRows(sched, oldId);
+    await removeStaleNativeSchedulerRows(sched, staleRows);
     const result = await deps.syncTasks(newId, sched);
     taskSync = { ok: result.failures.length === 0, result };
   } catch (cause) {

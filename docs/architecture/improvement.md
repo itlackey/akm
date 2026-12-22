@@ -184,12 +184,13 @@ Resolution is a two-step deep merge (`resolveImproveStrategy`): a named
 built-in strategy is first merged onto the built-in `default` strategy, then
 any user-defined override for that same name (under `improve.strategies` in
 config) is merged on top. So a strategy — built-in or user-defined — that
-omits a field, or an entire process block, inherits it from `default`; an
+omits a field, or an entire process block, inherits it from the built-in `default`
+(a user's own `improve.strategies.default` block applies only when `default` is the selected strategy); an
 explicit `enabled: true`/`false` in the more specific layer always wins. This
 is why, for example, `proactiveMaintenance` is on in `default` and off in
 `consolidate`, and a preset that doesn't mention it at all inherits the
-`default` value. A user-defined strategy named `proactive-maintenance` (the name
-of the retired built-in) resolves the same way, merged onto `default`.
+built-in `default` value. A user-defined strategy named `proactive-maintenance` (the name
+of the retired built-in) resolves the same way, merged onto the built-in `default`.
 
 ### Retrieval scope
 

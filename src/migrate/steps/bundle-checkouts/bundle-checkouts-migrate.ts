@@ -12,12 +12,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { resolveStashDir } from "../../../core/common";
+import { resolveStashDir, toErrorMessage } from "../../../core/common";
 import { bundlesToSourceEntries, loadConfig, mutateConfig, resetConfigCache } from "../../../core/config/config";
 import { findGitRepoRoot } from "../../../core/git-path-safety";
 import { readOptionalHead } from "../../../core/git-run";
 import { withAssetMutationLease } from "../../../core/index-writer-lock";
 import { bundleCheckoutDir, getCacheDir } from "../../../core/paths";
+import { warn } from "../../../core/warn";
 import { buildIndex } from "../../../indexer/index-build";
 import { removeLockEntry } from "../../../integrations/lockfile";
 import { gitBundleCheckout } from "../../../sources/providers/entry-content";
@@ -62,7 +63,13 @@ function plan(): PlannedMove[] {
   for (const entry of bundlesToSourceEntries(config) ?? []) {
     if (entry.type !== "git") continue;
     const to = bundleCheckoutDir(entry.name);
-    const legacy = fs.existsSync(to) ? undefined : gitBundleCheckout(entry);
+    let legacy: ReturnType<typeof gitBundleCheckout>;
+    try {
+      legacy = fs.existsSync(to) ? undefined : gitBundleCheckout(entry);
+    } catch (err) {
+      warn(`Git bundle "${entry.name}" is left as it is: ${toErrorMessage(err)}`);
+      continue;
+    }
     if (!legacy) continue;
     const top = findGitRepoRoot(legacy.repoDir, getCacheDir());
     const root = config.bundles?.[entry.name]?.root;

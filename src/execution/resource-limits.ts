@@ -2,11 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { EXECUTION_MAX_TIMEOUT_MS } from "./limits";
-
 export const WORKFLOW_MAX_SOURCE_BYTES = 1024 * 1024;
 export const WORKFLOW_MAX_INSTRUCTION_BYTES = 256 * 1024;
-export const WORKFLOW_MAX_SCHEMA_BYTES = 256 * 1024;
+export const EXECUTION_MAX_SCHEMA_BYTES = 256 * 1024;
 export const WORKFLOW_MAX_EXTRA_PARAMS_BYTES = 64 * 1024;
 
 // ── Bounds the parser enforces, mirrored by schemas/akm-workflow.json ────────
@@ -14,8 +12,6 @@ export const WORKFLOW_MAX_EXTRA_PARAMS_BYTES = 64 * 1024;
 
 /** Max per-step map fan-out concurrency (also the run-level concurrency ceiling). */
 export const WORKFLOW_MAX_CONCURRENCY = 64;
-/** Max timeout in milliseconds (setTimeout's 32-bit signed ceiling: 2^31-1, ~24.8 days). */
-export const WORKFLOW_MAX_TIMEOUT_MS = EXECUTION_MAX_TIMEOUT_MS;
 /** Engine names: lowercase dash-separated runs of letters/digits, starting with a letter. */
 export const WORKFLOW_ENGINE_NAME_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 export const WORKFLOW_MAX_ENGINE_NAME_LENGTH = 63;
@@ -23,7 +19,7 @@ export const WORKFLOW_MAX_ENGINE_NAME_LENGTH = 63;
 // ── exec (shell) unit bounds ─────────────────────────────────────────────────
 
 /** Grammar for an env var NAME (`pass_env:`, step `env:` keys, task env). */
-export const WORKFLOW_ENV_VAR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const EXECUTION_ENV_VAR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /**
  * Default timeout for an exec unit with no `timeout:` of its own or in
  * `defaults` (a command has no lifetime discipline; `timeout: none` opts out).

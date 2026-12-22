@@ -801,7 +801,7 @@ function prepareSchedulerRuntime(deps: SchedulerDeps): {
 }
 
 /** One read of the akm-owned rows, each attributed to the bundle path it names (#846). */
-async function listInstalledRows(sched: SchedulerBackend): Promise<InstalledSchedulerBinding[]> {
+export async function listInstalledRows(sched: SchedulerBackend): Promise<InstalledSchedulerBinding[]> {
   return (await sched.list()).map((row) => {
     const ownerBundlePath = installedRowBundleDir(row);
     return ownerBundlePath !== undefined ? { ...row, ownerBundlePath } : row;

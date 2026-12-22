@@ -575,13 +575,15 @@ is selected.
 ```
 
 The built-in strategies are `default` and `consolidate`. `consolidate` is a
-patch that is deep-merged onto `default`, and a user-defined strategy of the
+patch that is deep-merged onto the built-in `default`, and a user block of the
 same name is merged on top of that; so every strategy, built-in or user-defined,
-inherits omitted fields from `default`. A name that is neither built-in nor
+inherits omitted fields from the built-in `default`, never from a user's
+`improve.strategies.default` block, which applies only when `default` is the
+selected strategy. A name that is neither built-in nor
 defined under `improve.strategies` is refused: `improve.strategy` when the config
 loads, `--strategy` when the command runs. A block named `quick`, `thorough`,
 `catchup`, `reflect-distill` or `proactive-maintenance` is an ordinary
-user-defined strategy that inherits `default`, and `--strategy` naming one with
+user-defined strategy that inherits the built-in `default`, and `--strategy` naming one with
 no such block fails with an error that names `default`. For a judged triage
 drain, set `processes.triage` (`enabled`, `applyMode: "promote"`,
 `judgment: true`) in your own strategy.
@@ -702,7 +704,7 @@ other shipped strategy. It plans stable assets that have had no feedback: at mos
 `maxPerRun` (default 15) per run, only assets not reflected or distilled for
 `dueDays` (default 30), so each comes up at most once a month, and reflect's
 `limit` (25) still bounds the run. A preset that omits either process
-inherits the `default` value; set `processes.proactiveMaintenance.enabled: false` in the
+inherits the built-in `default` value; set `processes.proactiveMaintenance.enabled: false` in the
 selected strategy to turn the lane off. A proposal from this lane is never
 accepted by `proposal drain`: it waits for a person (reason
 `proactive-needs-review`, #1147). User strategy overrides

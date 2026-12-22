@@ -14,7 +14,6 @@
 
 import path from "node:path";
 import { displayRef } from "../../core/asset/resolve-ref";
-import { compareCodePoints } from "../../core/common";
 import type { AkmConfig } from "../../core/config/config";
 import { defaultExcludedTypes } from "../../core/config/schema/search";
 import { systemErrorCode } from "../../core/system-error";
@@ -38,12 +37,11 @@ import {
   getBaseBeliefStatesForDerivedTwins,
   getEntriesByIds,
   getEntryById,
-  getEntryRefsAndTypes,
 } from "../../storage/repositories/index-entries-repository";
-import type { CandidateFilter, DbVecResult } from "../../storage/repositories/index-entry-types";
-import { searchFts } from "../../storage/repositories/index-fts-repository";
+import type { CandidateFilter } from "../../storage/repositories/index-entry-types";
 import { getMeta } from "../../storage/repositories/index-meta-repository";
-import { getEmbeddingCount, searchVec } from "../../storage/repositories/index-vec-repository";
+import { type SearchCandidates, searchCandidates } from "../../storage/repositories/index-search-repository";
+import { getEmbeddingCount } from "../../storage/repositories/index-vec-repository";
 import { countFeedbackSignalsByRef, countShownByRef } from "../../storage/repositories/usage-events-repository";
 import { withStateDbTelemetry } from "../../storage/state-db";
 import type { IndexLibrary } from "../index-persist";
@@ -57,7 +55,6 @@ import {
   applyRecency,
   type FeedbackCounts,
   type FusedCandidate,
-  type RankedRef,
   reciprocalRankFusion,
 } from "./ranking";
 import { attachSearchHitAttribution } from "./search-attribution";
@@ -196,7 +193,7 @@ export async function searchLocal(input: SearchLocalInput): Promise<{
 }> {
   const { stashDir, config } = input;
   const warnings: string[] = [];
-  // Semantic search is attempted fresh on every query (see `startVectorChannel`);
+  // Semantic search is attempted fresh on every query (see `startQueryVector`);
   // there is no cached readiness verdict to consult here. The only thing
   // worth flagging ahead of the attempt is a config that can never succeed.
   if (config.semanticSearchMode === "auto" && !hasConfiguredEmbeddingProvider(config)) {
@@ -323,21 +320,32 @@ async function searchDatabase(
 
   const typeFilter = searchType === "any" ? undefined : searchType;
   const startedAt = Date.now();
-  // The query embedding request goes out first, so FTS runs while it is in flight.
   const filterCandidates: CandidateFilter = (ids) => {
     const entries = getEntriesByIds(db, ids)
       .filter(hasIndexedProvenance)
       .filter((row) => (typeFilter ? row.entry.type === typeFilter : !defaultExcludes.includes(row.entry.type)));
     return new Set(applyEntryFilters(entries, filterOptions).map((row) => row.id));
   };
-  const vectorChannel = startVectorChannel(db, query, config, filterCandidates);
-  const lexical = searchFts(db, query, CHANNEL_DEPTH, typeFilter, defaultExcludes, filterCandidates);
-  const vector = await vectorChannel;
+  // The query embedding request goes out first, so the keyword search runs while it is in flight.
+  const queryVector = startQueryVector(db, query, config);
+  let candidates: SearchCandidates;
+  try {
+    candidates = await searchCandidates(db, {
+      query,
+      depth: CHANNEL_DEPTH,
+      typeFilter,
+      excludeTypes: defaultExcludes,
+      eligible: filterCandidates,
+      queryVector: queryVector?.vector,
+    });
+  } catch (error) {
+    queryVector?.cancel();
+    throw error;
+  }
   const embedMs = Date.now() - startedAt;
 
   const tRank0 = Date.now();
-  const vectorCandidates = vector.neighbors ? keepAllowedTypes(db, vector.neighbors, typeFilter, defaultExcludes) : [];
-  const rrf = reciprocalRankFusion([lexical, vectorCandidates]);
+  const rrf = reciprocalRankFusion([candidates.lexical, candidates.vector ?? []]);
   const feedback = readFeedback(rrf);
   const feedbackRanked = applyFeedback(rrf, feedback.counts);
   const fused = applyRecency(
@@ -366,8 +374,10 @@ async function searchDatabase(
     ),
   );
 
-  const mode: SearchExecutionMode = vector.warning ? "fts-fallback" : vector.neighbors ? "semantic" : "keyword";
-  return { embedMs, rankMs, hits, mode, semanticWarning: vector.warning, feedbackWarning: feedback.warning };
+  const semanticWarning =
+    "vectorError" in candidates ? buildVectorFallbackWarning(config, candidates.vectorError) : undefined;
+  const mode: SearchExecutionMode = semanticWarning ? "fts-fallback" : candidates.vector ? "semantic" : "keyword";
+  return { embedMs, rankMs, hits, mode, semanticWarning, feedbackWarning: feedback.warning };
 }
 
 /**
@@ -486,29 +496,6 @@ function selectFusedEntries(
     }
   }
   return selected.slice(0, limit);
-}
-
-/** Vector candidates of the requested type, nearest first; equal distances are ordered by ref. */
-function keepAllowedTypes(
-  db: Database,
-  neighbors: readonly DbVecResult[],
-  typeFilter: string | undefined,
-  excludeTypes: readonly string[],
-): RankedRef[] {
-  const rows = getEntryRefsAndTypes(
-    db,
-    neighbors.map((neighbor) => neighbor.id),
-  );
-  const excluded = new Set(excludeTypes);
-  return neighbors
-    .flatMap(({ id, distance }) => {
-      const row = rows.get(id);
-      if (!row) return [];
-      if (typeFilter ? row.type !== typeFilter : excluded.has(row.type)) return [];
-      return [{ id, itemRef: row.itemRef, distance }];
-    })
-    .sort((a, b) => a.distance - b.distance || compareCodePoints(a.itemRef, b.itemRef))
-    .map(({ id, itemRef }) => ({ id, itemRef }));
 }
 
 /** `whyMatched` for a fused hit: its rank in each channel that returned it. */
@@ -769,26 +756,26 @@ export function matchBeliefFilter(beliefState: string | undefined, filter: Belie
   );
 }
 
-// ── Vector channel ──────────────────────────────────────────────────────────
+// ── Query embedding ─────────────────────────────────────────────────────────
 
 /**
- * Embed the query and return its nearest document ids, best first. The
- * embedding request is dispatched before this returns, so the caller's FTS
- * query overlaps it. A slow or failing embedder degrades the search to keyword
- * ranking with a warning after `embedding.queryTimeoutMs`.
+ * Request the query's embedding, or `undefined` when there is none to look for:
+ * semantic search is off, or the index has never embedded anything. The
+ * request is dispatched before this returns. A slow embedder rejects `vector`
+ * after `embedding.queryTimeoutMs`; the caller degrades to keyword ranking.
+ * `cancel` abandons a request the caller no longer awaits.
  */
-function startVectorChannel(
+function startQueryVector(
   db: Database,
   query: string,
   config: AkmConfig,
-  filterCandidates: CandidateFilter,
-): Promise<{ neighbors: DbVecResult[] | null; warning?: string }> {
-  if (config.semanticSearchMode === "off") return Promise.resolve({ neighbors: null });
+): { vector: Promise<number[]>; cancel: () => void } | undefined {
+  if (config.semanticSearchMode === "off") return undefined;
   // A real-time completeness fact, not a cached verdict: skip the round trip
   // only when the index has never embedded anything. A PARTIAL failure still
   // attempts — and if the endpoint is genuinely down, the failure surfaces as
   // a live warning instead of silently skipping with no signal.
-  if (getEmbeddingCount(db) === 0) return Promise.resolve({ neighbors: null });
+  if (getEmbeddingCount(db) === 0) return undefined;
 
   const embedding = effectiveEmbedding(config);
   const timeoutMs = embedding?.queryTimeoutMs ?? DEFAULT_QUERY_EMBED_TIMEOUT_MS;
@@ -801,10 +788,16 @@ function startVectorChannel(
     }, timeoutMs);
   });
   const queryText = applyEmbeddingTemplate(resolveEmbeddingProfile(embedding).queryTemplate, query);
-  return Promise.race([embed(queryText, embedding, controller.signal), timeout])
-    .then((vector) => ({ neighbors: searchVec(db, vector, CHANNEL_DEPTH, undefined, filterCandidates) }))
-    .catch((error: unknown) => ({ neighbors: null, warning: buildVectorFallbackWarning(config, error) }))
-    .finally(() => clearTimeout(timer));
+  const vector = Promise.race([embed(queryText, embedding, controller.signal), timeout]).finally(() =>
+    clearTimeout(timer),
+  );
+  return {
+    vector,
+    cancel: () => {
+      clearTimeout(timer);
+      controller.abort();
+    },
+  };
 }
 
 function buildVectorFallbackWarning(config: AkmConfig, error: unknown): string {

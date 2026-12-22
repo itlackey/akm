@@ -6,11 +6,11 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { EXTRA_PARAMS_CREDENTIAL_KEYS, EXTRA_PARAMS_PROTECTED_TOP_LEVEL_KEYS } from "../../src/core/extra-params";
+import { EXECUTION_MAX_TIMEOUT_MS } from "../../src/execution/limits";
 import {
   WORKFLOW_ENGINE_NAME_PATTERN,
   WORKFLOW_MAX_CONCURRENCY,
   WORKFLOW_MAX_ENGINE_NAME_LENGTH,
-  WORKFLOW_MAX_TIMEOUT_MS,
 } from "../../src/execution/resource-limits";
 import {
   PROGRAM_ON_ERROR,
@@ -58,7 +58,7 @@ describe("schemas/akm-workflow.json stays in sync with the TS vocabulary", () =>
 
     const timeout = schema.definitions.timeout as unknown as { oneOf: Array<{ type?: string; maximum?: number }> };
     const integerForm = timeout.oneOf.find((branch) => branch.type === "integer");
-    expect(integerForm?.maximum).toBe(WORKFLOW_MAX_TIMEOUT_MS);
+    expect(integerForm?.maximum).toBe(EXECUTION_MAX_TIMEOUT_MS);
   });
 
   test("engine names carry the frozen-plan grammar (pattern + max length) everywhere they appear", () => {

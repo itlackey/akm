@@ -782,7 +782,8 @@ function invoke(own: string[], exitCode: number, during = () => {}) {
   try {
     finish();
   } finally {
-    process.exitCode = before;
+    // Bun ignores `process.exitCode = undefined`, so restoring a never-set code takes 0.
+    process.exitCode = before ?? 0;
   }
 }
 

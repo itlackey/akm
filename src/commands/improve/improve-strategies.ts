@@ -143,7 +143,7 @@ export function resolveImproveStrategy(name: string | undefined, config: AkmConf
     throw new ConfigError(
       `Improve strategy "${selectedName}" was removed in 0.10. Use "default" (or "consolidate"), or define "${selectedName}" under improve.strategies to keep your own version.`,
       "UNKNOWN_IMPROVE_STRATEGY",
-      `Run \`akm improve --strategy default\`, or add \`improve.strategies.${selectedName}\` to your config; a block of that name is a user-defined strategy that inherits \`default\`.`,
+      `Run \`akm improve --strategy default\`, or add \`improve.strategies.${selectedName}\` to your config; a block of that name is a user-defined strategy that inherits the built-in \`default\`.`,
     );
   }
   if (!(selectedName in BUILTIN_STRATEGIES) && !userStrategies[selectedName]) {

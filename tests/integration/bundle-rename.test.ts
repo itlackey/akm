@@ -57,6 +57,7 @@ import { openStateDatabase } from "../../src/storage/state-db";
 import { setSchedulerRefEnabled } from "../../src/tasks/activation-config";
 import { CRON_BACKEND, type CronExec, type CronExecResult } from "../../src/tasks/backends/cron";
 import type { SchedulerBackend } from "../../src/tasks/backends/types";
+import { compileTaskSchedulerBindings, DISPATCH_BINDING } from "../../src/tasks/scheduler-binding";
 import { runCliCapture } from "../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
 import { seedWorkflowRun } from "../_helpers/workflow";
@@ -790,6 +791,85 @@ describe("akm bundle rename — native scheduler sync", () => {
     expect(result.taskSync?.ok).toBe(true);
     expect(exec.current()).toContain("akm run renamed//tasks/foo --scheduled");
     expect(exec.current()).not.toContain("original//");
+  });
+
+  test("leaves another installation's dispatch row and per-task row exactly as they are", async () => {
+    // Read the config where the default one is, so this installation's row names no config, as a foreign HOME's would.
+    const xdgConfigHome = process.env.XDG_CONFIG_HOME;
+    delete process.env.XDG_CONFIG_HOME;
+    try {
+      await seedBundleWithOneEntry();
+      const exec = memoryExec();
+      const foreign = CRON_BACKEND({
+        exec,
+        fs: { ensureDir() {} },
+        logDir: "/home/other/.cache/akm/tasks/logs",
+        akmArgv: ["/opt/other/akm"],
+        envPath: false,
+      });
+      await foreign.install(DISPATCH_BINDING);
+      const [task] = compileTaskSchedulerBindings({
+        id: "foo",
+        qualifiedRef: "original//tasks/foo",
+        schedules: [{ cron: "*/15 * * * *", source: "tasks/foo.yml", ordinal: 0 }],
+      });
+      await foreign.install(task!, { environment: { AKM_BUNDLE_DIR: "/home/other/stash" } });
+      const before = exec.current();
+
+      const result = await renameBundle("original", "renamed", {}, renameDeps(fakeCronBackend(exec)));
+
+      expect(result.nativeSchedulerRows).toEqual([]);
+      expect(result.taskSync?.ok).toBe(true);
+      expect(exec.current()).toBe(before);
+    } finally {
+      if (xdgConfigHome !== undefined) process.env.XDG_CONFIG_HOME = xdgConfigHome;
+    }
+  });
+
+  describe("a row naming a bundle that is not the primary one", () => {
+    const taskRow = () =>
+      compileTaskSchedulerBindings({
+        id: "foo",
+        qualifiedRef: "team//tasks/foo",
+        schedules: [{ cron: "*/15 * * * *", source: "tasks/foo.yml", ordinal: 0 }],
+      })[0]!;
+
+    async function seedTeamBundle(enabled: boolean): Promise<void> {
+      const teamDir = path.join(storage.stashDir, "..", "team-stash");
+      fs.mkdirSync(teamDir, { recursive: true });
+      saveConfig({
+        semanticSearchMode: "off",
+        bundles: {
+          main: { path: storage.stashDir, adapter: "akm" },
+          team: { path: teamDir, adapter: "akm", ...(enabled ? {} : { enabled: false }) },
+        },
+        defaultBundle: "main",
+      });
+    }
+
+    test("is left alone when another installation wrote it", async () => {
+      await seedTeamBundle(true);
+      const exec = memoryExec();
+      await fakeCronBackend(exec).install(taskRow(), { environment: { AKM_BUNDLE_DIR: "/home/other/stash" } });
+      const before = exec.current();
+
+      const result = await renameBundle("team", "team2", {}, renameDeps(fakeCronBackend(exec)));
+
+      expect(result.nativeSchedulerRows).toEqual([]);
+      expect(exec.current()).toBe(before);
+    });
+
+    test("is removed when this installation wrote it, though the bundle is disabled", async () => {
+      await seedTeamBundle(false);
+      const exec = memoryExec();
+      await fakeCronBackend(exec).install(taskRow(), {
+        environment: { AKM_BUNDLE_DIR: path.resolve(storage.stashDir) },
+      });
+
+      await renameBundle("team", "team2", {}, renameDeps(fakeCronBackend(exec)));
+
+      expect(exec.current()).not.toContain("team//tasks/foo");
+    });
   });
 
   // a binding that fails to re-sync must not be reported as success —

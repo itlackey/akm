@@ -11,6 +11,7 @@
 
 import { toErrorMessage } from "../../core/common";
 import { type AkmConfig, getSources, loadConfig } from "../../core/config/config";
+import { ConfigError } from "../../core/errors";
 import { findGitRepoRoot, isGitBackedStash, operationInProgress } from "../../core/git-path-safety";
 import { getCacheDir } from "../../core/paths";
 import { parseGitRepoUrl } from "../../sources/git-url";
@@ -35,10 +36,21 @@ export async function collectBundleCheckoutsCheck(
     };
   }
   const findings: string[] = [];
+  let unreadable = 0;
   for (const bundle of getSources(config)) {
     if (bundle.enabled === false) continue;
     const name = bundle.name ?? "";
     const git = bundle.type === "git";
+    if (git) {
+      try {
+        parseGitRepoUrl(bundle.url ?? "");
+      } catch (error) {
+        if (!(error instanceof ConfigError)) throw error;
+        findings.push(`${name}: its git address cannot be read (${toErrorMessage(error)})`);
+        unreadable++;
+        continue;
+      }
+    }
     const covered = git || name === config.defaultBundle || (bundle.type === "filesystem" && bundle.writable === true);
     // A git bundle's checkout can sit below its repository's top level (a legacy lock row); a path bundle counts only
     // where its own directory is the repository, since one inside a larger repository is not what sync commits.
@@ -62,10 +74,12 @@ export async function collectBundleCheckoutsCheck(
       message: "Every bundle checkout akm syncs is on its branch, with its work on origin.",
     };
   }
+  // `akm sync` names what blocks a checkout, not an address it cannot read.
+  const advice = findings.length > unreadable ? " Run `akm sync`; it names what blocks a bundle." : "";
   return {
     ...base,
     status: "warn",
-    message: `${findings.length} bundle checkout finding(s): ${findings.join("; ")}. Run \`akm sync\`; it names what blocks a bundle.`,
+    message: `${findings.length} bundle checkout finding(s): ${findings.join("; ")}.${advice}`,
     evidence: { findings },
   };
 }
