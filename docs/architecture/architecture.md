@@ -247,37 +247,43 @@ There is **one** ranking for all indexed content: reciprocal rank fusion
 
 Filters (type, source, scope, belief, proposed quality, default-excluded
 types) drop ineligible entries from each list before its 100 candidates are
-taken. The fused score is then multiplied by
-`1 + 0.03 × (ln(1 + positives) − ln(1 + negatives))` over the user's recorded
-feedback for the asset (`applyFeedback` in `src/indexer/search/ranking.ts`;
-[`akm feedback`](../reference/cli.md#feedback) says which feedback counts, and
-an asset with none keeps its fused score), and the list is re-sorted, equal
-scores by fully qualified ref (`<bundle>//<conceptId>`). With `--prefer`, the
-score of a preferred hit is then multiplied by 1.02 (`PREFER_WEIGHT`) and the
-list is re-sorted again. Recency then breaks near-ties among dated hits: a
-hit is dated by its `observed` date, else its `updated` date, and each dated
-hit is weighed by `1 + 0.04 × 0.5^(age / 365 days)`, age measured from the
-newest dated hit, and the dated hits are reordered by that weighted score,
-equal ones by ref, among the places dated hits already hold; every place keeps
-its score, undated hits do not move, and fewer than two distinct dates change
-nothing (`applyRecency`). A hit's `score`
-is its score after the feedback and `--prefer` steps, unless recency moved it:
-a hit that recency moves takes the score that was at the place it moves to.
+taken. Both lists come from one store call (`searchCandidates` in
+`src/storage/repositories/index-search-repository.ts`); fusion and everything
+after it happen above the store, in `src/indexer/search/db-search.ts`. Four steps
+after fusion change the order of results, in this order:
+
+1. `applyFeedback` (`src/indexer/search/ranking.ts`): the fused score is
+   multiplied by `1 + 0.03 × (ln(1 + positives) − ln(1 + negatives))` over the
+   user's recorded feedback for the asset ([`akm feedback`](../reference/cli.md#feedback)
+   says which feedback counts; an asset with none keeps its fused score), and the
+   list is re-sorted, equal scores by fully qualified ref (`<bundle>//<conceptId>`).
+2. `applyPrefer`, with `--prefer` only: the score of a preferred hit is
+   multiplied by 1.02 (`PREFER_WEIGHT`) and the list is re-sorted again.
+3. `applyRecency`: recency breaks near-ties among dated hits. A hit is dated by
+   its `observed` date, else its `updated` date, and each dated hit is weighed by
+   `1 + 0.04 × 0.5^(age / 365 days)`, age measured from the newest dated hit. The
+   dated hits are reordered by that weighted score, equal ones by ref, among the
+   places dated hits already hold; every place keeps its score, undated hits do
+   not move, and fewer than two distinct dates change nothing.
+4. Selection (`selectFusedEntries`): a memory and the `.derived` twin memory
+   inference wrote beside it take one slot; the twin is dropped when its parent
+   is among the candidates, and a parent ranked below its twin takes the twin's
+   place, so the list can then stop being in descending `score` order (a promoted
+   parent keeps its own, lower score).
+
+A hit's `score` is its score after steps 1 and 2, unless recency moved it: a hit
+that recency moves takes the score that was at the place it moves to.
 One-hit-per-file deduplication, and keeping only the highest-ranked of entries
-with identical indexed content, then drop entries from the sorted list without
-reordering it. The one exception is a memory and the `.derived` twin memory
-inference wrote beside it: they take one slot, the twin is dropped when its
-parent is among the candidates, and a parent ranked below its twin takes the
-twin's place, so the list can then stop being in descending `score` order (a
-promoted parent keeps its own, lower score). Nothing else — name, type, tag,
-graph, utility score or belief-state signals — changes the order.
+with identical indexed content, drop entries from the sorted list without
+reordering it. Nothing else — name, type, tag, graph, utility score or
+belief-state signals — changes the order.
 
 Notes:
 
 - lexical queries are tokenized once with Unicode letter/number semantics,
   lowercased, and stripped of English stopwords unless the query is nothing
   else; the tokens are quoted and OR-ed
-- the query embedding is requested before the FTS query runs and is bounded
+- the query embedding is requested before the keyword query runs and is bounded
   by `embedding.queryTimeoutMs` (default 3000); on timeout or failure the
   search is served by the lexical list alone
 - Markdown fragments are not searched; they are a `show` feature (see
@@ -814,7 +820,7 @@ expires by age. There is no shared barrier or activity registry around them;
 | `src/workflows/runtime/` | run lifecycle: runs, run-plan decoding, run outputs |
 | `src/llm/client.ts` | OpenAI-compatible chat completions client (stateless, single request/response) |
 | `src/llm/memory-infer.ts` | atomic-fact split helper (runs where `improve.processes.memoryInference` says) |
-| `src/llm/embedder.ts` | local + remote embedder facade with cached pipeline |
+| `src/llm/embedder.ts` | `resolveEmbedder`: the one choice of deterministic, remote or local embedder, with cached pipeline |
 | `src/integrations/agent/spawn.ts` | agent CLI shell-out entry point (`runAgent`) |
 | `src/integrations/harnesses/opencode/runtime/` | akm's own runtime: the pinned OpenCode binary, fetched and run as a process |
 | `src/integrations/agent/profiles.ts` | internal spawn descriptors, built from the harness registry |

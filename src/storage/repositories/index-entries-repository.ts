@@ -851,19 +851,17 @@ export function getEntryById(
   };
 }
 
-/** The `item_ref` and `type` of every id that has an entry row. */
-export function getEntryRefsAndTypes(
-  db: Database,
-  ids: readonly number[],
-): Map<number, { itemRef: string; type: string }> {
-  const out = new Map<number, { itemRef: string; type: string }>();
+/** The `item_ref` of every id that has an entry row. */
+export function getEntryRefs(db: Database, ids: readonly number[]): Map<number, string> {
+  const out = new Map<number, string>();
   for (let i = 0; i < ids.length; i += SQLITE_CHUNK_SIZE) {
     const chunk = ids.slice(i, i + SQLITE_CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(",");
-    const rows = db
-      .prepare(`SELECT id, item_ref, type FROM entries WHERE id IN (${placeholders})`)
-      .all(...chunk) as Array<{ id: number; item_ref: string; type: string }>;
-    for (const row of rows) out.set(row.id, { itemRef: row.item_ref, type: row.type });
+    const rows = db.prepare(`SELECT id, item_ref FROM entries WHERE id IN (${placeholders})`).all(...chunk) as Array<{
+      id: number;
+      item_ref: string;
+    }>;
+    for (const row of rows) out.set(row.id, row.item_ref);
   }
   return out;
 }
