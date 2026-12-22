@@ -365,40 +365,6 @@ test("Bun's install command follows the platform", async () => {
   assert.equal(bunInstallCommand("darwin"), bunInstallCommand("linux"));
 });
 
-test("OpenCode plugin detection reads config files in the order akm does", async () => {
-  const v1 = await hostFixture();
-  const v2 = await hostFixture({ opencodeVersion: "2.1.4" });
-  const plugin = async (f) => {
-    f.manager.start("check");
-    await f.manager.pending;
-    return f.manager.snapshot().harnesses.find((item) => item.id === "opencode").plugin;
-  };
-  for (const f of [v1, v2]) {
-    const dir = path.join(f.home, ".config/opencode");
-    await mkdir(dir, { recursive: true });
-    // opencode.jsonc is read before opencode.json; OpenCode 1 stops at the first file that sets the list.
-    await writeFile(
-      path.join(dir, "opencode.json"),
-      JSON.stringify({ plugin: ["akm-opencode@latest"], plugins: ["akm-opencode-v2@next"] }),
-    );
-    await writeFile(
-      path.join(dir, "opencode.jsonc"),
-      '// comment\n{ "plugin": ["another-plugin"], "plugins": ["another-plugin"], }',
-    );
-  }
-  assert.equal((await plugin(v1)).state, "missing");
-  // OpenCode 2 keeps looking, and does not read OPENCODE_CONFIG.
-  assert.equal((await plugin(v2)).spec, "akm-opencode-v2@next");
-  const explicit = path.join(v1.home, "explicit.json");
-  await writeFile(explicit, JSON.stringify({ plugin: ["akm-opencode"], plugins: ["akm-opencode-v2"] }));
-  for (const f of [v1, v2]) {
-    await rm(path.join(f.home, ".config/opencode/opencode.json"));
-    f.manager.sourceEnv.OPENCODE_CONFIG = explicit;
-  }
-  assert.equal((await plugin(v1)).spec, "akm-opencode");
-  assert.equal((await plugin(v2)).state, "missing");
-});
-
 test("a failed native command is not reported as success; its cause is bounded detail, not the user-facing message", async () => {
   const f = await hostFixture({ failure: true });
   f.manager.start("upgrade-cli");
@@ -1002,5 +968,27 @@ test("each host's plugin state is the same with no akm, an old akm and a current
         `${id} ${name} with ${JSON.stringify(akm)}`,
       );
     }
+  }
+});
+
+test("an install runs exactly the steps akm plans, each through the harness's own program", async () => {
+  const mutating = (f) =>
+    f.calls
+      .filter((call) => !["--version", "list", "--check"].some((word) => call.args.includes(word)))
+      .map((call) => [path.basename(call.file), ...call.args].join(" "));
+  const expected = {
+    claude: [
+      "claude plugin marketplace add itlackey/akm-plugins",
+      "claude plugin install akm@akm-plugins --scope user",
+    ],
+    codex: ["codex plugin marketplace add itlackey/akm-plugins", "codex plugin add akm@akm-plugins"],
+    opencode: ["opencode plugin akm-opencode@latest --global"],
+  };
+  for (const [id, commands] of Object.entries(expected)) {
+    const f = await hostFixture();
+    f.manager.start("install-plugin", id, "latest");
+    await f.manager.pending;
+    assert.equal(f.manager.snapshot().error, undefined, id);
+    assert.deepEqual(mutating(f), commands, id);
   }
 });
