@@ -8,7 +8,7 @@ export const BUILTIN_IMPROVE_STRATEGY_NAMES = ["default", "consolidate"] as cons
 
 /**
  * Built-in strategies removed in 0.10 (#1130, #1129). A user-defined strategy of the
- * same name still resolves (it inherits `default`); naming one with no such
+ * same name still resolves (it inherits the built-in `default`); naming one with no such
  * block fails at resolution, not at config load.
  */
 export const REMOVED_IMPROVE_STRATEGY_NAMES = [
