@@ -8,6 +8,8 @@
  * tree the same way.
  */
 
+import { type ArgsDef, type CommandDef, defineCommand as cittyDefineCommand } from "citty";
+
 /** The sections of `akm --help`, in the order it prints them. */
 export const HELP_SECTIONS = ["AGENT LOOP", "ASSETS", "AUTOMATION", "SYSTEM"] as const;
 export type HelpSection = (typeof HELP_SECTIONS)[number];
@@ -43,7 +45,14 @@ export interface CommandTraits {
   readonly positionalFlag?: string;
 }
 
-/** A command with its traits added. */
+/** citty's `defineCommand`, accepting the traits of a command declared inline. */
+export function defineCommand<const T extends ArgsDef = ArgsDef>(
+  definition: CommandDef<T> & CommandTraits,
+): CommandDef<T> {
+  return cittyDefineCommand(definition);
+}
+
+/** A command with its traits added: for a mount of a definition that is shared. */
 export function withTraits<T extends object>(command: T, traits: CommandTraits): T {
   return { ...command, ...traits };
 }

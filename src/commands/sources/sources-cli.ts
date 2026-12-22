@@ -17,8 +17,7 @@
  * `clone`/`upgrade` are top-level (the shipped `core/sync.yml` task calls
  * `akm sync` directly).
  */
-import { defineCommand } from "citty";
-import { withTraits } from "../../cli/command-traits";
+import { defineCommand } from "../../cli/command-traits";
 import {
   defineJsonCommand,
   EXIT_CODES,
@@ -129,40 +128,38 @@ async function runSyncBody(args: { name?: string; message?: string; push?: boole
   });
 }
 
-export const syncCommand = withTraits(
-  defineCommand({
-    meta: {
-      name: "sync",
-      description:
-        "Commit eligible edits, pull and push. With no name, sync the primary and other enabled explicitly writable bundles and pull read-only Git bundles. --no-push commits locally in one bundle.",
+export const syncCommand = defineCommand({
+  help: { section: "ASSETS", order: 60 },
+  meta: {
+    name: "sync",
+    description:
+      "Commit eligible edits, pull and push. With no name, sync the primary and other enabled explicitly writable bundles and pull read-only Git bundles. --no-push commits locally in one bundle.",
+  },
+  // Raw defineCommand (not defineJsonCommand), so the global output flags are
+  // spread in explicitly — without them the optional `name` positional would
+  // swallow a space-separated global flag's value.
+  args: {
+    ...GLOBAL_OUTPUT_ARGS,
+    name: {
+      type: "positional",
+      description: "Limit sync to one Git bundle",
+      required: false,
     },
-    // Raw defineCommand (not defineJsonCommand), so the global output flags are
-    // spread in explicitly — without them the optional `name` positional would
-    // swallow a space-separated global flag's value.
-    args: {
-      ...GLOBAL_OUTPUT_ARGS,
-      name: {
-        type: "positional",
-        description: "Limit sync to one Git bundle",
-        required: false,
-      },
-      message: {
-        type: "string",
-        alias: "m",
-        description: "Commit message (default: timestamp)",
-      },
-      push: {
-        type: "boolean",
-        description: "Push after commit when writable and a remote is configured (--no-push commits only)",
-        default: true,
-      },
+    message: {
+      type: "string",
+      alias: "m",
+      description: "Commit message (default: timestamp)",
     },
-    async run({ args }) {
-      await runSyncBody(args);
+    push: {
+      type: "boolean",
+      description: "Push after commit when writable and a remote is configured (--no-push commits only)",
+      default: true,
     },
-  }),
-  { help: { section: "ASSETS", order: 60 } },
-);
+  },
+  async run({ args }) {
+    await runSyncBody(args);
+  },
+});
 
 export const cloneCommand = defineJsonCommand({
   help: { section: "ASSETS", order: 20 },

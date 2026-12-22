@@ -16,9 +16,8 @@
  */
 
 import path from "node:path";
-import { defineCommand } from "citty";
 import * as p from "../../cli/clack";
-import { withTraits } from "../../cli/command-traits";
+import { defineCommand } from "../../cli/command-traits";
 import { defineJsonCommand, GLOBAL_OUTPUT_ARGS, output, parseAllFlagValues, runWithJsonErrors } from "../../cli/shared";
 import { assertFlatAssetName } from "../../core/asset/asset-create";
 import { placementTypes } from "../../core/asset/asset-placement";
@@ -51,131 +50,129 @@ import { akmClone } from "./source-clone";
 /** Matches the high-frequency per-committed-batch progress line (#954), excluded from non-verbose JSON-mode stderr. */
 const EMBEDDED_BATCH_PROGRESS_PATTERN = /^Embedded \d+\/\d+ entries\.$/;
 
-export const indexCommand = withTraits(
-  defineCommand({
-    meta: { name: "index", description: "Build search index (incremental by default; --full forces full reindex)" },
-    args: {
-      // `index` is a raw `defineCommand` (not `defineJsonCommand`), so it
-      // does not get `GLOBAL_OUTPUT_ARGS` for free. `--format`/`--detail`/
-      // `--output` already parsed correctly here (this command has no
-      // extra positional for a stray value to fall into), so this is purely a
-      // `--help` visibility / consistency fix, not a behavior change.
-      ...GLOBAL_OUTPUT_ARGS,
-      full: { type: "boolean", description: "Force full reindex", default: false },
-      clean: {
-        type: "boolean",
-        description: "After indexing, remove any entries whose source file no longer exists on disk.",
-        default: false,
-      },
-      "dry-run": {
-        type: "boolean",
-        description: "When combined with --clean, report stale entries without deleting them.",
-        default: false,
-      },
-      reembed: {
-        type: "boolean",
-        description: "Discard every stored vector and re-embed all entries under the configured model.",
-        default: false,
-      },
-      "export-vectors": {
-        type: "string",
-        description:
-          "Write the current model's embedding vectors to <file> (no model calls) instead of indexing, so another host can import them. Experimental.",
-      },
-      "import-vectors": {
-        type: "string",
-        description:
-          "Index as usual, but store vectors found in <file> instead of embedding those entries, so a new host skips embedding. Experimental.",
-      },
-      "skip-if-locked": {
-        type: "boolean",
-        description: "Deprecated, no effect: `akm index` always skips (exit 0) while another build holds the lock",
-        default: false,
-      },
+export const indexCommand = defineCommand({
+  help: { section: "SYSTEM", order: 20 },
+  meta: { name: "index", description: "Build search index (incremental by default; --full forces full reindex)" },
+  args: {
+    // `index` is a raw `defineCommand` (not `defineJsonCommand`), so it
+    // does not get `GLOBAL_OUTPUT_ARGS` for free. `--format`/`--detail`/
+    // `--output` already parsed correctly here (this command has no
+    // extra positional for a stray value to fall into), so this is purely a
+    // `--help` visibility / consistency fix, not a behavior change.
+    ...GLOBAL_OUTPUT_ARGS,
+    full: { type: "boolean", description: "Force full reindex", default: false },
+    clean: {
+      type: "boolean",
+      description: "After indexing, remove any entries whose source file no longer exists on disk.",
+      default: false,
     },
-    async run({ args }) {
-      await runWithJsonErrors(async () => {
-        if (args["skip-if-locked"])
-          warn("--skip-if-locked is deprecated and has no effect: `akm index` always skips while another build runs.");
-        const exportFile = args["export-vectors"];
-        if (exportFile !== undefined) {
-          if (!exportFile) {
-            warn("--export-vectors needs a file path; nothing exported and no index run.");
-            return;
-          }
-          if (args["import-vectors"] !== undefined) warn("--import-vectors is ignored with --export-vectors.");
-          output("index", { ok: true, exported: exportVectors(loadConfig(), path.resolve(exportFile)) });
+    "dry-run": {
+      type: "boolean",
+      description: "When combined with --clean, report stale entries without deleting them.",
+      default: false,
+    },
+    reembed: {
+      type: "boolean",
+      description: "Discard every stored vector and re-embed all entries under the configured model.",
+      default: false,
+    },
+    "export-vectors": {
+      type: "string",
+      description:
+        "Write the current model's embedding vectors to <file> (no model calls) instead of indexing, so another host can import them. Experimental.",
+    },
+    "import-vectors": {
+      type: "string",
+      description:
+        "Index as usual, but store vectors found in <file> instead of embedding those entries, so a new host skips embedding. Experimental.",
+    },
+    "skip-if-locked": {
+      type: "boolean",
+      description: "Deprecated, no effect: `akm index` always skips (exit 0) while another build holds the lock",
+      default: false,
+    },
+  },
+  async run({ args }) {
+    await runWithJsonErrors(async () => {
+      if (args["skip-if-locked"])
+        warn("--skip-if-locked is deprecated and has no effect: `akm index` always skips while another build runs.");
+      const exportFile = args["export-vectors"];
+      if (exportFile !== undefined) {
+        if (!exportFile) {
+          warn("--export-vectors needs a file path; nothing exported and no index run.");
           return;
         }
-        const importFile = args["import-vectors"];
-        if (importFile === "") warn("--import-vectors needs a file path; indexing without it.");
-        const outputMode = getOutputMode();
-        const controller = new AbortController();
-        const abort = (): void => controller.abort(new Error("index interrupted"));
-        process.once("SIGINT", abort);
-        process.once("SIGTERM", abort);
-        const verbose = isVerbose();
-        if (!verbose && outputMode.format === "text") await p.loadPrompts();
-        const spin = !verbose && outputMode.format === "text" ? p.spinner() : null;
-        // The log file and spinner start with the build, not while waiting for the lock: a skipped run leaves neither.
-        let started = false;
-        const begin = (): void => {
-          if (started) return;
-          started = true;
-          setLogFile(path.join(getRunLogDir("index"), `${new Date().toISOString().replace(/[:.]/g, "-")}.log`));
-          spin?.start(`Building search index${args.full ? " (full rebuild)" : ""}...`);
-        };
-        let latestMessage = "";
-        const stashDir = resolveStashDir();
-        try {
-          // One build at a time: while another build runs, this one steps aside.
-          const result = await buildIndex({
-            stashDir,
-            full: args.full,
-            clean: args.clean,
-            dryRun: args["dry-run"],
-            reembed: args.reembed,
-            importVectors: importFile ? path.resolve(importFile) : undefined,
-            onProgress: ({ phase, message, processed, total }) => {
-              begin();
-              latestMessage = message;
-              const progressPrefix = processed !== undefined && total !== undefined ? `[${processed}/${total}] ` : "";
-              if (verbose) {
-                info(`[index:${phase}] ${progressPrefix}${message}`);
-              } else if (spin) {
-                spin.stop(`${progressPrefix}${message}`);
-                spin.start(`${progressPrefix}${message}`);
-              } else if (!EMBEDDED_BATCH_PROGRESS_PATTERN.test(message)) {
-                // Structured output modes still show phase starts and the embedding heartbeat on stderr (#954);
-                // the per-batch "Embedded N/M" line is excluded as spam.
-                info(`[index:${phase}] ${progressPrefix}${message}`);
-              }
-            },
-            signal: controller.signal,
-          });
-          if (isSkippedIndexBuild(result)) {
-            output("index", { ok: true, skipped: skippedIndexReport(result) });
-            return;
-          }
-          if (spin) {
-            spin.stop(`Indexed ${result.totalEntries} assets.`);
-          }
-          output("index", result);
-        } catch (error) {
-          if (spin && started) {
-            spin.stop(latestMessage ? `Indexing failed after: ${latestMessage}` : "Indexing failed.");
-          }
-          throw error;
-        } finally {
-          clearLogFile();
-          process.off("SIGINT", abort);
-          process.off("SIGTERM", abort);
+        if (args["import-vectors"] !== undefined) warn("--import-vectors is ignored with --export-vectors.");
+        output("index", { ok: true, exported: exportVectors(loadConfig(), path.resolve(exportFile)) });
+        return;
+      }
+      const importFile = args["import-vectors"];
+      if (importFile === "") warn("--import-vectors needs a file path; indexing without it.");
+      const outputMode = getOutputMode();
+      const controller = new AbortController();
+      const abort = (): void => controller.abort(new Error("index interrupted"));
+      process.once("SIGINT", abort);
+      process.once("SIGTERM", abort);
+      const verbose = isVerbose();
+      if (!verbose && outputMode.format === "text") await p.loadPrompts();
+      const spin = !verbose && outputMode.format === "text" ? p.spinner() : null;
+      // The log file and spinner start with the build, not while waiting for the lock: a skipped run leaves neither.
+      let started = false;
+      const begin = (): void => {
+        if (started) return;
+        started = true;
+        setLogFile(path.join(getRunLogDir("index"), `${new Date().toISOString().replace(/[:.]/g, "-")}.log`));
+        spin?.start(`Building search index${args.full ? " (full rebuild)" : ""}...`);
+      };
+      let latestMessage = "";
+      const stashDir = resolveStashDir();
+      try {
+        // One build at a time: while another build runs, this one steps aside.
+        const result = await buildIndex({
+          stashDir,
+          full: args.full,
+          clean: args.clean,
+          dryRun: args["dry-run"],
+          reembed: args.reembed,
+          importVectors: importFile ? path.resolve(importFile) : undefined,
+          onProgress: ({ phase, message, processed, total }) => {
+            begin();
+            latestMessage = message;
+            const progressPrefix = processed !== undefined && total !== undefined ? `[${processed}/${total}] ` : "";
+            if (verbose) {
+              info(`[index:${phase}] ${progressPrefix}${message}`);
+            } else if (spin) {
+              spin.stop(`${progressPrefix}${message}`);
+              spin.start(`${progressPrefix}${message}`);
+            } else if (!EMBEDDED_BATCH_PROGRESS_PATTERN.test(message)) {
+              // Structured output modes still show phase starts and the embedding heartbeat on stderr (#954);
+              // the per-batch "Embedded N/M" line is excluded as spam.
+              info(`[index:${phase}] ${progressPrefix}${message}`);
+            }
+          },
+          signal: controller.signal,
+        });
+        if (isSkippedIndexBuild(result)) {
+          output("index", { ok: true, skipped: skippedIndexReport(result) });
+          return;
         }
-      });
-    },
-  }),
-  { help: { section: "SYSTEM", order: 20 } },
-);
+        if (spin) {
+          spin.stop(`Indexed ${result.totalEntries} assets.`);
+        }
+        output("index", result);
+      } catch (error) {
+        if (spin && started) {
+          spin.stop(latestMessage ? `Indexing failed after: ${latestMessage}` : "Indexing failed.");
+        }
+        throw error;
+      } finally {
+        clearLogFile();
+        process.off("SIGINT", abort);
+        process.off("SIGTERM", abort);
+      }
+    });
+  },
+});
 
 export const infoCommand = defineJsonCommand({
   tolerantFlags: true,
