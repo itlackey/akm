@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError, NotFoundError, UsageError } from "../core/errors";
 import { findGitRepoRoot } from "../core/git-path-safety";
+import { NPM_REGISTRY } from "../core/npm-package";
 import { asRecord, asString } from "../integrations/github";
 import { fetchRegistryJson } from "./network";
 import { isExactSemver, isSemverRange, maxSatisfying } from "./semver";
@@ -300,9 +301,6 @@ function isPathLikeRef(ref: string): boolean {
   return ref.includes("/") || ref.includes("\\");
 }
 
-/** Default public npm registry host. */
-const DEFAULT_NPM_REGISTRY_HOST = "registry.npmjs.org";
-
 const UNTRUSTED_TARBALL_HINT =
   "Set AKM_NPM_REGISTRY to your private npm mirror's base URL if you install from a non-default registry.";
 
@@ -358,7 +356,7 @@ function npmMetadataRegistry(): string {
     }
     return `${url.origin}${url.pathname === "/" ? "" : url.pathname}`.replace(/\/+$/, "");
   }
-  return `https://${DEFAULT_NPM_REGISTRY_HOST}`;
+  return NPM_REGISTRY;
 }
 
 export async function resolveRegistryArtifact(parsed: ParsedNpmRef): Promise<ResolvedRegistryArtifact> {
