@@ -20,7 +20,7 @@ import { releaseLock } from "./file-lock";
 import { formatLockHolderPid, tryAcquireRunLock } from "./run-lock";
 import { extractTarGzMembers } from "./tar";
 
-/** The public npm registry: the one address akm names for it (`AKM_NPM_REGISTRY` replaces it only for package installs). */
+/** The public npm registry: the one place akm writes its address (`AKM_NPM_REGISTRY` replaces it only for package installs). */
 export const NPM_REGISTRY = "https://registry.npmjs.org";
 
 /** The `sha512-<base64>` integrity npm records for a tarball. */

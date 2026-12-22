@@ -14,6 +14,7 @@ import {
   readChunkWithDeadline,
 } from "../../core/common";
 import { ConfigError } from "../../core/errors";
+import { NPM_REGISTRY } from "../../core/npm-package";
 import { isQuiet, warn } from "../../core/warn";
 import { githubHeaders } from "../../integrations/github";
 import { isPrerelease } from "../../registry/semver";
@@ -56,17 +57,17 @@ export async function streamResponseToFile(
   maxBytes: number,
   limits?: { stallTimeoutMs?: number; totalTimeoutMs?: number },
 ): Promise<{ byteSize: number; sha256: string }> {
+  const url = response.url || "binary download";
   const declaredText = response.headers.get("content-length");
   if (declaredText) {
     const declared = Number(declaredText);
     if (Number.isFinite(declared) && declared > maxBytes) {
       await response.body?.cancel().catch(() => undefined);
-      throw new ResponseTooLargeError(response.url || "binary download", maxBytes, declared);
+      throw new ResponseTooLargeError(url, maxBytes, declared);
     }
   }
   if (!response.body) throw new Error("Binary download response did not provide a streaming body.");
 
-  const url = response.url || "binary download";
   const stallTimeoutMs = limits?.stallTimeoutMs ?? BINARY_STALL_TIMEOUT_MS;
   const totalTimeoutMs = limits?.totalTimeoutMs ?? BINARY_TOTAL_TIMEOUT_MS;
   const overallDeadlineAt = Date.now() + totalTimeoutMs;
@@ -230,7 +231,7 @@ export function installedChannel(version: string): UpgradeChannel {
 
 /** The `next` dist-tag of this package on the npm registry, or undefined when none is published. */
 async function lookupNextVersion(fetchOptions?: { timeout?: number; retries?: number }): Promise<string | undefined> {
-  const url = `https://registry.npmjs.org/-/package/${encodeURIComponent(getInstalledPackageName())}/dist-tags`;
+  const url = `${NPM_REGISTRY}/-/package/${encodeURIComponent(getInstalledPackageName())}/dist-tags`;
   const response = await fetchWithRetry(url, { headers: { accept: "application/json" } }, fetchOptions);
   if (!response.ok) {
     throw new Error(`Failed to check for the next prerelease: ${response.status} ${response.statusText}`);
