@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { heldAssetRef } from "../core/asset/asset-ref";
 import { conceptIdFromTypeName } from "../core/asset/resolve-ref";
 import { ConfigError } from "../core/errors";
 import { isSourceWriteActivated } from "../core/write-source";
@@ -44,7 +45,7 @@ export function deriveEntryProvenance(
 ): EntryProvenance {
   const conceptId = adapterConceptId ?? conceptIdFromTypeName(type, name);
   return {
-    itemRef: `${bundle.bundleId}//${conceptId}`,
+    itemRef: heldAssetRef(bundle.bundleId, conceptId),
     bundleId: bundle.bundleId,
     conceptId,
     adapterId: bundle.adapterId,

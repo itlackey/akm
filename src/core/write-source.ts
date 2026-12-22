@@ -32,6 +32,7 @@ import { gitBundleCheckout, resolveEntryContent } from "../sources/providers/ent
 import { commitBundle, gitTargetAt, isGitBackedStash, runGit } from "../sources/providers/git";
 import { assertFollowedBranch } from "../sources/providers/git-pull";
 import { listIgnoredExactPaths } from "../sources/providers/git-stash";
+import { heldAssetRef } from "./asset/asset-ref";
 import type { AssetRef } from "./asset/resolve-ref";
 import { conceptIdFromTypeName } from "./asset/resolve-ref";
 import { assertLinksLeadInside } from "./assets/files";
@@ -407,7 +408,7 @@ export function requireWriteTargetPath(source: WriteTargetSource): string {
 export function formatRefForMessage(ref: AssetRef): string {
   const origin = ref.origin ? sanitizeCommitMessage(ref.origin) : "";
   const conceptId = conceptIdFromTypeName(sanitizeCommitMessage(ref.type), sanitizeCommitMessage(ref.name));
-  return origin ? `${origin}//${conceptId}` : conceptId;
+  return origin ? heldAssetRef(origin, conceptId) : conceptId;
 }
 
 // ── Boundary commit ─────────────────────────────────────────────────────────

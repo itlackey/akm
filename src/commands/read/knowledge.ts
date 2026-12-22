@@ -1,4 +1,4 @@
-import { parseBundleRef } from "../../core/asset/asset-ref";
+import { heldAssetRef, parseBundleRef } from "../../core/asset/asset-ref";
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -27,7 +27,7 @@ import { embedPendingWrites } from "../../core/assets/type";
 import { addressOf, writeAssets } from "../../core/assets/write";
 import { bundleAt } from "../../core/bundle-at-dir";
 import { bundleIdForDir } from "../../core/bundle-id";
-import { isHttpUrl, isWithin, resolveStashDir, samePath, tryReadStdinText } from "../../core/common";
+import { isHttpUrl, isWithin, resolveStashDir, samePath, toErrorMessage, tryReadStdinText } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
 import { withAssetMutationLease } from "../../core/index-writer-lock";
@@ -186,7 +186,7 @@ function parseWriteRef(raw: string, flag: "--xref" | "--supersedes"): ParsedWrit
   try {
     parsed = parsePlacementRef(raw);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = toErrorMessage(error);
     throw new UsageError(
       `${flag} "${raw}" is not a valid asset ref: ${message}`,
       "INVALID_FLAG_VALUE",
@@ -198,7 +198,7 @@ function parseWriteRef(raw: string, flag: "--xref" | "--supersedes"): ParsedWrit
   const conceptId = conceptIdFromTypeName(parsed.type, parsed.name);
   const origin = parsed.origin;
   return {
-    ref: origin ? `${origin}//${conceptId}` : conceptId,
+    ref: origin ? heldAssetRef(origin, conceptId) : conceptId,
     type: parsed.type,
     name: parsed.name,
     ...(origin ? { origin } : {}),
@@ -304,7 +304,7 @@ function rootsForWriteRef(parsed: ParsedWriteRef, roots: WriteRefRoot[]): WriteR
 }
 
 function canonicalWriteRef(parsed: ParsedWriteRef, bundleId: string): string {
-  return `${bundleId}//${conceptIdFromTypeName(parsed.type, parsed.name)}`;
+  return heldAssetRef(bundleId, conceptIdFromTypeName(parsed.type, parsed.name));
 }
 
 /**
@@ -832,7 +832,7 @@ export async function writeMarkdownAsset(options: MarkdownAssetWriteOptions): Pr
       try {
         writeAssets(oldTarget, { purpose: "markdown-write" }, (w) => writeSupersededEdge(w, oldConceptId, durableRef));
       } catch (error) {
-        const reason = `demotion failed: ${error instanceof Error ? error.message : String(error)}`;
+        const reason = `demotion failed: ${toErrorMessage(error)}`;
         warn(
           `Warning: superseded asset ${item.ref} was NOT demoted (${reason}). ` +
             "The correction was written and cites it in xrefs; demote the old asset manually or re-run the correction with --force.",

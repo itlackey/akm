@@ -11,7 +11,8 @@
  * @module proposals-repository
  */
 
-import { bundleRefToString, isBundleSlug, parseBundleRef } from "../../core/asset/asset-ref";
+import { bundleRefToString, heldAssetRef, isBundleSlug, parseBundleRef } from "../../core/asset/asset-ref";
+import { toErrorMessage } from "../../core/common";
 import { warnOnce } from "../../core/warn";
 import {
   convertLegacyProposalMetadata,
@@ -548,7 +549,7 @@ export function listStateProposals(
     } catch (error) {
       // Once per row per process (#898): health alone reads this table several
       // times per invocation.
-      const message = error instanceof Error ? error.message : String(error);
+      const message = toErrorMessage(error);
       warnOnce(
         `unparseable-proposal-row:${row.id}`,
         `[akm] Skipping unparseable proposal row (id=${row.id}, ref=${row.ref}): ${message}`,
@@ -668,7 +669,7 @@ export function renameProposalsBundleRef(
       .prepare(`SELECT id, metadata_json FROM proposals WHERE instr(metadata_json, ?) > 0`)
       .all(`"${prefix}`) as Array<{ id: string; metadata_json: string }>;
     const rename = (ref: unknown): unknown =>
-      typeof ref === "string" && ref.startsWith(prefix) ? `${newBundleId}//${ref.slice(prefix.length)}` : ref;
+      typeof ref === "string" && ref.startsWith(prefix) ? heldAssetRef(newBundleId, ref.slice(prefix.length)) : ref;
     for (const holder of holders) {
       const meta = JSON.parse(holder.metadata_json) as Record<string, unknown>;
       if (Array.isArray(meta.changes)) {

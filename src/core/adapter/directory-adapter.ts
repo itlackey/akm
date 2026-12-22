@@ -394,7 +394,7 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     const held = this.read(b, conceptId);
     if (!options.replace && held) {
       throw new Error(
-        `Adapter "${this.id}" will not create "${b.id}//${conceptId}" over an existing asset without \`replace\`; the asset facade checks \`exclusive\` first.`,
+        `Adapter "${this.id}" will not create "${heldAssetRef(b.id, conceptId)}" over an existing asset without \`replace\`; the asset facade checks \`exclusive\` first.`,
       );
     }
     // A replacing create rewrites the file the concept is read from (`guide.MD`), never a twin beside it.
@@ -451,7 +451,7 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
         .map((relPath) => path.join(root, relPath))
         .find((candidate) => fs.statSync(candidate, { throwIfNoEntry: false })?.isFile());
     const dir = file === undefined ? undefined : this.packageDir(buildFileContext(root, file));
-    if (dir === undefined) throw new UsageError(`"${b.id}//${conceptId}" is not a package entry.`);
+    if (dir === undefined) throw new UsageError(`"${heldAssetRef(b.id, conceptId)}" is not a package entry.`);
     const relative = (member: string): string => path.relative(dir, member).split(path.sep).join("/");
     const links = directoryLinksBelow(dir).map((link) => ({
       path: relative(link),
@@ -659,7 +659,7 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
   private existing(b: Bundle, conceptId: string): FileAsset {
     // A dangling link is still a path a delete can remove and the shared write guard can refuse by name.
     const held = this.holders(liveView(b, "file", true), conceptId);
-    if (!held?.files[0]) throw assetNotFound(`${b.id}//${conceptId}`);
+    if (!held?.files[0]) throw assetNotFound(heldAssetRef(b.id, conceptId));
     return { conceptId: held.conceptId, entry: buildFileContext(rootOf(b), path.join(rootOf(b), held.files[0])) };
   }
 
