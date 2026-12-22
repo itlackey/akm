@@ -22,7 +22,8 @@ import {
 import { collectPluginStalenessAdvisories } from "../health/plugin-staleness";
 import { PLUGIN_HOST_LIST, PLUGIN_HOSTS } from "./plugin-hosts";
 import type { MarketplacePlan } from "./plugin-marketplace";
-import { keepNewerOpenCode, type OpenCodeTarget, resolveOpenCodeTargets } from "./plugin-upgrade-opencode";
+import { keepNewerOpenCode } from "./plugin-opencode-host";
+import { type OpenCodeTarget, resolveOpenCodeTargets } from "./plugin-upgrade-opencode";
 import { installedChannel } from "./self-update";
 
 export function upgradePlugins(opts: {

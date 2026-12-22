@@ -15,7 +15,8 @@ import { claudeHost } from "./plugin-claude";
 import { codexHost } from "./plugin-codex";
 import type { PluginHostAccess, PluginInstallPlan, PluginState } from "./plugin-lists";
 import type { MarketplacePlan, UpgradeRun } from "./plugin-marketplace";
-import { type OpenCodeTarget, openCodeHost } from "./plugin-upgrade-opencode";
+import { openCodeHost } from "./plugin-opencode-host";
+import type { OpenCodeTarget } from "./plugin-upgrade-opencode";
 
 /** What one `akm upgrade` run asks of every row. */
 export interface UpgradeContext extends UpgradeRun {
