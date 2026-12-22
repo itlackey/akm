@@ -373,6 +373,23 @@ export function isRetireProposal(proposal: Pick<Proposal, "changes">): boolean {
   return proposal.changes[0]?.op === "delete";
 }
 
+/** A consolidate promotion: a memory proposed as a new knowledge note. */
+function isPromotionProposal(proposal: Pick<Proposal, "source" | "promotionSource">): boolean {
+  return proposal.source === "consolidate" && proposal.promotionSource !== undefined;
+}
+
+/** What a proposal does, from what the row stores: a retirement, a promotion, a feedback fix, or any other write. */
+export type ProposalChangeKind = "retire" | "promotion" | "feedback-fix" | "write";
+
+/** The kind of a proposal, checked in the order retire, promotion, feedback fix, else write. */
+export function proposalChangeKind(
+  proposal: Pick<Proposal, "changes" | "source" | "promotionSource" | "feedback">,
+): ProposalChangeKind {
+  if (isRetireProposal(proposal)) return "retire";
+  if (isPromotionProposal(proposal)) return "promotion";
+  return proposal.feedback === undefined ? "write" : "feedback-fix";
+}
+
 /** A promote refused because the target changed after mint (STALE, R20) — not a merit judgement. */
 export const STALE_TARGET_GATE_REASON = "stale-target";
 /** The gate on a retire proposal the triage drain may accept unattended: a staged pair-judged retirement. */

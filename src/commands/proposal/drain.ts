@@ -46,6 +46,7 @@ import {
   PAIR_PASS_GATE,
   type Proposal,
   type ProposalDecider,
+  proposalChangeKind,
   proposalContent,
   STALE_TARGET_GATE_REASON,
 } from "../../proposals/proposal-types";
@@ -128,11 +129,6 @@ export interface JudgmentVerdict {
 /** Test seam for the judgment dispatch's chat transport. */
 export interface JudgmentSeams {
   chat?: RunExecutionOptions["chat"];
-}
-
-/** A consolidate promotion: a memory proposed as a new knowledge note. The only kind the judgment tier may accept. */
-export function isPromotionProposal(proposal: Proposal): boolean {
-  return proposal.source === "consolidate" && proposal.promotionSource !== undefined;
 }
 
 /** An empty diff: no non-blank body line outside the frontmatter. */
@@ -515,7 +511,7 @@ async function runJudgmentTier(
       continue;
     }
     // Only a promotion may be accepted on a judgment (#1132): anything else waits for a person.
-    if (!isPromotionProposal(proposal)) {
+    if (proposalChangeKind(proposal) !== "promotion") {
       deferNotes.set(item.id, {
         reason: "judgment-not-promotion",
         ...(verdict.reason ? { judgeReason: verdict.reason } : {}),
@@ -584,7 +580,7 @@ function promotionNeighbours(
   proposal: Proposal,
   acceptedPromotions: readonly Proposal[],
 ): ReturnType<typeof nearestKnowledgeNotes> {
-  if (!isPromotionProposal(proposal) || proposal.promotionSource === undefined) return [];
+  if (proposalChangeKind(proposal) !== "promotion" || proposal.promotionSource === undefined) return [];
   try {
     const memoryPath = addressOf(bundleAt(stashDir), proposal.promotionSource).file;
     if (!memoryPath) return [];
@@ -690,7 +686,7 @@ async function drainPending(
       result.deferred.push({ id: proposal.id, reason: "proactive-needs-review" });
     } else if (decision?.outcome === "staged" && decision.contentHash === proposalContentHash(proposal)) {
       // A judgment accept staged by an earlier drain obeys the same rule: only a promotion.
-      if (decision.gate === DRAIN_GATE && !isPromotionProposal(proposal)) {
+      if (decision.gate === DRAIN_GATE && proposalChangeKind(proposal) !== "promotion") {
         result.deferred.push({ id: proposal.id, reason: "needs-judgment" });
         continue;
       }
