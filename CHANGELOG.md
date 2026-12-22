@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261211] - 2026-12-22
+
 ### Changed
 
 - `akm proposal show` and `akm proposal diff` refuse to display env and secret proposals, and `akm proposal list` shows only their metadata. Desktop hides their content, diff and validation details.
