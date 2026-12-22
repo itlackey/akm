@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import fs from "node:fs";
+import { isValueBearingType } from "../../core/asset/asset-placement";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { loadConfig } from "../../core/config/config";
 import { readUsableIndex } from "../../indexer/index-readiness";
@@ -33,8 +34,7 @@ export type RelatedScope = "all" | "bundle";
 export async function akmRelated(ref: string, scope: RelatedScope = "all") {
   const unavailable = (note: string) => ({ available: false, note, matches: [] });
   const shown = await akmShowUnified({ ref, readOnly: true });
-  if (shown.type === "env" || shown.type === "secret")
-    return unavailable("This asset has no comparable indexed content.");
+  if (isValueBearingType(shown.type)) return unavailable("This asset has no comparable indexed content.");
   const file = shown.path;
   return readUsableIndex((db) => {
     const id = file ? getEntryIdByFilePath(db, file) : undefined;

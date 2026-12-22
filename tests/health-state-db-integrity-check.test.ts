@@ -17,6 +17,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { HEALTH_CHECKS, type HealthCheckContext } from "../src/commands/health/checks";
+import type { HealthCheckResult } from "../src/commands/health/types";
 import type { StateDbFreelistInfo, StateDbIntegrityResult } from "../src/storage/state-db-integrity";
 
 const check = HEALTH_CHECKS.find((c) => c.name === "state-db-integrity");
@@ -27,7 +28,7 @@ function run(stateDbIntegrity: StateDbIntegrityResult, stateDbFreelist: StateDbF
     stateDbPath: "/tmp/state.db",
     stateDbIntegrity,
     stateDbFreelist,
-  } as unknown as HealthCheckContext);
+  } as unknown as HealthCheckContext) as HealthCheckResult;
 }
 
 describe("state-db-integrity check (R0)", () => {

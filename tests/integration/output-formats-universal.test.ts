@@ -31,6 +31,13 @@ import {
 
 const FORMATS = ["json", "jsonl", "yaml", "text", "md"] as const;
 
+/** Values planted in an env file (assignment and comment) and a secret: no output may carry them. */
+const LEAK_SENTINELS = ["env-value-sentinel-7f3a", "env-comment-sentinel-7f3a", "secret-value-sentinel-7f3a"];
+
+function expectNoLeak(result: { stdout: string; stderr: string }): void {
+  for (const sentinel of LEAK_SENTINELS) expect(`${result.stdout}${result.stderr}`).not.toContain(sentinel);
+}
+
 /**
  * Read-only commands exercised in every format. Each must be safe to run
  * against an empty-ish stash and must reach `output()` — that is the contract
@@ -61,6 +68,14 @@ beforeEach(async () => {
   const notePath = path.join(stashDir, "memories", "alias-note.md");
   fs.mkdirSync(path.dirname(notePath), { recursive: true });
   fs.writeFileSync(notePath, ["---", "description: Shell alias tip", "---", "", "Use aliases.", ""].join("\n"), "utf8");
+  fs.mkdirSync(path.join(stashDir, "env"), { recursive: true });
+  fs.writeFileSync(
+    path.join(stashDir, "env", "leak.env"),
+    `LEAK_KEY=${LEAK_SENTINELS[0]}\n# OLD_KEY=${LEAK_SENTINELS[1]}\n`,
+    "utf8",
+  );
+  fs.mkdirSync(path.join(stashDir, "secrets"), { recursive: true });
+  fs.writeFileSync(path.join(stashDir, "secrets", "leak.key"), `${LEAK_SENTINELS[2]}\n`, "utf8");
   // Reads never build the index: search and curate need one to return the note.
   await runCliCapture(["index"]);
 });
@@ -80,6 +95,7 @@ describe("every --format value produces real output on every read command", () =
         // `akm health` exits 4 on a health warning, which is success-shaped.
         expect([0, 4]).toContain(result.code);
         expect(result.stdout.trim().length).toBeGreaterThan(0);
+        expectNoLeak(result);
 
         if (format === "md") {
           // Must not be the JSON envelope wearing a markdown flag — that silent
@@ -107,6 +123,24 @@ describe("every --format value produces real output on every read command", () =
         if (format === "json") {
           expect(() => JSON.parse(result.stdout)).not.toThrow();
         }
+      });
+    }
+  }
+});
+
+// `show` prints a `# type: name` header in text, which the table's heading check refuses, so it is checked here.
+describe("show of a protected asset prints no planted value in any format", () => {
+  test("the planted assets are listed by name", async () => {
+    expect((await runCliCapture(["env", "list", "--format=json"])).stdout).toContain("leak");
+    expect((await runCliCapture(["secret", "list", "--format=json"])).stdout).toContain("leak.key");
+  });
+
+  for (const ref of ["env/leak", "secrets/leak.key"]) {
+    for (const format of FORMATS) {
+      test(`akm show ${ref} --format ${format}`, async () => {
+        const result = await runCliCapture(["show", ref, `--format=${format}`]);
+        expect(result.code, result.stderr).toBe(0);
+        expectNoLeak(result);
       });
     }
   }

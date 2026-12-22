@@ -19,9 +19,14 @@
  * reads differently from an unexplained one.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { findAsset } from "../../core/assets/read";
 import { typeDeclaredByLocation } from "../../core/assets/type";
+import { resolveSourceEntries, sourcePaths } from "../../indexer/search/search-source";
+import { getAllEntries } from "../../storage/repositories/index-entries-repository";
+import { readHealthIndex } from "./read-index";
 import type { HealthCheckResult } from "./types";
 
 /** The minimal shape this check needs from an indexed `entries` row. */
@@ -163,4 +168,40 @@ export function buildTypeDirectoryAdvisory(
       disagreements: disagreements.map((d) => ({ ...d, path: displayPath(d.path) })),
     },
   };
+}
+
+/**
+ * Open index.db read-only, project every entry to `{ filePath, type }`, and
+ * build the `type-directory-disagreement` advisory. `stashRoot` is used only
+ * to shorten displayed paths (relative to the stash) when it's an ancestor of
+ * the entry's path; falls back to the absolute path otherwise. Returns
+ * `undefined` when the index is absent/unreadable or nothing disagrees —
+ * mirrors the other index-reading advisories' best-effort shape.
+ */
+export function collectTypeDirectoryAdvisory(stashRoot: string): HealthCheckResult | undefined {
+  const read = readHealthIndex((indexDb) => {
+    // Directory intent is read only from inside the bundle root that owns the entry.
+    // Both spellings of each root: indexed paths may be realpaths (a symlinked
+    // stash, macOS /var -> /private/var) while config holds the configured path.
+    const roots = sourcePaths(resolveSourceEntries(stashRoot)).flatMap((root) => {
+      const resolved = path.resolve(root);
+      try {
+        return [resolved, fs.realpathSync.native(resolved)];
+      } catch {
+        return [resolved];
+      }
+    });
+    const entries = getAllEntries(indexDb).map((entry) => ({
+      ref: entry.itemRef,
+      filePath: entry.filePath,
+      type: entry.type,
+      adapterId: entry.adapterId,
+      root:
+        roots.filter((root) => entry.filePath.startsWith(root + path.sep)).sort((a, b) => b.length - a.length)[0] ?? "",
+    }));
+    return buildTypeDirectoryAdvisory(entries, undefined, (absPath) =>
+      absPath.startsWith(stashRoot) ? path.relative(stashRoot, absPath) : absPath,
+    );
+  });
+  return "value" in read ? read.value : undefined;
 }
