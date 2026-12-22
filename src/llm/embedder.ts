@@ -144,8 +144,8 @@ function remoteEmbedder(config: EmbeddingConnectionConfig): ResolvedEmbedder {
   return {
     modelId: config.model ?? "remote",
     embed: cachedEmbed(config, (text, signal) => new RemoteEmbedder(config).embed(text, signal)),
-    embedBatch: (texts, signal, onSkip, onBatch) =>
-      new RemoteEmbedder(config).embedBatch(texts, signal, onSkip, onBatch),
+    embedBatch: async (texts, signal, onSkip, onBatch) =>
+      texts.length === 0 ? [] : new RemoteEmbedder(config).embedBatch(texts, signal, onSkip, onBatch),
     checkAvailability: async () => {
       try {
         await new RemoteEmbedder(config).embed("test");
