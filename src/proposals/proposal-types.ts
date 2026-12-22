@@ -30,42 +30,34 @@ export type EligibilitySource =
 /**
  * Valid proposal `source` values (#385): typed sources keep accept-rate per
  * source aggregatable (PROV-DM). An unknown value is accepted with a warning.
+ * `automated` sources are made by a run and should carry a `sourceRun`.
  */
-export const PROPOSAL_SOURCES = [
-  "reflect",
-  "distill",
-  "consolidate",
+export const PROPOSAL_SOURCE_SPECS = {
+  reflect: { automated: true },
+  distill: { automated: true },
+  consolidate: { automated: true },
   /** The consolidate pair pass's own retire proposals — kept apart from `consolidate`'s promotions so a bulk `accept --generator consolidate` never sweeps a retirement, and the reverse. */
-  "consolidate-pair",
-  "extract",
-  "improve",
-  "feedback",
-  "propose",
-  "remember",
-  "import",
-  "distill_quality_rejected",
-  "schema-repair",
-] as const;
+  "consolidate-pair": { automated: true },
+  extract: { automated: true },
+  improve: { automated: true },
+  feedback: { automated: false },
+  propose: { automated: false },
+  remember: { automated: false },
+  import: { automated: false },
+  distill_quality_rejected: { automated: false },
+  "schema-repair": { automated: true },
+} as const satisfies Record<string, { automated: boolean }>;
 
-/** Automated sources, which should carry a `sourceRun`. */
-export const AUTOMATED_PROPOSAL_SOURCES = [
-  "reflect",
-  "distill",
-  "consolidate",
-  "consolidate-pair",
-  "extract",
-  "improve",
-  "schema-repair",
-] as const satisfies ReadonlyArray<(typeof PROPOSAL_SOURCES)[number]>;
+export type ProposalSource = keyof typeof PROPOSAL_SOURCE_SPECS;
 
-export type ProposalSource = (typeof PROPOSAL_SOURCES)[number];
+export const PROPOSAL_SOURCES = Object.keys(PROPOSAL_SOURCE_SPECS) as ProposalSource[];
 
 export function isValidProposalSource(source: string): source is ProposalSource {
-  return (PROPOSAL_SOURCES as readonly string[]).includes(source);
+  return Object.hasOwn(PROPOSAL_SOURCE_SPECS, source);
 }
 
-export function isAutomatedProposalSource(source: string): source is (typeof AUTOMATED_PROPOSAL_SOURCES)[number] {
-  return (AUTOMATED_PROPOSAL_SOURCES as readonly string[]).includes(source);
+export function isAutomatedProposalSource(source: string): boolean {
+  return isValidProposalSource(source) && PROPOSAL_SOURCE_SPECS[source].automated;
 }
 
 /** `pending` is the live queue; the rest are archived rows kept for the audit trail. */
@@ -377,6 +369,22 @@ export function proposalWaitingSince(proposal: Pick<Proposal, "createdAt" | "rev
 /** A pending or accepted proposal whose primary change deletes its target (a consolidate retire proposal). */
 export function isRetireProposal(proposal: Pick<Proposal, "changes">): boolean {
   return proposal.changes[0]?.op === "delete";
+}
+
+/** A consolidate promotion: a memory proposed as a new knowledge note. */
+function isPromotionProposal(proposal: Pick<Proposal, "source" | "promotionSource">): boolean {
+  return proposal.source === "consolidate" && proposal.promotionSource !== undefined;
+}
+
+/** What a proposal does, from what the row stores: a retirement, a promotion, a feedback fix, or any other write. */
+export type ProposalChangeKind = "retire" | "promotion" | "feedback-fix" | "write";
+
+export function proposalChangeKind(
+  proposal: Pick<Proposal, "changes" | "source" | "promotionSource" | "feedback">,
+): ProposalChangeKind {
+  if (isRetireProposal(proposal)) return "retire";
+  if (isPromotionProposal(proposal)) return "promotion";
+  return proposal.feedback === undefined ? "write" : "feedback-fix";
 }
 
 /** A promote refused because the target changed after mint (STALE, R20) — not a merit judgement. */
