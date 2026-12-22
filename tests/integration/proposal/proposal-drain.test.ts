@@ -7,7 +7,6 @@ import {
   buildJudgmentPrompt,
   type DrainOptions,
   drainProposals,
-  isEmptyDiff,
   type JudgmentInput,
   type JudgmentSeams,
   type PromoteFn,
@@ -22,6 +21,7 @@ import {
   proposalContentHash,
   recordGateDecision,
 } from "../../../src/commands/proposal/repository";
+import { isEmptyDiff } from "../../../src/commands/proposal/unattended-policy";
 import { writeAssets } from "../../../src/core/assets/write";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import type { AkmConfig } from "../../../src/core/config/config";
