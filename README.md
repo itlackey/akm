@@ -124,12 +124,10 @@ The full documentation is published at **[akm.fwdslsh.dev](https://akm.fwdslsh.d
 
 | Repo | What it is |
 | --- | --- |
-| [itlackey/akm-stash](https://github.com/itlackey/akm-stash) | The official onboarding capability bundle — ready-made skills, workflows, commands, and knowledge |
-| [itlackey/akm-plugins](https://github.com/itlackey/akm-plugins) | Optional editor and agent integrations (OpenCode, etc.) |
+| [itlackey/akm-stash](https://github.com/itlackey/akm-stash) | The official onboarding bundle — ready-made skills, commands, tasks, knowledge, and an agent that teach agents to use akm |
+| [itlackey/akm-plugins](https://github.com/itlackey/akm-plugins) | Optional plugins for Claude Code, OpenCode, and Codex |
 | [itlackey/akm-registry](https://github.com/itlackey/akm-registry) | Official registry index — pre-configured in every akm install |
-| [itlackey/akm-bench](https://github.com/itlackey/akm-bench) | Benchmark harness for measuring agent performance with akm |
-| [itlackey/akm-eval](https://github.com/itlackey/akm-eval) | Eval framework and tools for akm asset quality |
-| [itlackey/akm-model-eval](https://github.com/itlackey/akm-model-eval) | Public deterministic benchmark for comparing models on AKM-shaped tasks |
+| [itlackey/akm-eval](https://github.com/itlackey/akm-eval) | Evals and benchmarks for akm — search, learning, agents, and models — with [published results](https://itlackey.github.io/akm-eval/) |
 
 ## License
 
