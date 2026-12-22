@@ -28,7 +28,6 @@ import { pkgVersion } from "../version";
 import { collectBundleChecks } from "./health/bundle-adapters-check";
 import {
   type HealthCheckContext,
-  proposalQueueState,
   runHealthChecks,
   runPendingStateMigrationsCheck,
   SESSION_EXTRACTION_LEDGER_WINDOW_DAYS,
@@ -37,6 +36,7 @@ import { runConnectionsAndHarnessesCheck } from "./health/connections-and-harnes
 import { roundOrNull, type TaskRunCounts } from "./health/improve-metrics";
 import { collectIndexSourcesCheck } from "./health/index-sources";
 import { readLlmUsageAggregate } from "./health/llm-usage";
+import { proposalQueueState } from "./health/proposal-queue";
 import { collectSchedulerBinaryAdvisory } from "./health/scheduler-binary";
 import { readSemanticSearchHealth } from "./health/semantic-search-check";
 import {
