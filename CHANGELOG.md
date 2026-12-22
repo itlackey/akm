@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- AKM Desktop runs on Electron 45.8.2, and its updater uses a `semver` without the known slow-parsing flaw. The other dependencies are on their current compatible versions.
+
 ### Fixed
 
 - An akm that runs with another home directory no longer takes over your scheduled tasks. `akm bundle rename`, `akm doctor scheduler sync` and the task commands leave the `akm task dispatch` row of another installation as it is, and a rename no longer removes another installation's task rows. The exception is a row that sets `AKM_CACHE_DIR`: akm still tells it by its config alone.
