@@ -107,17 +107,13 @@ export function assertSetupConfigPreflight(): void {
   try {
     text = readConfigText(configPath);
   } catch (error) {
-    throw new ConfigError(
-      `Could not read config at ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
-      "INVALID_CONFIG_FILE",
-    );
+    throw new ConfigError(`Could not read config at ${configPath}: ${toErrorMessage(error)}`, "INVALID_CONFIG_FILE");
   }
   if (text === undefined) return;
   try {
     parseAndValidateConfigText(text, configPath);
   } catch (error) {
-    if (!(error instanceof ConfigError)) throw error;
-    if (error.code !== "INVALID_CONFIG_FILE") throw error;
+    if (!(error instanceof ConfigError) || error.code !== "INVALID_CONFIG_FILE") throw error;
     throw new ConfigError(
       `\`akm setup\` cannot run: the config at ${configPath} did not load (${error.message}). ` +
         "It was left untouched — setup never writes over a config it cannot first read cleanly.",
@@ -126,10 +122,6 @@ export function assertSetupConfigPreflight(): void {
         `(e.g. \`mv ${configPath} ${configPath}.bak\`) and re-run \`akm setup\`.`,
     );
   }
-}
-
-function sameConfigValue(left: unknown, right: unknown): boolean {
-  return isDeepStrictEqual(left, right);
 }
 
 function configArrayItemKey(value: unknown): string {
@@ -158,7 +150,7 @@ export function rebaseSetupChanges(
   latest: unknown,
   pathParts: readonly string[] = [],
 ): unknown {
-  if (sameConfigValue(original, desired)) return latest;
+  if (isDeepStrictEqual(original, desired)) return latest;
   if (Array.isArray(original) && Array.isArray(desired)) {
     if (latest !== undefined && !Array.isArray(latest)) setupConflict(pathParts);
     const latestItems = Array.isArray(latest) ? latest : [];
@@ -172,7 +164,7 @@ export function rebaseSetupChanges(
       if (originalByKey.has(key)) {
         if (!latestByKey.has(key)) setupConflict([...pathParts, key]);
         result.push(rebaseSetupChanges(originalItem, desiredItem, latestItem, [...pathParts, key]));
-      } else if (!latestByKey.has(key) || sameConfigValue(latestItem, desiredItem)) {
+      } else if (!latestByKey.has(key) || isDeepStrictEqual(latestItem, desiredItem)) {
         result.push(desiredItem);
       } else {
         setupConflict([...pathParts, key]);
@@ -180,7 +172,7 @@ export function rebaseSetupChanges(
     }
     for (const [key, originalItem] of originalByKey) {
       if (desiredByKey.has(key) || !latestByKey.has(key)) continue;
-      if (!sameConfigValue(latestByKey.get(key), originalItem)) setupConflict([...pathParts, key]);
+      if (!isDeepStrictEqual(latestByKey.get(key), originalItem)) setupConflict([...pathParts, key]);
     }
     for (const item of latestItems) {
       const key = configArrayItemKey(item);
@@ -189,14 +181,14 @@ export function rebaseSetupChanges(
     return result;
   }
   if (!isPlainObject(original) || !isPlainObject(desired)) {
-    if (!sameConfigValue(latest, original) && !sameConfigValue(latest, desired)) setupConflict(pathParts);
+    if (!isDeepStrictEqual(latest, original) && !isDeepStrictEqual(latest, desired)) setupConflict(pathParts);
     return desired;
   }
   if (latest !== undefined && !isPlainObject(latest)) setupConflict(pathParts);
   const result: Record<string, unknown> = isPlainObject(latest) ? { ...latest } : {};
   for (const key of new Set([...Object.keys(original), ...Object.keys(desired)])) {
     if (!Object.hasOwn(desired, key)) {
-      if (Object.hasOwn(result, key) && !sameConfigValue(result[key], original[key]))
+      if (Object.hasOwn(result, key) && !isDeepStrictEqual(result[key], original[key]))
         setupConflict([...pathParts, key]);
       delete result[key];
       continue;
