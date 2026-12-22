@@ -12,6 +12,7 @@
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { stateBundleId } from "../../core/bundle-at-dir";
 import type { AkmConfig, ImproveProfileConfig } from "../../core/config/config";
+import { STAGE_LABELS } from "../../core/config/engine-semantics";
 import { SHIPPED_ALIAS } from "../../core/config/model-aliases";
 import { ConfigError } from "../../core/errors";
 import { effectiveRequestFields, thinkingSetting } from "../../core/llm-inference";
@@ -137,15 +138,6 @@ export async function callStageOnce(call: StageLlmCall): Promise<StructuredOutco
 }
 
 /** Attribute a stage's LLM calls to its process and planned connection or harness (the usage report). */
-const STAGE_LABELS = {
-  reflect: "reflect",
-  distill: "distill",
-  consolidate: "consolidate",
-  extract: "session-extraction",
-  memoryInference: "memory-inference",
-  validation: "validation",
-} as const;
-
 export function attributeStage<T>(
   plan: ResolvedImprovePlan | undefined,
   process: keyof typeof STAGE_LABELS,

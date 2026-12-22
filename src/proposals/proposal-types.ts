@@ -30,41 +30,35 @@ export type EligibilitySource =
 /**
  * Valid proposal `source` values (#385): typed sources keep accept-rate per
  * source aggregatable (PROV-DM). An unknown value is accepted with a warning.
+ * `automated` sources are made by a run and should carry a `sourceRun`.
  */
-export const PROPOSAL_SOURCES = [
-  "reflect",
-  "distill",
-  "consolidate",
+export const PROPOSAL_SOURCE_SPECS = {
+  reflect: { automated: true },
+  distill: { automated: true },
+  consolidate: { automated: true },
   /** The consolidate pair pass's own retire proposals — kept apart from `consolidate`'s promotions so a bulk `accept --generator consolidate` never sweeps a retirement, and the reverse. */
-  "consolidate-pair",
-  "extract",
-  "improve",
-  "feedback",
-  "propose",
-  "remember",
-  "import",
-  "distill_quality_rejected",
-  "schema-repair",
-] as const;
+  "consolidate-pair": { automated: true },
+  extract: { automated: true },
+  improve: { automated: true },
+  feedback: { automated: false },
+  propose: { automated: false },
+  remember: { automated: false },
+  import: { automated: false },
+  distill_quality_rejected: { automated: false },
+  "schema-repair": { automated: true },
+} as const satisfies Record<string, { automated: boolean }>;
 
-/** Automated sources, which should carry a `sourceRun`. */
-export const AUTOMATED_PROPOSAL_SOURCES = [
-  "reflect",
-  "distill",
-  "consolidate",
-  "consolidate-pair",
-  "extract",
-  "improve",
-  "schema-repair",
-] as const satisfies ReadonlyArray<(typeof PROPOSAL_SOURCES)[number]>;
+export type ProposalSource = keyof typeof PROPOSAL_SOURCE_SPECS;
 
-export type ProposalSource = (typeof PROPOSAL_SOURCES)[number];
+export const PROPOSAL_SOURCES = Object.keys(PROPOSAL_SOURCE_SPECS) as ProposalSource[];
+
+export const AUTOMATED_PROPOSAL_SOURCES = PROPOSAL_SOURCES.filter((source) => PROPOSAL_SOURCE_SPECS[source].automated);
 
 export function isValidProposalSource(source: string): source is ProposalSource {
-  return (PROPOSAL_SOURCES as readonly string[]).includes(source);
+  return Object.hasOwn(PROPOSAL_SOURCE_SPECS, source);
 }
 
-export function isAutomatedProposalSource(source: string): source is (typeof AUTOMATED_PROPOSAL_SOURCES)[number] {
+export function isAutomatedProposalSource(source: string): boolean {
   return (AUTOMATED_PROPOSAL_SOURCES as readonly string[]).includes(source);
 }
 
