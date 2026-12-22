@@ -12,47 +12,24 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { tryParseJson } from "../../core/common";
-import {
-  OPENCODE_V1,
-  OPENCODE_V2,
-  type OpenCodeFlavor,
-  readPackageVersion,
-} from "../../integrations/harnesses/opencode/plugin-layout";
+import type { OpenCodeFlavor } from "../../integrations/harnesses/opencode/plugin-layout";
+import { readPackageVersion } from "../../integrations/harnesses/opencode/plugin-layout";
 import { opencodeCacheDir } from "../../integrations/harnesses/opencode/roots";
 import { highestVersion, isExactSemver } from "../../registry/semver";
 import { semverOrder } from "../../runtime";
-import {
-  claudeMarketplace,
-  codexConfigFile,
-  codexMarketplaceEntry,
-  codexPluginVersion,
-  marketplaceTargetVersion,
-  refChannel,
-} from "../sources/plugin-upgrade";
+import { claudeMarketplace, claudePluginsRoot } from "../sources/plugin-claude";
+import { codexConfigFile, codexMarketplaceEntry, codexPluginVersion } from "../sources/plugin-codex";
+import { PLUGIN_HOST_LIST } from "../sources/plugin-hosts";
+import { CLAUDE_PLUGIN_LIST, parseClaudePluginList } from "../sources/plugin-lists";
+import { marketplaceTargetVersion, refChannel } from "../sources/plugin-marketplace";
 import { openCodeConfigSpec } from "../sources/plugin-upgrade-opencode";
 import type { HealthCheckResult } from "./types";
 
 /**
- * Root directory holding Claude Code's plugin cache + marketplace clones.
- * Resolved per call (not memoized) so `AKM_CLAUDE_PLUGINS_DIR` can be set
- * after import — the override exists so tests point this at an empty
- * fixture directory instead of the real `~/.claude/plugins`, matching
- * `AKM_CLAUDE_PROJECTS_DIR` in `../../integrations/harnesses/claude/session-log.ts`.
- */
-function claudePluginsDir(): string {
-  return (
-    process.env.AKM_CLAUDE_PLUGINS_DIR ??
-    process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR ??
-    path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude"), "plugins")
-  );
-}
-
-/**
  * Root of OpenCode's package cache, same override pattern as
- * {@link claudePluginsDir} (`AKM_OPENCODE_CACHE_DIR` for tests).
+ * `claudePluginsRoot` (`AKM_OPENCODE_CACHE_DIR` for tests).
  * The OpenCode plugins (`akm-opencode`, and `akm-opencode-v2` for OpenCode 2) bundle their own `akm-cli`
  * (layout: `integrations/harnesses/opencode/plugin-layout.ts`) and run it in-process,
  * sharing the host's databases with every other akm install — its version
@@ -72,64 +49,13 @@ interface BundledAkm {
 }
 
 /**
- * An OpenCode plugin package akm knows: which cache folders to read, and how the advisory words it.
- * Add a major here and it is checked; the advisory name, wording and evidence follow from the entry.
- */
-interface OpencodePluginLocation {
-  flavor: OpenCodeFlavor;
-  /** The `name` of the advisory this plugin produces. */
-  advisory: string;
-  /** How the advisory words the plugin: `OpenCode's` / `OpenCode 2's`. */
-  label: string;
-  /** The update remedy the warning names. */
-  remedy: string;
-  /** The cache folders to read under the OpenCode cache root, with the spec each holds when the layout has one. */
-  folders: (cacheRoot: string, named: string | undefined) => { spec?: string; pinned?: string; folder: string }[];
-}
-
-const OPENCODE_PLUGIN_LOCATIONS: readonly OpencodePluginLocation[] = [
-  {
-    // OpenCode 1: <cache>/packages/<spec>/node_modules/akm-cli, the one spec the global config names (#1265).
-    flavor: OPENCODE_V1,
-    advisory: "opencode-plugin-version",
-    label: "OpenCode's",
-    remedy: "update the OpenCode plugin",
-    folders: (cacheRoot, named) => {
-      // Cache residue is not an installation. Only a configured bare name may use the legacy bare cache.
-      const { pkg } = OPENCODE_V1;
-      const bare = { folder: path.join(cacheRoot, OPENCODE_V1.cacheFolder(pkg)) };
-      if (named === undefined) return [];
-      const spec = named === pkg ? `${pkg}@latest` : named;
-      const folder = path.join(cacheRoot, OPENCODE_V1.cacheFolder(spec));
-      if (!fs.existsSync(folder)) return named === pkg ? [bare] : [];
-      const version = spec.slice(pkg.length + 1);
-      return [{ spec, folder, ...(isExactSemver(version) ? { pinned: version } : {}) }];
-    },
-  },
-  {
-    // OpenCode 2: <cache>/npm/akm-opencode-v2@<spec>/<epoch-ms>/node_modules/akm-cli, newest build per spec.
-    flavor: OPENCODE_V2,
-    advisory: "opencode-v2-plugin-version",
-    label: "OpenCode 2's akm-opencode-v2",
-    remedy: "update the akm-opencode-v2 plugin",
-    folders: (cacheRoot, named) => {
-      const { pkg } = OPENCODE_V2;
-      if (named === undefined) return [];
-      const loaded = named === pkg ? `${pkg}@latest` : named;
-      const npmDir = path.join(cacheRoot, OPENCODE_V2.cacheFolder(""));
-      return [{ spec: loaded, folder: path.join(npmDir, loaded) }];
-    },
-  },
-];
-
-/**
  * The bundled `akm-cli` of each cached copy of `plugin`: its `package.json` is read, never executed,
  * mirroring {@link detectInstalledPlugins}'s manifest read. Copies with no bundled akm-cli are skipped.
  */
-function findBundledAkm(plugin: OpencodePluginLocation, cacheRoot: string, named: string | undefined): BundledAkm[] {
+function findBundledAkm(flavor: OpenCodeFlavor, cacheRoot: string, named: string | undefined): BundledAkm[] {
   const found: BundledAkm[] = [];
-  for (const { spec, pinned, folder } of plugin.folders(cacheRoot, named)) {
-    const nodeModules = plugin.flavor.nodeModulesDir(folder);
+  for (const { spec, pinned, folder } of flavor.bundledFolders(cacheRoot, named)) {
+    const nodeModules = flavor.nodeModulesDir(folder);
     const version = nodeModules && readPackageVersion(path.join(nodeModules, "akm-cli", "package.json"));
     if (version !== undefined) found.push({ ...(spec ? { spec } : {}), ...(pinned ? { pinned } : {}), version });
   }
@@ -137,7 +63,7 @@ function findBundledAkm(plugin: OpencodePluginLocation, cacheRoot: string, named
 }
 
 function buildOpencodeBundledAdvisory(
-  plugin: OpencodePluginLocation,
+  plugin: OpenCodeFlavor,
   bundled: BundledAkm,
   cliVersion: string,
 ): HealthCheckResult {
@@ -195,19 +121,19 @@ function detectInstalledPlugins(pluginsRoot: string): DetectedPlugin[] | undefin
   try {
     const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CODE_PLUGIN_CACHE_DIR: pluginsRoot };
     if (env.AKM_CLAUDE_PLUGINS_DIR) env.CLAUDE_CONFIG_DIR ??= path.dirname(pluginsRoot);
-    const listed = spawnSync("claude", ["plugin", "list", "--json"], {
+    const listed = spawnSync("claude", CLAUDE_PLUGIN_LIST, {
       encoding: "utf8",
       timeout: 30_000,
       windowsHide: true,
       env,
     });
     if (listed.status !== 0) return undefined;
-    const rows: unknown = JSON.parse(listed.stdout);
-    if (!Array.isArray(rows)) return undefined;
+    const rows = parseClaudePluginList(listed.stdout);
+    if (!rows) return undefined;
     const detected = rows.flatMap((row) => {
-      if (typeof row?.id !== "string" || !row.id.startsWith("akm@")) return [];
+      if (!row.id.startsWith("akm@")) return [];
       const applicable =
-        typeof row.projectPath !== "string" ||
+        row.projectPath === undefined ||
         path.resolve(process.cwd()) === path.resolve(row.projectPath) ||
         path.resolve(process.cwd()).startsWith(`${path.resolve(row.projectPath)}${path.sep}`);
       return [
@@ -215,23 +141,13 @@ function detectInstalledPlugins(pluginsRoot: string): DetectedPlugin[] | undefin
           harness: "claude" as const,
           marketplace: row.id.slice(4),
           pluginName: "akm",
-          version:
-            typeof row.folderVersion === "string"
-              ? row.folderVersion
-              : typeof row.version === "string"
-                ? row.version
-                : "unknown",
-          pluginDir:
-            typeof row.readFromFolder === "string"
-              ? row.readFromFolder
-              : typeof row.installPath === "string"
-                ? row.installPath
-                : "",
+          version: row.folderVersion ?? row.version ?? "unknown",
+          pluginDir: row.readFromFolder ?? row.installPath ?? "",
           applicable,
           selectionKnown: false,
-          scope: typeof row.scope === "string" ? row.scope : "unknown",
-          enabled: typeof row.enabled === "boolean" ? row.enabled : undefined,
-          ...(typeof row.projectPath === "string" ? { projectPath: row.projectPath } : {}),
+          scope: row.scope ?? "unknown",
+          enabled: row.enabled,
+          ...(row.projectPath !== undefined ? { projectPath: row.projectPath } : {}),
         },
       ];
     });
@@ -404,7 +320,7 @@ function offeredNotes(offered: Offered | undefined, stale: boolean): string[] {
 
 /** Options for {@link collectPluginStalenessAdvisories}. */
 export interface PluginStalenessOptions {
-  /** Root of the Claude plugin tree (contains `cache/` and `marketplaces/`). Defaults to `claudePluginsDir()`. */
+  /** Root of the Claude plugin tree (contains `cache/` and `marketplaces/`). Defaults to `claudePluginsRoot()`. */
   pluginsRoot?: string;
   /** The running akm-cli version to check plugin compatibility against. */
   cliVersion: string;
@@ -430,7 +346,7 @@ export interface PluginStalenessOptions {
  * benign, common case.
  */
 export function collectPluginStalenessAdvisories(options: PluginStalenessOptions): HealthCheckResult[] {
-  const pluginsRoot = options.pluginsRoot ?? claudePluginsDir();
+  const pluginsRoot = options.pluginsRoot ?? claudePluginsRoot();
   const readChannelVersion = options.readChannelVersion ?? marketplaceTargetVersion;
   const plugins = detectInstalledPlugins(pluginsRoot);
 
@@ -470,11 +386,11 @@ export function collectPluginStalenessAdvisories(options: PluginStalenessOptions
   }
 
   const opencodeCacheRoot = options.opencodeCacheRoot ?? defaultOpencodeCacheRoot();
-  for (const plugin of OPENCODE_PLUGIN_LOCATIONS) {
-    const configured = openCodeConfigSpec(plugin.flavor);
+  for (const plugin of PLUGIN_HOST_LIST.flatMap((host) => host.flavor ?? [])) {
+    const configured = openCodeConfigSpec(plugin);
     if (configured && "error" in configured) {
       // Which spec OpenCode loads is unknown, so which cache it runs is too; a flavor with no cache has nothing to report.
-      if (fs.existsSync(path.join(opencodeCacheRoot, plugin.flavor.cacheFolder("")))) {
+      if (fs.existsSync(path.join(opencodeCacheRoot, plugin.cacheFolder("")))) {
         results.push({
           name: plugin.advisory,
           kind: "deterministic",
@@ -482,7 +398,7 @@ export function collectPluginStalenessAdvisories(options: PluginStalenessOptions
           reason: "blocked",
           confidence: "high",
           message: `${plugin.label} plugin was not checked: ${configured.error}`,
-          evidence: { harness: plugin.flavor.harness, installedVersion: null },
+          evidence: { harness: plugin.harness, installedVersion: null },
         });
       }
       continue;

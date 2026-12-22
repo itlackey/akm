@@ -129,6 +129,7 @@ are ignored) and returns plain JSON-safe data without a CLI envelope; failures r
 | `setup` | `detect`, `apply` (first-run setup: the library, and the agent programs akm may use; `akm bundle create`, `akm setup --yes --harness`) |
 | `sensitive` | `describe`, `readValue`, [`resolveEnvironment`](../guides/hosted-bundles.md), `save`, `remove` (the two read operations `readValue` and `resolveEnvironment` can return secrets) |
 | `activity` | `overview`, `pulse`, `health`, `retrievalTrend`, `improveImpact`, `improveRun`, `taskHistory`, `taskRunLog`, `taskRuns`, `workflowRuns`, `workflowRun`, `events`, `reportUsage`, `meta` |
+| `plugins` | `state`, `installPlan` (what a harness reports about its akm plugin, and the commands that install it; both only read) |
 | `tasks` | `list`, `enable`, `disable` |
 | `backups` | `prune` |
 | `children` | `startChildrenInOwnGroups`, `runningChildren`, `signalChild`, `onChildStarted`, `spawnChild` (the child processes akm starts asynchronously, for a host that stops them on shutdown; `spawnChild` starts one of the host's own on the same record) |
