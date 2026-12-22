@@ -40,10 +40,11 @@ import { installLlmUsagePersistence } from "../../llm/usage-persist";
 import { type LlmUsageRecord, withLlmStage } from "../../llm/usage-telemetry";
 import type { EligibilitySource } from "../../proposals/proposal-types";
 import {
+  gitTargetAt,
   isGitBackedStash,
   listGitChangedPaths,
   listIgnoredExactPaths,
-  saveGitStash,
+  syncBundle,
 } from "../../sources/providers/git";
 import type { Database } from "../../storage/database";
 import { appendEvent, type EventsContext } from "../../storage/events";
@@ -957,7 +958,7 @@ function syncsStash(run: ImproveRunSetup): boolean {
 }
 
 /**
- * One `saveGitStash` call for the run's write-target bundle, shared by the
+ * One `syncBundle` call for the run's write-target bundle, shared by the
  * pre-run sync and the auto-sync commit: never throws, records a `stash_synced`
  * event, and returns undefined when the bundle is not git-backed, there is no
  * primary stash, or sync is disabled (`--no-sync` / `sync.enabled: false`).
@@ -977,7 +978,7 @@ function runStashSync(
   const { writeTarget, primaryStashDir, options, improveProfile } = run;
   const repoDir = writeTarget?.source.repoPath ?? primaryStashDir;
   if (!primaryStashDir || !repoDir || !syncsStash(run)) return undefined;
-  const saveGitStashFn = options.saveGitStashFn ?? saveGitStash;
+  const syncBundleFn = options.syncBundleFn ?? syncBundle;
   const writable = writeTarget && resolveWritable(writeTarget.config);
   const push = input.push ?? options.sync?.push ?? improveProfile.sync?.push ?? true;
   const record = (metadata: Record<string, unknown>) =>
@@ -987,9 +988,9 @@ function runStashSync(
       repoDir,
       assetRoot: writeTarget?.source.path ?? primaryStashDir,
     });
-    const syncResult = saveGitStashFn(undefined, input.message, writable, {
+    const syncResult = syncBundleFn(gitTargetAt(repoDir, writable === true), {
+      message: input.message,
       push,
-      repoDir,
       ...(paths ? { paths } : {}),
     });
     record({

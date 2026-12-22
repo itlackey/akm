@@ -14,7 +14,7 @@
  *     config loader rejects `writable: true` on them).
  *  2. Commit: write the file atomically inside the bundle root, and for a
  *     git-backed target commit exactly the operation's paths once, locally, at
- *     the boundary ({@link commitWriteTargetBoundary} → `saveGitStash`).
+ *     the boundary ({@link commitWriteTargetBoundary} → `commitBundle`).
  *     `akm sync` publishes the commits.
  *
  * Nothing commits per asset (issue #507). Callers write assets through
@@ -27,7 +27,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { isGitBackedStash, runGit, saveGitStash } from "../sources/providers/git";
+import { commitBundle, gitTargetAt, isGitBackedStash, runGit } from "../sources/providers/git";
 import { gitBundleCheckout } from "../sources/providers/git-checkout";
 import { parseGitRepoUrl } from "../sources/providers/git-provider";
 import { assertFollowedBranch } from "../sources/providers/git-pull";
@@ -510,12 +510,12 @@ export function commitWriteTargetBoundary(
   }
   const committable = paths.filter((filePath) => !ignored.has(filePath));
   if (committable.length === 0) return { committed: false, reason: "ignored" };
-  const saved = saveGitStash(undefined, message, undefined, {
-    repoDir,
+  const { commit } = commitBundle(gitTargetAt(repoDir, false), {
+    message,
     paths: committable,
     ...(options?.body ? { body: options.body } : {}),
   });
-  return saved.commit ? { committed: true, sha: saved.commit } : { committed: false, reason: "nothing-to-commit" };
+  return commit ? { committed: true, sha: commit } : { committed: false, reason: "nothing-to-commit" };
 }
 
 /**

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * `saveGitStash` (`akm sync`, write boundaries, improve) never needs a person to clear the index for it:
+ * `syncBundle` (`akm sync`, write boundaries, improve) never needs a person to clear the index for it:
  *  - the real index takes the committed paths before the branch moves: a held `index.lock` commits nothing and the next
  *    run retries; a run stopped between the two leaves staged work equal to the working tree, which the next run commits.
  *  - a person staged a path the commit includes: a fully staged path is committed as staged, a partially staged one is
@@ -17,8 +17,9 @@ import os from "node:os";
 import path from "node:path";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import { formatSyncPlain } from "../../../src/output/text/command-format";
-import { _setGitExactCommitHookForTests, saveGitStash } from "../../../src/sources/providers/git";
+import { _setGitExactCommitHookForTests } from "../../../src/sources/providers/git";
 import { runCliCapture } from "../../_helpers/cli";
+import { syncDir } from "../../_helpers/git-sync";
 import { withEnv, withEnvSync } from "../../_helpers/sandbox";
 import { overrideSeam, withSeam } from "../../_helpers/seams";
 
@@ -56,7 +57,7 @@ function setup(files: Record<string, string>): { remote: string; repo: string } 
   return { remote, repo };
 }
 
-const sync = (repo: string, message: string) => saveGitStash(undefined, message, true, { repoDir: repo });
+const sync = (repo: string, message: string) => syncDir(message, true, { repoDir: repo });
 
 /** `akm <args>` in-process, with `repo` as the writable default bundle and scratch config, cache, data and state. */
 function runAkmSync(repo: string, args: string[]) {

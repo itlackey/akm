@@ -8,7 +8,7 @@ import { NotFoundError, UsageError } from "../../core/errors";
 import { warn } from "../../core/warn";
 import { resolveWritable } from "../../core/write-source";
 import { buildIndex, isSkippedIndexBuild } from "../../indexer/index-build";
-import { saveGitStash } from "../../sources/providers/git";
+import { gitTargetAt, gitTargetOf, syncBundle } from "../../sources/providers/git";
 import { updateBundleCheckout } from "../../sources/providers/git-checkout";
 import { appendEvent } from "../../storage/events";
 import { INDEX_NOT_REFRESHED } from "./installed-stashes";
@@ -39,8 +39,12 @@ export function akmSync(args: { name?: string; message?: string; push?: boolean 
   }
   // A managed Git default can have a nested content root. Sync the checkout as a named sync would.
   const managedDefault = bundle?.type === "git" && !process.env.AKM_BUNDLE_DIR?.trim();
-  const target = args.name !== undefined || managedDefault ? bundle : undefined;
-  const result = saveGitStash(target, args.message, bundle && resolveWritable(bundle), { push: args.push !== false });
+  const writable = bundle !== undefined && resolveWritable(bundle);
+  const target =
+    bundle && (args.name !== undefined || managedDefault)
+      ? gitTargetOf(bundle, writable)
+      : gitTargetAt(resolveStashDir(), writable);
+  const result = syncBundle(target, { message: args.message, push: args.push !== false });
   appendEvent({
     eventType: "sync",
     metadata: { name: args.name ?? null, message: args.message ?? null },

@@ -5,7 +5,7 @@
 /**
  * Run-scoped write provenance for the improve auto-sync commit (#652).
  *
- * These tests drive the REAL `saveGitStash` against a REAL git repo, so every
+ * These tests drive the REAL `syncBundle` against a REAL git repo, so every
  * assertion is about the commit that actually landed — not about the arguments
  * a seam observed.
  *
@@ -33,7 +33,8 @@ import type { AkmConfig, SourceConfigEntry } from "../../../../src/core/config/c
 import { getStateDir } from "../../../../src/core/paths";
 import { recordWrittenPath } from "../../../../src/core/write-provenance";
 import type { WriteTargetSource } from "../../../../src/core/write-source";
-import { saveGitStash } from "../../../../src/sources/providers/git";
+import { syncBundle } from "../../../../src/sources/providers/git";
+import { syncDir } from "../../../_helpers/git-sync";
 import { type Cleanup, withIsolatedAkmStorage } from "../../../_helpers/sandbox";
 import { deleteAssetFromSource, writeAssetToSource } from "../../../_helpers/write-asset";
 
@@ -264,10 +265,10 @@ test("a budget hard-kill banks the run's writes locally and records the terminat
         }),
       {
         timeoutMs: 100,
-        saveGitStashFn: ((...args: Parameters<typeof saveGitStash>) => {
-          pushFlags.push((args[3] as { push?: boolean }).push);
-          return saveGitStash(...args);
-        }) as typeof saveGitStash,
+        syncBundleFn: ((...args: Parameters<typeof syncBundle>) => {
+          pushFlags.push(args[1]?.push);
+          return syncBundle(...args);
+        }) as typeof syncBundle,
         onBudgetHardKill: () => {
           terminatedCalls += 1;
         },
@@ -428,12 +429,12 @@ test("the pre-run sync of a repo-root bundle commits only the managed paths, not
   expect(statusPaths()).toEqual([".akm/evals/runs/latest", "stray-report.html"]);
 });
 
-test("saveGitStash with no explicit path list selects every unignored change in the bundle", () => {
+test("syncBundle with no explicit path list selects every unignored change in the bundle", () => {
   initRepo();
   fs.writeFileSync(path.join(stashDir, "memories", "human.md"), "---\ntype: memory\n---\n\nManaged edit.\n");
   fs.writeFileSync(path.join(stashDir, "stray-report.html"), "<html></html>", "utf8");
 
-  const result = saveGitStash(undefined, "akm sync", true, { repoDir: stashDir, push: false });
+  const result = syncDir("akm sync", true, { repoDir: stashDir, push: false });
 
   expect(result.committed).toBe(true);
   expect(lastCommitPaths()).toEqual(["memories/human.md", "stray-report.html"]);

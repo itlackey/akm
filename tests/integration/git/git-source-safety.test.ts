@@ -4,7 +4,7 @@
 
 // Git write safety at the source boundary (real repositories, spawnSync git):
 //
-//   - `saveGitStash` SCOPES what it stages instead of refusing (#476, #1502):
+//   - `syncBundle` SCOPES what it stages instead of refusing (#476, #1502):
 //     explicit `options.paths` → exactly those; otherwise every unignored change
 //     inside the bundle (a nested content root stays contained). Ignored paths
 //     are left untouched/uncommitted.
@@ -23,7 +23,7 @@ import { akmSync } from "../../../src/commands/sources/sync";
 import { parsePlacementRef } from "../../../src/core/asset/resolve-ref";
 import { _setWarnSinkForTests } from "../../../src/core/warn";
 import { commitWriteTargetBoundary, prepareWriteTargetForMutation } from "../../../src/core/write-source";
-import { saveGitStash } from "../../../src/sources/providers/git";
+import { syncDir } from "../../_helpers/git-sync";
 import { seedLockEntries } from "../../_helpers/lockfile";
 import {
   type Cleanup,
@@ -255,7 +255,7 @@ describe("commitWriteTargetBoundary — exact operation paths", () => {
   });
 });
 
-describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", () => {
+describe("syncBundle — scoped staging (exact paths, bundle-wide default)", () => {
   test("an ignored path aborts a mixed exact-path commit without staging its siblings", () => {
     const repoDir = process.env.AKM_BUNDLE_DIR as string;
     initRepo(repoDir);
@@ -266,7 +266,7 @@ describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", (
     writeFile(path.join(repoDir, "memories", "ignored.md"), "ignored\n");
 
     expect(() =>
-      saveGitStash(undefined, "mixed paths", undefined, {
+      syncDir("mixed paths", undefined, {
         push: false,
         paths: ["memories/allowed.md", "memories/ignored.md"],
       }),
@@ -287,7 +287,7 @@ describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", (
     writeFile(path.join(stashDir, "reports", "summary.txt"), "report\n");
     writeFile(path.join(stashDir, "tasks.bak-123", "z"), "backup\n");
 
-    const result = saveGitStash(undefined, "bundle commit");
+    const result = syncDir("bundle commit");
     expect(result.committed).toBe(true);
     expect(result.skipped).toBe(false);
 
@@ -310,7 +310,7 @@ describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", (
 
     let threw: unknown;
     try {
-      saveGitStash(undefined, "no refuse");
+      syncDir("no refuse");
     } catch (err) {
       threw = err;
     }
@@ -324,7 +324,7 @@ describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", (
     writeFile(path.join(stashDir, "memories", "skip.md"), "skip\n");
     writeFile(path.join(stashDir, "lessons", "also-skip.md"), "skip\n");
 
-    const result = saveGitStash(undefined, "subset", undefined, { paths: ["memories/keep.md"] });
+    const result = syncDir("subset", undefined, { paths: ["memories/keep.md"] });
     expect(result.committed).toBe(true);
 
     const files = committedFiles(stashDir);
@@ -347,7 +347,7 @@ describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", (
     fs.chmodSync(hook, 0o755);
     writeFile(path.join(stashDir, "memories", "hook-safe.md"), "hook-safe\n");
 
-    const result = saveGitStash(undefined, "hook-safe commit", undefined, {
+    const result = syncDir("hook-safe commit", undefined, {
       push: false,
       paths: ["memories/hook-safe.md"],
     });
@@ -361,11 +361,11 @@ describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", (
     initRepo(stashDir);
     writeFile(path.join(stashDir, "knowledge", "seed.md"), "seed\n");
     writeFile(path.join(stashDir, "README.md"), "v1\n");
-    saveGitStash(undefined, "seed");
+    syncDir("seed");
 
     writeFile(path.join(stashDir, "README.md"), "v2\n");
 
-    const result = saveGitStash(undefined, "readme edit");
+    const result = syncDir("readme edit");
     expect(result.committed).toBe(true);
     expect(committedFiles(stashDir)).toEqual(["README.md"]);
     expect(status(stashDir)).toBe("");
@@ -375,9 +375,9 @@ describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", (
     const stashDir = process.env.AKM_BUNDLE_DIR as string;
     initRepo(stashDir);
     writeFile(path.join(stashDir, "facts", "seed.md"), "seed\n");
-    saveGitStash(undefined, "seed");
+    syncDir("seed");
 
-    const result = saveGitStash(undefined, "nothing left");
+    const result = syncDir("nothing left");
     expect(result.committed).toBe(false);
     expect(result.output).toBe("nothing to commit, working tree clean");
   });
@@ -402,7 +402,7 @@ describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", (
     writeFile(path.join(stashDir, "memories", "pushed.md"), "pushed\n");
     writeFile(path.join(stashDir, "data.js"), "also bundle content\n");
 
-    const result = saveGitStash(undefined, "push it", /* writableOverride */ true);
+    const result = syncDir("push it", /* writableOverride */ true);
     expect(result.committed).toBe(true);
     expect(result.pushed).toBe(true);
 
@@ -434,7 +434,7 @@ describe("saveGitStash — scoped staging (exact paths, bundle-wide default)", (
     fs.writeFileSync(hook, '#!/bin/sh\ngit commit -m "user descendant" >/dev/null 2>&1\n', "utf8");
     fs.chmodSync(hook, 0o755);
 
-    const result = saveGitStash(undefined, "exact push", true, { paths: ["memories/exact.md"] });
+    const result = syncDir("exact push", true, { paths: ["memories/exact.md"] });
     if (!result.commit) throw new Error("expected exact commit");
 
     expect(git(remoteDir, ["rev-parse", "main"])).toBe(result.commit);
