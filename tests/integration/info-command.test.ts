@@ -308,6 +308,12 @@ describe("assembleInfo", () => {
 
     const info = assembleInfo();
     expect(info.sourceProviders).toEqual([{ type: "filesystem", name: "primary", path: stashDir }]);
+
+    config.bundles.team = { git: "https://s3cret@github.com/o/r.git" };
+    saveConfig(config);
+    expect(assembleInfo().sourceProviders).toContainEqual(
+      expect.objectContaining({ name: "team", url: "https://github.com/o/r.git" }),
+    );
   });
 
   test("output is valid JSON-serializable", () => {

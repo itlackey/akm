@@ -598,25 +598,49 @@ export const REDACTED = "[redacted]";
 /** Query parameters that carry a credential in a URL. */
 const SECRET_QUERY_PARAM = /^(api[-_]?key|key|token|access[-_]?token|auth|password|secret|sig|signature)$/i;
 
-/** `scheme://user:pass@host/?token=x` with the credentials masked. Anything that is not a URL is returned as is. */
+/**
+ * An address with its credentials masked. A whole value that no URL parser accepts is masked up to its last `@`,
+ * since nothing marks where its user name ends. For addresses inside other text, use {@link redactUrlsInText}.
+ */
 export function redactUrlCredentials(value: string): string {
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return value;
-  try {
-    const url = new URL(value);
-    let changed = false;
-    if (url.username || url.password) {
-      url.username = "";
-      url.password = "";
+  return redactParsedUrl(value) ?? redactUnparsedAddress(value);
+}
+
+/** `scheme://user:pass@host/?token=x` with the credentials masked; undefined when no URL parser accepts `value`. */
+function redactParsedUrl(value: string): string | undefined {
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  let changed = false;
+  if (url.username || url.password) {
+    url.username = "";
+    url.password = "";
+    changed = true;
+  }
+  for (const key of [...url.searchParams.keys()]) {
+    if (SECRET_QUERY_PARAM.test(key)) {
+      url.searchParams.set(key, REDACTED);
       changed = true;
     }
-    for (const key of [...url.searchParams.keys()]) {
-      if (SECRET_QUERY_PARAM.test(key)) {
-        url.searchParams.set(key, REDACTED);
-        changed = true;
-      }
-    }
-    return changed ? url.toString() : value;
-  } catch {
-    return value;
   }
+  return changed ? url.toString() : value;
+}
+
+function redactUnparsedAddress(value: string): string {
+  // `login@host:path`, git's ssh shorthand.
+  if (/^[^\s/:@]+@[^\s/:@]+:/.test(value)) return value;
+  return value
+    .replace(/^((?:[a-z][a-z0-9+.-]*:)?[\\/]{1,2})?.*@/is, (_match, prefix = "") => `${prefix}${REDACTED}@`)
+    .replace(/([?&])([^?=&#]+)=[^&#]*/g, (pair, separator, key) =>
+      SECRET_QUERY_PARAM.test(key) ? `${separator}${key}=${REDACTED}` : pair,
+    );
+}
+
+/**
+ * `text` with the credentials in every URL it contains masked (`llm default: https://host/?token=x`). Only addresses
+ * a URL parser accepts are masked: where a word that is not one ends cannot be told from the text around it.
+ */
+export function redactUrlsInText(text: string): string {
+  return text.includes("://")
+    ? text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)\]]+/gi, (url) => redactParsedUrl(url) ?? url)
+    : text;
 }

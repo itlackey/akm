@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `akm doctor`, `akm doctor info` and `akm migrate` hide the user name and password in a bundle's address, also when the address is malformed, such as `https://user:token@github.com:badport/owner/repo`. 0.10.261213 still showed them there, showed a token written as the user name (`https://token@github.com/owner/repo`) in doctor's list of network destinations, and showed every address in `akm doctor info` unmasked. A message stored by an earlier `akm index` is replaced at the next one.
 - Adding a git bundle at a branch or tag that does not exist says so, instead of "repository not found".
 
 ## [0.10.261213] - 2026-12-22

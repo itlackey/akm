@@ -4,8 +4,9 @@
 
 import { resetConfigCache } from "../core/config/config";
 import { AkmError, type AkmErrorKind } from "../core/errors";
+import { redactUrlsInText } from "../core/redaction";
 import { withQuiet } from "../core/warn";
-import { redactForUi, redactUrlsInText } from "./redact";
+import { redactForUi } from "./redact";
 
 /** Expose only the action's public error fields to a host. */
 export class CommandError extends AkmError {

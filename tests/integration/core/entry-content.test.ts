@@ -52,7 +52,10 @@ describe("resolveEntryContent", () => {
 
   test("a website bundle with a URL that is not one is refused with the URL's reason", () => {
     expect(resolveEntryContent(entry({ type: "website", url: "ftp://example.test/" }))).toEqual({
-      error: 'Website URL must use http:// or https://, got "ftp:" in "ftp://example.test/"',
+      error: 'Website URL must use http:// or https://, got "ftp://example.test/"',
+    });
+    expect(resolveEntryContent(entry({ type: "website", url: "https://u:s3cret@example.test:bad/" }))).toEqual({
+      error: 'Website URL is not valid: "https://[redacted]@example.test:bad/"',
     });
   });
 

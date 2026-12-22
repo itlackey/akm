@@ -10,7 +10,7 @@
  */
 
 import { loadConfig } from "../../core/config/config";
-import { redactCredentialPatterns } from "../../core/redaction";
+import { redactCredentialPatterns, redactUrlCredentials } from "../../core/redaction";
 import { formatRegistryUrl } from "../../core/registry-url";
 import type { HealthCheckResult } from "./types";
 
@@ -56,13 +56,13 @@ export function collectEgressAdvisory(config: EgressConfigView | undefined): Hea
     if (!bundle) continue;
     const url = bundle.git ?? bundle.website?.url;
     if (!url) continue;
-    endpoints.push(`source ${key} (${bundle.git ? "git" : "website"}): ${url}`);
+    endpoints.push(`source ${key} (${bundle.git ? "git" : "website"}): ${redactUrlCredentials(url)}`);
   }
   for (const [name, connection] of Object.entries(config.connections ?? {})) {
     if (!connection?.endpoint) continue;
-    endpoints.push(`connection ${name}: ${connection.endpoint}`);
+    endpoints.push(`connection ${name}: ${redactUrlCredentials(connection.endpoint)}`);
   }
-  if (config.embedding?.endpoint) endpoints.push(`embedding: ${config.embedding.endpoint}`);
+  if (config.embedding?.endpoint) endpoints.push(`embedding: ${redactUrlCredentials(config.embedding.endpoint)}`);
 
   if (endpoints.length === 0) return undefined;
   // A configured URL can carry a credential (`?token=…`, `user:pass@`); the list is for eyeballing destinations, so

@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ConfigError, UsageError } from "../../core/errors";
 import { runGit } from "../../core/git-run";
+import { redactUrlCredentials, redactUrlsInText } from "../../core/redaction";
 
 const DIRTY_PATHS_SHOWN = 5;
 const LOCAL_WORK_HINT =
@@ -114,7 +115,7 @@ export function classifyCloneFailure(
   stderr: string | undefined | null,
   spawnError: NodeJS.ErrnoException | Error | undefined,
 ): string {
-  const safeUrl = redactUrlUserinfo(url);
+  const safeUrl = redactUrlCredentials(url);
   const raw = (stderr ?? "").trim();
   const spawnMsg = spawnError?.message ?? "";
 
@@ -159,9 +160,5 @@ export function classifyCloneFailure(
   }
 
   const detail = raw || spawnMsg || "unknown error";
-  return `Failed to clone ${safeUrl}: ${redactUrlUserinfo(detail)}`;
-}
-
-function redactUrlUserinfo(text: string): string {
-  return text.replace(/\b([A-Za-z][A-Za-z0-9+.-]*:\/\/)([^\s/@]+)@/g, "$1[REDACTED]@");
+  return `Failed to clone ${safeUrl}: ${redactUrlsInText(detail.replaceAll(url, () => safeUrl))}`;
 }
