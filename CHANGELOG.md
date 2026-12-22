@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261213] - 2026-12-22
+
 ### Changed
 
 - AKM Desktop runs on Electron 45.8.2, and its updater uses a `semver` without the known slow-parsing flaw. Most other dependencies are updated too.
