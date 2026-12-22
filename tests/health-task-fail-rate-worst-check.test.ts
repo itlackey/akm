@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HEALTH_CHECKS, type HealthCheckContext } from "../src/commands/health/checks";
+import type { HealthCheckResult } from "../src/commands/health/types";
 
 // Item 6: `task-fail-rate` used to warn only off the aggregate rate, which
 // hides a single consistently-failing task inside a large, mostly-healthy
@@ -22,7 +23,7 @@ function run(
     since: "2026-01-01T00:00:00.000Z",
     worstTaskFailRate,
     taskRuns: { runs: taskRowCount, tasks: 1, scheduled: taskRowCount, manual: 0, unrecorded: 0 },
-  } as unknown as HealthCheckContext);
+  } as unknown as HealthCheckContext) as HealthCheckResult;
 }
 
 describe("task-fail-rate check worst-single-task signal (item 6)", () => {
