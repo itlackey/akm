@@ -63,6 +63,7 @@ const TARGET_FLAG = "--bundle";
 // ── Command definition ────────────────────────────────────────────────────────
 
 export const rememberCommand = defineJsonCommand({
+  help: { section: "AGENT LOOP", order: 60 },
   meta: {
     name: "remember",
     description: "Record a memory in the default bundle",

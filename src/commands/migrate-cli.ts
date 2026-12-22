@@ -40,6 +40,8 @@ export async function runMigrateSubcommand(
 }
 
 export const migrateCommand = defineGroupCommand({
+  help: { section: "SYSTEM", order: 120 },
+  bypassConfig: true,
   meta: {
     name: "migrate",
     description:
@@ -47,6 +49,7 @@ export const migrateCommand = defineGroupCommand({
   },
   subCommands: {
     status: defineJsonCommand({
+      ownPositionals: true,
       meta: {
         name: "status",
         description:
@@ -69,6 +72,7 @@ export const migrateCommand = defineGroupCommand({
       },
     }),
     apply: defineJsonCommand({
+      ownPositionals: true,
       meta: {
         name: "apply",
         description:

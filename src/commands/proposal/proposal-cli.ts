@@ -106,6 +106,7 @@ const proposalListCommand = defineJsonCommand({
 });
 
 const proposalAcceptCommand = defineJsonCommand({
+  ownPositionals: true,
   meta: {
     name: "accept",
     description:
@@ -288,6 +289,7 @@ const proposalRejectCommand = defineJsonCommand({
 // `proposal reopen` (#997): the undo a rejection lacked. Unlike `reject` it is
 // reversible (reject again), so it asks no confirmation.
 const proposalReopenCommand = defineJsonCommand({
+  ownPositionals: true,
   meta: {
     name: "reopen",
     description:
@@ -562,6 +564,7 @@ const proposalDrainCommand = defineJsonCommand({
 // ── proposal noun group ───────────────────────────────────────────────────────
 
 export const proposalCommand = defineGroupCommand({
+  help: { section: "ASSETS", order: 70 },
   meta: {
     name: "proposal",
     description: "Manage the proposal queue: list, show, diff, accept, reject, reopen, revert, extract, new, drain",

@@ -118,6 +118,8 @@ const secretSetCommand = defineJsonCommand({
 });
 
 const secretRunCommand = defineJsonCommand({
+  formatExempt: true,
+  childCommandTail: true,
   meta: {
     name: "run",
     description:
@@ -205,6 +207,7 @@ const secretRemoveCommand = defineJsonCommand({
 });
 
 export const secretCommand = defineGroupCommand({
+  help: { section: "ASSETS", order: 50 },
   meta: {
     name: "secret",
     description:

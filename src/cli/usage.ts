@@ -16,9 +16,9 @@ import {
   recordUsageAttempt,
   usagePath,
 } from "../storage/repositories/cli-usage-repository";
+import { type CommandTraits, commandsOnPath } from "./command-traits";
 import { cittyComparableName, findCittyTopLevelCommandIndex, toAliasArray } from "./invocation";
 import {
-  DOCTOR_ALIAS_PATHS,
   detailOnly,
   isFailureCategory,
   outcomeKey,
@@ -34,7 +34,7 @@ export interface ArgDefinition {
   options?: readonly string[];
   description?: string;
 }
-export interface UsageCommand {
+export interface UsageCommand extends CommandTraits {
   meta?: unknown;
   args?: Record<string, ArgDefinition>;
   subCommands?: Record<string, UsageCommand>;
@@ -94,7 +94,7 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
     command = sub;
   }
   result.invokedCommand = [...result.command];
-  const canonical = DOCTOR_ALIAS_PATHS[result.command[0] ?? ""];
+  const canonical = commandsOnPath(root, result.command)[0]?.doctorPath;
   if (canonical) result.command = [...canonical, ...result.command.slice(1)];
   const flagNames = (definitions: Record<string, ArgDefinition>) => {
     const flags = new Map<string, string>();
@@ -114,9 +114,7 @@ export function describeUsage(root: UsageCommand, own: readonly string[], childA
     ...command.args,
   };
   const leafFlags = flagNames(leafDefinitions);
-  const dynamicInputs = ["run", "workflow run", "task run", "task explain", "doctor explain"].includes(
-    result.command.join(" "),
-  );
+  const dynamicInputs = command.configFile === false;
   const positional = Object.entries(command.args ?? {}).filter(([, def]) => def.type === "positional");
   const explicit = new Set<string>();
   let position = 0;
@@ -275,7 +273,11 @@ export function startUsage(
     executor?: UsageCommand,
   ) => {
     const usage = executor
-      ? describeUsage({ ...root, subCommands: { ...root.subCommands, run: executor } }, own, childArgumentCount)
+      ? describeUsage(
+          { ...root, subCommands: { ...root.subCommands, run: { ...root.subCommands?.run, ...executor } } },
+          own,
+          childArgumentCount,
+        )
       : undefined;
     return {
       nextKey: JSON.stringify(usage ? { ...dimensions, ...usage } : dimensions),
