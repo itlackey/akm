@@ -114,8 +114,8 @@ function removeSuiteRoot(): void {
 /**
  * Git's repository-local variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, ...), which git exports to
  * hooks (and `GIT_DIR` to `rebase --exec` commands in a linked worktree), make every git command a test starts act on that repository instead of its fixture. A child started by
- * `Bun.spawn` keeps the environment the process started with, so deleting them here would not reach it: refuse to
- * run instead. The runner scripts unset them before Bun starts.
+ * `Bun.spawn` keeps the environment the process started with: refuse to run rather than delete them, so a run that
+ * would act on the caller's repository fails loudly. The runner scripts unset them before Bun starts.
  */
 function refuseCallerGitRepository(): void {
   // `GIT_PREFIX`, which git exports to every alias and `rebase --exec` command, only names the caller's subdirectory; git does not read it.
@@ -127,6 +127,22 @@ function refuseCallerGitRepository(): void {
       `[harness-safety] ${set.join(", ")} set: git in a test would act on that repository, not its fixture. ` +
         "Unset them first: unset $(git rev-parse --local-env-vars)",
     );
+  }
+}
+
+/**
+ * A child of `Bun.spawn` or `Bun.spawnSync` started without an `env` option gets the environment the process started
+ * with, not the `PATH` and `HOME` set here or the values a test sets later. Default it to `process.env`, as
+ * `node:child_process` does, so every spawn in the suite sees the sandbox.
+ */
+function childrenSeeProcessEnv(): void {
+  type Spawn = (...args: unknown[]) => unknown;
+  type Options = { env?: unknown } | undefined;
+  const withEnv = (options: Options) => ({ ...options, env: options?.env ?? process.env });
+  for (const name of ["spawn", "spawnSync"] as const) {
+    const original = Bun[name] as unknown as Spawn;
+    (Bun as unknown as Record<string, Spawn>)[name] = (first, second) =>
+      Array.isArray(first) ? original(first, withEnv(second as Options)) : original(withEnv(first as Options));
   }
 }
 
@@ -143,8 +159,9 @@ function installSuiteWideSandbox(): void {
   // is this sandbox path, not the developer's real $HOME).
   process.env.HOME = home;
   // `crontab -l` would read the developer's real crontab (in `akm doctor`'s scheduler report, in any run of the CLI).
-  // A `crontab` that holds a table of the sandbox comes first on PATH, in-process and for every spawned run;
-  // a test that sets its own PATH (a fake crontab of its own) replaces it.
+  // A `crontab` that holds a table of the sandbox comes first on PATH, in-process and for every spawned run
+  // (`childrenSeeProcessEnv` below gives `Bun.spawn` the same environment); a test that sets its own PATH (a fake
+  // crontab of its own) replaces it.
   const bin = path.join(suiteSandboxRoot, "bin");
   const store = path.join(suiteSandboxRoot, "crontab.txt");
   fs.mkdirSync(bin, { recursive: true });
@@ -154,6 +171,7 @@ function installSuiteWideSandbox(): void {
     { mode: 0o755 },
   );
   process.env.PATH = `${bin}${path.delimiter}${process.env.PATH ?? ""}`;
+  childrenSeeProcessEnv();
   process.env.XDG_CONFIG_HOME = path.join(suiteSandboxRoot, "xdg-config");
   process.env.XDG_CACHE_HOME = path.join(suiteSandboxRoot, "xdg-cache");
   process.env.XDG_DATA_HOME = path.join(suiteSandboxRoot, "xdg-data");
