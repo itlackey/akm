@@ -18,7 +18,7 @@ import { NotFoundError, TransientError, type TransientErrorCode, UsageError } fr
 import { stdout } from "../core/stdio";
 import { warn } from "../core/warn";
 import { parseNonNegativeIntFlag, parseTimeoutValue } from "../execution/flag-values";
-import { WORKFLOW_MAX_TIMEOUT_MS } from "../execution/resource-limits";
+import { EXECUTION_MAX_TIMEOUT_MS } from "../execution/limits";
 import { assertWorkflowMarkdownName, createWorkflowAsset, getWorkflowTemplate } from "../workflows/authoring/authoring";
 import type { WorkflowParameterFlag } from "../workflows/ir/params";
 import {
@@ -391,9 +391,9 @@ function parseIntegerFlag(raw: string | undefined, name: string, minimum: number
 function parseWorkflowTimeout(raw: string | undefined): number | undefined {
   if (raw === undefined) return undefined;
   const timeoutMs = parseTimeoutValue(raw);
-  if (timeoutMs > WORKFLOW_MAX_TIMEOUT_MS) {
+  if (timeoutMs > EXECUTION_MAX_TIMEOUT_MS) {
     throw new UsageError(
-      `--timeout must resolve to 1 through ${WORKFLOW_MAX_TIMEOUT_MS} milliseconds, got "${raw}".`,
+      `--timeout must resolve to 1 through ${EXECUTION_MAX_TIMEOUT_MS} milliseconds, got "${raw}".`,
       "INVALID_FLAG_VALUE",
     );
   }

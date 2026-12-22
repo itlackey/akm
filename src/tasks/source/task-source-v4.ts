@@ -45,7 +45,7 @@ import { warnOnce } from "../../core/warn";
 import type { InputContract } from "../../execution/input-contract";
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../execution/limits";
-import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";
+import { EXECUTION_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";
 import { warnRetiredEngineKey } from "../../execution/source";
 import { classifyTargetRef } from "../../execution/target-ref";
 import { TASK_V3_HOST_SHELLS, type TaskV3Environment, type TaskV3HostShell } from "../source-v3";
@@ -517,7 +517,7 @@ function parseExecutionControls(input: ExecutionJsonObject, ctx: BoundedDocument
   if (own(input, "redact")) {
     const names = parseStringArray(input.redact, ctx, ["redact"], {
       max: TASK_V3_MAX_REDACT_NAMES,
-      pattern: WORKFLOW_ENV_VAR_NAME_PATTERN,
+      pattern: EXECUTION_ENV_VAR_NAME_PATTERN,
     });
     if (new Set(names).size !== names.length) sourceError(ctx, ["redact"], "must not contain duplicate names.");
     out.redact = names;

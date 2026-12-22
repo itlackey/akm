@@ -33,7 +33,7 @@ import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument } from "yam
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
 import { EXECUTION_MAX_TIMEOUT_MS } from "../../execution/limits";
 import { type StrictRecordSnapshot, snapshotStrictRecord } from "../../execution/record";
-import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";
+import { EXECUTION_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";
 import { wellFormedUnicode } from "../common";
 import { UsageError } from "../errors";
 import { timeoutMilliseconds } from "../time";
@@ -244,7 +244,7 @@ export function parseEnvironment(
 ): Readonly<Record<string, string | number | boolean>> {
   const environment = asRecord(value, ctx, path);
   for (const [key, child] of Object.entries(environment)) {
-    if (!WORKFLOW_ENV_VAR_NAME_PATTERN.test(key))
+    if (!EXECUTION_ENV_VAR_NAME_PATTERN.test(key))
       sourceError(ctx, [...path, key], "has an invalid environment variable name.");
     if (typeof child !== "string" && typeof child !== "number" && typeof child !== "boolean") {
       sourceError(ctx, [...path, key], "must be a string, finite number, or boolean.");

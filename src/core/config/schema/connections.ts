@@ -12,7 +12,7 @@
  * override them.
  */
 import { z } from "zod";
-import { WORKFLOW_MAX_TIMEOUT_MS } from "../../../execution/resource-limits";
+import { EXECUTION_MAX_TIMEOUT_MS } from "../../../execution/limits";
 import {
   connectionEndpoint,
   engineName,
@@ -28,7 +28,7 @@ import {
  * validation and then fail every run with an unlocated "invocation is invalid".
  * `null` runs unbounded.
  */
-const boundedTimeoutMs = positiveInt.max(WORKFLOW_MAX_TIMEOUT_MS);
+const boundedTimeoutMs = positiveInt.max(EXECUTION_MAX_TIMEOUT_MS);
 export const timeoutMsField = z.union([boundedTimeoutMs, z.null()]).optional();
 export const probeTimeoutMsField = boundedTimeoutMs.optional();
 

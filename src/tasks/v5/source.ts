@@ -27,7 +27,7 @@ import { warnOnce } from "../../core/warn";
 import { parseTimeoutValue } from "../../execution/flag-values";
 import type { InputContract } from "../../execution/input-contract";
 import type { ExecutionJsonObject, ExecutionJsonValue } from "../../execution/json";
-import { WORKFLOW_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";
+import { EXECUTION_ENV_VAR_NAME_PATTERN } from "../../execution/resource-limits";
 import { parseInputDeclarations, parseSchedule, type TaskScheduleBinding } from "../source/input-and-schedule";
 
 /** The one beta this build reads. */
@@ -204,7 +204,7 @@ export function readTaskV5Options(
         break;
       case "inherit":
         for (const [index, name] of (value as unknown[]).entries()) {
-          if (typeof name !== "string" || !WORKFLOW_ENV_VAR_NAME_PATTERN.test(name))
+          if (typeof name !== "string" || !EXECUTION_ENV_VAR_NAME_PATTERN.test(name))
             fail([...at, index], "is not a variable name.");
         }
         break;
@@ -239,7 +239,7 @@ function readEnvEntry(entry: unknown, at: Path, stateNames: ReadonlySet<string>,
   if (!isMap(entry)) fail(at, "is an env asset's ref or NAME: value.");
   for (const [name, value] of Object.entries(entry)) {
     if (!["string", "number", "boolean"].includes(typeof value)) fail([...at, name], "is text.");
-    if (!WORKFLOW_ENV_VAR_NAME_PATTERN.test(name)) fail([...at, name], `${name} is not a variable name.`);
+    if (!EXECUTION_ENV_VAR_NAME_PATTERN.test(name)) fail([...at, name], `${name} is not a variable name.`);
     for (const [, body] of String(value).matchAll(REF_TOKEN_RE)) {
       if (isSecretRef(body as string))
         fail([...at, name], "holds a secret ref; a secret goes under secret:, not here.");

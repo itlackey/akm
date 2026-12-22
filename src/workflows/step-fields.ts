@@ -3,15 +3,15 @@ import { formatExtraParamsIssue, validateExtraParams } from "../core/extra-param
 import { checkJsonSchemaDefinition, JSON_SCHEMA_SUBSET_SUPPORTED_KEYWORDS } from "../core/json-schema";
 import { warnOnce } from "../core/warn";
 import { INPUT_NAME_PATTERN } from "../execution/input-contract";
+import { EXECUTION_MAX_TIMEOUT_MS } from "../execution/limits";
 import {
+  EXECUTION_ENV_VAR_NAME_PATTERN,
+  EXECUTION_MAX_SCHEMA_BYTES,
   jsonBytes,
   WORKFLOW_ENGINE_NAME_PATTERN,
-  WORKFLOW_ENV_VAR_NAME_PATTERN,
   WORKFLOW_MAX_CONCURRENCY,
   WORKFLOW_MAX_ENGINE_NAME_LENGTH,
   WORKFLOW_MAX_EXTRA_PARAMS_BYTES,
-  WORKFLOW_MAX_SCHEMA_BYTES,
-  WORKFLOW_MAX_TIMEOUT_MS,
 } from "../execution/resource-limits";
 import { warnRetiredEngineKey } from "../execution/source";
 import { classifyTargetRef } from "../execution/target-ref";
@@ -274,11 +274,11 @@ function parseExecPassEnv(ctx: Ctx, raw: unknown, path: Path, stepLabel: string)
   }
   const names: string[] = [];
   for (const [index, entry] of raw.entries()) {
-    if (typeof entry !== "string" || !WORKFLOW_ENV_VAR_NAME_PATTERN.test(entry)) {
+    if (typeof entry !== "string" || !EXECUTION_ENV_VAR_NAME_PATTERN.test(entry)) {
       ctx.err(
         path,
         `${stepLabel} "exec.pass_env[${index}]" must be an environment variable name matching ` +
-          `${WORKFLOW_ENV_VAR_NAME_PATTERN.source}.`,
+          `${EXECUTION_ENV_VAR_NAME_PATTERN.source}.`,
       );
       return undefined;
     }
@@ -489,15 +489,15 @@ export function parseTimeoutField(ctx: Ctx, raw: unknown, path: Path, label: str
 
 /**
  * Timeouts freeze into `IrInvocation.timeoutMs`, whose decoder bound is
- * `WORKFLOW_MAX_TIMEOUT_MS` (setTimeout's 32-bit signed ceiling). Enforce the
+ * `EXECUTION_MAX_TIMEOUT_MS` (setTimeout's 32-bit signed ceiling). Enforce the
  * same ceiling here so an oversized duration fails with a line anchor instead
  * of an unlocated decode error at `workflow run`.
  */
 function checkTimeoutCeiling(ctx: Ctx, timeoutMs: number, path: Path, label: string, raw: string): number | undefined {
-  if (timeoutMs <= WORKFLOW_MAX_TIMEOUT_MS) return timeoutMs;
+  if (timeoutMs <= EXECUTION_MAX_TIMEOUT_MS) return timeoutMs;
   ctx.err(
     path,
-    `${label} has a timeout "${raw}" above the maximum of ${WORKFLOW_MAX_TIMEOUT_MS} ms (about 24.8 days). ` +
+    `${label} has a timeout "${raw}" above the maximum of ${EXECUTION_MAX_TIMEOUT_MS} ms (about 24.8 days). ` +
       `Use a shorter duration or "none" for no timeout.`,
   );
   return undefined;
@@ -596,7 +596,7 @@ export function parseSchemaObject(
     ctx.err(path, `${label} must be a JSON Schema object (e.g. { type: object, properties: { … } }).`);
     return undefined;
   }
-  if (jsonBytes(raw) > WORKFLOW_MAX_SCHEMA_BYTES) {
+  if (jsonBytes(raw) > EXECUTION_MAX_SCHEMA_BYTES) {
     ctx.err(path, `${label} exceeds the 256 KiB resource limit.`);
   }
   checkSchemaDefinition(ctx, raw, path, label);
