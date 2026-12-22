@@ -309,6 +309,37 @@ posixOnly("akm upgrade: plugin step", () => {
       expect(mutations()).toEqual([]);
     });
 
+    test("the engine-skew note after an upgrade names the plugin's new bundled akm-cli, not the one it replaced", async () => {
+      const pluginsRoot = path.join(world.root, "claude-plugins");
+      fs.mkdirSync(path.join(pluginsRoot, "cache"), { recursive: true });
+      for (const [version, pin] of [
+        ["0.9.26", "0.9.20"],
+        ["0.9.27", "0.9.25"],
+      ]) {
+        const dir = path.join(world.root, `claude-plugin-${version}`);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ dependencies: { "akm-cli": pin } }));
+      }
+      setState("claude-version", "0.9.26");
+      setState("claude-next", "0.9.27");
+      stub(
+        "claude",
+        `case "$*" in
+"plugin marketplace list --json") printf '%s\\n' '[{"name":"akm-plugins"}]';;
+"plugin list --json") read v < "$STUB_STATE/claude-version"; printf '[{"id":"akm@akm-plugins","version":"%s","folderVersion":"%s","readFromFolder":"${world.root}/claude-plugin-%s","scope":"user","enabled":true}]\\n' "$v" "$v" "$v";;
+"plugin marketplace update akm-plugins") :;;
+"plugin update akm@akm-plugins") read n < "$STUB_STATE/claude-next"; printf '%s' "$n" > "$STUB_STATE/claude-version";;
+*) exit 2;;
+esac`,
+      );
+      const run = await withEnv({ ...world.env, AKM_CLAUDE_PLUGINS_DIR: pluginsRoot }, () =>
+        runUpgrade(UPGRADE, "0.9.28", fakeDeps("0.9.28", "0.9.28")),
+      );
+      expect(entry(run, "claude-code")).toMatchObject({ outcome: "updated", from: "0.9.26", to: "0.9.27" });
+      expect(entry(run, "claude-code").message).toContain("bundles akm-cli 0.9.25, older than the running CLI 0.9.28");
+      expect(entry(run, "claude-code").message).not.toContain("0.9.20");
+    });
+
     test("a failing refresh is captured on the entry and fails the run without losing the CLI step", async () => {
       stubClaude({ from: "0.9.26", to: "0.9.27", failOn: "marketplace" });
       const deps = fakeDeps("0.9.28");
@@ -839,6 +870,41 @@ posixOnly("mixed channels: stable CLI, plugins on next, OpenCode on another chan
       `Codex plugin updated v0.9.26 → v0.9.27 [channel next; differs from CLI] (${entry(run, "codex").message})`,
       `OpenCode plugin current within its configured channel [channel next; differs from CLI] (${entry(run, "opencode").message})`,
     ]);
+  });
+});
+
+posixOnly("akm upgrade --check output, as the plugin table must leave it", () => {
+  const hidePaths = (text: string) => text.replace(/open '[^']*'/g, "open '<path>'");
+  const render = (run: Awaited<ReturnType<typeof upgrade>>) => ({
+    json: JSON.parse(hidePaths(JSON.stringify(shapeForCommand("upgrade", run.result as never, "normal")))),
+    text: hidePaths(formatUpgradePlain(run.result as never) ?? ""),
+  });
+
+  test("with all four plugins present", async () => {
+    stubClaude({ from: "0.9.26", to: "0.9.27", ref: "next" });
+    stubCodex({ from: "0.9.26", to: "0.9.27" });
+    writeCodexConfig("next");
+    const config = path.join(world.root, "xdg-config", "opencode");
+    fs.mkdirSync(config, { recursive: true });
+    fs.writeFileSync(
+      path.join(config, "opencode.json"),
+      JSON.stringify({ plugin: ["akm-opencode@next"], plugins: ["akm-opencode-v2@next"] }),
+    );
+    writeCachedOpenCode("0.9.26-rc.1", "next");
+    const v2 = path.join(world.cache, "opencode", "npm", "akm-opencode-v2@next", "1700000000000", "node_modules");
+    fs.mkdirSync(path.join(v2, "akm-opencode-v2"), { recursive: true });
+    fs.writeFileSync(path.join(v2, "akm-opencode-v2", "package.json"), JSON.stringify({ version: "0.9.26-rc.1" }));
+    stub(
+      "npm",
+      `case "$2" in akm-opencode@next|akm-opencode-v2@next) printf '{"version":"0.9.27-rc.2"}\\n';; *) exit 2;; esac`,
+    );
+    stub("opencode", `case "$*" in "--version") echo 1.0.0;; *) exit 2;; esac`);
+    stub("pgrep", "exit 1");
+    expect(render(await upgrade(CHECK))).toMatchSnapshot();
+  });
+
+  test("with no plugin present", async () => {
+    expect(render(await upgrade(CHECK))).toMatchSnapshot();
   });
 });
 

@@ -137,7 +137,9 @@ Nothing runs until you press a button.
    compatibility handling. Desktop does not switch an existing installation's
    channel, force downgrades or replace a package-local CLI.
 3. Install AKM for an existing Claude Code, Codex, OpenCode 1 or OpenCode 2
-   harness using its native installer. OpenCode 1 and 2 are one row, labelled by the
+   harness using its native installer. Desktop asks akm (`plugins.state`, `plugins.installPlan`, in the engine built
+   into the app) what each harness has and which commands install the plugin, then runs those commands through the
+   harness's own program; it holds no plugin id, marketplace step or package name of its own. OpenCode 1 and 2 are one row, labelled by the
    installed version. **New plugin channel** (Stable or Prerelease) is remembered with
    Desktop's preferences and is what first-run setup installs too; until chosen it is
    Desktop's own stage. An existing marketplace's channel stays unchanged, and once

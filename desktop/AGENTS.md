@@ -21,7 +21,8 @@ Desktop replaces `akm ui` and akm's HTML output, which are removed; the CLI keep
     Desktop's own in `lib/ui/`. Svelte components use runes: `vite.config.ts` compiles Desktop's own in runes mode, so a legacy component does not build.
   A feature may call several AKM operations and must report a partial outcome as data. It never repairs AKM state itself.
   Preferences, native host software (`host-tools.ts`, `software.ts`) and the secret reveal policy live there too.
-  The harness plugin-install recipe in `host-tools.ts` stays in Desktop; `plugin-channels.ts` in akm is its source of truth.
+  What a harness reports about the akm plugin, and the commands that install it, come from akm (`plugins.state`,
+  `plugins.installPlan`); `host-tools.ts` runs the program, asks for consent and holds no plugin id, marketplace step or package name.
 - Desktop-owned routes are under `/api/desktop/*`; every other `/api` path is AKM's. Errors become HTTP statuses in one
   place, `src/lib/server/http.ts`; every route is one line of `src/lib/server/routes.ts`, naming its workspace operation. An unknown request field is ignored with one warning, never rejected.
 

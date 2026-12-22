@@ -11,7 +11,7 @@
 import os from "node:os";
 import { AKM_ERROR_CODES, AkmError } from "../core/errors";
 import { resolveAgentIdentity } from "../integrations/harnesses/agent-identity";
-import type { PluginHarness, PluginUpgradeEntry, UpgradeResponse } from "../sources/types";
+import { PLUGIN_HARNESSES, type PluginUpgradeEntry, type UpgradeResponse } from "../sources/types";
 import type { ArgDefinition, ArgumentUsage, InvocationUsage, UsageCommand } from "./usage";
 
 /** What an outcome calls an exit code. Any other code is "failure", a signal is "cancelled" and a program's is "child". */
@@ -73,7 +73,6 @@ export function setUsageError(error: unknown, escaped?: "uncaught" | "unhandled"
   else noteUsage(`cause_${crashCause(error)}`, ...(escaped ? [`crash_${escaped}`] : []));
 }
 
-const PLUGIN_HARNESSES = ["claude-code", "codex", "opencode", "opencode-v2"] satisfies PluginHarness[];
 const PLUGIN_OUTCOMES = [
   "updated",
   "current",

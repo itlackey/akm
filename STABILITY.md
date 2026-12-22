@@ -740,7 +740,7 @@ workspace namespace is Experimental, described below.
 ### Local workspace API (Experimental)
 
 `akm-cli/workspace` exposes typed operations (assets,
-documents, proposals, bundles, config, feedback, env/secrets, activity), URL
+documents, proposals, bundles, config, feedback, env/secrets, activity, plugins), URL
 redaction and the error classes for trusted local hosts. It is not a stable SDK: exports, signatures and
 result shapes may change in any release. Hosts own authentication and
 transport limits.

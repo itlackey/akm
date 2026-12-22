@@ -4,11 +4,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { collectPluginStalenessAdvisories } from "../../src/commands/health/plugin-staleness";
-import {
-  marketplaceTargetVersion,
-  runUpgrade,
-  type UpgradeRunDependencies,
-} from "../../src/commands/sources/plugin-upgrade";
+import { marketplaceTargetVersion } from "../../src/commands/sources/plugin-marketplace";
+import { runUpgrade, type UpgradeRunDependencies } from "../../src/commands/sources/plugin-upgrade";
 import { makeSandboxDir, withEnv, withEnvSync } from "../_helpers/sandbox";
 
 let root: string;
