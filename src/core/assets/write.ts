@@ -18,7 +18,7 @@ import type {
   RetireNote,
 } from "../adapter/bundle-adapter";
 import { stashDirFor } from "../asset/asset-placement";
-import { makeBundleRef, parseBundleRef } from "../asset/asset-ref";
+import { heldAssetRef, makeBundleRef, parseBundleRef } from "../asset/asset-ref";
 import {
   parseFrontmatter,
   readFrontmatterDate,
@@ -269,7 +269,7 @@ function writerFor(target: ResolvedWriteTarget): AssetWriter {
   const existing = (conceptId: string, options?: { revision?: string; retire?: boolean }): Asset => {
     gate(source, config);
     const asset = readFrom(held, conceptId);
-    if (!asset) throw assetNotFound(`${source.name}//${conceptId}`);
+    if (!asset) throw assetNotFound(heldAssetRef(source.name, conceptId));
     const type = assetType(asset);
     held.assertWrites(type);
     if (options?.retire) held.assertRetires(type);
@@ -290,7 +290,10 @@ function writerFor(target: ResolvedWriteTarget): AssetWriter {
       if (options?.exclusive) {
         const { conceptId } = held.place(asset);
         if (held.read(conceptId)) {
-          throw new UsageError(`Asset "${source.name}//${conceptId}" already exists.`, "RESOURCE_ALREADY_EXISTS");
+          throw new UsageError(
+            `Asset "${heldAssetRef(source.name, conceptId)}" already exists.`,
+            "RESOURCE_ALREADY_EXISTS",
+          );
         }
       }
       // Without `exclusive` a create replaces the asset, with the bytes a create writes.

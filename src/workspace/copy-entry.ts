@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { assertNoDestinationSymlinkParent, stampedOrigin } from "../commands/sources/source-clone";
 import { assertFlatAssetName, normalizeCreateSubPath } from "../core/asset/asset-create";
+import { heldAssetRef } from "../core/asset/asset-ref";
 import { indexFiles, isFileOrFileSymlink, managedFolderOf, protectedTypeOf } from "../core/assets/files";
 import { isWithin, safeRealpath } from "../core/common";
 import { loadConfig } from "../core/config/config";
@@ -128,7 +129,7 @@ export async function copyEntry(input: CopyEntryInput) {
     const files = stat.isDirectory() ? listTreeFiles(destination) : [destination];
     const commitRoot = source.repoPath ?? root;
     const to = path.posix.join(folder, name);
-    commitWriteTargetBoundary(target, `Copy ${bundle}//${from} to ${toBundle}//${to}`, {
+    commitWriteTargetBoundary(target, `Copy ${heldAssetRef(bundle, from)} to ${heldAssetRef(toBundle, to)}`, {
       paths: files.map((file) => path.relative(commitRoot, file).replaceAll(path.sep, "/")),
     });
     const indexed = await indexFiles(toBundle, files);

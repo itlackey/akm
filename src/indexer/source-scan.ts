@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { AssetEntry, BundleListing } from "../core/adapter/bundle-adapter";
 import type { Bundle, FileContext } from "../core/adapter/types";
+import { heldAssetRef } from "../core/asset/asset-ref";
 import { CONTENT_PROJECTION_VERSION } from "../core/asset/markdown-projection";
 import { type BundleScan, scanBundle } from "../core/assets/read";
 import { toErrorMessage } from "../core/common";
@@ -360,7 +361,9 @@ export async function scanSourceDirs(
         const doc = scan.recognize(entry);
         if (doc === null) continue;
         if (!doc.conceptId) {
-          warnings.push(`Skipped ${bundle.id}//${entry.key}: adapter "${scan.adapterId}" returned no conceptId.`);
+          warnings.push(
+            `Skipped ${heldAssetRef(bundle.id, entry.key)}: adapter "${scan.adapterId}" returned no conceptId.`,
+          );
           continue;
         }
         rows.push({

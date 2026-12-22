@@ -11,7 +11,7 @@
  * @module proposals-repository
  */
 
-import { bundleRefToString, isBundleSlug, parseBundleRef } from "../../core/asset/asset-ref";
+import { bundleRefToString, heldAssetRef, isBundleSlug, parseBundleRef } from "../../core/asset/asset-ref";
 import { warnOnce } from "../../core/warn";
 import {
   convertLegacyProposalMetadata,
@@ -668,7 +668,7 @@ export function renameProposalsBundleRef(
       .prepare(`SELECT id, metadata_json FROM proposals WHERE instr(metadata_json, ?) > 0`)
       .all(`"${prefix}`) as Array<{ id: string; metadata_json: string }>;
     const rename = (ref: unknown): unknown =>
-      typeof ref === "string" && ref.startsWith(prefix) ? `${newBundleId}//${ref.slice(prefix.length)}` : ref;
+      typeof ref === "string" && ref.startsWith(prefix) ? heldAssetRef(newBundleId, ref.slice(prefix.length)) : ref;
     for (const holder of holders) {
       const meta = JSON.parse(holder.metadata_json) as Record<string, unknown>;
       if (Array.isArray(meta.changes)) {

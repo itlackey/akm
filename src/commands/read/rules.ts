@@ -13,6 +13,7 @@
 import path from "node:path";
 import type { IndexDocument } from "../../core/adapter/types";
 import { stashDirFor } from "../../core/asset/asset-placement";
+import { heldAssetRef } from "../../core/asset/asset-ref";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { displayRefForConceptId } from "../../core/asset/resolve-ref";
 import { adapterWrites } from "../../core/assets/gate";
@@ -108,7 +109,7 @@ function foundRule(asset: Asset, entry: IndexDocument, defaultBundle: string | u
   const named = entry.frontmatter?.project;
   return {
     ref: displayRefForConceptId(asset.conceptId, asset.bundle, defaultBundle),
-    durableRef: `${asset.bundle}//${asset.conceptId}`,
+    durableRef: heldAssetRef(asset.bundle, asset.conceptId),
     ...(entry.description ? { description: entry.description } : {}),
     ...(named?.length ? { project: named.length === 1 ? named[0] : named } : {}),
     content: parseFrontmatter(asset.entry.content()).content.trim(),

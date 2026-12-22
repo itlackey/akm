@@ -12,7 +12,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { parseBundleRef } from "../../core/asset/asset-ref";
+import { heldAssetRef, parseBundleRef } from "../../core/asset/asset-ref";
 import type { IndexDocument } from "../../core/asset/index-document";
 import { getMarkdownFragmentContent, hasMarkdownFragmentContent } from "../../core/asset/markdown-projection";
 import { conceptIdFromTypeName } from "../../core/asset/resolve-ref";
@@ -304,7 +304,7 @@ export function getBaseBeliefStatesForDerivedTwins(db: Database, twinIds: number
  * full `akm index` picks the file up as a fresh entry).
  */
 export function rekeyEntryInPlace(db: Database, opts: RekeyEntryOptions): number | null {
-  const oldItemRef = `${opts.sourceName}//${opts.oldRef}`;
+  const oldItemRef = heldAssetRef(opts.sourceName, opts.oldRef);
   const row = db
     .prepare("SELECT id, file_path, document_json, embed_hash, type FROM entries WHERE item_ref = ?")
     .get(oldItemRef) as
@@ -345,7 +345,7 @@ export function rekeyEntryInPlace(db: Database, opts: RekeyEntryOptions): number
   if (opts.newRef !== expectedNewRef) {
     throw new Error(`Refusing to re-key entry ${oldItemRef}: target ref does not match the entry type and name.`);
   }
-  const newItemRef = `${opts.sourceName}//${opts.newRef}`;
+  const newItemRef = heldAssetRef(opts.sourceName, opts.newRef);
 
   db.transaction(() => {
     const stale = db.prepare("SELECT id FROM entries WHERE item_ref = ?").get(newItemRef) as
@@ -410,7 +410,7 @@ function rewriteUsageEventRefForMove(opts: RekeyEntryOptions): void {
   try {
     withStateDb((stateDb) => {
       stateDb.transaction(() => {
-        rename(stateDb, `${opts.sourceName}//${opts.oldRef}`, `${opts.sourceName}//${opts.newRef}`);
+        rename(stateDb, heldAssetRef(opts.sourceName, opts.oldRef), heldAssetRef(opts.sourceName, opts.newRef));
       })();
     });
   } catch (error) {
@@ -760,9 +760,9 @@ export function findEntryIdByRef(db: Database, ref: string): number | undefined 
   if (parsed.bundle === undefined) {
     throw new Error(`findEntryIdByRef takes a qualified ref; "${ref}" is not: qualify it with qualifyRef first.`);
   }
-  const row = db.prepare("SELECT id FROM entries WHERE item_ref = ?").get(`${parsed.bundle}//${parsed.conceptId}`) as
-    | { id: number }
-    | undefined;
+  const row = db
+    .prepare("SELECT id FROM entries WHERE item_ref = ?")
+    .get(heldAssetRef(parsed.bundle, parsed.conceptId)) as { id: number } | undefined;
   return row?.id;
 }
 
@@ -1004,7 +1004,7 @@ export function getLiveRefSnapshot(db: Database): LiveRefSnapshot {
  */
 export function isRefLiveInSnapshot(snapshot: LiveRefSnapshot, ref: string): boolean {
   const parsed = parseBundleRef(ref);
-  if (parsed.bundle !== undefined) return snapshot.itemRefs.has(`${parsed.bundle}//${parsed.conceptId}`);
+  if (parsed.bundle !== undefined) return snapshot.itemRefs.has(heldAssetRef(parsed.bundle, parsed.conceptId));
   return snapshot.conceptIds.has(parsed.conceptId);
 }
 

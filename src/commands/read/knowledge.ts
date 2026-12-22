@@ -1,4 +1,4 @@
-import { parseBundleRef } from "../../core/asset/asset-ref";
+import { heldAssetRef, parseBundleRef } from "../../core/asset/asset-ref";
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -198,7 +198,7 @@ function parseWriteRef(raw: string, flag: "--xref" | "--supersedes"): ParsedWrit
   const conceptId = conceptIdFromTypeName(parsed.type, parsed.name);
   const origin = parsed.origin;
   return {
-    ref: origin ? `${origin}//${conceptId}` : conceptId,
+    ref: origin ? heldAssetRef(origin, conceptId) : conceptId,
     type: parsed.type,
     name: parsed.name,
     ...(origin ? { origin } : {}),
@@ -304,7 +304,7 @@ function rootsForWriteRef(parsed: ParsedWriteRef, roots: WriteRefRoot[]): WriteR
 }
 
 function canonicalWriteRef(parsed: ParsedWriteRef, bundleId: string): string {
-  return `${bundleId}//${conceptIdFromTypeName(parsed.type, parsed.name)}`;
+  return heldAssetRef(bundleId, conceptIdFromTypeName(parsed.type, parsed.name));
 }
 
 /**
