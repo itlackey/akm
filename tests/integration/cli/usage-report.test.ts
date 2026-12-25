@@ -338,13 +338,27 @@ test("the cli report counts the complete UTC days after the last accepted one: t
   expect(daily.systemProps).toMatchObject({
     isDebug: false,
     appVersion: "0.10.9",
-    sdkVersion: "akm@0.10.9",
+    sdkVersion: "akm",
     engineName: process.versions.bun ? "bun" : "node",
   });
   expect(["Linux", "macOS", "Windows"]).toContain(String(daily.systemProps.osName));
   // Only the numbers of the OS release, and only the language, script and region of the locale.
   expect(String(daily.systemProps.osVersion)).toMatch(/^(\d+(\.\d+){0,2})?$/);
   expect(String(daily.systemProps.locale)).toMatch(/^([a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2})?)?$/);
+});
+
+test("a local build's long version is sent whole, within the lengths the service accepts", async () => {
+  sandbox();
+  seed("2026-11-01", [{ day: "2026-11-19", command: ["search"], source: "user", attempts: 1 }]);
+  const version = "0.10.261214-0.local.202612221713.pb92f5e431";
+  const { fn, sent } = fakeFetch();
+
+  expect(await reportUsageIfDue({ surface: "cli", version, commands: TREE }, { ...NOW, fetch: fn })).toBe(true);
+
+  const { appVersion, sdkVersion } = (event(sent, "cli_daily") as Event).systemProps;
+  expect(appVersion).toBe(version);
+  expect(String(appVersion).length).toBeLessThanOrEqual(50);
+  expect(String(sdkVersion).length).toBeLessThanOrEqual(40);
 });
 
 test("reported every day, each report counts the day before it", async () => {

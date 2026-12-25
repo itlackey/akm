@@ -100,6 +100,16 @@ describe("collectEgressAdvisory (08 surfaces 3/9)", () => {
     expect(collectEgressAdvisory(undefined)).toBeUndefined();
   });
 
+  test("a token written as an address's user name is not listed", () => {
+    const adv = collectEgressAdvisory({
+      bundles: { a: { git: "https://s3cret@github.com/o/r.git" }, b: { git: "https://s3cret@github.com:badport/o/r" } },
+      connections: { c: { endpoint: "https://s3cret@llm.test/v1" } },
+      embedding: { endpoint: "https://s3cret@embed.test/v1" },
+    });
+    expect(adv?.evidence?.endpoints).toHaveLength(4);
+    expect(JSON.stringify(adv)).not.toContain("s3cret");
+  });
+
   test("never prints a credential carried in a configured URL", () => {
     const adv = collectEgressAdvisory({
       bundles: { team: { git: "https://bot:hunter2secret@git.example.com/team/stash.git" } },

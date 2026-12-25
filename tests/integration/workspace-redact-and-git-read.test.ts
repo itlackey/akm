@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { redactUrlCredentials } from "../../src/core/redaction";
+import { redactUrlCredentials, redactUrlsInText } from "../../src/core/redaction";
 import { readBundleGitStatus, readFileRevision, readRecentCommits } from "../../src/sources/providers/git-read";
 import { isSecretEnvName, redactForUi, scrubUrlCredentials } from "../../src/workspace/redact";
 import { git, makeGitRepo } from "../_helpers/git";
@@ -52,6 +52,43 @@ describe("URL credentials", () => {
     );
     expect(redactUrlCredentials("https://example.com/v1?q=1")).toBe("https://example.com/v1?q=1");
     expect(redactUrlCredentials("not a url")).toBe("not a url");
+  });
+
+  test("an address no URL parser accepts is masked too", () => {
+    expect(redactUrlCredentials("https://user:pw@example.com:badport/x.git")).toBe(
+      "https://[redacted]@example.com:badport/x.git",
+    );
+    expect(redactUrlCredentials("https://user:p/w@x@example.com/x.git")).toBe("https://[redacted]@example.com/x.git");
+    expect(redactUrlCredentials("https://example.com:badport/x?token=abc&q=1")).toBe(
+      "https://example.com:badport/x?token=[redacted]&q=1",
+    );
+    for (const address of ["u:s3cret@h.test/o/r", "s3cret@h.test/o/r", "s3cret:x-oauth-basic@h.test"]) {
+      expect(redactUrlCredentials(address)).toStartWith("[redacted]@h.test");
+    }
+    for (const address of [
+      "https:/u:s3cret@h.test:bad/x",
+      "https//u:s3cret@h.test/x",
+      " https://s3cret@h.test:bad/x",
+    ]) {
+      expect(redactUrlCredentials(address)).not.toContain("s3cret");
+    }
+  });
+
+  test("an address without a credential is returned as it was", () => {
+    for (const address of [
+      "https://example.com:badport/x.git",
+      "git@github.com:o/r.git",
+      "github:o/r#main",
+      "file:///srv/a@b/c",
+    ]) {
+      expect(redactUrlCredentials(address)).toBe(address);
+    }
+    expect(redactUrlCredentials("ssh://git:s3cret@example.com/o/r")).toBe("ssh://example.com/o/r");
+  });
+
+  test("text keeps a word that only looks like an address", () => {
+    const text = "npm i https://registry.test:bad/@scope/pkg, then open https://u:s3cret@h.test/x";
+    expect(redactUrlsInText(text)).toBe("npm i https://registry.test:bad/@scope/pkg, then open https://h.test/x");
   });
 
   test("scrubUrlCredentials finds URLs inside longer strings, at any depth", () => {

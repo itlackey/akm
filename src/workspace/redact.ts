@@ -13,20 +13,13 @@
  */
 
 import { isApiKeyReference } from "../core/config/schema/primitives";
-import { REDACTED, redactUrlCredentials } from "../core/redaction";
+import { REDACTED, redactUrlsInText } from "../core/redaction";
 
 /** Key names whose string values are credentials, or sit in a bag of them. */
 const SECRET_KEY = /(api[-_]?key|token|password|passwd|secret|credential|authorization|bearer|private[-_]?key)/i;
 
 /** A whole subtree of values (`env`, `secrets`) that is data, not settings. */
 const SECRET_BAG_KEY = /^(env|secrets?)$/i;
-
-/** `text` with the credentials in every URL it contains masked (`llm default: https://host/?token=x`). */
-export function redactUrlsInText(text: string): string {
-  return text.includes("://")
-    ? text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)\]]+/gi, (url) => redactUrlCredentials(url))
-    : text;
-}
 
 /**
  * Deep copy of an API response with the credentials in any URL masked. The

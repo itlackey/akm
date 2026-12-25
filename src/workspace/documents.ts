@@ -25,6 +25,7 @@ import { resolveStashDir, toErrorMessage } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
 import { resolveBundleWriteTarget } from "../core/mutation-target";
+import { redactUrlsInText } from "../core/redaction";
 import { warn } from "../core/warn";
 import { requireWriteTargetPath } from "../core/write-source";
 import { readUsableIndex } from "../indexer/index-readiness";
@@ -34,7 +35,6 @@ import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/in
 import { retireBlocker } from "./file-actions";
 import { interactive } from "./lease";
 import { createFile } from "./new-file";
-import { redactUrlsInText } from "./redact";
 
 export { check } from "./check-text";
 export { applyFrontmatter, frontmatter } from "./frontmatter";
