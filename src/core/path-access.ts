@@ -46,6 +46,11 @@ function errnoOf(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/** Whether `error`, from a read of `file`, says that `file` itself is absent: it was listed and then deleted. */
+export function isFileGone(error: unknown, file: string | undefined): boolean {
+  return file !== undefined && errnoOf(error) === "ENOENT" && (error as NodeJS.ErrnoException).path === file;
+}
+
 /**
  * Classify `target` as {@link PathAccess}.
  *
