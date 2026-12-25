@@ -20,6 +20,7 @@ import { safeRealpath } from "../../common";
 import { diagnosticToLintIssue, lintIssueDedupeKey } from "../../lint/diagnostics";
 import { checkEnvForDangerousKeys } from "../../lint/env-key-rules";
 import { isAdvisoryLintIssue, type LintFindings, type LintIssue, type LintRun } from "../../lint/types";
+import { isFileGone } from "../../path-access";
 import { warn } from "../../warn";
 import { heldFilesBelow, heldText } from "../directory/held-files";
 
@@ -51,9 +52,16 @@ export function envSweepFindings({ bundle, extraStashRoots, sources, cfg }: Lint
     // short-default / qualified-secondary `Ref:` spelling `akm show` emits.
     for (const assetType of ["env", "secret"] as const) {
       for (const envPath of heldFilesBelow(root, stashDirFor(assetType) as string, (name) => name.endsWith(".env"))) {
+        let text: string;
+        try {
+          text = heldText(envPath);
+        } catch (error) {
+          if (isFileGone(error, envPath)) continue;
+          throw error;
+        }
         const conceptId = conceptIdForStashFile(assetType, root, envPath);
         const ref = displayRefForConceptId(conceptId, bundleId, cfg.defaultBundle);
-        flagged.push(...checkEnvForDangerousKeys(heldText(envPath), path.relative(root, envPath), ref));
+        flagged.push(...checkEnvForDangerousKeys(text, path.relative(root, envPath), ref));
       }
     }
   }
