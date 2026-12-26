@@ -10,6 +10,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium, expect } from "@playwright/test";
 import { createFixture } from "../scripts/fixture.mjs";
+import { documentEditor } from "./support.mjs";
 
 test("the packaged hosted page uses only its frame's request function", { timeout: 120000 }, async (t) => {
   const { stage } = JSON.parse(execFileSync(process.execPath, ["scripts/package-web.mjs"], { encoding: "utf8" }));
@@ -122,27 +123,27 @@ test("the packaged hosted page uses only its frame's request function", { timeou
     .first()
     .click();
   await frame.getByRole("link", { name: "Edit page", exact: true }).click();
-  const editor = frame.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
-  const draft = `${await editor.inputValue()}\nEdited through the host.\n`;
-  await editor.fill(draft);
+  const editor = documentEditor(frame);
+  await editor.type("Edited through the host.");
+  const draft = `${fixture.content}\nEdited through the host.\n`;
   const save = frame.getByRole("button", { name: "Save changes", exact: true });
   await save.click();
   await expect(frame.getByText("Access revoked")).toBeVisible();
-  await expect(editor).toHaveValue(draft);
+  assert.equal(await editor.text(), draft);
   assert.equal(calls.filter((c) => c.target === "/api/desktop/file/save").length, 1);
   await page.locator("iframe").evaluate((element) => {
     element.offline = true;
   });
   await save.click();
   await expect(frame.getByText("Host offline")).toBeVisible();
-  await expect(editor).toHaveValue(draft);
+  assert.equal(await editor.text(), draft);
   deny = false;
   await page.locator("iframe").evaluate((element) => {
     element.offline = false;
     element.contentWindow.location.reload();
   });
   await expect(frame.getByRole("status").filter({ hasText: "Restored unsaved draft" })).toBeVisible();
-  await expect(editor).toHaveValue(draft);
+  assert.equal(await editor.text(), draft);
   await save.click();
   await expect(frame.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
   assert.match(await readFile(fixture.documentPath, "utf8"), /Edited through the host/);

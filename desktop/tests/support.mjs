@@ -401,6 +401,44 @@ export function answered(page, pathname) {
     );
   });
 }
+/**
+ * The document editor of `page` (or of a frame), used as a person does: `type` adds a paragraph at the end, `paste`
+ * puts Markdown in place of the body, and `text` reads the whole file from the Text box. `body` is the Markdown editor.
+ */
+export function documentEditor(page) {
+  const body = page.getByRole("group", { name: "Markdown editor", exact: true });
+  const shown = page.getByRole("group", { name: "Frontmatter view" });
+  const box = page.getByRole("textbox", { name: "Markdown source, including optional frontmatter", exact: true });
+  const last = () => body.getByRole("textbox").last();
+  return {
+    body,
+    async type(text) {
+      await last().click();
+      await last().press("Control+End");
+      await last().press("Enter");
+      await last().pressSequentially(text);
+    },
+    async paste(markdown) {
+      await last().click();
+      // The first press selects the block, the second the document.
+      await last().press("Control+a");
+      await last().press("Control+a");
+      await body.evaluate((el, text) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", text);
+        const target = el.contains(document.activeElement) ? document.activeElement : el;
+        target.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      }, markdown);
+    },
+    async text() {
+      await shown.getByRole("button", { name: "Text", exact: true }).click();
+      const text = await box.inputValue();
+      await shown.getByRole("button", { name: "Fields", exact: true }).click();
+      await body.waitFor();
+      return text;
+    },
+  };
+}
 export function go(page, href) {
   return page.evaluate((href) => {
     const link = document.createElement("a");

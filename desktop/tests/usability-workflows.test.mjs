@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect } from "@playwright/test";
-import { answered, go, launchFixture, tabStops } from "./support.mjs";
+import { answered, documentEditor, go, launchFixture, tabStops } from "./support.mjs";
 
 test("reviewed human workflows prevent dead ends and preserve focus and source", { timeout: 180000 }, async (t) => {
   const app = await launchFixture({ proposals: true, metrics: true });
@@ -22,7 +22,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
   await page.goto(app.url);
   const navigate = (href) => go(page, href);
   const workspace = page.getByRole("region", { name: "Asset workspace", exact: true });
-  const editor = page.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
+  const editor = documentEditor(page);
   const original = await readFile(app.documentPath, "utf8");
 
   await t.test("narrow browsing moves focus into content and back to the same result", async () => {
@@ -71,22 +71,21 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
   );
   await t.test("unsaved drafts are explicit, survive reload and can be discarded without saving", async () => {
     await workspace.getByRole("link", { name: "Edit page", exact: true }).click();
-    // The properties are fields; the box holds the body.
-    const body = original.replace(/^---\n[\s\S]*?\n---\n/, "");
-    const draft = `${body}\nUnsaved review fixture.\n`;
-    await editor.fill(draft);
-    await expect(workspace.getByRole("status")).toContainText("Unsaved changes");
+    const draft = `${original}\nUnsaved review fixture.\n`;
+    await editor.type("Unsaved review fixture.");
+    const status = workspace.locator(".editor-status").getByRole("status");
+    await expect(status).toContainText("Unsaved changes");
     // Session-only draft survives a renderer reload; no live source writes.
     await page.reload();
-    await expect(editor).toHaveValue(draft);
-    await expect(workspace.getByRole("status")).toContainText("Restored unsaved draft");
+    assert.equal(await editor.text(), draft);
+    await expect(status).toContainText("Restored unsaved draft");
     await workspace.getByRole("button", { name: "Discard draft…", exact: true }).click();
     await workspace.getByRole("button", { name: "Keep editing", exact: true }).click();
-    await expect(page.getByRole("tab", { name: "Markdown", exact: true })).toBeFocused();
-    await expect(editor).toHaveValue(draft);
+    await expect(page.getByRole("tab", { name: "Write", exact: true })).toBeFocused();
+    assert.equal(await editor.text(), draft);
     await workspace.getByRole("button", { name: "Discard draft…", exact: true }).click();
     await workspace.getByRole("button", { name: "Discard draft", exact: true }).click();
-    await expect(editor).toHaveValue(body);
+    await expect(editor.body).not.toContainText("Unsaved review fixture.");
     await expect(workspace.getByRole("heading", { name: "Restore a laptop" })).toBeFocused();
     await expect(workspace.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();
     assert.equal(await readFile(app.documentPath, "utf8"), original);

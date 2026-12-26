@@ -14,6 +14,7 @@ import { _electron, expect } from "@playwright/test";
 import { addServerAuthorization, isServerRequest } from "../electron/auth-header.mjs";
 import { DESKTOP_ID, desktopEntry } from "../electron/menu-install.mjs";
 import { createFixture } from "../scripts/fixture.mjs";
+import { documentEditor } from "./support.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -56,6 +57,15 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
   assert.equal(await page.evaluate(() => typeof require), "undefined");
   assert.equal(await page.evaluate(() => typeof process), "undefined");
   assert.equal(await page.evaluate(() => document.cookie), "");
+  // The document editor copies and pastes; the page is given no other permission.
+  assert.equal(
+    await page.evaluate(async () => {
+      await navigator.clipboard.writeText("synthetic clipboard text");
+      return navigator.clipboard.readText();
+    }),
+    "synthetic clipboard text",
+  );
+  assert.equal(await page.evaluate(() => Notification.requestPermission()), "denied");
   for (const name of ["Review", "Activity", "Settings", "Home", "Library"]) {
     await page
       .getByRole("navigation", { name: "Primary navigation" })
@@ -93,8 +103,8 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
   await mkdir(screenshotRoot, { recursive: true });
   await page.screenshot({ path: path.join(screenshotRoot, "electron-library.png") });
   await page.getByRole("link", { name: "Edit page", exact: true }).click();
-  const editor = page.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
-  await editor.fill(`${await editor.inputValue()}\nAn unsaved native-close check.\n`);
+  const editor = documentEditor(page);
+  await editor.type("An unsaved native-close check.");
   await app.evaluate(({ dialog, app }) => {
     globalThis.originalDialog = dialog.showMessageBoxSync;
     globalThis.closePrompts = 0;
@@ -105,7 +115,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
     app.quit(); // Same path used by menu/OS quit; cancel keeps the server alive.
   });
   await expect.poll(() => app.evaluate(() => globalThis.closePrompts)).toBe(1);
-  await expect(editor).toBeVisible();
+  await expect(editor.body).toBeVisible();
   assert.equal(
     await page.evaluate(async () => (await fetch("/api/desktop")).status),
     200,

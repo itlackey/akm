@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import test, { after } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, answered, go, launchFixture } from "./support.mjs";
+import { akm, answered, documentEditor, go, launchFixture } from "./support.mjs";
 
 export const lesson =
   "---\ndescription: Restore in order\nwhen_to_use: Before restoring a laptop\ntags: [backup, restore]\ncustom_key: kept as written\nupdated: 2026-11-01\n---\n# Restore order\n\nRestore the disk first.\n";
@@ -156,8 +156,9 @@ test("the editor's properties are fields: change, add and remove a key through a
   await form.getByLabel("Value", { exact: true }).fill("ops");
   await form.getByRole("button", { name: "Add property" }).click();
   await form.getByRole("button", { name: "Remove custom_key" }).click();
-  const box = page.getByRole("textbox", { name: /^Markdown (body|source)/ });
-  await expect(box).toHaveValue("# Restore order\n\nRestore the disk first.\n");
+  await expect(documentEditor(page).body).toContainText("Restore the disk first.");
+  await expect(documentEditor(page).body).not.toContainText("description:");
+  const box = page.getByRole("textbox", { name: /^Markdown source/ });
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await expect(box).toHaveValue(/description: Restore a laptop in order\n/);
   await expect(box).toHaveValue(/owner: ops\n---\n/);
@@ -197,7 +198,7 @@ test("a frontmatter the form cannot express opens as text with akm's reason, and
   await expect(page.getByRole("group", { name: "Properties" })).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "cannot be read as fields" })).toContainText(broken.reason);
   await expect(page.getByRole("button", { name: "Fields", exact: true })).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByRole("textbox", { name: /^Markdown (body|source)/ })).toHaveValue(
+  await expect(page.getByRole("textbox", { name: /^Markdown source/ })).toHaveValue(
     /^---\ndescription: Broken\nwhen_to_use: \[unclosed/,
   );
 });
@@ -206,7 +207,7 @@ test("save checks: findings are listed with their lines and jump to them; one th
   const { app, page } = await session(t);
   await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
   await page.getByRole("button", { name: "Text", exact: true }).click();
-  const box = page.getByRole("textbox", { name: /^Markdown (body|source)/ });
+  const box = page.getByRole("textbox", { name: /^Markdown source/ });
   const checks = page.getByRole("complementary", { name: "Checks" });
   await expect(checks).toContainText("akm found no problems.");
   // A finding that does not stop akm reading the asset is listed and does not block the save.
@@ -272,7 +273,7 @@ test("a workflow that would not compile stops the save; saved anyway it drops ou
   assert.notEqual(broken, before);
   await edit(page, ref, "personal", "workflows", "release-check.md");
   await page.getByRole("button", { name: "Text", exact: true }).click();
-  await page.getByRole("textbox", { name: /^Markdown (body|source)/ }).fill(broken);
+  await page.getByRole("textbox", { name: /^Markdown source/ }).fill(broken);
   const verdict = (
     await app.call("/api/documents/check", { bundle: "personal", path: "workflows/release-check.md", content: broken })
   ).body.data;
@@ -284,7 +285,7 @@ test("a workflow that would not compile stops the save; saved anyway it drops ou
     .getByRole("button", { name: `Line ${lined.line}`, exact: true })
     .first()
     .click();
-  const box = page.getByRole("textbox", { name: /^Markdown (body|source)/ });
+  const box = page.getByRole("textbox", { name: /^Markdown source/ });
   await expect(box).toBeFocused();
   assert.equal(await box.evaluate((area) => area.value.slice(0, area.selectionStart).split("\n").length), lined.line);
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -311,9 +312,7 @@ test("a text akm cannot check is saved, and the page says it could not check", a
   await expect(page.getByRole("complementary", { name: "Checks" })).toContainText(
     `akm could not check this text: ${refused}`,
   );
-  await page
-    .getByRole("textbox", { name: /^Markdown (body|source)/ })
-    .fill("---\ndescription: Review a change\n---\n# Review\n\nLook closely.\n");
+  await documentEditor(page).type("Look closely.");
   await Promise.all([
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save changes" }).click(),

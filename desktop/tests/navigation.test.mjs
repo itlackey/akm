@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { launchFixture, open } from "./support.mjs";
+import { documentEditor, launchFixture, open } from "./support.mjs";
 
 test("pages are addressable; history, unsaved drafts and appearance survive navigation", {
   timeout: 90000,
@@ -21,7 +21,7 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
     page
       .getByRole("navigation", { name: "Primary navigation" })
       .getByRole("link", { name: new RegExp(`^${name}(?:\\s|$)`) });
-  const editor = page.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
+  const editor = documentEditor(page);
   const leave = page.getByRole("dialog", { name: "Leave this draft?" });
 
   await t.test("a deep link opens its page on a fresh load, and Back/Forward keep their pages", async () => {
@@ -68,8 +68,8 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
 
   await t.test("a draft asks before it is left, is kept when left, and survives a reload", async () => {
     await page.goto(`${server.origin}/library/edit?${new URLSearchParams({ ref: server.refs.document })}`);
-    const draft = `${await editor.inputValue()}\nAn unsaved line.\n`;
-    await editor.fill(draft);
+    await editor.type("An unsaved line.");
+    const draft = `${server.content}\nAn unsaved line.\n`;
     await nav("Settings").click();
     await expect(leave).toBeVisible();
     await leave.getByRole("button", { name: "Stay in editor", exact: true }).click();
@@ -79,16 +79,16 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
     await leave.getByRole("button", { name: "Leave and keep draft", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
     await nav("Library").click();
-    assert.equal(await editor.inputValue(), draft);
+    assert.equal(await editor.text(), draft);
     await page.reload();
     await expect(page.locator("main")).toContainText("Restored unsaved draft");
-    assert.equal(await editor.inputValue(), draft);
+    assert.equal(await editor.text(), draft);
     // Back asks too; staying keeps the editor, leaving completes the same history step.
     await page.goBack();
     await expect(leave).toBeVisible();
     await leave.getByRole("button", { name: "Stay in editor", exact: true }).click();
     await expect(page).toHaveURL(/\/library\/edit/);
-    assert.equal(await editor.inputValue(), draft);
+    assert.equal(await editor.text(), draft);
     await page.goBack();
     await leave.getByRole("button", { name: "Leave and keep draft", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();

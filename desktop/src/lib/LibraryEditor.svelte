@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { apiPost, ApiError, appHref, saveContent } from "./client";
   import { libraryRead, documentTitle } from "./library-model";
   import { clearDraft, draftKey, readDraft, setUnsaved, storeDraft } from "./drafts";
@@ -15,7 +16,7 @@
   import Diff from "./Diff.svelte";
   import Icon from "./Icon.svelte";
   import { navigate } from "./navigation";
-  import { formatMarkdown, markdownCommands } from "./editor-commands.mjs";
+  import { workspace } from "./state/workspace.svelte";
   let {
     ref = "",
     file = undefined,
@@ -35,15 +36,16 @@
     readingHref?: string;
     onSaved?: (ref: string, unchanged: boolean, saved?: { bundle: string; file: string }) => void | Promise<void>;
   } = $props();
+  /** `live` and `source` are the Markdown editor's two modes; `source` is also the plain text box. */
+  type View = "live" | "source" | "preview";
   let source = $state<Source | null>(null),
     latest = $state<Source | null>(null),
     draft = $state(""),
     error = $state(""),
     busy = $state(false),
     loaded = $state(false),
-    preview = $state(false);
-  let writeTab = $state<HTMLButtonElement>(),
-    previewTab = $state<HTMLButtonElement>();
+    chosen = $state<View>("live");
+  const tabs = $state<Partial<Record<View, HTMLButtonElement>>>({});
   let controller = new AbortController();
   let alive = true;
   let recovered = $state(false),
@@ -53,6 +55,8 @@
   let editorHeading = $state<HTMLHeadingElement>(),
     errorBox = $state<HTMLDivElement>();
   let textarea = $state<HTMLTextAreaElement>();
+  // Loaded when a document opens for editing: it is larger than the rest of the Library.
+  let MarkdownEditor = $state.raw<typeof import("./MarkdownEditor.svelte").default>();
   // akm's reading of the frontmatter (the form) and its check of the text that would be saved (the findings).
   let properties = $state<FrontmatterRead | null>(null),
     propertiesFailure = $state(""),
@@ -79,9 +83,20 @@
       : `${git.uncommitted} ${git.uncommitted === 1 ? "file" : "files"} uncommitted.`;
   });
   const where = $derived(source?.bundle && source.file ? { bundle: source.bundle, path: source.file } : null);
-  // The form edits the frontmatter through akm and the box holds the body; Text shows the whole file in the box.
+  // The form edits the frontmatter through akm and the Markdown editor holds the body; Text shows the whole file in a
+  // plain text box, as does a file that is not Markdown.
   const formMode = $derived(markdown && !!properties && !properties.error && !textMode);
   const shown = $derived(formMode && properties ? draft.slice(properties.bodyStart) : draft);
+  const views = $derived<{ id: View; label: string }[]>([
+    ...(formMode ? [{ id: "live" as const, label: "Write" }] : []),
+    { id: "source", label: markdown ? "Markdown" : "Source" },
+    { id: "preview", label: "Preview" },
+  ]);
+  const view = $derived(chosen === "live" && !formMode ? "source" : chosen);
+  const systemDark = new MediaQuery("(prefers-color-scheme: dark)");
+  const theme = $derived(
+    workspace.theme === "dark" || (workspace.theme !== "light" && systemDark.current) ? "dark" : "light",
+  );
   const key = () => draftKey({ file, ref });
   function persist() {
     retained = true;
@@ -115,6 +130,7 @@
       }
       // What the box holds (the body, or the whole file) is known before the editor opens, so it never changes under the person.
       await analyze();
+      ({ default: MarkdownEditor } = await import("./MarkdownEditor.svelte"));
       loaded = true;
       recovered = retained;
       await tick();
@@ -218,41 +234,19 @@
   async function keepEditing() {
     discarding = false;
     await tick();
-    (preview ? previewTab : writeTab)?.focus();
+    tabs[view]?.focus();
   }
   async function tabKey(event: KeyboardEvent) {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const at = views.findIndex((entry) => entry.id === view),
+      last = views.length - 1;
+    const to = { ArrowLeft: Math.max(0, at - 1), ArrowRight: Math.min(last, at + 1), Home: 0, End: last }[event.key];
+    if (to === undefined) return;
     event.preventDefault();
-    preview = event.key === "ArrowRight" || event.key === "End";
+    // The editor brings a caret it had back when its mode changes, which would take the focus from the tabs.
+    getSelection()?.removeAllRanges();
+    chosen = views[to].id;
     await tick();
-    (preview ? previewTab : writeTab)?.focus();
-  }
-  async function format(command: string) {
-    const area = textarea;
-    if (busy || preview || !area) return;
-    const scrollTop = area.scrollTop;
-    const formatted = formatMarkdown(shown, area.selectionStart, area.selectionEnd, command);
-    // Chromium's plain-text edit command retains native Undo/Redo. Assigning
-    // textarea.value (or setRangeText) does not. Never insert HTML here.
-    let first = 0,
-      oldEnd = shown.length,
-      newEnd = formatted.content.length;
-    while (first < oldEnd && first < newEnd && shown[first] === formatted.content[first]) first++;
-    while (oldEnd > first && newEnd > first && shown[oldEnd - 1] === formatted.content[newEnd - 1]) {
-      oldEnd--;
-      newEnd--;
-    }
-    area.focus({ preventScroll: true });
-    area.setSelectionRange(first, oldEnd);
-    const replacement = formatted.content.slice(first, newEnd);
-    if (typeof document.execCommand !== "function" || !document.execCommand("insertText", false, replacement))
-      area.setRangeText(replacement, first, oldEnd);
-    setShown(area.value);
-    persist();
-    await tick();
-    area.focus({ preventScroll: true });
-    area.setSelectionRange(formatted.start, formatted.end);
-    area.scrollTop = scrollTop;
+    tabs[view]?.focus();
   }
   function setShown(value: string) {
     draft = formMode && properties ? draft.slice(0, properties.bodyStart) + value : value;
@@ -287,7 +281,7 @@
   /** Put the cursor on a line of the file: the whole file is in the box in Text. */
   async function jumpTo(line: number) {
     textMode = true;
-    preview = false;
+    chosen = "source";
     await tick();
     const area = textarea;
     if (!area) return;
@@ -300,15 +294,9 @@
     area.setSelectionRange(offset, offset);
   }
   function editorKey(event: KeyboardEvent) {
-    if (!event.ctrlKey && !event.metaKey) return;
-    const key = event.key.toLowerCase();
-    if (key === "s") {
-      event.preventDefault();
-      textarea?.form?.requestSubmit();
-    } else if (markdown && !event.shiftKey && !event.altKey && ["b", "i", "k"].includes(key)) {
-      event.preventDefault();
-      format(key === "b" ? "bold" : key === "i" ? "italic" : "link");
-    }
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
+    event.preventDefault();
+    void save();
   }
   // The form and the findings follow the text a moment after it stops changing.
   $effect(() => {
@@ -343,7 +331,7 @@
   </div>{/if}
 {#if loaded}<form
     class="editor-form"
-    class:grows={formMode}
+    class:grows={formMode || !!latest}
     onsubmit={(event) => {
       event.preventDefault();
       void save();
@@ -352,25 +340,16 @@
     <fieldset class="editor-fields" disabled={busy}>
       <div class="editor-toolbar">
         <div class="editor-tabs" role="tablist" tabindex="-1" aria-label="Editor view" onkeydown={tabKey}>
-          <button
-            type="button"
-            role="tab"
-            id="editor-write-tab"
-            aria-controls="editor-write"
-            aria-selected={!preview}
-            tabindex={preview ? -1 : 0}
-            bind:this={writeTab}
-            onclick={() => (preview = false)}>{markdown ? "Markdown" : "Source"}</button
-          ><button
-            type="button"
-            role="tab"
-            id="editor-preview-tab"
-            aria-controls="editor-preview"
-            aria-selected={preview}
-            tabindex={preview ? 0 : -1}
-            bind:this={previewTab}
-            onclick={() => (preview = true)}>Preview</button
-          >
+          {#each views as entry (entry.id)}<button
+              type="button"
+              role="tab"
+              id="editor-{entry.id}-tab"
+              aria-controls={entry.id === "preview" ? "editor-preview" : "editor-write"}
+              aria-selected={view === entry.id}
+              tabindex={view === entry.id ? 0 : -1}
+              bind:this={tabs[entry.id]}
+              onclick={() => (chosen = entry.id)}>{entry.label}</button
+            >{/each}
         </div>
         <button class="save-action" disabled={busy || !!latest || !retained}>{busy ? "Saving…" : "Save changes"}</button
         >
@@ -434,47 +413,40 @@
         </div>
         {#if formMode && properties}<PropertiesForm {properties} disabled={busy} onChange={applyChange} />{/if}{/if}
       <div class="editor-columns">
-        <div hidden={preview} role="tabpanel" id="editor-write" aria-labelledby="editor-write-tab">
-          {#if markdown}<div class="formatting-tools" role="group" aria-label="Markdown formatting">
-              {#each markdownCommands as command}<button
-                  type="button"
-                  class:bold-tool={command.id === "bold"}
-                  class:italic-tool={command.id === "italic"}
-                  aria-label={command.label}
-                  title={command.label + (command.shortcut ? ` (${command.shortcut})` : "")}
-                  onmousedown={(event) => event.preventDefault()}
-                  onclick={() => format(command.id)}
-                  >{command.id === "link"
-                    ? "Link"
-                    : command.id === "bullet"
-                      ? "Bullets"
-                      : command.id === "number"
-                        ? "Numbers"
-                        : command.label}</button
-                >{/each}
-            </div>{/if}
-          <label
-            ><span class="sr-only"
-              >{markdown
-                ? formMode
-                  ? "Markdown body"
-                  : "Markdown source, including optional frontmatter"
-                : "Text source"}</span
-            ><textarea
-              bind:this={textarea}
-              class="source-editor"
-              name="content"
+        <div
+          hidden={view === "preview"}
+          role="tabpanel"
+          id="editor-write"
+          aria-labelledby={view === "live" ? "editor-live-tab" : "editor-source-tab"}
+        >
+          {#if formMode}<MarkdownEditor
               value={shown}
-              rows="24"
-              spellcheck={markdown}
-              oninput={(event) => {
-                setShown(event.currentTarget.value);
+              mode={view === "source" ? "source" : "live"}
+              {theme}
+              disabled={busy}
+              onChange={(value) => {
+                setShown(value);
                 persist();
               }}
-              onkeydown={editorKey}></textarea></label
-          >
+              onSave={() => void save()}
+            />{:else}<label
+              ><span class="sr-only"
+                >{markdown ? "Markdown source, including optional frontmatter" : "Text source"}</span
+              ><textarea
+                bind:this={textarea}
+                class="source-editor"
+                name="content"
+                value={shown}
+                rows="24"
+                spellcheck={markdown}
+                oninput={(event) => {
+                  setShown(event.currentTarget.value);
+                  persist();
+                }}
+                onkeydown={editorKey}></textarea></label
+            >{/if}
         </div>
-        <div hidden={!preview} role="tabpanel" id="editor-preview" aria-labelledby="editor-preview-tab">
+        <div hidden={view !== "preview"} role="tabpanel" id="editor-preview" aria-labelledby="editor-preview-tab">
           {#if markdown}<Markdown content={draft} bodyStart={properties?.bodyStart ?? 0} {ref} />{:else}<pre
               class="code">{draft}</pre>{/if}
         </div>
@@ -663,35 +635,6 @@
   .editor-fields [role="tabpanel"] > label {
     display: block;
   }
-  .formatting-tools {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: var(--space-1);
-    background: var(--surface-2);
-    border-radius: var(--radius, 6px);
-    max-width: fit-content;
-    margin-bottom: var(--space-3);
-  }
-  .formatting-tools button {
-    background: none;
-    color: var(--muted);
-    border: 1px solid transparent;
-    min-height: var(--control-height, 40px);
-    padding: 6px 10px;
-    font-size: var(--text-xs);
-    font-weight: 500;
-  }
-  .formatting-tools button:hover {
-    background: var(--surface);
-    color: var(--text);
-  }
-  .formatting-tools .bold-tool {
-    font-weight: 750;
-  }
-  .formatting-tools .italic-tool {
-    font-style: italic;
-  }
   .source-editor {
     display: block;
     inline-size: 100%;
@@ -744,6 +687,10 @@
       min-block-size: 0;
       grid-template-rows: minmax(0, 1fr);
     }
+    /* With the properties above it, or a newer version below, the body takes the height it needs and the pane scrolls. */
+    .editor-form.grows {
+      flex: none;
+    }
     .editor-form.grows .editor-columns {
       flex: none;
       grid-template-rows: auto;
@@ -766,15 +713,6 @@
       flex: 1;
       min-block-size: 0;
       overflow: auto;
-    }
-  }
-  /* With the properties above it the body takes the height its text needs and the pane scrolls: one place, not two. */
-  @media (min-width: 851px) {
-    .editor-form.grows .source-editor {
-      flex: 1 1 auto;
-      inline-size: 100%;
-      field-sizing: content;
-      min-block-size: 320px;
     }
   }
   @media (max-width: 850px) {
@@ -811,9 +749,6 @@
     .editor-return {
       justify-content: start;
     }
-    .formatting-tools button {
-      padding-inline: var(--space-2);
-    }
   }
   @media (max-width: 380px) {
     .editor-toolbar {
@@ -826,19 +761,6 @@
     }
     .editor-return {
       gap: var(--space-1) var(--space-3);
-    }
-  }
-  @media (max-width: 650px) {
-    .formatting-tools {
-      flex-wrap: nowrap;
-      max-width: 100%;
-      overflow-x: auto;
-      scrollbar-width: thin;
-      scrollbar-color: var(--border-strong) transparent;
-      padding-bottom: 6px;
-    }
-    .formatting-tools button {
-      flex: none;
     }
   }
 </style>

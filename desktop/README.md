@@ -34,8 +34,8 @@ AKM version appear in the header. Nothing is copied from another machine.
   uses exact seven-day task totals; it does not invent a daily series or treat
   unfinished/unknown outcomes as failures. Existing deep links keep their destination.
 - **Library:** search and read like a website, or switch to Files to browse real
-  bundle folders with a keyboard-operable tree and breadcrumbs. Edit supported
-  Markdown with formatting buttons and preview, or other text as source.
+  bundle folders with a keyboard-operable tree and breadcrumbs. Edit
+  Markdown as it reads, or with its marks showing, and other text as source.
   Follow recorded connections, compare stored cosine similarity, organise files
   and folders in the tree like a file manager (rename, move, copy, delete, new
   folder; a move is a rename on disk and the asset keeps its history), copy whole
@@ -475,8 +475,15 @@ can be viewed with plain file operations, and edited in a bundle AKM writes to
 (the edit refuses a file that changed since it was opened, and a link out of the
 bundle); `env/` and `secrets/`
 have their own masked view. Saving asks AKM to refresh the index for that file.
-The editor preserves Markdown source/frontmatter; its preview supports a safe
-Markdown subset, not an HTML editor or arbitrary embedded content.
+Markdown is edited in [aragonite](https://github.com/voithos-labs/aragonite).
+**Write** draws the document as you type: headings, lists, tables, highlighted
+code, Mermaid diagrams, alerts, footnotes and `<details>`. Type `/` for blocks,
+select text to format it, drag a block by its handle, and press Ctrl/⌘+F to find
+and replace. **Markdown** is the same editor with the marks showing. An edit
+changes only the lines it touches; the rest of the file, the frontmatter included,
+stays as written. Images are not loaded: their alt text is shown.
+**Preview** is the reading page's own renderer. It supports a safe Markdown subset,
+so diagrams, footnotes and `<details>` show there as source.
 
 Local source history depends on the bundle's Git history. Existing native
 authentication, model configuration, hooks and task execution remain AKM/CLI

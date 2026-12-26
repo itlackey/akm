@@ -25,7 +25,7 @@ test("desktop chrome and action groups share one readable control language", { t
     ["/", ".home-attention"],
     ["/library/search", ".library-hit-content"],
     [`/library/search?ref=${encodeURIComponent(app.refs.document)}`, ".markdown"],
-    [`/library/edit?ref=${encodeURIComponent(app.refs.document)}`, 'textarea[name="content"]'],
+    [`/library/edit?ref=${encodeURIComponent(app.refs.document)}`, ".markdown-editor"],
     [`/review/${app.proposals.fresh}`, ".change-preview"],
     ["/settings/config", "#library-settings"],
   ];
@@ -124,7 +124,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   // when its rows are.
   for (const [route, ready] of [
     ["/library/files?bundle=personal&path=knowledge", ".folder-table tbody tr"],
-    [`/library/edit?ref=${longRef}`, 'textarea[name="content"]'],
+    [`/library/edit?ref=${longRef}`, ".markdown-editor"],
     [`/review/${app.proposals.fresh}`, ".change-preview"],
   ]) {
     await open(route, ready);
@@ -192,7 +192,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
     { width: 1024, height: 600 },
   ]) {
     await page.setViewportSize(viewport);
-    await open(`/library/edit?ref=${longRef}`, 'textarea[name="content"]');
+    await open(`/library/edit?ref=${longRef}`, ".markdown-editor");
     const header = await page.evaluate(() => {
       const pane = document.querySelector(".files-content");
       const link = document.querySelector(".editor-return a");
@@ -389,7 +389,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     ["plain file in Files", `${files}knowledge&file=knowledge%2Fplain-note.txt&open=1`, "pre.code"],
     ["protected file in Files", `${files}env&file=env%2Fexample.env&open=1`, ".sensitive-reader header"],
     ["new protected file", "/library/new-sensitive?kind=env&bundle=personal", ".sensitive-editor form"],
-    ["editor", `/library/edit?ref=${longRef}`, 'textarea[name="content"]'],
+    ["editor", `/library/edit?ref=${longRef}`, ".markdown-editor"],
     ["folder in Files", `${files}knowledge`, ".folder-table tbody tr"],
     ["proposal", `/review/${app.proposals.fresh}`, ".change-preview"],
   ]) {
@@ -428,7 +428,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   };
   for (const [state, route, ready] of [
     ["files", "/library/files?bundle=personal&path=knowledge", ".folder-table tbody tr"],
-    ["editor", `/library/edit?ref=${longRef}`, 'textarea[name="content"]'],
+    ["editor", `/library/edit?ref=${longRef}`, ".markdown-editor"],
     ["review queue", "/review", '[aria-label="Queue summary"]'],
     ["review proposal", `/review/${app.proposals.fresh}`, ".change-preview"],
     ["activity runs", "/activity/overview?view=runs", ".activity-tabs"],

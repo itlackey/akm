@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- AKM Desktop edits Markdown in [aragonite](https://github.com/voithos-labs/aragonite). **Write** draws the document as you type, with tables, highlighted code, Mermaid diagrams, alerts, footnotes and `<details>`, and has a `/` menu, drag handles, find and replace, and undo. **Markdown** is the same editor with the marks showing. An edit still changes only the lines it touches. The row of formatting buttons is gone: select text to format it.
+- The AKM Desktop window may read and write the clipboard, so the editor can copy and paste. It refuses every other permission, as before.
+
+### Fixed
+
+- AKM Desktop's copy buttons work in the app window. They worked only in a browser.
+- When a file changes while you edit it in AKM Desktop, the comparison with the newer version no longer covers the editor.
+
 ## [0.10.261213] - 2026-12-22
 
 ### Changed

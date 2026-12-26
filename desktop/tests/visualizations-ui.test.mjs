@@ -7,7 +7,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, launchFixture, open, pick } from "./support.mjs";
+import { akm, documentEditor, launchFixture, open, pick } from "./support.mjs";
 
 // The replay and the library mind map: responses in the wrong order, the three views of the map, choosing a tag, a
 // library that is missing or empty, and a page that scrolls in one place only.
@@ -506,10 +506,10 @@ test("visualizations survive late responses, a changed library and a narrow wind
   await t.test("Files editor: it uses the pane's width and scrolls in one place", async () => {
     const { page } = await fresh();
     await open(page, server, `/library/edit?${new URLSearchParams({ ref: server.refs.document })}`);
-    const editor = page.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
+    const editor = documentEditor(page);
     const long = Array.from({ length: 150 }, (_, n) => `Line ${n} of a long note`).join("\n");
     // With the properties above the body, the body grows and the pane is the one place that scrolls.
-    await editor.fill(long);
+    await editor.paste(long);
     assert.deepEqual(
       (await innerScrollers(page, ".files-content")).map((s) => s.split(" ")[0]),
       ["div.files-content"],
@@ -518,7 +518,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
     assert.ok((await page.locator(".editor-columns").boundingBox()).width > 800, "the editor fills the pane");
     // In Text the box takes the pane's height and scrolls its own text.
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    await editor.fill(long);
+    await page.getByRole("textbox", { name: "Markdown source, including optional frontmatter" }).fill(long);
     assert.deepEqual(
       (await innerScrollers(page, ".files-content")).map((s) => s.split(" ")[0]),
       ["textarea.source-editor"],

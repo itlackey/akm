@@ -4,6 +4,18 @@
 file. It is the ECharts 6.1.0 bar, line and scatter subset with the SVG renderer, bundled once from the npm package
 and checked in; to update it, bundle those parts again and keep the notices. The npm dependency graph retains each dependency's original license in `node_modules`.
 
+## Markdown editor
+
+The document editor is bundled into the web app from these npm packages, unmodified:
+
+- [aragonite](https://github.com/voithos-labs/aragonite) and its admonitions, details, footnotes, highlight, mermaid and
+  slash-commands plugins (`@voithos-labs/aragonite*`, MPL-2.0). The source of each version is in that repository and in
+  the npm package. The notices for what aragonite includes, among them commonmark.js (BSD-2-Clause), mdurl (MIT) and
+  Lucide (ISC), are in its
+  [THIRD-PARTY-NOTICES.md](https://github.com/voithos-labs/aragonite/blob/main/THIRD-PARTY-NOTICES.md).
+- [highlight.js](https://github.com/highlightjs/highlight.js) (BSD-3-Clause)
+- [Mermaid](https://github.com/mermaid-js/mermaid) (MIT)
+
 ## fhold menu integration
 
 `electron/menu-install.mjs` and its unit tests adapt the per-user AppImage menu

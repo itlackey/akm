@@ -27,6 +27,7 @@ For a host-supplied transport see the [hosted client contract](hosted-client.md)
 | `src/routes/` and `src/params.ts` | Page routes (`ssr = false`): `/`, `/setup`, `/library/[view]`, `/review/[[id]]`, `/activity/[view]`, `/settings/[section]`; `+layout.svelte` is the shell (top bar, appearance, the leave-draft guard in `beforeNavigate`) |
 | `src/lib/state/workspace.svelte.ts` | Workspace-wide state (bundles, pending count, theme, where each section was last left) and its refreshers; per-view state stays in the page |
 | `src/lib/drafts.ts` | Stored editor drafts (session storage), the unsaved flag, and re-keying drafts when a bundle is renamed |
+| `src/lib/MarkdownEditor.svelte` | The Markdown editor: aragonite, its plugins and Desktop's colours. It takes text and reports edits; `LibraryEditor.svelte` owns the draft and the save, and loads it when a document opens for editing |
 | `src/lib/*.svelte` | Presentation and review confirmation |
 | `src/lib/navigation.ts` | `goto` for in-app navigation, so Back/forward goes through `beforeNavigate` |
 | `src/lib/ui/` | Desktop-owned presentation: design tokens (`tokens.css`, the one place a style value is written), escaped Markdown, diff and chart rendering |
@@ -149,7 +150,8 @@ Unless `akm-web` is started with `--host`, this local HTTP listener is implement
 
 The renderer has no Node integration or preload authority. Electron sandboxing
 and context isolation remain enabled. Native permission requests, embedded
-webviews and downloads are denied. External HTTP(S) links open the user's
+webviews and downloads are denied; the one exception is the clipboard, for the
+app's own page, so the editor can copy and paste. External HTTP(S) links open the user's
 browser; custom-scheme links are not handed to the OS. Markdown is sanitized,
 with executable content and remote images excluded.
 

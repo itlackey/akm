@@ -4,7 +4,6 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatMarkdown } from "../src/lib/editor-commands.mjs";
 import { inline, markdown } from "../src/lib/ui/markdown.js";
 
 test("preview renders basic and nested emphasis without treating unmatched markers as markup", () => {
@@ -29,19 +28,18 @@ test("preview uses matching-length code runs and never interprets Markdown insid
   assert.equal(inline("`<script>x</script>`").text, "<code>&lt;script&gt;x&lt;/script&gt;</code>");
 });
 
-test("toolbar output previews its heading, lists, emphasis, quote, and code faithfully", () => {
-  for (const [command, tag] of [
-    ["heading", "h2"],
-    ["bold", "strong"],
-    ["italic", "em"],
-    ["bullet", "ul"],
-    ["number", "ol"],
-    ["quote", "blockquote"],
-    ["code", "code"],
+test("preview draws a heading, lists, emphasis, a quote, and code faithfully", () => {
+  for (const [source, tag] of [
+    ["## Keep the backup.", "h2"],
+    ["**Keep the backup.**", "strong"],
+    ["*Keep the backup.*", "em"],
+    ["- Keep the backup.", "ul"],
+    ["1. Keep the backup.", "ol"],
+    ["> Keep the backup.", "blockquote"],
+    ["`Keep the backup.`", "code"],
   ]) {
-    const formatted = formatMarkdown("Keep the backup.", 0, 16, command);
-    const rendered = markdown(formatted.content).text;
-    assert.ok(rendered.includes(`<${tag}>`), `${command}: ${rendered}`);
+    const rendered = markdown(source).text;
+    assert.ok(rendered.includes(`<${tag}>`), `${source}: ${rendered}`);
     assert.ok(rendered.includes("Keep the backup."));
   }
   assert.match(

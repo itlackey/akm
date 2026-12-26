@@ -12,7 +12,7 @@ import http from "node:http";
 import path from "node:path";
 import test from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, answered, launchFixture, withFreePort } from "./support.mjs";
+import { akm, answered, documentEditor, launchFixture, withFreePort } from "./support.mjs";
 
 const PREFIX = "/akm";
 const FRAME_HOST = "/frame-host.html"; // a page of the proxy's own origin (the "app"), not part of the UI
@@ -180,9 +180,7 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
 
   await t.test("an API read, then an edit and save (a write), then the saved text on reload", async () => {
     await page.goto(at(`/library/edit?${new URLSearchParams({ ref: server.refs.document })}`));
-    const editor = page.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
-    const draft = `${await editor.inputValue()}\nEdited through the prefix.\n`;
-    await editor.fill(draft);
+    await documentEditor(page).type("Edited through the prefix.");
     await Promise.all([
       answered(page, `${PREFIX}/api/desktop/file/save`),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
@@ -257,7 +255,7 @@ test("two framed instances on one origin keep drafts of the same document separa
   const page = await browser.newPage();
   await page.goto(`${first.origin}${FRAME_HOST}`);
   const frame = page.frameLocator("#akm");
-  const editor = frame.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
+  const editor = documentEditor(frame);
   const route = `/library/edit?${new URLSearchParams({ ref: first.server.refs.document })}`;
   // Replace the iframe as a host would when switching instances, keeping the same tab.
   async function open(instance) {
@@ -266,22 +264,21 @@ test("two framed instances on one origin keep drafts of the same document separa
       next.src = src;
       old.replaceWith(next);
     }, instance.at(route));
-    await expect(editor).toBeVisible();
+    await expect(editor.body).toBeVisible();
   }
 
   await open(first);
-  const original = await editor.inputValue();
-  await editor.fill("First draft");
+  await editor.type("First draft");
   await open(second);
-  await expect(editor).toHaveValue(original);
-  await editor.fill("Second draft");
+  await expect(editor.body).not.toContainText("draft");
+  await editor.type("Second draft");
   await open(first);
-  await expect(editor).toHaveValue("First draft");
+  await expect(editor.body).toContainText("First draft");
   await frame.getByRole("button", { name: "Discard draft…", exact: true }).click();
   await frame.getByRole("button", { name: "Discard draft", exact: true }).click();
-  await expect(editor).toHaveValue(original);
+  await expect(editor.body).not.toContainText("draft");
   await open(second);
-  await expect(editor).toHaveValue("Second draft");
+  await expect(editor.body).toContainText("Second draft");
 });
 
 test("the UI works under a path prefix in a frame, as served", { timeout: 120000 }, async (t) => {

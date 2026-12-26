@@ -8,7 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, answered, go, launchFixture, open, pick } from "./support.mjs";
+import { akm, answered, documentEditor, go, launchFixture, open, pick } from "./support.mjs";
 
 // Wiring only: each section shows what its operations return, reaches them, and shows a refusal. What the operations
 // decide (revisions, leases, staleness, write targets) is akm's and is tested there.
@@ -26,7 +26,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     page
       .getByRole("navigation", { name: "Primary navigation" })
       .getByRole("link", { name: new RegExp(`^${name}(?:\\s|$)`) });
-  const editor = () => page.getByRole("textbox", { name: /^Markdown (body|source, including optional frontmatter)$/ });
+  const editor = documentEditor(page);
   const searchBox = page.getByRole("searchbox", { name: "Search library" });
   const search = async (query) => {
     await searchBox.fill(query);
@@ -78,17 +78,18 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await expect(page.locator(".markdown")).toContainText("Verify the checksum");
     await page.screenshot({ path: path.join(screenshots, "library-desktop.png"), fullPage: true });
     await page.getByRole("link", { name: "Edit page", exact: true }).click();
-    const draft = `${await editor().inputValue()}\nHuman edit from the desktop.\n`;
-    await editor().fill(draft);
+    await editor.type("Human edit from the desktop.");
+    const draft = `${server.content}\nHuman edit from the desktop.\n`;
+    assert.equal(await editor.text(), draft);
     await writeFile(server.documentPath, `${server.content}\nConcurrent edit from another client.\n`);
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
     await expect(page.getByRole("heading", { name: "A newer version exists" })).toBeVisible();
-    assert.equal(await editor().inputValue(), draft);
+    assert.equal(await editor.text(), draft);
     await expect(page.locator(".conflict")).toContainText("Concurrent edit from another client.");
-    await editor().fill(`${draft}\nConcurrent edit from another client.\n`);
+    await editor.type("Concurrent edit from another client.");
     await page.route(
       "**/api/desktop/file/save",
       async (route) => {
@@ -107,14 +108,14 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     ]);
     await expect(page.getByRole("alert")).toContainText("The index could not be refreshed.");
     await expect(page.getByRole("heading", { name: "A newer version exists" })).toHaveCount(0);
-    await editor().fill(`${await editor().inputValue()}\nSecond edit after the warning.\n`);
+    await editor.type("Second edit after the warning.");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
     await expect(page.getByRole("heading", { name: "A newer version exists" })).toBeVisible();
     await expect(page.locator(".conflict")).toContainText("Later edit from another client.");
-    await editor().fill(`${await editor().inputValue()}\nLater edit from another client.\n`);
+    await editor.type("Later edit from another client.");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save reviewed version", exact: true }).click(),
@@ -143,7 +144,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       answered(page, "/api/documents/create-file"),
       page.getByRole("button", { name: "Create", exact: true }).click(),
     ]);
-    await editor().fill("# Desktop created\n\nA synthetic note written by the UI through AKM.\n");
+    await editor.paste("# Desktop created\n\nA synthetic note written by the UI through AKM.\n");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
