@@ -64,6 +64,11 @@ const byText: Array<[RegExp, Said]> = [
     },
   ],
   [/^(Failed to fetch|NetworkError|Load failed|fetch failed)/, { message: "AKM Desktop did not answer." }],
+  [/^Bundle \S+ is read-only: akm does not write to it/, { message: "This bundle is read only." }],
+  [
+    /^An asset is retired, not deleted/,
+    { message: "An asset is archived and not deleted, so that you can restore it from Review." },
+  ],
   [/^akm returned an invalid/, { message: "AKM Desktop gave an answer that could not be read." }],
 ];
 

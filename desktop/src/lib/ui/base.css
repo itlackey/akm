@@ -206,7 +206,7 @@
     overflow-wrap: anywhere;
   }
 
-  ::backdrop {
+  dialog::backdrop {
     background: var(--backdrop);
   }
 
