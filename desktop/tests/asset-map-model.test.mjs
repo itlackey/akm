@@ -27,12 +27,12 @@ test("the link map puts what links here on the left and what this links to on th
       ["Cross-reference (missing)", true, 0],
     ],
   );
-  // A link is named by its path inside the bundle, and says which bundle when the ref names one.
+  // A link is named as in the list of links, and says which bundle when the ref names one.
   assert.deepEqual(
     map.right[0].links.map((link) => [link.label, link.note]),
     [
-      ["knowledge/a", "shared"],
-      ["knowledge/b", ""],
+      ["A", "shared"],
+      ["B", ""],
     ],
   );
   // Every row has its own place, the count of links not returned has one too, and the middle sits halfway down.
@@ -54,7 +54,7 @@ test("similar content is marked as inferred and goes under the shorter column", 
   );
   assert.deepEqual(
     map.left.map((group) => [group.title, group.inferred, group.links[0].label, group.links[0].note]),
-    [["Similar content", true, "Shared A", "cosine 0.994"]],
+    [["Similar content", true, "Shared A", "99% similar"]],
   );
   assert.equal(map.right[0].inferred, false);
   // Nothing recorded and nothing similar is an empty map, not a crash.
@@ -69,9 +69,10 @@ test("similar content is marked as inferred and goes under the shorter column", 
   });
 });
 
-test("a long label keeps its end, which names the asset", () => {
+test("a long path keeps its end, which names the asset, and a long title its start", () => {
   assert.equal(fit("knowledge/a", 20), "knowledge/a");
   assert.equal(fit("knowledge/disk-imaging/resume-a-restore", 16), "…esume-a-restore");
+  assert.equal(fit("Resume a restore of the laptop", 16), "Resume a restor…");
 });
 
 test("a column holding only similar content is not headed as links", () => {

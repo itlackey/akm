@@ -164,14 +164,7 @@
     {#key row.name + "|" + query}<ProjectAssets {row} {query} />{/key}
   {:else if row && view === "asset"}
     <Crumbs crumbs={[all, own, { label: assetBundle || "Assets", href: appHref(returnTo) }]} />
-    {#key assetRef}<LibraryAsset
-        ref={assetRef}
-        query={new URLSearchParams()}
-        {returnTo}
-        bundles={workspace.bundles}
-        mode="search"
-        hideBack
-      />{/key}
+    {#key assetRef}<LibraryAsset ref={assetRef} {returnTo} bundles={workspace.bundles} mode="search" hideBack />{/key}
   {:else if row}
     <ProjectOverview {row} bundles={workspace.bundles} />
   {/if}

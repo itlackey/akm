@@ -5,55 +5,36 @@
 -->
 
 <script lang="ts">
+  import { nameTitle, plural } from "./format";
+  import { headerFacts } from "./library-model";
   import type { FrontmatterRead } from "./types";
   import PropertyValue from "./PropertyValue.svelte";
   let { properties, failure = "" }: { properties: FrontmatterRead | null; failure?: string } = $props();
-  const first = ["description", "tags", "project", "updated"];
-  const entries = $derived(
-    [...(properties?.entries ?? [])].sort((a, b) => {
-      const rank = (key: string) => (first.includes(key) ? first.indexOf(key) : first.length);
-      return rank(a.key) - rank(b.key);
-    }),
-  );
+  // The header says the title, the description, the tags and the date; this is what it leaves out.
+  const rest = $derived(headerFacts(properties).rest);
 </script>
 
-{#if failure}<p class="muted small properties-note" role="status">Properties are not shown: {failure}</p>
-{:else if properties?.error}<p class="notice notice-warn properties-note" role="alert">
+{#if failure}<p class="notice" role="status">Properties are not shown: {failure}</p>
+{:else if properties?.error}<p class="notice notice-warn" role="alert">
     The properties cannot be read: {properties.error.reason}{properties.error.line
       ? ` (line ${properties.error.line})`
       : ""}
   </p>
-{:else if properties?.present}<section class="properties" aria-label="Properties">
-    <dl>
-      {#each entries as entry (entry.key)}<dt>{entry.key}</dt>
-        <dd><PropertyValue value={entry.value} /></dd>{/each}
-    </dl>
+{:else if rest.length}<section aria-label="Properties">
+    <details>
+      <summary>{plural(rest.length, "more property", "more properties")}</summary>
+      <dl class="kv">
+        {#each rest as entry (entry.key)}<dt>{nameTitle(entry.key)}</dt>
+          <dd><PropertyValue value={entry.value} /></dd>{/each}
+      </dl>
+    </details>
   </section>{/if}
 
 <style>
-  .properties {
+  section {
     margin: 0 0 var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    font-size: var(--text-s);
   }
-  .properties dl {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: var(--space-1) var(--space-4);
-    margin: 0;
-  }
-  .properties dt {
-    color: var(--muted);
-    font-weight: var(--weight-medium);
-  }
-  .properties dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .properties-note {
-    margin: 0 0 var(--space-3);
+  dl {
+    padding-block: var(--space-1) var(--space-3);
   }
 </style>

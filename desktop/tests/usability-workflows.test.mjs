@@ -27,7 +27,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
 
   await t.test("narrow browsing moves focus into content and back to the same result", async () => {
     await navigate("/library/search?q=backup");
-    const result = page.locator(".library-hit-content").filter({ hasText: "restore laptop" });
+    const result = page.locator(".library-hit-content").filter({ hasText: "Restore a laptop" });
     await result.focus();
     await page.keyboard.press("Enter");
     const heading = workspace.getByRole("heading", { level: 1 });
@@ -93,7 +93,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await expect(page).toHaveURL(/\/library\/files\?/);
     await page.getByRole("link", { name: "Back to the asset", exact: true }).click();
     await workspace.getByRole("link", { name: /Search results/ }).click();
-    await expect(page.locator(".library-hit-content").filter({ hasText: "restore laptop" })).toBeFocused();
+    await expect(page.locator(".library-hit-content").filter({ hasText: "Restore a laptop" })).toBeFocused();
   });
   await t.test(
     "narrow review focuses selected detail and returns to queue; new files have no broken link",
@@ -215,7 +215,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
   });
   await t.test("phone layout: the filter panel stays inside the viewport", async () => {
     await navigate("/library/search?q=backup");
-    await page.locator("summary", { hasText: "Filters" }).click();
+    await page.locator(".search-filters > summary").click();
     const panel = await page.evaluate(() => {
       const width = document.documentElement.clientWidth;
       const outside = [...document.querySelectorAll(".filter-panel :is(select, input, button)")]
@@ -225,7 +225,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
           right: Math.round(e.getBoundingClientRect().right),
         }))
         .filter((e) => e.right > width || e.left < 0);
-      const region = document.querySelector(".search-page");
+      const region = document.documentElement;
       return { outside, sideways: region.scrollWidth - region.clientWidth };
     });
     assert.deepEqual(panel.outside, [], "every filter control is inside the viewport");
@@ -344,7 +344,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       violations.push(...results.violations.map(({ id, nodes }) => `${state}: ${id} ${nodes[0].target}`));
     };
     await navigate("/library/search?q=backup");
-    await page.locator("summary", { hasText: "Filters" }).click();
+    await page.locator(".search-filters > summary").click();
     await expect(page.locator(".filter-panel")).toBeVisible();
     await audit("filter panel open");
     await page.keyboard.press("Escape");

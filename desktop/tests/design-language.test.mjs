@@ -180,7 +180,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
 
   // The filter panel's footer is reachable without scrolling the page at the native minimum.
   await open("/library/search", ".library-hit-content");
-  await page.locator("summary", { hasText: "Filters" }).click();
+  await page.locator(".search-filters > summary").click();
   const apply = await page
     .getByRole("button", { name: "Apply filters", exact: true })
     .evaluate((e) => ({ bottom: Math.round(e.getBoundingClientRect().bottom), viewport: innerHeight }));

@@ -56,7 +56,7 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
   await expect(page.getByRole("heading", { name: /^Assets in personal$/ })).toBeVisible();
   await expect(page.getByText(/^\d+ of \d+ assets$/)).toBeVisible();
   await page
-    .getByRole("link", { name: /restore laptop/i })
+    .getByRole("link", { name: /restore a laptop/i })
     .first()
     .click();
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("notes");

@@ -24,7 +24,7 @@ test("Review: focus stays on a control after a failed write, Undo, Reopen, batch
     page.evaluate(() => document.activeElement?.textContent?.trim() || document.activeElement?.tagName);
   const button = (name) => page.getByRole("button", { name, exact: true });
   await open(page, server, `/review/${server.proposals.stale}`);
-  await expect(page.getByRole("heading", { name: "restore laptop", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Restore laptop", level: 2 })).toBeVisible();
 
   // A refused write keeps the confirmation, the input and focus on the button that confirms.
   await button("Accept…").click();
@@ -52,7 +52,7 @@ test("Review: focus stays on a control after a failed write, Undo, Reopen, batch
   );
   await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/accept$/), button("Accept change").click()]);
   const last = page.getByRole("region", { name: "Selected change" }).locator(".last");
-  await expect(last).toContainText("Last: Accepted “restore laptop”");
+  await expect(last).toContainText("Last: Accepted “Restore laptop”");
   await expect(page.locator('[data-toast="warning"]')).toContainText("Native scheduler cleanup is unverified.");
   await button("Dismiss notification").click();
   await last.getByRole("button", { name: "Undo…" }).click();
@@ -62,7 +62,7 @@ test("Review: focus stays on a control after a failed write, Undo, Reopen, batch
 
   await button("Revert…").click();
   await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/revert$/), button("Revert change").click()]);
-  await expect(last).toContainText("Last: Reverted “restore laptop”");
+  await expect(last).toContainText("Last: Reverted “Restore laptop”");
   await expect(page.locator("[data-toast]")).toHaveCount(0);
 
   // Reject, then Reopen… from the Last line; after it is reopened focus is on a shelf control.
@@ -74,11 +74,11 @@ test("Review: focus stays on a control after a failed write, Undo, Reopen, batch
   await button("Reject…").click();
   await page.getByRole("radio", { name: "Wrong" }).check({ force: true });
   await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/reject$/), button("Reject change").click()]);
-  await expect(last).toContainText("Last: Rejected “review example”");
+  await expect(last).toContainText("Last: Rejected “Review example”");
   await last.getByRole("button", { name: "Reopen…" }).click();
   await expect(button("Reopen change")).toBeFocused();
   await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/reopen$/), button("Reopen change").click()]);
-  await expect(last).toContainText("Last: Reopened “review example”");
+  await expect(last).toContainText("Last: Reopened “Review example”");
   await expect.poll(active).not.toBe("BODY");
   assert.notEqual(await active(), "BODY");
 

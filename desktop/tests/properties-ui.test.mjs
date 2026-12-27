@@ -61,22 +61,21 @@ const open = (page, bundle, folder, name, ref) =>
     `/library/files?${new URLSearchParams({ bundle, path: folder, file: `${folder}/${name}`, ref, open: "1" })}`,
   );
 
-test("every kind shows its frontmatter under the title, the keys that find it first, and Source is the whole file", async (t) => {
+test("every kind shows its description, tags and date in the header, the other keys under it, and Source is the whole file", async (t) => {
   const { app, page } = await readingSession(t);
   await open(page, "personal", "lessons", "restore-order.md", "personal//lessons/restore-order");
   const properties = page.getByRole("region", { name: "Properties" });
-  await expect(properties).toContainText("Restore in order");
-  await expect(properties).toContainText("custom_key");
+  const header = page.locator(".files-inspector .page-header");
+  await expect(header).toContainText("Restore in order");
+  await expect(header).toContainText("Tags: backup, restore");
+  await expect(header).toContainText("Updated ");
   await expect(properties).toContainText("kept as written");
-  await expect(properties).toContainText("backup, restore");
-  const keys = await properties.locator("dt").allTextContents();
   assert.deepEqual(
-    keys.slice(0, 4),
-    ["description", "tags", "updated", "when_to_use"],
-    "description, tags and updated come first",
+    (await properties.locator("dt").allTextContents()).sort(),
+    ["Custom key", "When to use"],
+    "what the header says is not said again",
   );
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("button", { name: "Source", exact: true }).click();
+  await page.getByRole("link", { name: "Source", exact: true }).click();
   const source = page.getByRole("group", { name: "Source" });
   assert.equal((await source.innerText()).trim(), lesson.trim(), "the source is the whole file, frontmatter included");
   // A workflow reads with its steps.
@@ -111,7 +110,7 @@ test("another adapter's bundle shows its properties, and a frontmatter that does
     await app.call("/api/documents/frontmatter", { bundle, path: file, content });
   await open(page, "claude", "commands", "review.md", "claude//commands/review");
   // Another adapter's bundle reads the same: akm reads the frontmatter and the page is Markdown.
-  await expect(page.getByRole("region", { name: "Properties" })).toContainText("Review a change");
+  await expect(page.locator(".files-inspector .page-header")).toContainText("Review a change");
   await expect(page.locator(".document-body")).toContainText("Look at the diff.");
   await go(
     page,
@@ -125,12 +124,12 @@ test("another adapter's bundle shows its properties, and a frontmatter that does
     )
   ).body.data.error;
   assert.ok(broken.reason);
-  await expect(page.getByRole("alert").filter({ hasText: "The properties cannot be read" })).toContainText(
-    broken.reason,
-  );
-  await expect(page.getByRole("alert").filter({ hasText: "The properties cannot be read" })).toContainText(
-    `line ${broken.line}`,
-  );
+  // Said once: why search does not find the file is the same reason.
+  const why = page.locator(".files-inspector .notice");
+  await expect(why).toHaveCount(1);
+  await expect(why).toContainText("akm could not read this file as an asset");
+  await expect(why).toContainText(broken.reason);
+  await expect(why).toContainText(`line ${broken.line}`);
 });
 
 const edit = (page, ref, bundle, folder, name) =>

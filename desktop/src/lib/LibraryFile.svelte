@@ -7,71 +7,79 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { apiPost, appHref } from "./client";
-  import { libraryRead } from "./library-model";
-  import Icon from "./Icon.svelte";
+  import { explain } from "./messages";
+  import { headerFacts, libraryRead } from "./library-model";
   import Markdown from "./Markdown.svelte";
+  import AssetHeader from "./ui/AssetHeader.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
-  import PageHeader from "./ui/PageHeader.svelte";
+  import Notice from "./ui/Notice.svelte";
   import Properties from "./Properties.svelte";
   import type { FrontmatterRead, Source, TextCheck } from "./types";
-  let {
-    bundle,
-    file,
-    returnTo,
-    folderHref = "",
-  }: { bundle: string; file: string; returnTo: string; folderHref?: string } = $props();
+  let { bundle, file, returnTo }: { bundle: string; file: string; returnTo: string } = $props();
   let source = $state<Source | null>(null),
-    error = $state(""),
+    error = $state<unknown>(null),
     properties = $state<FrontmatterRead | null>(null),
     propertiesFailure = $state(""),
     unreadable = $state<TextCheck["unreadable"]>();
+  const facts = $derived(headerFacts(properties));
+  /** Why search does not find this file. */
+  const refused = $derived(source?.ref ? undefined : unreadable);
   const controller = new AbortController();
-  onMount(() => {
-    libraryRead("/desktop/file", { bundle, file }, controller.signal)
-      .then(async (value) => {
-        source = value;
+  // Everything the page needs is read before any of it is drawn, so what is on screen does not move.
+  async function load() {
+    error = null;
+    try {
+      const read = await libraryRead("/desktop/file", { bundle, file }, controller.signal);
+      const at = { bundle, path: file, content: read.content };
+      const [checked, found] = await Promise.all([
         // Why akm does not index this file, when it is an asset it could not read: akm's own reason.
-        void apiPost("/documents/check", { bundle, path: file, content: value.content })
-          .then((checked) => (unreadable = checked.unreadable))
-          .catch(() => undefined);
-        try {
-          properties = await apiPost("/documents/frontmatter", { bundle, path: file, content: value.content });
-        } catch (cause) {
-          if (!controller.signal.aborted) propertiesFailure = (cause as Error).message;
-        }
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) error = cause.message;
-      });
-  });
+        apiPost("/documents/check", at).catch(() => null),
+        apiPost("/documents/frontmatter", at).catch((cause: Error) => cause),
+      ]);
+      if (controller.signal.aborted) return;
+      unreadable = checked?.unreadable;
+      if (found instanceof Error) propertiesFailure = found.message;
+      else properties = found;
+      source = read;
+    } catch (cause) {
+      if (!controller.signal.aborted) error = cause;
+    }
+  }
+  onMount(load);
   onDestroy(() => controller.abort());
 </script>
 
-<PageHeader level={2} title={file.split("/").at(-1) ?? file}>
-  {#snippet actions()}{#if folderHref}<a class="btn btn-quiet" href={appHref(folderHref)}>Back to folder</a
-      >{/if}{#if source?.actions.edit.allowed}<a
-        class="btn btn-secondary"
-        href={appHref("/library/edit?" + new URLSearchParams({ bundle, file, returnTo }))}><Icon name="edit" /> Edit</a
-      >{:else if source}<button class="btn btn-secondary" aria-disabled="true" aria-describedby="edit-reason"
-        ><Icon name="edit" /> Edit</button
-      >{/if}{/snippet}
-  {#if source}<span>File in {bundle}{source.ref ? "" : ", not in the search index"}</span>
-    {#if !source.actions.edit.allowed}<span id="edit-reason">{source.actions.edit.reason}</span>{/if}{/if}
-</PageHeader>
-{#if error}<ErrorBlock title="The file could not load" {error} />
+<AssetHeader
+  level={2}
+  title={file.split("/").at(-1) ?? file}
+  description={facts.description}
+  edit={source
+    ? {
+        href: appHref("/library/edit?" + new URLSearchParams({ bundle, file, returnTo })),
+        allowed: source.actions.edit.allowed,
+        reason: source.actions.edit.allowed ? "" : explain(source.actions.edit.reason).message,
+      }
+    : undefined}
+>
+  {#if source && !source.ref}<span>Not in the search index</span>{/if}
+  {#if facts.updated}<span>Updated {facts.updated}</span>{/if}
+  {#if facts.tags}<span>Tags: {facts.tags}</span>{/if}
+</AssetHeader>
+{#if error}<ErrorBlock title="The file could not load" {error} retry={load} />
 {:else if source}
-  {#if unreadable && !source.ref}<p class="notice notice-warn reason" role="status">
-      akm could not read this file as an asset, so search does not find it. {unreadable.reason}{unreadable.line
-        ? ` (line ${unreadable.line})`
-        : ""}
-    </p>{/if}
-  <Properties {properties} failure={propertiesFailure} />
+  {#if refused}<div role="status">
+      <Notice tone="warn">
+        <p>akm could not read this file as an asset, so search does not find it.</p>
+        <p class="reason">{refused.reason}{refused.line ? ` (line ${refused.line})` : ""}</p>
+      </Notice>
+    </div>{/if}
+  {#if !refused || !properties?.error}<Properties {properties} failure={propertiesFailure} />{/if}
   {#if properties?.markdown}<Markdown
       content={source.content}
       bodyStart={properties.bodyStart}
       ref={source.ref ?? ""}
-    />{:else if properties || propertiesFailure}<pre class="code">{source.content}</pre>{/if}
+    />{:else}<pre class="code">{source.content}</pre>{/if}
 {:else}<Loading label="Opening the file…" rows={8} />{/if}
 
 <style>

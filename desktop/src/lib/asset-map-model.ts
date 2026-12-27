@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { nameTitle } from "./format.ts";
 import { linkLabel } from "./link-kinds.ts";
 
 /** One asset in the middle, what links to it on the left, what it links to on the right: rows for the link map to draw. */
@@ -33,7 +34,6 @@ export interface AssetMap {
 const HEAD = 24;
 const ROW = 26;
 const GAP = 14;
-const name = (ref: string) => ref.split("//").at(-1) ?? ref;
 const bundle = (ref: string) => (ref.includes("//") ? (ref.split("//")[0] ?? "") : "");
 
 /** Give each group and link its vertical place, and return the column's height. */
@@ -82,7 +82,12 @@ export function assetMap(
       y: 0,
       inferred: false,
       missing,
-      links: group.refs.map((ref) => ({ ref, label: name(ref), note: bundle(ref), y: 0 })),
+      links: group.refs.map((ref) => ({
+        ref,
+        label: missing ? (ref.split("//").at(-1) ?? ref) : nameTitle(ref),
+        note: bundle(ref),
+        y: 0,
+      })),
       more: Math.max(0, group.total - group.refs.length),
       moreY: 0,
     });
@@ -101,8 +106,8 @@ export function assetMap(
       missing: false,
       links: fresh.map((match) => ({
         ref: match.ref,
-        label: match.title || name(match.ref),
-        note: `cosine ${match.cosine.toFixed(3)}`,
+        label: match.title || nameTitle(match.ref),
+        note: `${Math.round(match.cosine * 100)}% similar`,
         y: 0,
       })),
       more: 0,
@@ -120,7 +125,9 @@ export function assetMap(
   };
 }
 
-/** A label cut to `max` characters, keeping its end: the last part of a path is the part that names the asset. */
+/** A label cut to `max` characters. A title keeps its start; a path keeps its end, the part that names the asset. */
 export function fit(text: string, max: number): string {
-  return text.length <= max ? text : `…${text.slice(text.length - Math.max(1, max - 1))}`;
+  if (text.length <= max) return text;
+  const kept = Math.max(1, max - 1);
+  return text.includes("/") ? `…${text.slice(-kept)}` : `${text.slice(0, kept)}…`;
 }

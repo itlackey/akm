@@ -35,12 +35,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await response;
   };
   const openResult = (text) =>
-    page
-      .getByRole("region", { name: "Search results" })
-      .getByRole("link")
-      .filter({ hasText: text.replaceAll("-", " ") })
-      .first()
-      .click();
+    page.getByRole("region", { name: "Search results" }).getByRole("link").filter({ hasText: text }).first().click();
   /** Answer the next call to `pattern` with an error, as the server would. */
   const refuse = (pattern, status, code, error) =>
     page.route(pattern, (route) => route.fulfill({ status, json: { ok: false, code, error } }), { times: 1 });
@@ -62,10 +57,13 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     "Library: related assets list a stored-embedding match with its score (before any edit re-indexes it)",
     async () => {
       await go(page, `/library/asset?ref=${encodeURIComponent(server.refs.document)}`);
-      await page.getByRole("button", { name: "Related assets", exact: true }).click();
-      await page.getByRole("button", { name: "Similar", exact: true }).click();
-      await expect(page.locator(".related-list")).toContainText("Shared backup");
-      await expect(page.locator(".score")).toContainText("0.99");
+      await page.getByRole("link", { name: "Related", exact: true }).click();
+      await page.getByRole("button", { name: "Find similar", exact: true }).click();
+      const match = page
+        .getByRole("region", { name: "Similar assets" })
+        .getByRole("listitem")
+        .filter({ hasText: "Shared backup" });
+      await expect(match).toContainText("99% similar, knowledge in shared");
       await go(page, "/library/search");
     },
   );
@@ -74,7 +72,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await nav("Library").click();
     await expect(page).toHaveURL(/\/library\/search/);
     await search("backup");
-    await openResult("restore-laptop");
+    await openResult("Restore a laptop");
     await expect(page.locator(".markdown")).toContainText("Verify the checksum");
     await page.screenshot({ path: path.join(screenshots, "library-desktop.png"), fullPage: true });
     await page.getByRole("link", { name: "Edit", exact: true }).click();
@@ -130,7 +128,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   await t.test("Library: a read-only bundle's asset cannot be edited", async () => {
     await go(page, "/library/search");
     await search("vendor-backup");
-    await openResult("vendor-backup");
+    await openResult("Vendor backup");
     await expect(page.locator(".markdown")).toContainText("Use the vendor tool.");
     await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
   });
@@ -213,13 +211,13 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       "no longer pending",
     );
     await expect(page.getByRole("textbox", { name: "Details" })).toHaveValue(/verify the evidence/);
-    await expect(page.getByRole("heading", { name: "review example", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Review example", exact: true })).toBeVisible();
     await Promise.all([
       answered(page, /^\/api\/proposals\/[^/]+\/reject$/),
       page.getByRole("button", { name: "Reject change", exact: true }).click(),
     ]);
     // The next proposal opens by itself, and the Last line (no toast, no Dismiss step) says what was rejected, with Reopen….
-    await expect(page.getByRole("heading", { name: "review example", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Review example", exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("region", { name: "Selected change" }).getByRole("heading", { level: 2 }),
     ).toBeFocused();
@@ -236,7 +234,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       page.getByRole("button", { name: "Accept change", exact: true }).click(),
     ]);
     await expect(
-      page.getByRole("region", { name: "Selected change" }).getByText(/^Last: Accepted “recovery checklist”/),
+      page.getByRole("region", { name: "Selected change" }).getByText(/^Last: Accepted “Recovery checklist”/),
     ).toBeVisible();
     assert.match(
       await readFile(path.join(server.root, "personal/knowledge/recovery-checklist.md"), "utf8"),
@@ -447,8 +445,8 @@ test("Library: the link map draws an asset's recorded links, both ways, and foll
   page.on("pageerror", (error) => errors.push(error.message));
   const map = page.getByRole("group", { name: /^Links of / });
   const openMap = async () => {
-    await page.getByRole("button", { name: "Related assets", exact: true }).click();
-    await page.getByRole("button", { name: "Link map", exact: true }).click();
+    await page.getByRole("link", { name: "Related", exact: true }).click();
+    await page.getByRole("button", { name: "Map", exact: true }).click();
   };
   await open(page, server, `/library/asset?ref=${encodeURIComponent("personal//knowledge/recovery-index")}`);
   await openMap();
@@ -457,12 +455,12 @@ test("Library: the link map draws an asset's recorded links, both ways, and foll
   await expect(map).toContainText("Cross-reference (missing)");
   await expect(map).toContainText("knowledge/not-written-yet");
   await expect(map.getByRole("link")).toHaveCount(1);
-  await map.getByRole("link", { name: "Cross-reference: knowledge/restore-laptop", exact: true }).click();
+  await map.getByRole("link", { name: "Cross-reference: Restore laptop", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Restore a laptop", exact: true })).toBeVisible();
   // From the other end the same link is on the left.
   await openMap();
   await expect(map).toContainText("Linked from");
-  await expect(map.getByRole("link", { name: "Cross-reference: knowledge/recovery-index", exact: true })).toBeVisible();
+  await expect(map.getByRole("link", { name: "Cross-reference: Recovery index", exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
 });
 
@@ -508,8 +506,7 @@ test("an asset whose improvement read fails says why, not only that the context 
     }),
   );
   await open(page, server, `/library/search?ref=${encodeURIComponent(server.refs.document)}`);
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("link", { name: "Details", exact: true }).click();
   await expect(page.getByText("This history could not load. Synthetic improve read failure.")).toBeVisible();
 });
 

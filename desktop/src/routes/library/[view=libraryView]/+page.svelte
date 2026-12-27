@@ -20,7 +20,10 @@
   const section = $derived(
     inFiles ||
       view === "map" ||
-      (view !== "asset" && !query.has("ref") && query.getAll("compare").length !== 2 && query.get("tab") !== "misses"),
+      (view !== "asset" &&
+        !query.has("ref") &&
+        query.getAll("compare").filter(Boolean).length !== 2 &&
+        query.get("tab") !== "misses"),
   );
   // Each tab returns to the search or the folder it was left at. This page stays while the views change.
   let last = $state({ search: "/library/search", files: "" });
