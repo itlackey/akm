@@ -222,6 +222,10 @@
   .markdown-editor :global(.md-marker.md-lang) {
     opacity: 1;
   }
+  /* Its 13px is not a size of the type scale. */
+  .markdown-editor :global(:is(.code-rail, .code-lang-search input)) {
+    font-size: var(--text-s);
+  }
   /* The gutter holds the drag handles; a click in it, or below the last line, is the editor's. */
   .markdown-editor {
     --gutter: var(--space-5);
