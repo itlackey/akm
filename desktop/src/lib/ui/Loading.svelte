@@ -27,7 +27,7 @@
     display: grid;
     gap: var(--space-3);
     max-inline-size: var(--reading-max);
-    padding-block: var(--space-2);
+    padding-block-end: var(--space-2);
   }
   .row {
     block-size: var(--space-5);
