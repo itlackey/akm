@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { PostResult } from "./client";
+import { nameTitle } from "./format.ts";
 import type { Proposal, ProposalDetail, ProposalQueue } from "./types";
 
 export type ReviewQueue = ProposalQueue;
@@ -27,19 +28,62 @@ export function refParts(ref: string): { asset: string; bundle: string } {
   const at = ref.indexOf("//");
   return at < 0 ? { asset: ref, bundle: "" } : { asset: ref.slice(at + 2), bundle: ref.slice(0, at) };
 }
-/** Where an asset is kept, without its name: "knowledge/laptops in personal". */
-export function conceptLocation(ref: string): string {
+/** What an asset is and where, as Library says it: "Knowledge in personal", then its folder where that says more. */
+export function conceptLocation(ref: string, type?: string | null): string {
   const { asset, bundle } = refParts(ref);
-  return [asset.slice(0, Math.max(0, asset.lastIndexOf("/"))), bundle].filter(Boolean).join(" in ");
+  const folders = asset.split("/").slice(0, -1);
+  const kind = nameTitle(type || (folders[0] ?? ""));
+  return [[kind, bundle].filter(Boolean).join(" in "), folders.length > 1 ? folders.join("/") : ""]
+    .filter(Boolean)
+    .join(", ");
+}
+/** How a change came to be, from the word akm keeps for it. A word Desktop does not know stays as it is. */
+export function changeSource({ source, ownChange }: { source: string; ownChange?: boolean }): string {
+  // What a person did themselves has the source word of a suggestion.
+  if (ownChange) return source === "feedback" ? "Corrected by hand" : "Archived by hand";
+  return changeSources[source] ?? nameTitle(source);
+}
+const changeSources: Record<string, string> = {
+  propose: "Suggested by an agent",
+  extract: "Found in an agent session",
+  feedback: "Correction from feedback",
+  reflect: "Rewritten in an improve run",
+  distill: "Learned in an improve run",
+  consolidate: "Drawn from a memory in an improve run",
+  "consolidate-pair": "Duplicate found in an improve run",
+  "schema-repair": "Repaired in an improve run",
+};
+/** What became of a decided change, on one line: "Accepted", "Rejected, stale", "Rejected, wrong: the port is 5433". */
+export function outcomeLine(status: string, reason: string): string {
+  if (status !== "rejected" || !reason) return changeStatus(status);
+  const choice = rejectionChoices.find((one) => reason === one || reason.startsWith(`${one}: `));
+  const details = choice ? reason.slice(choice.length + 2) : reason;
+  return [`Rejected${choice && choice !== "Other" ? `, ${choice.toLowerCase()}` : ""}`, details]
+    .filter(Boolean)
+    .join(": ");
+}
+/**
+ * Why akm does not accept a change that is out of date, and whether editing the asset is a way on; null when it is not
+ * out of date.
+ */
+export function outOfDate({ proposal, diff }: ProposalDetail): { why: string; edit: boolean } | null {
+  if (!proposal.stale) return null;
+  const since = "after this change was suggested, so akm does not accept it.";
+  if (proposal.isRetire) return { why: `The asset, or the one that replaces it, was changed ${since}`, edit: false };
+  if (diff?.isNew) return { why: `The asset was removed ${since}`, edit: false };
+  const added = proposal.changes[0]?.op === "create";
+  return { why: `${added ? "An asset with this name was added" : "The asset was changed"} ${since}`, edit: true };
 }
 export function rejectionReason(choice: string, details: string): string {
   return [choice, details.trim()].filter(Boolean).join(": ");
 }
-export function rejectionError(choice: string, details: string): string {
-  if (!details.trim() && (!choice || choice === "Other"))
-    return "Choose a reason, or write one below. Other needs a written reason.";
-  if (rejectionReason(choice, details).length > 2000) return "The reason can be at most 2,000 characters.";
-  return "";
+/** What a rejection still needs, and at which field; null when it has a reason. */
+export function rejectionError(choice: string, details: string): { field: "choice" | "details"; text: string } | null {
+  if (!choice && !details.trim()) return { field: "choice", text: "Choose a reason, or write one below." };
+  if (choice === "Other" && !details.trim()) return { field: "details", text: "Write the reason." };
+  if (rejectionReason(choice, details).length > 2000)
+    return { field: "details", text: "The reason can be at most 2,000 characters." };
+  return null;
 }
 export function proposalHref(id: string, query: URLSearchParams): string {
   const params = new URLSearchParams(query);
@@ -179,7 +223,7 @@ export function queueState(queue: Pick<ProposalQueue, "proposals" | "totalCount"
 /** What a batch left: the ids it decided, the failures with their reasons, and the selection that remains (the failures). */
 export interface BatchOutcome {
   done: string[];
-  failed: Array<{ id: string; ref?: string; error: string; code?: string }>;
+  failed: Array<{ id: string; error: string; code?: string }>;
   selected: string[];
 }
 /** An id the result does not mention was not reported decided, so it stays selected as a failure. */
@@ -194,10 +238,8 @@ export function batchOutcome(
     const r = byId.get(id);
     if (r?.ok) done.push(id);
     else {
-      const ref = record(r).ref;
       failed.push({
         id,
-        ...(typeof ref === "string" && ref ? { ref } : {}),
         error: r?.error ?? "akm did not report a result for this change.",
         ...(r?.code ? { code: r.code } : {}),
       });

@@ -8,9 +8,12 @@ import {
   acceptWarnings,
   activityReturn,
   batchOutcome,
+  changeSource,
   clip,
   conceptLocation,
   nextAfterDecision,
+  outcomeLine,
+  outOfDate,
   proposalHref,
   proposalReason,
   queueState,
@@ -27,9 +30,11 @@ test("review helpers preserve route filters and bound composed rejection reasons
   const href = proposalHref("id/with space", params);
   assert.equal(href, "/review/id%2Fwith%20space?source=reflect&age=older");
   assert.equal(rejectionReason("Stale", "  verify target  "), "Stale: verify target");
-  assert.equal(rejectionError("Stale", ""), "");
-  assert.match(rejectionError("Other", ""), /Choose a reason/);
-  assert.match(rejectionError("Wrong", "a".repeat(2000)), /2,000/);
+  assert.equal(rejectionError("Stale", ""), null);
+  assert.equal(rejectionError("", "Not the port we use."), null);
+  assert.deepEqual(rejectionError("", " "), { field: "choice", text: "Choose a reason, or write one below." });
+  assert.equal(rejectionError("Other", "").field, "details");
+  assert.match(rejectionError("Wrong", "a".repeat(2000)).text, /2,000/);
   // An accept says nothing about Git unless the commit it should have made failed; a batch says each thing once.
   const saved = { ok: true, commit: { committed: true, sha: "1234567890" } };
   assert.deepEqual(acceptWarnings([saved, { ok: true, commit: { committed: false, reason: "not-git" } }]), []);
@@ -116,11 +121,46 @@ test("upstream diff retains alignment, changed-word marks, escaping and safety f
   assert.match(truncated.markup.text, /plain diff is shown/);
 });
 
-test("queue locations distinguish same-named concepts without inventing physical paths", () => {
-  assert.equal(conceptLocation("personal//knowledge/laptops/recovery"), "knowledge/laptops in personal");
-  assert.equal(conceptLocation("personal//knowledge/servers/recovery"), "knowledge/servers in personal");
+test("queue locations say type and bundle as Library does, and tell same-named concepts apart by folder", () => {
+  assert.equal(conceptLocation("personal//knowledge/recovery", "knowledge"), "Knowledge in personal");
+  assert.equal(conceptLocation("personal//memories/recovery", "memory"), "Memory in personal");
+  assert.equal(
+    conceptLocation("personal//knowledge/laptops/recovery", "knowledge"),
+    "Knowledge in personal, knowledge/laptops",
+  );
+  // Without a type from akm, the ref's folder says it.
+  assert.equal(conceptLocation("personal//knowledge/recovery"), "Knowledge in personal");
   assert.equal(conceptLocation("personal//recovery"), "personal");
-  assert.equal(conceptLocation("knowledge/recovery"), "knowledge");
+  assert.equal(conceptLocation("knowledge/recovery"), "Knowledge");
+});
+
+test("the source of a change is said in words, and one Desktop does not know stays readable", () => {
+  assert.equal(changeSource({ source: "propose" }), "Suggested by an agent");
+  assert.equal(changeSource({ source: "consolidate-pair", ownChange: false }), "Duplicate found in an improve run");
+  assert.equal(changeSource({ source: "distill_quality_rejected" }), "Distill quality rejected");
+  // What a person did themselves is never put down to an agent.
+  assert.equal(changeSource({ source: "propose", ownChange: true }), "Archived by hand");
+  assert.equal(changeSource({ source: "feedback", ownChange: true }), "Corrected by hand");
+});
+
+test("a rejection is said on one line, whoever wrote its reason", () => {
+  assert.equal(outcomeLine("accepted", ""), "Accepted");
+  assert.equal(outcomeLine("rejected", ""), "Rejected");
+  assert.equal(outcomeLine("rejected", "Stale"), "Rejected, stale");
+  assert.equal(outcomeLine("rejected", "Wrong: the port is 5433"), "Rejected, wrong: the port is 5433");
+  assert.equal(outcomeLine("rejected", "Other: PG 15 only"), "Rejected: PG 15 only");
+  assert.equal(outcomeLine("rejected", "PG 15 only"), "Rejected: PG 15 only");
+});
+
+test("a change that is out of date says why, and whether editing the asset is a way on", () => {
+  const change = (over, diff = {}) =>
+    outOfDate({ proposal: { stale: true, changes: [{ op: "update" }], ...over }, diff });
+  assert.equal(change({ stale: false }), null);
+  assert.match(change({}).why, /^The asset was changed after/);
+  assert.equal(change({}).edit, true);
+  assert.match(change({ changes: [{ op: "create" }] }).why, /^An asset with this name was added after/);
+  assert.deepEqual(change({}, { isNew: true }).edit, false);
+  assert.match(change({ isRetire: true, changes: [{ op: "delete" }] }).why, /^The asset, or the one that replaces it,/);
 });
 
 test("after a decision the next proposal is the next remaining one in queue order", () => {
@@ -207,14 +247,14 @@ test("a batch keeps its failures selected and inspectable, and an unreported id 
   const outcome = batchOutcome(["a", "b", "c", "d"], {
     results: [
       { id: "a", ok: true },
-      { id: "b", ok: false, ref: "p//k/b", error: "Not pending", code: "PROPOSAL_NOT_PENDING" },
+      { id: "b", ok: false, error: "Not pending", code: "PROPOSAL_NOT_PENDING" },
       { id: "c", ok: true },
     ],
   });
   assert.deepEqual(outcome.done, ["a", "c"]);
   assert.deepEqual(outcome.selected, ["b", "d"]);
   assert.deepEqual(outcome.failed, [
-    { id: "b", ref: "p//k/b", error: "Not pending", code: "PROPOSAL_NOT_PENDING" },
+    { id: "b", error: "Not pending", code: "PROPOSAL_NOT_PENDING" },
     { id: "d", error: "akm did not report a result for this change." },
   ]);
   assert.deepEqual(batchOutcome(["a"], {}).selected, ["a"]);

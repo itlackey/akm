@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { appHref } from "./client";
+  import { appHref, title } from "./client";
   import { plural } from "./format";
   import { record, rows, text } from "./review-model";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
@@ -32,7 +32,7 @@
 </script>
 
 {#if remarks.length}<section>
-    <h3>{plural(remarks.length, "remark")} from the checks</h3>
+    <h3>{plural(remarks.length, "remark")} from the format checks</h3>
     <ul>
       {#each remarks as finding}<li>{text(finding.message)}</li>{/each}
     </ul>
@@ -40,7 +40,8 @@
 {#if p.retirement}<section>
     <h3>What replaces it</h3>
     <p>
-      {#if successor}<a href={assetHref(successor)}>{successor}</a> stays{typeof retirement.cosine === "number"
+      {#if successor}<a href={assetHref(successor)}>{title({ title: p.retirement.successorTitle, ref: successor })}</a>
+        stays{typeof retirement.cosine === "number"
           ? `. The two are ${Math.round(retirement.cosine * 100)}% similar`
           : ""}.{:else}Nothing.{/if}
     </p>
@@ -73,6 +74,8 @@
     <dd class="mono">{p.ref}</dd>
     <dt>Suggested</dt>
     <dd><Time value={p.createdAt} /></dd>
+    <dt>Source</dt>
+    <dd class="mono">{p.source}</dd>
     {#if p.sourceRun}<dt>From run</dt>
       <dd class="mono">{p.sourceRun}</dd>{/if}
     {#if judge}<dt>Judge</dt>

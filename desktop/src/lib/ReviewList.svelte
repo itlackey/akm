@@ -8,9 +8,9 @@
   import { appHref, title, toggleSelection } from "./client";
   import { number, plural } from "./format";
   import {
-    changeStatus,
     conceptLocation,
     outcomeClasses,
+    outcomeLine,
     proposalHref,
     record,
     text,
@@ -96,11 +96,10 @@
             ><Time value={recent ? text(record(p.review).decidedAt ?? p.updatedAt, "") : p.waitingSince} /></span
           ><span class="about"
             >{recent
-              ? changeStatus(p.status) +
-                (p.status === "rejected" && record(p.review).reason ? `: ${text(record(p.review).reason)}` : "")
+              ? outcomeLine(p.status, text(record(p.review).reason, ""))
               : p.isRetire
                 ? "Archives the asset"
-                : conceptLocation(p.ref)}</span
+                : conceptLocation(p.ref, p.type)}</span
           ></a
         >
       </li>{/each}

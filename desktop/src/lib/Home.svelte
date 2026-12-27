@@ -103,7 +103,9 @@
         <ul class="home-changes" {@attach rowLinks}>
           {#each queue.proposals as change (change.id)}<li>
               <a href={appHref(`/review/${encodeURIComponent(change.id)}`)} title={change.ref}>{title(change)}</a>
-              <span class="home-where">{change.isRetire ? "Archives the asset" : conceptLocation(change.ref)}</span>
+              <span class="home-where"
+                >{change.isRetire ? "Archives the asset" : conceptLocation(change.ref, change.type)}</span
+              >
               <Time value={change.waitingSince} />
             </li>{/each}
         </ul>

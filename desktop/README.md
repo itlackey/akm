@@ -44,7 +44,8 @@ Until there is a library, the app opens on Setup, and the sections that need a l
   Create, edit and delete them directly; values and edits stay in memory only,
   never in retained drafts. Leaving unsaved edits asks before discarding them.
 - **Review:** read a suggested change and why akm suggested it, then accept or reject it; the next one opens by
-  itself. Replacing an asset and rejecting can be undone from the message that follows. Recent decisions shows who
+  itself. The message that follows offers Revert after replacing an asset and Undo after rejecting. A change whose
+  asset was changed since is out of date: it can be rejected, or the asset edited. Recent decisions shows who
   decided and what each change did, and can revert or reopen it. Batch decisions keep each outcome.
 - **Activity:** Health lists what needs attention, each with its next step, and
   folds the checks that pass. Runs is one list of every task, workflow and

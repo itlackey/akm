@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { afterNavigate } from "$app/navigation";
   import { onDestroy, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { api, ApiError, apiPost, apiState, appHref, title, toggleSelection } from "./client";
@@ -25,6 +26,7 @@
     activityReturn,
     ageBands,
     batchOutcome,
+    changeSource,
     decided,
     nextAfterDecision,
     proposalHref,
@@ -84,9 +86,11 @@
   let details = $state("");
   let failure = $state<{ action: Decision; error: unknown } | null>(null);
   /** What a batch could not decide; it stays until it is dismissed. */
-  let report = $state<(BatchOutcome & { action: Decision }) | null>(null);
+  let report = $state<(BatchOutcome & { action: Decision; titles: Map<string, string>; warnings: string[] }) | null>(
+    null,
+  );
   let refreshed = $state("");
-  /** The last decision that can be taken back, for the key that does what the toast's Undo does. */
+  /** The last decision that can be taken back, for the key that does what the toast's button does. */
   let last: { action: Decision; target: ReviewProposal } | null = null;
 
   let region = $state<HTMLElement>();
@@ -112,6 +116,8 @@
       detail.diff.before === detail.diff.after
     ),
   );
+  /** The asset changed after the change was suggested: akm refuses the accept, and the change says what to do. */
+  const stale = $derived(!!detail?.proposal.stale);
   /** akm keeps what an accept replaces, so replacing an asset can be undone and adding one cannot. */
   const undoable = $derived(!!detail?.diff && !detail.diff.isNew);
   const layout = $derived(query.get("layout") === "side" ? ("side" as const) : ("inline" as const));
@@ -148,13 +154,16 @@
       details = "";
       if (next) {
         void open(next);
-        // The list it was opened from has given way to it.
-        if (stacked.current) void focusOpen();
       } else {
         ++detailGeneration;
         if (previous && stacked.current) void focusRow(previous);
       }
     });
+  });
+  // A link to a change, the row of the open one included, leads to its title and from there to its buttons; so do Back
+  // and Forward.
+  afterNavigate(({ type }) => {
+    if ((type === "link" || type === "popstate") && id) void focusOpen();
   });
   onDestroy(() => {
     destroyed = true;
@@ -185,10 +194,19 @@
       const next = await api(`/proposals/${encodeURIComponent(proposal)}`);
       if (generation !== detailGeneration) return;
       detail = next;
+      follow(next.proposal.status !== "pending");
       if (arriving) arrival = window.setTimeout(() => (arriving = false), 500);
     } catch (error) {
       if (generation === detailGeneration) detailError = error;
     }
+  }
+  /** An address that names a change opens the tab the change is in, with its row marked. */
+  function follow(isDecided: boolean) {
+    if (!id || isDecided === recent) return;
+    const params = new URLSearchParams(query);
+    for (const key of ["status", "source", "age", "week", "class"]) params.delete(key);
+    if (isDecided) params.set("status", "recent");
+    void navigate(proposalHref(id, params), true);
   }
   /** Reading starts at the title of the change just opened, or at the page's own when none is left. */
   async function focusOpen() {
@@ -230,12 +248,13 @@
       : detail
         ? [detail.proposal]
         : [];
-    if (busy || !targets.length || (action === "accept" && !many && arriving)) return;
+    if (busy || !targets.length || (action === "accept" && !many && (arriving || stale))) return;
     failure = null;
     if (!many && (action === "reopen" || (action === "accept" && undoable))) {
       void decideNow(action, targets[0]!);
       return;
     }
+    if (action === "reject" && stale && !many && !choice) choice = "Stale";
     if (action === "reject" && noop && !many && !choice) {
       choice = "Other";
       details = "The change is already in the asset.";
@@ -275,7 +294,17 @@
         queue = await fetchQueue();
       },
     );
-    if (result.status === "failed") throw result.error;
+    if (result.status === "failed") {
+      if (!(result.error instanceof ApiError && result.error.code === "PROPOSAL_STALE")) throw result.error;
+      // The asset changed after this page read it. The page says so now, with what to do.
+      asking = null;
+      await open(target.id);
+      if (!stale) throw result.error;
+      scroller?.scrollTo({ top: 0 });
+      await tick();
+      region?.querySelector<HTMLElement>("[data-stale]")?.focus();
+      return;
+    }
     settled(result.refreshError);
     if (recent) {
       // The decision changed what there is to show of it, not where it is.
@@ -295,10 +324,13 @@
       async (receipt) => {
         const outcome = batchOutcome(ids, receipt);
         const warnings = action === "accept" ? acceptWarnings(receipt.results ?? []) : [];
-        report = outcome.failed.length ? { ...outcome, action } : null;
+        report = outcome.failed.length
+          ? { ...outcome, action, warnings, titles: new Map(targets.map((p) => [p.id, title(p)])) }
+          : null;
         selected = outcome.selected;
         last = null;
-        if (outcome.done.length)
+        // What was left behind is said on the page, with the rest of the outcome.
+        if (!report)
           showToast({
             kind: warnings.length ? "warning" : "success",
             key: "decision",
@@ -352,10 +384,10 @@
       key: "decision",
       title: `${title(target)} ${decided[action]}`,
       detail: warnings.join(" "),
-      ...(back ? { action: { label: "Undo", run: takeBack } } : {}),
+      ...(back ? { action: { label: back === "revert" ? "Revert" : "Undo", run: takeBack } } : {}),
     });
   }
-  /** Undo: a rejected change waits again, and an asset gets its previous version back. */
+  /** Undo puts a rejected change back in the queue. Revert gives the asset its previous version; the change stays decided. */
   async function takeBack() {
     if (!last || busy) return;
     const { action, target } = last;
@@ -367,7 +399,7 @@
         key: "decision",
         title: `${title(target)} ${decided[action]}`,
         ...(action === "revert"
-          ? { detail: "The asset has its previous version again. The change is in Recent decisions." }
+          ? { detail: "The asset has its previous version again. The change stays in Recent decisions." }
           : {}),
       });
       void refreshPending();
@@ -413,7 +445,7 @@
   const keys: [key: string, does: string, run: () => unknown][] = [
     ["a", "Accept", () => (batch || current?.status === "pending") && begin("accept", batch)],
     ["r", "Reject", () => (batch || current?.status === "pending") && begin("reject", batch)],
-    ["u", "Undo the last decision", undo],
+    ["u", "Undo the last rejection, or revert the last accept", undo],
     ["j", "Next change", () => step(1)],
     ["k", "Previous change", () => step(-1)],
     ["]", "Next edit in the change", () => stepEdit(1)],
@@ -462,7 +494,8 @@
     ><button
       type="button"
       aria-keyshortcuts={shortcuts ? "a" : undefined}
-      aria-disabled={busy || !detail || arriving}
+      aria-disabled={busy || !detail || arriving || stale}
+      aria-describedby={stale ? "out-of-date" : undefined}
       aria-busy={busy}
       onclick={(event) => event.detail < 2 && begin("accept")}>Accept change{@render hint("A")}</button
     >{:else if current?.status === "rejected"}<button
@@ -481,7 +514,10 @@
   {#if source || sources.length > 1}<label class="filter"
       >Source<select value={source} onchange={(event) => filter("source", event.currentTarget.value)}
         ><option value="">All</option>{#each sources as [name, count] (name)}<option value={name}
-            >{name} ({count})</option
+            >{recent && name === "propose"
+              ? "Suggested by an agent, or archived by hand"
+              : changeSource({ source: name })}
+            ({count})</option
           >{/each}</select
       ></label
     >{/if}
@@ -521,14 +557,15 @@
   {#if report}<Notice tone="warn">
       <h2 class="report" tabindex="-1" data-report>
         {report.done.length} of {report.done.length + report.failed.length}
-        {decided[report.action]}. {plural(report.failed.length, "change")}
+        {decided[report.action]}. {plural(report.failed.length, "change was", "changes were")} left out and
         {report.failed.length === 1 ? "stays" : "stay"} selected.
       </h2>
       <ul>
         {#each report.failed as one (one.id)}<li>
-            <a href={appHref(proposalHref(one.id, query))}>{one.ref ? title({ ref: one.ref }) : one.id}</a>:
+            <a href={appHref(proposalHref(one.id, query))}>{report.titles.get(one.id)}</a>:
             {explain(new ApiError(one.error, one.code)).message}
           </li>{/each}
+        {#each report.warnings as warning (warning)}<li>{warning}</li>{/each}
       </ul>
       <div class="btn-row">
         <button
@@ -622,8 +659,12 @@
     grid-auto-flow: column;
     gap: var(--space-3);
   }
+  .filter select {
+    max-inline-size: 14rem;
+  }
   .filters .filter {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     margin: 0;
   }
@@ -647,11 +688,6 @@
   .review-pane {
     min-inline-size: 0;
     margin: 0;
-  }
-  /* The change is what the screen is about, so its title is as large as a page's. */
-  .review-pane :global(.page-header h2) {
-    font-size: var(--text-title);
-    letter-spacing: var(--tracking-snug);
   }
   /* The window holds the list and the change, and each scrolls by itself. A scroller clips what is outside its padding, so
      each keeps room at its edges for a focus ring. */
@@ -685,6 +721,12 @@
       padding: 0 var(--space-1) var(--space-5);
       overflow-y: auto;
     }
+  }
+  /* What a decision came to is said at the top of the window here, over the navigation, and not over the text of the
+     next change, which is already open to be read. */
+  :global(body:has(.review-page) .toasts) {
+    inset-block: calc(var(--space-1) + env(safe-area-inset-top)) auto;
+    margin: 0;
   }
   /* However long the title is, the decision keeps its place. */
   @media (width >= 48rem) {

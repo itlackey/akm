@@ -13,8 +13,8 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 /** The title of the open change. */
 const opened = (page, name) =>
   page.getByRole("region", { name: "Selected change" }).getByRole("heading", { name, level: 2, exact: true });
-const row = (page, name) =>
-  page.getByRole("region", { name: "Suggested changes" }).getByRole("link").filter({ hasText: name });
+const row = (page, name, list = "Suggested changes") =>
+  page.getByRole("region", { name: list }).getByRole("link").filter({ hasText: name });
 const decision = (action) => new RegExp(`^/api/proposals/[^/]+/${action}$`);
 /** `text` as akm writes it back: every write of a Markdown asset dates it today, a revert included. */
 const datedToday = (text) => text.replace("\n---\n", `\nupdated: ${new Date().toLocaleDateString("sv")}\n---\n`);
@@ -38,7 +38,7 @@ test("Review: focus after a refused decision, Undo, a rejection taken back and a
   const asset = path.join(server.root, "personal/knowledge/restore-laptop.md");
   const original = await fs.readFile(asset, "utf8");
   await open(page, server, `/review/${server.proposals.stale}`);
-  await expect(opened(page, "Restore laptop")).toBeVisible();
+  await expect(opened(page, "Restore a laptop")).toBeVisible();
 
   // A refused write changes nothing: the change stays open, and focus stays on its button.
   await page.route(
@@ -52,7 +52,7 @@ test("Review: focus after a refused decision, Undo, a rejection taken back and a
     "This suggested change was already decided.",
   );
   await expect(button(page, "Accept change")).toBeFocused();
-  await expect(opened(page, "Restore laptop")).toBeVisible();
+  await expect(opened(page, "Restore a laptop")).toBeVisible();
 
   // An accept that replaces an asset asks nothing, because the toast can undo it; a warning is part of the toast.
   await page.route(
@@ -69,23 +69,39 @@ test("Review: focus after a refused decision, Undo, a rejection taken back and a
   await Promise.all([answered(page, decision("accept")), button(page, "Accept change").click()]);
   const toast = page.locator("[data-toast]");
   await expect(toast).toHaveAttribute("data-toast", "warning");
-  await expect(toast).toContainText("Restore laptop accepted");
+  await expect(toast).toContainText("Restore a laptop accepted");
   await expect(toast).toContainText("Native scheduler cleanup is unverified.");
   await expect(opened(page, "Recovery checklist")).toBeFocused();
   assert.match(await fs.readFile(asset, "utf8"), /checksum and available space/);
-  await Promise.all([answered(page, decision("revert")), button(page, "Undo").click()]);
-  await expect(toast).toContainText("Restore laptop reverted");
+  await Promise.all([answered(page, decision("revert")), button(page, "Revert").click()]);
+  await expect(toast).toContainText("Restore a laptop reverted");
+  await expect(toast).toContainText("The change stays in Recent decisions.");
   await expect(opened(page, "Recovery checklist")).toBeFocused();
   assert.equal(await fs.readFile(asset, "utf8"), datedToday(original));
 
+  // Opening a change leads to its title and from there to its buttons, on the row that is already open as well.
+  for (const name of ["Review example", "Review example", "Recovery checklist", "Review example"]) {
+    await row(page, name).focus();
+    await page.keyboard.press("Enter");
+    await expect(opened(page, name)).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(button(page, "Reject change")).toBeFocused();
+  }
+
   // A rejection needs a reason; Undo puts the change back in the queue and opens it.
-  await row(page, "Review example").click();
   await button(page, "Reject change").click();
   const dialog = page.getByRole("dialog", { name: "Reject Review example?" });
   await expect(dialog.getByRole("radio", { name: "Wrong" })).toBeFocused();
-  await expect(dialog.getByRole("button", { name: "Reject change" })).toHaveAttribute("aria-disabled", "true");
+  // Without one the button says what is missing, at the field, and puts focus there.
+  await dialog.getByRole("button", { name: "Reject change" }).click();
+  await expect(dialog.getByText("Choose a reason, or write one below.")).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: "Wrong" })).toBeFocused();
   await dialog.getByRole("radio", { name: "Other" }).check();
-  await expect(dialog.getByRole("button", { name: "Reject change" })).toHaveAttribute("aria-disabled", "true");
+  await expect(dialog.getByText("Choose a reason, or write one below.")).toHaveCount(0);
+  const written = dialog.getByRole("textbox", { name: "Details" });
+  await expect(written).toHaveAccessibleDescription("Write the reason.");
+  await dialog.getByRole("button", { name: "Reject change" }).click();
+  await expect(written).toBeFocused();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(button(page, "Reject change")).toBeFocused();
   await button(page, "Reject change").click();
@@ -126,30 +142,32 @@ test("Review: focus after a refused decision, Undo, a rejection taken back and a
   await page.getByRole("checkbox", { name: "Select Review example" }).check();
   await button(page, "Accept").click();
   await page.getByRole("dialog").getByRole("button", { name: "Accept change" }).click();
-  await expect(page.getByRole("heading", { name: "0 of 1 accepted. 1 change stays selected." })).toBeFocused();
-  await expect(page.getByText("The asset was changed after this change was suggested.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "0 of 1 accepted. 1 change was left out and stays selected." }),
+  ).toBeFocused();
+  await expect(page.getByRole("listitem").filter({ hasText: "Review example: The asset was changed" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Select Review example" })).toBeChecked();
   await button(page, "Dismiss").click();
   await expect(opened(page, "Review example")).toBeFocused();
   assert.deepEqual(page.failures, []);
 });
 
-test("Review: Undo of an accept is refused, in words, when the asset was edited since", {
+test("Review: Revert after an accept is refused, in words, when the asset was edited since", {
   timeout: 240000,
 }, async (t) => {
   const { server, page } = await start(t);
   const asset = path.join(server.root, "personal/knowledge/restore-laptop.md");
   await open(page, server, "/review");
-  await expect(opened(page, "Restore laptop")).toBeVisible();
+  await expect(opened(page, "Restore a laptop")).toBeVisible();
   await Promise.all([answered(page, decision("accept")), button(page, "Accept change").click()]);
   await expect(opened(page, "Recovery checklist")).toBeFocused();
   await fs.appendFile(asset, "\nA line written after the accept.\n");
   const edited = await fs.readFile(asset, "utf8");
 
-  await Promise.all([answered(page, decision("revert")), button(page, "Undo").click()]);
+  await Promise.all([answered(page, decision("revert")), button(page, "Revert").click()]);
   const toast = page.locator("[data-toast]");
   await expect(toast).toHaveAttribute("data-toast", "error");
-  await expect(toast).toContainText("Restore laptop is still accepted");
+  await expect(toast).toContainText("Restore a laptop is still accepted");
   await expect(toast).toContainText(
     "The asset was changed again after this change was accepted. Reverting would lose the newer text.",
   );
@@ -167,15 +185,16 @@ test("Review: a double click, a double tap or Enter held down never accepts the 
   // Three changes to existing assets, whose accept acts at once, and a new asset, which is asked about.
   const names = ["reference-000", "reference-001", "reference-002", "reference-new"];
   const source = await fs.readFile(path.join(server.root, "personal/knowledge/reference-000.md"), "utf8");
-  for (const name of names) await propose(server, name, `${source}\nKeep a second copy at another address.\n`);
+  const titles = ["Reference 0", "Reference 1", "Reference 2", "Reference new"];
+  for (const [at, name] of names.entries())
+    await propose(server, name, `${source.replaceAll(titles[0], titles[at])}\nKeep a second copy elsewhere.\n`);
   const accepted = [];
   page.on("request", (request) => {
     if (decision("accept").test(new URL(request.url()).pathname)) accepted.push(request.url());
   });
   await open(page, server, "/review");
   const accept = button(page, "Accept change");
-  const shown = (index) => names[index].replace("reference-", "Reference ");
-  const title = (index) => opened(page, shown(index));
+  const title = (index) => opened(page, titles[index]);
   const ready = async (index) => {
     await expect(title(index)).toBeVisible();
     await expect(accept).not.toHaveAttribute("aria-disabled", "true");
@@ -211,7 +230,7 @@ test("Review: a double click, a double tap or Enter held down never accepts the 
         };
         frame();
       }),
-    shown(2),
+    titles[2],
   );
   await accept.click();
   assert.ok((await taps) > 0);
@@ -249,17 +268,17 @@ test("Review: single keys are off until they are turned on, and then decide the 
   const { server, page } = await start(t);
   // The first change is open on arrival, without a click.
   await open(page, server, "/review");
-  await expect(opened(page, "Restore laptop")).toBeVisible();
+  await expect(opened(page, "Restore a laptop")).toBeVisible();
   assert.equal(new URL(page.url()).pathname, "/review");
   // Until then a stray letter decides nothing, and no button names a key.
   const accept = button(page, "Accept change");
   await expect(accept).not.toHaveAttribute("aria-disabled", "true");
   await expect(accept).not.toHaveAttribute("aria-keyshortcuts");
   await expect(page.locator("kbd:visible")).toHaveCount(0);
-  await opened(page, "Restore laptop").focus();
+  await opened(page, "Restore a laptop").focus();
   for (const key of ["a", "r", "j", "k", "u"]) await page.keyboard.press(key);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(opened(page, "Restore laptop")).toBeFocused();
+  await expect(opened(page, "Restore a laptop")).toBeFocused();
   await expect(accept).not.toHaveAttribute("aria-busy", "true");
   await page.getByText("Keyboard shortcuts", { exact: true }).click();
   const single = page.getByRole("checkbox", { name: "Use single keys" });
@@ -271,7 +290,7 @@ test("Review: single keys are off until they are turned on, and then decide the 
   await page.keyboard.press("j");
   await expect(opened(page, "Recovery checklist")).toBeFocused();
   await page.keyboard.press("k");
-  await expect(opened(page, "Restore laptop")).toBeFocused();
+  await expect(opened(page, "Restore a laptop")).toBeFocused();
   await expect(page.getByText("checksum and available space", { exact: false })).toBeVisible();
 
   await Promise.all([answered(page, decision("accept")), page.keyboard.press("a")]);
@@ -284,7 +303,7 @@ test("Review: single keys are off until they are turned on, and then decide the 
   );
   await Promise.all([answered(page, decision("accept")), page.keyboard.press("a")]);
   await expect(page.locator("[data-toast]")).toContainText("Recovery checklist accepted");
-  await expect(button(page, "Undo")).toHaveCount(0);
+  await expect(page.locator("[data-toast]").getByRole("button", { name: /Undo|Revert/ })).toHaveCount(0);
   await expect(opened(page, "Review example")).toBeFocused();
 
   // Letters typed into the reason are text, and Enter on a reason rejects.
@@ -319,12 +338,12 @@ test("Review: single keys are off until they are turned on, and then decide the 
 test("Review: a decided change says who decided and shows what it changed then", { timeout: 240000 }, async (t) => {
   const { server, page } = await start(t);
   await open(page, server, "/review");
-  await expect(opened(page, "Restore laptop")).toBeVisible();
+  await expect(opened(page, "Restore a laptop")).toBeVisible();
   await Promise.all([answered(page, decision("accept")), button(page, "Accept change").click()]);
   await expect(opened(page, "Recovery checklist")).toBeFocused();
   await page.getByRole("link", { name: "Recent decisions", exact: true }).click();
   const change = page.getByRole("region", { name: "Selected change" });
-  await expect(opened(page, "Restore laptop")).toBeVisible();
+  await expect(opened(page, "Restore a laptop")).toBeVisible();
   await expect(change).toContainText("Accepted by you, just now");
   await expect(change).not.toContainText("Waiting");
   await expect(change.getByRole("region", { name: "Before compared with After" })).toContainText(
@@ -334,8 +353,8 @@ test("Review: a decided change says who decided and shows what it changed then",
 
   // A revert has no Undo, so it is asked about; the change it undid can still be read.
   await button(page, "Revert change").click();
-  await expect(page.getByRole("dialog", { name: "Revert Restore laptop?" })).toContainText(
-    "Restores the previous version of knowledge/restore-laptop in personal.",
+  await expect(page.getByRole("dialog", { name: "Revert Restore a laptop?" })).toContainText(
+    "Restores the asset as it was before this change.",
   );
   await Promise.all([
     answered(page, decision("revert")),
@@ -343,8 +362,115 @@ test("Review: a decided change says who decided and shows what it changed then",
   ]);
   await expect(change).toContainText("Reverted, just now");
   await expect(change).toContainText("checksum and available space");
-  await expect(opened(page, "Restore laptop")).toBeFocused();
+  await expect(opened(page, "Restore a laptop")).toBeFocused();
   assert.deepEqual(page.failures, []);
+});
+
+// With several changes to one asset, accepting one leaves the others out of date.
+test("Review: a change that is out of date says so and what to do, and a batch leaves it out by name", {
+  timeout: 240000,
+}, async (t) => {
+  const { server, page } = await start(t);
+  const asset = path.join(server.root, "personal/knowledge/restore-laptop.md");
+  await open(page, server, `/review/${server.proposals.stale}`);
+  const change = page.getByRole("region", { name: "Selected change" });
+  const accept = button(page, "Accept change");
+  await expect(change).toContainText("Format checks passed");
+  await expect(accept).not.toHaveAttribute("aria-disabled", "true");
+
+  // The asset changes while the page is open: the refusal turns into what the page would say on a visit.
+  await fs.appendFile(asset, "\nA line written since.\n");
+  await Promise.all([answered(page, decision("accept")), accept.click()]);
+  const notice = change.locator("[data-stale]");
+  await expect(notice).toBeFocused();
+  for (const visit of ["as refused", "after a reload"]) {
+    await expect(notice, visit).toContainText(
+      "The asset was changed after this change was suggested, so akm does not accept it. Edit the asset, or reject the change.",
+    );
+    await expect(change).toContainText("Out of date");
+    await expect(change).not.toContainText("Format checks passed");
+    await expect(accept).toHaveAttribute("aria-disabled", "true");
+    await expect(accept).toHaveAccessibleDescription(/so akm does not accept it/);
+    await expect(page.getByRole("alert").filter({ hasText: "not accepted" })).toHaveCount(0);
+    await page.reload();
+  }
+  await accept.click({ force: true });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // The rest of a batch is decided. What stays is named, linked and still selected, and the outcome is said once.
+  await page.getByRole("checkbox", { name: /Select all/ }).check();
+  await button(page, "Accept").click();
+  const dialog = page.getByRole("dialog", { name: "Accept 3 changes?" });
+  await expect(dialog.getByRole("listitem")).toHaveText(["Restore a laptop", "Recovery checklist", "Review example"]);
+  await dialog.getByRole("button", { name: "Accept 3 changes" }).click();
+  await expect(
+    page.getByRole("heading", { name: "2 of 3 accepted. 1 change was left out and stays selected." }),
+  ).toBeFocused();
+  await expect(page.locator("[data-toast]")).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Select Restore a laptop" })).toBeChecked();
+  await expect(page.locator(".notice li")).toContainText("The asset was changed after this change was suggested.");
+  await page.locator(".notice li").getByRole("link", { name: "Restore a laptop", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(server.proposals.stale));
+
+  // Rejecting it offers the reason, and editing the asset leads to its text.
+  await page.getByRole("checkbox", { name: "Select Restore a laptop" }).uncheck();
+  await button(page, "Reject change").click();
+  await expect(page.getByRole("radio", { name: "Stale" })).toBeChecked();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await notice.getByRole("link", { name: "Edit the asset" }).click();
+  await expect(page).toHaveURL(/\/library\/edit\?ref=personal/);
+  await expect(page.getByRole("tabpanel", { name: "Write" })).toContainText("A line written since.");
+  assert.deepEqual(
+    page.failures.filter((failure) => !failure.includes("409")),
+    [],
+  );
+});
+
+test("Review: an address opens the tab its change is in, and says how a new asset is undone", {
+  timeout: 240000,
+}, async (t) => {
+  const { server, page } = await start(t);
+  const { fresh, stale } = server.proposals;
+  await open(page, server, `/review/${fresh}`);
+  await button(page, "Accept change").click();
+  await Promise.all([
+    answered(page, decision("accept")),
+    page.getByRole("dialog").getByRole("button", { name: "Accept change" }).click(),
+  ]);
+  const tab = (name) => page.getByRole("link", { name, exact: true });
+  await open(page, server, `/review/${fresh}`);
+  await expect(tab("Recent decisions")).toHaveAttribute("aria-current", "page");
+  await expect(row(page, "Recovery checklist", "Recent decisions")).toHaveAttribute("aria-current", "true");
+  const change = page.getByRole("region", { name: "Selected change" });
+  await expect(change).toContainText("Knowledge in personal");
+  await expect(change).toContainText("Suggested by an agent");
+  await expect(change).toContainText("To undo it, archive the asset.");
+  await change.getByRole("link", { name: "archive the asset" }).click();
+  await expect(page.getByRole("heading", { name: "Recovery checklist", level: 1 })).toBeVisible();
+
+  // Rejected, then reopened from Recent decisions: the change is waiting, and so is the tab.
+  await open(page, server, `/review/${stale}`);
+  await button(page, "Reject change").click();
+  await page.getByRole("radio", { name: "Wrong" }).check();
+  await page.getByRole("textbox", { name: "Details" }).fill("The port is 5433");
+  await Promise.all([
+    answered(page, decision("reject")),
+    page.getByRole("dialog").getByRole("button", { name: "Reject change" }).click(),
+  ]);
+  await tab("Recent decisions").click();
+  const rejected = row(page, "Restore a laptop", "Recent decisions");
+  await expect(rejected).toContainText("Rejected, wrong: The port is 5433");
+  await rejected.click();
+  await Promise.all([answered(page, decision("reopen")), button(page, "Reopen change").click()]);
+  await expect(tab("Waiting")).toHaveAttribute("aria-current", "page");
+  await expect(row(page, "Restore a laptop")).toHaveAttribute("aria-current", "true");
+  await expect(opened(page, "Restore a laptop")).toBeFocused();
+
+  // An address that names no change says so, and offers the list and no second try.
+  await open(page, server, "/review/not-an-id");
+  const alert = page.getByRole("alert").filter({ hasText: "This change no longer exists." });
+  await expect(alert.getByRole("link", { name: "All suggested changes" })).toBeVisible();
+  await expect(alert.getByRole("button", { name: "Try again" })).toHaveCount(0);
 });
 
 test("Review: side by side wraps long lines, keeps both versions in step and stays for the next change", {
@@ -370,8 +496,8 @@ test("Review: side by side wraps long lines, keeps both versions in step and sta
   await expect(page).toHaveURL(/[?&]layout=side/);
 });
 
-// Refresh says it worked without moving anything, and a toast never covers the decision.
-test("Review: Refresh confirms politely and keeps focus; on a phone a toast clears the decision bar", {
+// Refresh says it worked without moving anything, and a toast covers neither the next change nor its decision.
+test("Review: Refresh confirms politely and keeps focus; a toast leaves the next change free to read", {
   timeout: 120000,
 }, async (t) => {
   const { server, page } = await start(t, { width: 1280, height: 800 });
@@ -384,27 +510,27 @@ test("Review: Refresh confirms politely and keeps focus; on a phone a toast clea
   // A phone has the list alone, then the change alone with the decision under it.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("region", { name: "Selected change" })).toHaveCount(0);
-  await row(page, "Restore laptop").click();
+  await row(page, "Restore a laptop").click();
   const title = page.getByRole("heading", { level: 1 });
-  await expect(title).toHaveText("Restore laptop");
+  const clear = () =>
+    page.evaluate(() => {
+      const [toast, heading] = [".toast", ".review-pane .page-header :is(h1, h2)"].map((one) =>
+        document.querySelector(one)?.getBoundingClientRect(),
+      );
+      return !!toast?.height && !!heading?.height && toast.top >= 0 && toast.bottom <= heading.top;
+    });
+  await expect(title).toHaveText("Restore a laptop");
   await expect(title).toBeFocused();
   await expect(page.getByRole("region", { name: "Suggested changes" })).toHaveCount(0);
   await Promise.all([answered(page, decision("accept")), button(page, "Accept change").click()]);
   await expect(title).toHaveText("Recovery checklist");
   await expect(title).toBeFocused();
-  await expect(page.locator(".toast")).toContainText("Restore laptop accepted");
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const [toast, bar] = [".toast", ".decision-bar"].map((one) =>
-            document.querySelector(one)?.getBoundingClientRect(),
-          );
-          return !!toast?.height && !!bar?.height && toast.bottom <= bar.top + 1 && bar.bottom <= innerHeight;
-        }),
-      { message: "the toast ends above the bar", timeout: 10000 },
-    )
-    .toBe(true);
+  await expect(page.locator(".toast")).toContainText("Restore a laptop accepted");
+  await expect.poll(clear, { message: "the toast ends above the change's title" }).toBe(true);
+  for (const width of [768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(clear, { message: `at ${width} too` }).toBe(true);
+  }
 });
 
 test("Review: a missing state database is unavailable with its reason, never an empty queue", async (t) => {
