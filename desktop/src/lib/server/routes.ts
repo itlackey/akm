@@ -368,7 +368,7 @@ export const routes = [
   post("/api/config/connections/remove", body(config.removeConnection, ["name"], "connection remove")),
   post(
     "/api/documents/create-file",
-    body(documents.createFile, ["bundle", "folder", "type", "name", "content"], "file create"),
+    body(documents.createFile, ["bundle", "folder", "type", "name", "title", "content"], "file create"),
     {
       limit: "document",
     },

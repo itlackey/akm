@@ -146,6 +146,8 @@ describe("the folder's type decides the file", () => {
       type: "knowledge",
     });
     expect((await create("knowledge", "Plan v2.0")).file).toBe("knowledge/Plan v2.0.md");
+    await documents.createFile({ bundle: "stash", type: "workflow", name: "nightly", title: "Nightly  check\n" });
+    expect(read("workflows/nightly.md")).toContain("\n# Nightly check\n");
     expect(await create("knowledge", "list.txt")).toMatchObject({ file: "knowledge/list.txt", type: null });
   });
 

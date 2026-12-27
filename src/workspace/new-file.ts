@@ -91,9 +91,9 @@ export function newFileVerdict(
   return { allowed: true, type };
 }
 
-/** The text a new file of `type` starts with, from the owners that already create it. Its title is the name as given. */
-function startingText(type: string, stem: string): string {
-  if (type === "workflow") return buildWorkflowTemplate(stem, stem);
+/** The text a new file of `type` starts with, from the owners that already create it. */
+function startingText(type: string, stem: string, title: string): string {
+  if (type === "workflow") return buildWorkflowTemplate(stem, title);
   if (type === "task") return renderTaskYaml('echo "replace this command"');
   if (type === "script") return "";
   const asked = frontmatterKeysFor(type).filter((known) => known.required && known.stamped !== true);
@@ -103,7 +103,7 @@ function startingText(type: string, stem: string): string {
       ? { name: stem, description: "" }
       : Object.fromEntries(asked.map((known) => [known.key, known.key === "name" ? stem : ""]));
   const frontmatter = Object.keys(keys).length > 0 ? `---\n${serializeFrontmatter(keys)}\n---\n\n` : "";
-  return `${frontmatter}# ${stem}\n`;
+  return `${frontmatter}# ${title}\n`;
 }
 
 export interface CreateFileInput {
@@ -113,6 +113,8 @@ export interface CreateFileInput {
   /** Make a file of this type in the folder akm keeps it in (`knowledge` for knowledge). Not with `folder`. */
   type?: string;
   name: string;
+  /** The first heading of the type's starting text; the name as it was given when absent. */
+  title?: string;
   /** The text to start with; the type's starting text when absent. */
   content?: string;
 }
@@ -135,6 +137,7 @@ export async function createFile(input: CreateFileInput) {
     throw new UsageError(`akm keeps no folder of documents for the type "${input.type}".`);
   const folder = normalizeCreateSubPath(typeFolder ?? input.folder);
   if (typeof input.content !== "string" && input.content !== undefined) throw new UsageError("content must be text.");
+  const title = input.title === undefined ? undefined : required(input.title, "title").replace(/\s+/g, " ");
   return interactive("ui-file-create", async () => {
     const config = loadConfig();
     const blocker = folderBlocker(folder) ?? plainWriteBlocker(config, bundle);
@@ -154,7 +157,7 @@ export async function createFile(input: CreateFileInput) {
       type === "skill"
         ? path.posix.basename(path.posix.dirname(relative))
         : path.posix.basename(fileName as string, path.posix.extname(fileName as string));
-    const content = input.content ?? (type === null ? "" : startingText(type, stem));
+    const content = input.content ?? (type === null ? "" : startingText(type, stem, title ?? stem));
     const used = () => new UsageError("That file name is already used in this folder.", "RESOURCE_ALREADY_EXISTS");
     let indexed: boolean;
     let ref: string | null = null;
