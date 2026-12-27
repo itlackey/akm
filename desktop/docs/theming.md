@@ -91,7 +91,6 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--bg` | Page background | `#f7f7fa` | `#15151a` |
 | `--surface` | Cards, panels, inputs, menus | `#ffffff` | `#1c1c23` |
 | `--surface-2` | Raised rows, table heads, hover fills | `#f0f0f5` | `#25252e` |
-| `--surface-sunk` | Sunken wells, disabled buttons | `#e9e9f0` | `#191920` |
 | `--border` | Ordinary borders and dividers | `#e2e2ea` | `#363640` |
 | `--border-strong` | Input and control borders | `#81818f` | `#858594` |
 | `--text` | Body text | `#23232e` | `#ececf2` |

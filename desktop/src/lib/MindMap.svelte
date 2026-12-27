@@ -109,8 +109,10 @@
     return { height, placed, left, width };
   });
 
-  /** The text is 14 px at full size, and the drawing is never so small that it would be under 12. */
-  const LEAST = 12 / 14;
+  /** The size of `--text-s` in the drawing's own units, which grow with the text. */
+  const TEXT = 14;
+  /** The drawing is never so small that its text would be under 12 px. */
+  const LEAST = 12 / TEXT;
   /** One rem in pixels. The whole drawing grows with the reader's text size, so a name keeps to its box. */
   let rem = $state(16);
   const zoom = $derived(rem / 16);
@@ -186,7 +188,8 @@
     class:focused={selected !== ""}
     class:arrives={!!appeared}
     viewBox={`${-layout.left} 0 ${layout.width} ${layout.height}`}
-    style={`max-inline-size:${Math.round(zoom * layout.width)}px;--least:${Math.round(LEAST * zoom * layout.height)}px;--zoom:${zoom}`}
+    style={`max-inline-size:${Math.round(zoom * layout.width)}px;--least:${Math.round(LEAST * zoom * layout.height)}px`}
+    font-size={TEXT}
     role="group"
     aria-label={label}
   >
@@ -307,8 +310,6 @@
     max-block-size: max(calc(var(--stage-size, 0px) - 2 * var(--space-3)), var(--least));
     margin-inline: auto;
     font-family: inherit;
-    /* In the drawing's own units: the drawing is what grows. */
-    font-size: calc(var(--text-s) / var(--zoom));
   }
   .branch-line,
   .leaf-line {
