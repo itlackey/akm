@@ -8,6 +8,7 @@ colours come from the tokens in [theming.md](theming.md).
 | Part | What for, and its props |
 | --- | --- |
 | [`PageHeader`](../src/lib/ui/PageHeader.svelte) | The top of every page: `title`, `crumbs` (the way back), `actions` (a snippet, at most one filled button), `children` (facts in one muted line), `tabs` with `tabsLabel` and `current`. `level={2}` for an item opened in a pane beside a list. |
+| [`AssetHeader`](../src/lib/ui/AssetHeader.svelte) | The same header for an asset or a file, on its own page (`level={1}`) and in the Files pane (`level={2}`): `title`, `type` and `bundle` (written "Knowledge in personal"), `description`, `crumbs`, `edit` (`href`, `allowed`, `reason`), `actions` (what follows Edit, or Save and Cancel in the editor), `children` (further facts), `tabs`. |
 | [`Tabs`](../src/lib/ui/Tabs.svelte) | Links between the views of a section: `label`, `tabs` (`name`, `href`, `count`), `current`. `PageHeader` draws it from `tabs`; use it alone only under a level 2 header. |
 | [`Crumbs`](../src/lib/ui/Crumbs.svelte) | The way back, without the page itself: `crumbs`. `PageHeader` draws it. |
 | [`Segmented`](../src/lib/ui/Segmented.svelte) | A choice between a few views of the same thing: `label`, `options` (`value`, `label`, `title` for its tooltip), `bind:value`, `onchange`. |
