@@ -504,13 +504,10 @@ test("Settings counts a bundle's uncommitted files as the Files header does, fro
   await fs.writeFile(path.join(app.root, "personal/knowledge/two.md"), "# Two\n");
   assert.equal(await uncommitted(app, "personal"), 2);
   await go(page, "/settings/bundles");
-  // The count is on the bundle's card in the list; the Manage page has no Git status.
-  await expect(
-    page
-      .getByRole("article", { name: "Bundle personal" })
-      .getByText("To commit", { exact: true })
-      .locator("xpath=following-sibling::dd[1]"),
-  ).toHaveText(/2 files/);
+  // The count is in the bundle's row of the list, and on its own page beside the link to the files.
+  await expect(page.getByRole("row", { name: /^personal/ }).getByRole("cell", { name: "2 files" })).toBeVisible();
+  await page.getByRole("link", { name: "personal", exact: true }).click();
+  await expect(page.getByRole("definition").filter({ hasText: "2 files" })).toBeVisible();
 });
 
 test("Create asset, for a search with no results, makes a knowledge file in akm's write target through the same create as New, and opens the editor", async (t) => {

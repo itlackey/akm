@@ -162,12 +162,12 @@
 </div>
 {#if error}<ErrorBlock title="Assets could not load" {error} />{/if}
 {#if overview && !readable.length}<Empty text="Every bundle this project reads is disabled or was removed."
-    ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles and index</a></Empty
+    ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles</a></Empty
   >{:else if result && !hits.length && !loading}
   {#if searching}<Empty text="No assets match. Try other words."
       ><a class="btn btn-secondary" href={appHref(href({ q: "", type: "" }))}>Clear search</a></Empty
     >{:else if !counts}<Empty text={COUNTS_UNKNOWN}
-      ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles and index</a></Empty
+      ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles</a></Empty
     >{:else}<Empty text="No assets match this project's filters."
       ><a class="btn btn-secondary" href={appHref(`${base}/edit`)}>Edit project</a></Empty
     >{/if}

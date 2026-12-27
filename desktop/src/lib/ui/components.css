@@ -239,6 +239,7 @@
   .kv {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
     gap: var(--space-2) var(--space-4);
     margin: 0;
     & dt {
@@ -362,6 +363,11 @@
     align-items: center;
     gap: var(--space-1);
     min-block-size: var(--target-min);
+  }
+
+  /* What belongs to a checkbox or a radio, under it: it lines up with the label's text, past the box and its margin. */
+  .check-hint {
+    margin-inline-start: calc(var(--space-5) + var(--space-1));
   }
 
   .form-grid {
@@ -616,27 +622,5 @@
   /* A scroller clips a ring outside it, so its own is drawn inside. */
   :is(.dcol, .table-wrap, pre.code, pre.diff):focus-visible {
     outline-offset: -2px;
-  }
-
-  /* ---- first-run setup: the steps of /setup share this shape ---- */
-  .setup-step {
-    margin: 0;
-    padding: var(--space-5) 0;
-    border-block-start: 1px solid var(--border);
-    & p {
-      max-inline-size: 68ch;
-    }
-    & code {
-      overflow-wrap: anywhere;
-    }
-    & .step-head {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--space-3);
-      & h2 {
-        margin: 0;
-      }
-    }
   }
 }

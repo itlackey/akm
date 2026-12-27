@@ -46,7 +46,7 @@
   // True for a person logged in with a session cookie; not in Desktop or behind a proxy that sends the header.
   let session = $state(false);
   let main: HTMLElement;
-  let pending = $state<{ href: string; delta?: number } | null>(null);
+  let pending = $state<{ href: string; delta?: number; discards: string } | null>(null);
   let approved = "";
 
   const host = $derived(metadata?.hostname ?? "This computer");
@@ -67,17 +67,29 @@
     prefix === "review" || (prefix === "library" && ["files", "edit", "new-sensitive", "compare"].includes(view)),
   );
 
+  /** What leaving for `to` would discard, in the words of the question; empty when it discards nothing. */
+  const discards = (to: URL | undefined) =>
+    [
+      workspace.guard.dirty && workspace.guard.what,
+      workspace.guard.configuration &&
+        appPath(to?.pathname ?? "").split("/")[1] !== "settings" &&
+        "Your changes in Configuration have not been saved.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   beforeNavigate((navigation) => {
     if (approved && navigation.to?.url.href === approved) {
       approved = "";
       return;
     }
-    if (!workspace.guard.dirty && (!editing || !hasUnsaved())) return;
+    const lost = discards(navigation.willUnload ? undefined : navigation.to?.url);
+    if (!lost && (!editing || !hasUnsaved())) return;
     if (navigation.to?.url.href === page.url.href && !navigation.willUnload) return;
     navigation.cancel();
     if (navigation.willUnload || pending || !navigation.to) return;
     pending = {
       href: navigation.to.url.href,
+      discards: lost,
       ...(navigation.type === "popstate" ? { delta: navigation.delta } : {}),
     };
   });
@@ -86,7 +98,7 @@
     void apiPost("/desktop/usage/page", { page: usagePage(page.route.id, page.params) }).catch(() => {});
     // A completed save may open its reader while a leave prompt is pending.
     // Once there is no unsaved work, that prompt no longer describes reality.
-    if (pending && !hasUnsaved() && !workspace.guard.dirty) {
+    if (pending && !hasUnsaved() && !workspace.guard.dirty && !workspace.guard.configuration) {
       pending = null;
       approved = "";
     }
@@ -177,7 +189,7 @@
     }
   }
   function unload(event: BeforeUnloadEvent) {
-    if (hasUnsaved() || hasStoredDrafts() || workspace.guard.dirty) {
+    if (hasUnsaved() || hasStoredDrafts() || discards(undefined)) {
       event.preventDefault();
       event.returnValue = "";
     }
@@ -283,15 +295,15 @@
 </div>
 <ConfirmDialog
   bind:open={() => pending !== null, (open) => !open && (pending = null)}
-  title={workspace.guard.dirty ? "Discard unsaved changes?" : "Leave this draft?"}
-  confirm={workspace.guard.dirty ? "Discard changes" : "Leave and keep draft"}
-  cancel={workspace.guard.dirty ? "Keep editing" : "Stay in editor"}
-  danger={workspace.guard.dirty}
+  title={pending?.discards ? "Discard unsaved changes?" : "Leave this draft?"}
+  confirm={pending?.discards ? "Discard changes" : "Leave and keep draft"}
+  cancel={pending?.discards ? "Keep editing" : "Stay in editor"}
+  danger={!!pending?.discards}
   onconfirm={leaveAndKeep}
 >
   <p>
-    {workspace.guard.dirty
-      ? workspace.guard.what
+    {pending?.discards
+      ? pending.discards
       : "Your unsaved changes stay in this window. Open this editor again to continue."}
   </p>
 </ConfirmDialog>

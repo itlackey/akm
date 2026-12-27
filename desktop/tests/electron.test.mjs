@@ -172,8 +172,20 @@ test("Software says why a build does not check for updates, and its Desktop upda
   // installed build does, so the reasons an installed build gives are shown without packaging it.
   const packaged = ["-r", path.join(root, "tests/packaged-run.cjs")];
   const runs = [
-    { reason: "development", args: [], updates: "off", says: "A development run does not check for updates." },
-    { reason: "off", args: packaged, updates: "off", says: "Update checks are turned off (AKM_DESKTOP_UPDATES=off)." },
+    {
+      reason: "development",
+      args: [],
+      updates: "off",
+      says: "It does not update by itself.",
+      why: "A development run does not check for updates",
+    },
+    {
+      reason: "off",
+      args: packaged,
+      updates: "off",
+      says: "Update checks are turned off.",
+      why: "Turned off by AKM_DESKTOP_UPDATES=off",
+    },
     // Elsewhere a packaged build with updates on would check, and reach for the network.
     ...(process.platform === "linux"
       ? [
@@ -181,7 +193,8 @@ test("Software says why a build does not check for updates, and its Desktop upda
             reason: "not-appimage",
             args: packaged,
             updates: undefined,
-            says: "This Linux build is not an AppImage, so it does not check for updates.",
+            says: "It does not update by itself.",
+            why: "On Linux, only the AppImage checks for updates",
           },
         ]
       : []),
@@ -205,8 +218,10 @@ test("Software says why a build does not check for updates, and its Desktop upda
       await page.getByRole("link", { name: "Settings", exact: true }).click();
       await page.getByRole("link", { name: "Software", exact: true }).click();
       await expect(page.locator("#desktop-update-status"), run.reason).toHaveText(
-        `${run.says} To update, download a newer AKM Desktop.`,
+        `${run.says} Download a newer version`,
       );
+      await page.getByText("Installation details", { exact: true }).click();
+      await expect(page.getByText(run.why, { exact: true })).toBeVisible();
       if (run.reason === "development") {
         // electron-updater's own updater in the main process: the one electron/main.mjs configures.
         const updater = () =>
@@ -216,7 +231,7 @@ test("Software says why a build does not check for updates, and its Desktop upda
             return { allowPrerelease: autoUpdater.allowPrerelease, allowDowngrade: autoUpdater.allowDowngrade };
           });
         assert.deepEqual(await updater(), { allowPrerelease: false, allowDowngrade: false });
-        const choice = page.getByRole("combobox", { name: "Desktop updates", exact: true });
+        const choice = page.getByRole("combobox", { name: "AKM Desktop", exact: true });
         await choice.selectOption("prerelease");
         await expect.poll(updater).toEqual({ allowPrerelease: true, allowDowngrade: false });
         await choice.selectOption("stable");

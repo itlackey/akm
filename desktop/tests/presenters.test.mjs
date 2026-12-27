@@ -187,7 +187,7 @@ test("every view has a document title of its own, most specific part first", () 
   assert.equal(title("/activity/insights"), "Insights · Activity · AKM Desktop");
   assert.equal(title("/activity/replay"), "Replay · Activity · AKM Desktop");
   assert.equal(title("/activity/history"), "Source history · Activity · AKM Desktop");
-  assert.equal(title("/settings/bundles"), "Bundles and index · Settings · AKM Desktop");
+  assert.equal(title("/settings/bundles"), "Bundles · Settings · AKM Desktop");
   assert.equal(title("/settings/config"), "Configuration · Settings · AKM Desktop");
   assert.equal(title("/projects"), "Projects · AKM Desktop");
   assert.equal(title("/projects/docs"), "docs · Projects · AKM Desktop");

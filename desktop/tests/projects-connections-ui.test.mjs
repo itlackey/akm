@@ -161,9 +161,9 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
   assert.deepEqual(await sections.getByRole("link").allInnerTexts(), [
     "Library defaults",
     "Search",
-    "Usage reports",
+    "Search model",
     "Command output",
-    "Embeddings",
+    "Usage reports",
     "Advanced",
   ]);
 
@@ -172,18 +172,23 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
   const report = page.getByRole("checkbox", { name: "Send a daily usage report" });
   await expect(report).toBeChecked();
   await report.uncheck();
-  await page.getByRole("button", { name: "Save usage reports" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(async () => (await configOf(server)).usage?.report).toBe(false);
   await expect(report).not.toBeChecked();
 
-  // Advanced: a key inside a plugin's own setting takes a value, and clearing the value removes the key again.
+  // Advanced: a key inside a plugin's own setting takes a value, and asking for it removes the key again.
   await sections.getByRole("link", { name: "Advanced" }).click();
   const apply = page.getByRole("button", { name: "Save setting" });
-  await page.getByLabel("Configuration key").fill("plugins.redact.pii");
+  await expect(apply).toBeDisabled();
+  await page.getByLabel("Key", { exact: true }).fill("plugins.redact.pii");
+  await expect(apply, "a key without a value has nothing to save").toBeDisabled();
   await page.getByLabel("Value", { exact: true }).fill("true");
   await apply.click();
   await expect.poll(async () => (await configOf(server)).plugins?.redact).toEqual({ pii: true });
-  await page.getByLabel("Value", { exact: true }).fill("");
+  await expect(page.getByLabel("Key", { exact: true }), "a saved form starts over").toHaveValue("");
+  await page.getByLabel("Key", { exact: true }).fill("plugins.redact.pii");
+  await expect(apply, "an empty value never removes the key by itself").toBeDisabled();
+  await page.getByRole("checkbox", { name: "Remove the saved value instead" }).check();
   await apply.click();
   await expect.poll(async () => (await configOf(server)).plugins?.redact).toEqual({});
   assert.deepEqual(errors, []);

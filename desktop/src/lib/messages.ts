@@ -20,7 +20,7 @@ const setUp = { message: "There is no library yet.", href: "/setup", action: "Se
 const noIndex = {
   message: "The library has no search index yet.",
   href: "/settings/bundles",
-  action: "Open Bundles and index",
+  action: "Open Bundles",
 };
 const busy = { message: "akm is busy with another run. Try again in a moment." };
 

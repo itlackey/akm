@@ -393,17 +393,19 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await nav("Settings").click();
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(screenshots, "settings-desktop.png"), fullPage: true });
-    await page
-      .getByRole("article", { name: "Bundle shared", exact: true })
-      .getByRole("link", { name: "Manage shared", exact: true })
-      .click();
-    const management = page.getByRole("article", { name: "Manage bundle shared", exact: true });
-    await management.getByRole("checkbox", { name: "Enabled", exact: true }).uncheck();
+    await page.getByRole("table", { name: "Bundles" }).getByRole("link", { name: "shared", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "shared", exact: true })).toBeFocused();
+    const uses = page.getByRole("checkbox", { name: "akm uses this bundle", exact: true });
+    const save = page.getByRole("button", { name: "Save changes", exact: true });
+    await expect(save).toBeDisabled();
+    await uses.uncheck();
     await refuse("**/api/bundles/settings", 409, "CONFIG_CONFLICT", "The configuration changed. Reload it.");
-    await management.getByRole("button", { name: "Save shared settings", exact: true }).click();
+    await save.click();
     await expect(page.getByRole("alert").filter({ hasText: "The configuration changed" })).toBeVisible();
-    await management.getByRole("button", { name: "Save shared settings", exact: true }).click();
-    await expect(management.getByRole("button", { name: "Save shared settings", exact: true })).toBeEnabled();
+    await expect(uses).not.toBeChecked();
+    await save.click();
+    await expect(page.getByRole("status").filter({ hasText: "Bundle “shared” saved" })).toBeVisible();
+    await expect(save).toBeDisabled();
     const config = JSON.parse(await readFile(path.join(server.root, "config/config.json"), "utf8"));
     assert.equal(config.bundles.shared.enabled, false);
     assert.deepEqual(errors, []);
@@ -411,7 +413,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   await t.test(
     "Settings: Browse folders asks the app's folder dialog; outside the app it says so and typing still works",
     async () => {
-      await go(page, "/settings/bundles");
+      await go(page, "/settings/bundles?add");
       const source = page.getByLabel("Location", { exact: true });
       await source.fill("/tmp/typed-by-hand");
       const dialogRequest = page.waitForResponse((r) => r.url().endsWith("/api/desktop/pick-folder"));
@@ -478,10 +480,13 @@ test("a Git bundle whose repository cannot be read says so instead of showing a 
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/settings/bundles");
+  const row = page.getByRole("row", { name: /^personal/ });
+  await expect(row.getByText("Git error", { exact: true })).toBeVisible();
+  await expect(row.getByRole("cell").last()).toHaveText("No data");
+  await row.getByRole("link", { name: "personal", exact: true }).click();
   await expect(page.getByText(/not a git repository/).first()).toBeVisible();
-  await expect(page.getByText("Clean", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("No commits", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Detached HEAD", { exact: true })).toHaveCount(0);
+  for (const fact of ["Git branch", "To commit", "Last commit"])
+    await expect(page.getByRole("term").filter({ hasText: fact }), `${fact}: nothing is said about it`).toHaveCount(0);
 });
 
 test("Source history shows each commit's own author, date and subject and offers no origin filter", async (t) => {

@@ -68,6 +68,7 @@ async function sweep(browser, app, theme, output) {
     { id: "insights", route: "/activity/insights", ready: "#search-title" },
     { id: "history", route: "/activity/history", ready: ".history h2" },
     { id: "bundles", route: "/settings/bundles", ready: "#configured-bundles" },
+    { id: "bundle", route: "/settings/bundles?manage=personal", ready: "#bundle-remove" },
     { id: "projects", route: "/projects", ready: ".project-grid" },
     { id: "project", route: "/projects/docs", ready: "#applies" },
     { id: "project-assets", route: "/projects/notes/assets", ready: ".asset-row" },

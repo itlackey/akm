@@ -159,7 +159,7 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
     await expect(page).toHaveURL(/\/akm\/settings\//);
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
     // The title and the current section come from the address without the prefix.
-    await expect(page).toHaveTitle("Bundles and index · Settings · AKM Desktop");
+    await expect(page).toHaveTitle("Bundles · Settings · AKM Desktop");
     await expect(nav("Settings")).toHaveAttribute("aria-current", "page");
   });
 
@@ -312,12 +312,12 @@ test("a person logs in through the proxy under the prefix, by the form and by a 
   page.setDefaultTimeout(8000);
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
   await page.goto(proxy.at("/settings/bundles"));
-  await expect(page.getByLabel("Secret")).toBeVisible();
-  await page.getByLabel("Secret").fill("x".repeat(40));
+  await expect(page.getByLabel("Access secret")).toBeVisible();
+  await page.getByLabel("Access secret").fill("x".repeat(40));
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page).toHaveURL(proxy.at("/api/session"));
-  await page.getByLabel("Secret").fill(server.secret);
+  await page.getByLabel("Access secret").fill(server.secret);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(nav).toBeVisible();
   await expect(page).toHaveURL(proxy.at("/"));
@@ -339,7 +339,7 @@ test("a person logs in through the proxy under the prefix, by the form and by a 
 
   // Log out: the API call goes under the prefix and the reload shows the form there.
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page.getByLabel("Secret")).toBeVisible();
+  await expect(page.getByLabel("Access secret")).toBeVisible();
   await expect(page).toHaveURL(proxy.at("/"));
   assert.deepEqual(proxy.outside(), []);
 });

@@ -5,119 +5,137 @@
 -->
 
 <script lang="ts">
+  import { tick } from "svelte";
   import { apiPost, type PostResult } from "./client";
   import { plural } from "./format";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+
   let {
     bundle,
-    action,
+    rename,
     disabled = false,
+    unsaved = false,
   }: {
     bundle: string;
-    action: (path: keyof import("./client").PostResponses, body: unknown) => Promise<void>;
+    rename: (name: string) => Promise<void>;
     disabled?: boolean;
+    /** The bundle's settings have unsaved changes, which a rename would drop. */
+    unsaved?: boolean;
   } = $props();
   let open = $state(false),
     name = $state(""),
     busy = $state(false),
-    error = $state("");
-  let plan = $state<PostResult<"/bundles/rename"> | null>(null);
-  async function preview() {
-    busy = true;
-    error = "";
+    error = $state<unknown>(null),
+    plan = $state<PostResult<"/bundles/rename"> | null>(null),
+    input = $state<HTMLInputElement>(),
+    opener = $state<HTMLButtonElement>();
+
+  async function start() {
+    name = bundle;
+    open = true;
+    await tick();
+    input?.select();
+  }
+  async function stop() {
+    open = false;
     plan = null;
+    error = null;
+    await tick();
+    opener?.focus();
+  }
+  /** The first press shows what the rename changes; the second one renames. */
+  async function submit() {
+    if (busy || unsaved || !name.trim() || name.trim() === bundle) return;
+    busy = true;
+    error = null;
     try {
-      plan = await apiPost("/bundles/rename", { bundle, name: name.trim(), dryRun: true });
+      if (plan) await rename(name.trim());
+      else plan = await apiPost("/bundles/rename", { bundle, name: name.trim(), dryRun: true });
     } catch (cause) {
-      error = (cause as Error).message;
+      error = cause;
     } finally {
       busy = false;
     }
   }
 </script>
 
-<section class="bundle-rename" aria-label="Rename bundle">
+<section class="row" aria-labelledby="bundle-rename">
+  <div>
+    <h3 id="bundle-rename">Rename</h3>
+    <p class="field-hint" id="bundle-rename-hint">
+      {unsaved ? "Save your changes above first." : "The folder keeps its name."}
+    </p>
+  </div>
   {#if !open}<button
       class="btn-secondary"
-      {disabled}
-      onclick={() => {
-        open = true;
-        name = bundle;
-      }}>Rename bundle…</button
+      bind:this={opener}
+      aria-disabled={disabled || unsaved}
+      aria-describedby="bundle-rename-hint"
+      onclick={() => !disabled && !unsaved && start()}>Rename…</button
     >
   {:else}<form
       onsubmit={(event) => {
         event.preventDefault();
-        void preview();
+        void submit();
       }}
     >
-      <label class="field"
-        >New bundle name<input
+      <div class="field">
+        <label class="field-label" for="bundle-new-name">New name</label>
+        <input
+          id="bundle-new-name"
+          bind:this={input}
           bind:value={name}
           oninput={() => (plan = null)}
-          disabled={disabled || busy}
+          aria-describedby="bundle-rename-hint"
+          readonly={busy}
           required
           autocomplete="off"
-        /></label
-      >
-      <p class="muted small">The folder keeps its name.</p>
-      {#if error}<ErrorBlock title="The bundle cannot be renamed" {error} />{/if}
-      {#if plan}<div class="rename-preview" aria-label="Rename preview">
-          <p><strong>{bundle} becomes {name.trim()}</strong>, with {plural(plan.index.entries, "asset")}</p>
-          {#if plan.contentRefs.length}<p>These files still name the old bundle. Change them yourself:</p>
-            <ul>
-              {#each plan.contentRefs as file}<li class="mono wrap small">{file}</li>{/each}
-            </ul>{/if}
-          {#if plan.activeWorkflowRuns.length}<p>
-              {plural(plan.activeWorkflowRuns.length, "running workflow keeps", "running workflows keep")} the old name until
-              it ends.
-            </p>{/if}
-          {#if plan.nativeSchedulerRows.length}<p>
-              {plural(plan.nativeSchedulerRows.length, "scheduled task")} will be updated.
-            </p>{/if}
-        </div>{/if}
+          spellcheck="false"
+        />
+      </div>
+      {#if error}<ErrorBlock title="The bundle was not renamed" {error} />{/if}
+      <div aria-live="polite">
+        {#if plan}<ul class="plan">
+            <li>{plural(plan.index.entries, "asset")} will move from {bundle} to {name.trim()}.</li>
+            {#if plan.nativeSchedulerRows.length}<li>
+                {plural(plan.nativeSchedulerRows.length, "scheduled task")} will be updated.
+              </li>{/if}
+            {#if plan.activeWorkflowRuns.length}<li>
+                {plural(
+                  plan.activeWorkflowRuns.length,
+                  "running workflow will keep the old name until it finishes",
+                  "running workflows will keep the old name until they finish",
+                )}.
+              </li>{/if}
+            {#if plan.contentRefs.length}<li>
+                Change the old name yourself in {plural(plan.contentRefs.length, "file")}:
+                <ul>
+                  {#each plan.contentRefs as file}<li class="mono">{file}</li>{/each}
+                </ul>
+              </li>{/if}
+          </ul>{/if}
+      </div>
       <div class="btn-row">
-        <button
-          type="button"
-          class="btn-secondary"
-          disabled={disabled || busy}
-          onclick={() => {
-            open = false;
-            plan = null;
-            error = "";
-          }}>Cancel</button
-        >{#if plan}<button
-            type="button"
-            disabled={disabled || busy}
-            onclick={() => action("/bundles/rename", { bundle, name: name.trim() })}>Rename bundle</button
-          >{:else}<button disabled={disabled || busy || !name.trim() || name.trim() === bundle}
-            >{busy ? "Checking…" : "Preview rename"}</button
-          >{/if}
+        <button type="button" class="btn-secondary" onclick={stop}>Cancel</button>
+        <button aria-disabled={disabled || unsaved || busy || !name.trim() || name.trim() === bundle}
+          >{plan ? (busy ? "Renaming…" : "Rename bundle") : busy ? "Checking…" : "Preview rename"}</button
+        >
       </div>
     </form>{/if}
 </section>
 
 <style>
-  .bundle-rename form {
+  form {
     display: grid;
-    gap: var(--space-4);
+    gap: var(--space-3);
+    max-inline-size: 40rem;
   }
-  .bundle-rename p {
+  .plan {
     margin: 0;
-    line-height: var(--leading);
+    padding-inline-start: var(--space-4);
+    overflow-wrap: anywhere;
   }
-  .bundle-rename .btn-row {
-    justify-content: flex-end;
+  .btn-row {
     margin: 0;
-  }
-  .rename-preview {
-    padding: var(--space-4) 0;
-    border-top: 1px solid var(--border);
-  }
-  .rename-preview p + p {
-    margin-top: var(--space-3);
-  }
-  .rename-preview ul {
-    padding-left: var(--space-4);
   }
 </style>

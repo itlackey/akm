@@ -42,28 +42,30 @@ async function selection(input: Selector, action: "read" | "edit") {
       asset?: { type?: string };
       location?: { bundle: string; path: string } | null;
     };
-    if (shown.redacted) throw new UsageError("Protected files are shown and edited from the protected-file view.");
-    if (!shown.location) throw new UsageError("This asset has no file in a local bundle.");
+    if (shown.redacted) throw new UsageError("Environment files and secrets open on their own page.");
+    if (!shown.location) throw new UsageError("This asset has no file on this computer.");
     bundle = shown.location.bundle;
     file = shown.location.path;
     ref = shown.durableRef ?? input.ref;
     type = shown.asset?.type;
   }
   const found = listing.bundles.find((entry) => entry.name === bundle && entry.enabled && entry.path);
-  if (!bundle || !file || !found) throw new UsageError("Choose a file in an enabled bundle.");
-  if (path.isAbsolute(file) || file.includes("\0")) throw new UsageError("Use a path relative to the bundle.");
+  if (!bundle || !file || !found) throw new UsageError("This file is not in a bundle that akm uses.");
+  if (path.isAbsolute(file) || file.includes("\0")) throw new UsageError("Give the path from the bundle's own folder.");
   const root = found.path!;
   const physicalRoot = fs.realpathSync(root);
   let real: string;
   try {
     real = fs.realpathSync(path.resolve(physicalRoot, file));
   } catch {
-    throw new UsageError("This file is unavailable. Check its location and filesystem permissions.");
+    throw new UsageError(
+      "The file could not be opened. It may have been moved, or you may not have permission to read it.",
+    );
   }
   const inside = path.relative(physicalRoot, real);
   if (!inside || inside.startsWith("..") || path.isAbsolute(inside))
-    throw new UsageError("The file must stay inside its bundle.");
-  if (!fs.statSync(real).isFile()) throw new UsageError("Choose a file, not a folder.");
+    throw new UsageError("This file is outside its bundle.");
+  if (!fs.statSync(real).isFile()) throw new UsageError("This is a folder. Choose a file.");
   // akm's own answer for the real path, so neither `knowledge/../env/x.env` nor a link into an env/ or secrets/ folder
   // at any depth gets past it.
   const listed = await entryAt(bundle, inside.split(path.sep).join("/"));
@@ -84,7 +86,7 @@ async function selection(input: Selector, action: "read" | "edit") {
 function text(bytes: Buffer) {
   const content = bytes.toString("utf8");
   if (bytes.length > MAX_BYTES || bytes.includes(0) || !Buffer.from(content).equals(bytes))
-    throw new UsageError("Choose a UTF-8 text file smaller than 8 MiB.");
+    throw new UsageError("Only text files (UTF-8) smaller than 8 MiB open here.");
   return content;
 }
 
@@ -110,7 +112,7 @@ export async function saveFile(body: unknown) {
     value.content.includes("\0") ||
     !(typeof value.ref === "string" || (typeof value.bundle === "string" && typeof value.file === "string"))
   )
-    throw new UsageError("Provide the file, revision and text.");
+    throw new UsageError("The request needs the file, its revision and the text.");
   const chosen = await selection(value as Selector, "edit");
   // From this read to the rename everything is synchronous, so no other Desktop request can interleave. Another
   // process could still write in that instant; akm's lease is not taken here, as an external editor would not take it.

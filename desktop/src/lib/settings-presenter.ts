@@ -16,11 +16,14 @@ export interface SettingsField {
   disabledOptions?: string[];
   hint?: string;
   placeholder?: string;
+  /** What akm does while the key is not set, where that is not "off": the box is drawn as akm behaves. */
+  unset?: string;
 }
 export interface SettingsGroup {
   id: string;
   title: string;
-  description: string;
+  /** Only where a setting needs it. */
+  description?: string;
   fields: SettingsField[];
 }
 export function valueAt(config: Record<string, unknown>, key: string): unknown {
@@ -37,6 +40,9 @@ export function valueAt(config: Record<string, unknown>, key: string): unknown {
 export function fieldText(value: unknown, kind: FieldKind = "text"): string {
   return value == null ? "" : kind === "list" ? (Array.isArray(value) ? value.join(", ") : "") : String(value);
 }
+/** A setting's value as its control shows it. */
+export const fieldValue = (config: SettingsConfig, field: SettingsField): string =>
+  fieldText(valueAt(config.config, field.key), field.kind) || (field.unset ?? "");
 /** Where a value in use comes from, for the table of all settings. */
 export function provenance(source: string | null | undefined): string {
   return source?.startsWith("extends:")
@@ -70,4 +76,101 @@ export function configurationChanges(
           : value;
   }
   return { set, unset };
+}
+
+/** The settings a person can change without knowing their keys, in the order of the list beside them. */
+export function configurationGroups(config: SettingsConfig, listing: SettingsBundleResponse): SettingsGroup[] {
+  const names = listing.bundles.map((bundle) => bundle.name);
+  const blockers = new Map(listing.bundles.map((bundle) => [bundle.name, bundle.writeBlocker]));
+  const closed = names.filter((name) => blockers.get(name) !== null);
+  const blocker = blockers.get(String(config.config.defaultWriteTarget ?? ""));
+  const target = config.automaticWriteTarget;
+  const automatic = !target
+    ? "None (create a library first)"
+    : target.workingStash
+      ? "Automatic (the folder outside your bundles)"
+      : `Automatic (${target.name})`;
+  const choices = (values: string[]): Array<[string, string]> => [
+    ["", "Automatic"],
+    ...values.map((value) => [value, value] as [string, string]),
+  ];
+  return [
+    {
+      id: "library-settings",
+      title: "Library defaults",
+      fields: [
+        { key: "defaultBundle", label: "Default bundle", kind: "select", options: choices(names) },
+        {
+          key: "defaultWriteTarget",
+          label: "Save new content in",
+          kind: "select",
+          disabledOptions: closed,
+          hint: blocker ? `akm cannot save in this bundle. ${blocker}` : undefined,
+          options: [
+            ["", automatic],
+            ...names.map((name) => [name, closed.includes(name) ? `${name} (read only)` : name] as [string, string]),
+          ],
+        },
+        {
+          key: "archiveRetentionDays",
+          label: "Archive undecided changes after (days)",
+          kind: "number",
+          placeholder: "90",
+          hint: "0 keeps them until you decide.",
+        },
+        {
+          key: "feedback.requireReason",
+          label: "Require a reason for negative feedback",
+          kind: "boolean",
+          unset: "true",
+        },
+      ],
+    },
+    {
+      id: "search-settings",
+      title: "Search",
+      fields: [
+        {
+          key: "semanticSearchMode",
+          label: "Semantic search",
+          kind: "select",
+          options: [
+            ["off", "Off"],
+            ["auto", "On"],
+          ],
+          hint: "Finds assets by meaning as well as by words. Until the search model is ready, search uses words alone.",
+        },
+        {
+          key: "search.defaultExcludeTypes",
+          label: "Hide these types",
+          kind: "list",
+          placeholder: "memory, script",
+          hint: "Separate types with commas. A search for one of these types still finds it.",
+        },
+      ],
+    },
+    // Drawn by EmbeddingSettings: its values are saved together, as akm's setup saves them.
+    { id: "embedding-settings", title: "Search model", fields: [] },
+    {
+      id: "output-settings",
+      title: "Command output",
+      description: "Used when a command does not name a format.",
+      fields: [
+        {
+          key: "output.format",
+          label: "Format",
+          kind: "select",
+          options: choices(["json", "yaml", "text", "jsonl", "md"]),
+        },
+        { key: "output.detail", label: "Detail", kind: "select", options: choices(["brief", "normal", "full"]) },
+      ],
+    },
+    {
+      id: "usage-report-settings",
+      title: "Usage reports",
+      description:
+        "A count of what is used and set up, sent with a random install id. It never holds content or names.",
+      fields: [{ key: "usage.report", label: "Send a daily usage report from akm and AKM Desktop", kind: "boolean" }],
+    },
+  ];
 }

@@ -116,11 +116,10 @@
         </header>
         {#if !bundle.configured}
           <p class="small">akm skips this bundle until it is added.</p>
-          <a class="small" href={appHref("/settings/bundles")}>Open Bundles and index</a>
+          <a class="small" href={appHref("/settings/bundles")}>Open Bundles</a>
         {:else if !bundle.enabled}
           <p class="small">akm skips this bundle until it is enabled.</p>
-          <a class="small" href={appHref(`/settings/bundles?manage=${encodeURIComponent(bundle.name)}`)}
-            >Open Bundles and index</a
+          <a class="small" href={appHref(`/settings/bundles?manage=${encodeURIComponent(bundle.name)}`)}>Open Bundles</a
           >
         {:else}
           <p class="small muted">

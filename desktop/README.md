@@ -57,8 +57,8 @@ Until there is a library, the app opens on Setup, and the sections that need a l
   links: see [visualizations](docs/visualizations.md).
 - **Settings:** full bundle management and grouped, validated settings with
   scoped saves. Changing one settings group does not discard another's edits.
-  Rename a bundle through **Manage → Rename bundle** without moving its folder.
-  **Configuration → Embeddings** sets the embedding model for semantic search: the built-in embedder (where akm
+  Each bundle has a page of its own: what it holds, its two settings, and Rename, Update and Remove. A rename does not move its folder.
+  **Configuration → Search model** sets the embedding model for semantic search: the built-in embedder (where akm
   offers it), a model served by the default connection, or a remote endpoint with its model and key, saved as `akm setup` saves them. A
   `$VAR` key is written as the block's `apiKey`; a typed key goes to `credentials.json` for that endpoint and is never
   shown again. Changing the model makes the next `akm index` embed each entry again.
@@ -566,7 +566,7 @@ AKM's Git policy. Deletes confirm the exact path, remove its sensitive marker
 and leave the index to `akm index`, as the CLI does. They have no Undo; existing Git history is unchanged.
 Protected-file editing creates no recovery copies or browser-storage drafts.
 
-In **Settings → Bundles and index → Manage**, choose **Rename bundle**, enter
+In **Settings → Bundles**, open the bundle, choose **Rename…**, enter
 the new name and preview the impact. AKM updates its configuration, indexed
 references and operational state, and reconciles its task bindings. The folder
 stays in place. References inside authored files and frozen workflow plans are

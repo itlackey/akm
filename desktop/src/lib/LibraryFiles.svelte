@@ -597,7 +597,7 @@
       {#if locationError}<section class="folder-content">
           <PageHeader level={2} title="Files" />
           <ErrorBlock title="This folder could not open" error={locationError}
-            ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles and index</a></ErrorBlock
+            ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles</a></ErrorBlock
           >
         </section>
       {:else if documentOpen}{@render children?.({

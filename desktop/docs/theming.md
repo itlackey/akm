@@ -54,7 +54,8 @@ Any style outside a cascade layer wins over `@layer tokens` at every width (a to
 - **A page or extension that controls the UI's own document** adds the style directly. AKM Desktop is never framed and
   needs none of this.
 
-The login form is a separate page with its own minimal style and does not use the tokens.
+The login form is a page of its own, drawn before there is a session. It carries the same tokens and element defaults in
+the page itself, so it loads nothing, and an app's own tokens do not reach it.
 
 CSS is still CSS: a `--bg` set to an unreadable colour gets an unreadable page. Check contrast for text tokens
 (`--text`, `--muted`, `--faint`, `--link`) against `--bg` and `--surface`, and keep the map and replay colours apart

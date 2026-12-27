@@ -359,19 +359,14 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(runs).toHaveAttribute("aria-current", "page");
   await expect(runs, "a view tab keeps focus when it is followed").toBeFocused();
   // Refresh is disabled while it loads, which drops focus: it has focus again when the page is back.
-  for (const [route, ready, request] of [
-    ["/activity/health", "#attention-title", "/api/health"],
-    ["/settings/bundles", "#configured-bundles", "/api/config"],
-  ]) {
-    await open(route, ready);
-    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-    await refresh.focus();
-    const reloaded = page.waitForResponse((response) => new URL(response.url()).pathname === request);
-    await page.keyboard.press("Enter");
-    await reloaded;
-    await expect(refresh).toBeEnabled();
-    await expect(refresh, `${route}: Refresh has focus again once the page is back`).toBeFocused();
-  }
+  await open("/activity/health", "#attention-title");
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await refresh.focus();
+  const reloaded = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/health");
+  await page.keyboard.press("Enter");
+  await reloaded;
+  await expect(refresh).toBeEnabled();
+  await expect(refresh, "Refresh has focus again once the page is back").toBeFocused();
   // A link can name one check: the group that holds it opens, and the check is on screen with the focus.
   await open("/activity/health?check=state-db-schema", "#attention-title");
   const named = page.locator("#health-check-state-db-schema");
@@ -409,8 +404,8 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(page.getByRole("searchbox", { name: "Filter this folder", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Actions for / }).first()).toHaveAttribute("title", /^Actions for /);
 
-  await open("/settings/bundles", "#configured-bundles");
-  const card = await tabStops(page, "form.settings-card");
+  await open("/settings/bundles?add", "#bundle-source");
+  const card = await tabStops(page, "main form");
   assert.ok(card.length >= 4, `the add-bundle form has its controls in the tab order (${card.length})`);
   assert.deepEqual(out(card, "clipped"), [], "Settings: no focus ring is cut in the add-bundle form");
 
@@ -435,6 +430,8 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     ["activity run", "/activity/run?improve=synthetic-improve", "tbody tr"],
     ["activity insights", "/activity/insights", "#search-title"],
     ["settings bundles", "/settings/bundles", "#configured-bundles"],
+    ["settings bundle", "/settings/bundles?manage=personal", "#bundle-remove"],
+    ["settings add bundle", "/settings/bundles?add", "#bundle-source"],
   ]) {
     await open(route, ready);
     await audit(state);
