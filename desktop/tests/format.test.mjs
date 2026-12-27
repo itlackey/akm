@@ -67,6 +67,8 @@ test("a failure Desktop knows is said in its own words with akm's text kept, and
   assert.equal(known.href, "/setup");
   assert.equal(known.original, "run `akm setup`");
   assert.equal(explain(new Error("Stash asset not found for ref: x")).action, "Search the library");
+  const newer = "asset content changed after proposal 0f1e was accepted; refusing to clobber the newer content";
+  assert.match(explain(new Error(newer)).message, /Reverting would lose the newer text/);
   assert.deepEqual(explain(new Error("The disk is full.")), { message: "The disk is full." });
   assert.equal(explain(null).message, "No reason was given.");
 });
