@@ -54,7 +54,7 @@ export function viewTitle(url: Address): string {
     );
   if (section === "projects") {
     if (!first) return query.has("add") ? "Add a project" : "";
-    return second === "edit" ? `Edit ${first}` : second ? `${first} assets` : first;
+    return second === "edit" ? `Edit ${first}` : first;
   }
   return "";
 }

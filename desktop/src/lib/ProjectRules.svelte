@@ -7,6 +7,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { api } from "./client";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
   import { moveRule, type RuleChoices } from "./projects-model";
 
   let {
@@ -25,7 +26,7 @@
   } = $props();
 
   let choices = $state<RuleChoices | null>(null),
-    error = $state(""),
+    error = $state<unknown>(null),
     announce = $state(""),
     order = $state<HTMLElement>(),
     fieldset = $state<HTMLElement>();
@@ -34,7 +35,7 @@
     try {
       choices = await api("/rules/choices", { project });
     } catch (cause) {
-      error = (cause as Error).message;
+      error = cause;
     }
   });
 
@@ -81,7 +82,7 @@
     {#if rules.length}Only these rules load, in this order.{:else}With none chosen, the project loads its own rules and
       the shared ones.{/if}
   </p>
-  {#if error}<p class="notice notice-fail" role="alert">The rules could not be listed: {error}</p>{/if}
+  {#if error}<ErrorBlock title="The rules could not load" {error} />{/if}
   {#if choices}
     {#if choices.available.length}
       {#each choices.available as rule (rule.ref)}
@@ -140,8 +141,8 @@
     </ol>
   {/if}
   <p class="sr-only" role="status">{announce}</p>
-  {#if project && choices}
-    <p class="muted small">
+  {#if project && choices?.available.length}
+    <p class="muted">
       {#if choices.applies.length}Loads now: <span class="mono wrap"
           >{choices.applies.map((rule) => rule.ref).join(", ")}</span
         >{:else}Loads no rules now.{/if}

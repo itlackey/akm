@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * Projects in Settings: the `projects` config entries as list rows and edit drafts, and a draft back to an entry.
+ * Projects: the `projects` config entries as list rows and edit drafts, and a draft back to an entry.
  * Desktop checks nothing about an entry's content; akm's config schema does, when the entry is written.
  */
 
@@ -109,9 +109,9 @@ export function draftErrors(draft: ProjectDraft): string[] {
   const twice = (keys: string[]) =>
     keys.map((key) => key.trim()).filter((key, i, all) => key && all.indexOf(key) !== i);
   return [
-    ...twice(draft.filters.map((row) => row.key)).map((key) => `Filters name "${key}" twice.`),
-    ...twice(draft.prefer.map((row) => row.key)).map((key) => `Prefer names "${key}" twice.`),
-    ...twice(draft.metadata.map((row) => row.key)).map((key) => `Metadata names "${key}" twice.`),
+    ...twice(draft.filters.map((row) => row.key)).map((key) => `“${key}” is listed twice under Filters.`),
+    ...twice(draft.prefer.map((row) => row.key)).map((key) => `“${key}” is listed twice under Preference.`),
+    ...twice(draft.metadata.map((row) => row.key)).map((key) => `“${key}” is listed twice under Extra fields.`),
   ];
 }
 
@@ -205,12 +205,6 @@ export function projectChange(draft: ProjectDraft, original: { name: string; ent
   };
 }
 
-/** The list card's rules line: a list replaces the `project:` and shared selection. */
-export function rulesLine(entry: ProjectEntry): string {
-  const count = entry.rules?.length ?? 0;
-  return count ? `Loads ${plural(count, "chosen rule")}` : "Loads its own rules and the shared ones";
-}
-
 /** What `GET /api/rules/choices` returns: the rules to choose from, and where a saved project's list stands. */
 export type RuleChoices = GetResult<"/rules/choices">;
 
@@ -249,29 +243,43 @@ export function draftChanges(draft: ProjectDraft, base: ProjectDraft): number {
   return count;
 }
 
-/** `{key} = a, b` pieces for a scope, with "" shown as the absent value. */
-export function scopeText(scope: Scope | undefined): Array<{ key: string; values: string[] }> {
-  return Object.entries(scope ?? {}).map(([key, value]) => ({ key, values: list(value) }));
+/** Filters or a preference in words, one line for each label: "type is skill or agent", "channel is not set". */
+export function scopeLines(scope: Scope | undefined): string[] {
+  return Object.entries(scope ?? {}).map(([key, value]) => {
+    const values = list(value);
+    const named = values.filter(Boolean).join(" or ");
+    return `${key} is ${[named, values.includes("") ? "not set" : ""].filter(Boolean).join(", or ")}`;
+  });
 }
 
-/** The list card's filter and preference line: "2 filters, channel work first". */
-export function filterLine(entry: ProjectEntry): string {
-  const filters = Object.keys(entry.filters ?? {}).length;
-  const prefer = scopeText(entry.prefer)[0];
-  const first = prefer ? prefer.values.filter(Boolean) : [];
-  const ranks = prefer
-    ? `, ${prefer.key} ${first[0] ?? ""}${first.length > 1 ? ` and ${first.length - 1} more` : ""} first`
-    : "";
-  return `${filters ? plural(filters, "filter") : "No filters"}${ranks}`;
+/** Library search over what a project finds, or over one of its bundles. */
+export function projectAssetsHref(project: string, bundle = ""): string {
+  return `/library/search?${new URLSearchParams({ project, ...(bundle ? { bundle } : {}) })}`;
+}
+
+/** What a project changes from akm's defaults, for its row in the list: "Reads docs, 1 filter, saves to personal". */
+export function projectFacts(entry: ProjectEntry): string {
+  const from = list(entry.from);
+  const counted = (set: object | undefined, one: string) => {
+    const count = Object.keys(set ?? {}).length;
+    return count ? plural(count, one) : "";
+  };
+  const facts = [
+    from.length ? `reads ${from.length === 1 ? from[0] : plural(from.length, "bundle")}` : "",
+    counted(entry.filters, "filter"),
+    counted(entry.prefer, "preference"),
+    counted(entry.rules, "rule"),
+    entry.write?.bundle ? `saves to ${entry.write.bundle}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return facts.charAt(0).toUpperCase() + facts.slice(1);
 }
 
 /** What `GET /api/projects/overview` returns: a project's effective read and write bundles with their counts. */
 export type Overview = GetResult<"/projects/overview">;
 export type OverviewBundle = Overview["bundles"][number];
 export type BundleCount = NonNullable<OverviewBundle["total"]>;
-/** Why a count is missing: akm reports `null` where a bundle cannot be read or nothing is indexed in it. */
-export const COUNTS_UNKNOWN =
-  "akm could not count these assets. The bundle cannot be read, or it has no search index yet.";
 
 /** The indexed and eligible asset counts of `bundles`, summed from what akm reported; null when it reported none for any of them. */
 export function assetCounts(bundles: readonly OverviewBundle[]): { total: number; eligible: number } | null {

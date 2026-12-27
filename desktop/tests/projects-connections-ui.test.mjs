@@ -11,7 +11,7 @@ import { projectsAndConnections as configure, launchFixture, open } from "./supp
 
 const configOf = async (server) => JSON.parse(await readFile(path.join(server.root, "config/config.json"), "utf8"));
 
-test("Projects: list, overview with counts, assets, add, edit, rename, remove; unsaved edits ask first", {
+test("Projects: list, overview with counts, add, edit, rename, remove; unsaved edits ask first", {
   timeout: 240000,
 }, async (t) => {
   const server = await launchFixture({ configureFixture: configure });
@@ -36,35 +36,47 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
   ]);
   await nav.getByRole("link", { name: "Projects" }).click();
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
-  await expect(page.getByRole("article")).toHaveCount(2);
-  await page.getByRole("link", { name: "docs", exact: true }).click();
+  // A row says where the project applies and what it changes; what is left at its default is not there.
+  const listed = page.getByRole("table", { name: "Projects" }).locator("tbody tr");
+  await expect(listed).toHaveCount(2);
+  await expect(listed.filter({ hasText: "docs" })).toContainText("Reads 2 bundles, 1 filter");
+  assert.deepEqual((await listed.filter({ hasText: "notes" }).innerText()).split(/\s+/).filter(Boolean), [
+    "notes",
+    "~/notes",
+  ]);
+  // The whole row opens the project.
+  await listed.filter({ hasText: "docs" }).getByText("Reads 2 bundles").click();
   await expect(page).toHaveURL(/\/projects\/docs$/);
   await expect(nav.getByRole("link", { name: "Projects" })).toHaveAttribute("aria-current", "page");
 
-  // Eligible versus indexed come from akm: the filter matches nothing here, the bundle holds assets.
-  const card = page.getByRole("article").filter({ hasText: "personal" });
-  await expect(card).toContainText("used");
-  await expect(card.getByText(/None of its assets match/)).toBeVisible();
-  await expect(page.getByRole("article").filter({ hasText: "vendor" })).toContainText("read only");
+  // Eligible versus indexed come from akm: the filter matches nothing here, the bundles hold assets. The page names the
+  // filter once, and its one filled button changes it instead of opening an empty list.
+  const none = page.locator(".notice").filter({ hasText: "No assets match the filters" });
+  await expect(none).toContainText(/The filter “project is none-here” leaves out all \d+ assets/);
+  await expect(page.getByRole("link", { name: "Browse assets" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Edit project" })).not.toHaveClass(/btn-secondary/);
+  await expect(page.locator("dl")).toContainText("personal (default)");
+  await none.getByRole("link", { name: "Change the filter" }).click();
+  await expect(page.getByRole("textbox", { name: "Filters label 1" })).toBeFocused();
 
-  // Browse: the bundle's own assets, with the project kept in the crumbs and the reader.
+  // Browse: Library search over what the project finds, or over one of its bundles.
   await page.goto(`${server.origin}/projects/notes`);
-  await page
-    .getByRole("link", { name: /^Browse \d+ assets/ })
-    .first()
-    .click();
-  await expect(page.getByRole("heading", { name: /^Assets in personal$/ })).toBeVisible();
-  await expect(page.getByText(/^\d+ of \d+ assets$/)).toBeVisible();
-  await page
-    .getByRole("link", { name: /restore laptop/i })
-    .first()
-    .click();
-  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("notes");
-  await expect(page).toHaveURL(/\/projects\/notes\/asset\?ref=/);
+  await expect(page.getByRole("columnheader", { name: "All bundles" })).toBeVisible();
+  await page.getByRole("link", { name: "personal", exact: true }).click();
+  await expect(page).toHaveURL(/\/library\/search\?project=notes&bundle=personal$/);
+  await expect(page.getByRole("link", { name: "restore laptop", exact: true })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("heading", { name: /^Assets in personal$/ })).toBeVisible();
-  await page.goto(`${server.origin}/projects/docs/assets`);
-  await expect(page.getByText("No assets match this project's filters.")).toBeVisible();
+  await page.getByRole("link", { name: "Browse assets" }).click();
+  await expect(page).toHaveURL(/\/library\/search\?project=notes$/);
+  await expect(page.getByRole("link", { name: "restore laptop", exact: true })).toBeVisible();
+  // The addresses of the list this replaces, and the project's filters there.
+  const searched = page.waitForRequest((request) => request.url().includes("/api/search?"));
+  await page.goto(`${server.origin}/projects/docs/assets?bundle=personal&type=knowledge`);
+  await expect(page).toHaveURL(/\/library\/search\?project=docs&bundle=personal&type=knowledge$/);
+  assert.equal(new URL((await searched).url()).searchParams.get("project"), "docs");
+  await expect(page.getByRole("link", { name: "restore laptop", exact: true })).toHaveCount(0);
+  await page.goto(`${server.origin}/projects/notes/asset?ref=${encodeURIComponent(server.refs.document)}`);
+  await expect(page).toHaveURL(/\/library\/search\?project=notes&ref=/);
 
   // A project that reads several bundles and filters opens in the editor with its fields as configured.
   await page.goto(`${server.origin}/projects/docs/edit`);
@@ -74,6 +86,10 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
 
   // Add: validation is inline, a save toasts and opens the overview.
   await page.goto(`${server.origin}/projects?add`);
+  // A name and folders are enough; the rest is folded, and a new form has nothing to say about unsaved changes.
+  await expect(page.getByLabel(/^Folders/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add filter" })).toBeHidden();
+  await expect(page.getByText("No unsaved changes")).toHaveCount(0);
   await page.getByRole("button", { name: "Add project" }).click();
   await expect(page.getByText("Enter a name.")).toBeVisible();
   await page.getByLabel(/^Name/).fill("none");
@@ -273,27 +289,6 @@ test("Connections: list, detail, add, edit preserving options, delete with its c
   assert.deepEqual(errors, []);
 });
 
-test("Project assets: Show more appends in place and focuses the first new row", { timeout: 240000 }, async (t) => {
-  const server = await launchFixture({ assetCount: 70, configureFixture: configure });
-  t.after(() => server.stop());
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await open(page, server, "/projects/notes/assets?bundle=personal");
-  const rows = page.locator(".asset-row");
-  await expect(rows).toHaveCount(50);
-  const url = page.url();
-  await page.getByRole("button", { name: "Show more" }).click();
-  await expect(rows).not.toHaveCount(50);
-  assert.ok((await rows.count()) > 50);
-  assert.equal(page.url(), url, "no navigation");
-  assert.equal(
-    await page.evaluate(() => [...document.querySelectorAll(".asset-row a")].indexOf(document.activeElement)),
-    50,
-    "focus is on the first new row",
-  );
-});
-
 const withRules = async (fixture) => {
   await configure(fixture);
   const rule = (bundle, name, description) =>
@@ -325,16 +320,14 @@ test("Project rules: choose, reorder with buttons, save the refs, see what no lo
   const order = () => page.getByRole("list", { name: "Load order" }).getByRole("listitem");
   const refs = async () => (await order().locator(".mono").allInnerTexts()).map((text) => text.trim());
 
-  // The overview and the list say that a list replaces automatic selection.
+  // The list and the project's page say that it has rules of its own, and which one no longer resolves.
   await open(page, server, "/projects");
-  await expect(page.getByRole("article").filter({ hasText: "ruled" })).toContainText("Loads 3 chosen rules");
-  await expect(page.getByRole("article").filter({ hasText: "notes" })).toContainText(
-    "Loads its own rules and the shared ones",
-  );
+  await expect(page.getByRole("row").filter({ hasText: "ruled" })).toContainText("3 rules");
   await page.goto(`${server.origin}/projects/ruled`);
-  const section = page.getByRole("region", { name: "Rules" });
-  await expect(section).toContainText("Only these rules load, in this order.");
-  await expect(section).toContainText("Not found");
+  const rules = page.getByRole("definition").filter({ hasText: "rules/shared" }).getByRole("listitem");
+  await expect(rules).toHaveCount(3);
+  await expect(rules.nth(0)).toContainText("Synthetic common rule");
+  await expect(rules.nth(2)).toContainText("Not found");
 
   // The form lists the choices, marks the chosen ones, and flags the ref that resolves to nothing.
   await page.goto(`${server.origin}/projects/ruled/edit`);

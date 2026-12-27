@@ -9,11 +9,13 @@ import {
   draftChanges,
   draftErrors,
   moveRule,
+  projectAssetsHref,
   projectChange,
   projectDraft,
   projectEntry,
+  projectFacts,
   projectRows,
-  rulesLine,
+  scopeLines,
 } from "../src/lib/projects-model.ts";
 
 const acme = {
@@ -108,7 +110,10 @@ test("a key named twice in one list is a form error, not a silent overwrite", ()
     { key: "k", value: "1" },
     { key: "k", value: "2" },
   ];
-  assert.deepEqual(draftErrors(draft), ['Filters name "team" twice.', 'Metadata names "k" twice.']);
+  assert.deepEqual(draftErrors(draft), [
+    "“team” is listed twice under Filters.",
+    "“k” is listed twice under Extra fields.",
+  ]);
   assert.deepEqual(draftErrors(projectDraft("p", acme)), []);
 });
 
@@ -126,7 +131,7 @@ test("rows are inherited unless the config file holds them", () => {
 });
 
 test("a project name is checked for the reserved words and for duplicates, and may keep its own", async () => {
-  const { nameError, draftChanges, projectDraft, filterLine } = await import("../src/lib/projects-model.ts");
+  const { nameError, draftChanges, projectDraft } = await import("../src/lib/projects-model.ts");
   assert.equal(nameError("  ", []), "Enter a name.");
   assert.match(nameError("none", []), /reserved/);
   assert.match(nameError("constructor", []), /reserved/);
@@ -147,12 +152,6 @@ test("a project name is checked for the reserved words and for duplicates, and m
   draft.filters[0].values = "z";
   draft.metadata.push({ key: "k", value: "v" });
   assert.equal(draftChanges(draft, base), 4);
-  assert.equal(filterLine({}), "No filters");
-  assert.equal(filterLine(entry), "1 filter");
-  assert.equal(
-    filterLine({ filters: { a: "1", b: "2" }, prefer: { channel: ["w", "x"] } }),
-    "2 filters, channel w and 1 more first",
-  );
 });
 
 test("a project's asset counts are akm's; a bundle akm gave no count for makes them unknown, never zero", () => {
@@ -196,8 +195,34 @@ test("moving a rule swaps it with its neighbour and stops at the ends", () => {
   assert.deepEqual(list, ["a", "b", "c"]);
 });
 
-test("the list card says whether a rules list replaces automatic selection", () => {
-  assert.equal(rulesLine({}), "Loads its own rules and the shared ones");
-  assert.equal(rulesLine({ rules: ["rules/a"] }), "Loads 1 chosen rule");
-  assert.equal(rulesLine({ rules: ["rules/a", "rules/b"] }), "Loads 2 chosen rules");
+test("a project's row lists only what it changes from akm's defaults", () => {
+  assert.equal(projectFacts({}), "");
+  assert.equal(projectFacts({ paths: ["/a"], from: [], filters: {}, write: { channel: "x" } }), "");
+  assert.equal(projectFacts({ filters: { a: "1" } }), "1 filter");
+  assert.equal(
+    projectFacts({
+      from: "docs",
+      filters: { a: "1", b: "2" },
+      prefer: { channel: ["w", "x"] },
+      rules: ["rules/a"],
+      write: { bundle: "personal" },
+    }),
+    "Reads docs, 2 filters, 1 preference, 1 rule, saves to personal",
+  );
+  assert.equal(projectFacts({ from: ["docs", "shared"] }), "Reads 2 bundles");
+});
+
+test("filters read as sentences, and a missing label is not set", () => {
+  assert.deepEqual(scopeLines({ type: ["skill", "agent"], project: "acme", channel: "", user: ["sam", ""] }), [
+    "type is skill or agent",
+    "project is acme",
+    "channel is not set",
+    "user is sam, or not set",
+  ]);
+  assert.deepEqual(scopeLines(undefined), []);
+});
+
+test("a project's assets are a Library search, with the names encoded", () => {
+  assert.equal(projectAssetsHref("notes"), "/library/search?project=notes");
+  assert.equal(projectAssetsHref("a&b", "team one"), "/library/search?project=a%26b&bundle=team+one");
 });
