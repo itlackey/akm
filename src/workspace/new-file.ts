@@ -41,17 +41,28 @@ import { interactive } from "./lease";
 /** The extensions a new file may take, in the order a folder's type is tried when the name gives none. */
 const EXTENSIONS = [".md", ".yml", ".sh"];
 
-/** The file name a new file gets in `folder` and the type its place declares (null: none). `name` absent asks about the folder alone. */
+/** The ending of a file name: ".md" of "notes.md". What follows the dot in "Node.js setup" or "v2.0" is part of the name. */
+const ENDING = /\.[a-z][a-z0-9]*$/i;
+
+/**
+ * The file name a new file gets in `folder` and the type its place declares (null: none). `name` absent asks about the
+ * folder alone. A skill is a folder with a SKILL.md, so a name given in skills/ names that folder.
+ */
 export function planNewFile(folder: string, name?: string): { type: string | null; fileName: string | undefined } {
   const candidates =
     name === undefined
       ? EXTENSIONS.map((ext) => `new${ext}`)
-      : path.posix.extname(name)
+      : ENDING.test(name)
         ? [name]
         : EXTENSIONS.map((ext) => `${name}${ext}`);
   for (const fileName of candidates) {
     const type = placeTypeOf(path.posix.join(folder, fileName));
-    if (type !== undefined) return { type, fileName: name === undefined ? undefined : fileName };
+    if (type === undefined) continue;
+    if (name === undefined) return { type, fileName: undefined };
+    return {
+      type,
+      fileName: type === "skill" && fileName !== "SKILL.md" ? `${name.replace(/\.md$/i, "")}/SKILL.md` : fileName,
+    };
   }
   return { type: null, fileName: name };
 }
@@ -77,26 +88,22 @@ export function newFileVerdict(
   // A typed asset goes through akm's writer; a file of no type is a plain file.
   const blocker = folderBlocker(folder) ?? blockers.plain ?? (type === null ? null : blockers.asset);
   if (blocker !== null) return { allowed: false, reason: blocker, type: null };
-  return type === "skill"
-    ? { allowed: false, reason: "A skill is a folder with a SKILL.md: create the folder first.", type }
-    : { allowed: true, type };
+  return { allowed: true, type };
 }
 
-const humanize = (name: string): string =>
-  name
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .trim() || "New file";
-
-/** The text a new file of `type` starts with, from the owners that already create it. */
+/** The text a new file of `type` starts with, from the owners that already create it. Its title is the name as given. */
 function startingText(type: string, stem: string): string {
-  if (type === "workflow") return buildWorkflowTemplate(stem);
+  if (type === "workflow") return buildWorkflowTemplate(stem, stem);
   if (type === "task") return renderTaskYaml('echo "replace this command"');
   if (type === "script") return "";
   const asked = frontmatterKeysFor(type).filter((known) => known.required && known.stamped !== true);
-  const keys = Object.fromEntries(asked.map((known) => [known.key, known.key === "name" ? stem : ""]));
+  // An agent finds a skill by these two, which akm's own checks do not require.
+  const keys =
+    type === "skill"
+      ? { name: stem, description: "" }
+      : Object.fromEntries(asked.map((known) => [known.key, known.key === "name" ? stem : ""]));
   const frontmatter = Object.keys(keys).length > 0 ? `---\n${serializeFrontmatter(keys)}\n---\n\n` : "";
-  return `${frontmatter}# ${humanize(stem)}\n`;
+  return `${frontmatter}# ${stem}\n`;
 }
 
 export interface CreateFileInput {
@@ -139,13 +146,14 @@ export async function createFile(input: CreateFileInput) {
     const { source } = target;
     if (type === null) assertPlainWritable(source, target.config);
     else assertWritableSource(source, target.config, type);
-    if (type === "skill" && fileName !== "SKILL.md")
-      throw new UsageError("A skill is a folder with a SKILL.md: create the folder first.");
     const root = requireWriteTargetPath(source);
     const file = path.join(root, folder, fileName as string);
     if (!isWithin(file, root)) throw new UsageError(`"${name}" resolves outside the bundle.`, "PATH_ESCAPE_VIOLATION");
     const relative = path.posix.join(folder, fileName as string);
-    const stem = path.posix.basename(fileName as string, path.posix.extname(fileName as string));
+    const stem =
+      type === "skill"
+        ? path.posix.basename(path.posix.dirname(relative))
+        : path.posix.basename(fileName as string, path.posix.extname(fileName as string));
     const content = input.content ?? (type === null ? "" : startingText(type, stem));
     const used = () => new UsageError("That file name is already used in this folder.", "RESOURCE_ALREADY_EXISTS");
     let indexed: boolean;
@@ -164,7 +172,9 @@ export async function createFile(input: CreateFileInput) {
       const bare =
         type === "script"
           ? nameOfAsset
-          : nameOfAsset.slice(0, nameOfAsset.length - path.posix.extname(nameOfAsset).length);
+          : type === "skill"
+            ? path.posix.dirname(nameOfAsset)
+            : nameOfAsset.slice(0, nameOfAsset.length - path.posix.extname(nameOfAsset).length);
       const created = writeAssets(target, { purpose: "ui-file-create", message: `Create ${relative}` }, (w) => {
         const address = w.address(heldAssetRef(bundle, conceptIdFromTypeName(type, bare)));
         if (address.exists) throw used();
