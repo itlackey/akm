@@ -57,15 +57,18 @@
 <PageHeader {title} {level} {id} {crumbs} {tabs} {tabsLabel} {current} bind:heading>
   {#snippet actions()}
     {#if edit?.allowed}<a class="btn btn-secondary" href={edit.href}><Icon name="edit" />Edit</a>
-    {:else if edit}<button type="button" class="btn-secondary" aria-disabled="true" aria-describedby={reasonId}
-        ><Icon name="edit" />Edit</button
+    {:else if edit}<button
+        type="button"
+        class="btn-secondary"
+        aria-disabled="true"
+        aria-describedby={edit.reason ? reasonId : undefined}><Icon name="edit" />Edit</button
       >{/if}
     {@render more?.()}
   {/snippet}
   {#if description}<p>{description}</p>{/if}
   {#if kind || bundle}<span>{kind && bundle ? `${kind} in ${bundle}` : kind || bundle}</span>{/if}
   {@render children?.()}
-  {#if edit && !edit.allowed}<span id={reasonId}>{edit.reason}</span>{/if}
+  {#if edit?.reason}<span id={reasonId}>{edit.reason}</span>{/if}
 </PageHeader>
 
 <style>
