@@ -625,6 +625,20 @@ test("visualizations survive late responses, a changed library and a narrow wind
       );
       const named = figures(page).locator("section", { hasText: "Groups by type" });
       await expect(named.getByRole("button")).toHaveText(["Memories and facts", "Knowledge"]);
+      // Turned on and not in the index yet, it waits for a refresh; there is nothing left to set up.
+      await page.route("**/api/bundles", async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        body.data.index.semanticSearch = { mode: "auto", status: "pending" };
+        await route.fulfill({ response, json: body });
+      });
+      await page.reload();
+      await expect(page.getByText("Grouping by meaning waits for a refresh of the index.")).toBeVisible();
+      await expect(page.getByRole("link", { name: "Refresh the index" })).toHaveAttribute(
+        "href",
+        /\/settings\/bundles$/,
+      );
+      await expect(page.getByRole("link", { name: "Set up semantic search" })).toHaveCount(0);
       assert.deepEqual(errors, []);
       await page.close();
     },
@@ -864,6 +878,29 @@ test("visualizations survive late responses, a changed library and a narrow wind
       });
       assert.ok(smallest >= 11.99, `${smallest}px at ${width}`);
     }
+    // Text twice as large, a reader's own setting: with the room the whole drawing grows, so no name leaves its box.
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    for (const [width, drawn] of [
+      [1440, 0],
+      [3400, 1],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.locator(".mind-map")).toHaveCount(drawn);
+      await expect(types.getByRole("button", { name: /^Knowledge \d/ })).toBeVisible();
+    }
+    const outside = await page.locator(".mind-map .branch").evaluateAll((types) =>
+      types
+        .filter((type) => {
+          const [text, box] = ["text", ".box"].map((part) => type.querySelector(part).getBoundingClientRect());
+          return text.left < box.left || text.right > box.right || text.top < box.top || text.bottom > box.bottom;
+        })
+        .map((type) => type.getAttribute("aria-label")),
+    );
+    assert.deepEqual(outside, []);
+    await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+    await page.setViewportSize({ width: 768, height: 900 });
     // At 768 it is the list, and choosing a tag there lists its assets.
     await expect(page.locator(".mind-map")).toHaveCount(0);
     await types

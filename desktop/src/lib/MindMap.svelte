@@ -111,6 +111,9 @@
 
   /** The text is 14 px at full size, and the drawing is never so small that it would be under 12. */
   const LEAST = 12 / 14;
+  /** One rem in pixels. The whole drawing grows with the reader's text size, so a name keeps to its box. */
+  let rem = $state(16);
+  const zoom = $derived(rem / 16);
 
   /** Where each type's pill and each tag's dot sit, by key. */
   const at = $derived(
@@ -163,7 +166,8 @@
   }
 </script>
 
-{#if room < LEAST * layout.width}<div class="types" role="group" aria-label={label}>
+<div class="rem" aria-hidden="true" bind:offsetWidth={rem}></div>
+{#if room < LEAST * zoom * layout.width}<div class="types" role="group" aria-label={label}>
     {#each branches as b (b.key)}<section class:hidden={appeared && !appeared(b.key)}>
         <button class="btn-quiet type" aria-pressed={selected === b.key} onclick={() => onSelect(b.key)}
           ><span class="dot" style={`background:${colour(b.family)}`}></span>{b.label}
@@ -182,7 +186,7 @@
     class:focused={selected !== ""}
     class:arrives={!!appeared}
     viewBox={`${-layout.left} 0 ${layout.width} ${layout.height}`}
-    style={`max-inline-size:${Math.round(layout.width)}px;--least:${Math.round(LEAST * layout.height)}px`}
+    style={`max-inline-size:${Math.round(zoom * layout.width)}px;--least:${Math.round(LEAST * zoom * layout.height)}px;--zoom:${zoom}`}
     role="group"
     aria-label={label}
   >
@@ -290,6 +294,11 @@
   </svg>{/if}
 
 <style>
+  .rem {
+    position: absolute;
+    inline-size: 1rem;
+    block-size: 0;
+  }
   .mind-map {
     display: block;
     inline-size: 100%;
@@ -298,6 +307,8 @@
     max-block-size: max(calc(var(--stage-size, 0px) - 2 * var(--space-3)), var(--least));
     margin-inline: auto;
     font-family: inherit;
+    /* In the drawing's own units: the drawing is what grows. */
+    font-size: calc(var(--text-s) / var(--zoom));
   }
   .branch-line,
   .leaf-line {
@@ -317,7 +328,6 @@
   }
   .root text {
     fill: var(--bg);
-    font-size: var(--text-s);
   }
   .root .name {
     font-weight: var(--weight-strong);
@@ -331,7 +341,6 @@
     stroke-width: 2;
   }
   .branch text {
-    font-size: var(--text-s);
     fill: var(--text);
   }
   .branch .name {
@@ -347,7 +356,6 @@
     stroke-width: 3;
   }
   .leaf text {
-    font-size: var(--text-s);
     fill: var(--text);
   }
   .leaf .hit {

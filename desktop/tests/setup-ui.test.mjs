@@ -183,8 +183,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await shot("setup-03-agents-before");
   // The agent is offered as "let akm use it" (ticked); learning is a separate choice, off.
   await expect(page.getByRole("checkbox", { name: "Let akm use Claude Code" })).toBeChecked();
-  await expect(page.getByRole("checkbox", { name: "Let akm learn in the background" })).not.toBeChecked();
-  await expect(page.getByRole("radio")).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Let akm learn in the background" })).toHaveValue("");
   // Started from the keyboard: the results arrive in a live region and focus stays on the button that ran them.
   const installSelected = page.getByRole("button", { name: "Install selected" });
   await installSelected.focus();
@@ -215,17 +214,18 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await expect(claudeBox).toBeEnabled();
   await expect(page.getByText(/needs Bun/)).toHaveCount(0);
   await expect(claudeBox).toBeChecked();
-  const learning = page.getByRole("checkbox", { name: "Let akm learn in the background" });
-  await expect(learning).not.toBeChecked();
-  await learning.check();
-  // A model connection is the choice until the person picks an agent, and one line says what it still needs.
-  const onModel = page.getByRole("radio", { name: "A model connection" });
-  await expect(onModel).toBeChecked();
+  const learning = page.getByRole("combobox", { name: "Let akm learn in the background" });
+  await expect(learning).toHaveValue("");
+  await expect(learning.getByRole("option")).toHaveText(["Off", "On, with a model connection", "On, with Claude Code"]);
+  await learning.selectOption("On, with Claude Code");
+  await expect(learning).toHaveAccessibleDescription(
+    /model calls are limited to reading and searching|cannot be restricted/i,
+  );
+  // One line says what a model connection still needs.
+  await learning.selectOption("On, with a model connection");
   await expect(page.getByText("Enter an endpoint and a model, or choose an agent.")).toBeVisible();
-  await expect(page.getByText(/model calls are limited to reading and searching|cannot be restricted/i)).toBeVisible();
   // The learning choices and fields carry their hints as descriptions; a placeholder is an example, not the instruction.
-  await expect(onModel).toHaveAccessibleDescription(/a model you run, or a service you have a key for/);
-  await expect(page.getByRole("radio", { name: "Claude Code" })).toHaveAccessibleDescription(/./);
+  await expect(learning).toHaveAccessibleDescription(/a model you run, or a service you have a key for/);
   await expect(page.getByLabel("Model", { exact: true })).toHaveAccessibleDescription(
     /name the endpoint uses for the model/,
   );
@@ -234,15 +234,15 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await expect(learning).toHaveAccessibleDescription(/uses your model quota/);
   await shot("setup-04-learning-needs-connection");
   // The fields belong to that choice: with an agent chosen they are gone.
-  await page.getByRole("radio", { name: "Claude Code" }).check();
+  await learning.selectOption("On, with Claude Code");
   await expect(page.getByLabel("Endpoint")).toHaveCount(0);
   await expect(page.getByText("Enter an endpoint and a model, or choose an agent.")).toHaveCount(0);
-  await onModel.check();
+  await learning.selectOption("On, with a model connection");
   // Enter a connection (the key's variable name only).
   await page.getByLabel("Endpoint").fill("http://localhost:11434");
   await page.getByLabel("Model", { exact: true }).fill("qwen3");
   await page.getByLabel(/API key variable/).fill("LAB_KEY");
-  await expect(onModel).toBeChecked();
+  await expect(learning).toHaveValue("internal");
   await expect(page.getByText("Enter an endpoint and a model, or choose an agent.")).toHaveCount(0);
   await shot("setup-04b-learning-akm-itself");
   const onConnection = applied(page);
@@ -251,7 +251,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   // The receipt is what akm reports afterwards, not the ticked boxes.
   await onConnection;
   await expect(page.getByText(/Background learning is on\. It runs on the connection “default”/)).toBeVisible();
-  await expect(learning).toBeChecked();
+  await expect(learning).toHaveValue("internal");
   const onItself = await savedConfig(server);
   assert.equal(onItself.improve.connection, "default");
   assert.equal(onItself.improve.harness, undefined);
@@ -264,10 +264,10 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   // Nothing is left to install, so the button says what it does now.
   const save = page.getByRole("button", { name: "Save choices" });
   // Choose the agent instead: improve runs on it, and akm's own words say what it can do there.
-  await page.getByRole("radio", { name: "Claude Code" }).check();
+  await learning.selectOption("On, with Claude Code");
   await Promise.all([applied(page), save.click()]);
   await expect(page.getByText(/Background learning is on\. It runs on Claude Code/)).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Claude Code" })).toBeChecked();
+  await expect(learning.locator("option:checked")).toHaveText("On, with Claude Code");
   // No `akm upgrade --check` has run, so the plugin is named but not ticked as up to date.
   await expect(page.getByText(`akm plugin ${PLUGIN}`, { exact: true })).toBeVisible();
   await expect(page.getByText("Restart Claude Code")).toBeVisible();
@@ -284,7 +284,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   assert.equal(onAgent.harnesses.claude.modelWork, undefined);
 
   // Off again: the one switch is written, so nothing runs; the schedule and the connection stay.
-  await learning.uncheck();
+  await learning.selectOption("Off");
   await Promise.all([applied(page), save.click()]);
   await expect(page.getByText("Background learning is off.")).toBeVisible();
   const off = await savedConfig(server);
@@ -293,8 +293,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   assert.match(await table(server), /improve/);
   assert.equal(off.connections.default.apiKey, "$LAB_KEY");
   // And on again removes the switch: nothing is left behind.
-  await learning.check();
-  await onModel.check();
+  await learning.selectOption("On, with a model connection");
   await Promise.all([applied(page), save.click()]);
   await expect(page.getByText(/Background learning is on\. It runs on the connection “default”/)).toBeVisible();
   assert.equal((await savedConfig(server)).improve.enabled, undefined);
@@ -408,7 +407,7 @@ test("run again on an existing machine shows live state, offers the CLI update o
   await expect(page.getByText("1 connected", { exact: true })).toBeVisible();
   await expect(page.getByText(`akm plugin ${PLUGIN}`, { exact: true })).toBeVisible();
   // The host akm is one build behind the engine: said once, with the update offered.
-  await expect(page.getByText(/This akm is older than the one in AKM Desktop/)).toBeVisible();
+  await expect(page.getByText(/older than the one in AKM Desktop/)).toBeVisible();
   await page.screenshot({ path: path.join(screenshots, "existing-machine-setup.png"), fullPage: true });
   await page.getByRole("button", { name: "Update akm and plugins" }).click();
   await expect(page.getByText(/akm and its plugins are updated/)).toBeVisible();
@@ -416,9 +415,10 @@ test("run again on an existing machine shows live state, offers the CLI update o
   await expect(page.getByRole("checkbox", { name: "Let akm use Claude Code" })).toBeChecked();
   await expect(page.getByRole("button", { name: "Save choices" })).toBeEnabled();
   // Its only agent (platform aider) has no row here and there is no connection, so learning runs there: said, not hidden.
+  await expect(
+    page.getByRole("combobox", { name: "Let akm learn in the background" }).locator("option:checked"),
+  ).toHaveText("On, with aider");
   await expect(page.getByText(/It now runs on aider\./)).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: "Let akm learn in the background" })).toBeChecked();
-  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
   await step(page, STEPS[2]).click();
   // No agent has searched: nothing is claimed, and after two minutes the page offers what to check.
   await expect(page.getByText("Waiting for a search from an agent…")).toBeVisible();
@@ -515,8 +515,8 @@ test("learning that is already on with no library says why its switch cannot be 
   await page.goto(`${server.origin}/setup`);
   await expect(page.getByRole("button", { name: "Create library" })).toBeVisible();
   await step(page, STEPS[1]).click();
-  const learning = page.getByRole("checkbox", { name: "Let akm learn in the background" });
-  await expect(learning).toBeChecked();
+  const learning = page.getByRole("combobox", { name: "Let akm learn in the background" });
+  await expect(learning).toHaveValue("internal");
   await expect(learning).toBeDisabled();
   await expect(learning).toHaveAccessibleDescription(/Create your library first\./);
 });

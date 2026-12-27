@@ -4,6 +4,7 @@
 
 import { api, apiState } from "../client";
 import { renameBundle } from "../drafts";
+import { semanticState } from "../settings-presenter";
 import { isUnconfigured, type Starter } from "../setup-model";
 import type { Bundle } from "../types";
 
@@ -15,6 +16,8 @@ export const workspace = $state({
   starter: null as Starter | null,
   /** Nothing is configured: no bundle and no working library, so first-run setup is what comes next. */
   unconfigured: false,
+  /** Whether search by meaning works; null until the bundle list has been read. */
+  semantic: null as ReturnType<typeof semanticState> | null,
   /** Bumped when the bundle list changes, so a view showing derived results knows to look again. */
   bundleRevision: 0,
   /** Pending proposals; null when the queue could not be read (not the same as zero). */
@@ -71,6 +74,7 @@ export async function refreshBundles(onlyIfChanged = false) {
   workspace.unconfigured = isUnconfigured(data);
   workspace.defaultWriteTarget = target;
   workspace.starter = data.starter;
+  workspace.semantic = semanticState(data.index);
   if (!onlyIfChanged || changed) workspace.bundleRevision++;
 }
 

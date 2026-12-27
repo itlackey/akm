@@ -97,6 +97,26 @@ export function semanticState(index: SettingsBundleResponse["index"]): "off" | "
   return status === "ready-js" && (index.embeddingCoverage ?? 1) >= 1 ? "ready" : "waiting";
 }
 
+/** What keeps `what` from working without semantic search, and where that is changed; null state: not read yet. */
+export function semanticGap(
+  what: string,
+  state: ReturnType<typeof semanticState> | null,
+): { text: string; href?: string; action?: string } {
+  const settings = `/settings/config?section=${SEMANTIC_SEARCH}`;
+  if (state === "off")
+    return { text: `${what} needs semantic search.`, href: settings, action: "Set up semantic search" };
+  if (state === "broken")
+    return { text: `${what} needs semantic search, which is not working.`, href: settings, action: "See why" };
+  if (state === "waiting")
+    return {
+      text: `${what} waits for a refresh of the index.`,
+      href: "/settings/bundles",
+      action: "Refresh the index",
+    };
+  // akm groups and compares from eight assets on.
+  return { text: state ? `${what} needs at least eight assets.` : `${what} needs semantic search.` };
+}
+
 /** The connection of improve runs, then of each part of them that has a setting of its own. */
 function connectionFields({ config, connections, defaultConnection, entries }: SettingsConfig) {
   const names = connections.map((connection) => connection.name);

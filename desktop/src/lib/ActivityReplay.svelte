@@ -34,6 +34,8 @@
   import MindMap from "./MindMap.svelte";
   import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
+  import { semanticGap } from "./settings-presenter";
+  import { workspace } from "./state/workspace.svelte";
   import {
     advance,
     axisLabels,
@@ -549,9 +551,10 @@
             {plural(offMap, "event")}
             {offMap === 1 ? "is" : "are"} not on this map.
           </p>{/if}
-        {#if points && grouping === "type"}<p class="muted small caveat">
-            Grouping by meaning needs semantic search.
-            <a href={appHref("/settings/config?section=search-settings")}>Set up semantic search</a>
+        {#if points && grouping === "type"}{@const gap = semanticGap("Grouping by meaning", workspace.semantic)}
+          <p class="muted small caveat">
+            {gap.text}
+            {#if gap.href}<a href={appHref(gap.href)}>{gap.action}</a>{/if}
           </p>{/if}
         {#if cutNote}<p class="muted small caveat">{cutNote}</p>{/if}
       </div>

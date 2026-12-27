@@ -57,6 +57,8 @@
   import { explain } from "./messages";
   import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
+  import { semanticGap } from "./settings-presenter";
+  import { workspace } from "./state/workspace.svelte";
 
   /**
    * The map's address. `view` is the question, `bundle` whose assets, `drawing` and `by` how they are drawn and gathered,
@@ -626,14 +628,13 @@
   }
 
   const question = $derived(VIEWS.find((v) => v.id === view)!.question);
-  const semantic = { href: "/settings/config?section=search-settings", action: "Set up semantic search" };
   /** What the picture leaves out or cannot tell, and where that is changed: one line under it. */
   const caveat = $derived.by((): { text: string; href?: string; action?: string } | null => {
     if (!o) return null;
     if (view === "use" && !o.useKnown) return { text: "akm has no record of reads yet, so use is not known." };
     if (view === "problems" && !o.duplicatesKnown)
-      return { text: "Finding near-identical assets needs semantic search.", ...semantic };
-    if (points && !o.groupCount) return { text: "Grouping by meaning needs semantic search.", ...semantic };
+      return semanticGap("Finding near-identical assets", workspace.semantic);
+    if (points && !o.groupCount) return semanticGap("Grouping by meaning", workspace.semantic);
     if (points && offMap)
       return {
         text: `${plural(offMap, "asset is", "assets are")} not shown: the index does not hold ${offMap === 1 ? "its" : "their"} meaning yet.`,

@@ -17,6 +17,8 @@
   import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import { linkLabel } from "./link-kinds";
+  import { semanticGap } from "./settings-presenter";
+  import { workspace } from "./state/workspace.svelte";
   let {
     ref,
     name,
@@ -142,8 +144,11 @@
         <p>Find assets with similar content.</p>
         <button type="button" class="btn-secondary" onclick={findSimilar}><Icon name="search" />Find similar</button>
       </div>{/if}
-  {:else if !similar.available}<Empty text="akm cannot compare this asset yet. Its text is not in the semantic index."
-      ><a href={appHref("/settings/config?section=search-settings")}>Set up semantic search</a></Empty
+  {:else if !similar.available}
+    <!-- With semantic search on, the index leaves this asset out until it is refreshed. -->
+    {@const gap = semanticGap("", workspace.semantic === "ready" ? "waiting" : workspace.semantic)}<Empty
+      text="akm cannot compare this asset yet. Its text is not in the semantic index."
+      >{#if gap.href}<a href={appHref(gap.href)}>{gap.action}</a>{/if}</Empty
     >
   {:else}<label
       >Look in<select bind:value={scope} onchange={findSimilar}

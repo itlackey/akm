@@ -245,15 +245,15 @@
             </p>
           </div>
         {:else if cli?.installed && cli.runnable}
-          <p>Version {cli.version}, in <code>{cli.path}</code></p>
+          {#if skew === "host-older" && !desktopBehind && !unverified}<div class="older">
+              <p>Version {cli.version}, older than the one in AKM Desktop ({engine})</p>
+              <button class="btn-secondary" aria-disabled={hostBusy} onclick={update}>Update akm and plugins</button>
+            </div>
+          {:else}<p>Version {cli.version}, in <code>{cli.path}</code></p>{/if}
           {#if desktopBehind}<p class="notice notice-warn">
               A newer akm is available. Update AKM Desktop first, then update akm.
             </p>
           {:else if unverified}<p class="notice notice-warn">{UNVERIFIED_RELEASE}</p>
-          {:else if skew === "host-older"}<div class="notice">
-              <p>This akm is older than the one in AKM Desktop ({engine}).</p>
-              <button class="btn-secondary" aria-disabled={hostBusy} onclick={update}>Update akm and plugins</button>
-            </div>
           {:else if skew === "host-newer"}<p class="notice">
               This akm is newer than the one in AKM Desktop ({engine}). Update AKM Desktop when it is offered.
             </p>{/if}
@@ -385,6 +385,16 @@
   .rows {
     margin-block: var(--space-4) var(--space-3);
     border-block-end: 1px solid var(--border);
+  }
+  .older {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    & > p {
+      margin: 0;
+    }
   }
   .command {
     display: flex;

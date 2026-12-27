@@ -105,10 +105,10 @@ the first step this computer needs, and a step that finishes opens the next. Not
      `setup.apply`) so that `akm agent` and tasks can run on it. The first agent enabled is the default harness, so
      several never leave the default ambiguous. Enabling does not turn learning on: while learning is off, setup writes
      off with it, so the agent takes none of akm's learning calls.
-   - **Let akm learn in the background** is a separate choice, off unless you turn it on, because learning (improve,
+   - **Let akm learn in the background** is a separate menu, **Off** unless you turn it on, because learning (improve,
      judging, extraction) uses model quota. Off writes the one host-wide switch (`improve.enabled: false`), which stops `akm improve` and the plugins' end-of-session `akm proposal extract`; the schedule is left alone. Turned on, it removes the switch (and the seven per-process switches earlier Desktop versions wrote),
-     ensures the `improve` task exists and is enabled on every save (adding it from akm's template when the library has none) and asks where to run:
-     **A model connection** (the default: akm calls the model itself, with no agent program; `improve.connection`) or
+     ensures the `improve` task exists and is enabled on every save (adding it from akm's template when the library has none) and runs where the menu says:
+     **On, with a model connection** (akm calls the model itself, with no agent program; `improve.connection`) or
      any enabled agent (`improve.harness`), with akm's own note on whether that agent can be limited to reading and
      searching (a warning when it cannot). With no connection configured, enter its endpoint, its model and the NAME of the
      variable holding its key (never the key); until then learning stays off and setup says what is missing. An existing
