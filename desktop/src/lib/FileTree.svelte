@@ -202,15 +202,15 @@
   [role="treeitem"] {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     width: 100%;
     min-height: 34px;
-    padding: 5px var(--space-2);
+    padding: var(--space-1) var(--space-2);
     border: 0;
     background: none;
     color: var(--text);
     text-align: left;
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     font-weight: 400;
     border-radius: var(--radius-xs);
   }
@@ -226,20 +226,20 @@
     outline-offset: -2px;
   }
   [role="treeitem"]:focus-visible {
-    outline: var(--focus-ring-accent);
+    outline: var(--focus-ring);
     outline-offset: -2px;
   }
   .tree-rename {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     min-height: 34px;
     padding: 2px var(--space-2);
   }
   .tree-rename input {
     flex: 1;
     min-width: 0;
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     height: 30px;
   }
   .node-name {
@@ -265,7 +265,7 @@
     background: var(--warn);
     flex: none;
   }
-  @media (max-width: 850px) {
+  @media (width < 48rem) {
     [role="treeitem"] {
       min-height: 44px;
       font-size: var(--text-s);

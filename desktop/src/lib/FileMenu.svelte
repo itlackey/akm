@@ -128,13 +128,13 @@
     gap: 2px;
     width: 100%;
     min-height: 36px;
-    padding: 6px 10px;
+    padding: var(--space-1) var(--space-3);
     border: 0;
     background: none;
     color: var(--text);
     text-align: left;
-    font-size: var(--text-xs);
-    font-weight: 500;
+    font-size: var(--text-s);
+    font-weight: var(--weight-medium);
     border-radius: var(--radius-xs);
   }
   [role="menuitem"]:hover,
@@ -142,7 +142,7 @@
     background: var(--accent-bg);
   }
   [role="menuitem"]:focus-visible {
-    outline: var(--focus-ring-accent);
+    outline: var(--focus-ring);
     outline-offset: -2px;
   }
   [role="menuitem"][aria-disabled="true"] {
@@ -150,7 +150,7 @@
     cursor: not-allowed;
   }
   .menu-reason {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     font-weight: 400;
     white-space: normal;
   }

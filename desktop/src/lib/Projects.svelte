@@ -13,7 +13,11 @@
   import ProjectForm from "./ProjectForm.svelte";
   import ProjectList from "./ProjectList.svelte";
   import ProjectOverview from "./ProjectOverview.svelte";
-  import { documentTitle } from "./library-model";
+  import Crumbs from "./ui/Crumbs.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import { projectRows, type ProjectRow, type projectChange } from "./projects-model";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
@@ -33,6 +37,8 @@
   const bundleInfo = $derived(workspace.bundles.map((b) => ({ name: b.name, writeBlocker: b.writeBlocker })));
   const view = $derived(adding ? "add" : !name ? "list" : !row ? "missing" : sub || "overview");
   const enc = encodeURIComponent;
+  const all = { label: "Projects", href: appHref("/projects") };
+  const own = $derived({ label: name, href: appHref(`/projects/${enc(name)}`) });
 
   async function load() {
     loading = true;
@@ -78,7 +84,7 @@
     if (old && old !== saved) workspace.renamedProjects[old] = saved;
     showToast(
       outcome === "unchanged"
-        ? { kind: "info", title: "No changes to save." }
+        ? { kind: "info", title: "No changes to save" }
         : {
             title: adding
               ? `Added project “${saved}”`
@@ -113,25 +119,19 @@
   const assetRef = $derived(query.get("ref") ?? "");
   // The way the reader was reached, so the crumbs are the same for every asset: the bundle only when the list was one.
   const assetBundle = $derived(new URLSearchParams(returnTo.split("?")[1] ?? "").get("bundle") ?? "");
-  let assetTitle = $state("");
-  $effect(() => {
-    void assetRef;
-    assetTitle = "";
-  });
 </script>
 
 <div class="projects" bind:this={root}>
-  {#if loading && !config}<p role="status">Loading projects…</p>
-  {:else if loadError && !config}<div class="notice notice-fail" role="alert">
-      Projects could not load: {loadError} <button class="btn-secondary" onclick={load}>Retry</button>
-    </div>
+  {#if loading && !config}
+    <PageHeader title={name || "Projects"} />
+    <Loading label="Loading projects…" />
+  {:else if loadError && !config}
+    <PageHeader title={name || "Projects"} />
+    <ErrorBlock title="Projects could not load" error={loadError} retry={load} />
   {:else if view === "list"}
     <ProjectList projects={rows} warnings={config?.projectWarnings ?? []} configPath={config?.path ?? ""} />
   {:else if view === "add"}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href={appHref("/projects")}>Projects</a> › <span aria-current="page">Add</span>
-    </nav>
-    <h1 tabindex="-1">Add a project</h1>
+    <PageHeader title="Add a project" crumbs={[all]} />
     <ProjectForm
       original={null}
       bundles={bundleInfo}
@@ -144,20 +144,10 @@
       remove={async () => true}
     />
   {:else if view === "missing"}
-    <div class="state">
-      <h1 tabindex="-1">Project not found</h1>
-      <p>No project named “{name}” is configured. It may have been renamed or removed.</p>
-      <a class="btn" href={appHref("/projects")}>View projects</a>
-    </div>
+    <PageHeader title="Project not found" crumbs={[all]} />
+    <Empty text={`There is no project named “${name}”. It may have been renamed or removed.`} />
   {:else if row && view === "edit"}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href={appHref("/projects")}>Projects</a> › <a href={appHref(`/projects/${enc(row.name)}`)}>{row.name}</a> ›
-      <span aria-current="page">Edit</span>
-    </nav>
-    <div class="head">
-      <h1 tabindex="-1">Edit {row.name}</h1>
-      <span class="badge">{row.inherited ? "Inherited" : "Local"}</span>
-    </div>
+    <PageHeader title={`Edit ${row.name}`} crumbs={[all, own]} />
     {#key row.name}<ProjectForm
         original={row}
         bundles={bundleInfo}
@@ -172,14 +162,7 @@
   {:else if row && view === "assets"}
     {#key row.name + "|" + query}<ProjectAssets {row} {query} />{/key}
   {:else if row && view === "asset"}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <a href={appHref("/projects")}>Projects</a> › <a href={appHref(`/projects/${enc(row.name)}`)}>{row.name}</a> ›
-      {#if assetBundle}<a href={appHref(returnTo)}>{assetBundle}</a>{:else}<a href={appHref(returnTo)}
-          >All read bundles</a
-        >{/if} ›
-      <span aria-current="page">{assetTitle || assetRef.split("/").pop()}</span>
-    </nav>
-    <p class="muted small">Reading in project {row.name}.</p>
+    <Crumbs crumbs={[all, own, { label: assetBundle || "Assets", href: appHref(returnTo) }]} />
     {#key assetRef}<LibraryAsset
         ref={assetRef}
         query={new URLSearchParams()}
@@ -187,23 +170,8 @@
         bundles={workspace.bundles}
         mode="search"
         hideBack
-        onLoaded={(read) => (assetTitle = documentTitle(read.asset))}
       />{/key}
   {:else if row}
     <ProjectOverview {row} bundles={workspace.bundles} />
   {/if}
 </div>
-
-<style>
-  .projects {
-    max-width: 82rem;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  h1 {
-    scroll-margin-top: calc(var(--top-inset) + 8px);
-  }
-</style>

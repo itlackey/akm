@@ -933,7 +933,7 @@
     display: grid;
     grid-template-columns: 0.65rem minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0.875rem;
+    gap: var(--space-4);
     padding: var(--space-4) 0;
     text-decoration: none;
     color: var(--text);
@@ -944,7 +944,7 @@
   }
   .attention-action {
     color: var(--accent);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -953,7 +953,7 @@
     margin-block: var(--space-5);
   }
   .attention-group h3 {
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     color: var(--muted);
     margin: 0;
   }
@@ -977,7 +977,7 @@
     gap: var(--space-2) var(--space-5);
     padding: var(--space-3) 0;
     border-bottom: 1px solid var(--border);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .check-name {
     overflow-wrap: anywhere;
@@ -987,9 +987,7 @@
     display: inline;
     margin: 0;
     font-size: inherit;
-    font-weight: 500;
-    text-transform: none;
-    letter-spacing: 0;
+    font-weight: var(--weight-medium);
     color: inherit;
   }
   /* Empty until a probe has run; then it takes a line. */
@@ -1014,7 +1012,7 @@
     margin: 0;
   }
   .coverage ul {
-    padding-left: 1.25rem;
+    padding-left: var(--space-4);
   }
   .return-action {
     margin-bottom: var(--space-4);
@@ -1048,7 +1046,7 @@
     display: grid;
     grid-template-columns: 7rem minmax(0, 1fr);
     gap: var(--space-4);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .weekly-context h2 {
     font-size: inherit;
@@ -1083,7 +1081,7 @@
   }
   .task-lookup label {
     display: grid;
-    gap: 0.4rem;
+    gap: var(--space-2);
   }
   .activity-section {
     margin-block: var(--space-6);
@@ -1112,7 +1110,7 @@
     display: grid;
     gap: var(--space-6);
   }
-  @media (max-width: 760px) {
+  @media (width < 48rem) {
     .attention-list a {
       grid-template-columns: 0.65rem minmax(0, 1fr);
     }
@@ -1121,7 +1119,7 @@
     }
     .check {
       grid-template-columns: 1fr;
-      gap: 0.35rem;
+      gap: var(--space-1);
     }
     .check-evidence {
       grid-column: 1;

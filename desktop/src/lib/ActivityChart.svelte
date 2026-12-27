@@ -140,7 +140,7 @@
   }
   .chart-views button {
     color: var(--muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .chart-views button[aria-pressed="true"] {
     color: var(--text);
@@ -164,7 +164,7 @@
   .chart-legend {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2) 1.25rem;
+    gap: var(--space-2) var(--space-4);
     list-style: none;
     margin: var(--space-3) 0;
     padding: 0;
@@ -174,7 +174,7 @@
   .chart-legend li {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: var(--space-1);
   }
   .legend-swatch {
     display: inline-block;

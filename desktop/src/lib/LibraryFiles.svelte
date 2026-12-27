@@ -789,9 +789,9 @@
     justify-content: space-between;
     flex: none;
     min-height: 56px;
-    padding: var(--space-2) 10px;
-    font-size: var(--text-2xs);
-    font-weight: 600;
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-strong);
     color: var(--muted);
   }
   .hidden-files {
@@ -800,8 +800,8 @@
     gap: var(--space-2);
     flex: none;
     margin: 0;
-    padding: 14px 10px;
-    font-size: var(--text-2xs);
+    padding: var(--space-3) var(--space-3);
+    font-size: var(--text-xs);
     color: var(--muted);
     border-top: 1px solid var(--border);
   }
@@ -832,39 +832,39 @@
   .file-breadcrumbs {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     flex-wrap: wrap;
     flex: 1;
     min-width: 0;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .file-breadcrumbs button {
     border: 0;
     background: none;
     color: var(--muted);
-    padding: 3px 2px;
+    padding: var(--space-1) 2px;
     min-height: 28px;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     font-weight: 400;
   }
   .file-breadcrumbs [aria-current] {
     color: var(--text);
-    font-weight: 600;
+    font-weight: var(--weight-strong);
     overflow-wrap: anywhere;
   }
   .folder-content {
-    padding: var(--space-5) 28px;
+    padding: var(--space-5) var(--space-5);
     margin: 0;
   }
   .folder-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: var(--space-4);
     margin-bottom: var(--space-5);
   }
   .folder-heading h1 {
-    font-size: var(--text-xl);
+    font-size: var(--text-l);
     margin: 0;
   }
   .folder-heading p {
@@ -881,7 +881,7 @@
     align-items: center;
     gap: var(--space-2);
     color: var(--muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     white-space: nowrap;
   }
   .folder-heading input {
@@ -889,7 +889,7 @@
     max-width: 200px;
     min-width: 0;
     height: var(--control-height, 40px);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .folder-table {
     width: 100%;
@@ -935,8 +935,8 @@
   .create-form label {
     display: grid;
     gap: var(--space-1);
-    font-size: var(--text-xs);
-    font-weight: 550;
+    font-size: var(--text-s);
+    font-weight: var(--weight-medium);
   }
   .bundle-git {
     display: flex;
@@ -944,7 +944,7 @@
     align-items: center;
     gap: var(--space-2) var(--space-3);
     padding: var(--space-2) var(--space-5);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     border-bottom: 1px solid var(--border);
   }
   .files-failure {
@@ -954,17 +954,17 @@
     flex: 1;
     min-width: 0;
     height: 32px;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .folder-table th {
-    font-size: var(--text-2xs);
-    padding: 10px var(--space-3);
+    font-size: var(--text-xs);
+    padding: var(--space-2) var(--space-3);
     background: none;
     color: var(--muted);
   }
   .folder-table td {
     position: relative;
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     padding: 2px var(--space-3);
     vertical-align: middle;
     border-bottom-color: var(--border);
@@ -982,19 +982,19 @@
   .entry-name {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-3);
   }
   .file-link {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-3);
     width: 100%;
     padding: 0;
     border: 0;
     background: none;
     color: var(--text);
-    font-size: var(--text-xs);
-    font-weight: 500;
+    font-size: var(--text-s);
+    font-weight: var(--weight-medium);
     text-align: left;
     overflow-wrap: anywhere;
   }
@@ -1012,25 +1012,25 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-    padding: 6px var(--space-2);
+    padding: var(--space-1) var(--space-2);
     border: 0;
     background: none;
-    font-size: var(--text-xs);
-    font-weight: 500;
+    font-size: var(--text-s);
+    font-weight: var(--weight-medium);
     color: var(--text);
     white-space: nowrap;
   }
   .mobile-control {
     display: none;
   }
-  @media (max-width: 1000px) {
+  @media (width < 64rem) {
     .folder-tools {
       flex-direction: column;
       align-items: end;
       gap: var(--space-1);
     }
   }
-  @media (max-width: 850px) {
+  @media (width < 48rem) {
     .files-workspace {
       display: block;
     }
@@ -1063,7 +1063,7 @@
       flex-basis: 60%;
     }
     .folder-content {
-      padding: var(--space-5) 20px;
+      padding: var(--space-5) var(--space-4);
     }
     .folder-heading {
       flex-wrap: wrap;

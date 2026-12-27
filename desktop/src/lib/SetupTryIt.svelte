@@ -145,7 +145,7 @@
 <style>
   .hits {
     margin: var(--space-4) 0;
-    padding-inline-start: 20px;
+    padding-inline-start: var(--space-4);
     display: grid;
     gap: var(--space-2);
   }
@@ -159,7 +159,7 @@
   .prompt code {
     overflow-wrap: anywhere;
   }
-  @media (max-width: 700px) {
+  @media (width < 48rem) {
     .prompt {
       grid-template-columns: 1fr;
     }

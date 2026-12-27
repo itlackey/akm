@@ -134,7 +134,7 @@
       loaded = true;
       recovered = retained;
       await tick();
-      if (matchMedia("(max-width:850px)").matches) editorHeading?.focus();
+      if (matchMedia("(width < 48rem)").matches) editorHeading?.focus();
     } catch (e) {
       if ((e as Error).name !== "AbortError") error = (e as Error).message;
     } finally {
@@ -495,9 +495,9 @@
     margin-bottom: var(--space-4);
   }
   .editor-header h1 {
-    font-size: 26px;
+    font-size: var(--text-title);
     line-height: 1.25;
-    letter-spacing: -0.02em;
+    letter-spacing: var(--tracking-snug);
     margin: 0;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -511,13 +511,13 @@
     flex: none;
     flex-wrap: wrap;
     justify-content: end;
-    gap: var(--space-2) 20px;
-    font-size: var(--text-xs);
+    gap: var(--space-2) var(--space-4);
+    font-size: var(--text-s);
   }
   .editor-return a {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     padding: var(--space-2) 0;
     white-space: nowrap;
   }
@@ -530,14 +530,14 @@
     gap: var(--space-4);
   }
   .findings {
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .findings ul {
     margin: 0;
     padding: 0;
     list-style: none;
     display: grid;
-    gap: 6px;
+    gap: var(--space-2);
   }
   .properties-switch {
     display: flex;
@@ -550,7 +550,7 @@
     background: var(--accent-bg);
     color: var(--accent);
   }
-  @media (min-width: 1100px) {
+  @media (width >= 64rem) {
     .editor-columns {
       grid-template-columns: minmax(0, 1fr) 280px;
     }
@@ -574,8 +574,8 @@
     display: flex;
     gap: var(--space-1);
     background: var(--surface-2);
-    border-radius: 5px;
-    padding: 3px;
+    border-radius: var(--radius-xs);
+    padding: var(--space-1);
   }
   .editor-tabs {
     justify-self: start;
@@ -584,9 +584,9 @@
     background: none;
     border: 1px solid transparent;
     color: var(--muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     min-height: var(--control-height, 40px);
-    padding: 6px var(--space-3);
+    padding: var(--space-1) var(--space-3);
   }
   .editor-tabs button[aria-selected="true"] {
     border-color: var(--border);
@@ -597,7 +597,7 @@
     grid-column: 2;
     grid-row: 1;
     white-space: nowrap;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     min-height: var(--control-height, 40px);
     padding: var(--space-2) var(--space-4);
   }
@@ -608,19 +608,19 @@
     gap: var(--space-3);
     padding: var(--space-3) 0;
     color: var(--muted);
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     line-height: 1.5;
   }
   .editor-status > div {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1) 20px;
+    gap: var(--space-1) var(--space-4);
   }
   .discard-action {
     background: none;
     border: 0;
     color: var(--muted);
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     padding: var(--space-2) 0;
     font-weight: 400;
     white-space: nowrap;
@@ -651,13 +651,13 @@
     box-shadow: none;
   }
   .source-editor:focus-visible {
-    outline: var(--focus-ring-accent);
+    outline: var(--focus-ring);
     outline-offset: 6px;
   }
   #editor-preview {
     max-width: 76ch;
     padding-top: var(--space-4);
-    font-size: var(--text-base);
+    font-size: var(--text-m);
     line-height: 1.75;
   }
   #editor-preview :global(.md) {
@@ -667,13 +667,13 @@
   }
   #editor-preview :global(blockquote) {
     border-inline-start: 2px solid var(--border-strong);
-    padding: var(--space-2) 20px;
+    padding: var(--space-2) var(--space-4);
     margin: var(--space-5) 0;
     color: var(--muted);
   }
   /* Beside the folder tree the editor fills the pane: the text area takes the height the header leaves and scrolls its
      own text, so the pane itself does not scroll. */
-  @media (min-width: 851px) {
+  @media (width >= 48rem) {
     .editor-form,
     .editor-fields,
     #editor-write:not([hidden]) {
@@ -715,24 +715,24 @@
       overflow: auto;
     }
   }
-  @media (max-width: 850px) {
+  @media (width < 48rem) {
     .editor-header {
       flex-direction: column;
       gap: var(--space-1);
       margin-bottom: var(--space-3);
     }
     .editor-header h1 {
-      font-size: var(--text-heading);
+      font-size: var(--text-title);
     }
     .editor-toolbar {
       gap: var(--space-2);
     }
     .editor-tabs button {
       padding-inline: var(--space-2);
-      font-size: var(--text-2xs);
+      font-size: var(--text-xs);
     }
     .save-action {
-      padding-inline: 10px;
+      padding-inline: var(--space-3);
     }
     .source-editor {
       height: auto;
@@ -741,7 +741,7 @@
     .editor-status {
       flex-wrap: wrap;
       gap: var(--space-1);
-      padding: 10px 0;
+      padding: var(--space-2) 0;
     }
     .editor-status > div {
       gap: var(--space-1) var(--space-3);
@@ -750,7 +750,7 @@
       justify-content: start;
     }
   }
-  @media (max-width: 380px) {
+  @media (width < 48rem) {
     .editor-toolbar {
       grid-template-columns: 1fr;
     }

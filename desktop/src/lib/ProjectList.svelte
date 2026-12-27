@@ -7,51 +7,46 @@
 <script lang="ts">
   import { appHref } from "./client";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import Notice from "./ui/Notice.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import { filterLine, rulesLine, type ProjectRow } from "./projects-model";
 
   let { projects, warnings, configPath }: { projects: ProjectRow[]; warnings: string[]; configPath: string } = $props();
   const first = (row: ProjectRow) => row.entry.paths?.[0];
   const more = (row: ProjectRow) => (row.entry.paths?.length ?? 0) - 1;
   const reads = (row: ProjectRow) =>
-    row.entry.from === undefined
-      ? "Reads all enabled bundles (default)"
-      : `Reads ${[row.entry.from].flat().join(", ")}`;
+    row.entry.from === undefined ? "Reads all enabled bundles" : `Reads ${[row.entry.from].flat().join(", ")}`;
 </script>
 
-<div class="list-head">
-  <h1 id="projects-title" tabindex="-1">Projects</h1>
-  <a class="btn" href={appHref("/projects?add")}><Icon name="plus" size={16} /> Add project</a>
-</div>
-<p class="muted">The places you work. In a project's directories akm reads, ranks and writes with its settings.</p>
-<p class="muted small">Config file · <span class="mono wrap">{configPath}</span></p>
-{#if warnings.length}<div class="notice notice-warn" role="status">
-    <p>
-      akm ignores these parts of the projects in config.json. Saving a project writes it as shown, which clears its
-      warnings; an entry akm ignores entirely is not listed, so edit the file to fix it.
-    </p>
+<PageHeader title="Projects">
+  {#snippet actions()}{#if projects.length}{@render add()}{/if}{/snippet}
+</PageHeader>
+{#snippet add()}<a class="btn" href={appHref("/projects?add")}><Icon name="plus" /> Add project</a>{/snippet}
+{#if warnings.length}<Notice tone="warn" title="Some projects in config.json could not be read">
     <ul>
       {#each warnings as warning}<li>{warning}</li>{/each}
     </ul>
-  </div>{/if}
-{#if !projects.length}<div class="state">
-    <h2>No projects yet</h2>
-    <p>A project tells akm what to read and write in the directories you work in.</p>
-    <a class="btn" href={appHref("/projects?add")}>Add project</a>
-  </div>{:else}<div class="project-grid">
+    <p>Saving a project here fixes its entry.</p>
+  </Notice>{/if}
+{#if !projects.length}<Empty text="No projects yet. A project tells akm what to read and write in a folder you work in."
+    >{@render add()}</Empty
+  >{:else}<p class="muted small">Saved in <span class="mono wrap">{configPath}</span></p>
+  <div class="project-grid">
     {#each projects as project (project.name)}
       <article class="card project-card">
         <header class="card-head">
           <h2><a href={appHref(`/projects/${encodeURIComponent(project.name)}`)}>{project.name}</a></h2>
-          <span class="badge">{project.inherited ? "Inherited" : "Local"}</span>
+          {#if project.inherited}<span class="badge">Inherited</span>{/if}
         </header>
         <p class="mono wrap small">
           {#if first(project)}{first(project)}{#if more(project) > 0}{" "}<span class="muted sans"
                 >+{more(project)} more</span
-              >{/if}{:else}<span class="muted sans">No directories (selected only with --project)</span>{/if}
+              >{/if}{:else}<span class="muted sans">No folders. Used only with --project.</span>{/if}
         </p>
         <p class="small">{reads(project)}</p>
         <p class="small">
-          {project.entry.write?.bundle ? `Writes to ${project.entry.write.bundle}` : "Writes to the default target"}
+          {project.entry.write?.bundle ? `Saves to ${project.entry.write.bundle}` : "Saves to the default bundle"}
         </p>
         <p class="muted small">{filterLine(project.entry)}</p>
         <p class="muted small">{rulesLine(project.entry)}</p>
@@ -60,16 +55,6 @@
   </div>{/if}
 
 <style>
-  .list-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-  h1 {
-    scroll-margin-top: calc(var(--top-inset) + 8px);
-  }
   .project-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
@@ -92,7 +77,7 @@
     background: var(--surface-2);
   }
   .project-card:has(a:focus-visible) {
-    outline: var(--focus-ring-accent);
+    outline: var(--focus-ring);
     outline-offset: var(--focus-offset);
   }
   .card-head {
@@ -121,8 +106,5 @@
   }
   .sans {
     font-family: var(--font);
-  }
-  .wrap {
-    overflow-wrap: anywhere;
   }
 </style>

@@ -70,7 +70,7 @@
   }
   .facts h3 {
     margin: 0 0 var(--space-2);
-    font-size: var(--text-base);
+    font-size: var(--text-m);
   }
   .usage {
     display: flex;
@@ -83,6 +83,6 @@
     min-inline-size: 0;
     flex: none;
     background: var(--s1);
-    border-radius: 0 2px 2px 0;
+    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
   }
 </style>

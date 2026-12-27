@@ -118,6 +118,6 @@
     margin-top: var(--space-3);
   }
   .rename-preview ul {
-    padding-left: 20px;
+    padding-left: var(--space-4);
   }
 </style>

@@ -8,6 +8,11 @@
   import { onMount } from "svelte";
   import { api, appHref } from "./client";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import { number, plural } from "./format";
   import {
     assetCounts,
     COUNTS_UNKNOWN,
@@ -59,51 +64,43 @@
         all
           .slice(0, 3)
           .map(([t, n]) => `${t} ${n}`)
-          .join(" · ") + (all.length > 3 ? ` · +${all.length - 3}` : ""),
+          .join(", ") + (all.length > 3 ? ` and ${plural(all.length - 3, "more type")}` : ""),
       full: all.map(([t, n]) => `${t} ${n}`).join(", "),
     };
   };
-  const n = (value: number) => value.toLocaleString("en-US");
   const metadata = $derived(overview?.project.write.metadata ?? {});
-  const explicitMetadata = $derived(entry.write?.metadata?.project !== undefined);
 </script>
 
-<nav class="crumbs" aria-label="Breadcrumb">
-  <a href={appHref("/projects")}>Projects</a> › <span aria-current="page">{row.name}</span>
-</nav>
-<div class="head">
-  <h1 tabindex="-1" id="project-title">{row.name}</h1>
-  <span class="badge">{row.inherited ? "Inherited" : "Local"}</span>
-  <div class="btn-row actions">
-    <a class="btn btn-secondary" href={appHref(`${base}/edit`)}><Icon name="edit" size={16} /> Edit project</a>
+<PageHeader title={row.name} id="project-title" crumbs={[{ label: "Projects", href: appHref("/projects") }]}>
+  {#snippet actions()}
+    {#if row.inherited}<span class="badge">Inherited</span>{/if}
+    <a class="btn btn-secondary" href={appHref(`${base}/edit`)}><Icon name="edit" /> Edit project</a>
     <a class="btn" href={appHref(`${base}/assets`)}>Browse assets</a>
-  </div>
-</div>
+  {/snippet}
+</PageHeader>
 
-{#if error}<div class="notice notice-fail" role="alert">
-    The overview could not load: {error} <button class="btn-secondary" onclick={load}>Retry</button>
-  </div>{/if}
+{#if error}<ErrorBlock title="The project could not load" {error} retry={load} />{/if}
 
 <section aria-labelledby="applies">
   <h2 id="applies">Applies in</h2>
   {#if entry.paths?.length}<ul class="paths mono">
       {#each entry.paths as path}<li>{path}</li>{/each}
     </ul>
-    <p class="muted small">The most specific matching directory wins.</p>{:else}<p class="muted">
-      No directories. The project applies only when selected with --project.
+    <p class="muted">When folders overlap, the closest one decides.</p>{:else}<p class="muted">
+      No folders. Used only with --project.
     </p>{/if}
 </section>
 
 <section aria-labelledby="reads">
   <div class="section-head">
     <h2 id="reads">Reads</h2>
-    {#if overview}{#if overview.fromImplicit}<span class="muted small"
-          >Default: all enabled bundles <span class="badge">Default</span></span
-        >{:else}<span class="muted small"
-          >Set by this project: {overview.bundles.length} {overview.bundles.length === 1 ? "bundle" : "bundles"}</span
-        >{/if}{/if}
+    {#if overview}<span class="muted"
+        >{overview.fromImplicit
+          ? "All enabled bundles"
+          : `${plural(overview.bundles.length, "bundle")} chosen for this project`}</span
+      >{/if}
   </div>
-  {#if !overview && !error}<p role="status" class="muted">Loading…</p>{/if}
+  {#if !overview && !error}<Loading label="Loading the project…" />{/if}
   <div class="bundle-grid">
     {#each overview?.bundles ?? [] as bundle (bundle.name)}
       {@const counts = assetCounts([bundle])}
@@ -111,61 +108,60 @@
       <article class="card bundle-card">
         <header>
           <h3>{bundle.name}</h3>
-          {#if overview?.writeBundle.name === bundle.name}<span class="badge accent">Writes here</span>{/if}
-          {#if !bundle.configured}<span class="badge" data-tone="warn">Not registered</span>{/if}
+          {#if overview?.writeBundle.name === bundle.name}<span class="badge">Saves here</span>{/if}
+          {#if !bundle.configured}<span class="badge" data-tone="warn">Not added</span>{:else if !bundle.enabled}<span
+              class="badge"
+              data-tone="warn">Disabled</span
+            >{/if}
         </header>
         {#if !bundle.configured}
-          <p class="small">akm skips this bundle until it is registered.</p>
-          <a class="small" href={appHref("/settings/bundles")}>Bundles & index →</a>
+          <p class="small">akm skips this bundle until it is added.</p>
+          <a class="small" href={appHref("/settings/bundles")}>Open Bundles and index</a>
         {:else if !bundle.enabled}
-          <p class="small muted">
-            {provider(bundle.name)} · <span class="warn">Disabled</span> · {bundle.writable ? "Writable" : "Read-only"}
-          </p>
-          <p class="small">Disabled. akm skips this bundle until it is enabled.</p>
+          <p class="small">akm skips this bundle until it is enabled.</p>
           <a class="small" href={appHref(`/settings/bundles?manage=${encodeURIComponent(bundle.name)}`)}
-            >Bundles & index →</a
+            >Open Bundles and index</a
           >
         {:else}
           <p class="small muted">
-            {provider(bundle.name)} · Enabled · {bundle.writable ? "Writable" : "Read-only"}
+            {provider(bundle.name)}{bundle.writable ? "" : ", read only"}
           </p>
           {#if counts}
             <p class="small">
-              <strong>{n(counts.total)}</strong> indexed · <strong>{n(counts.eligible)}</strong> eligible
+              <strong>{number(counts.eligible)}</strong> of {plural(counts.total, "asset")} used
             </p>
             {#if counts.total > 0 && counts.eligible === 0}<p class="small muted">
                 {counts.total === 1
-                  ? "Its only asset doesn't match this project's filters."
-                  : `None of its ${n(counts.total)} assets match this project's filters.`}
+                  ? "Its only asset does not match this project's filters."
+                  : "None of its assets match this project's filters."}
               </p>{/if}
           {:else}<p class="small">{COUNTS_UNKNOWN}</p>{/if}
           {#if types.text}<p class="small muted" title={types.full}>{types.text}</p>{/if}
           {#if !counts}<a class="small" href={appHref(`${base}/assets?bundle=${encodeURIComponent(bundle.name)}`)}
-              >Browse assets →</a
+              >Browse assets</a
             >{:else if counts.eligible > 0}<a
               class="small"
               href={appHref(`${base}/assets?bundle=${encodeURIComponent(bundle.name)}`)}
-              >Browse {n(counts.eligible)}
-              {counts.eligible === 1 ? "asset" : "assets"} →</a
-            >{:else}<p class="small muted">No eligible assets</p>{/if}
+              >Browse {plural(counts.eligible, "asset")}</a
+            >{/if}
         {/if}
       </article>
-    {:else}{#if overview}<p class="muted">No bundles are available to read.</p>{/if}{/each}
+    {:else}{#if overview}<Empty text="There is no bundle to read." />{/if}{/each}
   </div>
 </section>
 
 <div class="two">
   <section aria-labelledby="filters">
-    <h2 id="filters">Selection filters</h2>
+    <h2 id="filters">Filters</h2>
     {#if entry.filters && Object.keys(entry.filters).length}<dl class="kv">
         {#each scopeText(entry.filters) as f}<dt>{f.key}</dt>
           <dd>
             {#each f.values as value}<span class="chip">{value === "" ? `(no ${f.key})` : value}</span>{/each}
           </dd>{/each}
       </dl>
-      <p class="muted small">
-        An asset is eligible when it matches every key (any listed value within a key).
-      </p>{:else}<p class="muted">No filters. Every asset in the read bundles is eligible.</p>{/if}
+      <p class="muted small">An asset is used when it matches one value of every key.</p>{:else}<p class="muted">
+        No filters. Every asset in these bundles is used.
+      </p>{/if}
   </section>
   <section aria-labelledby="prefer">
     <h2 id="prefer">Ranking preference</h2>
@@ -175,15 +171,12 @@
             {#each f.values as value}<span class="chip">{value === "" ? `(no ${f.key})` : value}</span>{/each}
           </dd>{/each}
       </dl>
-      <p class="muted small">
-        These values match what assets are marked with, not the project's name, so renaming the project leaves them as
-        they are.
-      </p>{:else}<dl class="kv">
+    {:else}<dl class="kv">
         <dt>project</dt>
-        <dd><span class="chip">{row.name}</span> <span class="badge">Default</span></dd>
+        <dd><span class="chip">{row.name}</span></dd>
       </dl>
-      <p class="muted small">Without a preference of its own, assets marked project={row.name} rank first.</p>{/if}
-    <p class="muted small">Ranks matching assets first. It does not change which assets are eligible.</p>
+    {/if}
+    <p class="muted">Assets with these values come first in search.</p>
   </section>
 </div>
 
@@ -202,70 +195,47 @@
         </li>
       {/each}
     </ol>
-    <p class="muted small">This list replaces automatic selection: only these rules load, in this order.</p>
+    <p class="muted">Only these rules load, in this order.</p>
   {:else}<p class="muted">
-      No list. This project gets the rules marked project={row.name} plus the shared rules{#if rules}: {#if rules.applies.length}<span
+      The rules marked project={row.name} and the shared rules{#if rules}: {#if rules.applies.length}<span
             class="mono wrap">{rules.applies.map((rule) => rule.ref).join(", ")}</span
           >{:else}none are in the enabled bundles{/if}{/if}.
     </p>{/if}
 </section>
 
 <section aria-labelledby="writes">
-  <h2 id="writes">Writes</h2>
+  <h2 id="writes">Saves to</h2>
   <dl class="kv">
     <dt>Bundle</dt>
     <dd>
-      {#if overview?.writeBundle.name}<span class="mono">{overview.writeBundle.name}</span
-        >{" "}{#if overview.writeBundle.implicit}— the default write target <span class="badge">Default</span
-          >{:else}<span class="muted">(set by this project)</span>{/if}{:else if overview}No write target is available.{:else}…{/if}
+      {#if overview?.writeBundle.name}{overview.writeBundle.name}{#if overview.writeBundle.implicit}<span class="muted"
+            >, the default bundle</span
+          >{/if}{:else if overview}No bundle accepts changes.{/if}
     </dd>
-    <dt>User · Agent · Channel</dt>
-    <dd>
-      {#if !entry.write?.user && !entry.write?.agent && !entry.write?.channel}Not set{:else}{entry.write?.user ?? "—"} · {entry
-          .write?.agent ?? "—"} · {entry.write?.channel ?? "—"}{/if}
-    </dd>
+    {#each [["User", entry.write?.user], ["Agent", entry.write?.agent], ["Channel", entry.write?.channel]] as [label, value]}{#if value}<dt
+        >
+          {label}
+        </dt>
+        <dd>{value}</dd>{/if}{/each}
     <dt>Metadata</dt>
     <dd>
       {#each Object.entries(overview ? metadata : (entry.write?.metadata ?? {})) as [key, value]}<span class="chip"
           >{key}: {String(value)}</span
-        >{#if key === "project" && overview && !explicitMetadata}{" "}<span class="badge">Default</span
-          >{" "}{/if}{/each}
+        >{/each}
     </dd>
   </dl>
   {#if overview?.writeBundle.name && overview.writeBundle.writeBlocker !== null}<p class="notice notice-warn">
-      {overview.writeBundle.name} cannot accept writes: {overview.writeBundle.writeBlocker} New memories and proposals here
-      will fail.
+      {overview.writeBundle.name} does not accept changes, so nothing can be saved here. {overview.writeBundle
+        .writeBlocker}
     </p>{/if}
 </section>
 
 <style>
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    margin-block: var(--space-3);
-  }
-  h1 {
-    scroll-margin-top: calc(var(--top-inset) + 8px);
-  }
-  .actions {
-    margin-inline-start: auto;
-  }
   .paths {
     list-style: none;
     margin: 0 0 var(--space-1);
     padding: 0;
     overflow-wrap: anywhere;
-  }
-  @media (width < 48rem) {
-    .actions {
-      width: 100%;
-    }
-    .actions :global(.btn) {
-      flex: 1;
-      justify-content: center;
-    }
   }
   section {
     margin-block: var(--space-5);
@@ -306,27 +276,12 @@
   }
   .bundle-card h3 {
     margin: 0;
-    font-size: var(--text-m);
+    font-size: var(--text-s);
     flex: 1;
-  }
-  .badge.accent {
-    background: var(--accent-bg);
-    color: var(--accent);
-  }
-  .warn {
-    color: var(--warn);
   }
   .two {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
     gap: var(--space-5);
-  }
-  .chip {
-    display: inline-block;
-    margin: 0 var(--space-1) var(--space-1) 0;
-    padding: 2px var(--space-2);
-    border-radius: var(--radius-pill);
-    background: var(--surface-2);
-    font-size: var(--text-s);
   }
 </style>

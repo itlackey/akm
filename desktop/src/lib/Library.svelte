@@ -8,13 +8,11 @@
   import { onDestroy, tick, untrack } from "svelte";
   import {
     apiPost,
-    type ApiError,
     type StateResult,
     stateUnavailableText,
     appHref,
     appPath,
     assetSource,
-    date,
     matchesAssetRef,
     title,
     toggleSelection,
@@ -33,6 +31,14 @@
   import MovedLinks from "./MovedLinks.svelte";
   import Diff from "./Diff.svelte";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Time from "./ui/Time.svelte";
+  import { rowLinks } from "./ui/row-links";
+  import { number, plural } from "./format";
+  import { showToast } from "./state/toasts.svelte";
   import { navigate } from "./navigation";
   let {
     route = "/search",
@@ -57,8 +63,7 @@
     scope = $state({ user: "", agent: "", run: "", channel: "" });
   let result = $state<SearchResult | null>(null),
     selected = $state<string[]>([]),
-    error = $state(""),
-    errorCode = $state(""),
+    error = $state<unknown>(null),
     loading = $state(false);
   let searchParams = $state(new URLSearchParams()),
     observed = "",
@@ -73,9 +78,7 @@
     comparisonMode = $state(false);
   let filterDetails = $state<HTMLDetailsElement>(),
     filterTrigger = $state<HTMLElement>();
-  let lastFiles = $state(""),
-    lastSearch = $state("/library/search"),
-    loadedAsset = $state<AssetRead | null>(null),
+  let loadedAsset = $state<AssetRead | null>(null),
     locatedRef = $state(""),
     localFileRevision = $state(0),
     mutationRevision = $state(0);
@@ -181,8 +184,7 @@
     });
   });
   function fail(cause: unknown) {
-    error = (cause as Error).message;
-    errorCode = (cause as ApiError).code ?? "";
+    error = cause;
   }
   function withReview(href: string) {
     if (!reviewHref || !href) return href;
@@ -199,7 +201,6 @@
     }
     lastRef = ref;
     if (inFiles) {
-      if (normalizedRoute === "files") lastFiles = currentHref;
       if (query.has("saved")) localFileRevision++;
       if (editing && ref && !parseFilesHref(query.get("returnTo"))) void resolveLocation(true);
     } else if (normalizedRoute === "asset" && query.get("view") === "files") {
@@ -211,7 +212,6 @@
       q = searchParams.get("q") ?? "";
       resetFilterInputs();
       searchKey = searchParams.toString();
-      if (!compareRefs.length) lastSearch = currentHref;
       if (searchKey !== previousKey || !result || query.has("saved")) void search();
       if (returningFrom) {
         pendingResultFocus = returningFrom;
@@ -239,15 +239,14 @@
     locationController = new AbortController();
     const signal = locationController.signal;
     resolvingLocation = true;
-    error = "";
-    errorCode = "";
+    error = null;
     try {
       const read = await libraryRead("/asset", { ref }, signal);
       if (signal.aborted) return;
       loadedAsset = read;
       locatedRef = ref;
       if (!read.location) {
-        error = "This asset does not have a browsable local bundle location. It can still be read in Search.";
+        error = "This asset is not in a folder on this computer, so Files cannot show it.";
         return;
       }
       const location = read.location;
@@ -371,8 +370,7 @@
     controller = new AbortController();
     const signal = controller.signal;
     loading = true;
-    error = "";
-    errorCode = "";
+    error = null;
     try {
       if (searchParams.get("tab") === "misses") {
         const next = await libraryRead("/search/misses", { since: "30d" }, signal);
@@ -433,8 +431,7 @@
     compareController = new AbortController();
     const signal = compareController.signal;
     compareBusy = true;
-    error = "";
-    errorCode = "";
+    error = null;
     try {
       const data = await Promise.all(refs.map((ref) => libraryRead("/asset", { ref }, signal)));
       if (!signal.aborted) compared = data;
@@ -484,8 +481,7 @@
   }
   /** The same create as the Files New button: a knowledge file in the folder akm keeps knowledge in, in akm's write target. */
   async function writeThisUp(topic: string) {
-    error = "";
-    errorCode = "";
+    error = null;
     try {
       const created = await apiPost("/documents/create-file", {
         bundle: defaultWriteTarget,
@@ -501,6 +497,7 @@
     }
   }
   async function savedAsset(savedRef: string, unchanged: boolean, saved?: { bundle: string; file: string }) {
+    showToast(unchanged ? { kind: "info", title: "No changes to save" } : { title: "Changes saved" });
     if (query.get("file")) {
       const params = new URLSearchParams((query.get("returnTo") ?? "").split("?")[1]);
       params.set("saved", unchanged ? "unchanged" : "1");
@@ -559,31 +556,20 @@
     searchShortcut(event);
   }}
 />
-{#if !(ref && !inFiles) && !(normalizedRoute === "asset" && query.get("view") === "files")}
-  <nav class="library-views" aria-label="Library views" data-sveltekit-reset="false">
-    <a href={appHref(lastSearch)} aria-current={!inFiles ? "page" : undefined}>Search</a>
-    <a
-      href={appHref(
-        lastFiles || filesHref({ bundle: defaultBundle || bundles.find((b) => b.enabled)?.name || "", path: "" }),
-      )}
-      aria-current={inFiles ? "page" : undefined}>Files</a
-    >
-    <a href={appHref("/library/map")}>Map</a>
-  </nav>
-{/if}
-{#if query.has("saved")}<p class="write-receipt" role="status">
-    <Icon name="check" size={16} />{query.get("saved") === "unchanged" ? "No changes to save." : "Changes saved."}
-  </p>{/if}
 {#each writeWarnings as warning}<p class="notice notice-warn">{warning}</p>{/each}
-{#if error}<p class="notice notice-warn" role="alert">
+{#if error}<ErrorBlock
+    title={compareRefs.length === 2
+      ? "The assets could not be compared"
+      : ref || inFiles
+        ? "This asset could not open"
+        : "The search did not work"}
     {error}
-    {#if errorCode === "STASH_DIR_NOT_FOUND"}<a href={appHref("/setup")}>Set up akm</a>{/if}
-    {#if resolvingLocation}<span>Resolving location…</span>{:else if query.get("view") === "files"}<a
-        href={appHref("/library/asset?ref=" + encodeURIComponent(ref))}>Read in Search</a
-      >{:else}<button class="btn-secondary" onclick={() => (compareRefs.length === 2 ? compare(compareRefs) : search())}
-        >Retry</button
-      >{/if}
-  </p>{/if}
+    retry={() => (compareRefs.length === 2 ? compare(compareRefs) : search())}
+    >{#if query.get("view") === "files" && !resolvingLocation}<a
+        class="btn btn-secondary"
+        href={appHref("/library/asset?ref=" + encodeURIComponent(ref))}>Read it in Search</a
+      >{/if}</ErrorBlock
+  >{/if}
 {#if movedLinksError}<p class="notice notice-warn" role="alert">{movedLinksError}</p>{/if}
 {#if movedLinks}{#key movedChecks}<MovedLinks
       report={movedLinks}
@@ -600,34 +586,24 @@
           : selected.length === 1
             ? "Choose a second asset"
             : "Choose two assets"}</strong
-      ><span
-        >{selected.length
-          ? selected.map(comparisonLabel).join(" / ")
-          : "Select two pages from the results or folders."}</span
-      >
+      ><span>{selected.length ? selected.map(comparisonLabel).join(" / ") : "Select two assets from the list."}</span>
     </div>
     {#if selected.length === 2}<a class="btn" href={appHref(compareHref())}>Compare</a>{/if}{#if selected.length}<button
-        class="quiet"
+        class="btn-quiet"
         onclick={() => (selected = [])}>Clear selection</button
-      >{/if}<button class="quiet" onclick={cancelComparison}><Icon name="close" size={16} />Cancel comparison</button>
+      >{/if}<button class="btn-quiet" onclick={cancelComparison}><Icon name="close" />Cancel comparison</button>
   </div>{/if}
 
 {#snippet comparison()}
-  <header class="comparison-header">
-    <div>
-      <h1>Compare assets</h1>
-      <p class="muted small">Changes between the two source files.</p>
-    </div>
-    <a href={appHref(closeComparison())} onclick={() => (comparisonMode = true)}
-      ><Icon name="arrow-left" size={16} />Close comparison</a
-    >
-  </header>
-  {#if compareBusy}<p role="status">Loading both sources…</p>{:else if compared.length === 2}
+  <PageHeader title="Compare assets" crumbs={[{ label: "Close comparison", href: appHref(closeComparison()) }]} />
+  {#if compareBusy}<Loading label="Loading both assets…" rows={10} />{:else if compared.length === 2}
     {#if compared.some((d) => d.redacted)}<p class="notice">Sensitive values cannot be compared.</p>
     {:else}<div class="comparison-identities">
         {#each compared as item, index}<div>
             <span class="comparison-side"
-              >{index === 0 ? "First asset" : "Second asset"} · {item.bundle || item.asset?.origin || "Local"}</span
+              >{index === 0 ? "First asset" : "Second asset"}, in {item.bundle ||
+                item.asset?.origin ||
+                "this library"}</span
             ><strong>{documentTitle(item.asset)}</strong><a
               href={appHref(
                 inFiles && item.location
@@ -642,7 +618,7 @@
                       readingHref,
                     )
                   : searchHref(searchParams, item.durableRef ?? item.asset?.ref),
-              )}>Open {documentTitle(item.asset)}<Icon name="arrow-right" size={16} /></a
+              )}>Open {documentTitle(item.asset)}<Icon name="arrow-right" /></a
             >
           </div>{/each}
       </div>
@@ -681,7 +657,7 @@
   >
     {#snippet actions()}<div class="files-actions">
         {#if reviewHref}<a href={appHref(reviewHref)}>Back to review</a>{:else if readingHref && !editing}<a
-            href={appHref(readingHref)}>Back to reading</a
+            href={appHref(readingHref)}>Back to the asset</a
           >{/if}
       </div>{/snippet}
     {#snippet children({ selectedFile, loading: folderLoading, error: folderError })}<section
@@ -741,15 +717,16 @@
               file={selectedFilePath}
               onChanged={() => mutationRevision++}
             />{/key}
-        {:else if folderError}<p role="alert">{folderError}</p>
+        {:else if folderError}<ErrorBlock title="The folder could not load" error={folderError} />
           <a href={appHref(withReview(filesHref({ bundle: fileBundle, path: filePath }, readingHref)))}
             >Back to folder</a
           >
-        {:else if folderLoading}<p role="status">Checking file…</p>
-        {:else if selectedFile?.unavailable}<h1>{selectedFile.name}</h1>
+        {:else if folderLoading}<Loading label="Opening the file…" />
+        {:else if selectedFile?.unavailable}<PageHeader level={2} title={selectedFile.name} />
           <p class="notice">{selectedFile.unavailable}</p>
-        {:else if selectedFile && selectedFile.assets.length > 1}<h1>{selectedFile.name}</h1>
-          <p>This file contains multiple indexed assets. Choose the one to read.</p>
+        {:else if selectedFile && selectedFile.assets.length > 1}<PageHeader level={2} title={selectedFile.name}
+            >{plural(selectedFile.assets.length, "asset")} in this file</PageHeader
+          >
           <ul class="asset-choices">
             {#each selectedFile.assets as { ref: choice }}<li>
                 <a
@@ -771,9 +748,10 @@
               returnTo={currentHref}
               folderHref={withReview(filesHref({ bundle: fileBundle, path: filePath }, readingHref))}
             />{/key}
-        {:else}<h1>{selectedFilePath.split("/").at(-1) || "File"}</h1>
-          <p class="notice">This file is no longer present in the folder listing.</p>
+        {:else}<PageHeader level={2} title={selectedFilePath.split("/").at(-1) || "File"} />
+          <Empty text="This file is no longer in the folder." />
           <a
+            class="btn btn-secondary"
             href={appHref(
               withReview(filesHref({ bundle: fileBundle, path: filePath, file: selectedFilePath }, readingHref)),
             )}>Back to folder</a
@@ -781,7 +759,7 @@
       </section>{/snippet}
   </LibraryFiles>
 {:else if normalizedRoute === "asset" && query.get("view") === "files"}
-  {#if resolvingLocation}<p role="status">Opening the asset’s folder…</p>{/if}
+  {#if resolvingLocation}<Loading label="Opening the asset’s folder…" />{/if}
 {:else if ref}
   <section class="inspector reading-inspector" aria-label="Asset workspace">
     <LibraryAsset
@@ -806,24 +784,32 @@
   <section class="inspector comparison-inspector" aria-label="Asset workspace">{@render comparison()}</section>
 {:else if searchParams.get("tab") === "misses"}
   <section class="library-gaps">
-    <a href={appHref(tabHref("results"))}>Back to library</a>
-    <h1>Where searches found nothing</h1>
-    {#if misses}<p>{misses.foundNothing} of {misses.searches} searches returned no results in the last 30 days.</p>
-      {#if misses.misses.length}<div class="table-wrap">
+    <PageHeader title="Searches with no results" crumbs={[{ label: "Library", href: appHref(tabHref("results")) }]}
+      >{#if misses}{number(misses.foundNothing)} of {plural(misses.searches, "search", "searches")} in the last 30 days{/if}</PageHeader
+    >
+    {#if misses}{#if misses.misses.length}<div class="table-wrap">
           <table>
-            <thead><tr><th>Query</th><th>Times</th><th>Days</th><th>Last seen</th><th>Next step</th></tr></thead><tbody
+            <caption>Searches with no results</caption>
+            <thead
+              ><tr
+                ><th scope="col">Search</th><th scope="col" class="num">Times</th><th scope="col" class="num">Days</th
+                ><th scope="col">Last searched</th><th scope="col"><span class="sr-only">Action</span></th></tr
+              ></thead
+            ><tbody
               >{#each misses.misses as miss}<tr
-                  ><td>{miss.query}</td><td>{miss.count}</td><td>{miss.days}</td><td>{date(miss.lastAt)}</td><td
-                    ><button class="text-action" onclick={() => writeThisUp(miss.query)}>Write this up</button></td
+                  ><td>{miss.query}</td><td class="num">{number(miss.count)}</td><td class="num">{number(miss.days)}</td
+                  ><td><Time value={miss.lastAt} /></td><td
+                    ><button class="btn-quiet" onclick={() => writeThisUp(miss.query)}>Create asset</button></td
                   ></tr
                 >{/each}</tbody
             >
           </table>
-        </div>{:else}<p>No search gaps recorded in this window.</p>{/if}{/if}
+        </div>{:else}<Empty text="Every search in the last 30 days found something." />{/if}{:else if loading}<Loading
+        label="Loading searches with no results…"
+      />{/if}
   </section>
 {:else}
   <section class="search-page" bind:this={searchContainer}>
-    <h1>Library</h1>
     <form
       class="search-form"
       role="search"
@@ -833,20 +819,20 @@
       }}
     >
       <input type="search" bind:value={q} placeholder="Search the library" aria-label="Search library" />
-      <button disabled={loading}><Icon name="search" size={18} />Search</button>
+      <button disabled={loading}><Icon name="search" />Search</button>
       <details class="search-filters" bind:this={filterDetails} onfocusout={leaveFilters}>
         <summary
           bind:this={filterTrigger}
           onclick={() => {
             if (filterDetails?.open) resetFilterInputs();
-          }}><Icon name="sliders" size={18} />Filters{active ? " (" + active + ")" : ""}</summary
+          }}><Icon name="sliders" />Filters{active ? " (" + active + ")" : ""}</summary
         >
         <div class="filter-panel" role="group" aria-label="Filters">
           <div class="form-grid library-filters">
             <label
               >Bundle<select bind:value={bundle}
                 ><option value="">All bundles</option>{#each bundles as b}<option value={b.name}
-                    >{b.name}{!b.writable ? " · read-only" : ""}</option
+                    >{b.name}{!b.writable ? " (read only)" : ""}</option
                   >{/each}</select
               ></label
             >
@@ -856,10 +842,9 @@
               ></label
             >
             <label
-              >Belief state<select bind:value={belief}
-                ><option value="current">Current</option><option value="historical">Historical</option><option
-                  value="all">All states</option
-                ></select
+              >Show<select bind:value={belief}
+                ><option value="current">Current assets</option><option value="historical">Replaced assets</option
+                ><option value="all">All assets</option></select
               ></label
             >
             <label
@@ -867,7 +852,7 @@
               ></label
             >
             {#each ["user", "agent", "run", "channel"] as key}<label
-                >Scope: {key}<input
+                >{key[0].toUpperCase() + key.slice(1)}<input
                   value={scope[key as keyof typeof scope]}
                   oninput={(event) => (scope = { ...scope, [key]: event.currentTarget.value })}
                   placeholder="Any"
@@ -888,32 +873,34 @@
     </form>
     <div class="search-summary">
       <span class="muted small"
-        >{result?.hits.length ?? 0} {q ? "matches" : "assets"} shown{loading ? " · searching…" : ""}</span
+        >{#if loading}Searching…{:else if result}{plural(
+            result.hits.length,
+            q ? "match" : "asset",
+            q ? "matches" : "assets",
+          )}{/if}</span
       >
       <div>
-        <a href={appHref(tabHref("misses"))}>Search gaps</a>{#if !comparisonMode}<button
-            class="quiet"
+        <a href={appHref(tabHref("misses"))}>Searches with no results</a>{#if !comparisonMode}<button
+            class="btn-quiet"
             onclick={() => (comparisonMode = true)}>Compare assets</button
           >{/if}
       </div>
     </div>
     {#if result?.warnings?.length}<details class="notice">
-        <summary>Search notices ({result.warnings.length})</summary>
+        <summary>{plural(result.warnings.length, "note")} about this search</summary>
         <ul>
           {#each result.warnings as warning}<li>{warning}</li>{/each}
         </ul>
       </details>{/if}
     {#if (result?.hits.length ?? 0) >= Number(limit)}<p class="muted small">
-        First {limit} matches. Narrow your search to see more specific results.
+        Showing the first {limit}. Add words or a filter to see others.
       </p>{/if}
     <section aria-label="Search results" aria-busy={loading} bind:this={resultList}>
-      {#if result && !result.hits.length}<div class="list-empty">
-          <h2>No matching assets</h2>
-          <p>{result.tip ?? "Try a shorter query or another bundle."}</p>
-          {#if q}<button class="text-action" onclick={() => writeThisUp(q)}>Write this up</button>{/if}
-          <p><a href={appHref("/library/search")}>Clear filters</a></p>
-        </div>{/if}
-      <ul class="search-results">
+      {#if result && !result.hits.length}<Empty text="No assets match. Try fewer or other words."
+          >{#if q}<button class="btn-secondary" onclick={() => writeThisUp(q)}>Create asset</button>{/if}
+          {#if active}<a href={appHref("/library/search")}>Clear filters</a>{/if}</Empty
+        >{/if}
+      <ul class="search-results" {@attach rowLinks}>
         {#each result?.hits ?? [] as hit (hit.ref)}<li class="search-result">
             {#if comparisonMode}<input
                 type="checkbox"
@@ -932,7 +919,7 @@
               </h2>
               {#if hit.description}<p>{hit.description}</p>{/if}
               <div class="result-context">
-                {hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "Default bundle")} · {hit.type}
+                {hit.type} in {hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "the default bundle")}
               </div>
             </article>
           </li>{/each}
@@ -946,48 +933,9 @@
   .search-page > section {
     margin-block-start: 0;
   }
-  .library-views {
-    display: flex;
-    gap: var(--space-5);
-    flex: none;
-    padding: 0 var(--space-5);
-    border-bottom: 1px solid var(--border);
-    min-height: 44px;
-    align-items: stretch;
-  }
   /* Above the search and gaps pages the tabs share their centred column; above Files they span the page. */
-  @media (min-width: 851px) {
-    :global(.desktop-shell:not(.workspace-active)) .library-views {
-      max-width: 1040px;
-      margin-inline: auto;
-      padding-inline: var(--space-7);
-    }
-  }
-  .library-views a {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    border-bottom: 2px solid transparent;
-    color: var(--muted);
-    text-decoration: none;
-    font-size: var(--text-xs);
-  }
-  .library-views a[aria-current] {
-    color: var(--accent);
-    border-color: var(--accent);
-    font-weight: 600;
-  }
   .search-page {
-    max-width: 1040px;
-    width: 100%;
-    padding: 36px var(--space-7) 60px;
-    margin: 0 auto;
-    overflow: auto;
-    min-height: 0;
-  }
-  .search-page h1 {
-    font-size: var(--text-title);
-    margin: 0 0 var(--space-5);
+    max-width: var(--reading-max);
   }
   .search-form {
     display: flex;
@@ -1000,11 +948,9 @@
   .search-form > input {
     flex: 1;
     min-width: 0;
-    font-size: var(--text-base);
-    min-height: 44px;
+    font-size: var(--text-m);
   }
   .search-form > button {
-    min-height: 44px;
     padding-inline: var(--space-5);
   }
   .search-filters {
@@ -1015,14 +961,13 @@
     padding: 0;
   }
   .search-filters > summary {
-    min-height: 44px;
     display: flex;
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border: 0;
     background: none;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     white-space: nowrap;
     cursor: pointer;
     list-style: none;
@@ -1040,7 +985,7 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    box-shadow: var(--shadow-panel);
+    box-shadow: var(--shadow-menu);
   }
   /* Eight fields in two rows, so the panel's footer stays on screen in a short window. */
   .library-filters {
@@ -1054,7 +999,7 @@
   .filter-footer {
     display: flex;
     gap: var(--space-3);
-    margin-top: 20px;
+    margin-top: var(--space-4);
     align-items: center;
     flex-wrap: wrap;
   }
@@ -1067,22 +1012,13 @@
     justify-content: space-between;
     gap: var(--space-4);
     max-width: 800px;
-    margin: 18px 0 26px;
+    margin: var(--space-4) 0 var(--space-5);
   }
   .search-summary > div {
     display: flex;
     align-items: center;
-    gap: 20px;
-    font-size: var(--text-2xs);
-  }
-  .quiet {
-    background: none;
-    border: 0;
-    color: var(--muted);
-    font-size: var(--text-2xs);
-    min-height: var(--control-height, 36px);
-    padding: var(--space-1) 0;
-    font-weight: 400;
+    gap: var(--space-4);
+    font-size: var(--text-xs);
   }
   .search-results {
     list-style: none;
@@ -1093,8 +1029,8 @@
   .search-result {
     display: flex;
     gap: var(--space-3);
-    margin: 0 0 20px;
-    padding: 0 0 18px;
+    margin: 0 0 var(--space-4);
+    padding: 0 0 var(--space-4);
     border-bottom: 1px solid var(--border);
   }
   .search-result:last-child {
@@ -1102,15 +1038,15 @@
   }
   .search-result > input {
     align-self: start;
-    margin-top: 7px;
+    margin-top: var(--space-2);
     flex: none;
   }
   .search-result article {
     min-width: 0;
   }
   .search-result h2 {
-    font-size: var(--text-result);
-    font-weight: 600;
+    font-size: var(--text-m);
+    font-weight: var(--weight-strong);
     line-height: 1.4;
     margin: 0;
   }
@@ -1124,28 +1060,21 @@
   .search-result p {
     font-size: var(--text-s);
     line-height: 1.7;
-    margin: 5px 0 0;
+    margin: var(--space-1) 0 0;
     max-width: 72ch;
   }
   .result-context {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     color: var(--muted);
-    margin-top: 6px;
+    margin-top: var(--space-1);
   }
   .inspector {
     min-width: 0;
-    background: var(--surface);
-  }
-  .reading-inspector {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: 24px clamp(24px, 4vw, 56px) 48px;
   }
   .files-inspector {
-    padding: 24px clamp(24px, 3vw, 40px) 48px;
+    padding: var(--space-5);
   }
-  @media (min-width: 851px) {
+  @media (width >= 48rem) {
     .files-inspector.editing {
       display: flex;
       flex-direction: column;
@@ -1153,53 +1082,29 @@
       block-size: 100%;
     }
   }
-  .comparison-inspector {
-    padding: 28px 40px;
-    overflow: auto;
-  }
-  .comparison-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 20px;
-    margin-bottom: var(--space-5);
-  }
-  .comparison-header h1 {
-    margin: 0;
-    font-size: 25px;
-  }
-  .comparison-header p {
-    margin: var(--space-2) 0 0;
-  }
-  .comparison-header > a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    white-space: nowrap;
-  }
   .comparison-identities {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: var(--space-5);
-    padding: 20px 0;
+    padding: var(--space-4) 0;
     margin: 0 0 var(--space-5);
     border-block: 1px solid var(--border);
   }
   .comparison-identities strong {
     display: block;
     overflow-wrap: anywhere;
-    font-size: var(--text-subtitle);
-    margin: 6px 0;
+    font-size: var(--text-m);
+    margin: var(--space-1) 0;
   }
   .comparison-side {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .comparison-identities a {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: var(--text-xs);
+    gap: var(--space-2);
+    font-size: var(--text-s);
   }
   .comparison-selection {
     display: flex;
@@ -1213,64 +1118,41 @@
   .comparison-selection > div {
     flex: 1;
     min-width: 0;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .comparison-selection span {
     display: block;
-    font-size: var(--text-3xs);
+    font-size: var(--text-xs);
     color: var(--muted);
     overflow-wrap: anywhere;
   }
   .comparison-selection button,
   .comparison-selection .btn {
-    min-height: var(--control-height, 36px);
+    min-height: var(--control-height);
   }
   .candidate-button {
-    margin-bottom: 20px;
+    margin-bottom: var(--space-4);
   }
   .files-actions {
     display: flex;
     align-items: center;
     gap: var(--space-4);
     margin-left: auto;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .asset-choices {
-    padding-left: 20px;
+    padding-left: var(--space-4);
   }
   .asset-choices li {
-    margin: 14px 0;
+    margin: var(--space-3) 0;
     overflow-wrap: anywhere;
   }
   .library-gaps {
-    max-width: 1040px;
-    margin-inline: auto;
-    padding: 28px var(--space-7);
-    overflow: auto;
-    min-height: 0;
+    max-width: var(--reading-max);
   }
-  .write-receipt {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: none;
-    margin: 0;
-    padding: var(--space-3) var(--space-5);
-    font-size: var(--text-xs);
-    color: var(--ok);
-  }
-  .list-empty {
-    padding: var(--space-6) 0;
-  }
-  .list-empty h2 {
-    font-size: var(--text-lead);
-  }
-  @media (max-width: 850px) {
-    .library-views {
-      padding: 0 20px;
-    }
+  @media (width < 48rem) {
     .search-page {
-      padding: 28px var(--space-5);
+      padding: var(--space-5) var(--space-5);
     }
     .search-form {
       flex-wrap: wrap;
@@ -1306,15 +1188,12 @@
       margin-top: var(--space-2);
     }
     .search-summary > div {
-      gap: 14px;
+      gap: var(--space-4);
       flex-wrap: wrap;
       justify-content: end;
     }
-    .reading-inspector {
-      padding: 20px var(--space-5) 40px;
-    }
     .files-inspector {
-      padding: var(--space-5) 20px;
+      padding: var(--space-5) var(--space-4);
     }
     .comparison-selection {
       flex-wrap: wrap;
@@ -1327,7 +1206,7 @@
       grid-template-columns: 1fr;
     }
     .files-actions {
-      font-size: var(--text-2xs);
+      font-size: var(--text-xs);
     }
     .library-filters {
       grid-template-columns: 1fr 1fr;

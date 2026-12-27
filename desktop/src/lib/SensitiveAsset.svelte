@@ -194,18 +194,18 @@
   /* The page's heading, with the line height and spacing it had as a second-level heading. */
   .sensitive-reader h1 {
     margin: 0;
-    font-size: var(--text-heading);
+    font-size: var(--text-title);
     line-height: inherit;
     letter-spacing: var(--tracking-snug);
   }
   .sensitive-reader header p {
-    margin: 10px 0 0;
+    margin: var(--space-2) 0 0;
   }
   .masked {
     padding: var(--space-5);
     background: var(--surface-subtle, var(--bg));
     border-radius: var(--radius);
-    font-size: var(--text-heading);
+    font-size: var(--text-title);
     letter-spacing: 4px;
   }
   .secret-content {

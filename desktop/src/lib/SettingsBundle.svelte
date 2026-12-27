@@ -251,7 +251,7 @@
   .bundle-badges {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: var(--space-2);
   }
   .bundle-card {
     min-width: 0;
@@ -268,7 +268,7 @@
   }
   .card-head h3 {
     flex-basis: 100%;
-    font-size: var(--text-lead);
+    font-size: var(--text-l);
   }
   .bundle-facts {
     display: grid;
@@ -294,13 +294,13 @@
     gap: var(--space-1) var(--space-4);
     padding: 0;
     margin: 0;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .stacked-bar {
     height: 6px;
     display: flex;
     overflow: hidden;
-    border-radius: 3px;
+    border-radius: var(--radius-xs);
   }
   .bundle-card h4 {
     margin: var(--space-1) 0 0;
@@ -324,7 +324,7 @@
   }
   .bundle-management {
     max-width: 900px;
-    padding: 28px var(--space-6);
+    padding: var(--space-5) var(--space-6);
     gap: var(--space-5);
   }
   .manage-heading {
@@ -334,7 +334,7 @@
     gap: var(--space-5);
   }
   .manage-heading h2 {
-    font-size: var(--text-heading);
+    font-size: var(--text-title);
     margin: 0;
   }
   .manage-heading h2:focus {
@@ -386,7 +386,7 @@
   }
   .bundle-maintenance h3,
   .bundle-removal h3 {
-    font-size: var(--text-base);
+    font-size: var(--text-m);
   }
   .bundle-maintenance p,
   .bundle-removal p {
@@ -408,10 +408,10 @@
   .badge-fail {
     color: var(--fail);
   }
-  @media (max-width: 650px) {
+  @media (width < 48rem) {
     .bundle-card,
     .bundle-management {
-      padding: 20px;
+      padding: var(--space-4);
     }
     .manage-heading,
     .manage-save {

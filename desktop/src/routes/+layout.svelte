@@ -10,49 +10,57 @@
   import { page } from "$app/state";
   import { api, apiPost, type GetResult, appHref, appPath, hosted, setCookieSession } from "../lib/client";
   import { hasStoredDrafts, hasUnsaved } from "../lib/drafts";
+  import Icon from "../lib/Icon.svelte";
   import { navigate } from "../lib/navigation";
+  import { plural } from "../lib/format";
   import { pageTitle } from "../lib/page-title";
   import { usagePage } from "../lib/page-names";
   import Toasts from "../lib/Toasts.svelte";
+  import ConfirmDialog from "../lib/ui/ConfirmDialog.svelte";
+  import ErrorBlock from "../lib/ui/ErrorBlock.svelte";
+  import Loading from "../lib/ui/Loading.svelte";
   import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
   import { showToast } from "../lib/state/toasts.svelte";
   import "../lib/ui/tokens.css";
   import "../lib/ui/base.css";
-  import "../lib/ui/layout.css";
   import "../lib/ui/components.css";
-  import "../lib/ui/pages.css";
   import "../lib/ui/utilities.css";
-  import "../lib/desktop.css";
 
   let { children }: { children: Snippet } = $props();
 
   const sections = [
-    { name: "Home", prefix: "" },
-    { name: "Library", prefix: "library" },
-    { name: "Projects", prefix: "projects" },
-    { name: "Review", prefix: "review" },
-    { name: "Activity", prefix: "activity" },
-    { name: "Settings", prefix: "settings" },
+    { name: "Home", prefix: "", icon: "home" },
+    { name: "Library", prefix: "library", icon: "library" },
+    { name: "Projects", prefix: "projects", icon: "folder" },
+    { name: "Review", prefix: "review", icon: "review" },
+    { name: "Activity", prefix: "activity", icon: "activity" },
+    { name: "Settings", prefix: "settings", icon: "settings" },
   ] as const;
+  /** The icon that stands for each appearance. */
+  const themes = { system: "contrast", light: "sun", dark: "moon" } as const;
   type Metadata = GetResult<"/desktop">;
 
   let ready = $state(false);
-  let error = $state("");
-  let themeError = $state("");
+  let error = $state<unknown>(null);
   let metadata = $state<Metadata | null>(null);
   // True for a person logged in with a session cookie; not in Desktop or behind a proxy that sends the header.
   let session = $state(false);
   let main: HTMLElement;
-  let leaveDialog: HTMLDialogElement;
-  let pending: { href: string; delta?: number } | null = null;
+  let pending = $state<{ href: string; delta?: number } | null>(null);
   let approved = "";
-  let editorFocus: HTMLElement | null = null;
 
+  const host = $derived(metadata?.hostname ?? "This computer");
   const path = $derived(appPath(page.url.pathname));
   const prefix = $derived(path.split("/")[1] ?? "");
   const section = $derived(sections.find((item) => item.prefix === prefix) ?? sections[0]);
-  // First-run setup is reached from Home and Settings, not from the bar, so no section is current there.
-  const current = $derived(prefix === "setup" ? undefined : section);
+  // First-run setup and an address that leads nowhere belong to no section, so none is current there.
+  const current = $derived(prefix === "setup" || page.error ? undefined : section);
+  // Without a library the other sections have nothing to show, so they lead to the setup that makes one.
+  const needsLibrary = (sectionPrefix: string) => workspace.unconfigured && sectionPrefix !== "settings";
+  const toSetup = $derived(prefix !== "setup" && !page.error && needsLibrary(prefix));
+  $effect(() => {
+    if (ready && toSetup) void navigate("/setup", true);
+  });
   const view = $derived(path.split("/")[2] ?? "");
   const editing = $derived(prefix === "library" && ["edit"].includes(view));
   const workspaceActive = $derived(
@@ -72,8 +80,6 @@
       href: navigation.to.url.href,
       ...(navigation.type === "popstate" ? { delta: navigation.delta } : {}),
     };
-    editorFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    void tick().then(() => leaveDialog?.showModal());
   });
   afterNavigate((navigation) => {
     // The page opened, by its name in the usage counts (lib/usage-pages.ts); a failed count is not the person's concern.
@@ -83,7 +89,6 @@
     if (pending && !hasUnsaved() && !workspace.guard.dirty) {
       pending = null;
       approved = "";
-      leaveDialog?.close();
     }
     if (section.prefix) workspace.sectionHref[section.name] = path + page.url.search;
     if (section.name === "Review" || section.name === "Home") void refreshPending();
@@ -98,17 +103,11 @@
     }
   });
 
-  function stayInEditor() {
-    pending = null;
-    leaveDialog.close();
-    editorFocus?.focus({ preventScroll: true });
-  }
   async function leaveAndKeep() {
     const destination = pending;
     if (!destination) return;
     pending = null;
     workspace.guard.dirty = false;
-    leaveDialog.close();
     approved = destination.href;
     // Kit has already cancelled/restored the original traversal. Retry the same
     // user-requested history delta, letting Kit own the history bookkeeping.
@@ -118,11 +117,11 @@
         await navigate(destination.href);
       } catch (cause) {
         approved = "";
-        error = (cause as Error).message;
+        error = cause;
       }
   }
   async function load() {
-    error = "";
+    error = null;
     const outcomes = await Promise.allSettled([
       api("/desktop").then((value) => {
         metadata = value;
@@ -135,10 +134,7 @@
           setCookieSession(value.session);
         }),
     ]);
-    error = outcomes
-      .filter((outcome) => outcome.status === "rejected")
-      .map((outcome) => (outcome as PromiseRejectedResult).reason?.message ?? "Could not load workspace details.")
-      .join(" ");
+    error = outcomes.find((outcome) => outcome.status === "rejected")?.reason ?? null;
     ready = true;
     void refreshPending();
   }
@@ -148,12 +144,11 @@
       // The session is gone, so a reload shows the login form.
       location.reload();
     } catch (cause) {
-      error = (cause as Error).message;
+      error = cause;
     }
   }
   async function saveTheme() {
     applyTheme();
-    themeError = "";
     try {
       const saved = await apiPost("/desktop/preferences", { theme: workspace.theme });
       if (saved.movedAside)
@@ -164,7 +159,7 @@
           key: "preferences-unreadable",
         });
     } catch {
-      themeError = "Appearance changed for this window, but could not be saved.";
+      showToast({ kind: "warning", title: "Appearance changed for this window, but could not be saved", key: "theme" });
     }
   }
   async function shortcuts(event: KeyboardEvent) {
@@ -177,7 +172,7 @@
         await tick();
         main.querySelector<HTMLInputElement>('.library-page input[type="search"]')?.focus();
       } catch (cause) {
-        error = (cause as Error).message;
+        error = cause;
       }
     }
   }
@@ -212,7 +207,7 @@
         }
       })
       .catch(() => {
-        themeError = "Saved appearance could not be loaded.";
+        showToast({ kind: "warning", title: "Saved appearance could not be loaded", key: "theme" });
       });
   });
 </script>
@@ -232,117 +227,296 @@
     main.focus();
   }}>Skip to content</a
 >
-<div class="desktop-shell" class:library-active={prefix === "library"} class:workspace-active={workspaceActive}>
-  <header class="desktop-topbar">
-    <a class="brand" href={appHref("/")} aria-label="AKM home">akm<span aria-hidden="true">.</span></a>
+<div class="shell" class:workspace-active={workspaceActive}>
+  <header class="topbar">
+    <a class="brand" href={appHref("/")} aria-label="akm, go to Home">akm<span aria-hidden="true">.</span></a>
     <nav aria-label="Primary navigation">
-      {#each sections as item}
-        <a href={appHref(workspace.sectionHref[item.name])} aria-current={current === item ? "page" : undefined}
+      {#each sections as item (item.name)}
+        {@const blocked = needsLibrary(item.prefix)}
+        <a
+          href={appHref(blocked ? "/setup" : workspace.sectionHref[item.name])}
+          aria-current={current === item ? "page" : undefined}
+          onclick={() =>
+            blocked &&
+            showToast({
+              kind: "info",
+              title: "Set up your library first",
+              detail: `${item.name} opens once there is one.`,
+              key: "needs-library",
+            })}
+          ><span class="nav-icon"><Icon name={item.icon} size={20} /></span
           >{item.name}{#if item.name === "Review" && workspace.pendingCount !== null && workspace.pendingCount > 0}<span
-              class="nav-count"
-              aria-label={workspace.pendingCount + " pending proposals"}>{workspace.pendingCount}</span
+              class="nav-count num"
+              ><span aria-hidden="true">{workspace.pendingCount > 99 ? "99+" : workspace.pendingCount}</span><span
+                class="sr-only">{plural(workspace.pendingCount, "suggested change")} waiting</span
+              ></span
             >{/if}</a
         >
       {/each}
     </nav>
-    <span class="host"
-      >{metadata?.hostname ?? "This computer"}
-      <span class="version">AKM {metadata?.akmVersion ?? "…"}</span>{#if session}<button
-          class="btn-secondary logout"
-          onclick={logout}>Log out</button
-        >{/if}</span
-    >
+    <div class="session">
+      <span class="host">{host}</span>
+      <!-- The menu is the browser's own; the icon over it shows the choice. -->
+      <span class="theme" title="Appearance"
+        ><Icon name={themes[workspace.theme as keyof typeof themes] ?? "contrast"} /><select
+          aria-label="Appearance"
+          bind:value={workspace.theme}
+          onchange={saveTheme}
+          ><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option
+          ></select
+        ></span
+      >{#if session}<button class="btn-quiet logout" onclick={logout}>Log out</button>{/if}
+    </div>
   </header>
   <main id="main" tabindex="-1" bind:this={main}>
-    {#if error}<div class="notice notice-fail" role="alert">
-        <p>{error}</p>
-        <button class="btn-secondary" onclick={load}>Retry workspace details</button>
-      </div>{/if}
-    {#if ready}
+    {#if error}<ErrorBlock title="Your library details could not load" {error} retry={load} />{/if}
+    {#if ready && !toSetup}
       {@render children()}
-    {:else}<p class="state" role="status">Opening your workspace…</p>{/if}
+    {:else}<Loading label="Opening your library…" />{/if}
   </main>
-  <Toasts />
-  <footer class="desktop-footer">
-    <span class="build-label" title={metadata?.commit ? `Build ${metadata.commit}` : undefined}
-      ><span class="footer-host">{metadata?.hostname ?? "This computer"} ·</span> AKM Desktop
-      <span>{metadata?.version ?? ""}</span>{#if metadata?.commit && metadata.commit !== "development"}<span
-          class="build-commit">{metadata.commit}</span
-        >{/if}</span
-    >
-    <label class="theme-picker"
-      >Appearance<select aria-label="Appearance" bind:value={workspace.theme} onchange={saveTheme}
-        ><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option
-        ></select
-      ></label
-    >
+  <footer>
+    <span class="footer-host">{host}</span>
+    <span title={metadata?.commit ? `Build ${metadata.commit}` : undefined}>AKM Desktop {metadata?.version ?? ""}</span>
   </footer>
+  <Toasts />
 </div>
-<dialog
-  class="leave-editor-dialog"
-  bind:this={leaveDialog}
-  aria-labelledby="leave-editor-title"
-  oncancel={(event) => {
-    event.preventDefault();
-    stayInEditor();
-  }}
+<ConfirmDialog
+  bind:open={() => pending !== null, (open) => !open && (pending = null)}
+  title={workspace.guard.dirty ? "Discard unsaved changes?" : "Leave this draft?"}
+  confirm={workspace.guard.dirty ? "Discard changes" : "Leave and keep draft"}
+  cancel={workspace.guard.dirty ? "Keep editing" : "Stay in editor"}
+  danger={workspace.guard.dirty}
+  onconfirm={leaveAndKeep}
 >
-  {#if workspace.guard.dirty}
-    <h2 id="leave-editor-title">Discard unsaved changes?</h2>
-    <p>{workspace.guard.what}</p>
-    <div class="btn-row">
-      <button class="btn-secondary" onclick={stayInEditor}>Keep editing</button><button
-        class="btn-danger"
-        onclick={leaveAndKeep}>Discard changes</button
-      >
-    </div>
-  {:else}
-    <h2 id="leave-editor-title">Leave this draft?</h2>
-    <p>Your unsaved changes stay in this window. Reopen this editor to continue, or save before leaving.</p>
-    <div class="btn-row">
-      <button class="btn-secondary" onclick={stayInEditor}>Stay in editor</button><button onclick={leaveAndKeep}
-        >Leave and keep draft</button
-      >
-    </div>
-  {/if}
-</dialog>
-{#if themeError}<p role="status" class="notice notice-warn">{themeError}</p>{/if}
+  <p>
+    {workspace.guard.dirty
+      ? workspace.guard.what
+      : "Your unsaved changes stay in this window. Open this editor again to continue."}
+  </p>
+</ConfirmDialog>
 
 <style>
-  .build-label {
+  .shell {
     display: flex;
-    gap: var(--space-2);
+    flex-direction: column;
+    min-block-size: 100dvh;
+    padding-block-end: var(--bottom-inset);
+  }
+  .skip-link {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-start: var(--space-2);
+    z-index: 20;
+    padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius-small);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: var(--weight-strong);
+    text-decoration: none;
+    transform: translateY(-300%);
+  }
+  .skip-link:focus {
+    transform: none;
+  }
+  .topbar {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 10;
+    display: flex;
     align-items: center;
-    flex-wrap: wrap;
-  }
-  .build-commit {
-    font-family: var(--mono);
-    font-size: var(--text-3xs);
-    color: var(--faint);
-    padding-left: var(--space-2);
-    border-left: 1px solid var(--border);
-  }
-  .leave-editor-dialog {
-    max-width: 460px;
-    width: calc(100vw - 32px);
-    padding: var(--space-5);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    gap: var(--space-5);
+    min-block-size: var(--topbar-h);
+    padding-inline: var(--page-inset);
+    border-block-end: 1px solid var(--border);
     background: var(--surface);
+  }
+  .brand {
+    color: var(--text);
+    font-size: var(--text-l);
+    font-weight: var(--weight-strong);
+    letter-spacing: var(--tracking-snug);
+    text-decoration: none;
+  }
+  .brand span {
+    color: var(--accent);
+  }
+  nav {
+    display: flex;
+    flex: 1;
+    gap: var(--space-1);
+  }
+  nav a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: 2.25rem;
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-small);
+    color: var(--muted);
+    font-weight: var(--weight-medium);
+    text-decoration: none;
+  }
+  nav a:hover {
+    background: var(--surface-2);
     color: var(--text);
   }
-  .leave-editor-dialog::backdrop {
-    background: var(--scrim);
+  nav a[aria-current="page"] {
+    background: var(--surface-2);
+    color: var(--text);
   }
-  .leave-editor-dialog h2 {
-    margin: 0 0 var(--space-3);
+  .nav-icon {
+    display: none;
   }
-  .leave-editor-dialog p {
-    margin: 0 0 var(--space-5);
-    line-height: 1.6;
+  .nav-count {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--accent-bg);
+    color: var(--link);
+    font-size: var(--text-xs);
   }
-  .leave-editor-dialog .btn-row {
-    justify-content: flex-end;
+  .session {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .host {
+    margin-inline-end: var(--space-2);
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .theme {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+    border-radius: var(--radius-small);
+    color: var(--muted);
+  }
+  .theme:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .theme:focus-within:has(:focus-visible) {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+  .theme select {
+    position: absolute;
+    inset: 0;
+    min-block-size: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .logout {
+    min-block-size: 2.25rem;
+    padding-inline: var(--space-3);
+  }
+  main {
+    flex: 1;
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: calc(var(--content-max) + 2 * var(--page-inset));
+    padding: var(--space-4) var(--page-inset) var(--space-7);
+  }
+  footer {
+    display: flex;
     flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    padding: var(--space-2) var(--page-inset);
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  .footer-host {
+    display: none;
+  }
+  /* A list beside its open item uses the whole window and scrolls inside its panes. */
+  @media (width >= 48rem) {
+    .workspace-active {
+      block-size: 100dvh;
+    }
+    .workspace-active > main {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
+      max-inline-size: none;
+      padding-block-end: var(--space-2);
+    }
+  }
+  @media (width < 64rem) {
+    .host {
+      display: none;
+    }
+    .footer-host {
+      display: inline;
+    }
+    nav a {
+      padding-inline: var(--space-2);
+    }
+  }
+  /* Phones: the six sections are a bar at the bottom, within reach of a thumb. */
+  @media (width < 48rem) {
+    .topbar {
+      position: static;
+      justify-content: space-between;
+      padding-inline-end: var(--space-2);
+    }
+    nav {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 10;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 0;
+      min-block-size: var(--bottom-inset);
+      padding-block-end: env(safe-area-inset-bottom);
+      border-block-start: 1px solid var(--border);
+      background: var(--surface);
+    }
+    nav a {
+      position: relative;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      min-block-size: var(--bottom-inset);
+      padding: 0;
+      border-radius: 0;
+      font-size: var(--text-xs);
+      line-height: var(--leading-tight);
+    }
+    nav a:hover,
+    nav a[aria-current="page"] {
+      background: none;
+    }
+    nav a[aria-current="page"] {
+      color: var(--link);
+      box-shadow: inset 0 2px 0 var(--accent);
+    }
+    nav a:focus-visible {
+      outline-offset: -2px;
+    }
+    .nav-icon {
+      display: flex;
+    }
+    .nav-count {
+      position: absolute;
+      inset-block-start: var(--space-1);
+      inset-inline-start: calc(50% + var(--space-1));
+      padding: 0 var(--space-1);
+      background: var(--accent);
+      color: var(--on-accent);
+      line-height: var(--leading-tight);
+    }
+    .theme,
+    .logout {
+      min-block-size: var(--control-height);
+      min-inline-size: var(--control-height);
+    }
+  }
+  @media (forced-colors: active) {
+    nav a[aria-current="page"] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 </style>

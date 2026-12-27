@@ -146,8 +146,8 @@
     overflow-wrap: anywhere;
   }
   h3 {
-    margin: 1.25rem 0 var(--space-2);
-    font-size: var(--text-base);
+    margin: var(--space-4) 0 var(--space-2);
+    font-size: var(--text-m);
   }
   .split {
     display: flex;

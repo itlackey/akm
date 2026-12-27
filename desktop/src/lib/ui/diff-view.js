@@ -6,6 +6,7 @@
 // The proposal diff on the proposal page: side by side or inline, built from diff.js's aligned rows.
 //
 // Like every page module this builds markup with `html` (so file text is escaped) and writes it with `mount`.
+// The buttons are the shared segmented control (components.css).
 // Every diff starts inline. Side-by-side is an explicit choice for that open diff;
 // controls are wired by addEventListener on the region this render created.
 
@@ -133,7 +134,7 @@ function inlineView(list) {
 function toolbar(mode, model) {
   const button = (value, label) =>
     html`<button type="button" data-diff-mode="${value}" aria-pressed="${mode === value ? "true" : "false"}">${label}</button>`;
-  return html`<div class="diff-bar"><div class="seg" role="group" aria-label="Diff layout">${button("inline", "Inline")}${button("side", "Side by side")}</div>
+  return html`<div class="diff-bar"><div class="segmented" role="group" aria-label="Diff layout">${button("inline", "Inline")}${button("side", "Side by side")}</div>
     <span class="small muted num">${model.added} added, ${model.removed} removed</span></div>`;
 }
 

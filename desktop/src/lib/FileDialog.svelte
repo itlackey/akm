@@ -159,9 +159,9 @@
   }
   .copy-name {
     display: grid;
-    gap: 6px;
-    font-size: var(--text-xs);
-    font-weight: 550;
+    gap: var(--space-2);
+    font-size: var(--text-s);
+    font-weight: var(--weight-medium);
   }
   h2 {
     overflow-wrap: anywhere;

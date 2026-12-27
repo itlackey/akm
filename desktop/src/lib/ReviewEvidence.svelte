@@ -201,7 +201,7 @@
     margin-block: var(--space-3);
   }
   h3 {
-    font-size: var(--text-m);
+    font-size: var(--text-s);
     margin: 0 0 var(--space-2);
   }
   .why-head {
@@ -213,8 +213,8 @@
   .reason {
     max-width: 72ch;
     margin: 0 0 var(--space-2);
-    font-size: var(--text-m);
-    line-height: var(--leading-snug);
+    font-size: var(--text-s);
+    line-height: var(--leading);
   }
   /* Each fact is its own boxed cell, so five facts do not read as one run-on line, and wrapping stays tidy. */
   .facts {
@@ -237,7 +237,7 @@
   .facts dd {
     display: inline;
     margin: 0 0 0 var(--space-1);
-    font-weight: 550;
+    font-weight: var(--weight-medium);
   }
   @media (width < 48rem) {
     .facts {
@@ -252,7 +252,7 @@
     }
     .facts dt {
       display: block;
-      font-size: var(--text-xs);
+      font-size: var(--text-s);
     }
     .facts dd {
       display: block;
@@ -293,7 +293,7 @@
   .evidence-grid {
     display: grid;
     grid-template-columns: minmax(7rem, auto) minmax(0, 1fr);
-    gap: 0.45rem var(--space-4);
+    gap: var(--space-2) var(--space-4);
     font-size: var(--text-s);
   }
   .evidence-grid dt {

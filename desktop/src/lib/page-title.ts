@@ -61,6 +61,6 @@ export function viewTitle(url: Address): string {
 
 /** "<view> · <section> · AKM Desktop", without the view where the section is the whole page. */
 export function pageTitle(url: Address): string {
-  const section = sections[url.pathname.split("/")[1] ?? ""] ?? "Home";
+  const section = sections[url.pathname.split("/")[1] ?? ""] ?? "Page not found";
   return [viewTitle(url), section, "AKM Desktop"].filter(Boolean).join(" · ");
 }

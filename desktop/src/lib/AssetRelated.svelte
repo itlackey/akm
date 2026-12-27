@@ -160,7 +160,7 @@
     display: flex;
     gap: var(--space-5);
     border-bottom: 1px solid var(--border);
-    margin-bottom: 20px;
+    margin-bottom: var(--space-4);
   }
   .related-tabs button {
     border: 0;
@@ -169,7 +169,7 @@
     color: var(--muted);
     padding: var(--space-3) 0;
     border-bottom: 2px solid transparent;
-    font-weight: 600;
+    font-weight: var(--weight-strong);
     min-height: 40px;
   }
   .related-tabs button.active {
@@ -177,7 +177,7 @@
     border-bottom-color: var(--accent);
   }
   .connection-group {
-    margin: 28px 0;
+    margin: var(--space-5) 0;
   }
   .connection-group h4 {
     font-size: var(--text-s);
@@ -196,8 +196,8 @@
   .related-list li {
     display: flex;
     align-items: center;
-    gap: 20px;
-    padding: 18px 0;
+    gap: var(--space-4);
+    padding: var(--space-4) 0;
     border-bottom: 1px solid var(--border);
   }
   .related-list a {
@@ -207,8 +207,8 @@
     overflow-wrap: anywhere;
   }
   .related-list a strong {
-    font-size: var(--text-m);
-    font-weight: 550;
+    font-size: var(--text-s);
+    font-weight: var(--weight-medium);
   }
   .related-list .missing {
     flex: 1;
@@ -217,36 +217,36 @@
     color: var(--muted);
   }
   .related-list .missing strong {
-    font-size: var(--text-m);
-    font-weight: 550;
+    font-size: var(--text-s);
+    font-weight: var(--weight-medium);
   }
   .related-list .missing span {
     display: block;
-    font-size: var(--text-2xs);
-    margin-top: 5px;
+    font-size: var(--text-xs);
+    margin-top: var(--space-1);
   }
   .related-list a span {
     display: block;
     color: var(--muted);
-    font-size: var(--text-2xs);
-    margin-top: 5px;
+    font-size: var(--text-xs);
+    margin-top: var(--space-1);
   }
   .related-list button {
     flex: none;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     min-height: 40px;
   }
   .score {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     color: var(--muted);
     white-space: nowrap;
   }
   .score strong {
     font-variant-numeric: tabular-nums;
     color: var(--text);
-    font-weight: 500;
+    font-weight: var(--weight-medium);
   }
   .similar-toolbar {
     display: flex;
@@ -266,13 +266,13 @@
     white-space: nowrap;
   }
   .similar-toolbar label {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     color: var(--muted);
     display: grid;
-    gap: 6px;
+    gap: var(--space-2);
     min-width: 180px;
   }
-  @media (max-width: 700px) {
+  @media (width < 48rem) {
     .similar-toolbar {
       align-items: stretch;
       flex-direction: column;

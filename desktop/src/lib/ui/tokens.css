@@ -1,7 +1,7 @@
 /* The cascade order. A rule in a later layer wins over an earlier one whatever its specificity. */
-@layer tokens, base, layout, components, pages, utilities;
+@layer tokens, base, components, utilities;
 
-/* Design tokens: colour (a light-dark() pair per token), space, type, radius and layout vocabulary. */
+/* Design tokens: colour (a light-dark() pair per token), space, type, radius and page frame. */
 @layer tokens {
   /* Desktop design tokens. Colours, space, type, radius and elevation are tokens on #akm-web (the html element), so an embedding app overrides them with its own unlayered `#akm-web { … }`; each colour is a light-dark() pair, so the system scheme picks one and the Theme control can force either. */
   #akm-web {
@@ -13,7 +13,6 @@
     --surface-sunk: light-dark(#e9e9f0, #191920);
     --border: light-dark(#e2e2ea, #363640);
     --border-strong: light-dark(#81818f, #858594);
-    --rule: var(--border);
     --text: light-dark(#23232e, #ececf2);
     --muted: light-dark(#5c5c6d, #b8b8c7);
     --faint: light-dark(#696979, #aaaaba);
@@ -32,10 +31,6 @@
     --del-strong: light-dark(#f5b3b9, #7f2a2f);
     --hunk-bg: light-dark(#f3efff, #16162b);
     --link: light-dark(#5936ad, #c9b4f6);
-    --age-1: light-dark(#8f7bd1, #6a58b0);
-    --age-2: light-dark(#6d4fc0, #8f7bdc);
-    --age-3: light-dark(#4a2a9c, #c4b5fd);
-    --age-unknown: light-dark(#767684, #8a8a96);
     --s1: light-dark(#2f64d0, #c4b5fd);
     --s2: light-dark(#b45309, #fbbf24);
     --s3: light-dark(#0f766e, #34d399);
@@ -70,17 +65,23 @@
     --use-3: light-dark(#154a93, #76a7eb);
     --use-4: light-dark(#0e3161, #afccf4);
     --marker: light-dark(#a16207, #fbbf24);
-    /* Overlays: the dimming behind a modal dialog, the same in both schemes. */
-    --backdrop: rgb(0 0 0 / 0.55);
-    --scrim: rgb(0 0 0 / 0.4);
+    /* The dimming behind a modal dialog, the same in both schemes. */
+    --backdrop: rgb(0 0 0 / 0.4);
     --target-min: 24px;
-    /* Layout: the top bar, the space it covers, the page width and the height a master-detail workspace fills. */
-    --topbar-h: 4rem;
-    --top-inset: 4rem;
+    /* The page frame. Every page starts at the same left edge: --page-inset from the window. A page of tables, charts or
+       panes may use the width up to --content-max; a page of text, forms or settings stops at --reading-max.
+       --top-inset and --bottom-inset are what the bars that stay on screen cover, for sticky parts and scroll offsets. */
+    --topbar-h: 3.5rem;
+    --top-inset: var(--topbar-h);
     --bottom-inset: 0px;
+    --page-inset: var(--space-6);
+    /* What the top bar and a section's title and tabs take, for a view that fills the rest of the window. */
+    --frame-h: calc(var(--topbar-h) + var(--space-4) + 2 * var(--control-height) + var(--space-5));
     --content-max: 100rem;
-    --workspace-height: calc(100dvh - 158px);
+    --reading-max: 60rem;
+    /* Buttons, inputs and selects have one height; those in tables and toolbars have the small one. */
     --control-height: 2.5rem;
+    --control-height-small: 2rem;
     --space-1: 4px;
     --space-2: 8px;
     --space-3: 12px;
@@ -93,45 +94,30 @@
     --radius: 8px;
     --radius-large: 12px;
     --radius-pill: 999px;
-    /* Type sizes, smallest first. The named ones are the few heading sizes a view uses. */
-    --text-3xs: 0.6875rem;
-    --text-2xs: 0.75rem;
-    --text-xs: 0.8125rem;
+    /* Type: metadata, interface text, document text and h3, h2, the page title, one headline figure. No other size. */
+    --text-xs: 0.75rem;
     --text-s: 0.875rem;
-    --text-m: 0.9375rem;
-    --text-base: 1rem;
-    --text-subtitle: 1.0625rem;
+    --text-m: 1rem;
     --text-l: 1.125rem;
-    --text-lead: 1.25rem;
-    --text-result: 1.3125rem;
-    --text-xl: 1.375rem;
-    --text-heading: 1.5rem;
-    --text-title: 1.75rem;
-    --text-2xl: clamp(2rem, 1.3rem + 2.6vw, 3.25rem);
-    --text-stat: clamp(2rem, 1.5rem + 1.6vw, 2.75rem);
-    --leading: 1.55;
-    --leading-tight: 1.05;
-    --leading-snug: 1.5;
-    --tracking-tight: -0.045em;
+    --text-title: 1.5rem;
+    --text-stat: 2rem;
+    --leading: 1.5;
+    --leading-tight: 1.25;
     --tracking-snug: -0.02em;
-    --tracking-caps: 0.06em;
+    --weight-medium: 500;
     --weight-strong: 600;
-    /* Elevation, lowest first: a filter panel, a popover menu, a context menu, the floating draft bar; and the edge a
-       sticky footer casts over the content scrolling under it. */
-    --shadow-panel: 0 8px 24px rgb(0 0 0 / 0.1);
-    --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.12);
-    --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.25);
+    /* Elevation: a menu or popover, a bar that floats over the page, and the edge a sticky footer casts over the content
+       that scrolls under it. */
+    --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.16);
     --shadow-float: 0 8px 28px rgb(24 24 40 / 0.12);
     --shadow-sticky: 0 -8px 8px -8px rgb(0 0 0 / 0.15);
+    /* State on a row's leading edge: chosen, done, needs care, failed. */
     --edge-accent: inset 3px 0 0 var(--accent);
-    --edge-underline: inset 0 -3px 0 var(--accent);
-    --edge-tab: 0 2px 0 var(--accent);
     --edge-ok: inset 3px 0 0 var(--ok);
     --edge-warn: inset 3px 0 0 var(--warn);
     --edge-fail: inset 3px 0 0 var(--fail);
-    /* Keyboard focus: the ring on links and controls, the ring on list rows and cards, and the halo on text fields. */
+    /* Keyboard focus: the ring, and the halo on text fields. */
     --focus-ring: 2px solid var(--link);
-    --focus-ring-accent: 2px solid var(--accent);
     --focus-offset: 2px;
     --focus-halo: 0 0 0 3px color-mix(in srgb, var(--link) 30%, transparent);
     --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -146,17 +132,13 @@
     color-scheme: dark;
   }
 
-  @media (width < 72rem) {
-    #akm-web {
-      --topbar-h: 3.5rem;
-    }
-  }
-
-  /* Phones: the bar is one row of tabs, controls are taller to touch, and the workspace gives up the bar's height. */
+  /* Phones: the sections move to a bar at the bottom, the top bar scrolls away, and controls are taller to touch. */
   @media (width < 48rem) {
     #akm-web {
-      --top-inset: 3.5rem;
-      --workspace-height: calc(100dvh - 190px);
+      --topbar-h: 3rem;
+      --top-inset: 0px;
+      --bottom-inset: 3.5rem;
+      --page-inset: var(--space-4);
       --control-height: 2.75rem;
     }
   }

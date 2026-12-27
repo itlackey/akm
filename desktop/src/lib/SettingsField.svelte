@@ -58,10 +58,10 @@
 <style>
   .source-badge {
     color: var(--muted);
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
   }
   .field-head {
     flex-wrap: wrap;
-    gap: 0.35rem var(--space-3);
+    gap: var(--space-1) var(--space-3);
   }
 </style>

@@ -7,9 +7,9 @@
 <script lang="ts">
   let {
     name = "file",
-    size = 18,
+    size = 16,
   }: {
-    /** One stroke language for navigation and actions; never font glyphs as icons. */
+    /** One stroke language for navigation and actions; never font glyphs as icons. `external` is for links that leave the app. */
     name?:
       | "arrow-left"
       | "arrow-right"
@@ -32,7 +32,17 @@
       | "copy"
       | "history"
       | "alert"
-      | "warning";
+      | "warning"
+      | "home"
+      | "library"
+      | "review"
+      | "activity"
+      | "settings"
+      | "sun"
+      | "moon"
+      | "contrast"
+      | "terminal"
+      | "log-out";
     size?: number;
   } = $props();
   const paths: Record<typeof name, string> = {
@@ -58,6 +68,16 @@
     link: "M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7",
     copy: "M9 9h12v12H9ZM5 15H3V3h12v2",
     history: "M3 11a9 9 0 1 1 3 8M3 4v7h7M12 7v5l3 2",
+    home: "M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10",
+    library: "M4 5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2Zm0 14a2 2 0 0 0 2 2h14v-4M9 7h6",
+    review: "m9 11 3 3 9-10M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9",
+    activity: "M3 12h4l3-8 4 16 3-8h4",
+    settings: "M4 6h9m4 0h3M4 12h2m4 0h10M4 18h9m4 0h3M13 4v4M6 10v4M13 16v4",
+    sun: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5",
+    moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5",
+    contrast: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 3v18M12 7h7.5M12 12h9M12 17h7.5",
+    terminal: "m5 7 5 5-5 5M12 18h7",
+    "log-out": "M15 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9M11 12h10m-4-4 4 4-4 4",
   };
 </script>
 

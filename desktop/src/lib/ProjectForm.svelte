@@ -380,7 +380,7 @@
     background: none;
     box-shadow: none;
     font-size: var(--text-l);
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
   fieldset.field {
     gap: var(--space-3);
@@ -434,7 +434,7 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
-  @media (max-width: 600px) {
+  @media (width < 48rem) {
     .scope-row,
     .scope-row.meta {
       grid-template-columns: 1fr;

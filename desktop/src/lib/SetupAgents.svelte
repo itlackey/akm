@@ -345,18 +345,18 @@
 
 <style>
   .item {
-    margin: 20px 0;
-    padding: var(--space-4) 20px;
+    margin: var(--space-4) 0;
+    padding: var(--space-4) var(--space-4);
     border: 1px solid var(--border);
     border-radius: var(--radius);
   }
   .item h3 {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-3);
     flex-wrap: wrap;
     margin: 0 0 var(--space-2);
-    font-size: var(--text-base);
+    font-size: var(--text-m);
   }
   .item p {
     margin: var(--space-2) 0;
@@ -374,7 +374,7 @@
   }
   .btn-row {
     display: flex;
-    gap: 20px;
+    gap: var(--space-4);
     align-items: center;
     flex-wrap: wrap;
   }

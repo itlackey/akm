@@ -17,6 +17,9 @@
   // Library uses, ringed as events touch them), and the events as a log. It opens at the end of the period with
   // every figure full; clicking or dragging the timeline moves the playhead.
   import Icon from "./Icon.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Segmented from "./ui/Segmented.svelte";
   import { onDestroy } from "svelte";
   import { api, appHref } from "./client";
   import { FAMILIES } from "./graph-model";
@@ -295,16 +298,15 @@
       >{opened[id] ? "Show fewer" : `Show all ${total.toLocaleString()}`}</button
     >{/if}{/snippet}
 <section class="replay" aria-label="Activity replay" aria-busy={loading}>
-  {#if error}<div class="notice notice-warn" role="alert">
-      {error}<button
-        class="btn-secondary"
-        onclick={() => {
-          overviewOnce = null;
-          void load();
-        }}>Retry</button
-      >
-    </div>{/if}
-  {#if loading}<p class="muted" role="status">Loading activity…</p>{/if}
+  {#if error}<ErrorBlock
+      title="The replay could not load"
+      {error}
+      retry={() => {
+        overviewOnce = null;
+        void load();
+      }}
+    />{/if}
+  {#if loading}<Loading label="Loading activity…" rows={8} />{/if}
   {#if unavailable && !loading}<div class="notice" role="status">{unavailable}</div>{/if}
   {#if o && range && !unavailable}
     <div class="replay-body" class:alone={!sideOpen}>
@@ -317,13 +319,14 @@
           onclick={() => (sideOpen = sideRemembered = !sideOpen)}><Icon name="panel-right" size={16} /></button
         >
         <div class="stage-tools">
-          <div class="views" role="group" aria-label="Map drawing">
-            {#each [["2d", "2D"], ["3d", "3D"]] as const as [id, name]}<button
-                class="btn-quiet"
-                aria-pressed={drawing === id}
-                onclick={() => draw(id)}>{name}</button
-              >{/each}
-          </div>
+          <Segmented
+            label="Map drawing"
+            options={[
+              { value: "2d", label: "2D" },
+              { value: "3d", label: "3D" },
+            ]}
+            bind:value={() => drawing, draw}
+          />
           <select class="period" aria-label="Period" bind:value={period}
             >{#each PERIODS as [value, name]}<option {value}>{name}</option>{/each}</select
           >
@@ -588,20 +591,14 @@
     margin-block-start: 0;
   }
   /* The timeline is one strip: Play, the speed and the playhead's time beside the bars they act on. */
+  .transport,
+  .stage-tools {
+    --control-height: var(--control-height-small);
+  }
   .transport {
     display: flex;
     gap: var(--space-2);
     align-items: start;
-  }
-  .transport :global(button),
-  .transport select,
-  .stage-tools :global(button),
-  .stage-tools select {
-    block-size: 28px;
-    min-block-size: 28px;
-    padding-block: 0;
-    font-size: var(--text-s);
-    border-radius: var(--radius-xs);
   }
   /* Wide enough for "Play" and "Pause" alike, so the row does not shift; "Play from start" takes what it needs. */
   .transport :global(button) {
@@ -626,7 +623,7 @@
     min-inline-size: 5.5rem;
     font-size: var(--text-s);
     font-variant-numeric: tabular-nums;
-    line-height: 28px;
+    line-height: var(--control-height);
   }
   /* The bars stand beside the buttons; the slider and the dates run the strip's whole width under both. */
   .track {
@@ -635,40 +632,27 @@
   .scrub {
     min-inline-size: 0;
   }
-  .views {
-    display: flex;
-    gap: 2px;
-  }
-  .views button {
-    min-inline-size: 40px;
-    padding: 0 10px;
-  }
-  .views button[aria-pressed="true"] {
-    color: var(--text);
-    background: var(--surface-2);
-    font-weight: 600;
-  }
   .key {
     display: grid;
     grid-template-columns: max-content max-content;
-    gap: 0 20px;
+    gap: 0 var(--space-4);
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .key li {
     display: flex;
-    gap: 6px;
+    gap: var(--space-2);
     align-items: center;
     block-size: 20px;
     white-space: nowrap;
   }
   .key .cap {
     grid-column: 1 / -1;
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
   .key .cap:not(:first-child) {
-    margin-block-start: 6px;
+    margin-block-start: var(--space-1);
   }
   .dot,
   .ring {
@@ -696,7 +680,7 @@
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--space-1) var(--space-3);
     align-items: center;
-    padding: 6px var(--space-3);
+    padding: var(--space-1) var(--space-3);
     border: 1px solid var(--border);
     background: var(--surface);
     margin-block-start: var(--space-2);
@@ -729,17 +713,17 @@
     margin: 0;
     padding: 0;
     display: flex;
-    gap: var(--space-1) 14px;
+    gap: var(--space-1) var(--space-4);
   }
   .kinds li {
     display: flex;
-    gap: 6px;
+    gap: var(--space-2);
     align-items: center;
   }
   .swatch {
     inline-size: 10px;
     block-size: 10px;
-    border-radius: 2px;
+    border-radius: var(--radius-xs);
     flex: none;
   }
   .ticks {
@@ -781,7 +765,7 @@
     display: flex;
     gap: var(--space-2);
     align-items: center;
-    padding: var(--space-1) 44px var(--space-1) var(--space-2);
+    padding: var(--space-1) var(--space-7) var(--space-1) var(--space-2);
   }
   .replay-map:has(:global(.stage-3d)) .stage-tools {
     position: absolute;
@@ -790,7 +774,7 @@
     z-index: 3;
     inline-size: fit-content;
     max-inline-size: calc(100% - 52px);
-    padding: 3px;
+    padding: var(--space-1);
     background: color-mix(in srgb, var(--surface) 94%, transparent);
     border: 1px solid var(--border);
     border-radius: var(--radius-small);
@@ -830,7 +814,7 @@
   .sign {
     flex: none;
     inline-size: 1.25rem;
-    font-weight: 700;
+    font-weight: var(--weight-strong);
     text-align: center;
     color: var(--ok);
   }
@@ -838,9 +822,9 @@
     color: var(--fail);
   }
   h3 {
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     color: var(--muted);
-    margin: 0 0 6px;
+    margin: 0 0 var(--space-1);
   }
   /* The panel beside the map: one bordered column with a header, then sections of one-line rows. */
   /* It is as tall as the map at most, and scrolls inside that, so nothing of it lies under the timeline. */
@@ -865,7 +849,7 @@
   }
   .panel-head h2 {
     margin: 0;
-    font-size: var(--text-m);
+    font-size: var(--text-s);
     font-weight: var(--weight-strong);
     overflow-wrap: anywhere;
   }
@@ -876,7 +860,7 @@
   }
   .panel-head .btn {
     min-block-size: 28px;
-    padding: 2px 10px;
+    padding: 2px var(--space-3);
     font-size: var(--text-s);
   }
   .icon-btn {
@@ -910,16 +894,12 @@
     justify-content: space-between;
     gap: var(--space-2);
     margin: 0 0 var(--space-1);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     font-weight: var(--weight-strong);
-    letter-spacing: var(--tracking-caps);
-    text-transform: uppercase;
     color: var(--muted);
   }
   .replay-side h3 span {
     font-weight: 400;
-    letter-spacing: 0;
-    text-transform: none;
   }
   .rows {
     list-style: none;
@@ -965,7 +945,7 @@
     margin-block-start: var(--space-1);
     padding: 0;
     font: inherit;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     color: var(--link);
     background: none;
     border: 0;
@@ -978,7 +958,7 @@
     margin: 0;
     padding: var(--space-2) var(--space-3);
     border-block-start: 1px solid var(--border);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .kind {
     flex: none;
@@ -1004,7 +984,7 @@
     background: var(--ok);
   }
   /* The map needs about 1,000 px to be read at full size; below that the lists go under it. */
-  @media (max-width: 1000px) {
+  @media (width < 64rem) {
     .replay-body {
       grid-template-columns: 1fr;
     }

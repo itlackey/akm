@@ -25,7 +25,7 @@
 <style>
   .property-list {
     margin: 0;
-    padding-left: 20px;
+    padding-left: var(--space-4);
   }
   .property-map {
     display: grid;

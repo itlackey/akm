@@ -287,10 +287,10 @@
   }
   .root text {
     fill: var(--bg);
-    font-size: var(--text-m);
+    font-size: var(--text-s);
   }
   .root .name {
-    font-weight: 700;
+    font-weight: var(--weight-strong);
   }
   .root .figure {
     opacity: 0.75;
@@ -300,17 +300,17 @@
     stroke-width: 2;
   }
   .branch .figure {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
   }
   .root .figure {
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .branch text {
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     fill: var(--text);
   }
   .branch .name {
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
   .branch .figure,
   .leaf .figure {
@@ -322,7 +322,7 @@
     stroke-width: 3;
   }
   .leaf text {
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     fill: var(--text);
   }
   .leaf .hit {
@@ -333,7 +333,7 @@
     fill: var(--surface-2);
   }
   .leaf.selected .name {
-    font-weight: 700;
+    font-weight: var(--weight-strong);
     fill: var(--accent);
   }
   .leaf.selected .hit {

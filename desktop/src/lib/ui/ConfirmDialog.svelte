@@ -1,0 +1,107 @@
+<!--
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import { explain } from "../messages";
+
+  let {
+    open = $bindable(false),
+    title,
+    confirm,
+    cancel = "Cancel",
+    danger = false,
+    disabled = false,
+    wide = false,
+    onconfirm,
+    oncancel,
+    children,
+  }: {
+    open?: boolean;
+    /** The question, naming the thing: "Delete restore-laptop?". */
+    title: string;
+    /** The button that does it, naming the action: "Delete asset". */
+    confirm: string;
+    cancel?: string;
+    /** What it does cannot be undone. */
+    danger?: boolean;
+    /** A field inside still needs an answer. */
+    disabled?: boolean;
+    /** For a list or a diff inside. */
+    wide?: boolean;
+    /** The dialog stays open and busy until this settles. A failure is shown inside; success closes it. */
+    onconfirm: () => unknown;
+    oncancel?: () => void;
+    /** What will happen, and any fields. */
+    children?: Snippet;
+  } = $props();
+
+  const id = $props.id();
+  let dialog: HTMLDialogElement;
+  let busy = $state(false);
+  let error = $state("");
+
+  // The browser holds focus inside a modal dialog and gives it back to the control that opened it.
+  $effect(() => {
+    if (open && !dialog.open) {
+      error = "";
+      dialog.showModal();
+    } else if (!open && dialog.open) dialog.close();
+  });
+
+  function dismiss() {
+    if (busy) return;
+    open = false;
+    oncancel?.();
+  }
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (busy || disabled) return;
+    busy = true;
+    error = "";
+    try {
+      await onconfirm();
+      open = false;
+    } catch (cause) {
+      error = explain(cause).message;
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<dialog
+  bind:this={dialog}
+  class:wide
+  aria-labelledby={id}
+  oncancel={(event) => {
+    event.preventDefault();
+    dismiss();
+  }}
+>
+  <form onsubmit={submit}>
+    <h2 {id}>{title}</h2>
+    {@render children?.()}
+    {#if error}<p class="notice notice-fail" role="alert">{error}</p>{/if}
+    <div class="btn-row">
+      <button type="button" class="btn-secondary" aria-disabled={busy} onclick={dismiss}>{cancel}</button><button
+        class:btn-danger={danger}
+        aria-disabled={busy || disabled}
+        aria-busy={busy}>{confirm}</button
+      >
+    </div>
+  </form>
+</dialog>
+
+<style>
+  .wide {
+    inline-size: 45rem;
+  }
+  .btn-row {
+    justify-content: flex-end;
+    margin-block-start: var(--space-5);
+  }
+</style>

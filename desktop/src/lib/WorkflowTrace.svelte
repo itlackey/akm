@@ -226,7 +226,7 @@
     min-inline-size: 9rem;
     display: grid;
     gap: 2px;
-    padding: 10px;
+    padding: var(--space-2);
     border: 1px solid var(--border);
     background: var(--surface);
     box-shadow: var(--edge-accent);
@@ -247,7 +247,7 @@
     overflow-x: auto;
   }
   svg text {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     fill: var(--text);
   }
   .tick {
@@ -260,7 +260,7 @@
     fill: var(--surface-2);
   }
   .step-name {
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
   .hit {
     fill: transparent;
@@ -297,7 +297,7 @@
   .key {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 18px;
+    gap: var(--space-2) var(--space-4);
     list-style: none;
     padding: 0;
     font-size: var(--text-xs);
@@ -305,7 +305,7 @@
   }
   .key li {
     display: flex;
-    gap: 6px;
+    gap: var(--space-2);
     align-items: center;
   }
   .swatch {

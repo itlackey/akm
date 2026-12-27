@@ -85,7 +85,7 @@
     flex-wrap: wrap;
   }
   .proposal-title h2 {
-    font-size: var(--text-xl);
+    font-size: var(--text-l);
     margin: 0;
     scroll-margin-top: calc(var(--top-inset) + 8px);
   }
@@ -100,7 +100,7 @@
     scroll-margin-block-start: calc(var(--top-inset) + var(--space-2));
   }
   section h3 {
-    font-size: var(--text-m);
+    font-size: var(--text-s);
     margin: var(--space-2) 0 var(--space-2);
   }
   .wrap {
@@ -109,13 +109,13 @@
   section :global(.change-preview) {
     margin-block-start: 0;
   }
-  @media (max-width: 850px) {
+  @media (width < 48rem) {
     .proposal-back {
       display: block;
       margin: 0 0 var(--space-3);
     }
   }
-  @media (min-width: 851px) and (max-height: 700px) {
+  @media (width >= 48rem) and (max-height: 700px) {
     .proposal-back {
       display: block;
       margin: 0 0 var(--space-2);

@@ -6,17 +6,25 @@
 
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
-  import { api, apiPost, type ApiError, type PostResponses, appHref, date, pickFolder } from "./client";
+  import { api, apiPost, type PostResponses, appHref, pickFolder } from "./client";
   import SettingsBundleCard from "./SettingsBundle.svelte";
   import SettingsFieldControl from "./SettingsField.svelte";
   import Connections from "./Connections.svelte";
   import EmbeddingSettings from "./EmbeddingSettings.svelte";
   import Software from "./Software.svelte";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Notice from "./ui/Notice.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Time from "./ui/Time.svelte";
+  import { number, percent, plural } from "./format";
   import { configurationChanges, fieldText, provenance, valueAt } from "./settings-presenter";
   import type { SettingsBundleResponse, SettingsConfig, SettingsGroup } from "./settings-presenter";
   import type { Bundle } from "./types";
   import { navigate } from "./navigation";
+  import { showToast } from "./state/toasts.svelte";
   import { bundleRenamed, refreshBundles } from "./state/workspace.svelte";
   let {
     bundles = [],
@@ -25,11 +33,9 @@
   }: { bundles?: Bundle[]; route?: string; query?: URLSearchParams } = $props();
   let config = $state<SettingsConfig | null>(null),
     listing = $state<SettingsBundleResponse | null>(null);
-  let error = $state(""),
-    errorCode = $state(""),
+  let error = $state<unknown>(null),
     busy = $state(false),
     loading = $state(true),
-    receipt = $state(""),
     generation = 0;
   let refreshButton = $state<HTMLButtonElement>();
   let sourceInput = $state<HTMLInputElement>(),
@@ -42,7 +48,6 @@
   let initial = $state<Record<string, string>>({}),
     drafts = $state<Record<string, string>>({});
   let resetKeys = new Set<string>();
-  let savedKeys = $state<string[]>([]);
   let renameNotes = $state<string[]>([]);
   const groups = $derived(buildGroups(config, listing, bundles));
   const selectedGroup = $derived(query.get("section") || "library-settings");
@@ -108,7 +113,7 @@
       {
         id: "search-settings",
         title: "Search",
-        description: "How search finds and ranks assets. Saving validates the existing AKM schema.",
+        description: "How search finds and ranks assets.",
         fields: [
           {
             key: "semanticSearchMode",
@@ -132,32 +137,26 @@
       {
         id: "library-settings",
         title: "Library defaults",
-        description: "Where AKM reads by default and writes new knowledge, memories and accepted proposals.",
+        description: "Where akm reads by default and saves new content.",
         fields: [
           { key: "defaultBundle", label: "Default bundle", kind: "select", options },
           {
             key: "defaultWriteTarget",
-            label: "Default write target",
+            label: "Save new content in",
             kind: "select",
             disabledOptions: unavailableWrites,
-            hint:
-              blockers.get(String(config?.config.defaultWriteTarget ?? "")) ??
-              "New content needs a bundle that accepts writes.",
+            hint: blockers.get(String(config?.config.defaultWriteTarget ?? "")) ?? "The bundle has to accept changes.",
             options: [
               [
                 "",
                 target
                   ? target.workingStash
-                    ? "Automatic (working stash)"
+                    ? "Automatic (default folder)"
                     : `Automatic (${target.name})`
                   : "None (create a library first)",
               ],
               ...names.map(
-                (name) =>
-                  [name, unavailableWrites.includes(name) ? `${name} (unavailable for writes)` : name] as [
-                    string,
-                    string,
-                  ],
+                (name) => [name, unavailableWrites.includes(name) ? `${name} (read only)` : name] as [string, string],
               ),
             ],
           },
@@ -174,27 +173,27 @@
         id: "usage-report-settings",
         title: "Usage reports",
         description:
-          "Whether AKM sends its daily usage report: counts of what is used and set up, under a random install id, never content or names.",
+          "A count of what is used and set up, sent with a random install id. It never holds content or names.",
         fields: [
           {
             key: "usage.report",
             label: "Send a daily usage report",
             kind: "boolean",
-            hint: "At most once a day each from the CLI and Desktop. Applies to both.",
+            hint: "At most once a day each from akm and AKM Desktop. The setting applies to both.",
           },
         ],
       },
       {
         id: "output-settings",
         title: "Command output",
-        description: "Defaults when the CLI receives no explicit format or detail option.",
+        description: "What the akm command prints when it is given no format or detail option.",
         fields: [
           {
             key: "output.format",
             label: "Format",
             kind: "select",
             options: [
-              ["", "Automatic (CLI default)"],
+              ["", "Automatic"],
               ...["json", "yaml", "text", "jsonl", "md"].map((value) => [value, value] as [string, string]),
             ],
           },
@@ -203,7 +202,7 @@
             label: "Detail",
             kind: "select",
             options: [
-              ["", "Automatic (CLI default)"],
+              ["", "Automatic"],
               ...["brief", "normal", "full"].map((value) => [value, value] as [string, string]),
             ],
           },
@@ -219,8 +218,7 @@
   async function load() {
     const mine = ++generation;
     loading = true;
-    error = "";
-    errorCode = "";
+    error = null;
     try {
       const [nextConfig, nextListing] = await Promise.all([api("/config"), api("/bundles")]);
       if (mine === generation) {
@@ -230,8 +228,7 @@
       }
     } catch (cause) {
       if (mine === generation) {
-        error = (cause as Error).message;
-        errorCode = (cause as ApiError).code ?? "";
+        error = cause;
       }
     } finally {
       if (mine === generation) loading = false;
@@ -239,47 +236,43 @@
   }
   async function action(path: keyof PostResponses, body: unknown) {
     busy = true;
-    error = "";
-    errorCode = "";
-    receipt = "";
-    savedKeys = [];
+    error = null;
     renameNotes = [];
     try {
       const result = path === "/bundles/rename" ? await apiPost(path, body) : null;
       const changed = path === "/bundles/rename" ? result : await apiPost(path, body);
-      receipt =
+      let receipt =
         changed && typeof changed === "object" && "saved" in changed && changed.saved === false
-          ? "No configuration change was needed."
+          ? "No setting needed to change"
           : path === "/config/set"
-            ? "Settings saved."
+            ? "Settings saved"
             : path === "/bundles/add"
-              ? "Bundle added and indexed."
-              : "Bundle changes saved.";
+              ? "Bundle added"
+              : "Bundle saved";
       if (path === "/config/set" && body && typeof body === "object") {
         const submitted = body as { set?: Record<string, unknown>; unset?: string[] };
         resetKeys = new Set([...Object.keys(submitted.set ?? {}), ...(submitted.unset ?? [])]);
-        savedKeys = [...resetKeys];
       }
       await refreshBundles();
       await load();
       if (path === "/bundles/remove") await navigate("/settings/bundles");
       if (result?.oldId && result.newId) {
-        receipt = `Renamed ${result.oldId} to ${result.newId}. The folder has not moved.`;
+        receipt = `Renamed ${result.oldId} to ${result.newId}`;
         renameNotes = [
-          ...(result.contentRefs ?? []).map((file) => `Old references need review: ${file}`),
+          ...(result.contentRefs ?? []).map((file) => `${file} still uses the old name.`),
           ...(result.activeWorkflowRuns?.length
-            ? [`${result.activeWorkflowRuns.length} active workflow runs retain frozen references.`]
+            ? [`${plural(result.activeWorkflowRuns.length, "running workflow")} will finish with the old name.`]
             : []),
           ...(result.taskSync?.ok === false
-            ? ["The rename succeeded, but scheduler synchronization needs attention. Run akm doctor scheduler sync."]
+            ? ["The schedules still use the old name. Run akm doctor scheduler sync in a terminal."]
             : []),
         ];
         bundleRenamed(result.oldId, result.newId);
         await navigate("/settings/bundles?manage=" + encodeURIComponent(result.newId));
       }
+      showToast({ title: receipt });
     } catch (cause) {
-      error = (cause as Error).message;
-      errorCode = (cause as ApiError).code ?? "";
+      error = cause;
     } finally {
       busy = false;
     }
@@ -292,74 +285,58 @@
     if (document.activeElement === document.body) refreshButton?.focus();
   }
   async function browse() {
-    error = "";
-    errorCode = "";
+    error = null;
     try {
       const folder = await pickFolder(source);
       if (folder !== null) source = folder;
     } catch (cause) {
-      error = (cause as Error).message;
+      error = cause;
     }
     await tick();
     sourceInput?.focus();
   }
+  const views = [
+    { route: "bundles", name: "Bundles and index" },
+    { route: "connections", name: "Connections" },
+    { route: "config", name: "Configuration" },
+    { route: "software", name: "Software" },
+  ];
   onMount(load);
   onDestroy(() => {
     generation++;
   });
 </script>
 
-<div class="page-header">
-  <h1>Settings</h1>
-  {#if route !== "software" && route !== "connections"}<button
-      class="quiet"
-      bind:this={refreshButton}
-      disabled={busy || loading}
-      onclick={refresh}><Icon name="refresh" size={16} /> Refresh settings</button
-    >{/if}
-</div>
-<nav class="settings-tabs" aria-label="Settings views" data-sveltekit-reset="false">
-  <a
-    href={appHref("/settings/bundles")}
-    class:active={route === "bundles"}
-    aria-current={route === "bundles" ? "page" : undefined}>Bundles & index</a
-  ><a
-    href={appHref("/settings/connections")}
-    class:active={route === "connections"}
-    aria-current={route === "connections" ? "page" : undefined}>Connections</a
-  ><a
-    href={appHref("/settings/config")}
-    class:active={route === "config"}
-    aria-current={route === "config" ? "page" : undefined}>Configuration</a
-  ><a
-    href={appHref("/settings/software")}
-    class:active={route === "software"}
-    aria-current={route === "software" ? "page" : undefined}>Software</a
-  >
-</nav>
+<PageHeader
+  title="Settings"
+  tabs={views.map((view) => ({ name: view.name, href: appHref(`/settings/${view.route}`) }))}
+  current={views.find((view) => view.route === route)?.name}
+>
+  {#snippet actions()}
+    {#if route !== "software" && route !== "connections"}<button
+        class="btn-quiet"
+        bind:this={refreshButton}
+        disabled={busy || loading}
+        onclick={refresh}><Icon name="refresh" /> Refresh</button
+      >{/if}
+  {/snippet}
+</PageHeader>
 {#if route === "software"}<Software />{:else if route === "connections"}<Connections {query} />{:else}
-  {#if error}<div class="notice notice-warn" role="alert">
-      {error}
-      {#if errorCode === "STASH_DIR_NOT_FOUND"}<a href={appHref("/setup")}>Set up akm</a>{/if}
-      <p>Your entered values remain available. Review the error before retrying.</p>
-    </div>{/if}
-  {#each renameNotes as note}<p class="notice notice-warn">{note}</p>{/each}
-  {#if receipt}<div class="notice settings-receipt" role="status">
-      <div>
-        {receipt}{#if savedKeys.length}<ul>
-            {#each savedKeys as saved}<li>
-                <code>{saved}</code>: {fieldText(valueAt(config?.config ?? {}, saved)) || "Not set"}
-                <span class="muted">· {provenance(sourceMap.get(saved))}</span>
-              </li>{/each}
-          </ul>{/if}
-      </div>
-      <button class="btn-secondary" onclick={() => (receipt = "")}>Dismiss</button>
-    </div>{/if}
-  {#if loading && !config}<p role="status">Loading settings…</p>{:else if route !== "config"}
+  {#if error}{#if config}<ErrorBlock title="The change was not saved" {error} />{:else}<ErrorBlock
+        title="Settings could not load"
+        {error}
+        retry={load}
+      />{/if}{/if}
+  {#if renameNotes.length}<Notice tone="warn" title="The rename needs a follow-up"
+      ><ul>
+        {#each renameNotes as note}<li>{note}</li>{/each}
+      </ul></Notice
+    >{/if}
+  {#if loading && !config}<Loading label="Loading settings…" rows={8} />{:else if route !== "config"}
     <p class="muted" hidden={!!manageName}>
-      Default bundle: <strong>{listing?.defaultBundle ?? "none yet"}</strong>. New content goes to:
+      Default bundle: <strong>{listing?.defaultBundle ?? "none yet"}</strong>. Save new content in:
       <strong>{listing?.defaultWriteTarget ?? "a bundle chosen automatically"}</strong>.
-      <a href={appHref("/settings/config")}>Change library defaults</a> ·
+      <a href={appHref("/settings/config")}>Change library defaults</a>
       <a href={appHref("/setup")}>Run setup again</a>
     </p>
     {#if manageName}<a class="bundle-back" href={appHref("/settings/bundles")}
@@ -371,18 +348,17 @@
       aria-label={manageName ? "Bundle management" : "Configured bundles"}
     >
       <div class="settings-intro" hidden={!!manageName}>
-        <h2 id="configured-bundles">Configured bundles</h2>
-        <p>Sources, indexed contents and Git status.</p>
+        <h2 id="configured-bundles">Bundles</h2>
       </div>
       <div class="bundle-panels" class:managing={!!manageName}>
         {#if listing?.workingStash}<article class="card" hidden={!!manageName}>
-            <h3>Working stash</h3>
+            <h3>Default folder</h3>
             <p class="mono wrap">{listing.workingStash.path}</p>
             <p>
               {listing.workingStash.git?.error
                 ? `Git could not be read: ${listing.workingStash.git.error}`
                 : listing.workingStash.git
-                  ? `Branch ${listing.workingStash.git.branch ?? "detached HEAD"} · ${listing.workingStash.git.uncommitted === null ? "uncommitted files unknown" : `${listing.workingStash.git.uncommitted} uncommitted ${listing.workingStash.git.uncommitted === 1 ? "file" : "files"}`}`
+                  ? `Branch ${listing.workingStash.git.branch ?? "detached HEAD"}${listing.workingStash.git.uncommitted ? `, ${plural(listing.workingStash.git.uncommitted, "uncommitted file")}` : ""}`
                   : "Not a Git repository."}
             </p>
           </article>{/if}{#each listing?.bundles ?? [] as bundle (bundle.name)}<SettingsBundleCard
@@ -391,23 +367,16 @@
             busy={busy || loading}
             managing={manageName === bundle.name}
             hidden={!!manageName && manageName !== bundle.name}
-          />{/each}{#if manageName && listing && !listing.bundles.some((bundle) => bundle.name === manageName)}<p
-            class="notice"
-          >
-            This bundle is no longer registered. <a href={appHref("/settings/bundles")}>View configured bundles</a>.
-          </p>{:else if listing && !listing.bundles.length}<p class="empty">
-            No configured bundles. Register a source below.
-          </p>{/if}
+          />{/each}{#if manageName && listing && !listing.bundles.some((bundle) => bundle.name === manageName)}<Empty
+            text="This bundle was removed."><a href={appHref("/settings/bundles")}>View bundles</a></Empty
+          >{:else if listing && !listing.bundles.length}<Empty text="No bundles yet. Add one below." />{/if}
       </div>
     </section>
     <div hidden={!!manageName}>
       <section class="settings-section" aria-labelledby="register-bundle">
         <div class="settings-intro">
-          <h2 id="register-bundle">Register a bundle</h2>
-          <p>
-            AKM detects the format, audits and indexes the source. Registering remote Git, npm or documentation sources
-            uses the network.
-          </p>
+          <h2 id="register-bundle">Add a bundle</h2>
+          <p>akm finds the format, checks the content and indexes it.</p>
         </div>
         <form
           class="card settings-card"
@@ -418,52 +387,52 @@
         >
           <div class="settings-fields">
             <div class="field">
-              <label class="field-label" for="bundle-source">Source</label>
+              <label class="field-label" for="bundle-source">Location</label>
               <div class="field-control">
                 <input
                   id="bundle-source"
                   bind:this={sourceInput}
                   bind:value={source}
                   required
-                  placeholder="Local folder, Git source, npm package or docs URL"
+                  placeholder="A folder, a Git address, an npm package or a website"
                   autocomplete="off"
                 /><button class="btn-secondary" type="button" onclick={browse}>Browse folders…</button>
               </div>
             </div>
-            <label class="field">Name (optional)<input bind:value={name} /></label><label class="check-label"
-              ><input type="checkbox" role="switch" class="switch" bind:checked={writable} /> Allow writes to a Git source</label
-            >
-            <p class="field-hint">
-              Local folders are writable by default. Git sources are read-only unless explicitly allowed.
-            </p>
+            <label class="field">Name<input bind:value={name} placeholder="Taken from the location" /></label>
+            <div>
+              <label class="check-label"
+                ><input type="checkbox" bind:checked={writable} /> Allow changes to a Git bundle</label
+              >
+              <p class="field-hint">A folder on this computer always accepts changes.</p>
+            </div>
           </div>
-          <div class="settings-footer"><button disabled={busy}>Register bundle</button></div>
+          <div class="settings-footer"><button disabled={busy}>Add bundle</button></div>
         </form>
       </section>
       {#if listing}<section class="settings-section" aria-labelledby="index-status">
           <div class="settings-intro">
-            <h2 id="index-status">Index status</h2>
-            <p>The searchable index across enabled bundles.</p>
+            <h2 id="index-status">Search index</h2>
           </div>
           <div class="card">
             <dl class="index-facts">
-              <dt>Entries</dt>
-              <dd>{listing.index.entryCount}</dd>
+              <dt>Assets</dt>
+              <dd>{number(listing.index.entryCount)}</dd>
               <dt>Last built</dt>
-              <dd>{listing.index.lastBuiltAt ? date(listing.index.lastBuiltAt) : "Never"}</dd>
+              <dd><Time value={listing.index.lastBuiltAt} missing="Never" /></dd>
               <dt>Embeddings</dt>
               <dd>
-                {listing.index.embeddingCount === null
-                  ? "Not measured"
-                  : `${listing.index.embeddingCount} for the current model`}{listing.index.embeddingCoverage === null
-                  ? ""
-                  : ` · ${Math.round(listing.index.embeddingCoverage * 100)}% coverage`}
+                {listing.index.embeddingCount === 0
+                  ? "Not built"
+                  : `${number(listing.index.embeddingCount)}${listing.index.embeddingCoverage === null ? "" : `, ${percent(listing.index.embeddingCoverage)} of the assets`}`}
               </dd>
               <dt>Semantic search</dt>
               <dd>
                 {listing.index.semanticSearch
-                  ? `${listing.index.semanticSearch.mode} · ${listing.index.semanticSearch.status}`
-                  : "Status unavailable"}
+                  ? listing.index.semanticSearch.mode === "off"
+                    ? "Off"
+                    : `${listing.index.semanticSearch.mode === "auto" ? "Automatic" : listing.index.semanticSearch.mode}, ${listing.index.semanticSearch.status}`
+                  : "No data"}
               </dd>
             </dl>
             {#if listing.index.unavailable}<p class="notice notice-warn">
@@ -476,8 +445,10 @@
                   : JSON.stringify(listing.index.unreadable)}
               </p>{/if}
             <table>
-              <caption>Indexed asset types</caption><thead><tr><th>Type</th><th>Count</th></tr></thead><tbody
-                >{#each Object.entries(listing.index.byType) as [type, count]}<tr><th>{type}</th><td>{count}</td></tr
+              <caption>Indexed asset types</caption><thead><tr><th>Type</th><th class="num">Assets</th></tr></thead
+              ><tbody
+                >{#each Object.entries(listing.index.byType) as [type, count]}<tr
+                    ><th>{type}</th><td class="num">{number(count)}</td></tr
                   >{/each}</tbody
               >
             </table>
@@ -511,8 +482,8 @@
         >
       </aside>
       <div class="configuration-content">
-        <p class="config-location muted small">Local settings · <span class="mono wrap">{config.path}</span></p>
-        {#if !config.exists}<p class="notice">No config file exists yet. Saving creates one.</p>{/if}
+        <p class="config-location muted small">Saved in <span class="mono wrap">{config.path}</span></p>
+        {#if !config.exists}<p class="notice">There is no config file yet. Saving creates one.</p>{/if}
         {#each groups as group (group.id)}<section
             class="settings-section configuration-group"
             aria-labelledby={group.id}
@@ -539,7 +510,7 @@
               </div>
               <div class="settings-footer">
                 <span class="muted small"
-                  >{editCounts[group.id] ? `${editCounts[group.id]} unsaved changes` : "No unsaved changes"}</span
+                  >{editCounts[group.id] ? plural(editCounts[group.id]!, "unsaved change") : "No unsaved changes"}</span
                 >
                 <div class="btn-row">
                   <button
@@ -568,7 +539,7 @@
           <EmbeddingSettings
             {config}
             saved={async () => {
-              receipt = "Embedding settings saved.";
+              showToast({ title: "Embedding settings saved" });
               await load();
             }}
           />
@@ -576,11 +547,8 @@
         <div hidden={selectedGroup !== "advanced-settings"}>
           <section class="settings-section configuration-group" aria-labelledby="advanced-settings">
             <div class="settings-intro">
-              <h2 id="advanced-settings">Advanced configuration</h2>
-              <p>
-                Set or unset a supported key. Objects and lists take JSON. Clearing a value removes its local override;
-                inherited values can still apply.
-              </p>
+              <h2 id="advanced-settings">Advanced</h2>
+              <p>Set any configuration key. Objects and lists take JSON.</p>
             </div>
             <form
               class="card settings-card"
@@ -601,20 +569,20 @@
                   >{#each config.entries as entry}<option value={entry.path}></option>{/each}</datalist
                 ><label class="field"
                   >Value<input bind:value disabled={unset} placeholder="String, boolean, number or JSON" /></label
-                ><label class="check-label"><input type="checkbox" bind:checked={unset} /> Unset the local value</label>
+                ><label class="check-label"><input type="checkbox" bind:checked={unset} /> Remove the saved value</label
+                >
               </div>
-              <div class="settings-footer"><button disabled={busy}>Apply validated configuration</button></div>
+              <div class="settings-footer"><button disabled={busy}>Save setting</button></div>
             </form>
           </section>
           <section class="effective-config">
-            <h2>Effective configuration and provenance</h2>
-            <p class="muted small">Read-only resolved values, grouped by top-level setting. Secrets are redacted.</p>
+            <h2>All settings in use</h2>
+            <p class="muted">Read only. Secrets are hidden.</p>
             {#each effectiveGroups as group}<details class="group">
                 <summary>{group}</summary>
                 <div class="table-wrap">
                   <table>
-                    <caption>{group} effective values</caption><thead
-                      ><tr><th>Key</th><th>Value</th><th>Source</th></tr></thead
+                    <caption>{group} settings</caption><thead><tr><th>Key</th><th>Value</th><th>Set by</th></tr></thead
                     ><tbody
                       >{#each filteredEffective.filter((entry) => entry.path.split(".")[0] === group) as entry}<tr
                           ><th class="mono wrap">{entry.path}</th><td class="mono wrap"
@@ -627,9 +595,9 @@
               </details>{/each}
           </section>
           {#if config.harnesses.length}<details class="group">
-              <summary>Configured harnesses</summary>
+              <summary>Configured agents</summary>
               <table>
-                <caption>Harnesses</caption><thead><tr><th>Name</th><th>Platform</th></tr></thead><tbody
+                <caption>Agents</caption><thead><tr><th>Name</th><th>Platform</th></tr></thead><tbody
                   >{#each config.harnesses as harness}<tr
                       ><th>{harness.name}</th><td
                         >{("platform" in harness ? harness.platform : undefined) ?? "Not recorded"}</td
@@ -639,11 +607,10 @@
               </table>
             </details>{/if}
           <details class="group">
-            <summary>AKM environment ({config.env.length} variables)</summary>
+            <summary>akm environment ({plural(config.env.length, "variable")})</summary>
             <div class="table-wrap">
               <table>
-                <caption>Redacted environment overrides</caption><thead><tr><th>Name</th><th>Value</th></tr></thead
-                ><tbody
+                <caption>Environment variables</caption><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody
                   >{#each config.env as entry}<tr
                       ><th class="mono wrap">{entry.name}</th><td class="mono wrap">{entry.value}</td></tr
                     >{/each}</tbody
@@ -658,66 +625,61 @@
 {/if}
 
 <style>
-  .bundle-section {
-    display: block;
+  .settings-section {
+    margin-block-start: var(--space-6);
   }
-  .bundle-section:not(.manage-view) .settings-intro {
-    margin-bottom: 20px;
+  .settings-section[hidden] {
+    display: none;
   }
-  .bundle-section:not(.manage-view) .settings-intro p {
-    max-width: none;
-    margin-top: var(--space-2);
+  .settings-intro {
+    margin-block-end: var(--space-4);
   }
-  .page-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    flex-wrap: wrap;
-    margin-bottom: 20px;
+  .settings-intro h2 {
+    margin-block-end: var(--space-1);
   }
-  .page-header h1 {
+  .settings-intro p {
+    max-width: 65ch;
     margin: 0;
+    color: var(--muted);
   }
-  .page-header button {
-    min-height: var(--control-height);
+  .settings-card {
+    max-width: var(--reading-max);
+    padding: 0;
+    background: none;
+  }
+  .settings-card .settings-fields {
+    max-width: 35rem;
+  }
+  p a {
+    margin-inline-start: var(--space-3);
   }
   .bundle-back {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-    margin: var(--space-3) 0 20px;
-    font-size: var(--text-s);
+    margin-block-end: var(--space-4);
   }
   .bundle-panels {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-    gap: 20px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: var(--space-4);
     min-width: 0;
   }
-  .bundle-section.manage-view {
-    display: block;
-    padding: 0;
-    border: 0;
+  .manage-view {
     margin: 0;
   }
   .bundle-panels.managing {
     display: block;
   }
-  .bundle-section .settings-intro p {
-    max-width: 25ch;
-  }
   .configuration-workspace {
     display: grid;
-    grid-template-columns: 190px minmax(0, 760px);
-    justify-content: center;
+    grid-template-columns: 12rem minmax(0, 48rem);
     gap: var(--space-7);
     align-items: start;
-    margin-top: 28px;
   }
   .configuration-navigation {
     position: sticky;
-    top: 90px;
+    top: calc(var(--top-inset) + var(--space-5));
   }
   .configuration-navigation nav {
     display: grid;
@@ -726,20 +688,19 @@
   .configuration-navigation a {
     display: flex;
     justify-content: space-between;
-    text-decoration: none;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-small);
     color: var(--muted);
-    padding: 10px var(--space-3);
-    border-radius: var(--radius);
-    font-size: var(--text-s);
-    line-height: 1.4;
-  }
-  .configuration-navigation a[aria-current="page"] {
-    background: var(--accent-bg);
-    color: var(--accent);
-    font-weight: 600;
+    font-weight: var(--weight-medium);
+    text-decoration: none;
   }
   .configuration-navigation a:hover {
     background: var(--surface-2);
+    color: var(--text);
+  }
+  .configuration-navigation a[aria-current="page"] {
+    background: var(--accent-bg);
+    color: var(--link);
   }
   .configuration-select {
     display: none;
@@ -747,55 +708,30 @@
   .configuration-content {
     min-width: 0;
   }
-  .config-location {
-    margin: 0 0 28px;
-    overflow-wrap: anywhere;
-  }
   .configuration-group {
-    display: block !important;
-    border: 0 !important;
-    padding: 0 !important;
+    margin-block-start: 0;
   }
-  .configuration-group[hidden] {
-    display: none !important;
-  }
-  .configuration-group .settings-intro {
-    margin-bottom: 28px;
-  }
-  .configuration-group .settings-card {
-    border: 0;
-    background: none;
-    padding: 0;
-  }
-  .configuration-group .settings-fields {
-    max-width: 560px;
-    gap: 26px;
-  }
-  .configuration-group .settings-footer {
-    margin-top: var(--space-6);
-    padding-top: 20px;
-  }
-  .configuration-group .settings-intro p {
-    max-width: 65ch;
-  }
-  .settings-receipt {
-    display: flex;
-    justify-content: space-between;
-    align-items: start;
-    gap: 20px;
-  }
-  .settings-receipt ul {
-    margin: var(--space-2) 0 0;
-    padding-left: 20px;
+  .config-location {
+    margin: 0 0 var(--space-4);
     overflow-wrap: anywhere;
   }
-  .settings-receipt button {
-    flex: none;
+  .index-facts {
+    display: grid;
+    grid-template-columns: minmax(6rem, 12rem) minmax(0, 1fr);
+    gap: var(--space-2) var(--space-4);
+    margin: 0 0 var(--space-4);
   }
-  @media (max-width: 850px) {
+  .index-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .index-facts dt {
+    color: var(--muted);
+  }
+  @media (width < 48rem) {
     .configuration-workspace {
-      grid-template-columns: 1fr;
-      gap: var(--space-5);
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-4);
     }
     .configuration-navigation {
       position: static;
@@ -805,96 +741,8 @@
     }
     .configuration-select {
       display: grid;
-      gap: var(--space-2);
+      gap: var(--space-1);
+      font-weight: var(--weight-medium);
     }
-    .configuration-select select {
-      width: 100%;
-    }
-    .configuration-group .settings-footer {
-      align-items: start;
-      gap: var(--space-4);
-      flex-wrap: wrap;
-    }
-    .settings-receipt {
-      flex-wrap: wrap;
-    }
-  }
-  .settings-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1) 1.25rem;
-    margin-bottom: var(--space-4);
-    padding-bottom: var(--space-3);
-    border-bottom: 1px solid var(--border);
-  }
-  .settings-tabs a {
-    padding: 0.35rem 0;
-    color: var(--muted);
-    text-decoration: none;
-  }
-  /* Touch: every tab is at least as tall as a control. */
-  @media (width < 48rem) {
-    .settings-tabs a {
-      display: inline-flex;
-      align-items: center;
-      min-block-size: var(--control-height);
-    }
-  }
-  /* Phones: four even cells in two rows, so no tab wraps alone. */
-  @media (width < 30rem) {
-    .settings-tabs {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-2) var(--space-4);
-    }
-    .settings-tabs a {
-      justify-self: start;
-    }
-  }
-  .settings-tabs a.active {
-    color: var(--text);
-    box-shadow: var(--edge-tab);
-  }
-  .settings-section {
-    min-width: 0;
-  }
-  .index-facts {
-    display: grid;
-    grid-template-columns: minmax(6rem, 0.35fr) minmax(0, 1fr);
-    gap: var(--space-2) var(--space-4);
-  }
-  .index-facts dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .index-facts dt {
-    color: var(--muted);
-  }
-  .effective-config {
-    margin-block: var(--space-6);
-  }
-  .table-wrap {
-    overflow-x: auto;
-  }
-  .field-control input {
-    min-width: 0;
-  }
-  .settings-footer {
-    gap: var(--space-3);
-    flex-wrap: wrap;
-  }
-  .configuration-group .settings-fields {
-    padding: 0;
-    gap: 22px;
-  }
-  .configuration-group .settings-intro {
-    margin-bottom: var(--space-5);
-  }
-  .configuration-group .settings-footer {
-    margin-top: var(--space-5);
-    padding: var(--space-4) 0 0;
-  }
-  .config-location {
-    margin-bottom: 20px;
   }
 </style>

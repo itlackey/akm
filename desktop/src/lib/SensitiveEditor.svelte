@@ -218,7 +218,7 @@
   }
   /* The page's heading, with the line height and spacing it had as a second-level heading. */
   .sensitive-editor h1 {
-    font-size: var(--text-heading);
+    font-size: var(--text-title);
     line-height: inherit;
     letter-spacing: var(--tracking-snug);
     margin: 0;
@@ -227,7 +227,7 @@
     margin-bottom: var(--space-5);
   }
   .sensitive-editor header p {
-    margin-top: 10px;
+    margin-top: var(--space-2);
   }
   .sensitive-editor form {
     display: grid;
@@ -259,7 +259,7 @@
     color: var(--text);
   }
   dialog::backdrop {
-    background: var(--scrim);
+    background: var(--backdrop);
   }
   dialog p {
     line-height: 1.6;

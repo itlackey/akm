@@ -11,6 +11,10 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { api, apiPost, apiState, appHref, date, title, toggleSelection } from "./client";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import ReviewDetail from "./ReviewDetail.svelte";
   import ReviewFinished from "./ReviewFinished.svelte";
   import ReviewShelf from "./ReviewShelf.svelte";
@@ -228,7 +232,7 @@
             focusNext = false;
             if (scroller) scroller.scrollTop = 0;
             detailHeading?.focus({ preventScroll: true });
-          } else if (!intent && matchMedia("(max-width: 850px), (max-height: 700px)").matches) {
+          } else if (!intent && matchMedia("(width < 48rem), (max-height: 700px)").matches) {
             // The queue the proposal was opened from is hidden at these sizes, so focus goes to the proposal.
             // The heading is already near the top: focus it where it is. Scroll only when it is out of sight.
             detailHeading?.focus({ preventScroll: true });
@@ -302,7 +306,7 @@
   function showChange() {
     const change = region?.querySelector<HTMLElement>(".review-scroll .change");
     if (!change) return;
-    if (matchMedia("(max-width:850px)").matches) change.scrollIntoView({ block: "start" });
+    if (matchMedia("(width < 48rem)").matches) change.scrollIntoView({ block: "start" });
     else if (scroller) scroller.scrollTop += change.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
   }
   async function cancel() {
@@ -603,62 +607,52 @@
 <svelte:window onkeydown={keydown} />
 <div class="review-page" data-detail={desiredId ? "" : undefined} bind:this={region}>
   <div class="review-top">
-    <div class="page-heading">
-      <div>
-        <h1>Review</h1>
-        {#if analyticsReturn}<a class="return-link" href={appHref(analyticsReturn)}
-            ><Icon name="arrow-left" size={16} /> Back to {analyticsReturn.startsWith("/activity/improve")
-              ? "improve impact"
-              : "activity"}</a
-          >{/if}
-      </div>
-    </div>
-    <div class="review-filters">
-      <nav class="tabs" aria-label="Proposal status" data-sveltekit-reset="false">
-        <a
-          class="tab"
-          aria-current={status === "pending" ? "page" : undefined}
-          href={appHref(proposalHref("", new URLSearchParams({ status: "pending" })))}>Pending</a
-        ><a
-          class="tab"
-          aria-current={status === "recent" ? "page" : undefined}
-          href={appHref(proposalHref("", new URLSearchParams({ status: "recent" })))}>Recent decisions</a
+    <PageHeader
+      title="Review"
+      crumbs={analyticsReturn
+        ? [
+            {
+              label: analyticsReturn.startsWith("/activity/improve") ? "Back to improve impact" : "Back to activity",
+              href: appHref(analyticsReturn),
+            },
+          ]
+        : []}
+      tabs={[
+        { name: "Waiting", href: appHref(proposalHref("", new URLSearchParams({ status: "pending" }))) },
+        { name: "Recent decisions", href: appHref(proposalHref("", new URLSearchParams({ status: "recent" }))) },
+      ]}
+      current={status === "recent" ? "Recent decisions" : "Waiting"}
+    >
+      {#snippet actions()}
+        <label
+          >Source<select value={source} onchange={(e) => filter("source", e.currentTarget.value)}
+            ><option value="">All processes</option
+            >{#each [...new Set([...Object.keys(queue?.bySource ?? {}), ...(source ? [source] : [])])] as s}<option
+                value={s}>{s} ({queue?.bySource[s] ?? 0})</option
+              >{/each}</select
+          ></label
         >
-      </nav>
-      <label
-        >Source<select value={source} onchange={(e) => filter("source", e.currentTarget.value)}
-          ><option value="">All processes</option
-          >{#each [...new Set([...Object.keys(queue?.bySource ?? {}), ...(source ? [source] : [])])] as s}<option
-              value={s}>{s} ({queue?.bySource[s] ?? 0})</option
-            >{/each}</select
-        ></label
-      >
-      <label
-        >Waiting age<select value={age} onchange={(e) => filter("age", e.currentTarget.value)}
-          ><option value="">Any age</option>{#each Object.entries(ageBands) as [key, label]}<option value={key}
-              >{label}</option
-            >{/each}</select
-        ></label
-      >
-    </div>
-    <!-- Last in the row and last in the markup: the heading, the tabs and the filters are read before it. -->
-    <div class="refresh">
-      <span class="refresh-note muted small" role="status">{refreshNote}</span>
-      <button class="btn-quiet" bind:this={refreshButton} onclick={refreshClicked} disabled={busy || loading}
-        ><Icon name="refresh" size={16} /> Refresh queue</button
-      >
-    </div>
+        <label
+          >Waiting<select value={age} onchange={(e) => filter("age", e.currentTarget.value)}
+            ><option value="">Any time</option>{#each Object.entries(ageBands) as [key, label]}<option value={key}
+                >{label}</option
+              >{/each}</select
+          ></label
+        >
+        <button class="btn-quiet" bind:this={refreshButton} onclick={refreshClicked} disabled={busy || loading}
+          ><Icon name="refresh" /> Refresh</button
+        ><span class="sr-only" role="status">{refreshNote}</span>
+      {/snippet}
+    </PageHeader>
   </div>
   {#if source || age || week || outcome}<p class="muted small active-filters">
-      Active filters: {[source, age ? ageBands[age as keyof typeof ageBands] : "", week, outcome]
+      Filtered by {[source, age ? ageBands[age as keyof typeof ageBands] : "", week, outcome]
         .filter(Boolean)
-        .join(" · ")} · <a href={appHref(proposalHref("", new URLSearchParams({ status })))}>Clear filters</a>
+        .join(", ")}. <a href={appHref(proposalHref("", new URLSearchParams({ status })))}>Clear filters</a>
     </p>{/if}
-  {#if queueError}<div class="notice notice-fail" role="alert">
-      Queue could not refresh: {queueError} <button class="btn-secondary" onclick={load}>Retry queue</button>
-    </div>{/if}
+  {#if queueError}<ErrorBlock title="The list could not load" error={queueError} retry={load} />{/if}
   <div class="review review-workspace" data-detail={desiredId ? "" : undefined}>
-    <section class="review-list proposal-list" aria-label="Proposals">
+    <section class="review-list proposal-list" aria-label="Suggested changes">
       {#if queue}<section class="queue-summary" aria-label="Queue summary">
           <p>
             <strong class="num">{queue.fullCount ?? queue.totalCount}</strong>
@@ -678,7 +672,7 @@
             onchange={(e) => (selected = e.currentTarget.checked ? queue!.proposals.map((p) => p.id) : [])}
           />Select all shown</label
         >{/if}
-      {#if loading && !queue}<p class="muted" role="status">Loading proposals…</p>{/if}
+      {#if loading && !queue}<Loading label="Loading suggested changes…" />{/if}
       <ul class="review-items" data-sveltekit-reset="false">
         {#each queue?.proposals ?? [] as p (p.id)}<li class="review-row" class:active={desiredId === p.id}>
             {#if status === "pending"}<input
@@ -706,21 +700,16 @@
           </li>{/each}
       </ul>
       {#if queue && !queue.proposals.length && !showFinished}<div class="state">
-          <h2>
-            {source || age
-              ? "No proposals match these filters"
+          <Empty
+            text={source || age
+              ? "No suggested changes match these filters."
               : status === "pending"
-                ? "Nothing waiting for review"
-                : "No recent decisions"}
-          </h2>
-          <p class="muted">
-            {source || age
-              ? "Clear a filter to inspect the rest of the queue."
-              : "Decisions appear here after you accept or reject a proposal."}
-          </p>
+                ? "Nothing is waiting for review."
+                : "Nothing was decided recently."}
+          />
         </div>{/if}
       {#if queue && queue.totalCount > queue.proposals.length}<p class="muted small">
-          Showing the first {queue.proposals.length} of {queue.totalCount}. Narrow by source or waiting age.
+          Showing {queue.proposals.length} of {queue.totalCount}. Use the filters to see fewer.
         </p>{/if}
       <p class="muted small">{reviewed} reviewed this session.</p>
       <div class="queue-utilities">
@@ -754,20 +743,19 @@
             reject ·
             <kbd>x</kbd> select · <kbd>u</kbd> revert confirmation · <kbd>[</kbd> <kbd>]</kbd> changed blocks ·
             <kbd>Esc</kbd>
-            cancel. After accept or reject the next proposal opens. Accept and reject apply to the selection when items are
-            selected. Shortcuts work inside Review when you are not typing.
+            cancel. After accept or reject the next change opens. With several selected, accept and reject apply to all of
+            them.
           </p>
         </details>
       </div>
     </section>
-    <section class="review-pane inspector" aria-label="Proposal detail">
+    <section class="review-pane inspector" aria-label="Suggested change">
       <div class="review-scroll" class:rejecting={intent === "reject"} bind:this={scroller}>
-        {#if opening}<p role="status" class="muted">Loading proposal…</p>{:else if detailError}<div
-            class="notice notice-fail"
-            role="alert"
-          >
-            {detailError}<button class="btn-secondary" onclick={() => open(desiredId)}>Retry proposal</button>
-          </div>{:else if detail && current}<ReviewDetail
+        {#if opening}<Loading label="Loading the suggested change…" rows={8} />{:else if detailError}<ErrorBlock
+            title="This change could not open"
+            error={detailError}
+            retry={() => open(desiredId)}
+          />{:else if detail && current}<ReviewDetail
             {detail}
             {noop}
             {query}
@@ -778,8 +766,7 @@
             {reviewed}
             bind:heading={finishedHeading}
           />{:else}<div class="state welcome">
-            <h2>Select a proposal</h2>
-            <p>Inspect the source change and evidence before deciding.</p>
+            <h2>Select a change to review</h2>
           </div>{/if}
       </div>
       {#if current || intent || selected.length || report}<ReviewShelf
@@ -817,55 +804,20 @@
     height: 100%;
     min-height: 0;
   }
-  /* One wrapping row in markup order: the heading, the tabs and filters, then Refresh at the end of the last line. */
   .review-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 var(--space-4);
     flex: none;
   }
-  .refresh {
-    position: relative;
-    display: flex;
-    align-items: center;
-    margin-inline-start: auto;
-    margin-bottom: var(--space-2);
+  .review-top :global(.page-header) {
+    margin-block-end: 0;
   }
-  /* Beside the button, out of the flow, so showing it never moves anything. */
-  .refresh-note {
-    position: absolute;
-    inset-inline-end: calc(100% + var(--space-2));
-    white-space: nowrap;
-  }
-  .page-heading,
-  .review-filters {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    flex-wrap: wrap;
-  }
-  .page-heading {
-    margin-bottom: var(--space-2);
-    flex: 1 1 auto;
-  }
-  .page-heading h1 {
-    margin: 0;
-  }
-  .review-filters {
-    justify-content: flex-start;
-    margin-bottom: var(--space-2);
-    flex: 1 1 100%;
-  }
-  .review-filters .tabs {
-    margin: 0;
-  }
-  .review-filters label {
+  .review-top label {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    font-size: var(--text-s);
+    margin-inline-end: var(--space-2);
+  }
+  .active-filters {
+    margin: var(--space-2) 0;
   }
   .shortcuts {
     font-size: var(--text-s);
@@ -905,21 +857,12 @@
     flex: 1;
     min-height: 0;
     margin: 0;
-    border-top: 1px solid var(--border);
-  }
-  .review-workspace > .review-list {
-    display: block;
-  }
-  .return-link {
-    display: inline-block;
-    font-size: var(--text-s);
-    margin-top: var(--space-2);
   }
   /* A scroller clips what is outside its padding box, so each has room at its edges for a focus ring (2px, 2px away). */
   .review-list {
     min-width: 0;
     margin: 0 0 0 calc(-1 * var(--space-1));
-    padding: 1rem 1rem 1rem var(--space-1);
+    padding: var(--space-4) var(--space-4) var(--space-4) var(--space-1);
     overflow-y: auto;
   }
   .queue-summary {
@@ -966,7 +909,7 @@
   .review-item {
     display: grid;
     gap: var(--space-2);
-    padding: 0.875rem var(--space-2);
+    padding: var(--space-3) var(--space-2);
     min-width: 0;
     width: 100%;
     color: inherit;
@@ -988,9 +931,6 @@
     gap: var(--space-2);
     align-items: center;
   }
-  .table-wrap {
-    overflow-x: auto;
-  }
   .state {
     padding: var(--space-6) var(--space-4);
   }
@@ -1001,38 +941,15 @@
     text-align: left;
     padding: var(--space-6) var(--space-2);
   }
-  /* Wide: the heading, tabs, filters and Refresh share one row, so the proposal gets the height. */
-  @media (min-width: 851px) {
-    .review-top {
-      gap: var(--space-2) var(--space-5);
-      margin-bottom: var(--space-2);
-    }
-    .review-top > .page-heading,
-    .review-top > .review-filters {
-      display: contents;
-    }
-    .review-top .refresh {
-      margin-bottom: 0;
-    }
-  }
-  @media (max-width: 850px) {
-    .refresh {
-      flex-direction: column;
-      align-items: flex-end;
-    }
-    .refresh-note {
-      position: static;
-    }
-  }
-  @media (max-width: 1050px) {
+  @media (width < 64rem) {
     .review-workspace {
       grid-template-columns: 14rem minmax(0, 1fr);
     }
     .review-scroll {
-      padding: 1.25rem;
+      padding: var(--space-4);
     }
   }
-  @media (max-width: 850px) {
+  @media (width < 48rem) {
     .review-workspace {
       display: block;
       min-height: 0;
@@ -1054,36 +971,32 @@
       padding: var(--space-4) 0 var(--space-6);
       overflow: visible;
     }
-    .review-filters {
-      gap: var(--space-3);
-    }
-    .review-filters label {
-      display: grid;
-      gap: 0.3rem;
+    .review-top label {
       flex: 1;
+      display: grid;
+      gap: var(--space-1);
+      margin: 0;
     }
   }
-  @media (max-width: 850px), (max-height: 700px) {
-    .review-page[data-detail] .review-filters,
-    .review-page[data-detail] > .active-filters {
-      display: none;
-    }
-  }
-  @media (min-width: 851px) and (max-height: 700px) {
-    /* The proposal is the whole page here, so the section's heading is not drawn. It stays the page's h1 for a
-       screen reader, which is why it is clipped instead of removed. */
-    .review-page[data-detail] .page-heading h1 {
+  /* A change open on a phone or in a low window is the whole page. The section's title stays the page's h1 for a screen
+     reader, which is why it is clipped instead of removed. */
+  @media (width < 48rem), (max-height: 700px) {
+    .review-page[data-detail] > .review-top {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
       overflow: hidden;
       clip-path: inset(50%);
-      white-space: nowrap;
+      visibility: hidden;
     }
-    .review-page[data-detail] .page-heading .return-link,
-    .review-page[data-detail] .refresh {
+    .review-page[data-detail] > .review-top :global(h1) {
+      visibility: visible;
+    }
+    .review-page[data-detail] > .active-filters {
       display: none;
     }
+  }
+  @media (width >= 48rem) and (max-height: 700px) {
     .review-workspace[data-detail] {
       display: block;
     }
@@ -1096,7 +1009,7 @@
     }
     .review-scroll {
       margin-inline: calc(-1 * var(--space-1));
-      padding: 0.75rem var(--space-1);
+      padding: var(--space-3) var(--space-1);
     }
   }
 </style>

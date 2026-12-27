@@ -395,7 +395,7 @@
   }
   .intro h2 {
     margin: 0;
-    font-size: var(--text-heading);
+    font-size: var(--text-title);
   }
   .intro p {
     margin: var(--space-2) 0 0;
@@ -408,9 +408,7 @@
   h3,
   h4 {
     margin: 0;
-    font-size: var(--text-base);
-    text-transform: none;
-    letter-spacing: 0;
+    font-size: var(--text-m);
   }
   h3 {
     font-size: var(--text-l);
@@ -432,7 +430,7 @@
     margin: var(--space-2) 0 0;
   }
   .software-row {
-    margin-bottom: 20px;
+    margin-bottom: var(--space-4);
   }
   .btn-row {
     flex-wrap: wrap;
@@ -450,7 +448,7 @@
     flex-shrink: 0;
   }
   details {
-    margin-top: 20px;
+    margin-top: var(--space-4);
   }
   summary {
     cursor: pointer;
@@ -483,7 +481,7 @@
     padding: 0;
   }
   .plugin-row {
-    padding: 20px 0;
+    padding: var(--space-4) 0;
     border-bottom: 1px solid var(--border);
   }
   .plugin-row:last-child {
@@ -506,7 +504,7 @@
   .saved:empty {
     margin: 0;
   }
-  @media (max-width: 700px) {
+  @media (width < 48rem) {
     .software-row,
     .plugin-row {
       align-items: flex-start;
@@ -522,10 +520,10 @@
     }
     dl {
       grid-template-columns: 1fr;
-      gap: 6px;
+      gap: var(--space-2);
     }
     dd {
-      margin-bottom: 10px;
+      margin-bottom: var(--space-2);
     }
   }
 </style>

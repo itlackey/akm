@@ -937,7 +937,7 @@
     z-index: 2;
     max-inline-size: min(360px, calc(100% - 168px));
     pointer-events: none;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     line-height: 18px;
     background: color-mix(in srgb, var(--surface) 94%, transparent);
     border: 1px solid var(--border);
@@ -949,13 +949,13 @@
   /* The key folds to its name, to give its corner back to the map. */
   .stage-legend summary {
     display: flex;
-    gap: 6px;
+    gap: var(--space-2);
     align-items: center;
     block-size: 28px;
     min-block-size: 0;
     margin: 0;
-    padding: 0 10px;
-    font-weight: 600;
+    padding: 0 var(--space-3);
+    font-weight: var(--weight-strong);
     cursor: pointer;
     pointer-events: auto;
   }
@@ -964,9 +964,9 @@
   }
   .key-body {
     display: grid;
-    gap: 6px;
+    gap: var(--space-2);
     margin: 0;
-    padding: 0 10px var(--space-2);
+    padding: 0 var(--space-3) var(--space-2);
     line-height: 20px;
   }
   .stage-legend summary::before {
@@ -975,7 +975,7 @@
   .scale .cap {
     display: block;
     block-size: 20px;
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
   .scale ol {
     display: flex;
@@ -988,7 +988,7 @@
   }
   .scale li {
     display: flex;
-    gap: 6px;
+    gap: var(--space-2);
     align-items: center;
   }
   .scale i {
@@ -1028,7 +1028,7 @@
   }
   .view-buttons .reset {
     inline-size: auto;
-    padding: 0 10px;
+    padding: 0 var(--space-3);
     border-start-end-radius: var(--radius-xs);
     border-end-end-radius: var(--radius-xs);
   }
@@ -1045,9 +1045,9 @@
     inset-inline-start: 0;
     z-index: 2;
     max-inline-size: calc(100% - 16px);
-    padding: 3px 10px;
-    font-size: var(--text-xs);
-    font-weight: 600;
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--text-s);
+    font-weight: var(--weight-strong);
     color: var(--text);
     background: var(--surface);
     border: 2px solid var(--map-highlight);
@@ -1069,18 +1069,18 @@
     inset-block-start: 0;
     inset-inline-start: 0;
     display: flex;
-    gap: 5px;
+    gap: var(--space-1);
     align-items: baseline;
     padding: 0 2px;
     font: inherit;
-    font-size: var(--text-2xs);
-    font-weight: 600;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-strong);
     line-height: 1.3;
     white-space: nowrap;
     color: var(--text);
     background: none;
     border: 0;
-    border-radius: 3px;
+    border-radius: var(--radius-xs);
     -webkit-text-stroke: 3px var(--bg);
     paint-order: stroke fill;
     font-variant-numeric: tabular-nums;
@@ -1124,8 +1124,8 @@
     position: absolute;
     pointer-events: none;
     max-inline-size: 60%;
-    padding: 2px 6px;
-    font-size: var(--text-xs);
+    padding: 2px var(--space-2);
+    font-size: var(--text-s);
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--border);

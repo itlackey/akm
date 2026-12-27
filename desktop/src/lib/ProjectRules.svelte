@@ -186,6 +186,6 @@
   }
   .rules-order {
     margin: var(--space-3) 0 0;
-    font-size: var(--text-m);
+    font-size: var(--text-s);
   }
 </style>

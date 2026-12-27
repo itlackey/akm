@@ -134,8 +134,8 @@
     min-inline-size: 0;
   }
   legend {
-    font-size: var(--text-xs);
-    font-weight: 600;
+    font-size: var(--text-s);
+    font-weight: var(--weight-strong);
     padding-inline: var(--space-1);
   }
   .grid {
@@ -146,8 +146,8 @@
   .field {
     display: grid;
     gap: var(--space-1);
-    font-size: var(--text-xs);
-    font-weight: 550;
+    font-size: var(--text-s);
+    font-weight: var(--weight-medium);
   }
   .hint {
     margin: 0 0 var(--space-2);
@@ -158,11 +158,11 @@
     align-items: end;
     gap: var(--space-2) var(--space-3);
     margin-top: var(--space-2);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .add label {
     display: grid;
     gap: var(--space-1);
-    font-weight: 550;
+    font-weight: var(--weight-medium);
   }
 </style>

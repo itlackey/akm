@@ -89,7 +89,7 @@
     --font-editor: var(--font);
     --font-code: var(--mono);
     --font-ui: var(--font);
-    --editor-font-size: var(--text-base);
+    --editor-font-size: var(--text-m);
     --radius-ui: var(--radius-small);
     --radius-surface: var(--radius);
     --color-bg: var(--surface);
@@ -131,7 +131,7 @@
     box-shadow: none;
   }
   /* The page scrolls under the top bar here, not the pane beside the folder tree. */
-  @media (max-width: 850px) {
+  @media (width < 48rem) {
     .find-bar {
       inset-block-start: var(--top-inset);
     }

@@ -7,6 +7,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "./client";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import SetupAgents from "./SetupAgents.svelte";
   import SetupLibrary from "./SetupLibrary.svelte";
   import SetupTryIt from "./SetupTryIt.svelte";
@@ -15,30 +18,33 @@
   import { software, watchSoftware } from "./state/software.svelte";
 
   let detected = $state<Detected | null>(null);
-  let error = $state("");
+  let error = $state<unknown>(null);
 
   const cards = $derived(software.data && detected ? agentCards(software.data.host, detected) : []);
   const connected = $derived(cards.filter((card) => card.state === "connected"));
 
+  async function look() {
+    error = null;
+    try {
+      [detected] = await Promise.all([api("/setup/detect"), refreshBundles()]);
+    } catch (cause) {
+      error = cause;
+    }
+  }
   onMount(() => {
     const stop = watchSoftware();
-    Promise.all([api("/setup/detect"), refreshBundles()])
-      .then(([found]) => (detected = found))
-      .catch((cause) => (error = (cause as Error).message));
+    void look();
     return stop;
   });
 </script>
 
 <div class="setup">
-  <div class="setup-heading">
-    <h1>Set up akm</h1>
-    <p class="muted">
-      Create your library, connect the agents you use, and check that they can reach it. Each step shows what is true
-      now, so you can run setup again at any time. Nothing runs until you press a button.
-    </p>
-  </div>
-  {#if error}<p class="notice notice-warn" role="alert">{error}</p>{/if}
-  {#if !detected}<p role="status">Looking at this computer…</p>{:else}
+  <PageHeader title="Set up akm">Make your library, connect your agents and try a search.</PageHeader>
+  {#if error}<ErrorBlock
+      title="Setup could not look at this computer"
+      {error}
+      retry={look}
+    />{:else if !detected}<Loading label="Looking at this computer…" rows={8} />{:else}
     <SetupLibrary stashDir={detected.stashDir} />
     <SetupAgents
       {cards}
@@ -52,16 +58,6 @@
 
 <style>
   .setup {
-    max-width: 860px;
-    margin: 0 auto;
-    padding: var(--space-2) 0 var(--space-7);
-  }
-  .setup-heading h1 {
-    margin: 0 0 var(--space-3);
-  }
-  .setup-heading p {
-    margin: 0 0 var(--space-5);
-    max-width: 68ch;
-    line-height: 1.6;
+    max-width: var(--reading-max);
   }
 </style>

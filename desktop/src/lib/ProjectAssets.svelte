@@ -8,7 +8,10 @@
   import { onMount, tick, untrack } from "svelte";
   import { api, appHref, title } from "./client";
   import { navigate } from "./navigation";
-  import { plural } from "./review-model";
+  import { number, plural } from "./format";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import { assetCounts, COUNTS_UNKNOWN, scopeText, type Overview, type ProjectRow } from "./projects-model";
   import { localSearchResults } from "./library-model";
   import type { SearchResult } from "./library-model";
@@ -104,30 +107,30 @@
           .join(" · ")
       : `project = ${name}`,
   );
-  const n = (v: number) => v.toLocaleString("en-US");
   const hits = $derived(result?.hits ?? []);
   const searching = $derived(!!q || !!type);
 </script>
 
-<nav class="crumbs" aria-label="Breadcrumb">
-  <a href={appHref("/projects")}>Projects</a> › <a href={appHref(base)}>{name}</a> ›
-  {#if bundle}<a href={appHref(`${base}/assets`)}>{bundle}</a>{:else}<span aria-current="page">All read bundles</span
-    >{/if}
-</nav>
-<div class="head" bind:this={root}>
-  <h1 id="assets-title" tabindex="-1">Assets in {bundle || name}</h1>
-  {#if overview}{#if counts}<p class="count">
-        <strong>{n(counts.eligible)}</strong> eligible of <strong>{n(counts.total)}</strong> indexed
-      </p>{:else}<p class="count">{COUNTS_UNKNOWN}</p>{/if}{/if}
+<div bind:this={root}>
+  <PageHeader
+    title={`Assets in ${bundle || name}`}
+    id="assets-title"
+    crumbs={[
+      { label: "Projects", href: appHref("/projects") },
+      { label: name, href: appHref(base) },
+    ]}
+  >
+    {#snippet actions()}<a class="btn btn-secondary" href={appHref(`${base}/edit`)}>Edit project</a>{/snippet}
+    {#if overview}<span
+        >{counts ? `${number(counts.eligible)} of ${plural(counts.total, "asset")}` : COUNTS_UNKNOWN}</span
+      >{/if}
+    {#if filtersText}<span>Filtered by {filtersText}</span>{/if}
+    <span>{preferText} first</span>
+  </PageHeader>
 </div>
-<p class="muted small context">
-  {filtersText ? `Filtered by ${filtersText}.` : "No filters."} Ranked by {preferText}.
-  <a href={appHref(`${base}/edit`)}>Edit project</a>
-</p>
 <div class="controls">
   <nav class="chips" aria-label="Bundles">
-    <a class="chip" href={appHref(href({ bundle: "" }))} aria-current={!bundle ? "page" : undefined}>All read bundles</a
-    >
+    <a class="chip" href={appHref(href({ bundle: "" }))} aria-current={!bundle ? "page" : undefined}>All bundles</a>
     {#each overview?.bundles ?? [] as b}
       {#if b.configured && b.enabled && b.readable}<a
           class="chip"
@@ -137,7 +140,7 @@
           class="chip disabled"
           title={b.configured
             ? "Disabled: akm skips this bundle until it is enabled."
-            : "Not registered: akm skips this bundle until it is registered."}>{b.name}</span
+            : "Not added: akm skips this bundle until it is added."}>{b.name}</span
         >{/if}
     {/each}
   </nav>
@@ -157,28 +160,17 @@
     <input id="project-search" type="search" bind:value={search} placeholder="Search these assets…" />
   </form>
 </div>
-{#if error}<div class="notice notice-fail" role="alert">Assets could not load: {error}</div>{/if}
-{#if overview && !readable.length}<div class="state">
-    <h2>Nothing to read</h2>
-    <p>Every bundle this project reads is disabled or not registered.</p>
-    <a class="btn" href={appHref("/settings/bundles")}>Bundles & index</a>
-  </div>{:else if result && !hits.length && !loading}
-  {#if searching}<div class="state">
-      <h2>No matches</h2>
-      <p>Try other words or clear the search.</p>
-      <a class="btn" href={appHref(href({ q: "", type: "" }))}>Clear search</a>
-    </div>{:else if !counts}<div class="state">
-      <h2>No assets to show</h2>
-      <p>{COUNTS_UNKNOWN}</p>
-      <a class="btn" href={appHref("/settings/bundles")}>Bundles & index</a>
-    </div>{:else}<div class="state">
-      <h2>No assets match this project</h2>
-      <p>
-        The read {bundle ? "bundle has" : "bundles have"}
-        {plural(counts.total, "asset")}, but none match the filters.
-      </p>
-      <a class="btn" href={appHref(`${base}/edit`)}>Edit project</a>
-    </div>{/if}
+{#if error}<ErrorBlock title="Assets could not load" {error} />{/if}
+{#if overview && !readable.length}<Empty text="Every bundle this project reads is disabled or was removed."
+    ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles and index</a></Empty
+  >{:else if result && !hits.length && !loading}
+  {#if searching}<Empty text="No assets match. Try other words."
+      ><a class="btn btn-secondary" href={appHref(href({ q: "", type: "" }))}>Clear search</a></Empty
+    >{:else if !counts}<Empty text={COUNTS_UNKNOWN}
+      ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles and index</a></Empty
+    >{:else}<Empty text="No assets match this project's filters."
+      ><a class="btn btn-secondary" href={appHref(`${base}/edit`)}>Edit project</a></Empty
+    >{/if}
 {:else}
   <p role="status" class="sr-only">{loading ? "Loading assets…" : `${plural(hits.length, "asset")} shown`}</p>
   <ul class="search-results" aria-busy={loading} class:dim={loading}>
@@ -199,41 +191,25 @@
       </li>{/each}
   </ul>
   {#if hits.length}<p class="muted small">
-      {#if searching}{plural(hits.length, "match", "matches")} from AKM.{:else}Showing {hits.length}{counts
-          ? ` of ${n(counts.eligible)}`
+      {#if searching}{plural(hits.length, "match", "matches")}.{:else}Showing {hits.length}{counts
+          ? ` of ${number(counts.eligible)}`
           : ""}.{/if}
       {#if hits.length >= limit && limit < MAX && (searching || maybeMore(hits.length))}<button
           class="btn-secondary"
           onclick={() => (limit = Math.min(MAX, limit + PAGE))}>Show {PAGE} more</button
         >{:else if hits.length >= MAX && (searching || !counts || counts.eligible > MAX)}Showing the first {MAX}{counts
-          ? ` of ${n(counts.eligible)}`
+          ? ` of ${number(counts.eligible)}`
           : ""}. Narrow with a bundle, type or search.{/if}
     </p>{/if}
 {/if}
 
 <style>
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-2) var(--space-4);
-    margin-block: var(--space-3) var(--space-1);
-  }
-  h1 {
-    scroll-margin-top: calc(var(--top-inset) + 8px);
-    margin: 0;
-  }
-  .count,
-  .context {
-    margin: 0;
-  }
   .controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
-    margin-block: var(--space-3);
+    margin-block-end: var(--space-4);
   }
   .chips {
     display: flex;
@@ -242,18 +218,14 @@
     flex: 1 1 auto;
   }
   .chip {
-    padding: var(--space-1) var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    color: var(--text);
+    min-block-size: var(--control-height-small);
+    padding-inline: var(--space-3);
     text-decoration: none;
-    font-size: var(--text-s);
   }
   .chip[aria-current="page"] {
     background: var(--accent-bg);
-    border-color: var(--accent);
-    color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    color: var(--link);
   }
   .chip.disabled {
     color: var(--faint);
@@ -280,8 +252,8 @@
   .search-result {
     display: flex;
     gap: var(--space-3);
-    margin: 0 0 20px;
-    padding: 0 0 18px;
+    margin: 0 0 var(--space-4);
+    padding: 0 0 var(--space-4);
     border-bottom: 1px solid var(--border);
   }
   .search-result:last-child {
@@ -291,8 +263,8 @@
     min-width: 0;
   }
   .search-result h2 {
-    font-size: var(--text-result);
-    font-weight: 600;
+    font-size: var(--text-m);
+    font-weight: var(--weight-strong);
     line-height: 1.4;
     margin: 0;
   }
@@ -306,12 +278,12 @@
   .search-result p {
     font-size: var(--text-s);
     line-height: 1.7;
-    margin: 5px 0 0;
+    margin: var(--space-1) 0 0;
     max-width: 72ch;
   }
   .result-context {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     color: var(--muted);
-    margin-top: 6px;
+    margin-top: var(--space-1);
   }
 </style>

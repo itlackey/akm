@@ -113,7 +113,7 @@
     display: block;
   }
   text {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     dominant-baseline: central;
     fill: var(--text);
   }
@@ -124,7 +124,7 @@
   }
   .column,
   .group {
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
   .column {
     fill: var(--text);
@@ -161,6 +161,6 @@
     stroke: var(--accent);
   }
   .self-label {
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
 </style>

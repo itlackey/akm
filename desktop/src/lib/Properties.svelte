@@ -37,7 +37,7 @@
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .properties dl {
     display: grid;
@@ -47,7 +47,7 @@
   }
   .properties dt {
     color: var(--muted);
-    font-weight: 550;
+    font-weight: var(--weight-medium);
   }
   .properties dd {
     margin: 0;

@@ -12,6 +12,11 @@
   import ActivityImpact from "./ActivityImpact.svelte";
   import ActivityReplay from "./ActivityReplay.svelte";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import { plural } from "./format";
   import type {
     ActivityOverview as Overview,
     ActivityImpact as Impact,
@@ -46,7 +51,7 @@
   // Plain, not state: the key of the view that was last asked for.
   let loaded = "";
   let loading = $state(false),
-    error = $state(""),
+    error = $state<unknown>(null),
     generation = 0,
     refreshedAt = $state(""),
     probedAt = $state(""),
@@ -125,7 +130,7 @@
   async function load() {
     const request = ++generation;
     loading = true;
-    error = "";
+    error = null;
     refreshSaid = "";
     try {
       if (view === "Health" || view === "Runs" || view === "Usage & retrieval") {
@@ -177,7 +182,7 @@
         if (request === generation) misses = next;
       }
     } catch (cause) {
-      if (request === generation) error = (cause as Error).message;
+      if (request === generation) error = cause;
     } finally {
       if (request === generation) loading = false;
     }
@@ -193,7 +198,7 @@
   }
   async function probe() {
     const request = generation;
-    error = "";
+    error = null;
     try {
       const health = await api("/health", { probe: "1" });
       if (request === generation && overview) {
@@ -201,7 +206,7 @@
         probedAt = new Date().toISOString();
       }
     } catch (cause) {
-      if (request === generation) error = (cause as Error).message;
+      if (request === generation) error = cause;
     }
   }
   function changeWindow(value: string) {
@@ -219,27 +224,10 @@
   });
 </script>
 
-<nav class="activity-tabs" class:tight={view === "Replay"} aria-label="Activity views" data-sveltekit-reset="false">
-  {#each views as tab}<a
-      class:active={view === tab.name}
-      aria-current={view === tab.name ? "page" : undefined}
-      href={appHref(tab.path)}>{tab.name}</a
-    >{/each}
-</nav>
-<div class="page-header" class:sr-only={view === "Replay"}>
-  <div>
-    <h1>{view}</h1>
-    {#if view === "Runs"}<p class="muted">
-        Recorded execution and results. Inspection never starts a run.
-      </p>{:else if view === "Usage & retrieval"}<p class="muted">
-        Search behavior and model activity, not a knowledge-quality score.
-      </p>{:else if view === "Improve impact"}<p class="muted">
-        Decisions, subsequent use and signals that need investigation.
-      </p>{/if}
-  </div>
-  <div class="activity-toolbar">
-    {#if view !== "Source history" && view !== "Health" && view !== "Replay"}<label
-        >{route === "improve" ? "Impact window" : "Trend window"}<select
+<PageHeader title="Activity" tabs={views.map((tab) => ({ name: tab.name, href: appHref(tab.path) }))} current={view}>
+  {#snippet actions()}
+    {#if view !== "Source history" && view !== "Health" && view !== "Replay"}<label class="period"
+        >Period<select
           value={route === "improve" ? since : window}
           onchange={(event) => changeWindow(event.currentTarget.value)}
           >{#if route === "improve"}<option value="90d">90 days</option><option value="365d">1 year</option
@@ -251,18 +239,16 @@
         class="btn-quiet"
         bind:this={refreshButton}
         onclick={refresh}
-        disabled={loading}><Icon name="refresh" size={16} /> Refresh activity</button
+        disabled={loading}><Icon name="refresh" /> Refresh</button
       >{/if}
-  </div>
-</div>
-{#if error}<div class="notice notice-warn" role="alert">
-    {error}<button class="btn-secondary" onclick={load}>Retry activity</button>
-  </div>{/if}
-<!-- Always in the page, so loading and a finished refresh are heard. While a view loads the line stands in for it;
-  during and after a refresh the view stays and the line is for screen readers. -->
-<p id="activity-status" role="status" class:sr-only={shown}>
-  {loading ? `${refreshing ? "Refreshing" : "Loading"} ${view.toLowerCase()}…` : refreshSaid}
+  {/snippet}
+</PageHeader>
+{#if error}<ErrorBlock title={`${view} could not load`} {error} retry={load} />{/if}
+<!-- Always in the page, so a refresh and its end are heard while the view stays on screen. -->
+<p id="activity-status" role="status" class="sr-only">
+  {refreshing ? `Refreshing ${view.toLowerCase()}…` : refreshSaid}
 </p>
+{#if !shown}<Loading label={`Loading ${view.toLowerCase()}…`} rows={8} />{/if}
 {#if shown && (view === "Health" || view === "Runs" || view === "Usage & retrieval")}{#if overview}{#if view !== "Health"}<p
         class="muted small"
       >
@@ -361,42 +347,27 @@
   </section>{/if}
 
 <style>
-  .activity-toolbar {
+  .period {
     display: flex;
-    gap: var(--space-3);
-    align-items: end;
-    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
-  .activity-toolbar label {
-    display: grid;
-    gap: 0.35rem;
-  }
-  /* The tabs wrap when they do not fit: a scrolling row would clip the focus ring and the mark under the current tab. */
-  .activity-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 1.75rem;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: var(--space-6);
-  }
-  /* Replay's map takes the window: nothing stands between the tabs and it. */
-  .activity-tabs.tight {
-    margin-bottom: var(--space-2);
-  }
-  .activity-tabs a {
-    flex: none;
-  }
-  .page-header {
-    display: flex;
-    align-items: end;
-    justify-content: space-between;
-    gap: var(--space-4) var(--space-6);
-    flex-wrap: wrap;
-    margin-bottom: var(--space-5);
-  }
-  .page-header h1 {
+  .commits {
     margin: 0;
+    padding: 0;
+    list-style: none;
   }
+  .commit {
+    padding-block: var(--space-3);
+    border-block-end: 1px solid var(--border);
+  }
+  .commit-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+  }
+
   .search-gaps {
     margin-block: var(--space-6);
     border-top: 1px solid var(--border);
@@ -404,29 +375,9 @@
   }
   .search-gaps h2 {
     font-size: var(--text-l);
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
-  /* Phones: the wrapped tabs sit closer together, and each is as tall as a control. */
-  @media (max-width: 760px) {
-    .activity-tabs {
-      gap: 0 1.25rem;
-      margin-bottom: var(--space-5);
-    }
-    .activity-tabs a {
-      display: inline-flex;
-      align-items: center;
-      min-block-size: var(--control-height);
-    }
-  }
-  .activity-tabs a {
-    color: var(--muted);
-    text-decoration: none;
-    padding: 0.35rem 0;
-  }
-  .activity-tabs a.active {
-    color: var(--text);
-    box-shadow: var(--edge-tab);
-  }
+
   .history-filter {
     display: flex;
     flex-wrap: wrap;
@@ -436,9 +387,6 @@
   }
   .history-filter label {
     display: grid;
-    gap: 0.35rem;
-  }
-  .table-wrap {
-    overflow-x: auto;
+    gap: var(--space-1);
   }
 </style>

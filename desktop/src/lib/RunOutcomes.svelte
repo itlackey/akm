@@ -76,7 +76,7 @@
     gap: var(--space-1) var(--space-4);
   }
   .outcome-name {
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
   .bar {
     display: flex;
@@ -84,11 +84,11 @@
     block-size: 0.75rem;
   }
   .seg {
-    border-radius: 0 3px 3px 0;
+    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
     min-inline-size: 4px;
   }
   .seg:first-child {
-    border-radius: 3px;
+    border-radius: var(--radius-xs);
   }
   .seg.completed,
   .swatch.completed {
@@ -120,7 +120,7 @@
   .outcome-key {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1) 1.25rem;
+    gap: var(--space-1) var(--space-4);
     list-style: none;
     margin: var(--space-3) 0 0;
     padding: 0;
@@ -130,13 +130,13 @@
   .outcome-key li {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: var(--space-2);
   }
   .swatch {
     inline-size: 0.9rem;
     block-size: 0.5rem;
   }
-  @media (max-width: 760px) {
+  @media (width < 48rem) {
     .outcome-list li {
       grid-template-columns: 1fr;
     }

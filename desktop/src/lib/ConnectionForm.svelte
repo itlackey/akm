@@ -371,7 +371,7 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
-  @media (max-width: 600px) {
+  @media (width < 48rem) {
     .model-row {
       grid-template-columns: 1fr auto;
     }

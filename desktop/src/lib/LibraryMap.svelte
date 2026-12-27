@@ -37,6 +37,9 @@
   // the content closest to it in meaning. Where the map was left is remembered while the app is open.
   import { api, type GetResult, appHref } from "./client";
   import Icon from "./Icon.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Segmented from "./ui/Segmented.svelte";
   import { FAMILIES } from "./graph-model";
   import {
     buildOverview,
@@ -657,21 +660,7 @@
   }}
 />
 <div class="map-head">
-  <nav class="library-views" aria-label="Library views" data-sveltekit-reset="false">
-    <a href={appHref("/library/search")}>Search</a>
-    <a href={appHref(filesLink)}>Files</a>
-    <a href={appHref("/library/map")} aria-current="page">Map</a>
-  </nav>
-  <h1 class="sr-only">Library map</h1>
-  <div class="views" role="tablist" aria-label="Question">
-    {#each VIEWS as v}<button
-        role="tab"
-        aria-selected={view === v.id}
-        class="btn-quiet"
-        title={v.question}
-        onclick={() => (view = v.id)}>{v.label}</button
-      >{/each}
-  </div>
+  <Segmented label="Question" options={VIEWS.map((v) => ({ value: v.id, label: v.label }))} bind:value={view} />
   {#if o && o.bundles.length > 1}<label class="bundle-pick"
       >Bundle <select
         bind:value={bundle}
@@ -685,11 +674,9 @@
     >{/if}
 </div>
 <div class="map-page">
-  {#if error}<div class="notice notice-warn" role="alert">
-      {error}<button class="btn-secondary" onclick={load}>Retry</button>
-    </div>{/if}
+  {#if error}<ErrorBlock title="The map could not load" {error} retry={load} />{/if}
   {#if notice}<p class="notice" role="status">{notice}</p>{/if}
-  {#if o === null && !error && !notice}<p class="muted" role="status">Reading the library…</p>{/if}
+  {#if o === null && !error && !notice}<Loading label="Loading the map…" rows={8} />{/if}
   {#if o && facts}
     {#if points}<p class="sr-only" role="status">
         {picked >= 0 && levelFigures
@@ -707,14 +694,11 @@
             onclick={() => (sideOpen = !sideOpen)}><Icon name="panel-right" size={16} /></button
           >{/if}
         <div class="stage-tools">
-          <div class="views" role="group" aria-label="Drawing">
-            {#each DRAWINGS as [id, name, title]}<button
-                class="btn-quiet"
-                aria-pressed={drawing === id}
-                {title}
-                onclick={() => (chosenDrawing = id)}>{name}</button
-              >{/each}
-          </div>
+          <Segmented
+            label="Drawing"
+            options={DRAWINGS.map(([value, label]) => ({ value, label }))}
+            bind:value={() => drawing, (id) => (chosenDrawing = id)}
+          />
           <label class="map-filter"
             ><span class="sr-only">Filter</span><input
               type="search"
@@ -1052,46 +1036,7 @@
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-5);
     align-items: center;
-    padding: 0 var(--space-3);
-    border-bottom: 1px solid var(--border);
-  }
-  .library-views {
-    display: flex;
-    gap: var(--space-5);
-    min-height: 44px;
-  }
-  .library-views a {
-    display: flex;
-    align-items: center;
-    border-bottom: 2px solid transparent;
-    color: var(--muted);
-    text-decoration: none;
-    font-size: var(--text-s);
-  }
-  .library-views a[aria-current] {
-    color: var(--accent);
-    border-color: var(--accent);
-    font-weight: 600;
-  }
-  .map-page {
-    padding: var(--space-2) var(--space-3);
-  }
-  .views {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    min-inline-size: 0;
-  }
-  .views button[role="tab"] {
-    min-block-size: 28px;
-    padding: 0 10px;
-    font-size: var(--text-s);
-  }
-  .views button[aria-selected="true"],
-  .views button[aria-pressed="true"] {
-    color: var(--text);
-    background: var(--surface-2);
-    font-weight: 600;
+    margin-block-end: var(--space-3);
   }
   .map-filter {
     display: flex;
@@ -1115,7 +1060,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 20rem;
     /* The map takes all the window has left under the app's header and the row above. */
-    --stage-size: max(360px, calc(100vh - 152px));
+    --stage-size: max(360px, calc(100dvh - var(--frame-h) - 8.5rem));
     gap: var(--space-2);
     align-items: start;
   }
@@ -1134,10 +1079,11 @@
   /* The drawing, the finder and the filters sit on the map in one row that never wraps: it leaves the corner to the
      panel's button. Over the tags, which have no spare corner, the row sits above them. */
   .stage-tools {
+    --control-height: var(--control-height-small);
     display: flex;
     gap: var(--space-2);
     align-items: center;
-    padding: var(--space-1) 44px var(--space-1) var(--space-2);
+    padding: var(--space-1) var(--space-7) var(--space-1) var(--space-2);
   }
   .map-stage:has(:global(.stage-3d)) .stage-tools {
     position: absolute;
@@ -1146,28 +1092,15 @@
     z-index: 3;
     inline-size: fit-content;
     max-inline-size: calc(100% - 52px);
-    padding: 3px;
+    padding: var(--space-1);
     background: color-mix(in srgb, var(--surface) 94%, transparent);
     border: 1px solid var(--border);
     border-radius: var(--radius-small);
   }
-  .stage-tools :global(button),
-  .stage-tools input,
-  .stage-tools select,
   .stage-tools summary {
-    block-size: 28px;
-    min-block-size: 28px;
+    min-block-size: var(--control-height);
     padding-block: 0;
-    font-size: var(--text-s);
-    border-radius: var(--radius-xs);
-  }
-  .stage-tools .views {
-    display: flex;
-    gap: 2px;
-  }
-  .stage-tools .views button {
-    min-inline-size: 40px;
-    padding: 0 10px;
+    border-radius: var(--radius-small);
   }
   .group-by {
     flex: none;
@@ -1190,14 +1123,13 @@
     z-index: 3;
     display: grid;
     place-items: center;
-    inline-size: 28px;
-    block-size: 28px;
-    min-block-size: 28px;
+    inline-size: var(--control-height-small);
+    min-block-size: var(--control-height-small);
     padding: 0;
     color: var(--muted);
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
+    border-radius: var(--radius-small);
     cursor: pointer;
   }
   .panel-toggle[aria-expanded="true"] {
@@ -1226,10 +1158,10 @@
   }
   .show summary {
     display: flex;
-    gap: 6px;
+    gap: var(--space-2);
     align-items: center;
     margin: 0;
-    padding-inline: 10px var(--space-2);
+    padding-inline: var(--space-2) var(--space-2);
     border: 1px solid var(--border-strong);
     background: var(--surface);
     cursor: pointer;
@@ -1281,7 +1213,7 @@
   .show-menu .count {
     margin-inline-start: auto;
     padding-inline-start: var(--space-4);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
@@ -1296,10 +1228,10 @@
   .scope {
     flex: 0 1 auto;
     display: flex;
-    gap: 6px;
+    gap: var(--space-2);
     align-items: center;
     max-inline-size: 160px;
-    padding-inline: 10px 6px;
+    padding-inline: var(--space-2) var(--space-2);
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--border-strong);
@@ -1318,14 +1250,14 @@
   }
   .colour-key.types {
     grid-template-columns: max-content max-content;
-    gap: 0 20px;
+    gap: 0 var(--space-4);
   }
   .swatch.round {
     border-radius: 50%;
   }
   .colour-key li {
     display: flex;
-    gap: 6px;
+    gap: var(--space-2);
     align-items: center;
   }
   .map-note {
@@ -1337,7 +1269,7 @@
     flex: none;
     inline-size: 10px;
     block-size: 10px;
-    border-radius: 2px;
+    border-radius: var(--radius-xs);
   }
   .actions {
     display: flex;
@@ -1349,7 +1281,7 @@
     gap: var(--space-2);
   }
   .levels {
-    padding: 6px 10px;
+    padding: var(--space-1) var(--space-3);
   }
   .levels p {
     margin: 0 0 var(--space-1);
@@ -1365,7 +1297,7 @@
     display: flex;
     gap: var(--space-2);
     align-items: center;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .level-key {
     flex: none;
@@ -1378,7 +1310,7 @@
   .swatch {
     inline-size: 10px;
     block-size: 10px;
-    border-radius: 2px;
+    border-radius: var(--radius-xs);
     flex: none;
   }
   /* The panel beside the map: one bordered column with a header, then sections of one-line rows. */
@@ -1414,13 +1346,13 @@
   }
   .side-head h2 {
     margin: 0;
-    font-size: var(--text-m);
+    font-size: var(--text-s);
     font-weight: var(--weight-strong);
     overflow-wrap: anywhere;
   }
   .side-head p {
     margin: 0;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .icon-btn {
     flex: none;
@@ -1445,16 +1377,12 @@
     justify-content: space-between;
     gap: var(--space-2);
     margin: 0 0 var(--space-1);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     font-weight: var(--weight-strong);
-    letter-spacing: var(--tracking-caps);
-    text-transform: uppercase;
     color: var(--muted);
   }
   h3 span {
     font-weight: 400;
-    letter-spacing: 0;
-    text-transform: none;
   }
   .figures {
     display: grid;
@@ -1467,7 +1395,7 @@
     margin: 0;
     text-align: end;
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
   .count {
     flex: none;
@@ -1503,7 +1431,7 @@
     display: flex;
     gap: var(--space-2);
     align-items: baseline;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .pair-foot a:first-child {
     flex: 1;
@@ -1553,9 +1481,9 @@
   /* What is wrong with the chosen asset, each with what to do about it. */
   .wrong {
     display: grid;
-    gap: 6px;
+    gap: var(--space-2);
     margin: 0 0 var(--space-3);
-    padding: var(--space-2) 10px;
+    padding: var(--space-2) var(--space-3);
     list-style: none;
     font-size: var(--text-s);
     background: var(--warn-bg);
@@ -1569,7 +1497,7 @@
     overflow-wrap: anywhere;
   }
   .near {
-    margin: var(--space-1) 0 6px var(--space-3);
+    margin: var(--space-1) 0 var(--space-1) var(--space-3);
     padding-inline-start: var(--space-2);
     border-inline-start: 2px solid var(--accent);
   }
@@ -1577,10 +1505,10 @@
     display: flex;
     gap: var(--space-2);
     align-items: baseline;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .small {
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   button.link {
     min-block-size: 0;
@@ -1599,7 +1527,7 @@
     text-decoration: underline;
   }
   /* The map needs about 1,000 px to be read at full size; below that the figures go under it. */
-  @media (max-width: 1000px) {
+  @media (width < 64rem) {
     .map-body {
       grid-template-columns: 1fr;
     }

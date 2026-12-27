@@ -321,7 +321,7 @@
     gap: var(--space-2) var(--space-3);
   }
   .legend {
-    font-weight: 600;
+    font-weight: var(--weight-strong);
   }
   .reason-block {
     display: grid;
@@ -346,7 +346,7 @@
     margin-block-end: var(--space-2);
   }
   .report h3 {
-    font-size: var(--text-m);
+    font-size: var(--text-s);
     margin: 0;
   }
   .report-head button {
@@ -374,7 +374,7 @@
   .notice {
     margin: 0;
   }
-  @media (max-width: 850px), (max-height: 700px) {
+  @media (width < 48rem), (max-height: 700px) {
     .decision-shelf {
       position: sticky;
       bottom: var(--bottom-inset);
@@ -409,12 +409,12 @@
       min-width: 0;
     }
   }
-  @media (max-width: 520px) {
+  @media (width < 48rem) {
     .helper {
       display: none;
     }
   }
-  @media (max-width: 850px) {
+  @media (width < 48rem) {
     .next-context {
       display: none;
     }

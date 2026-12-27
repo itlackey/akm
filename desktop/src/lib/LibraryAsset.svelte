@@ -762,7 +762,7 @@
   }
   .retirement-receipt h3 {
     margin-top: var(--space-6);
-    font-size: var(--text-m);
+    font-size: var(--text-s);
   }
   .retirement-receipt .page-actions {
     justify-content: flex-start;
@@ -774,7 +774,7 @@
     align-items: center;
     gap: var(--space-4);
     margin: 0 0 var(--space-4);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .reader-navigation > a {
     display: inline-flex;
@@ -782,7 +782,7 @@
     gap: var(--space-2);
     min-height: var(--control-height, 40px);
     color: var(--muted);
-    font-weight: 500;
+    font-weight: var(--weight-medium);
     text-decoration: none;
   }
   .reader-navigation > a:hover {
@@ -798,9 +798,9 @@
     gap: var(--space-5);
   }
   .asset-heading h1 {
-    font-size: clamp(26px, 2.5vw, 34px);
+    font-size: var(--text-title);
     line-height: 1.25;
-    letter-spacing: -0.025em;
+    letter-spacing: var(--tracking-snug);
     margin: 0;
     overflow-wrap: anywhere;
   }
@@ -820,7 +820,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--space-1) 20px;
+    gap: var(--space-1) var(--space-4);
     margin-top: var(--space-3);
     font-size: var(--text-xs);
     color: var(--muted);
@@ -828,7 +828,7 @@
   .asset-context > a {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     min-height: 32px;
     font-weight: 400;
     color: var(--muted);
@@ -850,14 +850,14 @@
   .more-trigger {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: var(--space-2) 10px;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
     min-height: var(--control-height, 40px);
     border: 0;
     background: none;
     color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: 500;
+    font-size: var(--text-s);
+    font-weight: var(--weight-medium);
     border-radius: var(--radius-small);
     anchor-name: --asset-actions;
   }
@@ -873,18 +873,18 @@
     max-width: calc(100vw - 24px);
     max-height: min(calc(100% - 16px), calc(100dvh - 24px));
     overflow: auto;
-    padding: 6px;
+    padding: var(--space-1);
     background: var(--surface);
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    box-shadow: var(--shadow-popover);
+    box-shadow: var(--shadow-menu);
   }
   /* Menu rows are shorter than buttons, so the eight items fit the native minimum window without a scrollbar. */
   .menu-reason {
     display: block;
     padding: 0 var(--space-3) var(--space-2);
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .action-menu button {
@@ -898,20 +898,20 @@
     background: none;
     border: 0;
     color: var(--text);
-    padding: 6px 10px;
-    font-size: var(--text-xs);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--text-s);
     font-weight: 400;
   }
   .menu-group + .menu-group {
     border-top: 1px solid var(--border);
-    padding-top: 6px;
-    margin-top: 6px;
+    padding-top: var(--space-1);
+    margin-top: var(--space-1);
   }
   .menu-label {
     display: block;
     color: var(--muted);
-    font-size: var(--text-3xs);
-    padding: 6px 10px;
+    font-size: var(--text-xs);
+    padding: var(--space-1) var(--space-3);
   }
   .action-menu button:hover {
     background: var(--surface-2);
@@ -922,7 +922,7 @@
   }
   .document-body {
     max-width: 76ch;
-    font-size: var(--text-base);
+    font-size: var(--text-m);
     line-height: 1.75;
     margin: 0;
     min-width: 0;
@@ -934,7 +934,7 @@
   }
   .document-body :global(blockquote) {
     border-inline-start: 2px solid var(--border-strong);
-    padding: var(--space-2) 20px;
+    padding: var(--space-2) var(--space-4);
     margin: var(--space-5) 0;
     color: var(--muted);
   }
@@ -949,11 +949,11 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
-    margin-bottom: 20px;
+    margin-bottom: var(--space-4);
   }
   .view-heading h3 {
     margin: 0;
-    font-size: var(--text-lead);
+    font-size: var(--text-l);
   }
   .text-action {
     display: inline-flex;
@@ -962,9 +962,9 @@
     background: none;
     border: 0;
     color: var(--accent);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     min-height: var(--control-height, 40px);
-    padding: 6px 0;
+    padding: var(--space-1) 0;
   }
   .heading-navigation {
     border: 0;
@@ -977,7 +977,7 @@
     padding: var(--space-2) 0;
     background: none;
     border: 0;
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .heading-navigation ul {
@@ -987,7 +987,7 @@
   }
   .heading-navigation li {
     margin: 0 0 var(--space-2);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     line-height: 1.5;
   }
   .heading-navigation a {
@@ -998,7 +998,7 @@
   .heading-navigation a:hover {
     color: var(--accent);
   }
-  @container (min-width:960px) {
+  @container (inline-size >= 60rem) {
     .reading-layout.has-outline {
       display: grid;
       grid-template-columns: minmax(0, 76ch) minmax(150px, 1fr);
@@ -1017,8 +1017,8 @@
       margin: 0;
     }
     .heading-navigation > summary {
-      font-weight: 600;
-      font-size: var(--text-2xs);
+      font-weight: var(--weight-strong);
+      font-size: var(--text-xs);
     }
   }
   .raw-source {
@@ -1028,7 +1028,7 @@
   }
   .task-form {
     max-width: 640px;
-    gap: 20px;
+    gap: var(--space-4);
     margin: 0;
   }
   .task-form > p {
@@ -1037,13 +1037,13 @@
   .task-submit {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: var(--space-4);
   }
   .feedback-view {
     margin: 0;
   }
   .feedback-history {
-    margin-top: 40px;
+    margin-top: var(--space-6);
     border-top: 1px solid var(--border);
     padding-top: var(--space-5);
   }
@@ -1054,20 +1054,20 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: var(--space-2) 20px;
+    gap: var(--space-2) var(--space-4);
     max-width: 76ch;
-    margin-top: 40px;
+    margin-top: var(--space-6);
     padding-top: var(--space-4);
     border-top: 1px solid var(--border);
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .reading-feedback .text-action {
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
   }
   .operation-notice {
-    font-size: var(--text-xs);
-    margin: 0 0 20px;
+    font-size: var(--text-s);
+    margin: 0 0 var(--space-4);
     color: var(--ok);
   }
   .operation-notice details {
@@ -1077,7 +1077,7 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--space-3) var(--space-5);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
     margin: 0 0 var(--space-6);
   }
   .asset-definition dt {
@@ -1093,7 +1093,7 @@
     margin-top: var(--space-6);
   }
   .asset-details h3 {
-    font-size: var(--text-subtitle);
+    font-size: var(--text-m);
     margin: 0 0 var(--space-4);
   }
   .asset-details h4 {
@@ -1101,7 +1101,7 @@
     margin: var(--space-5) 0 var(--space-3);
   }
   .asset-details table {
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .history-list {
     list-style: none;
@@ -1111,12 +1111,12 @@
     display: flex;
     gap: var(--space-4);
     align-items: start;
-    margin-bottom: 20px;
+    margin-bottom: var(--space-4);
   }
   .history-list p {
     margin: var(--space-1) 0;
   }
-  @media (max-width: 850px) {
+  @media (width < 48rem) {
     .reader-navigation {
       margin-bottom: var(--space-4);
     }

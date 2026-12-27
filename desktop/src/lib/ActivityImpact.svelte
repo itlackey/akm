@@ -539,7 +539,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .process-comparison {
     margin-top: var(--space-6);
@@ -553,12 +553,12 @@
   .impact-links {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.6rem 1.25rem;
+    gap: var(--space-2) var(--space-4);
     margin-block: var(--space-4);
   }
   .impact-sections {
     display: grid;
-    gap: 2.5rem;
+    gap: var(--space-6);
   }
   .table-wrap {
     overflow-x: auto;
