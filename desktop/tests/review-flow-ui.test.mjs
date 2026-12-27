@@ -174,7 +174,8 @@ test("Review: a double click, a double tap or Enter held down never accepts the 
   });
   await open(page, server, "/review");
   const accept = button(page, "Accept change");
-  const title = (index) => opened(page, names[index].replace("-", " ").replace("r", "R"));
+  const shown = (index) => names[index].replace("reference-", "Reference ");
+  const title = (index) => opened(page, shown(index));
   const ready = async (index) => {
     await expect(title(index)).toBeVisible();
     await expect(accept).not.toHaveAttribute("aria-disabled", "true");
@@ -210,7 +211,7 @@ test("Review: a double click, a double tap or Enter held down never accepts the 
         };
         frame();
       }),
-    names[2].replace("-", " "),
+    shown(2),
   );
   await accept.click();
   assert.ok((await taps) > 0);
