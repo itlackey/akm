@@ -593,6 +593,100 @@ test("Commit lists every file it would record and asks for a message; nothing co
   await expect(commitButton(page)).toHaveCount(0);
 });
 
+test("Commit names the env and secret files it would put into Git, and lists them first", async (t) => {
+  const { app, page } = await session(t, { git: true });
+  const put = async (file) => {
+    await fs.mkdir(path.dirname(path.join(app.root, "personal", file)), { recursive: true });
+    await fs.writeFile(path.join(app.root, "personal", file), "EXAMPLE=synthetic\n");
+  };
+  await fs.writeFile(path.join(app.root, "personal/knowledge/a-note.md"), "# A note\n");
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+  const dialog = page.getByRole("dialog", { name: "Commit changes in personal" });
+  await commitButton(page).click();
+  await expect(dialog.getByRole("listitem")).toHaveCount(1);
+  await expect(dialog).not.toContainText("secrets");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await put("env/review.env");
+  await put("secrets/review-token");
+  await commitButton(page).click();
+  await expect(dialog).toContainText(
+    "This commit includes environment files or secrets: env/review.env, secrets/review-token",
+  );
+  await expect(dialog.getByRole("listitem")).toHaveText([
+    "env/review.env Added",
+    "secrets/review-token Added",
+    "knowledge/a-note.md Added",
+  ]);
+});
+
+test("Edit from a search result: Close and Save return to it, and the message that it was saved offers the commit", async (t) => {
+  const { app, page } = await session(t, { git: true });
+  const editor = documentEditor(page);
+  await go(page, "/library/search?q=laptop");
+  await page.locator(".library-hit-content").filter({ hasText: "Restore a laptop" }).click();
+  await expect(page.getByRole("heading", { name: "Restore a laptop", level: 1 })).toBeVisible();
+  const result = page.url();
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await editor.type("Kept for later.");
+  await page.getByRole("link", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Leave and keep draft", exact: true }).click();
+  await expect(page).toHaveURL(result);
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(editor.body).toContainText("Kept for later.");
+  await Promise.all([
+    answered(page, "/api/desktop/file/save"),
+    page.getByRole("button", { name: "Save changes", exact: true }).click(),
+  ]);
+  await expect(page).toHaveURL(result);
+  await expect(page.locator(".document-body")).toContainText("Kept for later.");
+  const heading = page.getByRole("heading", { name: "Restore a laptop", level: 1 });
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Changes saved" })
+    .getByRole("button", { name: "Commit…", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Commit changes in personal" });
+  await expect(dialog.getByRole("listitem")).toHaveText(["knowledge/restore-laptop.md Modified"]);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(heading).toBeFocused();
+  // The editor is not left behind in the history.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Save changes", exact: true })).toHaveCount(0);
+  assert.equal(await uncommitted(app, "personal"), 1);
+});
+
+test("a folder, a file and an asset that are gone are each said once, with one way on", async (t) => {
+  const { app, page } = await session(t);
+  const files = (query) => `/library/files?${new URLSearchParams({ bundle: "personal", ...query })}`;
+  const gone = page.getByRole("alert");
+  await go(page, files({ path: "knowledge/not-there" }));
+  await expect(gone).toContainText("This folder no longer exists");
+  await expect(page.getByRole("button", { name: "Create asset", exact: true })).toHaveCount(0);
+  await expect(gone.getByRole("button")).toHaveText("Open personal");
+  await go(page, files({ path: "knowledge", file: "knowledge/not-there.md", open: "1" }));
+  await expect(gone).toContainText("This file no longer exists");
+  await expect(gone).toHaveCount(1);
+  await gone.getByRole("link", { name: "Open knowledge", exact: true }).click();
+  await expect(page.locator(".folder-table")).toBeVisible();
+  await go(page, `/library/edit?${new URLSearchParams({ ref: "personal//knowledge/not-there" })}`);
+  await expect(gone).toContainText("This asset no longer exists.");
+  await expect(gone).toHaveCount(1);
+  await expect(gone.getByRole("link")).toHaveText("Search the library");
+  assert.ok(await exists(app.documentPath));
+});
+
+test("on a phone the rows of the tree and of the folder are as high as a finger needs", async (t) => {
+  const { page } = await session(t, {}, { width: 390, height: 844 });
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+  await expect(page.locator(".folder-table")).toBeVisible();
+  const heights = (rows) => rows.evaluateAll((all) => all.map((row) => row.getBoundingClientRect().height));
+  const folder = await heights(page.locator(".file-link"));
+  await page.getByRole("button", { name: "Folders", exact: true }).click();
+  const tree = page.getByRole("treeitem");
+  await expect(tree.first()).toBeVisible();
+  for (const height of [...folder, ...(await heights(tree))]) assert.ok(height >= 44, `${height}`);
+});
+
 test("Commit says when the commit is also pushed, and why one was not pushed", async (t) => {
   const { app, page } = await session(t, { git: true });
   // An origin that is not there: the commit is made, and the push fails without a network call.
@@ -706,7 +800,7 @@ test("the editor has one status and leaves committing to the folder", async (t) 
   await expect(page.locator(".markdown-editor")).toBeVisible();
   await expect(commitButton(page)).toHaveCount(0);
   await expect(page.locator(".editor-header")).toHaveText(
-    /^\s*Restore a laptop\s*Cancel\s*Save changes\s*Knowledge in personal\s*$/,
+    /^\s*restore-laptop\.md\s*Cancel\s*Save changes\s*Knowledge in personal\s*$/,
   );
 });
 

@@ -265,11 +265,9 @@
     flex: none;
   }
   @media (width < 48rem) {
-    [role="treeitem"] {
-      min-height: var(--target-min);
-    }
+    [role="treeitem"],
     .tree-rename {
-      min-height: var(--target-min);
+      min-height: var(--control-height);
     }
   }
 </style>

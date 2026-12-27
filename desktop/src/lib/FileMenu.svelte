@@ -165,6 +165,12 @@
     color: var(--muted);
     cursor: not-allowed;
   }
+  @media (width < 48rem) {
+    [role="menuitem"] {
+      min-height: var(--control-height);
+      align-content: center;
+    }
+  }
   .menu-reason {
     font-size: var(--text-xs);
     white-space: normal;

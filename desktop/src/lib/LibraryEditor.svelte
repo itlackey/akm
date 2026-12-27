@@ -8,7 +8,9 @@
   import { onMount, onDestroy, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { apiPost, ApiError, appHref, saveContent } from "./client";
-  import { libraryRead, documentTitle } from "./library-model";
+  import { libraryRead } from "./library-model";
+  import { parseFilesHref } from "./library-files-model";
+  import { documentTitle } from "./library-model";
   import { clearDraft, draftKey, readDraft, setUnsaved, storeDraft } from "./drafts";
   import type { FrontmatterRead, PropertyChange, Source, TextCheck } from "./types";
   import PropertiesForm from "./PropertiesForm.svelte";
@@ -57,12 +59,19 @@
   let alive = true;
   let recovered = $state(false),
     retained = $state(false),
+    // Blank lines between the properties and the text. They are kept, and are not a line of the document.
+    lead = $state(0),
+    // akm's list of what the links in the saved text open, for Preview.
+    links = $state<Record<string, string>>({}),
     discarding = $state(false),
     comparing = $state(false);
   let initialDraft = "";
   let editorHeading = $state<HTMLElement>(),
     propertiesButton = $state<HTMLButtonElement>(),
-    messages = $state<HTMLDivElement>();
+    messages = $state<HTMLDivElement>(),
+    // Its scrollbar stands in the space beside the text, so that nothing moves as it comes.
+    bodyOuter = $state(0),
+    bodyInner = $state(0);
   let textarea = $state<HTMLTextAreaElement>();
   // Loaded when a document opens for editing: it is larger than the rest of the Library.
   let MarkdownEditor = $state.raw<typeof import("./MarkdownEditor.svelte").default>();
@@ -96,7 +105,8 @@
   // The form edits the frontmatter through akm and the Markdown editor holds the body. As text, the whole file is in one
   // plain box, as is a file that is not Markdown.
   const formMode = $derived(markdown && !!properties && !properties.error && !textMode);
-  const shown = $derived(formMode && properties ? draft.slice(properties.bodyStart) : draft);
+  const bodyStart = $derived((properties?.bodyStart ?? 0) + lead);
+  const shown = $derived(formMode ? draft.slice(bodyStart) : draft);
   const views = $derived<{ id: View; label: string }[]>([
     ...(formMode ? [{ id: "live" as const, label: "Write" }] : []),
     { id: "source", label: markdown ? "Markdown" : "Source" },
@@ -112,13 +122,18 @@
       .filter((key) => !properties?.keys.some((known) => known.key === key && known.stamped)),
   );
   const missing = $derived(own.filter((known) => known.required && !setKeys.includes(known.key)).length);
-  const findings = $derived([...(check?.findings ?? []), ...(check?.warnings ?? [])]);
+  // The date is akm's to write (`akm lint --fix` adds it), so the form does not ask for it and nobody has to solve this here.
+  const findings = $derived(
+    [...(check?.findings ?? []), ...(check?.warnings ?? [])].filter((finding) => finding.issue !== "missing-updated"),
+  );
   // The same reason as for the properties is said once, there.
   const unreadable = $derived(
     check?.unreadable && check.unreadable.reason !== properties?.error?.reason ? check.unreadable : undefined,
   );
   const problems = $derived(findings.length + (unreadable ? 1 : 0));
+  const phone = new MediaQuery("(width < 48rem)");
   const systemDark = new MediaQuery("(prefers-color-scheme: dark)");
+  const path = $derived(source?.file || file?.path || parseFilesHref(returnTo)?.get("file") || ref);
   const theme = $derived(
     workspace.theme === "dark" || (workspace.theme !== "light" && systemDark.current) ? "dark" : "light",
   );
@@ -155,8 +170,17 @@
       }
       // What the box holds (the body, or the whole file) is known before the editor opens, so it never changes under the person.
       await analyze();
+      countLead();
+      // Preview works without them, so nothing waits for them.
+      if (ref)
+        libraryRead("/asset", { ref }, controller.signal).then(
+          (read) => (links = read.links ?? {}),
+          () => {},
+        );
       ({ default: MarkdownEditor } = await import("./MarkdownEditor.svelte"));
+      // Together: the editor may put the caret in its text as it opens.
       loaded = true;
+      busy = false;
       recovered = retained;
       await tick();
       if (matchMedia("(width < 48rem)").matches) editorHeading?.focus();
@@ -270,6 +294,7 @@
     const front = where && (await apiPost("/documents/frontmatter", { ...where, content }).catch(() => null));
     draft = content;
     properties = front;
+    countLead();
     void analyze();
     clearDraft(key());
     setUnsaved(false);
@@ -293,7 +318,10 @@
     tabs[view]?.focus();
   }
   function setShown(value: string) {
-    draft = formMode && properties ? draft.slice(0, properties.bodyStart) + value : value;
+    draft = formMode ? draft.slice(0, bodyStart) + value : value;
+  }
+  function countLead() {
+    lead = draft.slice(properties?.bodyStart ?? 0).match(/^\n*/)![0].length;
   }
   /** The text that would be written: what the check and the save are both given. */
   const toSave = (base: Source) => saveContent(base.content, draft);
@@ -367,6 +395,7 @@
     do await analyze();
     while (alive && !propertiesFailure && readFrom !== draft);
     if (!properties || properties.error || propertiesFailure) return;
+    countLead();
     textMode = false;
     await tick();
     propertiesButton?.focus();
@@ -406,6 +435,9 @@
   });
 </script>
 
+<!-- An asset that is gone has nothing to read: its message names the search instead. -->
+{#snippet toRead()}<a class="btn btn-secondary" href={appHref(ref ? documentHref : backHref)}>Open to read</a>{/snippet}
+
 {#snippet line(at: number | null | undefined)}{#if at}<button type="button" class="btn-link" onclick={() => jumpTo(at)}
       >Line {at}</button
     >{/if}{/snippet}
@@ -415,29 +447,37 @@
   <div class="editor-header">
     <AssetHeader
       level={2}
-      title={file
-        ? (file.path.split("/").at(-1) ?? file.path)
-        : source
-          ? documentTitle({ ref, content: source.content })
-          : (ref.split("/").at(-1) ?? "")}
+      title={path.split("/").at(-1) ?? path}
       type={properties?.type ?? (loaded ? "file" : null)}
       bundle={source?.bundle ?? file?.bundle ?? ref.split("//")[0]}
       bind:heading={editorHeading}
     >
       {#snippet actions()}
-        <span class="editor-status" role="status"
-          >{retained ? (recovered ? "Unsaved draft restored" : "Unsaved changes") : ""}</span
-        >
-        {#if retained}<button type="button" class="btn-quiet" onclick={() => (discarding = true)}>Discard draft…</button
-          >{/if}
-        <a class="btn btn-secondary" href={appHref(backHref)}>Cancel</a>
-        {#if loaded && !latest}<button type="button" disabled={busy || !retained} onclick={() => save()}
-            >{busy ? "Saving…" : "Save changes"}</button
-          >{/if}
+        <div class="editor-actions" data-bottom-bar={phone.current ? "" : undefined}>
+          <!-- Leaving keeps the draft, so there is nothing to cancel once there is one. -->
+          <a class="btn btn-secondary" href={appHref(backHref)}>{retained ? "Close" : "Cancel"}</a>
+          {#if loaded && !latest}<button type="button" disabled={busy || !retained} onclick={() => save()}
+              >{busy ? "Saving…" : "Save changes"}</button
+            >{/if}
+        </div>
       {/snippet}
+      <span class="editor-status" role="status"
+        >{retained ? (recovered ? "Unsaved draft restored" : "Unsaved changes") : ""}</span
+      >
+      {#if retained}<button
+          type="button"
+          class="btn-link"
+          aria-label="Discard draft…"
+          onclick={() => (discarding = true)}>Discard…</button
+        >{/if}
     </AssetHeader>
   </div>
-  <div class="editor-body">
+  <div
+    class="editor-body"
+    bind:offsetWidth={bodyOuter}
+    bind:clientWidth={bodyInner}
+    style:--scrollbar={`${bodyOuter - bodyInner}px`}
+  >
     <div class="messages" tabindex="-1" bind:this={messages}>
       {#if failure}<ErrorBlock
           title={!loaded
@@ -446,10 +486,8 @@
               ? "This property could not be set. The draft is kept."
               : "Your changes were not saved. The draft is kept."}
           error={failure}
-          >{#if !loaded && (ref || file)}<a class="btn btn-secondary" href={appHref(ref ? documentHref : backHref)}
-              >Open to read</a
-            >{/if}</ErrorBlock
-        >{/if}
+          children={loaded || explain(failure).href ? undefined : toRead}
+        />{/if}
       {#if remarks}<div role="alert">
           <Notice tone="warn" title="Saved, with a warning"><p>{remarks}</p></Notice>
         </div>{/if}
@@ -567,9 +605,11 @@
               mode={view === "source" ? "source" : "live"}
               {theme}
               disabled={busy}
-              onChange={(value) => {
+              onChange={(value, held) => {
                 setShown(value);
-                persist();
+                // A new empty line at the end, where the caret is put to write, is no change yet.
+                if (retained || held || draft.trimEnd() !== source!.content.replace(/\r\n?/g, "\n").trimEnd())
+                  persist();
               }}
               onSave={() => void save()}
             />{:else}<textarea
@@ -592,7 +632,13 @@
             id="editor-preview"
             aria-labelledby="editor-preview-tab"
           >
-            <Markdown content={draft} bodyStart={properties?.bodyStart ?? 0} {ref} />
+            <Markdown
+              content={draft}
+              bodyStart={properties?.bodyStart ?? 0}
+              {ref}
+              bundle={where?.bundle ?? ""}
+              {links}
+            />
           </div>{/if}
       </fieldset>{:else if !failure}<Loading label="Opening the editor…" rows={10} />{/if}
   </div>
@@ -626,17 +672,29 @@
     & :global(.page-header) {
       margin-block-end: 0;
     }
+    /* The first letter typed adds a status and Discard to this line, and neither it nor the buttons move. */
+    & :global(.facts) {
+      flex-wrap: nowrap;
+      gap: var(--space-3);
+      min-block-size: var(--space-5);
+      white-space: nowrap;
+      & > :global(:first-child) {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+  .editor-actions {
+    display: flex;
+    flex: none;
+    gap: var(--space-2);
+    /* As wide as "Cancel" when it says "Close". */
+    & > a {
+      min-inline-size: 5.25rem;
+    }
   }
   .editor-body {
     padding-block-start: var(--space-3);
-  }
-  .editor-status {
-    color: var(--muted);
-    font-size: var(--text-s);
-    /* It stays in the page, to announce the next one, and takes no space. */
-    &:empty {
-      margin-inline-end: calc(-1 * var(--space-2));
-    }
   }
   .messages > :global(*) {
     margin-block-end: var(--space-4);
@@ -676,16 +734,6 @@
       gap: var(--space-2);
     }
   }
-  .document {
-    max-inline-size: var(--reading-max);
-    /* The gutter that holds the drag handles is in the pane's own margin, so the text starts where its title does. */
-    & > :global(.markdown-editor) {
-      margin-inline: calc(-1 * var(--space-5));
-    }
-  }
-  .fills .document {
-    max-inline-size: none;
-  }
   .source-editor {
     display: block;
     inline-size: 100%;
@@ -704,15 +752,6 @@
     outline: var(--focus-ring);
     outline-offset: 6px;
   }
-  #editor-preview {
-    font-size: var(--text-m);
-    line-height: var(--leading);
-    & :global(.md) {
-      padding: 0;
-      border: 0;
-      background: none;
-    }
-  }
   /* Beside the folder tree only the text scrolls: what is saved, and the button that saves it, stay above it. */
   @media (width >= 48rem) {
     .document-editor {
@@ -722,7 +761,7 @@
     .editor-body {
       min-block-size: 0;
       margin: 0 calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
-      padding: var(--space-3) var(--space-5) var(--space-5);
+      padding: var(--space-3) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);
       overflow: auto;
     }
     /* As text, the box takes the height that is left and scrolls its own text. */
@@ -739,15 +778,39 @@
       resize: none;
     }
   }
+  @media (width >= 48rem) {
+    /* A long name wraps beside the buttons and does not push them under it. */
+    .editor-header :global(.title) {
+      flex-wrap: nowrap;
+      align-items: flex-start;
+      & > :global(.actions) {
+        flex: none;
+      }
+    }
+  }
+  /* The bar other forms keep above the sections on a phone. */
+  @media (width < 48rem) {
+    .document-editor {
+      padding-block-end: calc(var(--control-height) + 2 * var(--space-3));
+    }
+    .editor-actions {
+      position: fixed;
+      inset-inline: 0;
+      inset-block-end: var(--bottom-inset);
+      z-index: 2;
+      padding: var(--space-3) var(--page-inset);
+      border-block-start: 1px solid var(--border);
+      background: var(--bg);
+      box-shadow: var(--shadow-sticky);
+      & > * {
+        flex: 1;
+      }
+    }
+  }
   /* The switch is then on a line of its own. */
   @media (width < 64rem) {
     .editor-bar .segmented {
       margin-inline-start: 0;
-    }
-  }
-  @media (width < 48rem) {
-    .document > :global(.markdown-editor) {
-      margin-inline: calc(-1 * var(--space-4));
     }
   }
 </style>

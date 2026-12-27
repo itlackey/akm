@@ -324,6 +324,22 @@ test("Discard draft takes back a property that akm was still writing", async (t)
   assert.equal(await fs.readFile(lessonPath(app), "utf8"), lesson);
 });
 
+test("the title is the first property, and akm's record of an accepted change reads as who and when", async (t) => {
+  const { app, page } = await session(t);
+  await fs.writeFile(
+    lessonPath(app),
+    lesson.replace(
+      "updated:",
+      "generated:\n  by: akm/0.9.19\n  at: 2020-03-05T10:00:00Z\nverified:\n  - by: human:sam\ntitle: In order\nupdated:",
+    ),
+  );
+  await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
+  const form = await documentEditor(page).fields();
+  await expect(form.locator("label").first()).toHaveText("Title");
+  await expect(form).toContainText(/Written by\s*akm\/0\.9\.19, Mar 5, 2020/);
+  await expect(form).toContainText(/Checked by\s*sam/);
+});
+
 test("a value one field cannot hold is edited as text, where it stays as written", async (t) => {
   const { app, page } = await session(t);
   const ref = (await app.call("/api/search?q=release&type=workflow&belief=all")).body.data.hits[0].ref;
@@ -384,15 +400,19 @@ test("save checks: findings are listed with their lines and jump to them; one th
   // Nothing is said while nothing is wrong.
   await expect(checks).toHaveCount(0);
   await expect(problems).toHaveCount(0);
-  // A finding that does not stop akm reading the asset is listed and does not block the save.
-  const noUpdated = lesson.replace("updated: 2026-11-01\n", "");
-  const finding = (
+  // A finding that does not stop akm reading the asset is listed and does not block the save. The date that akm writes
+  // itself, which the form does not ask for either, is no problem of the person's.
+  const noUpdated = `${lesson.replace("updated: 2026-11-01\n", "")}\nSee personal//knowledge/not-there.\n`;
+  const { findings } = (
     await app.call("/api/documents/check", { bundle: "personal", path: "lessons/restore-order.md", content: noUpdated })
-  ).body.data.findings[0];
+  ).body.data;
+  assert.deepEqual(findings.map((finding) => finding.issue).sort(), ["missing-ref", "missing-updated"]);
   await box.fill(noUpdated);
   await expect(problems).toHaveText("1 problem");
   await problems.click();
-  await expect(checks.getByRole("listitem")).toContainText(finding.detail);
+  await expect(checks.getByRole("listitem")).toContainText(
+    findings.find((finding) => finding.issue === "missing-ref").detail,
+  );
   await Promise.all([
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save changes" }).click(),

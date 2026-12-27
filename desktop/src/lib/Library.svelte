@@ -6,13 +6,14 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { apiPost, appHref, appPath, matchesAssetRef } from "./client";
+  import { api, ApiError, apiPost, appHref, appPath, matchesAssetRef } from "./client";
   import { libraryRead, resultContext, searchHref } from "./library-model";
   import { filesHref, parentPath, parseFilesHref } from "./library-files-model";
-  import type { FileListing, FileLocation, FilesViewState, MovedLinksReport } from "./library-files-model";
+  import type { FileListing, FileLocation, FilesViewState, MovedLinksReport, Uncommitted } from "./library-files-model";
   import type { AssetRead } from "./library-model";
   import { SearchState } from "./library-search-state.svelte";
   import type { Bundle } from "./types";
+  import CommitDialog from "./CommitDialog.svelte";
   import CreateAsset from "./CreateAsset.svelte";
   import LibraryAsset from "./LibraryAsset.svelte";
   import LibraryEditor from "./LibraryEditor.svelte";
@@ -24,11 +25,11 @@
   import LibraryGaps from "./LibraryGaps.svelte";
   import LibrarySearch from "./LibrarySearch.svelte";
   import MovedLinks from "./MovedLinks.svelte";
-  import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { plural } from "./format";
+  import { explain } from "./messages";
   import { showToast } from "./state/toasts.svelte";
   import { navigate } from "./navigation";
   let {
@@ -61,6 +62,8 @@
     movedLinksError = $state(""),
     movedChecks = $state(0);
   let writeWarnings = $state<string[]>([]);
+  /** What a commit would take, while the dialog that a saved file's message opened is shown. */
+  let committing = $state<Uncommitted | null>(null);
   /** What a search did not find, while the form that creates it is open. */
   let missing = $state<string | null>(null);
   const defaultBundle = $derived(bundles.find((b) => b.default)?.name ?? "");
@@ -81,6 +84,8 @@
   const filePath = $derived(fileQuery.get("path") ?? query.get("path") ?? "");
   const selectedFilePath = $derived(fileQuery.get("file") ?? "");
   const readingHref = $derived(query.get("readingFrom") || fileQuery.get("readingFrom") || "");
+  /** The page outside Files that Edit was pressed on. */
+  const editedFrom = $derived(editing ? (query.get("readingFrom") ?? "") : "");
   const reviewHref = $derived(query.get("reviewFrom") || fileQuery.get("reviewFrom") || "");
   const returnTo = $derived(
     inFiles
@@ -119,7 +124,8 @@
           new URLSearchParams({
             ref: loadedAsset?.durableRef || ref,
             returnTo: withReview(sourceHref),
-            ...(inFiles ? (readingHref ? { readingFrom: readingHref } : {}) : { readingFrom: currentHref }),
+            // The page Edit is on, which Save and Close return to. In Files that is the file, which `returnTo` names.
+            ...(inFiles ? {} : { readingFrom: currentHref }),
           })
       : "",
   );
@@ -186,7 +192,7 @@
       loadedAsset = read;
       locatedRef = ref;
       if (!read.location) {
-        error = "This asset is not in a folder on this computer, so Files cannot show it.";
+        if (!edit) error = "This asset is not in a folder on this computer, so Files cannot show it.";
         return;
       }
       const location = read.location;
@@ -217,7 +223,8 @@
         true,
       );
     } catch (cause) {
-      if (!signal.aborted) error = cause;
+      // The editor opens without a folder too, and says itself what it could not read.
+      if (!signal.aborted && !edit) error = cause;
     } finally {
       if (!signal.aborted) resolvingLocation = false;
     }
@@ -269,12 +276,34 @@
         }),
     );
   }
+  /** Lists what a commit would take, from the message that a file was saved. */
+  async function askToCommit(bundle: string) {
+    try {
+      const changes = await api("/bundles/status", { bundle });
+      // The dialog gives focus back to what had it: the message with the button is gone by then.
+      document.querySelector<HTMLElement>("main :is(h1, h2)[tabindex]")?.focus({ preventScroll: true });
+      if (changes.uncommitted) committing = changes;
+      else showToast({ kind: "info", title: "Nothing to commit" });
+    } catch (cause) {
+      showToast({ kind: "error", title: "Git could not be read", detail: explain(cause).message });
+    }
+  }
   async function savedAsset(savedRef: string, unchanged: boolean, saved?: { bundle: string; file: string }) {
-    showToast(unchanged ? { kind: "info", title: "No changes to save" } : { title: "Changes saved" });
+    const owner = saved?.bundle ?? fileBundle,
+      git = bundles.find((entry) => entry.name === owner)?.git;
+    showToast(
+      unchanged
+        ? { kind: "info", title: "No changes to save" }
+        : {
+            title: "Changes saved",
+            ...(git && !git.error ? { action: { label: "Commit…", run: () => askToCommit(owner) } } : {}),
+          },
+    );
+    // Each of these takes the editor's place, so that Back does not open it again.
     if (query.get("file")) {
       const params = new URLSearchParams((query.get("returnTo") ?? "").split("?")[1]);
       params.set("saved", unchanged ? "unchanged" : "1");
-      await navigate("/library/files?" + params);
+      await navigate("/library/files?" + params, true);
       return;
     }
     // The saved file opens where it is. When akm indexes it as an asset it opens as that asset; a file akm could not
@@ -285,6 +314,11 @@
       const entry = (await libraryRead("/bundles/files", { bundle: saved.bundle, path: folder })).entries.find(
         (listed) => listed.path === saved.file,
       );
+      if (editedFrom && entry?.assets.length === 1) {
+        search.refresh();
+        await navigate(editedFrom, true);
+        return;
+      }
       href = filesHref(
         {
           bundle: saved.bundle,
@@ -298,7 +332,7 @@
     } else href = filesHref({ bundle: fileBundle, path: filePath, ref: savedRef, open: true }, readingHref);
     const params = new URLSearchParams(href.split("?")[1]);
     params.set("saved", unchanged ? "unchanged" : "1");
-    await navigate(withReview("/library/files?" + params));
+    await navigate(withReview("/library/files?" + params), true);
   }
   async function savedSensitive(saved: { bundle: string; file: string; ref: string; warnings: string[] }) {
     showToast({ title: `${saved.file.split("/").at(-1)} created` });
@@ -390,7 +424,7 @@
                 : undefined}
               {query}
               returnTo={withReview(returnTo)}
-              cancelHref={query.get("file") ? query.get("returnTo")! : withReview(returnTo)}
+              cancelHref={editedFrom || (query.get("file") ? query.get("returnTo")! : withReview(returnTo))}
               {readingHref}
               onSaved={savedAsset}
             />{/key}
@@ -414,7 +448,10 @@
               file={selectedFilePath}
               onChanged={() => mutationRevision++}
             />{/key}
-        {:else if folderError}<ErrorBlock title="The folder could not load" error={folderError} />
+        {:else if folderError && !(folderError instanceof ApiError && folderError.code === "FILE_NOT_FOUND")}<ErrorBlock
+            title="The folder could not load"
+            error={folderError}
+          />
           <a href={appHref(withReview(filesHref({ bundle: fileBundle, path: filePath }, readingHref)))}
             >Back to folder</a
           >
@@ -444,13 +481,15 @@
               file={selectedFilePath}
               returnTo={currentHref}
             />{/key}
-        {:else}<PageHeader level={2} title={selectedFilePath.split("/").at(-1) || "File"} />
-          <Empty text="This file is no longer in the folder." />
-          <a
-            class="btn btn-secondary"
-            href={appHref(
-              withReview(filesHref({ bundle: fileBundle, path: filePath, file: selectedFilePath }, readingHref)),
-            )}>Back to folder</a
+        {:else}
+          <!-- Without the file its folder is the place to go on, and without that one the bundle. -->
+          {@const folder = folderError ? "" : filePath}
+          <ErrorBlock title="This file no longer exists" error="It may have been moved, renamed or deleted."
+            ><a
+              class="btn btn-secondary"
+              href={appHref(withReview(filesHref({ bundle: fileBundle, path: folder }, readingHref)))}
+              >Open {folder.split("/").at(-1) || fileBundle}</a
+            ></ErrorBlock
           >{/if}
       </section>{/snippet}
   </LibraryFiles>
@@ -487,6 +526,14 @@
     choosing={query.has("compare") ? compareRefs : null}
     onCreate={(topic) => (missing = topic)}
   />{/if}
+{#if committing}<CommitDialog
+    changes={committing}
+    onDone={() => {
+      committing = null;
+      changed();
+    }}
+    onCancel={() => (committing = null)}
+  />{/if}
 {#if missing !== null}<CreateAsset
     {bundles}
     bundle={defaultWriteTarget}
@@ -516,7 +563,7 @@
     max-inline-size: var(--reading-max);
   }
   .files-inspector {
-    padding: var(--space-5);
+    padding: var(--space-5) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);
   }
   @media (width >= 48rem) {
     .files-inspector.editing {

@@ -7,7 +7,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { apiPost } from "./client";
-  import { plural } from "./format";
+  import { number, plural } from "./format";
   import { commitMessage, type Uncommitted } from "./library-files-model";
   import { showToast } from "./state/toasts.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
@@ -26,6 +26,8 @@
     message = $state(untrack(() => commitMessage(changes))),
     asked = $state(false);
   const files = $derived(changes.uncommittedFiles);
+  /** Env and secret files that this commit would put into Git. */
+  const held = $derived(files.filter((file) => file.protected && file.change !== "deleted").map((file) => file.path));
   const total = $derived(changes.uncommitted ?? files.length);
   const words = { added: "Added", modified: "Modified", deleted: "Deleted" };
 
@@ -64,6 +66,11 @@
         maxlength="200"
       />{/snippet}
   </Field>
+  {#if held.length}<p class="notice notice-warn">
+      This commit includes environment files or secrets: {held.slice(0, 3).join(", ")}{held.length > 3
+        ? ` and ${number(held.length - 3)} more`
+        : ""}
+    </p>{/if}
   <!-- A long list scrolls inside the dialog, so it takes focus: the arrow keys then scroll it. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="files" role="region" aria-label="Files to commit" tabindex="0">
@@ -115,5 +122,6 @@
   }
   p {
     margin: var(--space-3) 0 0;
+    overflow-wrap: anywhere;
   }
 </style>

@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
-  import { api, apiPost, appHref } from "./client";
+  import { api, ApiError, apiPost, appHref } from "./client";
   import { explain } from "./messages";
   import { ancestorPaths, directoryKey, followMove, keepEnding, nameProblem, parentPath } from "./library-files-model";
   import type {
@@ -73,7 +73,7 @@
     /** Links and buttons at the end of the location bar. */
     actions?: Snippet;
     /** The open document, with what the folder listing knows about its file. */
-    children?: Snippet<[{ selectedFile?: FileEntry; indexAvailable?: boolean; loading: boolean; error?: string }]>;
+    children?: Snippet<[{ selectedFile?: FileEntry; indexAvailable?: boolean; loading: boolean; error?: unknown }]>;
   } = $props();
   // Read once, as this view starts: what the last Files view left behind, and the revision it starts from.
   const kept = untrack(() => viewState),
@@ -89,6 +89,9 @@
     fileTree = $state<ReturnType<typeof FileTree>>(),
     treePane = $state<HTMLElement>(),
     contentPane = $state<HTMLElement>(),
+    // The scrollbar's width, taken from the space beside it: the right edges stay in one line, and nothing moves as it comes.
+    paneOuter = $state(0),
+    paneInner = $state(0),
     foldersButton = $state<HTMLButtonElement>(),
     filter = $state(""),
     showTree = $state(false),
@@ -258,9 +261,8 @@
         ? "Markdown"
         : "File";
   }
-  function focusOnShow(input: HTMLInputElement) {
-    input.focus();
-  }
+  /** akm's answer for a folder that is not there. */
+  const isGone = (cause: unknown) => cause instanceof ApiError && cause.code === "FILE_NOT_FOUND";
   function focusName(input: HTMLInputElement) {
     input.focus();
     input.setSelectionRange(0, input.value.includes(".") ? input.value.lastIndexOf(".") : input.value.length);
@@ -610,7 +612,12 @@
             class="btn-secondary"
             aria-disabled={listingChanges ? "true" : undefined}
             aria-busy={listingChanges || undefined}
-            onclick={askToCommit}>Commit {plural(changedFiles, "file")}…</button
+            aria-label={`Commit ${plural(changedFiles, "file")}…`}
+            onclick={askToCommit}
+            ><span
+              >Commit {number(changedFiles)}<span class="if-room">&nbsp;{changedFiles === 1 ? "file" : "files"}</span
+              >…</span
+            ></button
           >{:else if changedFiles !== 0}<span class="muted" id="commit-reason"
             >akm could not list the files to commit.</span
           ><button class="btn-secondary" aria-disabled="true" aria-describedby="commit-reason">Commit…</button>{/if}
@@ -620,7 +627,14 @@
         <ErrorBlock title="Git could not be read" error={git.error} />
       </div>{/if}
     {#if failure}<div class="files-failure"><ErrorBlock title="That did not work" error={failure} /></div>{/if}
-    <div class="files-content" tabindex="-1" bind:this={contentPane}>
+    <div
+      class="files-content"
+      tabindex="-1"
+      bind:this={contentPane}
+      bind:offsetWidth={paneOuter}
+      bind:clientWidth={paneInner}
+      style:--scrollbar={`${paneOuter - paneInner}px`}
+    >
       {#if locationError}<section class="folder-content">
           <PageHeader level={2} title="Files" />
           <ErrorBlock title="This folder could not open" error={locationError}
@@ -636,6 +650,13 @@
       {:else if !bundleName}<section class="folder-content">
           <PageHeader level={2} title="Files" />
           <Empty text="Select a bundle to see its folders." />
+        </section>
+      {:else if path && isGone(tree.errors.get(key))}<section class="folder-content">
+          <ErrorBlock title="This folder no longer exists" error="It may have been moved, renamed or deleted."
+            ><button class="btn-secondary" onclick={() => onNavigate?.({ bundle: bundleName, path: "" })}
+              >Open {bundleName}</button
+            ></ErrorBlock
+          >
         </section>
       {:else}<section class="folder-content" aria-label="Folder contents" aria-busy={tree.loading.has(key)}>
           <!-- The path above names the folder; a phone's path has room only for the way back. -->
@@ -658,7 +679,7 @@
               <label>Filter this folder<input type="search" bind:value={filter} /></label><button
                 class="btn-quiet"
                 onclick={() => onSearch?.(bundleName)}
-                ><Icon name="search" /><span class="sr-only-phone">Search this bundle</span></button
+                ><Icon name="search" /><span class="if-room">Search this bundle</span></button
               >
             </div>
           </div>
@@ -799,11 +820,13 @@
   .files-workspace {
     display: grid;
     /* The tree is as wide as the window can spare, so a name four folders down is read whole. */
-    grid-template-columns: clamp(17rem, 30vw, 21rem) minmax(0, 1fr);
+    grid-template-columns: clamp(18rem, 30vw, 21rem) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     flex: 1;
     min-height: 0;
     min-width: 0;
+    /* On the line under the tabs, not one more beside it. */
+    margin-block-start: -1px;
     border-top: 1px solid var(--border);
   }
   .files-tree-pane {
@@ -814,15 +837,16 @@
     min-height: 0;
     background: var(--surface-2);
     border-right: 1px solid var(--border);
-    padding: 0 var(--space-2);
+    padding-inline-start: var(--space-2);
   }
+  /* The first row is level with the path beside it. */
   .tree-scroll {
     position: relative;
     min-height: 0;
     flex: 1;
     overflow: auto;
     scrollbar-gutter: stable;
-    padding-block: var(--space-1);
+    padding: var(--space-2) var(--space-1) var(--space-2) 0;
   }
   /* Only the drawer a phone shows needs a name and a way to close it. */
   .tree-heading {
@@ -854,7 +878,6 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    scrollbar-gutter: stable;
   }
   /* One band: where this is, and the one thing the bundle waits for. */
   .files-location {
@@ -863,10 +886,8 @@
     align-items: center;
     gap: var(--space-2) var(--space-3);
     padding: var(--space-2) var(--space-5);
-    /* The pane below keeps room for its scrollbar; this keeps the same, so the right edges meet. */
-    overflow: hidden;
-    scrollbar-gutter: stable;
     border-block-end: 1px solid var(--border);
+    container: location / inline-size;
   }
   @media (width >= 48rem) {
     .files-location,
@@ -910,13 +931,15 @@
     font-weight: var(--weight-strong);
   }
   .folder-content {
-    padding: var(--space-4) var(--space-5) var(--space-5);
+    padding: var(--space-4) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);
     margin: 0;
+    container: folder / inline-size;
   }
   .folder-title {
     margin: 0 0 var(--space-3);
   }
-  @media (width >= 48rem) {
+  /* What fits goes by the pane and not the window: the tree is beside it, and larger text takes more of it. */
+  @container folder (width >= 36rem) {
     .folder-title {
       position: absolute;
       inline-size: 1px;
@@ -941,6 +964,10 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-2);
+    /* Its words end where the table does. */
+    & button {
+      margin-inline-end: calc(-1 * var(--space-4));
+    }
   }
   .folder-find label {
     display: flex;
@@ -979,7 +1006,11 @@
   .folder-table .row-actions {
     width: 48px;
     padding-inline: 0;
-    text-align: center;
+    text-align: end;
+    & button {
+      margin-inline-end: calc(-1 * var(--space-2));
+      padding-inline: var(--space-2);
+    }
   }
   .folder-table tr.drop-target {
     outline: 2px dashed var(--accent);
@@ -1039,34 +1070,58 @@
   .mobile-control {
     display: none;
   }
-  @media (width < 80rem) {
-    .folder-find :is(label, input) {
-      flex: 1;
-      min-inline-size: 0;
+  @container folder (width < 44rem) {
+    .folder-find {
+      flex-basis: 100%;
+      & :is(label, input) {
+        flex: 1;
+        min-inline-size: 0;
+      }
     }
-  }
-  @media (width < 64rem) {
     .folder-table :is(.kind, .size) {
       display: none;
     }
+  }
+  @container folder (width < 36rem) {
     .folder-table .modified {
-      width: 7rem;
+      width: 6rem;
+      padding-inline: var(--space-2) 0;
+    }
+    .folder-table.with-status .modified {
+      display: none;
+    }
+  }
+  /* The way back is the folder above; the page's own title says what is open. */
+  @container location (width < 36rem) {
+    .file-breadcrumbs > :global(:not(.parent)) {
+      display: none;
+    }
+    .file-breadcrumbs button.parent :global(svg) {
+      display: inline;
+    }
+  }
+  /* Heard, and seen where there is room. */
+  @container (width < 36rem) {
+    .if-room {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
   @media (width < 48rem) {
+    /* From edge to edge, so that its words start where the page's do. */
     .files-workspace {
       display: block;
+      margin-inline: calc(-1 * var(--page-inset));
     }
     .files-tree-pane {
       display: none;
     }
     .files-main {
       height: 100%;
-    }
-    /* The page scrolls here, and not the pane. */
-    .files-location,
-    .files-content {
-      scrollbar-gutter: auto;
     }
     .tree-open .files-tree-pane {
       display: flex;
@@ -1094,25 +1149,16 @@
       gap: var(--space-2);
       padding: var(--space-2) var(--space-4);
     }
-    /* The way back is the folder above; the page's own title says what is open. */
-    .file-breadcrumbs > :global(:not(.parent)) {
-      display: none;
-    }
-    .file-breadcrumbs button.parent :global(svg) {
-      display: inline;
-    }
     .folder-content {
       padding: var(--space-4);
     }
     .folder-table td {
       padding-block: 0;
     }
-    .folder-table .modified {
-      width: 6rem;
-      padding-inline: var(--space-2) 0;
-    }
-    .folder-table.with-status .modified {
-      display: none;
+    /* As high as a finger needs, with air around a name of two lines. */
+    .file-link {
+      min-block-size: 2.75rem;
+      padding-block: var(--space-1);
     }
   }
 </style>
