@@ -51,7 +51,7 @@ test("reach: a join between two assets of one level belongs to the next level, n
 });
 
 test("reach: the same pair joined twice, either way round, is one join", () => {
-  const r = reach([join(0, 1, "a"), join(1, 0, "b"), join(0, 1, "near-duplicate 0.980")], 2, 0);
+  const r = reach([join(0, 1, "a"), join(1, 0, "b"), join(0, 1, "98% alike")], 2, 0);
   assert.equal(r.links.length, 1);
   assert.equal(r.links[0].what, "a");
 });
@@ -102,14 +102,14 @@ test("joinsOf: declared links of the kinds asked for, and every near-duplicate p
   assert.deepEqual(
     joinsOf(o).map((j) => [j.a, j.b, j.what]),
     [
-      [0, 1, "superseded by"],
-      [1, 2, "xref"],
-      [2, 3, "near-duplicate 0.980"],
+      [0, 1, "Superseded by"],
+      [1, 2, "Cross-reference"],
+      [2, 3, "98% alike"],
     ],
   );
   assert.deepEqual(
     joinsOf(o, ["superseded_by"]).map((j) => j.what),
-    ["superseded by", "near-duplicate 0.980"],
+    ["Superseded by", "98% alike"],
   );
 });
 

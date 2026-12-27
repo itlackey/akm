@@ -12,6 +12,7 @@
 <script lang="ts">
   // The library as a two-sided mind map: the library in the middle, its asset types around it, and the tags each type's
   // assets carry most at the ends. Every label is drawn; the bar under a tag is its size, split by what the view shows.
+  import { plural } from "./format";
   import type { Branch, Relation } from "./library-overview";
 
   let {
@@ -142,6 +143,11 @@
         return part;
       });
   }
+  /** A tooltip: the name, how many assets, and the figure when it is another one. */
+  const said = (name: string, members: number[], fig: string) =>
+    [name, plural(members.length, "asset"), fig === members.length.toLocaleString() ? "" : fig]
+      .filter(Boolean)
+      .join("\n");
   function key(event: KeyboardEvent, k: string) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -155,7 +161,7 @@
   class:focused={selected !== ""}
   class:arrives={!!appeared}
   viewBox={`${-layout.left} 0 ${layout.width} ${layout.height}`}
-  style={`max-inline-size:${Math.round(layout.width)}px`}
+  style={`max-inline-size:${Math.round(1.2 * layout.width)}px;--natural:${Math.round(layout.height)}px`}
   role="group"
   aria-label={label}
 >
@@ -179,7 +185,13 @@
       {#each related as r (r.key)}{#if at.has(r.key)}<path
             d={bow(at.get(selected)!, at.get(r.key)!)}
             style={`stroke-width:${1.5 + 5 * Math.sqrt((r.links + r.duplicates) / strongest)}`}
-            ><title>{`${r.links.toLocaleString()} links, ${r.duplicates.toLocaleString()} near-duplicate pairs`}</title
+            ><title
+              >{[
+                r.links ? plural(r.links, "link") : "",
+                r.duplicates ? plural(r.duplicates, "near-identical pair") : "",
+              ]
+                .filter(Boolean)
+                .join(", ")}</title
             ></path
           >{/if}{/each}
     </g>{/if}
@@ -203,7 +215,7 @@
       onclick={() => onSelect(p.b.key)}
       onkeydown={(e) => key(e, p.b.key)}
     >
-      <title>{`${p.b.label}\n${p.b.members.length.toLocaleString()} assets · ${fig}`}</title>
+      <title>{said(p.b.label, p.b.members, fig)}</title>
       <rect
         x={p.dir * p.r1 - p.pill / 2}
         y={p.y - 20}
@@ -230,7 +242,7 @@
         onclick={() => onSelect(l.leaf.key)}
         onkeydown={(e) => key(e, l.leaf.key)}
       >
-        <title>{`${l.leaf.label} · ${p.b.label}\n${l.leaf.members.length.toLocaleString()} assets · ${lfig}`}</title>
+        <title>{said(`${l.leaf.label} (${p.b.label})`, l.leaf.members, lfig)}</title>
         <rect
           class="hit"
           x={p.dir > 0 ? p.r2 - 8 : -(p.r2 + 10 + l.w)}
@@ -266,6 +278,8 @@
     display: block;
     inline-size: 100%;
     block-size: auto;
+    /* Drawn a little smaller, so it fits the window whole, before it makes the page longer. */
+    max-block-size: max(calc(var(--stage-size, 0px) - 2 * var(--space-3)), 0.8 * var(--natural));
     margin-inline: auto;
     font-family: inherit;
   }

@@ -4,11 +4,6 @@
   file, You can obtain one at https://mozilla.org/MPL/2.0/.
 -->
 
-<script module lang="ts">
-  /** Whether the maps' keys are open: closed on one map, closed on the next, until the app closes. */
-  const key = $state({ open: true });
-</script>
-
 <script lang="ts">
   // Every asset in scope as a point in 3D (three.js), placed by akm with groups alike in meaning near each other,
   // each group named over its middle by a label that stays the same size on screen. Drag turns it, right-drag or
@@ -20,6 +15,8 @@
   // moves there over 0.6 seconds, or at once under reduced motion. `flat` draws the points in one plane, which cannot
   // be turned.
   import Icon from "./Icon.svelte";
+  import Notice from "./ui/Notice.svelte";
+  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import { LEVEL_STYLES } from "./link-levels";
   import { untrack, type Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
@@ -29,7 +26,7 @@
     o,
     place,
     flat = false,
-    groupNote,
+    groupFigure = (g) => g.members.length.toLocaleString(),
     scope,
     groups,
     colourOf,
@@ -53,8 +50,8 @@
     place: Float32Array;
     /** Every point is in one plane: the view faces it and cannot be turned. */
     flat?: boolean;
-    /** What a group's name says after its count: the view's figure for that group. */
-    groupNote?: (g: Group) => string;
+    /** The figure after a group's name; without it, how many assets the group has. */
+    groupFigure?: (g: Group) => string;
     scope: readonly number[];
     groups: Group[];
     /** The colour token of an asset in the view. */
@@ -81,7 +78,7 @@
     /** What an asset's colour and depth stand for, said after its name on hover and on the pick. */
     describe?: (i: number) => string;
     label: string;
-    /** What the map's corner says: the key to what is drawn. */
+    /** The key to the colours, in the row under the drawing, where it covers no point. */
     legend?: Snippet;
   } = $props();
 
@@ -141,12 +138,13 @@
       const { camera, controls } = world;
       const reach = Math.tan((camera.fov * Math.PI) / 360);
       const away =
-        // In the plane nothing is behind anything, so the frame leaves room for the tools over the map's edges.
-        (flat ? 1.25 : 1.12) *
+        // In the plane the frame leaves room for the names above the points.
+        (flat ? 1.28 : 1.12) *
           Math.max((high[1]! - low[1]!) / 2 / reach, (high[0]! - low[0]!) / 2 / (reach * camera.aspect)) +
         (high[2]! - low[2]!) / 2;
       controls.target.set((low[0]! + high[0]!) / 2, (low[1]! + high[1]!) / 2, (low[2]! + high[2]!) / 2);
       camera.position.copy(controls.target).add(new THREE.Vector3(0, flat ? 0 : away * 0.18, away));
+      world.whole = away;
     }
     world.controls.update();
   }
@@ -177,6 +175,11 @@
       found.set(g.key, centre);
     }
     return found;
+  });
+  /** How high each group reaches as drawn: in the plane its name stands there, over its points and not on them. */
+  const crests = $derived.by(() => {
+    void moved;
+    return new Map(groups.map((g) => [g.key, g.members.reduce((top, i) => Math.max(top, now[i * 3 + 1]!), -Infinity)]));
   });
 
   /** A geometry holding the places of these assets; it keeps the list, so a move can rewrite it in place. */
@@ -613,7 +616,8 @@
           controls.update();
           clock.value = performance.now() / 1000;
           renderer.render(scene, camera);
-          // Each group's name stays the same size on screen, over its middle. The chosen group and those joined to it
+          // Each group's name stays the same size on screen: above its points in the plane, over its middle in space. The
+          // chosen group and those joined to it
           // are placed first, then the largest; a name that would overlap one already placed, or is behind the
           // camera, is hidden, and names unrelated to a choice are dimmed.
           const w = host!.clientWidth;
@@ -646,9 +650,12 @@
           for (const g of [...groups].sort((a, b) => first(a) - first(b))) {
             const el = nameEls[g.key];
             if (!el) continue;
-            at.set(...(centres.get(g.key) ?? [0, 0, 0])).project(camera);
+            at.set(...(centres.get(g.key) ?? [0, 0, 0]));
+            if (flat) at.y = crests.get(g.key)!;
+            at.project(camera);
             const middle = ((at.x + 1) / 2) * w;
-            const y = ((1 - at.y) / 2) * h;
+            const over = ((1 - at.y) / 2) * h - (flat ? el.offsetHeight / 2 + 6 : 0);
+            const y = over < 0 || over > h ? over : Math.max(over, el.offsetHeight / 2 + 4);
             // A name whose group is in view is kept whole inside the map's edges.
             const half = el.offsetWidth / 2 + 8;
             const x = middle >= 0 && middle <= w ? Math.min(Math.max(middle, half), Math.max(half, w - half)) : middle;
@@ -681,7 +688,7 @@
         loop();
         ready = true;
       } catch (cause) {
-        failed = `The 3D map could not start: ${(cause as Error).message}`;
+        failed = (cause as Error).message;
       }
     })();
     return () => {
@@ -845,13 +852,18 @@
     const at = (i: number) => new THREE.Vector3(...place.subarray(i * 3, i * 3 + 3));
     const target = picked >= 0 ? at(picked) : new THREE.Vector3();
     if (picked < 0) for (const i of group!.members) target.addScaledVector(at(i), 1 / group!.members.length);
-    // A pick is framed from 170 units away, so its neighbours stay in view, or farther when its first two levels reach beyond that.
+    // A pick is framed from 170 units away, or from as far as its first two levels need to stay in view.
     const reachOut = untrack(() =>
       Math.max(0, ...levels.slice(0, 2).flatMap((list) => list.map((i) => target.distanceTo(at(i))))),
     );
     const { camera, controls } = world;
     const away = (flat ? new THREE.Vector3(0, 0, 1) : camera.position.clone().sub(controls.target)).setLength(
-      picked >= 0 ? Math.min(400, Math.max(170, 1.4 * reachOut)) : Math.max(170, 40 * Math.cbrt(group!.members.length)),
+      picked >= 0
+        ? Math.min(
+            Math.max(170, 2 * (world.whole ?? 200)),
+            Math.max(170, (1.2 * reachOut) / Math.tan((camera.fov * Math.PI) / 360)),
+          )
+        : Math.max(170, 40 * Math.cbrt(group!.members.length)),
     );
     untrack(() => fly(target, away));
   });
@@ -866,11 +878,12 @@
   tabindex="0"
   onkeydown={onKey}
 >
-  {#if failed}<p class="notice notice-warn">{failed}</p>{/if}
-  {#snippet name(g: Group)}{g.label}<span>{g.members.length.toLocaleString()}</span>{#if groupNote?.(g)}<span
-        class="note">{groupNote(g)}</span
-      >{/if}{/snippet}
-  {#each groups as g (g.key)}
+  {#if failed}<Notice tone="warn" title="This drawing could not start">
+      <p>It needs WebGL, which this window does not have. Choose another drawing.</p>
+      <TechnicalDetails text={failed} />
+    </Notice>{/if}
+  {#snippet name(g: Group)}{g.label}{#if groupFigure(g)}<span>{groupFigure(g)}</span>{/if}{/snippet}
+  {#each failed ? [] : groups as g (g.key)}
     {#if onGroup}<button
         class="group-name"
         class:chosen={selected === g.key}
@@ -878,31 +891,15 @@
         onclick={() => onGroup(g.key)}>{@render name(g)}</button
       >{:else}<span class="group-name" bind:this={nameEls[g.key]}>{@render name(g)}</span>{/if}
   {/each}
-  {#if sizeSteps.length || legend}<details class="stage-legend" bind:open={key.open}>
-      <summary>Key</summary>
-      <div class="key-body">
-        {#if sizeSteps.length}<div class="scale size-key">
-            <span class="cap">Size: {size!.label}</span>
-            <ol>
-              {#each sizeSteps as step}<li>
-                  <i
-                    style={`inline-size:${7 * grown(step / size!.largest)}px;block-size:${7 * grown(step / size!.largest)}px`}
-                  ></i>{step.toLocaleString()}
-                </li>{/each}
-            </ol>
-          </div>{/if}
-        {@render legend?.()}
-      </div>
-    </details>{/if}
-  <div class="view-buttons">
-    <button title="Zoom out (−)" aria-label="Zoom out" onclick={() => world && orbit(0, 0, 1 / ZOOM)}
-      ><Icon name="minus" /></button
-    >
-    <button title="Zoom in (+)" aria-label="Zoom in" onclick={() => world && orbit(0, 0, ZOOM)}
-      ><Icon name="plus" /></button
-    >
-    <button class="reset" title="The view back to where the map opens" onclick={reset}>Reset view</button>
-  </div>
+  {#if !failed}<div class="view-buttons">
+      <button title="Zoom out (−)" aria-label="Zoom out" onclick={() => world && orbit(0, 0, 1 / ZOOM)}
+        ><Icon name="minus" /></button
+      >
+      <button title="Zoom in (+)" aria-label="Zoom in" onclick={() => world && orbit(0, 0, ZOOM)}
+        ><Icon name="plus" /></button
+      >
+      <button class="reset" title="The view back to where the map opens" onclick={reset}>Reset view</button>
+    </div>{/if}
   {#snippet named(i: number)}<span class="ref">{o.ref[i]}</span>{#if describe?.(i)}<span class="value"
         >{` · ${describe(i)}`}</span
       >{/if}{/snippet}
@@ -914,14 +911,27 @@
       {@render named(tip.i)}
     </div>{/if}
 </div>
+{#if !failed && (sizeSteps.length || legend)}<div class="stage-key">
+    {#if sizeSteps.length}<div class="size-key">
+        Size: {size!.label}
+        <ol>
+          {#each sizeSteps as step}<li>
+              <i
+                style={`inline-size:${7 * grown(step / size!.largest)}px;block-size:${7 * grown(step / size!.largest)}px`}
+              ></i>{step.toLocaleString()}
+            </li>{/each}
+        </ol>
+      </div>{/if}
+    {@render legend?.()}
+  </div>{/if}
 
 <style>
   .stage-3d {
     position: relative;
     inline-size: 100%;
-    block-size: var(--stage-size, min(74vh, 800px));
-    min-block-size: min(420px, var(--stage-size, 420px));
-    border-radius: var(--radius);
+    /* All the height the page's column gives the drawing, but for the key under it. */
+    flex: 1;
+    min-block-size: 320px;
     overflow: hidden;
     background: var(--bg);
     cursor: grab;
@@ -930,68 +940,32 @@
     outline: 2px solid var(--map-highlight);
     outline-offset: -2px;
   }
-  .stage-legend {
-    position: absolute;
-    inset-block-end: var(--space-2);
-    inset-inline-start: var(--space-2);
-    z-index: 2;
-    max-inline-size: min(360px, calc(100% - 168px));
-    pointer-events: none;
-    font-size: var(--text-s);
-    line-height: 18px;
-    background: color-mix(in srgb, var(--surface) 94%, transparent);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-small);
-  }
-  .stage-legend[open] {
-    inline-size: max-content;
-  }
-  /* The key folds to its name, to give its corner back to the map. */
-  .stage-legend summary {
+  .stage-key,
+  .size-key,
+  .size-key ol,
+  .size-key li {
     display: flex;
-    gap: var(--space-2);
+    flex-wrap: wrap;
     align-items: center;
-    block-size: var(--control-height-small);
-    min-block-size: 0;
-    margin: 0;
-    padding: 0 var(--space-3);
-    font-weight: var(--weight-strong);
-    cursor: pointer;
-    pointer-events: auto;
-  }
-  .stage-legend[open] > summary {
-    border-block-end: 0;
-  }
-  .key-body {
-    display: grid;
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0 var(--space-3) var(--space-2);
-    line-height: 20px;
-  }
-  .stage-legend summary::before {
-    flex: none;
-  }
-  .scale .cap {
-    display: block;
-    block-size: 20px;
-    font-weight: var(--weight-strong);
-  }
-  .scale ol {
-    display: flex;
-    gap: 2px var(--space-3);
-    align-items: center;
-    block-size: 20px;
+    gap: var(--space-1) var(--space-4);
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .scale li {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
+  .stage-key {
+    padding: var(--space-2) var(--space-3);
+    border-block-start: 1px solid var(--border);
+    color: var(--muted);
+    font-size: var(--text-s);
   }
-  .scale i {
+  .size-key,
+  .size-key ol {
+    gap: var(--space-3);
+  }
+  .size-key li {
+    gap: var(--space-1);
+  }
+  .size-key i {
     flex: none;
     border-radius: 50%;
     background: var(--muted);
@@ -1101,13 +1075,6 @@
   }
   .group-name span {
     font-weight: normal;
-    color: var(--muted);
-  }
-  .group-name .note {
-    color: var(--text);
-  }
-  .group-name .note::before {
-    content: "· ";
     color: var(--muted);
   }
   .group-name.chosen {

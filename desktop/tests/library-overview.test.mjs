@@ -292,7 +292,7 @@ test("groups by meaning: named by the tags they carry most particularly, largest
   assert.deepEqual(
     groups.map((g) => [g.key, g.label, g.members]),
     [
-      ["g:0", "deploy · rollout", [0, 1, 2]],
+      ["g:0", "deploy, rollout", [0, 1, 2]],
       ["g:1", "auth", [3, 4, 5]],
     ],
   );
@@ -340,6 +340,23 @@ test("gathered by its groups, each group is a cluster of its assets that overlap
     // The layout is the same every time.
     assert.deepEqual([...clusterPlace(o, dims)], [...put]);
   }
+});
+
+test("without embeddings, assets grouped by a property spread round the middle instead of in a line", () => {
+  const n = 40;
+  const o = {
+    count: n,
+    place: new Float32Array(n * 3),
+    group: Int32Array.from({ length: n }, (_, i) => i % 8),
+    groupCount: 8,
+  };
+  const put = clusterPlace(o, 2);
+  const span = (d) => {
+    const along = Array.from({ length: n }, (_, i) => put[i * 3 + d]);
+    return Math.max(...along) - Math.min(...along);
+  };
+  const [wide, high] = [span(0), span(1)];
+  assert.ok(Math.max(wide, high) < 1.6 * Math.min(wide, high), `${wide} by ${high}`);
 });
 
 test("an outdated asset says why, and names what replaced or contradicts it; every asset has its link count", () => {

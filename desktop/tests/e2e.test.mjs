@@ -391,7 +391,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       await expect(figures.getByRole("heading", { level: 2 })).toHaveText("Knowledge");
       await page.getByRole("button", { name: "Use", exact: true }).click();
       await pick(page, "Most read");
-      await figures.locator(".read-row a").first().click();
+      await figures.locator(".rows a").first().click();
       await expect(page).toHaveURL(/\/library\/search\?ref=/);
       await expect(page.locator(".markdown")).toBeVisible();
     },

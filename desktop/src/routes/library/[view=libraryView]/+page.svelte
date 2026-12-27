@@ -22,11 +22,12 @@
       view === "map" ||
       (view !== "asset" && !query.has("ref") && query.getAll("compare").length !== 2 && query.get("tab") !== "misses"),
   );
-  // Each tab returns to the search or the folder it was left at. This page stays while the views change.
-  let last = $state({ search: "/library/search", files: "" });
+  // Each tab returns to the search, the folder or the map it was left at. This page stays while the views change.
+  let last = $state({ search: "/library/search", files: "", map: "/library/map" });
   $effect.pre(() => {
     const here = appPath(page.url.pathname) + page.url.search;
     if (view === "files") last.files = here;
+    else if (view === "map") last.map = here;
     else if (view === "search" && section) last.search = here;
   });
   const firstFolder = $derived(
@@ -43,11 +44,11 @@
       tabs={[
         { name: "Search", href: appHref(last.search) },
         { name: "Files", href: appHref(last.files || firstFolder) },
-        { name: "Map", href: appHref("/library/map") },
+        { name: "Map", href: appHref(last.map) },
       ]}
       current={inFiles ? "Files" : view === "map" ? "Map" : "Search"}
     />{/if}
-  {#if view === "map"}<LibraryMap select={query.get("select") ?? ""} />{:else}<Library
+  {#if view === "map"}<LibraryMap {query} />{:else}<Library
       route={view}
       {query}
       bundles={workspace.bundles}
