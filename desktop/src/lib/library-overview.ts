@@ -185,6 +185,12 @@ export function clusterPlace(o: Overview, dims: 2 | 3): Float32Array {
       for (const i of list) for (let d = 0; d < dims; d++) at[d]! += o.place[i * 3 + d]! / list.length;
       return { at, middle: [...at], r: spread * root(list.length) + step, list };
     });
+  // Without places of akm's (an index with no embeddings) every group is in one spot: they start round a spiral.
+  if (clusters.every((c) => far(c.at, clusters[0]!.at) === 0))
+    clusters.forEach((c, k) => {
+      const turn = k * 2.399963;
+      c.at = [Math.cos(turn), Math.sin(turn), dims === 2 ? 0 : Math.cos(k * 1.7)].map((d) => d * Math.sqrt(k));
+    });
   // Start the clusters where their groups are, spread out to about the room they need, then push apart any that touch.
   const extent = Math.max(1, ...clusters.map((c) => far(c.at, [0, 0, 0])));
   const room = root(clusters.reduce((sum, c) => sum + c.r ** dims, 0) / 0.6);
@@ -585,11 +591,10 @@ export function groupsOf(o: Overview, scope: readonly number[]): Group[] {
   // Two tags each; a third where two groups would otherwise share a name.
   const twice = new Map<string, number>();
   for (const g of found)
-    if (g.named.length)
-      twice.set(g.named.slice(0, 2).join(" · "), (twice.get(g.named.slice(0, 2).join(" · ")) ?? 0) + 1);
+    if (g.named.length) twice.set(g.named.slice(0, 2).join(", "), (twice.get(g.named.slice(0, 2).join(", ")) ?? 0) + 1);
   return found.map(({ named, ...g }) => ({
     ...g,
-    label: named.length ? named.slice(0, twice.get(named.slice(0, 2).join(" · "))! > 1 ? 3 : 2).join(" · ") : g.label,
+    label: named.length ? named.slice(0, twice.get(named.slice(0, 2).join(", "))! > 1 ? 3 : 2).join(", ") : g.label,
   }));
 }
 

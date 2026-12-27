@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import type { ActivityCheck, ActivityOverview, ActivityPulse } from "./activity-types";
-import { age, agentLabel, bytes, percent, plural } from "./format.ts";
+import type { ActivityCheck, ActivityOverview } from "./activity-types";
+import { age, agentLabel, bytes, percent, plural, shortDate } from "./format.ts";
 
 export const healthCheckAnchor = (name: string) => `health-check-${encodeURIComponent(name)}`;
 /** What each `akm doctor` check looks at, in words; a check this Desktop does not know keeps its id, spaced out. */
@@ -53,7 +53,7 @@ const count = (value: unknown) => (typeof value === "number" ? value : 0);
 const list = (value: unknown): Evidence[] => (Array.isArray(value) ? value : []);
 
 const software = { href: "/settings/software", action: "Open Software" };
-const bundles = { href: "/settings/bundles", action: "Open Bundles and index" };
+const bundles = { href: "/settings/bundles", action: "Open Bundles" };
 const connections = { href: "/settings/connections", action: "Open Connections" };
 const runs = { href: "/activity/runs", action: "See runs" };
 const failedRuns = { href: "/activity/runs?result=failed", action: "See failed runs" };
@@ -131,7 +131,7 @@ const said: Record<string, (evidence: Evidence, message: string) => Omit<CheckSa
         title: "Semantic search is not working",
         detail: "Search still finds assets by their words.",
         href: "/settings/config?section=embedding-settings",
-        action: "Open Embeddings",
+        action: "Open Search model",
       };
     return e.status
       ? null
@@ -171,7 +171,7 @@ const said: Record<string, (evidence: Evidence, message: string) => Omit<CheckSa
     return files
       ? {
           title: `${plural(files, "workflow file")} will not run in akm 0.11`,
-          detail: "Turn each into a task or a command. The command akm migrate status says what it becomes.",
+          detail: `Turn ${files === 1 ? "it into a task or a command" : "them into tasks or commands"}. Run akm migrate status to see how.`,
         }
       : {
           title: `${plural(blocked, "workflow run")} must end before akm 0.11`,
@@ -258,82 +258,67 @@ export function checkSaid(check: Pick<ActivityCheck, "name" | "message" | "evide
   return own ? { ...own, original: check.message } : { title: checkLabel(check.name), detail: check.message };
 }
 
-export interface HomeConcern {
+/** One line under "Needs attention": a failure or a warning, and the one place to go for it. */
+export interface HomeConcern extends CheckSaid {
   key: string;
   tone: "fail" | "warn";
-  title: string;
-  description: string;
   href: string;
   action: string;
-  /** Where `href` leads, for the link's name: the visible words alone do not say. */
-  destination: string;
 }
 
-/** Presentation only. Keep recorded failure, unknown outcome and ordinary review work separate. */
+/** Everything that failed, then every warning. A fact is said once: the runs that failed, not also the check about them. */
 export function homeConcerns(data: ActivityOverview | null): HomeConcern[] {
   if (!data) return [];
-  const checks = [...(data.health?.hardChecks ?? []), ...(data.health?.advisories ?? [])];
-  const checkItems = (status: "fail" | "warn") =>
-    checks
-      .filter((check) => check.status === status)
-      .map((check) => ({
-        key: check.name,
-        tone: status,
-        title: checkLabel(check.name),
-        description: check.message,
-        action: "See check",
-        destination: "health details",
-        href: `/activity/overview?${new URLSearchParams({ view: "health", anchor: healthCheckAnchor(check.name) })}`,
-      }));
   const runs: HomeConcern[] = [];
-  // metrics uses the requested seven-day window; pulse.failedTasks is only a three-row preview.
-  const failedTasks = data.metrics?.tasks.failed;
-  if (failedTasks)
+  const counted = new Set<string>();
+  // metrics covers the requested seven days.
+  const tasks = data.metrics?.tasks;
+  if (tasks?.failed) {
+    const names = (data.taskFailures ?? []).map((task) => task.taskId);
+    counted.add("task-fail-rate");
     runs.push({
       key: "task-runs",
       tone: "fail",
-      title: `${plural(failedTasks, "task run")} failed`,
-      description: "In the last 7 days.",
-      action: "See runs",
-      destination: "run history",
-      href: "/activity/overview?view=runs&window=7d&anchor=automation",
+      title: `${tasks.failed.toLocaleString()} of ${plural(tasks.runs, "task run")} failed in the last 7 days`,
+      detail: [...names.slice(0, 3), ...(names.length > 3 ? [`${names.length - 3} more`] : [])].join(", "),
+      ...failedRuns,
     });
-  const failedImprove = data.improveRuns.filter((run) => run.ok === false).length;
-  if (failedImprove)
+  }
+  const failed = data.improveRuns.filter((run) => run.ok === false);
+  if (failed.length) {
+    counted.add("improve-failures");
     runs.push({
       key: "improve-runs",
       tone: "fail",
-      title: `${plural(failedImprove, "improve run")} failed`,
-      description: `Of the latest ${data.improveRuns.length}.`,
-      action: "See runs",
-      destination: "run history",
-      href: "/activity/overview?view=runs&anchor=run-history",
+      title: `${failed.length} of the latest ${plural(data.improveRuns.length, "improve run")} failed`,
+      detail: `The last failure was ${shortDate(failed[0]!.startedAt)}.`,
+      ...failedRuns,
     });
+  }
+  const checks = [...(data.health?.hardChecks ?? []), ...(data.health?.advisories ?? [])];
+  const checkItems = (status: "fail" | "warn") =>
+    checks
+      .filter((check) => check.status === status && !counted.has(check.name))
+      .map(
+        (check): HomeConcern => ({
+          key: check.name,
+          tone: status,
+          action: "See check",
+          href: `/activity/health?${new URLSearchParams({ check: check.name })}`,
+          ...checkSaid(check),
+        }),
+      );
   return [...checkItems("fail"), ...runs, ...checkItems("warn")];
 }
 
-export function taskOutcomes(data: ActivityOverview | null, pulse: ActivityPulse | null) {
-  // The core pulse falls back to empty arrays when the state store is unavailable.
-  // Require the overview's explicit availability before treating zeros as measured.
-  if (!data?.metrics || data.taskFailures === null || data.errors?.state || !pulse?.attention) return null;
-  const completed = pulse.tiles.runs.tasks.ok,
-    total = pulse.tiles.runs.tasks.total,
-    failed = pulse.attention.failedRuns.tasks;
-  if (![completed, total, failed].every((n) => Number.isSafeInteger(n) && n >= 0) || completed + failed > total)
-    return null;
-  return { completed, failed, other: total - completed - failed, total };
-}
-
-export function homeCoverage(data: ActivityOverview | null, pulse: ActivityPulse | null) {
-  const unavailable = new Set<string>();
-  if (!data?.health) unavailable.add("Health checks");
-  if (!data?.metrics) unavailable.add("Activity");
-  if (!data || data.taskFailures === null || data.errors?.state) unavailable.add("Runs");
-  if (!pulse || (data && !taskOutcomes(data, pulse))) unavailable.add("Task runs this week");
-  for (const key of Object.keys(data?.errors ?? {})) {
-    if (!["health", "metrics", "state"].includes(key)) unavailable.add(key);
-  }
-  return [...unavailable];
+/** What of Home could not be read, in words. While anything is here, Home does not say that all is well. */
+export function homeCoverage(data: ActivityOverview | null): string[] {
+  const missing = new Set<string>();
+  if (!data?.health) missing.add("health checks");
+  if (!data?.metrics || data.taskFailures === null || data.errors?.state) missing.add("runs");
+  for (const key of Object.keys(data?.errors ?? {}))
+    if (!["health", "metrics", "state"].includes(key)) missing.add(key);
+  return [...missing];
 }
 
 export type BackupsPrune = import("./client").PostResult<"/backups/prune">;

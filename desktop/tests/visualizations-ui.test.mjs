@@ -7,7 +7,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, documentEditor, launchFixture, open, pick } from "./support.mjs";
+import { akm, documentEditor, go, launchFixture, open, pick } from "./support.mjs";
 
 // The replay and the library mind map: responses in the wrong order, the three views of the map, choosing a tag, a
 // library that is missing or empty, and a page that scrolls in one place only.
@@ -138,7 +138,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
       const max = Number(await slider(page).getAttribute("max"));
       // The replay opens at the end, so the button offers to play from the start.
       const before = Number(await slider(page).inputValue());
-      await page.getByRole("combobox", { name: "Speed" }).selectOption({ label: "Fast (4×)" });
+      await page.getByRole("combobox", { name: "Speed" }).selectOption({ label: "4×" });
       await page.getByRole("button", { name: "Play from start", exact: true }).click();
       await expect.poll(async () => Number(await slider(page).inputValue())).toBeLessThan(before);
       const first = Number(await slider(page).inputValue());
@@ -177,7 +177,6 @@ test("visualizations survive late responses, a changed library and a narrow wind
       "title",
       /Plays the whole period in about 1 minute/,
     );
-    await expect(replay).toContainText("Tallest bar =");
     await page.getByRole("combobox", { name: "Period" }).selectOption("7d");
     await expect(slider(page)).toBeVisible();
     await toEnd(page);
@@ -201,8 +200,88 @@ test("visualizations survive late responses, a changed library and a narrow wind
     );
     await open(page, server, "/activity/replay");
     await expect(page.getByText("Synthetic: no index here.")).toBeVisible();
-    await expect(page.getByText("assets used")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^Play/ })).toBeDisabled();
+    // Nothing to play, so no player.
+    await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
+    await expect(slider(page)).toHaveCount(0);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  await t.test("Replay: after an error there is no player, and Try again brings it", async () => {
+    let fail = true;
+    const { page } = await fresh((page) =>
+      page.route("**/api/events*", (route) =>
+        fail
+          ? route.fulfill({ status: 500, json: { ok: false, error: "Synthetic: the events failed." } })
+          : route.continue(),
+      ),
+    );
+    await open(page, server, "/activity/replay");
+    await expect(page.getByRole("alert")).toContainText("The replay could not load");
+    await expect(page.getByRole("button", { name: /^(Play|Pause)/ })).toHaveCount(0);
+    await expect(slider(page)).toHaveCount(0);
+    fail = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(slider(page)).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.close();
+  });
+
+  await t.test("Replay: the period, whose events, the drawing and the playhead are in the address", async () => {
+    const { page, errors } = await fresh();
+    const counted = [];
+    page.on("request", (request) => request.url().endsWith("/usage/page") && counted.push(request.postData()));
+    await open(page, server, "/activity/replay");
+    await expect(slider(page)).toBeVisible();
+    counted.length = 0;
+    const drawn = (name) => page.getByRole("group", { name: "Map drawing" }).getByRole("button", { name });
+    await page.getByRole("combobox", { name: "Period" }).selectOption("7d");
+    await page.getByRole("combobox", { name: "Events by" }).selectOption({ label: "All events" });
+    await drawn("3D").click();
+    const track = await page.locator(".scrub").boundingBox();
+    await page.mouse.click(track.x + track.width / 4, track.y + track.height / 2);
+    await expect(page).toHaveURL(/[?&]at=/);
+    const at = Number(await slider(page).inputValue());
+    const shown = async () => {
+      await expect(page.getByRole("combobox", { name: "Period" })).toHaveValue("7d");
+      await expect(page.getByRole("combobox", { name: "Events by" }).locator("option:checked")).toHaveText(
+        "All events",
+      );
+      await expect(drawn("3D")).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(async () => Math.abs(Number(await slider(page).inputValue()) - at)).toBeLessThan(120_000);
+    };
+    // A move of the playhead is not a page opened, for the usage counts.
+    assert.deepEqual(counted, []);
+    await page.reload();
+    await shown();
+    // The tab goes back to the replay as it was left, and Back undoes one choice at a time.
+    await go(page, "/activity");
+    await expect(slider(page)).toHaveCount(0);
+    await go(page, "/activity/replay");
+    await shown();
+    await drawn("2D").click();
+    await expect(drawn("2D")).toHaveAttribute("aria-pressed", "true");
+    await page.goBack();
+    await shown();
+    // At the period's end there is no time to keep.
+    await toEnd(page);
+    await expect(page).not.toHaveURL(/[?&]at=/);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  await t.test("Replay: at phone width it lists the events by day, with no player and nothing sideways", async () => {
+    const { page, errors } = await fresh((page) => page.setViewportSize({ width: 390, height: 844 }));
+    await open(page, server, "/activity/replay");
+    const replay = page.getByRole("region", { name: "Activity replay", exact: true });
+    await expect(replay.getByRole("heading", { level: 2 }).first()).toHaveText(/^(Today|Yesterday)$/);
+    await expect(replay).toContainText("Searched “missing restore steps”");
+    await expect(replay.locator(".rows a").first()).toHaveAttribute("href", /\/library\/search\?ref=/);
+    await expect(slider(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
+    await expect(page.locator(".mind-map, .stage-3d")).toHaveCount(0);
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(sideways <= 1, `the page scrolls ${sideways}px sideways`);
     assert.deepEqual(errors, []);
     await page.close();
   });
@@ -265,6 +344,8 @@ test("visualizations survive late responses, a changed library and a narrow wind
         .map((el) => `${el.tagName.toLowerCase()}.${el.className}`);
     }, selector);
 
+  /** The first list beside the map: the assets a filter found, or those of the chosen tag. */
+  const listed = (page) => figures(page).locator(".rows").first().locator("li");
   const sideHeading = (page) => figures(page).getByRole("heading", { level: 2 });
 
   await t.test(
@@ -297,12 +378,8 @@ test("visualizations survive late responses, a changed library and a narrow wind
       await pick(page, "Not linked to anything");
       await expect(sideHeading(page)).toHaveText("Not linked to anything");
       await expect(figures(page)).toContainText("3 assets");
-      await expect(figures(page).locator(".read-row")).toHaveText([
-        "memories/auth/f1 read",
-        "memories/auth/e0 reads",
-        "memories/misc/g0 reads",
-      ]);
-      await expect(figures(page).locator(".read-row a").first()).toHaveAttribute("href", /\/library\/search\?ref=/);
+      await expect(listed(page)).toHaveText(["memories/auth/f1 read", "memories/auth/e", "memories/misc/g"]);
+      await expect(listed(page).locator("a").first()).toHaveAttribute("href", /\/library\/search\?ref=/);
       // Use: the most read tags with their reads; it opens on what to retire, the longest untouched first.
       await tab(page, "Use").click();
       await expect(mapButton(page, "Knowledge: 9 reads")).toBeVisible();
@@ -313,13 +390,13 @@ test("visualizations survive late responses, a changed library and a narrow wind
       await expect(filters.locator("label:has(input:checked)")).toHaveText("Not read, untouched 6+ months3");
       // The one disliked asset is never read, so that filter finds nothing and cannot be chosen.
       await expect(filters.locator("label", { hasText: "Read but disliked" }).locator("input")).toBeDisabled();
-      await expect(figures(page).locator(".read-row")).toHaveText([
+      await expect(listed(page)).toHaveText([
         "memories/misc/g2 years",
         "memories/auth/e16 months",
         "knowledge/deploy/b13 months",
       ]);
       await pick(page, "Most read");
-      await expect(figures(page).locator(".read-row").first()).toHaveText("knowledge/deploy/a9 reads");
+      await expect(listed(page).first()).toHaveText("knowledge/deploy/a9 reads");
       // Problems: the tags with problem assets; it opens on the first kind of problem there is.
       await tab(page, "Problems").click();
       await expect(mapButton(page, "Knowledge: 2 problems")).toBeVisible();
@@ -340,7 +417,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
       await pick(page, "Outdated, unread");
       await expect(sideHeading(page)).toHaveText("Near-identical pairs or Outdated, unread");
       await pick(page, "Near-identical pairs");
-      await expect(figures(page).locator(".read-row")).toHaveText(["knowledge/deploy/bsuperseded"]);
+      await expect(listed(page)).toHaveText(["knowledge/deploy/bsuperseded"]);
       // Unticking the last filter shows every asset again, and the column goes with it.
       await pick(page, "Outdated, unread");
       await expect(figures(page)).toHaveCount(0);
@@ -360,9 +437,9 @@ test("visualizations survive late responses, a changed library and a narrow wind
       await expect(sideHeading(page)).toHaveText("auth");
       await expect(figures(page)).toContainText("Tag in Knowledge · 1 asset");
       // The filters count the tag's assets only, and say so beside them.
-      await expect(page.getByRole("button", { name: "Leave auth" })).toBeVisible();
+      await expect(filters).toContainText("In auth");
       await expect(filters.locator("label", { hasText: "Knowledge" })).toHaveText("Knowledge1");
-      await expect(figures(page).locator(".read-row")).toHaveText(["knowledge/auth/d1 link"]);
+      await expect(listed(page)).toHaveText(["knowledge/auth/d1 link"]);
       // c links to d, and d nearly duplicates f: two groups, two lines.
       await expect(page.locator(".mind-map .relations path")).toHaveCount(2);
       const joined = figures(page).locator("section", { hasText: "Linked types and tags" });
@@ -372,8 +449,8 @@ test("visualizations survive late responses, a changed library and a narrow wind
       await joined.getByRole("button", { name: "auth · Memories and facts" }).click();
       await expect(sideHeading(page)).toHaveText("auth");
       await expect(figures(page)).toContainText("Tag in Memories and facts");
-      // The scope is cleared from beside the filters, or with Escape.
-      await page.getByRole("button", { name: "Leave auth" }).click();
+      // The scope is cleared with the column's Close, or with Escape.
+      await figures(page).getByRole("button", { name: "Close", exact: true }).click();
       await expect(sideHeading(page)).toHaveCount(0);
       await mapButton(page, "auth (Knowledge): 1").click();
       await page.keyboard.press("Escape");
@@ -410,7 +487,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
       // The plane first: it is read faster than 3D, which is one choice away.
       await expect(drawing.getByRole("button", { name: "2D" })).toHaveAttribute("aria-pressed", "true");
       const named = figures(page).locator("section", { hasText: "Groups by meaning" });
-      await expect(named.getByRole("button")).toHaveText(["deploy · rollout", "auth"]);
+      await expect(named.getByRole("button")).toHaveText(["deploy, rollout", "auth"]);
       await named.getByRole("button", { name: "auth" }).click();
       await expect(sideHeading(page)).toHaveText("auth");
       await expect(figures(page)).toContainText("Group by meaning");
@@ -418,6 +495,66 @@ test("visualizations survive late responses, a changed library and a narrow wind
       await drawing.getByRole("button", { name: "Tags" }).click();
       await expect(mapButton(page, "Knowledge: 3")).toBeVisible();
       await expect(named).toHaveCount(0);
+      assert.deepEqual(errors, []);
+      await page.close();
+    },
+  );
+
+  await t.test("Library map: the view is in the address, so a reload and Back return to it", async () => {
+    const { page, errors } = await fresh((page) => withGraph(page));
+    await open(page, server, "/library/map");
+    const checked = page.locator(".show-menu label:has(input:checked)");
+    const drawing = (name) => page.getByRole("group", { name: "Drawing" }).getByRole("button", { name });
+    await tab(page, "Use").click();
+    await pick(page, "Most read");
+    await pick(page, "Not read, untouched");
+    await page.getByRole("combobox", { name: "Bundle" }).selectOption({ label: "wiki" });
+    await page.getByRole("searchbox", { name: "Filter" }).fill("deploy");
+    await expect(page).toHaveURL(/[?&]q=deploy/);
+    await mapButton(page, "deploy (Knowledge): 9 reads").click();
+    await expect(sideHeading(page)).toHaveText("deploy");
+    const shown = async () => {
+      await expect(tab(page, "Use")).toHaveAttribute("aria-pressed", "true");
+      await expect(checked).toHaveText([/^Most read/]);
+      await expect(page.getByRole("combobox", { name: "Bundle" }).locator("option:checked")).toHaveText("wiki");
+      await expect(page.getByRole("searchbox", { name: "Filter" })).toHaveValue("deploy");
+      await expect(sideHeading(page)).toHaveText("deploy");
+      await expect(drawing("Tags")).toHaveAttribute("aria-pressed", "true");
+    };
+    await shown();
+    await page.reload();
+    await shown();
+    // Each choice is a step Back undoes; what was typed is not a step for each letter.
+    await tab(page, "Problems").click();
+    await expect(tab(page, "Problems")).toHaveAttribute("aria-pressed", "true");
+    await page.goBack();
+    await shown();
+    await page.goBack();
+    await expect(sideHeading(page)).toHaveText("Most read");
+    // The Map tab returns to the map as it was left.
+    await page.getByRole("navigation", { name: "Library views" }).getByRole("link", { name: "Search" }).click();
+    await page.getByRole("navigation", { name: "Library views" }).getByRole("link", { name: "Map" }).click();
+    await expect(checked).toHaveText([/^Most read/]);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  await t.test(
+    "Library map: without embeddings the points are grouped by type, and it says what is missing",
+    async () => {
+      const { page, errors } = await fresh((page) => withGraph(page, { ...mapPayload, duplicates: null }));
+      await open(page, server, "/library/map?drawing=2d");
+      await expect(page.locator(".stage-3d canvas")).toBeVisible();
+      const by = page.getByRole("combobox", { name: "Group by" });
+      await expect(by.locator("option:checked")).toHaveText("By type");
+      await expect(by.locator("option", { hasText: "By meaning" })).toBeDisabled();
+      await expect(page.getByText("Grouping by meaning needs embeddings.")).toBeVisible();
+      await expect(page.getByRole("link", { name: "Set up embeddings" })).toHaveAttribute(
+        "href",
+        /\/settings\/config\?section=embedding-settings$/,
+      );
+      const named = figures(page).locator("section", { hasText: "Groups by type" });
+      await expect(named.getByRole("button")).toHaveText(["Memories and facts", "Knowledge"]);
       assert.deepEqual(errors, []);
       await page.close();
     },
@@ -608,7 +745,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
   );
 
   await t.test(
-    "Library map: at phone width the page does not scroll sideways and the map stays inside it",
+    "Library map: at phone width the types and their tags are a list, and a chosen one lists its assets",
     async () => {
       const { page, errors } = await fresh(async (page) => {
         await page.setViewportSize({ width: 390, height: 844 });
@@ -616,14 +753,18 @@ test("visualizations survive late responses, a changed library and a narrow wind
       });
       await open(page, server, "/library/map");
       await expect(tab(page, "Problems")).toBeVisible();
-      await expect(mapButton(page, "Knowledge: 3")).toBeVisible();
+      // No drawing, and none of the controls that only change one.
+      await expect(page.locator(".mind-map, .stage-3d")).toHaveCount(0);
+      await expect(page.getByRole("group", { name: "Drawing" })).toHaveCount(0);
+      const types = page.getByRole("group", { name: "What is in the library?" });
+      await expect(types.getByRole("button", { name: "Knowledge 3" })).toBeVisible();
+      await types.getByRole("button", { name: "auth 2" }).click();
+      await expect(sideHeading(page)).toHaveText("auth");
+      await expect(listed(page)).toHaveCount(2);
+      await figures(page).getByRole("button", { name: "Close", exact: true }).click();
+      await expect(types).toBeVisible();
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert.ok(sideways <= 1, `the page scrolls ${sideways}px sideways`);
-      const map = await page.locator(".mind-map").boundingBox();
-      assert.ok(
-        map && map.x >= 0 && map.x + map.width <= 391,
-        `the map spans ${map?.x} to ${map && map.x + map.width}`,
-      );
       assert.deepEqual(errors, []);
       await page.close();
     },
@@ -689,7 +830,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
     await expect(mapButton(page, "auth (Memories and facts): 2 events")).toBeVisible();
     await expect(mapButton(page, "deploy (Knowledge): 1 event")).toBeVisible();
     await expect(replay.locator(".root")).toContainText("3 events");
-    await expect(replay).toContainText("read notes//memories/auth/e");
+    await expect(replay).toContainText("Read memories/auth/e");
     await mapButton(page, "auth (Memories and facts): 2 events").click();
     await expect(mapButton(page, "auth (Memories and facts): 2 events")).toHaveAttribute("aria-pressed", "true");
     // At the start of the period nothing has happened yet.

@@ -8,6 +8,7 @@
  */
 
 import type { Overview } from "./library-overview.ts";
+import { linkLabel } from "./link-kinds.ts";
 
 /** A join between two assets, either way, and what kind it is. */
 export interface Join {
@@ -21,8 +22,8 @@ export function joinsOf(o: Pick<Overview, "links" | "duplicates">, linkKinds: re
   return [
     ...o.links
       .filter((l) => !linkKinds || linkKinds.includes(l.kind))
-      .map((l) => ({ a: l.from, b: l.to, what: l.kind.replaceAll("_", " ") })),
-    ...o.duplicates.map((d) => ({ a: d.a, b: d.b, what: `near-duplicate ${d.cosine.toFixed(3)}` })),
+      .map((l) => ({ a: l.from, b: l.to, what: linkLabel(l.kind) })),
+    ...o.duplicates.map((d) => ({ a: d.a, b: d.b, what: `${Math.round(d.cosine * 100)}% alike` })),
   ];
 }
 

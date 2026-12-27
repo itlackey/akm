@@ -5,36 +5,47 @@
 -->
 
 <script module lang="ts">
-  /** The drawing chosen this session: the replay opens in it again, and in 2D until 3D is chosen. */
-  let remembered: "2d" | "3d" = "2d";
+  /** The view as it was left this session: the Replay tab, whose address names none, returns to it. */
+  let left = "";
   /** Whether the panel beside the map is open, kept the same way. */
-  let sideRemembered = true;
+  const panel = $state({ open: true });
 </script>
 
 <script lang="ts">
-  // A period of searches, reads and feedback, played back: a timeline of events by kind with a playhead, the library
-  // mind map lighting up the tags each event touches (or, in 3D, the library's assets as points on the same 3D map the
-  // Library uses, ringed as events touch them), and the events as a log. It opens at the end of the period with
-  // every figure full; clicking or dragging the timeline moves the playhead.
+  // A period of searches, reads and feedback, played back: the library mind map lighting up the tags each event touches
+  // (or, in 3D, the library's assets as points on the same 3D map the Library uses, ringed as events touch them), a
+  // timeline of the events by kind under it with the playhead, and the events as lists beside it. It opens at the end
+  // of the period with every figure full. The view is in the address. A phone has no room to play it on: it lists the
+  // same events by day.
+  import { onDestroy, untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import { page } from "$app/state";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
-  import { onDestroy } from "svelte";
-  import { plural } from "./format";
-  import { api, appHref } from "./client";
+  import ShowMore from "./ui/ShowMore.svelte";
+  import { exactDate, plural } from "./format";
+  import { api, appHref, appPath } from "./client";
   import { FAMILIES } from "./graph-model";
-  import { buildOverview, groupsOf, mindMap, type Overview } from "./library-overview";
+  import { buildOverview, clusterPlace, groupsOf, mindMap, type Overview, regroup } from "./library-overview";
   import { searchHref } from "./library-model";
   import MindMap from "./MindMap.svelte";
+  import { navigate } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
   import {
     advance,
     axisLabels,
+    byDay,
+    DAY,
+    dayText,
     describe,
     KINDS,
-    playText,
     kindBins,
+    kindOf,
+    NO_QUERY,
+    playText,
     PULSES,
     pulsesAt,
     REPLAY_SECONDS,
@@ -45,6 +56,7 @@
     scrubTime,
     stampText,
     stepsOf,
+    timeText,
     totalsAt,
     truncationNote,
     unplacedEvents,
@@ -60,32 +72,71 @@
     ["7d", "Last 7 days"],
     ["30d", "Last 30 days"],
   ] as const;
-  let period = $state<(typeof PERIODS)[number][0]>("24h");
+  type Period = (typeof PERIODS)[number][0];
+  const phone = new MediaQuery("width < 48rem");
+
+  /** The replay's address: `period`, `by=all` for every source's events, `drawing=3d`, and `at` the playhead's time.
+   * What is not there is at its default. The address changes before the page does, so on the way to another page the
+   * replay keeps the last one of its own. */
+  let own = page.url.searchParams;
+  const query = $derived.by(() => {
+    if (appPath(page.url.pathname) === "/activity/replay") own = page.url.searchParams;
+    return own;
+  });
+  const period = $derived<Period>(PERIODS.find(([value]) => value === query.get("period"))?.[0] ?? "24h");
+  /** Whose events play: the person's, as Insights counts them, or every source including agents, improve and tasks. */
+  const everyone = $derived(query.get("by") === "all");
+  /** The map drawn as the mind map of types and tags, or in 3D, as points. */
+  const points = $derived(query.get("drawing") === "3d");
+
+  /** The playhead's time as the address last had it, so only an address from elsewhere (Back) moves the playhead. */
+  let written = untrack(() => query.get("at") ?? "");
+  let keeping: ReturnType<typeof setTimeout> | undefined;
+  /** The playhead for the address; none while it is at the period's end or playing, where a reload would not find it. */
+  const playhead = () =>
+    !range ? query.get("at") : playing || clock >= end ? null : new Date(clock).toISOString().replace(/\.\d+Z$/, "Z");
+  /** Go to the same replay with `changes`: a step Back undoes, but for the playhead's own moves, which `replace`. */
+  function set(changes: Record<string, string | null>, replace = false) {
+    clearTimeout(keeping);
+    const next = new URLSearchParams(query.toString());
+    for (const [name, value] of Object.entries({ at: playhead(), ...changes }))
+      if (value === null) next.delete(name);
+      else next.set(name, value);
+    written = next.get("at") ?? "";
+    void navigate(`/activity/replay${next.size ? `?${next}` : ""}`, replace);
+  }
+  /** The playhead's time goes into the address once it has come to rest. */
+  function keep() {
+    clearTimeout(keeping);
+    keeping = setTimeout(() => (playhead() ?? "") !== written && set({}, true), 300);
+  }
+  if (untrack(() => !query.size) && left) void navigate(`/activity/replay?${left}`, true);
+  $effect(() => {
+    left = query.toString();
+  });
+  $effect(() => {
+    const at = query.get("at") ?? "";
+    if (at === written) return;
+    written = at;
+    untrack(() => {
+      pause();
+      clock = opensAt();
+    });
+  });
+
   let o = $state.raw<Overview | null>(null);
   let allSteps = $state.raw<ReplayStep[]>([]);
-  /** Whose events play: yours, as Usage counts them, or every source including agents, improve and tasks. */
-  let everyone = $state(false);
   const steps = $derived(stepsOf(allSteps, everyone));
   let range = $state<{ since: string; until: string } | null>(null);
   let truncated = $state(false);
   /** What the server said when it has nothing to replay: no index, or no usage history. */
   let unavailable = $state("");
-  let error = $state("");
+  let error = $state<unknown>(null);
   let loading = $state(true);
-  /** The replay opens at the end of the period, with every figure full. */
   let clock = $state(0);
   let playing = $state(false);
   let speed = $state(1);
   let selected = $state("");
-  /** The map drawn in 2D, as the mind map of types and tags, or in 3D, as points by meaning; the choice is kept for
-   * the session. */
-  let drawing = $state(remembered);
-  /** The panel beside the map folds away, to give the map the whole window. */
-  let sideOpen = $state(sideRemembered);
-  const draw = (choice: typeof remembered) => {
-    drawing = remembered = choice;
-  };
-  const points = $derived(drawing === "3d");
 
   const start = $derived(range ? Date.parse(range.since) : 0);
   const end = $derived(range ? Date.parse(range.until) : 0);
@@ -95,15 +146,17 @@
   const timeline = $derived(kindBins(steps, start, end));
   const mostUsed = $derived(usedList(steps, clock, 5));
   const cutNote = $derived(truncationNote(truncated, allSteps[0]?.t));
-  const recent = $derived.by(() => {
-    const out: ReplayStep[] = [];
-    for (let i = steps.length - 1; i >= 0 && out.length < 14; i--)
-      if (steps[i]!.t <= clock && steps[i]!.kind !== "hit") out.push(steps[i]!);
-    return out;
+  /** The events as they are listed: a search is one, and what it returned is part of it. */
+  const log = $derived(steps.filter((s) => s.kind !== "hit"));
+  /** How many of them there are up to the playhead. */
+  const soFar = $derived.by(() => {
+    const after = log.findIndex((s) => s.t > clock);
+    return after < 0 ? log.length : after;
   });
+  const latest = (upTo: number, count: number) => log.slice(Math.max(0, upTo - count), upTo).reverse();
 
   // ---- The mind map of the assets the period's events touched, its bars counting the events on each type and tag ----
-  const touched = $derived(new Set(steps.filter((s) => s.node >= 0 && s.kind !== "hit").map((s) => s.node)));
+  const touched = $derived(new Set(log.filter((s) => s.node >= 0).map((s) => s.node)));
   const branches = $derived(
     o
       ? mindMap(
@@ -124,12 +177,12 @@
         }
     return keys;
   });
-  /** Events so far on each type and tag (search hits are part of their search, not counted). */
+  /** Events so far on each type and tag. */
   function countsAt(t: number) {
     const counts = new Map<string, number>();
-    for (const step of steps) {
+    for (const step of log) {
       if (step.t > t) break;
-      if (step.node < 0 || step.kind === "hit") continue;
+      if (step.node < 0) continue;
       for (const k of keysOf.get(step.node) ?? []) counts.set(k, (counts.get(k) ?? 0) + 1);
     }
     return counts;
@@ -141,27 +194,30 @@
     return Math.max(1, ...branches.flatMap((b) => b.leaves.map((l) => full.get(l.key) ?? 0)));
   });
   const eventsText = (n: number) => (n ? plural(n, "event") : "");
-  const offMap = $derived(
-    steps.filter((s) => s.t <= clock && s.kind !== "hit" && s.ref && (s.node < 0 || !keysOf.has(s.node))).length,
-  );
 
-  // ---- The 3D map: every asset with a group by meaning is a point; used so far in full colour, the rest faint ----
+  // ---- The 3D map: every asset is a point, in its group by meaning, or by type in an index without embeddings; used so
+  // far in full colour, the rest faint ----
   const everyAsset = $derived(o ? o.ref.map((_, i) => i) : []);
-  const groups = $derived(o ? groupsOf(o, everyAsset) : []);
-  const place = $derived(o ? o.place : new Float32Array(0));
+  const grouping = $derived(o?.groupCount ? "meaning" : "type");
+  const regrouped = $derived(o ? regroup(o, grouping) : null);
+  const og = $derived(regrouped?.o ?? null);
+  const groups = $derived(
+    og ? groupsOf(og, everyAsset).map((g) => (regrouped!.names ? { ...g, label: regrouped!.names[g.id]! } : g)) : [],
+  );
+  const place = $derived(og ? clusterPlace(og, 3) : new Float32Array(0));
   /** A point's size is the events on its asset over the whole period, so it does not change as the replay plays. */
   const size = $derived.by(() => {
     const values = new Float32Array(o?.count ?? 0);
-    for (const s of steps) if (s.node >= 0 && s.kind !== "hit") values[s.node]!++;
+    for (const s of log) if (s.node >= 0) values[s.node]!++;
     return { label: "events in the period", values, largest: values.reduce((most, v) => Math.max(most, v), 0) };
   });
   /** The asset chosen on the points, or -1; what is chosen replaces the lists beside the map with its own events. */
   let picked = $state(-1);
-  /** The type, tag or group by meaning chosen, with its assets; an asset chosen on the points comes first. */
+  /** The type, tag or group chosen, with its assets; an asset chosen on the points comes first. */
   const chosen = $derived.by(() => {
     if (picked >= 0) return null;
     const group = groups.find((g) => g.key === selected);
-    if (group) return { name: group.label, kind: "Group by meaning", members: group.members };
+    if (group) return { name: group.label, kind: `Group by ${grouping}`, members: group.members };
     for (const b of branches) {
       if (b.key === selected) return { name: b.label, kind: "Asset type", members: b.members };
       const leaf = b.leaves.find((l) => l.key === selected);
@@ -178,8 +234,11 @@
     picked = -1;
     selected = selected === key ? "" : key;
   };
-  /** The feedback given so far, the latest first. */
-  const feedbackSoFar = $derived(steps.filter((s) => s.kind === "feedback" && s.t <= clock).reverse());
+  /** The feedback given so far: the negative first, for it is what to act on, and the latest first in each. */
+  const feedback = $derived.by(() => {
+    const given = log.filter((s) => s.kind === "feedback" && s.t <= clock).reverse();
+    return [...given.filter((s) => s.signal === "negative"), ...given.filter((s) => s.signal !== "negative")];
+  });
   /** The type colour of an asset: one of the map's eight families. */
   const colourOf = (i: number) => `--map-${o!.family[i]! + 1}`;
   /** The assets used so far, the same set while no new asset is used, so the points are redrawn only when one is. */
@@ -199,7 +258,8 @@
         }))
       : [],
   );
-  const unplaced = $derived(points && o ? unplacedEvents(steps, clock, (node) => o!.group[node]! >= 0) : null);
+  /** The events so far on assets the map does not draw, or that are no longer in the library. */
+  const offMap = $derived(unplacedEvents(steps, clock, (node) => (points ? og!.group[node]! >= 0 : keysOf.has(node))));
   /** The families of the assets on the map, for its key. */
   const familiesShown = $derived(
     o
@@ -220,14 +280,19 @@
     }
     return buildOverview(payload);
   }
-  async function load() {
+  /** The time in the address, when it is in the period; or the period's end, with every figure full. */
+  function opensAt() {
+    const at = Date.parse(query.get("at") ?? "");
+    return at > start && at < end ? at : end;
+  }
+  async function load(since: Period) {
     const mine = ++generation;
     loading = true;
-    error = "";
+    error = null;
     pause();
     try {
       overviewOnce ??= readOverview();
-      const [built, events] = await Promise.all([overviewOnce, api("/events", { since: period })]);
+      const [built, events] = await Promise.all([overviewOnce, api("/events", { since })]);
       if (mine !== generation) return;
       if (!built) return;
       unavailable = events.available === false ? "There is nothing to replay yet." : "";
@@ -235,34 +300,34 @@
       allSteps = replaySteps(events.events, new Map(built.ref.map((ref, i) => [ref, i])));
       range = events.window;
       truncated = events.truncated;
-      clock = Date.parse(events.window.until);
+      clock = opensAt();
     } catch (cause) {
       overviewOnce = null;
-      if (mine === generation) error = (cause as Error).message;
+      if (mine === generation) error = cause;
     } finally {
       if (mine === generation) loading = false;
     }
   }
   $effect(() => {
-    void period;
-    void load();
+    const since = period;
+    untrack(() => void load(since));
   });
 
-  function seek(t: number) {
-    clock = Math.max(start, Math.min(end, t));
-  }
   let ticking = 0;
   let lastTick = 0;
   function tick(now: number) {
     const dt = Math.min(64, now - lastTick);
     lastTick = now;
     clock = advance(clock, dt, start, end, speed);
-    if (clock >= end) playing = false;
+    if (clock >= end) {
+      playing = false;
+      keep();
+    }
     ticking = playing ? requestAnimationFrame(tick) : 0;
   }
   /** Play starts from the beginning when the playhead is at the end, which is where the replay opens. */
   function play() {
-    if (clock >= end) seek(start);
+    if (clock >= end) clock = start;
     playing = true;
     cancelAnimationFrame(ticking);
     lastTick = performance.now();
@@ -272,151 +337,242 @@
     playing = false;
     cancelAnimationFrame(ticking);
   }
-  onDestroy(pause);
+  onDestroy(() => {
+    pause();
+    clearTimeout(keeping);
+  });
 
-  // ---- The timeline: click or drag to move the playhead ----
+  // The timeline's own units, stretched over whatever room it has.
   const W = 960;
   const H = 120;
-  let dragging = false;
-  function seekAt(event: PointerEvent) {
-    const box = (event.currentTarget as SVGSVGElement).getBoundingClientRect();
-    pause();
-    seek(start + ((event.clientX - box.left) / box.width) * span);
-  }
   /** The rings in the key, in a word each: a ring marks the asset of the event the playhead is on. */
   const RING_NAMES = { read: "Read", hit: "Search result", up: "Liked", down: "Disliked" } as const;
-  /** A list in the panel shows its first few rows, so the panel ends above the timeline; Show all opens it. */
+  /** Each list beside the map shows its first few rows, so all four are in view; how many more is kept by list. */
   const SHORT = 4;
-  let opened = $state<Record<string, boolean>>({});
-  const capped = <T,>(list: readonly T[], id: string) => (opened[id] ? list : list.slice(0, SHORT));
-  const playheadX = $derived(span ? ((clock - start) / span) * W : W);
+  let shown = $state<Record<string, number>>({});
+  /** An asset by its path in its bundle, or by its whole ref when that is all there is. */
+  const short = (ref: string) => ref.split("//").at(-1) ?? ref;
+  const assetHref = (ref: string) => appHref(searchHref(new URLSearchParams(), ref));
 </script>
 
-{#snippet more(total: number, id: string)}{#if total > SHORT}<button
-      class="link"
-      onclick={() => (opened = { ...opened, [id]: !opened[id] })}
-      >{opened[id] ? "Show fewer" : `Show all ${total.toLocaleString()}`}</button
-    >{/if}{/snippet}
+{#snippet more(id: string, total: number, limit: number, one: string, many?: string)}
+  {#if total > limit}<ShowMore
+      bind:shown={() => shown[id] ?? limit, (n) => (shown[id] = n)}
+      {total}
+      {one}
+      {many}
+    />{/if}
+{/snippet}
+{#snippet asset(ref: string)}<a href={assetHref(ref)} title={ref}
+    >{#each short(ref).split("/") as part, k}{#if k}/<wbr />{/if}{part}{/each}</a
+  >{/snippet}
+{#snippet when(t: number)}<time
+    class="fig"
+    datetime={new Date(t).toISOString()}
+    title={exactDate(new Date(t).toISOString())}>{span > DAY && !phone.current ? dayText(t) : timeText(t)}</time
+  >{/snippet}
+{#snippet said(step: ReplayStep)}{@const event = describe(step)}{event.text}{#if event.ref}{" "}{@render asset(
+      event.ref,
+    )}{/if}{/snippet}
 <section class="replay" aria-label="Activity replay" aria-busy={loading}>
+  <div class="toolbar replay-tools">
+    <select
+      aria-label="Period"
+      bind:value={() => period, (value) => set({ period: value === "24h" ? null : value, at: null })}
+      >{#each PERIODS as [value, name]}<option {value}>{name}</option>{/each}</select
+    >
+    <select aria-label="Events by" bind:value={() => everyone, (all) => set({ by: all ? "all" : null })}
+      ><option value={false}>My events</option><option value={true}>All events</option></select
+    >
+    {#if log.length && !error && !unavailable && !phone.current}<div class="toolbar how">
+        <Segmented
+          label="Map drawing"
+          options={[
+            { value: "2d", label: "2D", title: "The asset types and the tags their assets carry most" },
+            { value: "3d", label: "3D", title: "Every asset as a point, in 3D" },
+          ]}
+          bind:value={() => (points ? "3d" : "2d"), (value) => set({ drawing: value === "3d" ? value : null })}
+        />
+        <button
+          class="btn-secondary panel-toggle"
+          aria-expanded={panel.open}
+          aria-label={panel.open ? "Hide panel" : "Show panel"}
+          title={panel.open ? "Hide panel" : "Show panel"}
+          onclick={() => (panel.open = !panel.open)}><Icon name="panel-right" /></button
+        >
+      </div>{/if}
+  </div>
   {#if error}<ErrorBlock
       title="The replay could not load"
       {error}
       retry={() => {
         overviewOnce = null;
-        void load();
+        void load(period);
       }}
-    />{/if}
-  {#if loading}<Loading label="Loading activity…" rows={8} />{/if}
-  {#if unavailable && !loading}<div class="notice" role="status">{unavailable}</div>{/if}
-  {#if o && range && !unavailable}
-    <div class="replay-body" class:alone={!sideOpen}>
-      <div class="replay-map">
-        <button
-          class="panel-toggle"
-          aria-expanded={sideOpen}
-          aria-label={sideOpen ? "Hide panel" : "Show panel"}
-          title={sideOpen ? "Hide panel" : "Show panel"}
-          onclick={() => (sideOpen = sideRemembered = !sideOpen)}><Icon name="panel-right" /></button
-        >
-        <div class="stage-tools">
-          <Segmented
-            label="Map drawing"
-            options={[
-              { value: "2d", label: "2D" },
-              { value: "3d", label: "3D" },
-            ]}
-            bind:value={() => drawing, draw}
-          />
-          <select aria-label="Period" bind:value={period}
-            >{#each PERIODS as [value, name]}<option {value}>{name}</option>{/each}</select
-          >
-          <select class="whose" aria-label="Events by" bind:value={everyone}
-            ><option value={false}>Your events</option><option value={true}
-              >Everyone's events (you, agents, automation)</option
-            ></select
-          >
+    />
+  {:else if unavailable}<p class="notice" role="status">{unavailable}</p>
+  {:else if !o || !range}<Loading label="Loading activity…" rows={8} />
+  {:else if !log.length}{#if !loading}<Empty
+        text={everyone || !allSteps.length
+          ? "No searches, reads or feedback in this period."
+          : "None of the events in this period are yours."}
+        >{#if !everyone && allSteps.length}<button class="btn-secondary" onclick={() => set({ by: "all" })}
+            >Show all events</button
+          >{/if}</Empty
+      >{/if}
+  {:else if phone.current}
+    {#each byDay(latest(log.length, shown.log ?? 30)) as day (day.name)}<section class="day">
+        <h2>{day.name}</h2>
+        <ol class="rows">
+          {#each day.steps as step}<li>
+              <span class="what">{@render said(step)}</span>{@render when(step.t)}
+            </li>{/each}
+        </ol>
+      </section>{/each}
+    {@render more("log", log.length, 30, "event")}
+    {#if cutNote}<p class="muted small">{cutNote}</p>{/if}
+  {:else}
+    <div class="replay-body" class:alone={!panel.open} class:stale={loading}>
+      <div class="stage">
+        <div class="player">
+          <div class="picture">
+            {#if points}
+              <SimilarityMap
+                o={og!}
+                {place}
+                {size}
+                describe={(i) =>
+                  size.values[i] ? `${eventsText(size.values[i]!)} in the period` : "no events in the period"}
+                scope={everyAsset}
+                {groups}
+                {colourOf}
+                {lit}
+                {picked}
+                {selected}
+                onPick={(i) => {
+                  selected = "";
+                  picked = picked === i ? -1 : i;
+                }}
+                onGroup={choose}
+                emphasis={pulses}
+                label={`The library's assets as points, in groups by ${grouping}. An asset used so far is in its type's colour, the rest are faint, and an asset an event has just touched is ringed. The lists beside it have the same events.`}
+              >
+                {#snippet legend()}
+                  <ul class="key" aria-label="Key to the 3D map">
+                    {#each familiesShown as family}<li>
+                        <span class="dot" style={`background:var(--map-${family.k + 1})`}></span>{family.label}
+                      </li>{/each}
+                    <li><span class="dot faint"></span>Not used yet</li>
+                  </ul>
+                  <ul class="key" aria-label="Key to the rings">
+                    <li>Ring: the event playing</li>
+                    {#each PULSES as pulse}<li>
+                        <span class="ring" style={`border-color:var(${pulse.token})`}></span>{RING_NAMES[pulse.id]}
+                      </li>{/each}
+                  </ul>
+                {/snippet}
+              </SimilarityMap>
+            {:else}
+              <MindMap
+                {branches}
+                rootLabel="Library"
+                rootFigure={eventsText(branches.reduce((sum, b) => sum + (counts.get(b.key) ?? 0), 0))}
+                figure={(_, key) => eventsText(counts.get(key) ?? 0)}
+                bar={(_, key) => [{ n: counts.get(key) ?? 0, token: "--accent" }]}
+                scale={most}
+                {selected}
+                appeared={(key) => (counts.get(key) ?? 0) > 0}
+                onSelect={choose}
+                pulse={playing ? counts : null}
+                label="The library mind map: its asset types and the tags their assets carry most, each with the number of events on it so far. The lists beside it have the same events."
+              />
+            {/if}
+          </div>
+          <div class="timeline">
+            <div class="toolbar transport">
+              {#if playing}<button
+                  class="btn-primary"
+                  onclick={() => {
+                    pause();
+                    keep();
+                  }}>Pause</button
+                >{:else}<button
+                  class="btn-primary"
+                  title={`${playText(speed)}. Click or drag the timeline to move the playhead.`}
+                  onclick={play}
+                  disabled={loading}>{clock >= end ? "Play from start" : "Play"}</button
+                >{/if}
+              <select aria-label="Speed" bind:value={speed}
+                >{#each SPEEDS as option}<option value={option.value}>{option.label}</option>{/each}</select
+              >
+              <strong class="num">{stampText(clock, span)}</strong>
+              <ul class="key" aria-label="Timeline key">
+                {#each KINDS.filter((k) => timeline.counts.some((bin) => bin[k.id])) as k}<li>
+                    <span class="swatch" style={`background:var(${k.token})`}></span>{k.label}
+                  </li>{/each}
+              </ul>
+            </div>
+            <div class="scrub">
+              <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+                {#each timeline.counts as bin, b}
+                  {@const x = (b / timeline.counts.length) * W}
+                  {@const bw = W / timeline.counts.length - 1}
+                  {@const played = start + (b + 1) * timeline.width <= clock}
+                  {#each KINDS as k, n}
+                    {@const below = KINDS.slice(0, n).reduce((s, q) => s + bin[q.id], 0)}
+                    {#if bin[k.id]}<rect
+                        {x}
+                        y={H - ((below + bin[k.id]) / timeline.max) * (H - 4)}
+                        width={bw}
+                        height={(bin[k.id] / timeline.max) * (H - 4)}
+                        style={`fill:var(${k.token});opacity:${played ? 1 : 0.35}`}
+                      />{/if}
+                  {/each}
+                {/each}
+              </svg>
+              <span class="playhead" style={`inset-inline-start:${span ? ((clock - start) / span) * 100 : 100}%`}
+              ></span>
+              <input
+                type="range"
+                min={start}
+                max={end}
+                step={SCRUB_STEP}
+                value={clock}
+                aria-label="Playhead"
+                aria-valuetext={stampText(clock, span)}
+                oninput={(event) => {
+                  pause();
+                  clock = scrubTime(Number(event.currentTarget.value), end);
+                  keep();
+                }}
+              />
+            </div>
+            <div class="ticks num"><span>{axis[0]}</span><span>{axis[2]}</span></div>
+          </div>
         </div>
-        {#if points}
-          {#if groups.length}
-            <SimilarityMap
-              {o}
-              {place}
-              {size}
-              describe={(i) =>
-                `${FAMILIES[o!.family[i]!]!.label}${lit.has(i) ? ", used so far" : ""} · ${eventsText(size.values[i]!) || "no events"} in the period`}
-              scope={everyAsset}
-              {groups}
-              {colourOf}
-              {lit}
-              {picked}
-              {selected}
-              onPick={(i) => {
-                selected = "";
-                picked = picked === i ? -1 : i;
-              }}
-              onGroup={choose}
-              emphasis={pulses}
-              label="The library's assets as points, in groups by meaning, groups alike in meaning near each other. An asset used so far is in its type's colour, the rest are faint, and an asset an event has just touched is ringed. The log beside it lists the same events."
-            >
-              {#snippet legend()}
-                <ul class="key" aria-label="Key to the 3D map">
-                  <li class="cap">Used, by type:</li>
-                  {#each familiesShown as family}<li>
-                      <span class="dot" style={`background:var(--map-${family.k + 1})`}></span>{family.label}
-                    </li>{/each}
-                  <li><span class="dot faint"></span>Not used yet</li>
-                  <li class="cap">Ring = current event:</li>
-                  {#each PULSES as pulse}<li>
-                      <span class="ring" style={`border-color:var(${pulse.token})`}></span>{RING_NAMES[pulse.id]}
-                    </li>{/each}
-                </ul>
-              {/snippet}
-            </SimilarityMap>
-            {#if unplaced && (unplaced.notOnMap || unplaced.notListed)}<p class="muted small" role="status">
-                {plural(unplaced.notOnMap + unplaced.notListed, "event")} so far
-                {unplaced.notOnMap + unplaced.notListed === 1 ? "is" : "are"} for assets that are not on this map.
-              </p>{/if}{:else}<p class="notice">
-              No stored embeddings, so assets cannot be placed by meaning and the 3D map cannot be drawn: {steps
-                .filter((s) => s.t <= clock && s.kind !== "hit" && s.ref)
-                .length.toLocaleString()} events so far touched assets. Build the index with embeddings, or use Tags.
-            </p>{/if}
-        {:else}
-          <MindMap
-            {branches}
-            rootLabel="Library"
-            rootFigure={eventsText(branches.reduce((sum, b) => sum + (counts.get(b.key) ?? 0), 0))}
-            figure={(_, key) => eventsText(counts.get(key) ?? 0)}
-            bar={(_, key) => [{ n: counts.get(key) ?? 0, token: "--accent" }]}
-            scale={most}
-            {selected}
-            appeared={(key) => (counts.get(key) ?? 0) > 0}
-            onSelect={choose}
-            pulse={playing ? counts : null}
-            label="The library mind map: its asset types and the tags their assets carry most, each with the number of events on it so far. The log beside it lists the same events."
-          />
-          {#if offMap}<p class="muted small">
-              {offMap.toLocaleString()} events so far touched assets under none of the tags drawn, or no longer in the library.
-            </p>{/if}
-        {/if}
+        {#if offMap}<p class="muted small caveat">
+            {plural(offMap, "event")}
+            {offMap === 1 ? "is" : "are"} not on this map.
+          </p>{/if}
+        {#if points && grouping === "type"}<p class="muted small caveat">
+            Grouping by meaning needs embeddings.
+            <a href={appHref("/settings/config?section=embedding-settings")}>Set up embeddings</a>
+          </p>{/if}
+        {#if cutNote}<p class="muted small caveat">{cutNote}</p>{/if}
       </div>
-      {#if sideOpen}<aside class="replay-side" aria-label="Details">
+      {#if panel.open}<aside class="replay-side" aria-label="Details">
           {#if picked >= 0 || chosen}
-            {@const count = eventsText(chosenEvents.filter((s) => s.kind !== "hit").length) || "no events"}
-            <header class="panel-head">
+            <header>
               <div>
                 <h2>{picked >= 0 ? o.path(picked) : chosen!.name}</h2>
-                <p>
+                <p class="muted">
                   {picked >= 0
-                    ? `${FAMILIES[o.family[picked]!]!.label} · ${count}`
-                    : `${chosen!.kind} · ${chosen!.members.length.toLocaleString()} assets · ${count}`}
+                    ? FAMILIES[o.family[picked]!]!.label
+                    : `${chosen!.kind} · ${plural(chosen!.members.length, "asset")}`}
                 </p>
               </div>
-              {#if picked >= 0}<a
-                  class="btn btn-secondary"
-                  href={appHref(searchHref(new URLSearchParams(), o.ref[picked]!))}>Open</a
-                >{/if}
               <button
-                class="icon-btn"
+                class="btn-quiet close"
                 aria-label="Close"
                 title="Back to the lists"
                 onclick={() => {
@@ -426,231 +582,252 @@
               >
             </header>
             <section>
-              <h3>Events <span>When</span></h3>
+              {#if picked >= 0}<p><a class="btn btn-secondary" href={assetHref(o.ref[picked]!)}>Open</a></p>{/if}
+              <h3>Events <span>{eventsText(chosenEvents.filter((s) => s.kind !== "hit").length)}</span></h3>
               <ol class="rows">
-                {#each capped(chosenEvents, "chosen") as step}<li>
+                {#each chosenEvents.slice(0, shown.chosen ?? 14) as step}<li>
                     <span class="what"
-                      >{step.kind === "hit"
-                        ? "returned by a search"
-                        : step.kind === "show"
-                          ? "read"
-                          : step.kind === "feedback"
-                            ? `${step.signal ?? ""} feedback`
-                            : step.eventType}{#if picked < 0 && step.node >= 0}{" · "}<a
-                          href={appHref(searchHref(new URLSearchParams(), o.ref[step.node]!))}>{o.path(step.node)}</a
-                        >{/if}</span
-                    >
-                    <span class="fig">{stampText(step.t, span)}</span>
-                  </li>{:else}<li class="muted">None</li>{/each}
+                      >{#if picked >= 0}{describe(step).text.replace(/ on$/, "")}{:else}{@render said(step)}{/if}</span
+                    >{@render when(step.t)}
+                  </li>{:else}<li class="muted">None yet</li>{/each}
               </ol>
-              {@render more(chosenEvents.length, "chosen")}
+              {@render more("chosen", chosenEvents.length, 14, "event")}
             </section>
           {:else}
-            {@const misses = totals.misses}
-            {@const feedback = [
-              ...feedbackSoFar.filter((s) => s.signal === "negative"),
-              ...feedbackSoFar.filter((s) => s.signal !== "negative"),
-            ]}
             <section>
-              <h3>
+              <h2>
                 Searches with no results
                 <span>{totals.foundNothing.toLocaleString()} of {totals.searches.toLocaleString()}</span>
-              </h3>
+              </h2>
               <ul class="rows">
-                {#each capped(misses, "misses") as [query, count]}<li>
-                    <span class="what" title={query}>{query}</span>
-                    <a href={appHref(`/library/search?${new URLSearchParams([["q", query]])}`)}>Search again</a>
-                    <a href={appHref("/library/files")}>Create</a>
-                    <span class="fig">{count}×</span>
+                {#each totals.misses.slice(0, shown.misses ?? SHORT) as [words, count]}<li>
+                    {#if words === NO_QUERY}<span class="what muted">{words}</span>{:else}<a
+                        class="what"
+                        href={appHref(`/library/search?${new URLSearchParams([["q", words]])}`)}
+                        title="Search again, and create the asset when it is still missing">{words}</a
+                      >{/if}{#if count > 1}<span class="fig">{count.toLocaleString()} times</span>{/if}
                   </li>{:else}<li class="muted">None</li>{/each}
               </ul>
-              {@render more(misses.length, "misses")}
+              {@render more("misses", totals.misses.length, SHORT, "search", "searches")}
             </section>
             <section>
-              <h3>Feedback <span>{totals.negative} negative, {totals.positive} positive</span></h3>
+              <h2>
+                Feedback
+                <span
+                  >{[
+                    totals.negative ? `${totals.negative.toLocaleString()} negative` : "",
+                    totals.positive ? `${totals.positive.toLocaleString()} positive` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}</span
+                >
+              </h2>
               <ol class="rows">
-                {#each capped(feedback, "feedback") as step}<li>
-                    <span class="sign" data-signal={step.signal}>{step.signal === "negative" ? "−" : "+"}</span>
-                    {#if step.ref}<a class="what" href={appHref(searchHref(new URLSearchParams(), step.ref))}
-                        >{step.node >= 0 ? o.path(step.node) : step.ref}</a
-                      >{:else}<span class="what">an asset</span>{/if}
-                    <span class="fig">{stampText(step.t, span)}</span>
+                {#each feedback.slice(0, shown.feedback ?? SHORT) as step}<li>
+                    <span class="sign" data-signal={step.signal} aria-hidden="true"
+                      >{step.signal === "negative" ? "−" : "+"}</span
+                    ><span class="what"
+                      ><span class="sr-only">{step.signal === "negative" ? "Negative: " : "Positive: "}</span
+                      >{#if step.ref}{@render asset(step.ref)}{:else}an asset{/if}</span
+                    >{@render when(step.t)}
                   </li>{:else}<li class="muted">None</li>{/each}
               </ol>
-              {@render more(feedback.length, "feedback")}
+              {@render more("feedback", feedback.length, SHORT, "rating")}
             </section>
             <section>
-              <h3>Most used <span>Events</span></h3>
+              <h2>Most used</h2>
               <ol class="rows">
                 {#each mostUsed as row}<li>
-                    <a class="what" href={appHref(searchHref(new URLSearchParams(), row.ref))}>{o.path(row.node)}</a>
-                    <span class="fig">{row.count}</span>
+                    <span class="what">{@render asset(row.ref)}</span><span class="fig">{eventsText(row.count)}</span>
                   </li>{:else}<li class="muted">None</li>{/each}
               </ol>
             </section>
             <section>
-              <h3>Latest events <span>When</span></h3>
+              <h2>Latest events</h2>
               <ol class="rows">
-                {#each capped(recent, "recent") as step}<li>
-                    <span class="kind" data-kind={step.kind === "search" && step.results === 0 ? "miss" : step.kind}
-                    ></span>
-                    <span class="what" title={describe(step)}>{describe(step)}</span>
-                    <span class="fig">{stampText(step.t, span)}</span>
+                {#each latest(soFar, shown.recent ?? SHORT) as step}<li>
+                    <span class="dot kind" style={`background:var(${KINDS.find((k) => k.id === kindOf(step))!.token})`}
+                    ></span><span class="what">{@render said(step)}</span>{@render when(step.t)}
                   </li>{:else}<li class="muted">None</li>{/each}
               </ol>
-              {@render more(recent.length, "recent")}
+              {@render more("recent", soFar, SHORT, "event")}
             </section>
           {/if}
-          {#if cutNote}<p class="muted note">{cutNote}</p>{/if}
         </aside>{/if}
     </div>
-    {#if !steps.length}<p>No searches, reads or feedback recorded in this period.</p>{/if}
   {/if}
-  <div class="timeline">
-    <div class="transport">
-      {#if playing}<button class="btn-primary" onclick={pause}>Pause</button>{:else}<button
-          class="btn-primary"
-          title={`${playText(speed)}. Click or drag the timeline to move the playhead.`}
-          onclick={play}
-          disabled={!steps.length || loading}>{clock >= end ? "Play from start" : "Play"}</button
-        >{/if}
-      <select aria-label="Speed" bind:value={speed}
-        >{#each SPEEDS as option}<option value={option.value}>{option.label}</option>{/each}</select
-      >
-      <div class="now">
-        <strong>{range ? stampText(clock, span) : "–"}</strong>
-      </div>
-    </div>
-    {#if o && range && !unavailable}
-      <div class="track">
-        <div class="scrub">
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <svg
-            viewBox={`0 0 ${W} ${H}`}
-            preserveAspectRatio="none"
-            aria-hidden="true"
-            onpointerdown={(e) => {
-              dragging = true;
-              (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
-              seekAt(e);
-            }}
-            onpointermove={(e) => dragging && seekAt(e)}
-            onpointerup={() => (dragging = false)}
-          >
-            {#each timeline.counts as bin, b}
-              {@const x = (b / timeline.counts.length) * W}
-              {@const bw = W / timeline.counts.length - 1}
-              {@const played = start + (b + 1) * timeline.width <= clock}
-              {#each KINDS as k, n}
-                {@const below = KINDS.slice(0, n).reduce((s, q) => s + bin[q.id], 0)}
-                {#if bin[k.id]}<rect
-                    {x}
-                    y={H - ((below + bin[k.id]) / timeline.max) * (H - 4)}
-                    width={bw}
-                    height={(bin[k.id] / timeline.max) * (H - 4)}
-                    style={`fill:var(${k.token});opacity:${played ? 1 : 0.35}`}
-                  />{/if}
-              {/each}
-            {/each}
-            <line class="playhead" x1={playheadX} x2={playheadX} y1="0" y2={H} />
-          </svg>
-          <input
-            type="range"
-            min={start}
-            max={end}
-            step={SCRUB_STEP}
-            value={clock}
-            aria-label="Playhead"
-            aria-valuetext={stampText(clock, span)}
-            oninput={(event) => {
-              pause();
-              seek(scrubTime(Number(event.currentTarget.value), end));
-            }}
-          />
-        </div>
-        <div class="ticks">
-          <span>{axis[0]}</span>
-          <ul class="kinds" aria-label="Timeline key">
-            {#each KINDS.filter((k) => timeline.counts.some((bin) => bin[k.id])) as k}<li>
-                <span class="swatch" style={`background:var(${k.token})`}></span>{k.label}
-              </li>{/each}
-            <li class="muted">Tallest bar = {plural(timeline.max, "event")}</li>
-          </ul>
-          <span>{axis[2]}</span>
-        </div>
-      </div>
-    {/if}
-  </div>
 </section>
 
 <style>
   .replay {
-    margin-block-start: 0;
+    /* The map and its timeline take all the window has left under the header and the row of controls. */
+    --player-size: max(420px, calc(100dvh - var(--frame-h) - var(--control-height-small) - 7.875rem));
+    margin: 0;
   }
-  /* The timeline is one strip: Play, the speed and the playhead's time beside the bars they act on. */
-  .transport,
-  .stage-tools {
-    --control-height: var(--control-height-small);
-  }
-  .transport {
-    display: flex;
+  .replay-tools {
     gap: var(--space-2);
-    align-items: start;
+    margin-block-end: var(--space-3);
   }
-  /* Wide enough for "Play" and "Pause" alike, so the row does not shift; "Play from start" takes what it needs. */
-  .transport :global(button) {
-    min-inline-size: 64px;
-    padding-inline: var(--space-3);
-    white-space: nowrap;
-  }
-  .stage-tools select {
+  .replay-tools select,
+  .transport select {
+    inline-size: auto;
     padding-inline-start: var(--space-2);
   }
-  .whose {
-    flex: 0 1 148px;
-    min-inline-size: 104px;
+  .how {
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+    margin-inline-start: auto;
   }
-  .now {
-    min-inline-size: 5.5rem;
-    font-size: var(--text-s);
-    font-variant-numeric: tabular-nums;
-    line-height: var(--control-height);
+  .panel-toggle {
+    inline-size: var(--control-height-small);
+    padding: 0;
   }
-  /* The bars stand beside the buttons; the slider and the dates run the strip's whole width under both. */
-  .track {
-    display: contents;
+  .replay-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    gap: var(--space-3);
+    align-items: start;
   }
-  .scrub {
+  .replay-body.alone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Another period is being read: what is drawn is still the last one's. */
+  .replay-body.stale {
+    opacity: 0.5;
+  }
+  /* The map and its timeline are one card. It stays in view while the lists beside it scroll with the page. */
+  .stage {
+    position: sticky;
+    inset-block-start: calc(var(--top-inset) + var(--space-2));
     min-inline-size: 0;
   }
-  .key {
+  .player {
+    display: flex;
+    flex-direction: column;
+    min-block-size: var(--player-size);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .picture {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    min-inline-size: 0;
+    --stage-size: calc(var(--player-size) - 8rem);
+  }
+  .picture > :global(.mind-map) {
+    margin-block: var(--space-3);
+    padding-inline: var(--space-3);
+  }
+  .timeline {
     display: grid;
-    grid-template-columns: max-content max-content;
-    gap: 0 var(--space-4);
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-block-start: 1px solid var(--border);
+  }
+  .transport {
+    gap: var(--space-2) var(--space-3);
+  }
+  .transport button {
+    min-inline-size: 5rem;
+  }
+  .transport strong {
+    font-size: var(--text-s);
+  }
+  .transport .key {
+    margin-inline-start: auto;
+  }
+  /* The slider lies over the bars, unseen: a click or a drag anywhere on them moves it, and the line shows where it is. */
+  .scrub {
+    position: relative;
+    block-size: var(--control-height);
+    border-block-end: 1px solid var(--border-strong);
+  }
+  .scrub:focus-within {
+    border-radius: var(--radius-xs);
+    box-shadow: var(--focus-halo);
+  }
+  .scrub svg {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+  .playhead {
+    position: absolute;
+    inset-block: 0;
+    inline-size: 2px;
+    translate: -50% 0;
+    background: var(--text);
+    pointer-events: none;
+  }
+  .playhead::after {
+    content: "";
+    position: absolute;
+    inset-block-end: calc(-1 * var(--space-1));
+    inset-inline-start: 50%;
+    inline-size: var(--space-3);
+    block-size: var(--space-3);
+    border-radius: 50%;
+    translate: -50% 0;
+    background: var(--text);
+  }
+  .scrub input {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+    margin: 0;
+    padding: 0;
+    opacity: 0;
+    appearance: none;
+    cursor: ew-resize;
+  }
+  /* A thumb of no width, so the slider's place under the pointer is the pointer's. */
+  .scrub input::-webkit-slider-thumb {
+    appearance: none;
+    inline-size: 1px;
+    block-size: var(--control-height);
+  }
+  .scrub input::-moz-range-thumb {
+    inline-size: 1px;
+    block-size: var(--control-height);
+    border: 0;
+  }
+  .ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
     margin: 0;
     padding: 0;
     list-style: none;
+    font-size: var(--text-s);
+    color: var(--muted);
   }
   .key li {
     display: flex;
     gap: var(--space-2);
     align-items: center;
-    block-size: 20px;
-    white-space: nowrap;
   }
-  .key .cap {
-    grid-column: 1 / -1;
-    font-weight: var(--weight-strong);
-  }
-  .key .cap:not(:first-child) {
-    margin-block-start: var(--space-1);
-  }
+  .swatch,
   .dot,
   .ring {
     flex: none;
     inline-size: 10px;
     block-size: 10px;
     border-radius: 50%;
+  }
+  .swatch {
+    border-radius: var(--radius-xs);
   }
   .dot {
     background: var(--text);
@@ -662,252 +839,78 @@
     box-sizing: border-box;
     border: 2px solid;
   }
-  /* The timeline stays at the foot of the window, so the playhead is in view with the map whatever is scrolled. */
-  .timeline {
-    position: sticky;
-    inset-block-end: var(--bottom-inset);
-    z-index: 4;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--space-1) var(--space-3);
-    align-items: center;
-    padding: var(--space-1) var(--space-3);
-    border: 1px solid var(--border);
-    background: var(--surface);
-    margin-block-start: var(--space-2);
-  }
-  .timeline svg {
-    display: block;
-    inline-size: 100%;
-    block-size: var(--control-height-small);
-    cursor: ew-resize;
-    touch-action: none;
-  }
-  .playhead {
-    stroke: var(--text);
-    stroke-width: 2;
-    vector-effect: non-scaling-stroke;
-  }
-  /* The slider lies along the foot of the bars it scrubs: the same playhead, for the keyboard. */
-  .ticks {
-    grid-column: 1 / -1;
-  }
-  .timeline input {
-    display: block;
-    inline-size: 100%;
-    block-size: 12px;
-    margin: 0;
-    accent-color: var(--accent);
-  }
-  .kinds {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    gap: var(--space-1) var(--space-4);
-  }
-  .kinds li {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-  }
-  .swatch {
-    inline-size: 10px;
-    block-size: 10px;
-    border-radius: var(--radius-xs);
-    flex: none;
-  }
-  .ticks {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0 var(--space-2);
-    min-block-size: 16px;
-    font-size: var(--text-xs);
-    color: var(--muted);
-  }
-  .replay-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 20rem;
-    gap: var(--space-2);
-    /* The timeline and the map fit one window together. */
-    --stage-size: max(260px, calc(100vh - 224px));
-    align-items: start;
-  }
-  .replay-body.alone {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .replay-map {
-    position: relative;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    min-inline-size: 0;
-    min-block-size: calc(var(--stage-size) + 2px);
-    display: flex;
-    flex-direction: column;
-  }
-  /* The mind map stands in the middle of the room the points would fill. */
-  .replay-map > :global(.mind-map) {
-    margin-block: auto;
-  }
-  /* The drawing switch and what is replayed sit on the map; over the tags, which have no spare corner, above them.
-     The row never wraps: it leaves the corner to the panel's button. */
-  .stage-tools {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    padding: var(--space-1) var(--space-7) var(--space-1) var(--space-2);
-  }
-  .replay-map:has(:global(.stage-3d)) .stage-tools {
-    position: absolute;
-    inset-block-start: var(--space-2);
-    inset-inline-start: var(--space-2);
-    z-index: 3;
-    inline-size: fit-content;
-    max-inline-size: calc(100% - 52px);
-    padding: var(--space-1);
-    background: color-mix(in srgb, var(--surface) 94%, transparent);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-small);
-  }
-  /* The panel's button holds the map's top corner beside the panel, open or closed. */
-  .panel-toggle {
-    position: absolute;
-    inset-block-start: var(--space-2);
-    inset-inline-end: var(--space-2);
-    z-index: 3;
-    display: grid;
-    place-items: center;
-    inline-size: var(--control-height-small);
-    block-size: var(--control-height-small);
-    min-block-size: var(--control-height-small);
-    padding: 0;
-    color: var(--muted);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
-    cursor: pointer;
-  }
-  .panel-toggle[aria-expanded="true"] {
-    color: var(--text);
-    background: var(--surface-2);
-  }
-  .panel-toggle:hover {
-    color: var(--text);
-    border-color: var(--border-strong);
-  }
-  .panel-toggle:focus-visible {
-    box-shadow: var(--focus-halo);
-  }
-  .panel-toggle:active {
-    background: var(--surface-sunk);
-  }
-  .sign {
-    flex: none;
-    inline-size: 1.25rem;
-    font-weight: var(--weight-strong);
-    text-align: center;
-    color: var(--ok);
-  }
-  .sign[data-signal="negative"] {
-    color: var(--fail);
-  }
-  h3 {
-    font-size: var(--text-s);
-    color: var(--muted);
-    margin: 0 0 var(--space-1);
-  }
-  /* The panel beside the map: one bordered column with a header, then sections of one-line rows. */
-  /* It is as tall as the map at most, and scrolls inside that, so nothing of it lies under the timeline. */
+  /* The lists beside the map: one bordered column, a section each. */
   .replay-side {
-    max-block-size: calc(var(--stage-size) + 2px);
-    overflow-y: auto;
+    --control-height: var(--control-height-small);
     min-inline-size: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
+    font-size: var(--text-s);
   }
-  .panel-head {
+  .replay-side :global(.more) {
+    gap: var(--space-2);
+    padding: 0;
+  }
+  .replay-side header {
     display: flex;
     gap: var(--space-2);
     align-items: start;
-    min-block-size: var(--target-min);
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-3);
   }
-  .panel-head div {
+  .replay-side header div {
     flex: 1;
     min-inline-size: 0;
   }
-  .panel-head h2 {
-    margin: 0;
-    font-size: var(--text-s);
-    font-weight: var(--weight-strong);
+  .replay-side header h2 {
+    font-size: var(--text-m);
     overflow-wrap: anywhere;
   }
-  .panel-head p {
+  .replay-side p,
+  .replay-side h2 {
     margin: 0;
-    font-size: var(--text-xs);
-    color: var(--muted);
-  }
-  .panel-head .btn {
-    min-block-size: var(--control-height-small);
-    padding: 2px var(--space-3);
-    font-size: var(--text-s);
-  }
-  .icon-btn {
-    flex: none;
-    display: grid;
-    place-items: center;
-    inline-size: var(--control-height-small);
-    block-size: var(--control-height-small);
-    min-block-size: 0;
-    padding: 0;
-    color: var(--muted);
-    background: none;
-    border: 1px solid transparent;
-    border-radius: var(--radius-xs);
-    cursor: pointer;
-  }
-  .icon-btn:hover {
-    color: var(--text);
-    background: var(--surface-2);
   }
   .replay-side section {
+    display: grid;
+    gap: var(--space-2);
     margin: 0;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+  }
+  .replay-side > * + section {
     border-block-start: 1px solid var(--border);
   }
-  .replay-side > section:first-child {
-    border-block-start: 0;
-  }
+  .replay-side section h2,
   .replay-side h3 {
     display: flex;
     justify-content: space-between;
     gap: var(--space-2);
-    margin: 0 0 var(--space-1);
+    margin: 0;
     font-size: var(--text-s);
     font-weight: var(--weight-strong);
-    color: var(--muted);
   }
+  .replay-side h2 span,
   .replay-side h3 span {
     font-weight: normal;
+    color: var(--muted);
+  }
+  .close {
+    inline-size: var(--control-height-small);
+    padding: 0;
   }
   .rows {
-    list-style: none;
+    display: grid;
+    gap: var(--space-1);
     margin: 0;
     padding: 0;
-    font-size: var(--text-s);
+    list-style: none;
   }
   .rows li {
     display: flex;
     gap: var(--space-2);
     align-items: baseline;
-    padding: 2px 0;
-    line-height: 20px;
     min-inline-size: 0;
   }
   .rows a {
-    flex: none;
     color: var(--link);
     text-decoration: none;
   }
@@ -915,76 +918,74 @@
   .rows a:focus-visible {
     text-decoration: underline;
   }
-  /* A row is one line: a long name or query is cut, and its title has the whole of it. */
-  .rows .what {
-    flex: 1 1 auto;
+  /* A name or a query takes a second line before it is cut. */
+  .what {
+    display: -webkit-box;
+    flex: 1;
     min-inline-size: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .fig {
     flex: none;
-    margin-inline-start: auto;
-    font-size: var(--text-xs);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
-    text-align: end;
-  }
-  button.link {
-    min-block-size: 0;
-    margin-block-start: var(--space-1);
-    padding: 0;
-    font: inherit;
-    font-size: var(--text-s);
-    color: var(--link);
-    background: none;
-    border: 0;
-    cursor: pointer;
-  }
-  button.link:hover {
-    text-decoration: underline;
-  }
-  .note {
-    margin: 0;
-    padding: var(--space-2) var(--space-3);
-    border-block-start: 1px solid var(--border);
-    font-size: var(--text-s);
+    white-space: nowrap;
   }
   .kind {
-    flex: none;
     inline-size: 8px;
     block-size: 8px;
-    border-radius: 50%;
-    background: var(--border-strong);
-    align-self: center;
   }
-  .kind[data-kind="show"] {
-    background: var(--use-2);
+  .sign {
+    flex: none;
+    inline-size: 8px;
+    font-weight: var(--weight-strong);
+    text-align: center;
+    color: var(--ok);
   }
-  .kind[data-kind="search"] {
-    background: var(--accent);
+  .sign[data-signal="negative"] {
+    color: var(--fail);
   }
-  .kind[data-kind="curate"] {
-    background: var(--use-1);
+  .caveat {
+    margin: var(--space-2) 0 0;
   }
-  .kind[data-kind="miss"] {
-    background: var(--fail);
-  }
-  .kind[data-kind="feedback"] {
-    background: var(--ok);
-  }
-  /* The map needs about 1,000 px to be read at full size; below that the lists go under it. */
+  /* Below this the map needs the whole width, and the lists go under it. */
   @media (width < 64rem) {
     .replay-body {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stage {
+      position: static;
     }
   }
   @media (width < 48rem) {
-    .stage-tools,
-    .transport,
-    .kinds {
-      flex-wrap: wrap;
+    .replay-tools {
+      --control-height: 44px;
+      flex-wrap: nowrap;
+      & > select {
+        flex: 1;
+        min-inline-size: 0;
+        font-size: var(--text-m);
+      }
+    }
+    .day {
+      margin: 0 0 var(--space-5);
+    }
+    .day h2 {
+      margin: 0 0 var(--space-1);
+      font-size: var(--text-m);
+    }
+    .day .rows {
+      gap: 0;
+    }
+    .day li {
+      align-items: center;
+      min-block-size: 44px;
+      padding-block: var(--space-1);
+      border-block-start: 1px solid var(--border);
     }
   }
 </style>

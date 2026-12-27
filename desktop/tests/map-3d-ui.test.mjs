@@ -206,6 +206,8 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
   };
   const filters = (page) => page.locator(".show-menu");
   const side = (page) => page.getByRole("complementary", { name: "Details" });
+  /** The first list beside the map: what the filter found. */
+  const listed = (page) => side(page).locator(".rows").first().locator("li");
   const drawing = (page, name) =>
     page.getByRole("group", { name: "Drawing" }).getByRole("button", { name, exact: true });
   /** Where the last group's name is drawn: it moves when the view turns, zooms or resets. */
@@ -242,13 +244,10 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     await expect(side(page).getByRole("heading", { level: 3 })).toContainText("Groups by meaning");
     await expect(side(page).locator(".rows li")).toHaveCount(2);
     await pick(page, "Not linked to anything");
-    await expect(side(page).locator(".read-row")).toHaveText([
-      "knowledge/chain/n83 reads",
-      "knowledge/chain/n93 reads",
-    ]);
+    await expect(listed(page)).toHaveText(["knowledge/chain/n83 reads", "knowledge/chain/n93 reads"]);
     // Both are in the second group: its name says so, and it is the only group listed under them.
-    await expect(page.locator(".stage-3d .group-name", { hasText: "2 unlinked" })).toHaveCount(1);
-    await expect(page.locator(".stage-3d .group-name", { hasText: "0 unlinked" })).toHaveCount(1);
+    await expect(page.locator(".stage-3d .group-name", { hasText: "2 of 5" })).toHaveCount(1);
+    await expect(page.locator(".stage-3d .group-name", { hasText: " of " })).toHaveCount(1);
     const where = side(page).locator("section", { hasText: "By group" });
     await expect(where.locator("li")).toHaveText([/2 of 5$/]);
     // Problems opens on the outdated assets agents are still given; a filter akm has no figures for is not offered.
@@ -259,7 +258,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       "Outdated, unread0",
     ]);
     await expect(filters(page).locator("label:has(input:checked)")).toHaveText("Outdated, still read1");
-    await expect(side(page).locator(".read-row")).toHaveText(["knowledge/chain/n0superseded · 3 reads"]);
+    await expect(listed(page)).toHaveText(["knowledge/chain/n0superseded, 3 reads"]);
     await axe(page);
     // Use opens on what there is to act on: nothing is unread here, so the most read.
     await page.getByRole("button", { name: "Use", exact: true }).click();
@@ -297,11 +296,10 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       await side(page).getByRole("button").first().click();
       await expect(side(page).getByRole("heading", { level: 2 })).toBeVisible();
       await expect(side(page)).toContainText("Group by meaning · 5 assets");
-      const scope = page.getByRole("button", { name: /^Leave / });
-      await expect(scope).toBeVisible();
+      await expect(filters(page).getByText(/^In /)).toHaveCount(1);
       await expect(filters(page).locator("label", { hasText: "Knowledge" })).toHaveText("Knowledge5");
-      await scope.click();
-      await expect(scope).toHaveCount(0);
+      await side(page).getByRole("button", { name: "Close" }).click();
+      await expect(filters(page).getByText(/^In /)).toHaveCount(0);
       await expect(filters(page).locator("label", { hasText: "Knowledge" })).toHaveText("Knowledge10");
       // An asset: choosing it leaves the filters' scope alone and replaces the list with the asset.
       await page.getByRole("button", { name: "Problems", exact: true }).click();
@@ -309,7 +307,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       await page.keyboard.press("ArrowRight");
       await expect(page.locator(".stage-3d .pick-label .ref")).toHaveText("wiki//knowledge/chain/n0");
       await expect(page.locator(".stage-3d .pick-label .value")).toContainText("read 3 times, last 2 days ago");
-      await expect(scope).toHaveCount(0);
+      await expect(filters(page).getByText(/^In /)).toHaveCount(0);
       await expect(side(page).getByRole("heading", { level: 2 })).toHaveText("knowledge/chain/n0");
       await expect(side(page).locator(".wrong")).toContainText(
         "Outdated: superseded. Open it to archive it or fix the link.",
@@ -318,15 +316,16 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
         "href",
         /\/library\/search\?ref=/,
       );
-      await expect(side(page).locator(".figures")).toContainText("read 3 times, last 2 days ago");
-      await expect(side(page).locator(".figures")).toContainText("10 days ago");
+      await expect(side(page).locator(".figures")).toContainText("3, last 2 days ago");
+      // The day the file was changed, with the exact time behind it.
+      await expect(side(page).locator(".figures time")).toHaveAttribute("datetime", used.nodes.modifiedAt[0]);
       // No feedback was given, so none is shown.
       await expect(side(page).locator(".figures")).not.toContainText("Feedback");
       // Problems joins assets only by replacement, contradiction and near-identity, and this one has none of those.
-      await expect(side(page).locator("section", { hasText: "Joined to" })).toHaveCount(0);
+      await expect(side(page).locator("section", { hasText: "Linked to" })).toHaveCount(0);
       await axe(page);
       await side(page).getByRole("button", { name: "Close" }).click();
-      await expect(side(page).locator(".read-row")).toHaveText(["knowledge/chain/n0superseded · 3 reads"]);
+      await expect(listed(page)).toHaveText(["knowledge/chain/n0superseded, 3 reads"]);
       assert.deepEqual(errors, []);
       await page.close();
     },
@@ -335,7 +334,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
   await t.test("size is links in Contents and reads in Use and Problems, with a key on the map", async () => {
     const { page, errors } = await fresh(used);
     await ready(page);
-    const sizeKey = page.locator(".stage-3d .size-key");
+    const sizeKey = page.locator(".stage-key .size-key");
     await expect(sizeKey).toContainText("Size: links");
     await expect(sizeKey.locator("li")).toHaveText(["0", "1", "2"]);
     for (const name of ["Use", "Problems"]) {
@@ -421,7 +420,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     await drawing(page, "3D").click();
     await expect(filters(page).locator("label:has(input:checked)")).toHaveText("Most read10");
     assert.deepEqual(errors, []);
-    await side(page).locator(".read-row a").first().click();
+    await side(page).locator(".rows a").first().click();
     await expect(page).toHaveURL(/\/library\/search\?ref=/);
     await page.goBack();
     await expect(page.locator(".stage-3d canvas")).toBeVisible();
@@ -494,20 +493,20 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
         [],
       );
       // Size is the events on an asset over the period.
-      await expect(replay.locator(".stage-3d .size-key")).toContainText("Size: events in the period");
+      await expect(replay.locator(".stage-key .size-key")).toContainText("Size: events in the period");
       // Choosing a group lists its events, each a link to its asset; closing brings the lists back.
       await replay.locator(".stage-3d .group-name").first().press("Enter");
       const chosen = replay.locator(".replay-side");
       await expect(chosen.getByRole("heading", { level: 2 })).toBeVisible();
-      await expect(chosen).toContainText(/Group by meaning · \d+ assets · /);
+      await expect(chosen).toContainText(/Group by meaning · \d+ assets/);
       await chosen.getByRole("button", { name: "Close" }).click();
       await expect(replay.getByRole("heading", { name: /^Feedback/ })).toBeVisible();
       await expect(replay.locator(".replay-side")).toContainText("knowledge/chain/n2");
       // The key names every mark, and what has no place is counted, not dropped.
       const key = replay.getByRole("list", { name: "Key to the 3D map" });
-      for (const name of ["Used, by type", "Not used yet", "Ring = current event", "Read", "Search result"])
-        await expect(key).toContainText(name);
-      await expect(replay).toContainText(/2 events so far\s+are for assets that are not on this map/);
+      for (const name of ["Knowledge", "Not used yet"]) await expect(key).toContainText(name);
+      await expect(replay.getByRole("list", { name: "Key to the rings" })).toContainText("Search result");
+      await expect(replay).toContainText(/2 events\s+are not on this map\./);
       // Play runs in 3D, with no errors, and pauses.
       await replay.getByRole("button", { name: /^Play/ }).click();
       await expect(replay.getByRole("button", { name: "Pause" })).toBeVisible();

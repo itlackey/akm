@@ -94,8 +94,10 @@
     };
   });
   afterNavigate((navigation) => {
-    // The page opened, by its name in the usage counts (lib/usage-pages.ts); a failed count is not the person's concern.
-    void apiPost("/desktop/usage/page", { page: usagePage(page.route.id, page.params) }).catch(() => {});
+    // The page opened, by its name in the usage counts (lib/page-names.ts); a failed count is not the person's concern.
+    // A view kept in the address (a filter, the replay's playhead) is still the same page.
+    if (navigation.from?.url.pathname !== navigation.to?.url.pathname)
+      void apiPost("/desktop/usage/page", { page: usagePage(page.route.id, page.params) }).catch(() => {});
     // A completed save may open its reader while a leave prompt is pending.
     // Once there is no unsaved work, that prompt no longer describes reality.
     if (pending && !hasUnsaved() && !workspace.guard.dirty && !workspace.guard.configuration) {

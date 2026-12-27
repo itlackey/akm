@@ -403,8 +403,8 @@ test("Replay: You and Everyone show different figures under their own labels", {
   // The panel counts the period's searches beside the ones that found nothing; a curate is not a search.
   const searches = replay.getByRole("heading", { name: /^Searches with no results/ });
   await expect(searches).toContainText("1 of 2");
-  await replay.getByLabel("Events by").selectOption({ label: "Everyone's events (you, agents, automation)" });
+  await replay.getByLabel("Events by").selectOption({ label: "All events" });
   await expect(searches).toContainText("2 of 4");
-  await replay.getByLabel("Events by").selectOption({ label: "Your events" });
+  await replay.getByLabel("Events by").selectOption({ label: "My events" });
   await expect(searches).toContainText("1 of 2");
 });

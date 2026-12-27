@@ -77,7 +77,8 @@ export const KINDS = [
   { id: "other", label: "Other events", token: "--border-strong" },
 ] as const;
 export type KindId = (typeof KINDS)[number]["id"];
-const kindOf = (step: ReplayStep): KindId | null =>
+/** The kind an event is on the timeline, or null for a hit, which is part of its search. */
+export const kindOf = (step: ReplayStep): KindId | null =>
   step.kind === "show"
     ? "read"
     : step.kind === "search"
@@ -140,7 +141,7 @@ export function totalsAt(steps: ReplayStep[], t: number) {
   const events = totals.searches + totals.curates + totals.shows + totals.positive + totals.negative + totals.others;
   return { ...totals, events, misses: [...misses].sort((a, b) => b[1] - a[1]) };
 }
-const NO_QUERY = "(no query recorded)";
+export const NO_QUERY = "(no query recorded)";
 
 /** The assets used so far (not hits), most events first, ties by ref: "Used in this period". */
 export function usedList(steps: ReplayStep[], t: number, limit = 10) {
@@ -191,32 +192,35 @@ export function pulsesAt(steps: ReplayStep[], t: number, windowMs: number): Arra
 }
 
 /**
- * Events up to `t` that touched an asset with no place on the 3D map: one `onMap` says is not a point, and one akm no
+ * How many events up to `t` were on an asset the map does not draw: one `onMap` says has no place there, or one akm no
  * longer lists (its ref is not in the graph). A hit is part of its search and is not counted, as in the totals.
  */
-export function unplacedEvents(steps: ReplayStep[], t: number, onMap: (node: number) => boolean) {
-  let notOnMap = 0;
-  let notListed = 0;
+export function unplacedEvents(steps: ReplayStep[], t: number, onMap: (node: number) => boolean): number {
+  let count = 0;
   for (const step of steps) {
     if (step.t > t) break;
-    if (!step.ref || !counted(step)) continue;
-    if (step.node < 0) notListed++;
-    else if (!onMap(step.node)) notOnMap++;
+    if (step.ref && counted(step) && (step.node < 0 || !onMap(step.node))) count++;
   }
-  return { notOnMap, notListed };
+  return count;
 }
 
-/** What the ticker says for an event. */
-export function describe(step: ReplayStep): string {
+/** An event in words, and the asset it was on, which follows them: "Read" and "wiki//knowledge/a". */
+export function describe(step: ReplayStep): { text: string; ref?: string } {
   const quoted = step.query ? ` “${step.query}”` : "";
+  const on = (text: string) => (step.ref ? { text, ref: step.ref } : { text: `${text} an asset` });
   if (step.kind === "search" || step.kind === "curate") {
-    const verb = step.kind === "curate" ? "curated" : "searched";
-    if (step.results === 0) return `${verb}${quoted}, no results`;
-    return `${verb}${quoted}${step.results === undefined ? "" : `, ${plural(step.results, "result")}`}`;
+    const text = `${step.kind === "curate" ? "Curated" : "Searched"}${quoted}`;
+    if (step.results === undefined) return { text };
+    return { text: `${text}, ${step.results ? plural(step.results, "result") : "no results"}` };
   }
-  if (step.kind === "show") return `read ${step.ref ?? "an asset"}`;
-  if (step.kind === "feedback") return `${step.signal ?? ""} feedback on ${step.ref ?? "an asset"}`.trim();
-  return `${step.eventType}${quoted}${step.ref ? ` on ${step.ref}` : ""}`;
+  if (step.kind === "hit") return on("Search result:");
+  if (step.kind === "show") return on("Read");
+  if (step.kind === "feedback")
+    return on(
+      `${step.signal === "negative" ? "Negative f" : step.signal === "positive" ? "Positive f" : "F"}eedback on`,
+    );
+  const text = `${step.eventType.charAt(0).toUpperCase()}${step.eventType.slice(1).replaceAll("_", " ")}${quoted}`;
+  return step.ref ? { text: `${text} on`, ref: step.ref } : { text };
 }
 
 // ---- The clock ----
@@ -224,9 +228,9 @@ export function describe(step: ReplayStep): string {
 /** Every period plays in this long at Normal speed, whatever its length. */
 export const REPLAY_SECONDS = 60;
 export const SPEEDS = [
-  { value: 1, label: "Normal" },
-  { value: 4, label: "Fast (4×)" },
-  { value: 16, label: "Fastest (16×)" },
+  { value: 1, label: "1×" },
+  { value: 4, label: "4×" },
+  { value: 16, label: "16×" },
 ];
 /** Where the clock is `dtMs` of real time after `clock`, played at `speed` over the window. */
 export const advance = (clock: number, dtMs: number, start: number, end: number, speed: number) =>
@@ -239,13 +243,15 @@ export function playText(speed: number): string {
 
 // ---- Time on screen ----
 
-const DAY = 86_400_000;
+export const DAY = 86_400_000;
 interface Zone {
   locale?: string;
   timeZone?: string;
 }
-const timeText = (t: number, z: Zone) =>
+export const timeText = (t: number, z: Zone = {}) =>
   new Date(t).toLocaleTimeString(z.locale, { hour: "2-digit", minute: "2-digit", timeZone: z.timeZone });
+export const dayText = (t: number, z: Zone = {}) =>
+  new Date(t).toLocaleDateString(z.locale, { month: "short", day: "numeric", timeZone: z.timeZone });
 const dateTimeText = (t: number, z: Zone) =>
   new Date(t).toLocaleString(z.locale, {
     month: "short",
@@ -254,12 +260,27 @@ const dateTimeText = (t: number, z: Zone) =>
     minute: "2-digit",
     timeZone: z.timeZone,
   });
-/** A moment in the ticker: the time, and the date too when the period is longer than a day. */
+/** The playhead's moment: the time, and the date too when the period is longer than a day. */
 export const stampText = (t: number, spanMs: number, z: Zone = {}) =>
   spanMs > DAY ? dateTimeText(t, z) : timeText(t, z);
 /** The timeline's axis: date and time at the start, the middle and the end of the window. */
 export const axisLabels = (start: number, end: number, z: Zone = {}) =>
   [start, start + (end - start) / 2, end].map((t) => dateTimeText(t, z));
+
+/** Steps in the order given, gathered by day: "Today", "Yesterday", "4 Nov". */
+export function byDay(steps: readonly ReplayStep[], now = Date.now(), z: Zone = {}) {
+  const near = new Map([
+    [dayText(now - DAY, z), "Yesterday"],
+    [dayText(now, z), "Today"],
+  ]);
+  const days: Array<{ name: string; steps: ReplayStep[] }> = [];
+  for (const step of steps) {
+    const name = near.get(dayText(step.t, z)) ?? dayText(step.t, z);
+    if (days.at(-1)?.name !== name) days.push({ name, steps: [] });
+    days.at(-1)!.steps.push(step);
+  }
+  return days;
+}
 
 /** What to say when `activity.events` kept only the latest events: where the replay therefore starts. */
 export function truncationNote(truncated: boolean, firstAt: number | undefined, z: Zone = {}): string {

@@ -8,6 +8,7 @@ import { FAMILIES, familyOf } from "../src/lib/graph-model.ts";
 import {
   advance,
   axisLabels,
+  byDay,
   describe,
   EVENT_LIMIT,
   KINDS,
@@ -98,16 +99,43 @@ test("replay: a curate is a curate, not a search, and a curate row with a ref is
       ["hit", 0],
     ],
   );
-  assert.equal(describe(steps[0]), "curated “release notes”");
+  assert.deepEqual(describe(steps[0]), { text: "Curated “release notes”" });
+  assert.deepEqual(describe(steps[1]), { text: "Search result:", ref: "wiki//knowledge/a" });
   const total = totalsAt(steps, Date.parse(replayAt(9)));
   assert.equal(total.searches, 0);
   assert.equal(total.curates, 1);
   assert.equal(total.others, 0);
   assert.equal(total.events, 1);
   assert.equal(total.used.size, 0);
-  assert.equal(
-    describe(replaySteps([{ ...events[0], resultCount: 0 }], replayIndex)[0]),
-    "curated “release notes”, no results",
+  assert.deepEqual(describe(replaySteps([{ ...events[0], resultCount: 0 }], replayIndex)[0]), {
+    text: "Curated “release notes”, no results",
+  });
+});
+
+test("replay: an event is said in words, with the asset it was on after them", () => {
+  const said = (event) =>
+    describe(replaySteps([{ id: 1, at: replayAt(0), source: "user", byPerson: true, ...event }], replayIndex)[0]);
+  const ref = "wiki//knowledge/a";
+  assert.deepEqual(said({ eventType: "show", ref }), { text: "Read", ref });
+  assert.deepEqual(said({ eventType: "feedback", ref, signal: "negative" }), { text: "Negative feedback on", ref });
+  assert.deepEqual(said({ eventType: "feedback", signal: "positive" }), { text: "Positive feedback on an asset" });
+  assert.deepEqual(said({ eventType: "search", query: "backup", resultCount: 1 }), {
+    text: "Searched “backup”, 1 result",
+  });
+  assert.deepEqual(said({ eventType: "workflow_started", ref }), { text: "Workflow started on", ref });
+});
+
+test("replay: a phone lists the events by day, the latest two by name", () => {
+  const zone = { locale: "en-GB", timeZone: "UTC" };
+  const now = Date.UTC(2026, 10, 11, 9, 0);
+  const at = (hours) => ({ t: now - hours * 3_600_000 });
+  assert.deepEqual(
+    byDay([at(1), at(8), at(10), at(40), at(50)], now, zone).map((day) => [day.name, day.steps.length]),
+    [
+      ["Today", 2],
+      ["Yesterday", 1],
+      ["9 Nov", 2],
+    ],
   );
 });
 
@@ -333,7 +361,7 @@ test("replay: events on assets with no place on the 3D map, or no longer listed,
     index,
   );
   const onMap = (node) => node === 0;
-  assert.deepEqual(unplacedEvents(steps, Date.parse(replayAt(9)), onMap), { notOnMap: 2, notListed: 1 });
+  assert.equal(unplacedEvents(steps, Date.parse(replayAt(9)), onMap), 3);
   // Only up to the playhead, and a search's hit is part of the search, not an event of its own.
-  assert.deepEqual(unplacedEvents(steps, Date.parse(replayAt(1)), onMap), { notOnMap: 1, notListed: 0 });
+  assert.equal(unplacedEvents(steps, Date.parse(replayAt(1)), onMap), 1);
 });
