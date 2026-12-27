@@ -503,6 +503,10 @@
     min-width: 0;
     margin-block-start: 0;
   }
+  /* The title, its buttons and the text are one column, as on every page that is read. */
+  .reading-inspector {
+    max-inline-size: var(--reading-max);
+  }
   .files-inspector {
     padding: var(--space-5);
   }

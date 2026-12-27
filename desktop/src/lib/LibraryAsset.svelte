@@ -122,7 +122,6 @@
   const facts = $derived(headerFacts(properties));
   // Until the asset is read, its header keeps the lines and the buttons it will have, so the tabs under it do not move.
   const loading = $derived(!data && !error);
-  const held = $derived(loading ? "\u00a0" : "");
   const linesIn = (text: string) => text.split(/\r\n?|\n/).length;
   // akm counts a heading's line in the text it returned. The file can have more above it: a skill's frontmatter.
   const headings = $derived.by(() => {
@@ -346,7 +345,7 @@
     title={name}
     type={data ? data.asset.type : match?.type}
     bundle={data ? data.bundle || data.asset.origin || "this library" : match?.origin}
-    description={data ? facts.description || data.asset.description : match?.description || held}
+    description={data ? facts.description || data.asset.description : match?.description}
     {level}
     id={titleHeading && headingId(titleHeading.slug)}
     crumbs={wayBack}
@@ -371,7 +370,7 @@
       {#if pending.length}<a href={appHref("/review/" + encodeURIComponent(pending[0].id))}
           >{plural(pending.length, "suggested change")}</a
         >{/if}
-    {:else if loading}<span>{held}</span>{/if}
+    {:else if loading}<span class={["held", { known: match }]}></span>{/if}
   </AssetHeader>
   {#if archiveError}<ErrorBlock title="The asset was not archived" error={archiveError} />{/if}
   {#if error instanceof ApiError && error.status === 404}<Empty text={explain(error).message}
@@ -458,6 +457,15 @@
   />{/if}
 
 <style>
+  /* The lines that arrive with the asset: its description, and what kind it is and where. A result has told those, so
+     only the tags are missing, which stand beside the kind; on a phone each of the three wraps. */
+  .held {
+    flex: 0 0 100%;
+    block-size: calc(2lh + var(--space-1));
+    &.known {
+      display: none;
+    }
+  }
   .more-actions > button {
     anchor-name: --asset-actions;
   }
@@ -551,6 +559,13 @@
     }
   }
   @media (width < 48rem) {
+    .held {
+      block-size: calc(4lh + 2 * var(--space-1));
+      &.known {
+        display: block;
+        block-size: 1lh;
+      }
+    }
     .action-menu :is(a, button) {
       --control-height: 2.75rem;
     }

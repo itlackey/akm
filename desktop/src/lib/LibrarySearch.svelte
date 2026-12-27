@@ -391,7 +391,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 16rem) auto;
     column-gap: var(--space-5);
-    align-items: center;
+    align-items: start;
     padding-block: var(--space-2);
     border-block-end: 1px solid var(--border);
   }
@@ -430,6 +430,7 @@
     --control-height: var(--control-height-small);
     grid-row: 1 / span 2;
     grid-column: 3;
+    align-self: center;
     min-inline-size: 6rem;
     text-align: end;
   }
