@@ -88,11 +88,15 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await workspace.getByRole("button", { name: "Discard draft…", exact: true }).click();
     await workspace.getByRole("button", { name: "Discard draft", exact: true }).click();
     await expect(editor.body).not.toContainText("Unsaved review fixture.");
-    await expect(workspace.getByRole("heading", { name: "Restore a laptop" })).toBeFocused();
+    await expect(workspace.getByRole("heading", { name: "restore-laptop.md" })).toBeFocused();
     await expect(workspace.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();
     assert.equal(await readFile(app.documentPath, "utf8"), original);
     await workspace.getByRole("link", { name: "Cancel", exact: true }).click();
     await expect(workspace.locator(".document-body")).toContainText("Verify the checksum");
+    // Edit was pressed on the search result, so that is where Cancel goes.
+    await expect(page).toHaveURL(/\/library\/search\?/);
+    await workspace.getByRole("button", { name: "More", exact: true }).click();
+    await workspace.getByRole("link", { name: "View in folder", exact: true }).click();
     await expect(page).toHaveURL(/\/library\/files\?/);
     await page.getByRole("link", { name: "Back to the asset", exact: true }).click();
     await workspace.getByRole("link", { name: /Search results/ }).click();

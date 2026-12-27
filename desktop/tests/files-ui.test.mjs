@@ -632,7 +632,7 @@ test("the editor has one status and leaves committing to the folder", async (t) 
   await expect(page.locator(".markdown-editor")).toBeVisible();
   await expect(commitButton(page)).toHaveCount(0);
   await expect(page.locator(".editor-header")).toHaveText(
-    /^\s*Restore a laptop\s*Cancel\s*Save changes\s*Knowledge in personal\s*$/,
+    /^\s*restore-laptop\.md\s*Cancel\s*Save changes\s*Knowledge in personal\s*$/,
   );
 });
 

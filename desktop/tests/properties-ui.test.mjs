@@ -384,15 +384,19 @@ test("save checks: findings are listed with their lines and jump to them; one th
   // Nothing is said while nothing is wrong.
   await expect(checks).toHaveCount(0);
   await expect(problems).toHaveCount(0);
-  // A finding that does not stop akm reading the asset is listed and does not block the save.
-  const noUpdated = lesson.replace("updated: 2026-11-01\n", "");
-  const finding = (
+  // A finding that does not stop akm reading the asset is listed and does not block the save. The date that akm writes
+  // itself, which the form does not ask for either, is no problem of the person's.
+  const noUpdated = `${lesson.replace("updated: 2026-11-01\n", "")}\nSee personal//knowledge/not-there.\n`;
+  const { findings } = (
     await app.call("/api/documents/check", { bundle: "personal", path: "lessons/restore-order.md", content: noUpdated })
-  ).body.data.findings[0];
+  ).body.data;
+  assert.deepEqual(findings.map((finding) => finding.issue).sort(), ["missing-ref", "missing-updated"]);
   await box.fill(noUpdated);
   await expect(problems).toHaveText("1 problem");
   await problems.click();
-  await expect(checks.getByRole("listitem")).toContainText(finding.detail);
+  await expect(checks.getByRole("listitem")).toContainText(
+    findings.find((finding) => finding.issue === "missing-ref").detail,
+  );
   await Promise.all([
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save changes" }).click(),

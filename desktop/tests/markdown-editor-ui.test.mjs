@@ -52,9 +52,9 @@ before(async () => {
 });
 after(() => app?.stop());
 
-/** The guide, as `guide`, open in a page of its own. */
-async function edit(t) {
-  await fs.writeFile(file, guide);
+/** The guide, as `text`, open in a page of its own. */
+async function edit(t, text = guide) {
+  await fs.writeFile(file, text);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -96,6 +96,178 @@ test("Write draws the document, Markdown shows its marks, and undo goes back acr
   await body.getByRole("textbox").last().click();
   await page.keyboard.press("Control+z");
   assert.equal(await text(), guide);
+});
+
+// Every block the two draw: the editor with aragonite's elements, the reader with the page's.
+const blocks = `---
+title: One of each
+---
+# First title
+
+Opening words with \`code\` and **bold**, long enough to wrap onto a second line in every view, since a line is only seventy-six characters wide.
+
+## Second title
+
+- a bullet
+- one more bullet
+
+1. a number
+
+### Third title
+
+#### Fourth title
+
+> A quote.
+
+- [ ] A task
+
+| Column | Value |
+| --- | --- |
+| Cell | 1 |
+
+\`\`\`sh
+akm search
+\`\`\`
+
+Closing words.
+`;
+const words = [
+  "First title",
+  "Opening words",
+  "Second title",
+  "a bullet",
+  "one more bullet",
+  "a number",
+  "Third title",
+  "Fourth title",
+  "A quote.",
+  "A task",
+  "Column",
+  "Cell",
+  "akm search",
+  "Closing words.",
+];
+
+test("a document has one look: the same sizes, weights, colours and places in Read, Write and Preview", async (t) => {
+  const { page, body } = await edit(t, blocks);
+  /** How each text is set, and where it stands from the first one. */
+  const look = (root) =>
+    root.evaluate((element, words) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      while (walker.nextNode()) texts.push(walker.currentNode);
+      let start;
+      return words.map((word) => {
+        const text = texts.find((node) => node.textContent.trim().startsWith(word));
+        if (!text) throw new Error(`no text "${word}" in ${element.textContent}`);
+        const { fontSize, fontWeight, lineHeight, color } = getComputedStyle(text.parentElement);
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const line = range.getClientRects()[0];
+        const middle = line.top + line.height / 2;
+        start ??= { left: line.left, middle };
+        return {
+          word,
+          set: [fontSize, fontWeight, lineHeight, color].join(" "),
+          left: line.left - start.left,
+          top: middle - start.middle,
+        };
+      });
+    }, words);
+  const write = await look(body);
+  await page.getByRole("tab", { name: "Preview", exact: true }).click();
+  const preview = await look(page.locator("#editor-preview .md"));
+  await go(page, `/library/asset?${new URLSearchParams({ ref: "personal//knowledge/deploy-guide" })}`);
+  await expect(page.locator(".document-body")).toContainText("Closing words.");
+  const read = await look(page.locator(".document-body .md"));
+  for (const [name, view] of Object.entries({ write, preview }))
+    for (const [index, block] of view.entries()) {
+      const where = `${name}, "${block.word}"`;
+      assert.equal(block.set, read[index].set, where);
+      assert.ok(Math.abs(block.left - read[index].left) <= 1, `${where}: left ${block.left}, ${read[index].left}`);
+      assert.ok(Math.abs(block.top - read[index].top) <= 2, `${where}: top ${block.top}, ${read[index].top}`);
+    }
+});
+
+test("Tab goes on and writes nothing; in a list and in code it indents, and Escape, then Tab, leaves the text", async (t) => {
+  const { page, body, text, status } = await edit(t);
+  const inside = () =>
+    page.evaluate(() => Boolean(document.activeElement.closest(".markdown-editor [contenteditable]")));
+  const help = page.locator(".markdown-editor .help");
+  await body.getByRole("textbox", { name: "Heading level 1" }).click();
+  await page.keyboard.press("Tab");
+  await expect(body.getByRole("textbox").filter({ hasText: "carefully" })).toBeFocused();
+  await expect(help).toBeEmpty();
+  // The last cell does not add a row.
+  await body.getByText("ops", { exact: true }).click();
+  await page.keyboard.press("Tab");
+  assert.equal(await inside(), false);
+  await expect(status).toHaveText("");
+  const list = body.getByText("with two items");
+  for (const indented of [list, body.getByText("const answer")]) {
+    await indented.click();
+    await expect(help).toHaveText("Tab indents here. To leave the text, press Escape, then Tab.");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    assert.equal(await inside(), false);
+    await expect(help).toBeEmpty();
+  }
+  await list.click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("tab", { name: "Write", exact: true })).toBeFocused();
+  assert.equal(await text(), guide);
+});
+
+test("a document that is only its title opens with the caret on a line under it, and a click below the text writes there", async (t) => {
+  const title = "---\ntitle: New\n---\n\n# New\n";
+  const { page, body, text, status } = await edit(t, title);
+  const lines = body.getByRole("textbox");
+  await expect(lines).toHaveCount(2);
+  await expect(lines.last()).toBeFocused();
+  // An empty line is no change yet, also after a click in the empty page under it.
+  const { x, y, width, height } = await page.locator("#editor-write").boundingBox();
+  await page.mouse.click(x + width / 2, y + height - 40);
+  await expect(lines).toHaveCount(2);
+  await expect(lines.last()).toBeFocused();
+  await expect(status).toHaveText("");
+  await page.keyboard.type("Written at once.");
+  await expect(status).toHaveText("Unsaved changes");
+  assert.equal(await text(), `${title}\nWritten at once.\n`);
+});
+
+test("the header names the file, and its buttons keep their places as the draft begins", async (t) => {
+  const { page, type, status } = await edit(t);
+  const header = page.locator(".editor-header");
+  const save = header.getByRole("button", { name: "Save changes", exact: true });
+  for (const [width, height] of [
+    [1280, 900],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(header.getByRole("heading")).toHaveText("deploy-guide.md");
+    await expect(save).toBeDisabled();
+    const before = [await header.getByRole("link", { name: "Cancel" }).boundingBox(), await save.boundingBox()];
+    const text = await page.locator(".markdown-editor").boundingBox();
+    await type("More.");
+    await expect(status).toHaveText("Unsaved changes");
+    // With a draft there is nothing to cancel: the link leaves, and the draft stays.
+    const close = header.getByRole("link", { name: "Close", exact: true });
+    assert.deepEqual([await close.boundingBox(), await save.boundingBox()], before, `${width}`);
+    assert.equal((await page.locator(".markdown-editor").boundingBox()).x, text.x);
+    await header.getByRole("button", { name: "Discard draft…", exact: true }).click();
+    await page.getByRole("button", { name: "Discard draft", exact: true }).click();
+    await expect(header.getByRole("link", { name: "Cancel", exact: true })).toBeVisible();
+  }
+});
+
+test("Preview has the links of the saved text, which open their asset", async (t) => {
+  const { page } = await edit(t, guide.replace("[[knowledge/restore-laptop]]", "[a laptop](restore-laptop.md)"));
+  await page.getByRole("tab", { name: "Preview", exact: true }).click();
+  await expect(page.locator("#editor-preview").getByRole("link", { name: "a laptop" })).toHaveAttribute(
+    "href",
+    /restore-laptop/,
+  );
 });
 
 test("the slash menu and the formatting keys write Markdown", async (t) => {
