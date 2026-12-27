@@ -43,7 +43,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
     }
   });
   const page = await app.firstWindow();
-  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   const origin = new URL(page.url()).origin;
   assert.equal(new URL(page.url()).search, "", "the window's URL carries no credential");
   const bounds = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
@@ -73,7 +73,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
       .click();
     await expect(
       page.getByRole("heading", {
-        name: name === "Home" ? "Overview" : name,
+        name,
         exact: true,
       }),
     ).toBeVisible();
@@ -214,7 +214,7 @@ test("Software says why a build does not check for updates, and its Desktop upda
     });
     try {
       const page = await app.firstWindow();
-      await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
       await page.getByRole("link", { name: "Settings", exact: true }).click();
       await page.getByRole("link", { name: "Software", exact: true }).click();
       await expect(page.locator("#desktop-update-status"), run.reason).toHaveText(
@@ -274,7 +274,7 @@ test("AppImage installs a real per-user menu copy, confirms replacements, and la
       timeout: 45000,
     });
   const software = async (page) => {
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await page.getByRole("link", { name: "Software", exact: true }).click();
   };
@@ -352,7 +352,7 @@ test("AppImage installs a real per-user menu copy, confirms replacements, and la
   app = undefined;
 });
 
-test("Reveal in file manager reaches the main process: the menu offers it, and choosing it shows that file", {
+test("Show in the file manager reaches the main process: the menu offers it, and choosing it shows that file", {
   skip: Boolean(process.env.AKM_DESKTOP_TEST_RUNTIME),
   timeout: 120000,
 }, async () => {
@@ -371,10 +371,10 @@ test("Reveal in file manager reaches the main process: the menu offers it, and c
       shell.showItemInFolder = (file) => globalThis.revealed.push(file);
     });
     const page = await app.firstWindow();
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
     await page.goto(new URL("/library/files?bundle=personal&path=knowledge", page.url()).href);
     await page.getByRole("button", { name: "Actions for restore-laptop.md", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Reveal in file manager", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Show in the file manager", exact: true }).click();
     await expect.poll(() => app.evaluate(() => globalThis.revealed.length)).toBe(1);
     const [shown] = await app.evaluate(() => globalThis.revealed);
     assert.equal(
@@ -493,7 +493,7 @@ test("Desktop starts with no configuration, keeps its secret to itself, and send
     await fixture.cleanup();
   });
   const page = await app.firstWindow();
-  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   launched.origin = new URL(page.url()).origin;
   const { secret, serverPid } = await launchSecret(app.process().pid);
   assert.ok(secret.length >= 32);
@@ -634,7 +634,7 @@ test("Desktop ignores experimental.web: loopback, its own origin, its own secret
     await app.close().catch(() => {});
   });
   const page = await app.firstWindow();
-  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   const url = new URL(page.url());
   assert.equal(url.hostname, "127.0.0.1");
   assert.notEqual(url.port, "47311");
