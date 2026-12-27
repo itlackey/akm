@@ -151,9 +151,11 @@ async function writeLearning(
         : "[setup] apply: akm has no connection to learn through; learning stays off.",
     );
   if (on) {
-    // An improve connection the person chose stays; the connection is named only when nothing says where improve runs.
+    // An improve connection the person chose stays; the connection is named only when nothing says where improve runs,
+    // or when the one given here takes the place of one that no longer exists.
+    const chosen = config.improve?.connection;
     if (agent) set["improve.harness"] = target;
-    else if (config.improve?.connection === undefined) set["improve.connection"] = target;
+    else if (chosen === undefined || (connection && !config.connections?.[chosen])) set["improve.connection"] = target;
     unset.push(agent ? "improve.connection" : "improve.harness");
   }
   if (Object.keys(set).length || unset.length) change({ set, unset });
