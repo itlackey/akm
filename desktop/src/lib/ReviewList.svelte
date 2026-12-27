@@ -78,7 +78,7 @@
       >{/if}
   </div>
   {#if drill}<p class="drill">{drill}</p>{/if}
-  <ul class="plain" data-sveltekit-reset="false">
+  <ul class="row-list" data-sveltekit-reset="false">
     {#each queue.proposals as p (p.id)}<li class={["review-row", { active: openId === p.id }]}>
         {#if !recent}<input
             type="checkbox"
@@ -94,7 +94,7 @@
           href={appHref(proposalHref(p.id, query))}
           ><strong>{title(p)}</strong><span class="when"
             ><Time value={recent ? text(record(p.review).decidedAt ?? p.updatedAt, "") : p.waitingSince} /></span
-          ><span class="about"
+          ><span class="row-more about"
             >{recent
               ? changeStatus(p.status) +
                 (p.status === "rejected" && record(p.review).reason ? `: ${text(record(p.review).reason)}` : "")
@@ -113,15 +113,12 @@
 </section>
 
 <style>
+  /* The list scrolls, so it keeps room beside its rows for the fill that passes their text. */
   .review-list {
     position: relative;
     min-inline-size: 0;
-  }
-  /* No row is marked open here, so the text lines up with the page. */
-  @media (width < 64rem) {
-    .review-list {
-      margin-inline: calc(-1 * var(--space-3));
-    }
+    margin-inline: calc(-1 * var(--space-3));
+    padding-inline: var(--space-3);
   }
   .list-head {
     position: sticky;
@@ -132,6 +129,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     min-block-size: calc(var(--control-height-small) + 2 * var(--space-2));
+    margin-inline: calc(-1 * var(--space-3));
     padding-inline: var(--space-3);
     background: var(--bg);
     color: var(--muted);
@@ -142,6 +140,9 @@
     gap: var(--space-3);
     min-block-size: var(--target-min);
   }
+  input {
+    margin-inline-start: 0;
+  }
   .batch {
     --control-height: var(--control-height-small);
     display: flex;
@@ -150,7 +151,7 @@
   .drill,
   .rest {
     margin: 0;
-    padding: var(--space-1) var(--space-3) var(--space-3);
+    padding-block: var(--space-1) var(--space-3);
     color: var(--muted);
   }
   .rest {
@@ -160,29 +161,37 @@
     display: flex;
     align-items: start;
     gap: var(--space-3);
-    padding-inline-start: var(--space-3);
-    border-radius: var(--radius-small);
+    padding-block: 0;
   }
-  .review-row:hover {
+  .review-row:is(:hover, .active) {
     background: var(--surface-2);
+    box-shadow:
+      calc(-1 * var(--space-3)) 0 var(--surface-2),
+      var(--space-3) 0 var(--surface-2);
   }
   .review-row.active {
-    background: var(--surface-2);
-    box-shadow: var(--edge-accent);
+    box-shadow:
+      calc(2px - var(--space-3)) 0 var(--surface-2),
+      calc(-1 * var(--space-3)) 0 var(--accent),
+      var(--space-3) 0 var(--surface-2);
   }
   .review-row > input {
-    flex: none;
-    margin-block-start: var(--space-3);
+    margin-block-start: calc(var(--space-2) + 3px);
   }
   .review-item {
     display: grid;
     flex: 1;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0 var(--space-3);
+    align-items: baseline;
     min-inline-size: 0;
-    padding: var(--space-2) var(--space-3) var(--space-2) 0;
-    color: inherit;
+    padding-block: var(--space-2);
+  }
+  .review-item:hover {
     text-decoration: none;
+    & strong {
+      text-decoration: underline;
+    }
   }
   .review-item:focus-visible {
     outline-offset: -2px;
@@ -191,11 +200,10 @@
     font-weight: var(--weight-medium);
     overflow-wrap: anywhere;
   }
-  .when,
-  .about {
+  .when {
     color: var(--muted);
     font-size: var(--text-xs);
-    line-height: calc(var(--text-s) * var(--leading));
+    font-weight: normal;
   }
   .about {
     grid-column: 1 / -1;

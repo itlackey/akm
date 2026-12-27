@@ -263,7 +263,7 @@
       {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false">Clear filters</a
         >{/if}</Empty
     >
-  {:else}<ul class="plain" {@attach rowLinks}>
+  {:else}<ul class="row-list" {@attach rowLinks}>
       {#each hits as hit (hit.ref)}
         <li class="search-result">
           <h2>
@@ -273,7 +273,7 @@
               onclick={() => (search.scroll = window.scrollY)}>{title(hit)}</a
             >
           </h2>
-          {#if about(hit)}<p>{about(hit)}</p>{/if}
+          {#if about(hit)}<p class="row-more">{about(hit)}</p>{/if}
           <div class="where">
             <span>{kind(hit)}</span>{#if folder(hit)}<span>{folder(hit)}</span>{/if}
           </div>
@@ -384,34 +384,15 @@
       outline: none;
     }
   }
-  ul {
-    border-block-start: 1px solid var(--border);
-  }
   .search-result {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 16rem) auto;
     column-gap: var(--space-5);
     align-items: center;
-    padding-block: var(--space-2);
-    border-block-end: 1px solid var(--border);
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-s);
-    line-height: var(--leading);
-    overflow-wrap: anywhere;
-  }
-  h2 a {
-    text-decoration: none;
-    &:hover {
-      text-decoration: underline;
-    }
   }
   .search-result p {
     grid-column: 1;
-    margin: 0;
     overflow: hidden;
-    color: var(--muted);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -471,7 +452,6 @@
     }
     .search-result {
       grid-template-columns: minmax(0, 1fr) auto;
-      padding-block: var(--space-3);
     }
     .search-result p {
       display: -webkit-box;
