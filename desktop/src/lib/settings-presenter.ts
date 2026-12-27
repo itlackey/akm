@@ -83,6 +83,7 @@ export function configurationGroups(config: SettingsConfig, listing: SettingsBun
   const names = listing.bundles.map((bundle) => bundle.name);
   const blockers = new Map(listing.bundles.map((bundle) => [bundle.name, bundle.writeBlocker]));
   const closed = names.filter((name) => blockers.get(name) !== null);
+  const blocker = blockers.get(String(config.config.defaultWriteTarget ?? ""));
   const target = config.automaticWriteTarget;
   const automatic = !target
     ? "None (create a library first)"
@@ -104,7 +105,7 @@ export function configurationGroups(config: SettingsConfig, listing: SettingsBun
           label: "Save new content in",
           kind: "select",
           disabledOptions: closed,
-          hint: blockers.get(String(config.config.defaultWriteTarget ?? "")) ?? undefined,
+          hint: blocker ? `akm cannot save in this bundle. ${blocker}` : undefined,
           options: [
             ["", automatic],
             ...names.map((name) => [name, closed.includes(name) ? `${name} (read only)` : name] as [string, string]),
