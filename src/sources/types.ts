@@ -58,6 +58,8 @@ interface FragmentProvenance {
 export interface SourceSearchHit {
   type: string;
   name: string;
+  /** The asset's own title: its frontmatter `title`, else its first top-level heading. Absent when it has neither. */
+  title?: string;
   /** The file that holds the asset. Absent when no file does (a secret manager's). */
   path?: string;
   ref: string;
@@ -150,6 +152,11 @@ export interface SearchResponse {
   /** The bundles a repeated `--from` searched; absent for a single `--from`. */
   bundles?: string[];
   hits: SearchHit[];
+  /**
+   * How many there are to show, for a caller that shows `hits` of them (`countAll`): every eligible asset when listing;
+   * for a query, the matches the search ranked.
+   */
+  total?: number;
   registryHits?: RegistrySearchResultHit[];
   tip?: string;
   warnings?: string[];

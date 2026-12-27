@@ -124,8 +124,8 @@ export interface IndexDocument {
    */
   scope?: StashEntryScope;
   /**
-   * The other scalar frontmatter keys, as string lists. Selection only: read by
-   * `--filter` / `--prefer`, never ranked text, never output.
+   * The other scalar frontmatter keys, as string lists. Read by `--filter` /
+   * `--prefer`, and `title` by `entryTitle`; never ranked text.
    */
   frontmatter?: Record<string, string[]>;
   /**

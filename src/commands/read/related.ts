@@ -7,7 +7,7 @@ import { isValueBearingType } from "../../core/asset/asset-placement";
 import { parseBundleRef } from "../../core/asset/asset-ref";
 import { loadConfig } from "../../core/config/config";
 import { readUsableIndex } from "../../indexer/index-readiness";
-import { applyEntryFilters } from "../../indexer/search/db-search";
+import { applyEntryFilters, entryTitle } from "../../indexer/search/db-search";
 import { resolveSourceEntries } from "../../indexer/search/search-source";
 import {
   getEntriesByIds,
@@ -77,7 +77,7 @@ export async function akmRelated(ref: string, scope: RelatedScope = "all") {
       return [
         {
           ref: row.itemRef,
-          title: row.entry.toc?.find((heading) => heading.level === 1)?.text || row.entry.name,
+          title: entryTitle(row.entry) ?? row.entry.name,
           type: row.entry.type,
           cosine: Math.max(-1, Math.min(1, 1 - match.distance ** 2 / 2)),
         },

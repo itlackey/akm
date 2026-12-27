@@ -748,11 +748,12 @@ Recent commits of the write-target stash (`defaultWriteTarget`, else the default
       {
         "type": "knowledge",
         "name": "deploy",
+        "title": "Deploy guide",
         "path": "/home/me/akm/knowledge/deploy.md",
         "ref": "knowledge/deploy",
         "origin": "stash",
         "editable": true,
-        "description": "Deploy guide",
+        "description": "How a deploy is run",
         "tags": ["deploy"],
         "size": "small",
         "action": "akm show knowledge/deploy -> read reference material",
@@ -762,6 +763,7 @@ Recent commits of the write-target stash (`defaultWriteTarget`, else the default
         "quality": "generated"
       }
     ],
+    "total": 1,
     "searchMode": "keyword",
     "tip": "...",
     "warnings": ["..."],
@@ -770,6 +772,9 @@ Recent commits of the write-target stash (`defaultWriteTarget`, else the default
 }
 ```
 
+`title` is what the asset calls itself, its frontmatter `title` or else its first top-level heading as indexed; it is
+absent when the asset has neither. `total` says how many there are when `limit` cuts the list: every eligible asset when
+`q` is empty, and the matches the search ranked (at most 100 by keyword and 100 by meaning) when it is not.
 `tip` and `warnings` appear when there is something to say (an empty index, a stale one). Pass a hit's `ref` to
 `assets.show`. Registry results are never included, and no search is counted as demand.
 

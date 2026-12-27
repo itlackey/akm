@@ -180,10 +180,14 @@ export interface SearchLocalInput {
   project?: ProjectContext;
   /** Browse only: the eligible assets shown in the project, most shown first; assets never shown are left out. */
   byUsage?: boolean;
+  /** Also report `total`, how many matched before `limit`. */
+  countAll?: boolean;
 }
 
 export async function searchLocal(input: SearchLocalInput): Promise<{
   hits: SourceSearchHit[];
+  /** How many matched before `limit`; only with `countAll`. */
+  total?: number;
   tip?: string;
   warnings?: string[];
   embedMs?: number;
@@ -218,11 +222,12 @@ export async function searchLocal(input: SearchLocalInput): Promise<{
     const staleHint = buildStaleIndexHint(db);
     if (staleHint) warnings.push(staleHint);
 
-    const { hits, embedMs, rankMs, mode, semanticWarning, feedbackWarning } = await searchDatabase(db, input);
+    const { hits, total, embedMs, rankMs, mode, semanticWarning, feedbackWarning } = await searchDatabase(db, input);
     if (semanticWarning) warnings.push(semanticWarning);
     if (feedbackWarning) warnings.push(feedbackWarning);
     return {
       hits,
+      ...(input.countAll ? { total } : {}),
       tip: hits.length === 0 ? EMPTY_RESULT_TIP : undefined,
       warnings: warnings.length > 0 ? warnings : undefined,
       embedMs,
@@ -247,6 +252,7 @@ async function searchDatabase(
   input: SearchLocalInput,
 ): Promise<{
   hits: SourceSearchHit[];
+  total?: number;
   embedMs?: number;
   rankMs?: number;
   mode: SearchExecutionMode;
@@ -285,7 +291,7 @@ async function searchDatabase(
   const refPrefix = searchType === "any" ? parseRefPrefixQuery(query) : null;
   if (refPrefix) {
     return {
-      hits: await enumerateEntries({
+      ...(await enumerateEntries({
         ...filterOptions,
         limit,
         prefer,
@@ -294,7 +300,7 @@ async function searchDatabase(
         excludeTypes: [],
         conceptIdPrefix: refPrefix.conceptIdPrefix,
         ...(refPrefix.bundle !== undefined ? { bundle: refPrefix.bundle } : {}),
-      }),
+      })),
       mode: "keyword",
     };
   }
@@ -303,7 +309,7 @@ async function searchDatabase(
   // enumerate matching entries instead of returning nothing.
   if (ftsQueryTokens(query).length === 0) {
     return {
-      hits: await enumerateEntries({
+      ...(await enumerateEntries({
         ...filterOptions,
         limit,
         prefer,
@@ -313,7 +319,7 @@ async function searchDatabase(
         // Rules are standing context, listed on their own; they are not "used" assets.
         excludeTypes: input.byUsage ? [...defaultExcludes, "rule"] : defaultExcludes,
         ...(input.byUsage ? { usage: input.project ?? {} } : {}),
-      }),
+      })),
       mode: "keyword",
     };
   }
@@ -353,6 +359,11 @@ async function searchDatabase(
     readEntryDays(db, rrf),
   );
   const selected = selectFusedEntries(db, fused, limit, filterOptions);
+  // The walk above stops at `limit`; the count walks every candidate.
+  const total =
+    input.countAll && selected.length === limit
+      ? selectFusedEntries(db, fused, fused.length, filterOptions).length
+      : selected.length;
   const rankMs = Date.now() - tRank0;
 
   const hits = await Promise.all(
@@ -377,7 +388,7 @@ async function searchDatabase(
   const semanticWarning =
     "vectorError" in candidates ? buildVectorFallbackWarning(config, candidates.vectorError) : undefined;
   const mode: SearchExecutionMode = semanticWarning ? "fts-fallback" : candidates.vector ? "semantic" : "keyword";
-  return { embedMs, rankMs, hits, mode, semanticWarning, feedbackWarning: feedback.warning };
+  return { embedMs, rankMs, hits, total, mode, semanticWarning, feedbackWarning: feedback.warning };
 }
 
 /**
@@ -545,7 +556,7 @@ async function enumerateEntries(
     stashDir: IndexLibrary;
     config: AkmConfig;
   },
-): Promise<SourceSearchHit[]> {
+): Promise<{ hits: SourceSearchHit[]; total: number }> {
   const { db, sources, config } = opts;
   const allEntries = getAllEntries(db, opts.typeFilter, opts.excludeTypes).filter(hasIndexedProvenance);
   // Explicit listing order: type, then name, then filePath. The underlying
@@ -585,7 +596,7 @@ async function enumerateEntries(
         ]
       : eligible;
   const selected = ordered.slice(0, opts.limit);
-  return Promise.all(
+  const hits = await Promise.all(
     selected.map((ie) =>
       buildDbHit({
         entry: ie.entry,
@@ -602,6 +613,7 @@ async function enumerateEntries(
       }),
     ),
   );
+  return { hits, total: ordered.length };
 }
 
 /**
@@ -855,6 +867,11 @@ function classifyVectorFailure(error: unknown): string {
 
 // ── Hit building ────────────────────────────────────────────────────────────
 
+/** What the asset calls itself: its frontmatter `title`, else its first top-level heading. */
+export function entryTitle(entry: IndexDocument): string | undefined {
+  return entry.frontmatter?.title?.[0] ?? entry.toc?.find((heading) => heading.level === 1)?.text;
+}
+
 export async function buildDbHit(input: {
   entry: IndexDocument;
   path: string;
@@ -888,11 +905,13 @@ export async function buildDbHit(input: {
   const ref = resolveSearchHitRef(input, defaultBundleId);
   const editable =
     absolutePath === "" ? source?.writable === true : isEditable(absolutePath, input.config, input.sources);
+  const title = entryTitle(input.entry);
   const estimatedTokens = typeof input.entry.fileSize === "number" ? Math.round(input.entry.fileSize / 4) : undefined;
 
   const hit: SourceSearchHit = {
     type: input.entry.type,
     name: input.entry.name,
+    ...(title ? { title } : {}),
     ...(absolutePath === "" ? {} : { path: absolutePath }),
     ref,
     itemRef: input.itemRef,
