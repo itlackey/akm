@@ -6,10 +6,10 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { apiPost, appHref, appPath, matchesAssetRef } from "./client";
+  import { api, ApiError, apiPost, appHref, appPath, matchesAssetRef } from "./client";
   import { libraryRead, resultContext, searchHref } from "./library-model";
   import { filesHref, parentPath, parseFilesHref } from "./library-files-model";
-  import type { FileListing, FileLocation, FilesViewState, MovedLinksReport } from "./library-files-model";
+  import type { FileListing, FileLocation, FilesViewState, MovedLinksReport, Uncommitted } from "./library-files-model";
   import type { AssetRead } from "./library-model";
   import { SearchState } from "./library-search-state.svelte";
   import type { Bundle } from "./types";
@@ -24,7 +24,6 @@
   import LibraryGaps from "./LibraryGaps.svelte";
   import LibrarySearch from "./LibrarySearch.svelte";
   import MovedLinks from "./MovedLinks.svelte";
-  import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
@@ -186,7 +185,7 @@
       loadedAsset = read;
       locatedRef = ref;
       if (!read.location) {
-        error = "This asset is not in a folder on this computer, so Files cannot show it.";
+        if (!edit) error = "This asset is not in a folder on this computer, so Files cannot show it.";
         return;
       }
       const location = read.location;
@@ -217,7 +216,8 @@
         true,
       );
     } catch (cause) {
-      if (!signal.aborted) error = cause;
+      // The editor opens without a folder too, and says itself what it could not read.
+      if (!signal.aborted && !edit) error = cause;
     } finally {
       if (!signal.aborted) resolvingLocation = false;
     }
@@ -411,7 +411,10 @@
               file={selectedFilePath}
               onChanged={() => mutationRevision++}
             />{/key}
-        {:else if folderError}<ErrorBlock title="The folder could not load" error={folderError} />
+        {:else if folderError && !(folderError instanceof ApiError && folderError.code === "FILE_NOT_FOUND")}<ErrorBlock
+            title="The folder could not load"
+            error={folderError}
+          />
           <a href={appHref(withReview(filesHref({ bundle: fileBundle, path: filePath }, readingHref)))}
             >Back to folder</a
           >
@@ -441,13 +444,15 @@
               file={selectedFilePath}
               returnTo={currentHref}
             />{/key}
-        {:else}<PageHeader level={2} title={selectedFilePath.split("/").at(-1) || "File"} />
-          <Empty text="This file is no longer in the folder." />
-          <a
-            class="btn btn-secondary"
-            href={appHref(
-              withReview(filesHref({ bundle: fileBundle, path: filePath, file: selectedFilePath }, readingHref)),
-            )}>Back to folder</a
+        {:else}
+          <!-- Without the file its folder is the place to go on, and without that one the bundle. -->
+          {@const folder = folderError ? "" : filePath}
+          <ErrorBlock title="This file no longer exists" error="It may have been moved, renamed or deleted."
+            ><a
+              class="btn btn-secondary"
+              href={appHref(withReview(filesHref({ bundle: fileBundle, path: folder }, readingHref)))}
+              >Open {folder.split("/").at(-1) || fileBundle}</a
+            ></ErrorBlock
           >{/if}
       </section>{/snippet}
   </LibraryFiles>
@@ -504,7 +509,7 @@
     margin-block-start: 0;
   }
   .files-inspector {
-    padding: var(--space-5);
+    padding: var(--space-5) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);
   }
   @media (width >= 48rem) {
     .files-inspector.editing {

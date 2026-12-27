@@ -13,7 +13,7 @@ export class FileTreeState {
   listings = $state(new Map<string, FileListing>());
   expanded = $state(new Set<string>());
   loading = $state(new Set<string>());
-  errors = $state(new Map<string, string>());
+  errors = $state(new Map<string, unknown>());
   showHidden = false;
   private requests = new Map<string, Promise<void>>();
   private generation = 0;
@@ -46,8 +46,7 @@ export class FileTreeState {
         if (signal.aborted || generation !== this.generation) return;
         this.listings = new Map(this.listings).set(id, result);
       } catch (cause) {
-        if (!signal.aborted && generation === this.generation)
-          this.errors = new Map(this.errors).set(id, (cause as Error).message);
+        if (!signal.aborted && generation === this.generation) this.errors = new Map(this.errors).set(id, cause);
       } finally {
         if (generation === this.generation) {
           this.loading.delete(id);
