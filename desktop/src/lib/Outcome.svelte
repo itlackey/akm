@@ -6,25 +6,13 @@
 
 <script lang="ts">
   import { OUTCOME_LABEL, type Outcome } from "./run-model";
-  /** How a run ended: a mark and a word, never colour alone. A badge only where it did not simply complete. */
+  /** How a run ended: a mark and a word, never colour alone. A run that completed is the usual case, so it is a word. */
   let { outcome }: { outcome: Outcome } = $props();
-  const tone = { completed: "ok", failed: "fail", waiting: "warn", running: "info", unknown: "neutral" } as const;
-  const mark = { completed: "●", failed: "▲", waiting: "■", running: "▶", unknown: "◆" } as const;
+  const tone = { failed: "fail", waiting: "warn", running: "info", unknown: "neutral" } as const;
+  const mark = { failed: "▲", waiting: "■", running: "▶", unknown: "◆" } as const;
 </script>
 
-<span class="outcome" class:badge={outcome !== "completed"} data-tone={tone[outcome]}
-  ><span aria-hidden="true">{mark[outcome]}</span>{OUTCOME_LABEL[outcome]}</span
->
-
-<style>
-  .outcome[data-tone="ok"] {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    font-size: var(--text-xs);
-    white-space: nowrap;
-  }
-  .outcome[data-tone="ok"] [aria-hidden] {
-    color: var(--ok);
-  }
-</style>
+{#if outcome === "completed"}<span class="muted">{OUTCOME_LABEL[outcome]}</span>{:else}<span
+    class="badge"
+    data-tone={tone[outcome]}><span aria-hidden="true">{mark[outcome]}</span>{OUTCOME_LABEL[outcome]}</span
+  >{/if}

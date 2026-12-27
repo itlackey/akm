@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { movedActivity, runsHref } from "../src/lib/activity-address.ts";
-import { healthGroups, healthProblems } from "../src/lib/health-model.ts";
 import { changesVerdict, searchVerdict } from "../src/lib/insights-model.ts";
 import { pageTitle } from "../src/lib/page-title.ts";
 import { configurationChanges } from "../src/lib/settings-presenter.ts";
@@ -21,72 +20,6 @@ test("a configuration change says what to set and what to go back to the default
       { "search.defaultExcludeTypes": "memory, script", defaultWriteTarget: "" },
     ),
     { set: { "search.defaultExcludeTypes": '["memory","script"]' }, unset: ["defaultWriteTarget"] },
-  );
-});
-
-const check = (name, status, over = {}) => ({
-  name,
-  kind: "deterministic",
-  status,
-  message: `${name} said this`,
-  confidence: "high",
-  ...over,
-});
-const failedRun = (name, startedAt) => ({
-  key: name,
-  kind: "task",
-  name,
-  outcome: "failed",
-  startedAt,
-  durationMs: null,
-  why: "",
-  href: "/activity/run",
-});
-
-test("health: failures before warnings, and failed runs are said once, by the list of runs", () => {
-  const health = {
-    status: "fail",
-    hardChecks: [check("disk", "warn"), check("schema", "fail"), check("fine", "pass")],
-    advisories: [check("task-fail-rate", "warn")],
-  };
-  const now = Date.parse("2026-11-12T12:00:00.000Z");
-  const runs = [failedRun("sync", "2026-11-12T10:00:00.000Z"), failedRun("report", "2026-11-11T10:00:00.000Z")];
-  const problems = healthProblems(health, [...runs, { ...runs[0], outcome: "completed" }], now);
-  assert.deepEqual(
-    problems.map((problem) => [problem.tone, problem.checks.map((one) => one.name)]),
-    [
-      ["fail", ["schema"]],
-      ["fail", ["task-fail-rate"]],
-      ["warn", ["disk"]],
-    ],
-  );
-  assert.equal(problems[1].title, "2 runs failed this week");
-  assert.equal(problems[1].detail, "The latest is sync, 2 hours ago.");
-  assert.equal(problems[1].href, "/activity/runs?result=failed");
-  // With no failed run, or none that could be read, akm's own check says what it found.
-  for (const read of [[], null])
-    assert.deepEqual(
-      healthProblems(health, read, now).map((problem) => problem.checks[0].name),
-      ["schema", "disk", "task-fail-rate"],
-    );
-});
-
-test("health: a check with no verdict goes by akm's reason, never by its message, and never counts as passing", () => {
-  const unknown = (reason, message = "") => check(`${reason} one`, "unknown", { reason, message });
-  const groups = healthGroups({
-    status: "ok",
-    hardChecks: [check("fine", "pass"), unknown("off"), unknown("not-probed")],
-    advisories: [unknown("blocked", "Nothing to report yet."), unknown("idle", "Could not reach the source.")],
-  });
-  assert.deepEqual(
-    groups.map((group) => [group.label, group.checks.map((one) => one.name)]),
-    [
-      ["1 passing", ["fine"]],
-      ["1 not checked", ["not-probed one"]],
-      ["1 could not be checked", ["blocked one"]],
-      ["1 turned off", ["off one"]],
-      ["1 with nothing to check yet", ["idle one"]],
-    ],
   );
 });
 

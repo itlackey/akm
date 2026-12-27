@@ -468,8 +468,9 @@ describe("visualization reads", () => {
         ok,
         result: { schemaVersion: 2, ok, dryRun: false, plannedRefs: [], ...result } as never,
       });
+    const wrote = { ref: "memory:a", mode: "reflect", result: { ok: true } };
     try {
-      for (let i = 0; i < 12; i++) add(`many-${i}`, 100 + i, true, {});
+      for (let i = 0; i < 12; i++) add(`many-${i}`, 100 + i, true, { actions: i ? [] : [wrote, wrote] });
       add("stopped", 60, false, { terminated: { reason: "SIGTERM", at: ago(59), errorMessage: "stopped" } });
       add("refused", 50, false, {
         actions: [{ ref: "memory:a", mode: "reflect-failed", result: { ok: false, error: "model timed out" } }],
@@ -485,6 +486,7 @@ describe("visualization reads", () => {
     expect(mine[0]).toMatchObject({ id: "refused", ok: false, terminated: false, error: "model timed out" });
     expect(mine[1]).toMatchObject({ id: "stopped", ok: false, terminated: true, error: "stopped" });
     expect(mine[2]).toMatchObject({ id: "many-0", ok: true, durationMs: 60_000, terminated: false, error: null });
+    expect(mine.slice(2, 4).map((run: { changes: number }) => run.changes)).toEqual([2, 0]);
     await expectUsage(() => activity.improveRuns({ since: "not-a-date" }));
     expect(dbSnapshot(getStateDbPath())).toBe(before);
   });
@@ -620,10 +622,19 @@ describe("visualization reads", () => {
         workflowRef: "workflows/demo",
         title: "Demo",
         status: "active",
+        failureReason: null,
         harness: "claude",
         session: "s-9",
       }),
     ]);
+    // Once the run has failed, the list says why, as its page does.
+    const failed = openStateDatabase();
+    failed.prepare("UPDATE workflow_runs SET status = 'failed' WHERE id = ?").run(runId);
+    failed.close();
+    expect((await out(activity.workflowRuns({ since: "7d" }))).runs[0]).toMatchObject({
+      status: "failed",
+      failureReason: "timeout",
+    });
     const trace = await out(activity.workflowRun({ id: runId }));
     expect(trace.run.id).toBe(runId);
     expect(trace.run.params).toBeUndefined();

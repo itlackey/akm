@@ -189,6 +189,8 @@ describe("config.removeConnection", () => {
       "improve.connection",
       "improve.processes.reflect.connection",
     ]);
+    // Whether a key is there, never the key: `default` names a variable that is not set.
+    expect(before.connections.map((connection: Json) => connection.keyState)).toEqual(["env-unset", "none"]);
 
     const removed = config.removeConnection({ name: "lab" });
     expect(removed).toEqual({

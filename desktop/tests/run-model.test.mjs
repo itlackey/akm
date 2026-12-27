@@ -4,7 +4,15 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { improveView, reasonWords, runRows, statusOutcome, taskView, workflowView } from "../src/lib/run-model.ts";
+import {
+  improveView,
+  reasonWords,
+  refName,
+  runRows,
+  statusOutcome,
+  taskView,
+  workflowView,
+} from "../src/lib/run-model.ts";
 import { taskTimeline, workflowTimeline } from "../src/lib/run-timeline.ts";
 
 const minute = 60_000;
@@ -30,7 +38,7 @@ test("the list has the runs of every kind, newest first, with the reason of a fa
     targetRef: null,
     detail,
   });
-  const improve = (id, ok, startedAt, error = null) => ({
+  const improve = (id, ok, startedAt, error = null, over = {}) => ({
     id,
     startedAt,
     completedAt: null,
@@ -40,6 +48,18 @@ test("the list has the runs of every kind, newest first, with the reason of a fa
     scope: { mode: "all", value: null },
     terminated: false,
     error,
+    changes: null,
+    ...over,
+  });
+  const workflow = (id, title, status, startedAt, over = {}) => ({
+    id,
+    title,
+    workflowRef: "a//workflows/w",
+    status,
+    createdAt: startedAt,
+    completedAt: at(9),
+    failureReason: null,
+    ...over,
   });
   const rows = runRows({
     tasks: [
@@ -50,27 +70,37 @@ test("the list has the runs of every kind, newest first, with the reason of a fa
       task("lost", "failed", at(5)),
     ],
     workflows: [
-      { id: "w1", title: "", workflowRef: "a//workflows/w", status: "completed", createdAt: at(6), completedAt: at(9) },
+      workflow("w1", "", "completed", at(6)),
+      workflow("w2", "Index", "failed", at(5.5), { failureReason: "provider_error" }),
     ],
-    improve: [improve("i1", null, at(8)), improve("i2", false, at(7), "Model timed out")],
+    improve: [
+      improve("i1", null, at(8)),
+      improve("i2", false, at(7), "Model timed out", { changes: 2 }),
+      improve("i3", true, at(0.5), null, { changes: 1, strategy: "nightly-deep" }),
+      improve("i4", true, at(0.4), null, { changes: 0 }),
+    ],
   });
   assert.deepEqual(
-    rows.map((row) => [row.name, row.kind, row.outcome, row.why]),
+    rows.map((row) => [row.name, row.kind, row.outcome, row.more]),
     [
       ["Improve run", "improve", "unknown", ""],
       ["Improve run", "improve", "failed", "Model timed out"],
       ["a//workflows/w", "workflow", "completed", ""],
+      ["Index", "workflow", "failed", "The model provider returned an error"],
       ["lost", "task", "failed", ""],
       ["weekly", "task", "failed", "The workflow it ran failed"],
       ["nightly", "task", "unknown", ""],
       ["report", "task", "failed", "Refused."],
       ["sync", "task", "failed", "It took longer than allowed"],
+      // What sets one improve run apart from the next.
+      ["Improve run", "improve", "completed", "Changed 1 asset, Nightly deep plan"],
+      ["Improve run", "improve", "completed", "Changed nothing"],
     ],
   );
   assert.equal(rows[2].durationMs, 3 * minute);
   // Nothing measured is null, which the list leaves empty; it is never zero.
-  assert.equal(rows[5].durationMs, null);
-  assert.equal(rows.at(-1).href, `/activity/run?${new URLSearchParams({ task: "sync", at: at(1) })}`);
+  assert.equal(rows[6].durationMs, null);
+  assert.equal(rows.at(-3).href, `/activity/run?${new URLSearchParams({ task: "sync", at: at(1) })}`);
   assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
 });
 
@@ -91,7 +121,7 @@ const taskRun = (over) => ({
 test("a task run says what failed in words, with akm's own text and a next step", () => {
   const timeout = taskView("sync", taskRun({ detail: { reason: "timeout", error: "No answer", exitCode: 1 } }));
   assert.equal(timeout.failure.title, "It took longer than allowed");
-  assert.equal(timeout.failure.text, "No answer. It ended with exit code 1.");
+  assert.equal(timeout.failure.text, "No answer. It ended with exit code 1. The time limit is set in the task.");
   assert.equal(timeout.failure.href, undefined);
   assert.equal(timeout.by, "Started by its schedule");
   const agent = taskView("sync", taskRun({ detail: { reason: "agent_failed", error: "Refused." } }));
@@ -152,20 +182,29 @@ const usage = (over) => ({
 test("an improve run says which assets failed, or what stopped it, and tokens nobody reported are no data", () => {
   const failed = improveView(
     improveRun({
-      errors: { count: 1, shown: [{ ref: "a//knowledge/x", error: "Model timed out" }] },
-      usage: [usage({ failures: 3, usageCalls: 3 }), usage({ process: "judge", calls: 2, failures: 2, usageCalls: 0 })],
+      errors: { count: 1, shown: [{ ref: "a//knowledge/restore-laptop", error: "Model timed out" }] },
+      usage: [
+        usage({ failures: 3, usageCalls: 3 }),
+        usage({ process: "new-part", calls: 2, failures: 2, usageCalls: 0 }),
+      ],
     }),
   );
-  assert.equal(failed.failure.title, "1 asset could not be improved");
-  assert.equal(failed.failure.text, "a//knowledge/x: Model timed out. 5 of 7 model calls failed.");
+  assert.equal(failed.failure.title, "Restore laptop could not be improved");
+  assert.equal(failed.failure.text, "Model timed out. 5 of 7 model calls failed.");
   assert.equal(failed.failure.action, "Open Connections");
   assert.deepEqual(
-    failed.usage.map((row) => [row.name, row.detail, row.tokens]),
+    failed.usage.map((row) => [row.name, row.more, row.tokens]),
     [
-      ["reflect", "lab, m", "5,000 (from 3 of 5 calls)"],
-      ["judge", "lab, m", "No data"],
+      ["Suggesting edits", ["lab, m", "3 of 5 calls reported tokens"], "5,000"],
+      ["New part", ["lab, m"], "No data"],
     ],
   );
+  // Several are listed on the page, so the heading counts them. An old run wrote an asset as "type:name".
+  const several = improveView(
+    improveRun({ errors: { count: 2, shown: [{ ref: "a//knowledge/x", error: "Model timed out" }] } }),
+  );
+  assert.deepEqual([several.failure.title, several.failure.text], ["2 assets could not be improved", ""]);
+  assert.equal(refName("memory:restore-laptop"), "Restore laptop");
   // A total recorded without the number of reports is only itself; an old row with neither has nothing to show.
   assert.deepEqual(
     improveView(
@@ -251,10 +290,10 @@ test("a workflow run says at which step it failed and why, and sums tokens per a
     action: "Open Connections",
   });
   assert.deepEqual(
-    view.usage.map((row) => [row.name, row.calls, row.failures, row.tokens]),
+    view.usage.map((row) => [row.name, row.more, row.calls, row.failures, row.tokens]),
     [
-      ["lab", 2, 1, "800"],
-      ["cloud", 2, 2, "300 (from 1 of 2 calls)"],
+      ["lab", [], 2, 1, "800"],
+      ["cloud", ["1 of 2 calls reported tokens"], 2, 2, "300"],
     ],
   );
 });

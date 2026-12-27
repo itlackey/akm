@@ -46,9 +46,9 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
     await expect(page.locator(".host")).not.toBeEmpty();
     await page.screenshot({ path: path.join(screenshots, "home-desktop.png"), fullPage: true });
-    await refuse("**/api/overview?*", 500, "INTERNAL_ERROR", "The overview failed.");
+    await refuse("**/api/health", 500, "INTERNAL_ERROR", "The checks failed.");
     await page.getByRole("button", { name: "Check health", exact: true }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "The overview failed." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "The checks failed." })).toBeVisible();
     await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
@@ -65,23 +65,26 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       const row = main.locator(".home-changes li").first();
       await row.locator("time").click();
       await expect(page).toHaveURL(/\/review\/[^/]+$/);
-      await go(page, "/");
 
       const healthy = async (route) => {
         const json = await (await route.fetch()).json();
         const { data } = json;
         const passing = (check) => ({ ...check, status: "pass", reason: undefined });
-        data.health.hardChecks = data.health.hardChecks.map(passing);
-        data.health.advisories = [{ name: "cli-version", status: "unknown", reason: "not-probed", message: "" }];
-        data.metrics.tasks.failed = 0;
-        data.improveRuns = [];
+        data.hardChecks = data.hardChecks.map(passing);
+        data.advisories = [{ name: "cli-version", status: "unknown", reason: "not-probed", message: "" }];
         await route.fulfill({ json });
       };
-      await page.route("**/api/overview?*", healthy);
+      const noRuns = async (route) => {
+        const json = await (await route.fetch()).json();
+        await route.fulfill({ json: { ...json, data: { ...json.data, runs: [] } } });
+      };
+      await page.route("**/api/health", healthy);
+      await page.route("**/api/*/runs?*", noRuns);
       await page.route("**/api/proposals?*", async (route) => {
         const json = await (await route.fetch()).json();
         await route.fulfill({ json: { ok: true, data: { ...json.data, totalCount: 0, fullCount: 0, proposals: [] } } });
       });
+      // Home reads when it opens, so the answers stand ready first.
       await go(page, "/");
       await expect(main.locator(".home-clear")).toHaveText(
         /^Nothing needs attention\.\s+1 check has not run yet\.\s+Run all checks$/,
@@ -94,7 +97,16 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       await expect(main).toContainText("Missing: suggested changes.");
       await expect(main.locator(".home-clear")).toHaveCount(0);
       await page.unroute("**/api/proposals?*");
-      await page.unroute("**/api/overview?*", healthy);
+      // Nor is a list of runs that could not be read a list with no failures.
+      await page.unroute("**/api/*/runs?*", noRuns);
+      await page.route("**/api/tasks/runs?*", (route) => route.abort());
+      await main.getByRole("button", { name: "Check health", exact: true }).click();
+      await expect(main).toContainText("Missing: runs.");
+      await expect(main.locator(".home-clear")).toHaveCount(0);
+      await go(page, "/activity/health");
+      await expect(main).toContainText("Missing: runs.");
+      await page.unroute("**/api/tasks/runs?*");
+      await page.unroute("**/api/health", healthy);
     },
   );
 
@@ -319,7 +331,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       await expect(list.getByRole("link", { name: "synthetic-failure", exact: true })).toBeFocused();
       const improve = list.getByRole("link", { name: "Improve run", exact: true });
       await improve.click();
-      await expect(page.getByRole("table", { name: "Model use" })).toContainText("reflect");
+      await expect(page.getByRole("table", { name: "Model use" })).toContainText("Suggesting edits");
       await page.goBack();
       await expect(improve).toBeFocused();
     },
@@ -539,11 +551,24 @@ test("Source history shows each commit's own author, date and subject and offers
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/activity/history");
-  const commit = page.locator(".commit").filter({ hasText: "Add verified recovery step" });
+  const commits = page.locator(".history ol > li");
+  const commit = commits.filter({ hasText: "Add verified recovery step" });
   await expect(commit).toContainText("by Synthetic UI test");
   await expect(commit.locator(".commit-head time")).not.toBeEmpty();
   await expect(page.getByText("Made by")).toHaveCount(0);
-  await expect(page.locator(".commit .badge")).toHaveCount(0);
+  await expect(commits.locator(".badge")).toHaveCount(0);
+  // The open commit is in the address, so a reload finds it open; closing it takes it out again.
+  await commit.getByText("1 file", { exact: true }).click();
+  await expect(page).toHaveURL(/\/activity\/history\?commit=[0-9a-f]{40}$/);
+  await page.reload();
+  await expect(commit.getByText("knowledge/restore-laptop.md")).toBeVisible();
+  await expect(commits.locator("details[open]")).toHaveCount(1);
+  await commit.getByText("1 file", { exact: true }).click();
+  await expect(page).toHaveURL(/\/activity\/history$/);
+  // A bundle without Git has nothing to search.
+  await open(page, server, "/activity/history?bundle=shared");
+  await expect(page.getByText("This bundle is not in Git, so past versions are not kept.")).toBeVisible();
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
 });
 
 test("an asset whose improvement read fails says why, not only that the context is unavailable", async (t) => {

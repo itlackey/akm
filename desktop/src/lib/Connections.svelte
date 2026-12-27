@@ -9,6 +9,7 @@
   import { api, apiPost, type GetResult, appHref } from "./client";
   import { navigate } from "./navigation";
   import { duration, number, plural } from "./format";
+  import ConnectionCheck from "./ConnectionCheck.svelte";
   import ConnectionForm from "./ConnectionForm.svelte";
   import Icon from "./Icon.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
@@ -27,6 +28,7 @@
     defaultStatement,
     deletionImpact,
     entryOf,
+    keyVariable,
     modelRows,
     modelsSummary,
     optionsText,
@@ -196,8 +198,8 @@
       {/snippet}
       {#if marksDefault(row)}<span class="badge">Default</span>{/if}
       {#if row.inherited}<span>From a config file this one extends</span>{/if}
-      <a href={appHref("/activity/overview")}>Check this connection</a>
     </PageHeader>
+    {#key row.name}<ConnectionCheck {row} />{/key}
     <dl class="kv">
       <dt>Endpoint</dt>
       <dd class={{ mono: row.endpoint }}>{row.endpoint ?? "Not recorded"}</dd>
@@ -271,6 +273,8 @@
                     {#if marksDefault(r)}<span class="badge">Default</span>{/if}
                     {#if r.inherited}<span class="badge">Inherited</span>{/if}
                     {#if config?.connectionWarnings?.[r.name]}<span class="badge" data-tone="fail">Cannot be used</span
+                      >{/if}
+                    {#if keyVariable(r)}<span class="badge" data-tone="warn">No key: {keyVariable(r)} is not set</span
                       >{/if}</span
                   >
                   <span class="row-more mono">{r.endpoint ?? ""}</span>

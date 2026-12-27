@@ -27,10 +27,15 @@ export interface ConnectionRow extends ConnectionEntry {
   usedBy?: string[];
   /** `file` (this install's config.json) or `extends:<ref>`: the config that defines it. */
   source?: string | null;
+  /** Where its key is: in a variable that is set or is not, among akm's stored credentials, or nowhere. */
+  keyState?: "env-set" | "env-unset" | "credentials" | "none";
 }
+/** The variable a connection's key should come from, when it is not set; "" when the key needs nothing. */
+export const keyVariable = (row: ConnectionRow): string =>
+  row.keyState === "env-unset" ? (row.apiKey ?? "").replace(/[${}]/g, "") : "";
 /** The configured entry of a row: `config.get()` adds the name, provenance and consumers, which are not the entry's. */
 export function entryOf(row: ConnectionRow): ConnectionEntry {
-  const { name: _name, inherited: _inherited, usedBy: _usedBy, source: _source, ...entry } = row;
+  const { name: _name, inherited: _inherited, usedBy: _usedBy, source: _source, keyState: _keyState, ...entry } = row;
   return entry;
 }
 export interface ModelRowDraft {

@@ -48,6 +48,9 @@ test("the list of runs and the page of a run say what failed, and guess no link 
     await page.getByRole("link", { name: "See failed runs" }).click();
     await expect(page.getByRole("button", { name: /^Failed \d+$/ })).toHaveAttribute("aria-pressed", "true");
     await expect(list.getByText("Completed", { exact: true })).toHaveCount(0);
+    await expect(list.getByRole("row", { name: /^Nightly index / })).toContainText(
+      "The model provider returned an error",
+    );
     await list.getByRole("link", { name: "Nightly index" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Nightly index" })).toBeVisible();
     await expect(failure).toContainText("Failed at step 2, Build the index");
@@ -67,15 +70,16 @@ test("the list of runs and the page of a run say what failed, and guess no link 
 
   await t.test("a failed improve run shows its failing calls and offers no guessed task run", async () => {
     await open(page, server, `/activity/run?improve=${runViewIds.failedImprove}`);
-    await expect(failure).toContainText("1 asset could not be improved");
+    await expect(failure).toContainText("Synthetic could not be improved");
     await expect(failure).toContainText("Synthetic: model timed out");
     const calls = page.getByRole("table", { name: "Model use" });
-    const reflect = calls.getByRole("row", { name: /reflect/ });
+    const reflect = calls.getByRole("row", { name: /^Suggesting edits/ });
     await expect(reflect.getByRole("cell", { name: "3", exact: true })).toBeVisible();
     await expect(reflect).toContainText("lab");
     await expect(reflect).toContainText("synthetic-model");
-    await expect(reflect).toContainText("5,000 (from 3 of 5 calls)");
-    await expect(calls.getByRole("row", { name: /consolidate/ })).toContainText("No data");
+    await expect(reflect.getByRole("cell", { name: "5,000", exact: true })).toBeVisible();
+    await expect(reflect).toContainText("3 of 5 calls reported tokens");
+    await expect(calls.getByRole("row", { name: /^Merging memories/ })).toContainText("No data");
     const main = page.getByRole("main");
     // A task run that started within minutes of it (the fixture has one) is not offered as its cause.
     await expect(main.getByRole("link", { name: /akm-improve-frequent/ })).toHaveCount(0);
@@ -146,6 +150,19 @@ test("the list of runs and the page of a run say what failed, and guess no link 
     await expect(page.getByRole("link", { name: runViewIds.failedImprove })).toHaveCount(0);
     // Its output comes from the task log, and the fixture has none.
     await expect(page.getByText("No output was kept for this run.")).toBeVisible();
+    // What to change is one click away: the connection, the task and what the task runs.
+    await expect(failure.getByRole("link")).toHaveText(["Open Connections", "Find the task", "Open the agent"]);
+    await page.route("**/api/tasks/history?*", async (route) => {
+      const json = await (await route.fetch()).json();
+      for (const run of json.data.runs) run.bundle = "personal";
+      await route.fulfill({ json });
+    });
+    await page.reload();
+    await expect(failure.getByRole("link", { name: "Open the task" })).toHaveAttribute(
+      "href",
+      `/library/asset?ref=${encodeURIComponent("personal//tasks/akm-improve-frequent")}`,
+    );
+    await page.unrouteAll({ behavior: "wait" });
   });
 
   await t.test("a workflow run still active is running, and shows no failure", async () => {
@@ -235,6 +252,20 @@ test("every Activity view fits a phone, and a run and why it failed can be read 
     await expect(why).toBeVisible();
     const box = await why.boundingBox();
     assert.ok(box && box.width > width / 3, `the reason has ${box?.width}px at ${width}px`);
+    await page.close();
+  }
+  // On a tablet, and on a laptop with the text twice as large, the run has more room than any other column.
+  for (const [width, size] of [
+    [768, "100%"],
+    [1280, "200%"],
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    await open(page, server, "/activity/runs");
+    await page.addStyleTag({ content: `html { font-size: ${size} }` });
+    const columns = page.getByRole("table", { name: "Runs, newest first" }).getByRole("columnheader");
+    await expect(columns).toHaveCount(size === "100%" ? 5 : 2);
+    const widths = await columns.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().width));
+    assert.ok(widths[0] > 1.5 * Math.max(...widths.slice(1)), `${width}px at ${size}: ${widths.map(Math.round)}`);
     await page.close();
   }
 });

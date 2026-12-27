@@ -7,18 +7,18 @@
 <script lang="ts">
   // Health: what needs care, each with what to do about it, then the other checks folded with their number.
   import { onDestroy, tick } from "svelte";
-  import type { ActivityCheck, ActivityHealth } from "./activity-types";
-  import { api, appHref } from "./client";
-  import { plural } from "./format";
-  import { healthGroups, healthProblems } from "./health-model";
-  import { checkLabel, healthCheckAnchor } from "./home-model";
-  import BackupsPrune from "./BackupsPrune.svelte";
-  import Icon from "./Icon.svelte";
+  import type { ActivityHealth } from "./activity-types";
+  import Attention from "./Attention.svelte";
+  import { attentionTitle, healthGroups, healthProblems } from "./health-model";
+  import { checkLabel, healthCheckAnchor } from "./health-words";
   import type { RunRow } from "./run-model";
+  import { lastRun, readHealth } from "./state/health.svelte";
   import { readRuns } from "./state/runs.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
+  import Notice from "./ui/Notice.svelte";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
+  import Time from "./ui/Time.svelte";
 
   let { query, onload }: { query: URLSearchParams; onload: () => void } = $props();
   let health = $state.raw<ActivityHealth | null>(null),
@@ -27,13 +27,9 @@
     probing = $state(false),
     probeError = $state<unknown>(null),
     said = $state(""),
+    ran = $state(lastRun()?.at ?? ""),
     generation = 0;
   const problems = $derived(health ? healthProblems(health, runs) : []);
-  const headline = $derived(
-    problems.length
-      ? `${plural(problems.length, "thing")} ${problems.length === 1 ? "needs" : "need"} attention`
-      : "Nothing needs attention",
-  );
   const groups = $derived(health ? healthGroups(health) : []);
 
   export async function load() {
@@ -41,7 +37,7 @@
     error = null;
     try {
       const [nextHealth, nextRuns] = await Promise.all([
-        api("/health"),
+        readHealth(),
         // Without the runs the checks still say what they found.
         readRuns("7d").then(
           (read) => read.rows,
@@ -64,12 +60,13 @@
     probeError = null;
     said = "Running all checks…";
     try {
-      const next = await api("/health", { probe: "1" });
+      const next = await readHealth(true);
       if (mine !== generation) return;
       health = next;
+      ran = new Date().toISOString();
       onload();
       await tick();
-      said = `Checks finished: ${headline.toLowerCase()}.`;
+      said = `Checks finished: ${attentionTitle(problems.length).toLowerCase()}.`;
     } catch (cause) {
       said = "";
       if (mine === generation) probeError = cause;
@@ -95,14 +92,10 @@
       target?.scrollIntoView({ block: "nearest" });
     });
   });
-  const technical = (checks: ActivityCheck[]) =>
-    checks
-      .map((check) =>
-        [`${check.name}: ${check.message}`, check.evidence && JSON.stringify(check.evidence, null, 2)]
-          .filter(Boolean)
-          .join("\n"),
-      )
-      .join("\n\n");
+  /** What akm wrote about every check, by its id. */
+  const technical = $derived(
+    health ? [...health.hardChecks, ...health.advisories].map((check) => `${check.name}: ${check.message}`) : [],
+  );
 </script>
 
 <div class="health">
@@ -110,32 +103,10 @@
       label="Loading health…"
       rows={14}
     />{:else}
-    <section aria-labelledby="attention-title">
-      <h2 id="attention-title">{headline}</h2>
-      {#if problems.length}<ul class="row-list problems">
-          {#each problems as problem (problem.checks[0]?.name)}<li
-              id={problem.checks[0] && healthCheckAnchor(problem.checks[0].name)}
-              tabindex="-1"
-              data-tone={problem.tone}
-            >
-              <span class="mark"><Icon name={problem.tone === "fail" ? "alert" : "warning"} /></span>
-              <div class="words">
-                <!-- An address can name any of the checks this problem stands for. -->
-                {#each problem.checks.slice(1) as check (check.name)}<span
-                    id={healthCheckAnchor(check.name)}
-                    tabindex="-1"
-                  ></span>{/each}
-                <h3>{problem.title}</h3>
-                {#if problem.detail}<p class="row-more">{problem.detail}</p>{/if}
-              </div>
-              {#if problem.href}<a class="go" href={appHref(problem.href)}>{problem.action}</a>{/if}
-              {#if problem.checks.length}<div class="more">
-                  {#if problem.checks.some((check) => check.name === "data-dir-usage")}<BackupsPrune />{/if}
-                  <TechnicalDetails text={technical(problem.checks)} />
-                </div>{/if}
-            </li>{/each}
-        </ul>{/if}
-    </section>
+    {#if !runs}<Notice tone="warn" title="Some of this page could not load">
+        <p>Missing: runs.</p>
+      </Notice>{/if}
+    <Attention {problems} onchange={load} />
     <section aria-labelledby="checks-title" aria-busy={probing}>
       <div class="head">
         <h2 id="checks-title">Other checks</h2>
@@ -143,7 +114,9 @@
           >{probing ? "Running…" : "Run all checks"}</button
         >
       </div>
-      <p id="probe-note" class="muted">Run all checks also tests your connections over the network.</p>
+      <p id="probe-note" class="muted">
+        Run all checks also tests your connections over the network.{#if ran}{" "}It last ran <Time value={ran} />.{/if}
+      </p>
       <p class="sr-only" role="status">{said}</p>
       {#if probeError}<ErrorBlock title="The checks could not run" error={probeError} />{/if}
       {#each groups as group (group.label)}<details class="group">
@@ -154,8 +127,8 @@
                 {checkLabel(check.name)}
               </li>{/each}
           </ul>
-          <TechnicalDetails text={technical(group.checks)} />
         </details>{/each}
+      <TechnicalDetails text={technical.join("\n")} />
     </section>
   {/if}
 </div>
@@ -164,26 +137,8 @@
   .health {
     max-inline-size: var(--reading-max);
   }
-  section + section {
+  section {
     margin-block-start: var(--space-7);
-  }
-  .problems li {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
-    scroll-margin-block: calc(var(--top-inset) + var(--space-4)) calc(var(--bottom-inset) + var(--space-4));
-  }
-  .mark {
-    color: var(--warn);
-  }
-  [data-tone="fail"] .mark {
-    color: var(--fail);
-  }
-  .more {
-    grid-column: 2 / -1;
-  }
-  .go {
-    white-space: nowrap;
   }
   .head {
     display: flex;
@@ -207,13 +162,5 @@
   .group li {
     padding-block: var(--space-1);
     scroll-margin-block: calc(var(--top-inset) + var(--space-4)) calc(var(--bottom-inset) + var(--space-4));
-  }
-  @media (width < 48rem) {
-    .problems li {
-      grid-template-columns: auto minmax(0, 1fr);
-    }
-    .go {
-      grid-column: 2;
-    }
   }
 </style>

@@ -6,7 +6,6 @@ import type { GetResult, StateResult } from "./client";
 
 export type ActivityHealth = GetResult<"/health">;
 export type ActivityCheck = ActivityHealth["hardChecks"][number];
-export type ActivityOverview = GetResult<"/overview">;
 export type ActivityPulse = StateResult<"/overview/pulse">;
 export type ActivityImpact = Extract<GetResult<"/improve/impact">, { available: true }>;
 export type ActivityTaskRun = StateResult<"/tasks/runs">["runs"][number];

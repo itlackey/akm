@@ -20,9 +20,9 @@ test("desktop chrome and action groups share one readable control language", { t
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 900, height: 620 } });
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention")).toBeVisible();
   const routes = [
-    ["/", ".home-attention"],
+    ["/", ".attention"],
     ["/library/search", ".library-hit-content"],
     [`/library/search?ref=${encodeURIComponent(app.refs.document)}`, ".markdown"],
     [`/library/edit?ref=${encodeURIComponent(app.refs.document)}`, ".markdown-editor"],
@@ -101,7 +101,7 @@ test("every list draws its rows alike", { timeout: 120000 }, async (t) => {
     route.fulfill({ json: { ok: true, data: { available: true, searches: 9, foundNothing: 2, misses } } }),
   );
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention")).toBeVisible();
   for (const [route, row] of [
     ["/", ".home-changes > li"],
     ["/library/search", ".search-result"],
@@ -147,7 +147,7 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention, .home-clear")).toBeVisible();
   const go = async (route, ready) => {
     await page.goto(`${app.origin}${route}`);
     await expect(page.locator(ready).first(), route).toBeVisible();
@@ -222,7 +222,7 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
   // Colours are read right after a click, so none may be on its way.
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention, .home-clear")).toBeVisible();
   const asset = `/library/search?ref=${encodeURIComponent(app.refs.document)}`;
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
   const forms = [
@@ -306,7 +306,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 900, height: 593 } });
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention, .home-clear")).toBeVisible();
   const open = async (route, ready) => {
     await page.goto(`${app.origin}${route}`);
     await expect(page.locator(ready).first()).toBeVisible();
@@ -441,7 +441,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention")).toBeVisible();
   const open = async (route, ready) => {
     await page.goto(`${app.origin}${route}`);
     await expect(page.locator(ready).first()).toBeVisible();

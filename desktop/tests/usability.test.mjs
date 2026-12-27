@@ -50,7 +50,7 @@ async function sweep(browser, app, theme, output) {
   const page = await context.newPage();
   const ref = encodeURIComponent(app.refs.document);
   const states = [
-    { id: "home", route: "/", ready: ".home-attention" },
+    { id: "home", route: "/", ready: ".attention" },
     { id: "library", route: "/library/search", ready: ".library-hit-content" },
     { id: "asset", route: `/library/search?ref=${ref}`, ready: ".markdown" },
     { id: "asset-details", route: `/library/search?ref=${ref}&view=details`, ready: ".kv" },

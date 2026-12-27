@@ -17,6 +17,7 @@ import { openDatabase } from "../storage/database";
 import { buildTaskRunId, getLogsDbPath, queryTaskLogs } from "../storage/logs-db";
 import {
   getImproveRunById,
+  type ImproveRunMetrics,
   type ImproveRunRow,
   listRecentImproveRuns,
   queryImproveRuns,
@@ -210,9 +211,20 @@ export async function overview(input: { probe?: boolean; metricsSince?: string }
   };
 }
 
+/** `acceptedCount` of an improve run's stored metrics: the actions that wrote a change. */
+function changesOf(metrics: string | null): number | null {
+  try {
+    const count = (JSON.parse(metrics ?? "null") as Partial<ImproveRunMetrics> | null)?.acceptedCount;
+    return typeof count === "number" ? count : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The improve runs that started in the window, newest first, as a list shows them: when, how long, the outcome, and for
- * a run that did not succeed why it stopped or the first error it recorded. `improveRun` has one run in full.
+ * a run that did not succeed why it stopped or the first error it recorded. `changes` is how many assets it wrote a
+ * change for, or `null` when that was not recorded. `improveRun` has one run in full.
  */
 export function improveRuns(input: { since?: string } = {}) {
   const window = windowOf(input.since, "30d");
@@ -225,7 +237,18 @@ export function improveRuns(input: { since?: string } = {}) {
         const run = summarizeImproveRun(row.ok === 1 ? { ...row, result_json: "{}" } : row);
         const { id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated } = run;
         const error = terminated?.errorMessage ?? run.errors.shown[0]?.error ?? null;
-        return { id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated: terminated !== null, error };
+        return {
+          id,
+          startedAt,
+          completedAt,
+          ok,
+          durationMs,
+          strategy,
+          scope,
+          terminated: terminated !== null,
+          error,
+          changes: changesOf(row.metrics_json),
+        };
       }),
     }),
     null,
@@ -407,11 +430,12 @@ export function taskRuns(input: { since?: string } = {}) {
 export function workflowRuns(input: { since?: string } = {}) {
   const window = windowOf(input.since, "30d");
   const since = Date.parse(window.since);
-  const result = withReadonlyStateDb(
-    (db) => ({
+  const result = withReadonlyStateDb((db) => {
+    const repo = new WorkflowRunsRepository(db);
+    return {
       available: true as const,
       window,
-      runs: listWorkflowRunSummaries(new WorkflowRunsRepository(db))
+      runs: listWorkflowRunSummaries(repo)
         .filter((run) => run.status === "active" || Date.parse(run.createdAt) >= since)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         .map((run) => ({
@@ -422,13 +446,20 @@ export function workflowRuns(input: { since?: string } = {}) {
           createdAt: run.createdAt,
           updatedAt: run.updatedAt,
           completedAt: run.completedAt ?? null,
+          failureReason: run.status === "failed" ? failureReasonOf(repo, run.id) : null,
           harness: run.agentHarness ?? null,
           session: run.agentSessionId ?? null,
         })),
-    }),
-    null,
-  );
+    };
+  }, null);
   return result ?? { ...stateDbUnavailable(), window, runs: [] };
+}
+
+/** Why a run failed: the reason recorded for the first unit that failed in its failed step; null when there is none. */
+function failureReasonOf(repo: WorkflowRunsRepository, runId: string): string | null {
+  const step = repo.getStepsForRun(runId).find((one) => one.status === "failed")?.step_id;
+  const failed = repo.getUnitsForRun(runId).filter((unit) => unit.status === "failed");
+  return (failed.find((unit) => unit.step_id === step) ?? failed[0])?.failure_reason ?? null;
 }
 
 /**

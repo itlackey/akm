@@ -27,7 +27,7 @@ export const isUserSearch = (row: MetricsUsageRow): boolean =>
 
 const normalize = (query: string): string => query.trim().replace(/\s+/g, " ").toLowerCase();
 
-/** The user's searches that found nothing, grouped by normalised query, repeats first then most recent. */
+/** The user's searches that found nothing, grouped by normalised query, most often first, then the latest. */
 export function missesFromRows(rows: MetricsUsageRow[]): Miss[] {
   const byQuery = new Map<string, { query: string; count: number; days: Set<string>; lastAt: string }>();
   for (const row of rows) {
@@ -46,10 +46,7 @@ export function missesFromRows(rows: MetricsUsageRow[]): Miss[] {
   }
   return [...byQuery.values()]
     .map(({ days, ...rest }) => ({ ...rest, days: days.size, repeated: days.size >= 2 }))
-    .sort(
-      (a, b) =>
-        Number(b.repeated) - Number(a.repeated) || b.lastAt.localeCompare(a.lastAt) || a.query.localeCompare(b.query),
-    );
+    .sort((a, b) => b.count - a.count || b.lastAt.localeCompare(a.lastAt) || a.query.localeCompare(b.query));
 }
 
 export function searchMisses(input: { since?: string } = {}) {

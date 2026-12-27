@@ -12,6 +12,7 @@ import {
   connectionErrors,
   defaultFirst,
   deletionImpact,
+  keyVariable,
   modelRows,
   modelsSummary,
   newConnectionDraft,
@@ -127,10 +128,19 @@ test("summaries and deletion impact use akm's default rule", () => {
 
 test("a row from config.get() is stripped to its configured entry before it is edited or shown", async () => {
   const { entryOf, requestOptions } = await import("../src/lib/connections-model.ts");
-  const row = { name: "lab", inherited: false, usedBy: ["improve.connection"], endpoint: "http://x/v1", top_p: 0.9 };
+  const added = { name: "lab", inherited: false, usedBy: ["improve.connection"], keyState: "none" };
+  const row = { ...added, endpoint: "http://x/v1", top_p: 0.9 };
   assert.deepEqual(entryOf(row), { endpoint: "http://x/v1", top_p: 0.9 });
   assert.deepEqual(requestOptions(entryOf(row)), { top_p: 0.9 });
   assert.deepEqual(connectionEntry(connectionDraft("lab", entryOf(row)), entryOf(row)), entryOf(row));
+});
+
+test("a connection names the variable its key should come from only while that is not set", () => {
+  const row = (keyState, apiKey) => ({ name: "lab", keyState, apiKey });
+  assert.equal(keyVariable(row("env-unset", "$LAB_KEY")), "LAB_KEY");
+  assert.equal(keyVariable(row("env-unset", "${LAB_KEY}")), "LAB_KEY");
+  for (const state of ["env-set", "credentials", "none", undefined])
+    assert.equal(keyVariable(row(state, "$LAB_KEY")), "");
 });
 
 test("clearing a model's options writes it back as a plain string; adding them makes it an object again", () => {

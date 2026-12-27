@@ -13,7 +13,7 @@ import type { MetricsUsageRow } from "../commands/metrics/types";
 import { listStateProposals } from "../commands/proposal/read-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
-import { isRetireProposal, type Proposal } from "../proposals/proposal-types";
+import { isOwnChange, isRetireProposal, type Proposal } from "../proposals/proposal-types";
 import { readStateEvents } from "../storage/repositories/events-repository";
 import { listIndexCompletedEvents } from "../storage/repositories/metrics-repository";
 import { USAGE_EVENT_RETENTION_DAYS } from "../storage/repositories/usage-events-repository";
@@ -193,7 +193,11 @@ export function improveImpact(input: { since?: string } = {}) {
       proposals: attempt(
         errors,
         "proposals",
-        () => listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false }),
+        () =>
+          // What a person did themselves was never a suggestion, so neither it nor its undo says how suggestions did.
+          listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false }).filter(
+            (proposal) => !isOwnChange(proposal),
+          ),
         [],
       ),
       reopened: attempt(

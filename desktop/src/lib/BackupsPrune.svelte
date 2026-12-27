@@ -7,15 +7,14 @@
 <script lang="ts">
   import { apiPost } from "./client";
   import { plural } from "./format";
-  import { pruneSummary, type BackupsPrune } from "./home-model";
+  import { pruneSummary, type BackupsPrune } from "./health-words";
 
-  /** A host whose check goes away once the backups are gone says the result itself; without one, this says it. */
-  let { onDone }: { onDone?: (result: BackupsPrune) => void } = $props();
+  /** The check that offers this can go once the backups are gone, so its host says the result. */
+  let { onDone }: { onDone: (result: BackupsPrune) => void } = $props();
   const OLDER_THAN = "30d";
 
   let busy = $state(false),
     preview = $state<BackupsPrune | null>(null),
-    done = $state<BackupsPrune | null>(null),
     error = $state("");
 
   async function run(dryRun: boolean) {
@@ -26,8 +25,7 @@
       if (dryRun) preview = result;
       else {
         preview = null;
-        if (onDone) onDone(result);
-        else done = result;
+        onDone(result);
       }
     } catch (failure) {
       error = failure instanceof Error ? failure.message : "The backups could not be deleted.";
@@ -50,8 +48,7 @@
       >
     </div>
   {:else}
-    {#if preview}<p role="status">No backup is older than {preview.olderThan}.</p>
-    {:else if done}<p role="status">Deleted {pruneSummary(done)}.</p>{/if}
+    {#if preview}<p role="status">No backup is older than {preview.olderThan}.</p>{/if}
     <button class="btn-secondary" disabled={busy} onclick={() => run(true)}
       >{busy ? "Checking…" : "Delete old backups…"}</button
     >

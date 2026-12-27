@@ -7,9 +7,10 @@ in [prototypes](prototypes/README.md).
 
 ## Runs (Activity, Runs)
 
-One table of everything akm ran in a period, newest first: task runs, workflow runs and improve runs. A failed task
-or improve run has its recorded reason under its name; a workflow run's is on its page. The result, a part of the name, the kind and the period filter it, and all four are in the
-address: `/activity/runs?window=30d&kind=task&result=failed&q=digest`. A run with no recorded end is "Running" while
+One table of everything akm ran in a period, newest first: task runs, workflow runs and improve runs. A failed run has
+its recorded reason under its name, and an improve run how many assets it changed. The result, a part of the name, the
+kind and the period filter it, and all four are in the address:
+`/activity/runs?window=30d&kind=task&result=failed&q=digest`. A run with no recorded end is "Running" while
 its process is there, "Waiting" when a workflow is blocked, and "No result" when its process is gone; it never counts as
 completed.
 
@@ -29,7 +30,7 @@ Addresses from before (`/activity/overview?view=…`, `/activity/improve`) lead 
 | Limit | Why |
 | --- | --- |
 | At most 20,000 task runs in a period | `activity.taskRuns` stops there and says so. |
-| An improve run's model use is its persisted report only | A run recorded before the report existed, or stopped before it, has "No model details for this run". A call that reported no tokens is counted ("from 3 of 5 calls") and never read as zero. |
+| An improve run's model use is its persisted report only | A run recorded before the report existed, or stopped before it, has "No model details for this run". A call that reported no tokens is counted ("3 of 5 calls reported tokens") and never read as zero. |
 | An improve run names no task run, and a task run no improve run | No record carries the link, so none is guessed from their times. |
 | A workflow run names the agent or connection of each unit, not its model | `activity.workflowRun` returns each unit's engine. |
 | A workflow that failed with no failed step does not say why | akm records an abandoned run as failed too. |
