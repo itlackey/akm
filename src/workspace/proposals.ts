@@ -4,7 +4,8 @@
 
 /** Proposals: the review queue, one proposal with its capped diff, the decisions, and the recent changes. */
 
-import { diffLoadedProposal } from "../commands/proposal/accept";
+import { diffLoadedProposal, type ProposalDiff } from "../commands/proposal/accept";
+import { formatNewAssetDiff, formatRetireDiff, formatUnifiedDiff } from "../commands/proposal/diff-format";
 import {
   akmProposalAccept,
   akmProposalAcceptMany,
@@ -22,7 +23,12 @@ import { resolveStashDir } from "../core/common";
 import { loadConfig } from "../core/config/config";
 import { AkmError, NotFoundError, UsageError } from "../core/errors";
 import { resolveWriteTarget } from "../core/write-source";
-import { isRetireProposal, type Proposal, proposalWaitingSince } from "../proposals/proposal-types";
+import {
+  isRetireProposal,
+  type Proposal,
+  proposalPreviewContent,
+  proposalWaitingSince,
+} from "../proposals/proposal-types";
 import { readRecentCommits } from "../sources/providers/git-read";
 import { classifyOutcome, decidedAt, weekOf } from "./derive";
 import { interactive } from "./lease";
@@ -135,12 +141,37 @@ export function list(input: ListInput = {}) {
 }
 
 /**
+ * What an accept changed, from the backup and the content it recorded. The file holds the accepted text now, so a
+ * comparison with the file would show no change. `existing` is `null` where the change created the asset (`isNew`), and
+ * where an old record kept no backup.
+ */
+function acceptedDiff(proposal: Proposal): ProposalDiff {
+  const existing = proposal.backupContent ?? null;
+  if (isRetireProposal(proposal)) {
+    const unified = formatRetireDiff(proposal.ref, existing, proposal.retirement?.successorRef);
+    return { existing, proposed: "", unified, isNew: false };
+  }
+  const proposed = proposalPreviewContent(proposal);
+  return {
+    existing,
+    proposed,
+    unified:
+      existing === null
+        ? formatNewAssetDiff(proposal.ref, proposed)
+        : formatUnifiedDiff(existing, proposed, proposal.ref),
+    isNew: existing === null && proposal.changes[0]?.op === "create",
+  };
+}
+
+/**
  * The diff for the detail view: akm's unified text plus both sides, so the client can line them up itself.
- * `before`/`after` come from the same read as `unified` ({@link diffLoadedProposal}); they are `null` for a retire
+ * `before`/`after` come from the same read as `unified`: the asset and the proposal ({@link diffLoadedProposal}), or
+ * what was recorded once it was accepted ({@link acceptedDiff}). They are `null` for a retire
  * proposal (the file leaves, nothing is proposed) and, with `redacted`, for an env or secret target.
  */
 function proposalDiffView(proposal: Proposal, sensitive: boolean) {
-  const result = diffLoadedProposal(loadConfig(), proposal);
+  const accepted = proposal.status === "accepted" || proposal.status === "reverted";
+  const result = accepted ? acceptedDiff(proposal) : diffLoadedProposal(loadConfig(), proposal);
   const base = { isNew: result.isNew, targetPath: result.targetPath ?? null };
   if (sensitive) {
     return {
@@ -179,7 +210,7 @@ export function get(input: { id: string }) {
     } catch (error) {
       diffError = error instanceof Error ? error.message : String(error);
     }
-    // Content lives in the diff; `backupContent` is "never shown" by contract and the accept intent is internal.
+    // Content lives in the diff, the backup of an accepted change included; the accept intent is internal.
     const { backupContent: _backup, retireAcceptIntent: _intent, payload, changes, ...rest } = proposal;
     return {
       proposal: {
