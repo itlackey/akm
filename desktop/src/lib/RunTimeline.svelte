@@ -61,7 +61,8 @@
     inline-size: 8rem;
   }
   .took {
-    inline-size: 6rem;
+    inline-size: 6.5rem;
+    white-space: nowrap;
   }
   .clock {
     inline-size: 45%;
@@ -117,7 +118,7 @@
       inline-size: 6.75rem;
     }
     .took {
-      inline-size: 5.5rem;
+      inline-size: 6.25rem;
     }
   }
 </style>

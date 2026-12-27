@@ -142,10 +142,10 @@ export function runRows(runs: {
 }
 
 export interface UsageRow {
-  /** The part of improve that called, for an improve run. */
-  process: string | null;
-  engine: string | null;
-  model: string | null;
+  /** The part of improve that called, or for a workflow the agent or connection. */
+  name: string;
+  /** What else was recorded: the connection and the model. */
+  detail: string;
   calls: number;
   failures: number;
   tokens: string;
@@ -247,9 +247,8 @@ export function improveView(run: ImproveRun): RunView {
     by: "",
     failure: notice(outcome, { ...failed, ...(failures ? connections : {}) }, noResult),
     usage: run.usage.map((row) => ({
-      process: row.process,
-      engine: row.engine,
-      model: row.model,
+      name: row.process,
+      detail: [row.engine, row.model].filter(Boolean).join(", "),
       calls: row.calls,
       failures: row.failures,
       tokens: tokens(row.totalTokens, row.usageCalls, row.calls),
@@ -322,9 +321,8 @@ export function workflowView(trace: WorkflowTrace): RunView {
       .filter(([engine, row]) => engine || row.reported)
       .sort((a, b) => b[1].tokens - a[1].tokens || a[0].localeCompare(b[0]))
       .map(([engine, row]) => ({
-        process: null,
-        engine: engine || null,
-        model: null,
+        name: engine || "Not recorded",
+        detail: "",
         calls: row.calls,
         failures: row.failures,
         tokens: tokens(row.tokens, row.reported, row.calls),

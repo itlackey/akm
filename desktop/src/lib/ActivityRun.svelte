@@ -117,11 +117,8 @@
   );
   const previous = $derived((others?.runs ?? []).filter((run) => run.startedAt !== at));
   const failedOf = $derived(previous.filter((run) => run.status === "failed").length);
-  const has = $derived({
-    process: view?.usage.some((row) => row.process) ?? false,
-    engine: view?.usage.some((row) => row.engine) ?? false,
-    model: view?.usage.some((row) => row.model) ?? false,
-  });
+  const clock = (value: string) =>
+    new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   /** The log opens at its end: that is where a run that failed says why. */
   const atEnd = (element: HTMLElement) => {
     element.scrollTop = element.scrollHeight;
@@ -185,8 +182,8 @@
             >
           </table>
         </div>
-        {#if errors.count > errors.shown.length}<p class="muted">
-            Showing {number(errors.shown.length)} of {plural(errors.count, "asset")}.
+        {#if errors.count > errors.shown.length}<p class="muted all">
+            The first {number(errors.shown.length)} of {plural(errors.count, "asset")}.
           </p>{/if}
       </section>{/if}
 
@@ -237,21 +234,19 @@
             <caption>Model use</caption>
             <thead
               ><tr
-                >{#if has.process}<th scope="col">Part of improve</th>{/if}{#if has.engine}<th scope="col"
-                    >Agent or connection</th
-                  >{/if}{#if has.model}<th scope="col">Model</th>{/if}<th scope="col" class="num">Calls</th><th
+                ><th scope="col">{view.kind === "improve" ? "Part of improve" : "Agent or connection"}</th><th
                   scope="col"
-                  class="num">Failed</th
-                ><th scope="col" class="num">Tokens</th></tr
+                  class="num">Calls</th
+                ><th scope="col" class="num">Failed</th><th scope="col" class="num">Tokens</th></tr
               ></thead
             >
             <tbody
               >{#each view.usage as row, index (index)}<tr
-                  >{#if has.process}<th scope="row">{row.process}</th>{/if}{#if has.engine}<td
-                      >{row.engine ?? "Not recorded"}</td
-                    >{/if}{#if has.model}<td class="wrap">{row.model ?? "Not recorded"}</td>{/if}<td class="num"
-                    >{number(row.calls)}</td
-                  ><td class="num">{number(row.failures)}</td><td class="num">{row.tokens}</td></tr
+                  ><th scope="row" class="wrap"
+                    >{row.name}{#if row.detail}<span class="detail">{row.detail}</span>{/if}</th
+                  ><td class="num">{number(row.calls)}</td><td class="num">{number(row.failures)}</td><td class="num"
+                    >{row.tokens}</td
+                  ></tr
                 >{/each}</tbody
             >
           </table>
@@ -276,8 +271,7 @@
             >
             <tbody
               >{#each previous.slice(0, 5) as run (run.startedAt)}<tr
-                  ><th scope="row"
-                    ><a href={appHref(taskRunHref(task, run.startedAt))}>{exactDate(run.startedAt)}</a></th
+                  ><th scope="row"><a href={appHref(taskRunHref(task, run.startedAt))}>{clock(run.startedAt)}</a></th
                   ><td><Outcome outcome={statusOutcome(run.status)} /></td><td class="num took"
                     >{run.durationMs ? duration(run.durationMs) : ""}</td
                   ></tr
@@ -325,6 +319,12 @@
   }
   .took {
     white-space: nowrap;
+  }
+  .detail {
+    display: block;
+    color: var(--muted);
+    font-size: var(--text-s);
+    font-weight: normal;
   }
   .all {
     margin-block-start: var(--space-3);

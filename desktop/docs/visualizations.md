@@ -7,8 +7,8 @@ in [prototypes](prototypes/README.md).
 
 ## Runs (Activity, Runs)
 
-One table of everything akm ran in a period, newest first: task runs, workflow runs and improve runs. A failed run has
-its reason under its name. The result, a part of the name, the kind and the period filter it, and all four are in the
+One table of everything akm ran in a period, newest first: task runs, workflow runs and improve runs. A failed task
+or improve run has its recorded reason under its name; a workflow run's is on its page. The result, a part of the name, the kind and the period filter it, and all four are in the
 address: `/activity/runs?window=30d&kind=task&result=failed&q=digest`. A run with no recorded end is "Running" while
 its process is there, "Waiting" when a workflow is blocked, and "No result" when its process is gone; it never counts as
 completed.

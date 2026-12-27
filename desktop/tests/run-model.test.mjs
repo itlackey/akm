@@ -160,8 +160,11 @@ test("an improve run says which assets failed, or what stopped it, and tokens no
   assert.equal(failed.failure.text, "a//knowledge/x: Model timed out. 5 of 7 model calls failed.");
   assert.equal(failed.failure.action, "Open Connections");
   assert.deepEqual(
-    failed.usage.map((row) => row.tokens),
-    ["5,000 (from 3 of 5 calls)", "No data"],
+    failed.usage.map((row) => [row.name, row.detail, row.tokens]),
+    [
+      ["reflect", "lab, m", "5,000 (from 3 of 5 calls)"],
+      ["judge", "lab, m", "No data"],
+    ],
   );
   // A total recorded without the number of reports is only itself; an old row with neither has nothing to show.
   assert.deepEqual(
@@ -248,7 +251,7 @@ test("a workflow run says at which step it failed and why, and sums tokens per a
     action: "Open Connections",
   });
   assert.deepEqual(
-    view.usage.map((row) => [row.engine, row.calls, row.failures, row.tokens]),
+    view.usage.map((row) => [row.name, row.calls, row.failures, row.tokens]),
     [
       ["lab", 2, 1, "800"],
       ["cloud", 2, 2, "300 (from 1 of 2 calls)"],
