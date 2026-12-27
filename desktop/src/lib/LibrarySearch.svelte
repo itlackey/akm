@@ -473,9 +473,10 @@
     }
     .where {
       display: flex;
+      flex-wrap: wrap;
       grid-row: auto;
       grid-column: 1;
-      gap: var(--space-4);
+      column-gap: var(--space-4);
       font-size: var(--text-xs);
     }
     .choose {

@@ -121,7 +121,7 @@
                     title(asset),
                     links.kind === "links_to"
                       ? kindIn(asset.type, asset.ref)
-                      : `${linkLabel(links.kind)}, ${kindIn(asset.type, asset.ref)}`,
+                      : `${kindIn(asset.type, asset.ref)}, ${linkLabel(links.kind).toLowerCase()}`,
                   )}{/if}
               </li>{/each}
           </ul>
@@ -155,7 +155,7 @@
             {@render row(
               match.ref,
               title(match),
-              `${Math.round(match.cosine * 100)}% similar, ${kindIn(match.type, match.ref)}`,
+              `${kindIn(match.type, match.ref)}, ${Math.round(match.cosine * 100)}% similar`,
             )}
           </li>{/each}
       </ul>{:else}<Empty text="No similar assets found." />{/if}{/if}

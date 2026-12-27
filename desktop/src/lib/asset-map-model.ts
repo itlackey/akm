@@ -107,7 +107,7 @@ export function assetMap(
       links: fresh.map((match) => ({
         ref: match.ref,
         label: match.title || nameTitle(match.ref),
-        note: `${Math.round(match.cosine * 100)}% similar, ${kindIn(match.type, match.ref)}`,
+        note: `${kindIn(match.type, match.ref)}, ${Math.round(match.cosine * 100)}% similar`,
         y: 0,
       })),
       more: 0,

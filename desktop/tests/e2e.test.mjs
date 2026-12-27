@@ -108,7 +108,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
         .getByRole("region", { name: "Similar assets" })
         .getByRole("listitem")
         .filter({ hasText: "Shared backup" });
-      await expect(match).toContainText("99% similar, knowledge in shared");
+      await expect(match).toContainText("Knowledge in shared, 99% similar");
       await go(page, "/library/search");
     },
   );

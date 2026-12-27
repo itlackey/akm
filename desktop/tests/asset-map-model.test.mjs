@@ -57,7 +57,7 @@ test("similar content is marked as inferred and goes under the shorter column", 
   const map = assetMap([group("outgoing", "xref", ["personal//knowledge/b"])], similar);
   assert.deepEqual(
     map.left.map((group) => [group.title, group.inferred, group.links[0].label, group.links[0].note]),
-    [["Similar content", true, "Shared A", "99% similar, Knowledge in shared"]],
+    [["Similar content", true, "Shared A", "Knowledge in shared, 99% similar"]],
   );
   assert.equal(map.right[0].inferred, false);
   // Nothing recorded and nothing similar is an empty map, not a crash.
