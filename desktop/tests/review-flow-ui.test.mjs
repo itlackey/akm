@@ -174,7 +174,7 @@ test("Review: a double click, a double tap or Enter held down never accepts the 
   });
   await open(page, server, "/review");
   const accept = button(page, "Accept change");
-  const title = (index) => opened(page, names[index].replace("-", " "));
+  const title = (index) => opened(page, names[index].replace("-", " ").replace("r", "R"));
   const ready = async (index) => {
     await expect(title(index)).toBeVisible();
     await expect(accept).not.toHaveAttribute("aria-disabled", "true");
@@ -233,7 +233,7 @@ test("Review: a double click, a double tap or Enter held down never accepts the 
   // Held on a new asset it opens the question, and neither answers nor closes it.
   await accept.focus();
   await page.keyboard.down("Enter");
-  const question = page.getByRole("dialog", { name: "Accept reference new?" });
+  const question = page.getByRole("dialog", { name: "Accept Reference new?" });
   await expect(question).toBeVisible();
   for (let press = 0; press < 5; press++) await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
