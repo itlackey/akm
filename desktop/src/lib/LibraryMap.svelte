@@ -52,10 +52,10 @@
     VIEWS,
   } from "./library-overview";
   import { joinsOf, LEVEL_CAP, LEVEL_STYLES, reach } from "./link-levels";
-  import { libraryRead, searchHref } from "./library-model";
+  import { libraryRead } from "./library-model";
   import MindMap, { type Segment } from "./MindMap.svelte";
   import { explain } from "./messages";
-  import { navigate } from "./navigation";
+  import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
 
   /**
@@ -141,11 +141,11 @@
   /** The asset whose closest content is open, and what was found. */
   let near = $state<{ ref: string; matches: Similar[] | null; error: string } | null>(null);
 
-  const open = (ref: string) => searchHref(new URLSearchParams(), ref);
   const compare = (a: string, b: string) =>
     `/library/search?${new URLSearchParams([
       ["compare", a],
       ["compare", b],
+      ["returnTo", `/library/map?${query}`],
     ])}`;
 
   async function load() {
@@ -660,7 +660,7 @@
       class="btn-link name"
       onclick={choice}
       title={o!.ref[i]}>{o!.title[i]}</button
-    >{:else}<a class="name" href={appHref(open(o!.ref[i]!))} title={o!.ref[i]}>{o!.title[i]}</a>{/if}<span class="kind"
+    >{:else}<a class="name" href={openAsset(o!.ref[i]!)} title={o!.ref[i]}>{o!.title[i]}</a>{/if}<span class="kind"
     >{o!.kind[i]}</span
   >{/snippet}
 
@@ -872,7 +872,7 @@
             </header>
             <section>
               <div class="toolbar actions">
-                <a class="btn btn-secondary" href={appHref(open(o.ref[i]!))}>Open</a>
+                <a class="btn btn-secondary" href={openAsset(o.ref[i]!)}>Open</a>
                 <button
                   class="btn-secondary"
                   aria-expanded={near?.ref === o.ref[i]}
@@ -884,7 +884,7 @@
                   {#if o.problems[i]!.includes("outdated")}<li>
                       <strong>Outdated:</strong>
                       {#each o.outdatedWhy[i]! as x, n}{n ? ", " : ""}{x.why}{#if x.by >= 0}{" by "}<a
-                            href={appHref(open(o.ref[x.by]!))}
+                            href={openAsset(o.ref[x.by]!)}
                             title={o.ref[x.by]}>{o.title[x.by]}</a
                           >{/if}{/each}. Open it to archive it or fix the link.
                     </li>{/if}
@@ -921,7 +921,7 @@
                   {:else if !near.matches.length}<p class="muted">Nothing similar was found.</p>
                   {:else}<ul class="rows">
                       {#each near.matches as m}<li>
-                          <a class="name" href={appHref(open(m.ref))} title={m.ref}>{m.title}</a><span class="count"
+                          <a class="name" href={openAsset(m.ref)} title={m.ref}>{m.title}</a><span class="count"
                             >{Math.round(m.cosine * 100)}% alike</span
                           ><a class="compare" href={appHref(compare(o.ref[i]!, m.ref))}>Compare</a>
                         </li>{/each}

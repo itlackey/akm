@@ -28,7 +28,6 @@
   let {
     ref = "",
     file = undefined,
-    query = new URLSearchParams(),
     returnTo = "/library/search",
     cancelHref = "",
     readingHref = "",
@@ -36,7 +35,6 @@
   }: {
     ref?: string;
     file?: { bundle: string; path: string };
-    query?: URLSearchParams;
     returnTo?: string;
     cancelHref?: string;
     readingHref?: string;
@@ -99,7 +97,6 @@
     "/library/asset?ref=" + encodeURIComponent(ref) + "&returnTo=" + encodeURIComponent(returnTo),
   );
   const backHref = $derived(cancelHref || (returnTo.startsWith("/library/files") ? returnTo : documentHref));
-  const readerHref = $derived(readingHref || query.get("readingFrom") || "");
   const where = $derived(source?.bundle && source.file ? { bundle: source.bundle, path: source.file } : null);
   // The form edits the frontmatter through akm and the Markdown editor holds the body. As text, the whole file is in one
   // plain box, as is a file that is not Markdown.
@@ -253,7 +250,7 @@
         params.set("ref", savedRef);
         params.set("open", "1");
         params.set("saved", result.unchanged ? "unchanged" : "1");
-        if (readerHref) params.set("readingFrom", readerHref);
+        if (readingHref) params.set("readingFrom", readingHref);
         await navigate(`/library/files?${params}`);
       }
     } catch (e) {

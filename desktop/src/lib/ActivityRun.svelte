@@ -23,6 +23,7 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import { assetHref } from "./ui/lib.js";
   import { rowLinks } from "./ui/row-links";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import Time from "./ui/Time.svelte";
@@ -105,7 +106,7 @@
   });
 
   const childRun = $derived(record && "detail" in record && record.detail?.runId ? record.detail.runId : "");
-  const asset = (ref: string) => `/library/asset?ref=${encodeURIComponent(ref)}`;
+  const asset = (ref: string) => assetHref(ref, `/activity/run?${query}`);
   /** The files that say what the run does. A run from before akm recorded a task's bundle can only be looked for. */
   const sources = $derived.by(() => {
     if (!record) return [];

@@ -5,7 +5,8 @@
 -->
 
 <script lang="ts">
-  import { appHref, title } from "./client";
+  import { title } from "./client";
+  import { openAsset } from "./navigation";
   import { plural } from "./format";
   import { record, rows, text } from "./review-model";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
@@ -28,7 +29,6 @@
       ["Only in the asset it keeps", list(retirement.onlyInSuccessor)] as const,
     ].filter(([, lines]) => lines.length),
   );
-  const assetHref = (ref: string) => appHref(`/library/asset?ref=${encodeURIComponent(ref)}`);
 </script>
 
 {#if remarks.length}<section>
@@ -40,7 +40,7 @@
 {#if p.retirement}<section>
     <h3>What replaces it</h3>
     <p>
-      {#if successor}<a href={assetHref(successor)}>{title({ title: p.retirement.successorTitle, ref: successor })}</a>
+      {#if successor}<a href={openAsset(successor)}>{title({ title: p.retirement.successorTitle, ref: successor })}</a>
         stays{typeof retirement.cosine === "number"
           ? `. The two are ${Math.round(retirement.cosine * 100)}% similar`
           : ""}.{:else}Nothing.{/if}

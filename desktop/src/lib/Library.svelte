@@ -32,6 +32,8 @@
   import { explain } from "./messages";
   import { showToast } from "./state/toasts.svelte";
   import { navigate } from "./navigation";
+  import { ownPage, wayBack } from "./page-title";
+  import { assetHref } from "./ui/lib.js";
   let {
     route = "/search",
     query = new URLSearchParams(),
@@ -83,15 +85,17 @@
   );
   const filePath = $derived(fileQuery.get("path") ?? query.get("path") ?? "");
   const selectedFilePath = $derived(fileQuery.get("file") ?? "");
-  const readingHref = $derived(query.get("readingFrom") || fileQuery.get("readingFrom") || "");
+  const readingHref = $derived(ownPage(query.get("readingFrom") || fileQuery.get("readingFrom")));
   /** The page outside Files that Edit was pressed on. */
-  const editedFrom = $derived(editing ? (query.get("readingFrom") ?? "") : "");
-  const reviewHref = $derived(query.get("reviewFrom") || fileQuery.get("reviewFrom") || "");
+  const editedFrom = $derived(editing ? ownPage(query.get("readingFrom")) : "");
+  const reviewHref = $derived(ownPage(query.get("reviewFrom") || fileQuery.get("reviewFrom")));
+  const back = $derived(wayBack({ pathname: "/library/" + normalizedRoute, searchParams: query }));
   const returnTo = $derived(
     inFiles
       ? filesHref({ bundle: fileBundle, path: filePath, file: selectedFilePath, ref, open: !!ref }, readingHref)
-      : searchHref(resultContext(query)),
+      : back.href || searchHref(resultContext(query)),
   );
+  const crumbs = $derived([{ label: back.label, href: appHref(returnTo) }]);
   const currentHref = $derived("/library/" + normalizedRoute + (query.size ? "?" + query : ""));
   const activeLocation = $derived(locatedRef === ref ? loadedAsset?.location : null);
   const folderHref = $derived(
@@ -411,7 +415,7 @@
               bundle={fileBundle}
               {bundles}
               onSaved={savedSensitive}
-              onCancel={() => navigate(query.get("returnTo") || "/library/files")}
+              onCancel={() => navigate(ownPage(query.get("returnTo")) || "/library/files")}
             />{/key}
         {:else if editing && resolvingLocation}
           <!-- The address is about to name the file's folder. An editor with a restored draft would ask about leaving it. -->
@@ -422,9 +426,8 @@
               file={normalizedRoute === "edit" && !ref && query.get("file")
                 ? { bundle: fileBundle, path: query.get("file")! }
                 : undefined}
-              {query}
               returnTo={withReview(returnTo)}
-              cancelHref={editedFrom || (query.get("file") ? query.get("returnTo")! : withReview(returnTo))}
+              cancelHref={editedFrom || (query.get("file") && ownPage(query.get("returnTo"))) || withReview(returnTo)}
               {readingHref}
               onSaved={savedAsset}
             />{/key}
@@ -500,6 +503,7 @@
     <LibraryAsset
       {ref}
       {returnTo}
+      {crumbs}
       {bundles}
       mode="search"
       filesHref={folderHref}
@@ -515,8 +519,8 @@
   <section class="inspector" aria-label="Asset workspace">
     <LibraryCompare
       refs={compareRefs.slice(0, 2)}
-      backHref={searchHref(resultContext(query))}
-      href={(chosen) => searchHref(resultContext(query), chosen)}
+      {crumbs}
+      href={(chosen) => (back.href ? assetHref(chosen, back.href) : searchHref(resultContext(query), chosen))}
     />
   </section>
 {:else if inGaps}<LibraryGaps onCreate={(topic) => (missing = topic)} />

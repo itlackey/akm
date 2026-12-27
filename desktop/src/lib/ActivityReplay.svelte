@@ -31,9 +31,8 @@
   import { api, appHref, appPath } from "./client";
   import { FAMILIES } from "./graph-model";
   import { buildOverview, clusterPlace, groupsOf, mindMap, type Overview, regroup } from "./library-overview";
-  import { searchHref } from "./library-model";
   import MindMap from "./MindMap.svelte";
-  import { navigate } from "./navigation";
+  import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
   import {
     advance,
@@ -360,7 +359,6 @@
   /** An asset an event was on: its title, and what it is. One the index does not list goes by its name. */
   const titleOf = (step: ReplayStep) => (step.node >= 0 ? o!.title[step.node]! : nameTitle(step.ref ?? ""));
   const kindText = (step: ReplayStep) => (step.node >= 0 ? o!.kind[step.node]! : `In ${step.ref?.split("//")[0]}`);
-  const assetHref = (ref: string) => appHref(searchHref(new URLSearchParams(), ref));
 </script>
 
 {#snippet more(id: string, total: number, limit: number, one: string, many?: string)}
@@ -375,7 +373,7 @@
 {#snippet event(step: ReplayStep, time: string, known = false)}
   <li class="event">
     <span class="dot" style={`background:var(${tokenOf(listedKind(step))})`}></span>
-    {#if step.ref && !known}<a class="name" href={assetHref(step.ref)} title={step.ref}>{titleOf(step)}</a>
+    {#if step.ref && !known}<a class="name" href={openAsset(step.ref)} title={step.ref}>{titleOf(step)}</a>
     {:else}<span class="name">{step.query ? `“${step.query}”` : describe(step)}</span>{/if}
     <time datetime={new Date(step.t).toISOString()} title={exactDate(new Date(step.t).toISOString())}>{time}</time>
     {#if step.query || (step.ref && !known)}<span class="about"
@@ -577,7 +575,7 @@
               >
             </header>
             <section>
-              {#if picked >= 0}<p><a class="btn btn-secondary" href={assetHref(o.ref[picked]!)}>Open</a></p>{/if}
+              {#if picked >= 0}<p><a class="btn btn-secondary" href={openAsset(o.ref[picked]!)}>Open</a></p>{/if}
               <h3>Events <span>{eventsText(chosenEvents.filter((s) => s.kind !== "hit").length)}</span></h3>
               {@render days(chosenEvents.slice(0, shown.chosen ?? 14), "h4", picked >= 0)}
               {#if !chosenEvents.length}<p class="muted">None yet</p>{/if}
@@ -624,7 +622,7 @@
               <h2>Most used</h2>
               <ol class="rows">
                 {#each mostUsed as row}<li class="event used">
-                    <a class="name" href={assetHref(row.ref)} title={row.ref}>{o.title[row.node]}</a>
+                    <a class="name" href={openAsset(row.ref)} title={row.ref}>{o.title[row.node]}</a>
                     <span class="about">{o.kind[row.node]}</span><span class="fig">{eventsText(row.count)}</span>
                   </li>{:else}<li class="muted">None</li>{/each}
               </ol>

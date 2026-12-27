@@ -17,12 +17,13 @@
   import PageHeader from "./ui/PageHeader.svelte";
   let {
     refs,
-    backHref,
+    crumbs,
     href,
   }: {
     /** The two assets. */
     refs: string[];
-    backHref: string;
+    /** The way back. */
+    crumbs: { label: string; href: string }[];
     /** Opens one of them. */
     href: (ref: string) => string;
   } = $props();
@@ -51,7 +52,7 @@
   }
 </script>
 
-<PageHeader title="Compare assets" crumbs={[{ label: "Search results", href: appHref(backHref) }]}>
+<PageHeader title="Compare assets" {crumbs}>
   {#each refs as ref, i (i)}<span
       ><a href={appHref(href(ref))}>{names[i]}</a>{#if read?.[i] && !read[i].redacted}{" "}in {read[i].bundle ??
           "this library"}{/if}</span

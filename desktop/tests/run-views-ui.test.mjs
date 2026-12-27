@@ -158,10 +158,13 @@ test("the list of runs and the page of a run say what failed, and guess no link 
       await route.fulfill({ json });
     });
     await page.reload();
-    await expect(failure.getByRole("link", { name: "Open the task" })).toHaveAttribute(
-      "href",
-      `/library/asset?ref=${encodeURIComponent("personal//tasks/akm-improve-frequent")}`,
-    );
+    // The asset's page leads back to this run.
+    const run = page.url();
+    await failure.getByRole("link", { name: "Open the task" }).click();
+    await expect(page).toHaveURL(/\/library\/asset\?ref=personal%2F%2Ftasks%2Fakm-improve-frequent&/);
+    await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Runs", exact: true }).click();
+    await expect(page).toHaveURL(run);
+    await expect(failure).toBeVisible();
     await page.unrouteAll({ behavior: "wait" });
   });
 

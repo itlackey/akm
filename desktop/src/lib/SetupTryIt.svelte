@@ -14,6 +14,7 @@
   import { rowLinks } from "./ui/row-links";
   import { checkPrompt, searchCount, type AgentCard } from "./setup-model";
   import { localSearchResults, type SearchHit } from "./library-model";
+  import { openAsset } from "./navigation";
   import { workspace } from "./state/workspace.svelte";
 
   let { connected, open = $bindable() }: { connected: AgentCard[]; open: string } = $props();
@@ -123,7 +124,7 @@
     {#if hits?.length}
       <ul class="hits row-list" aria-label="Search results" {@attach rowLinks}>
         {#each hits as hit}<li>
-            <a href={appHref(`/library/asset?ref=${encodeURIComponent(hit.ref)}`)}>{title(hit)}</a>
+            <a href={openAsset(hit.ref)}>{title(hit)}</a>
             <span class="row-more">{hit.ref}</span>
           </li>{/each}
       </ul>
