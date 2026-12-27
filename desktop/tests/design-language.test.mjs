@@ -147,7 +147,7 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention, .home-clear")).toBeVisible();
   const go = async (route, ready) => {
     await page.goto(`${app.origin}${route}`);
     await expect(page.locator(ready).first(), route).toBeVisible();
@@ -221,7 +221,7 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await page.goto(app.url);
-  await expect(page.locator(".home-attention")).toBeVisible();
+  await expect(page.locator(".attention, .home-clear")).toBeVisible();
   const asset = `/library/search?ref=${encodeURIComponent(app.refs.document)}`;
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
   const forms = [

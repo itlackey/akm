@@ -65,7 +65,6 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       const row = main.locator(".home-changes li").first();
       await row.locator("time").click();
       await expect(page).toHaveURL(/\/review\/[^/]+$/);
-      await go(page, "/");
 
       const healthy = async (route) => {
         const json = await (await route.fetch()).json();
@@ -85,6 +84,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
         const json = await (await route.fetch()).json();
         await route.fulfill({ json: { ok: true, data: { ...json.data, totalCount: 0, fullCount: 0, proposals: [] } } });
       });
+      // Home reads when it opens, so the answers stand ready first.
       await go(page, "/");
       await expect(main.locator(".home-clear")).toHaveText(
         /^Nothing needs attention\.\s+1 check has not run yet\.\s+Run all checks$/,
