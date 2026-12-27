@@ -26,8 +26,7 @@ export function rejectionReason(choice: string, details: string): string {
 export function rejectionError(choice: string, details: string): string {
   if (!details.trim() && (!choice || choice === "Other"))
     return "Choose a reason, or write one below. Other needs a written reason.";
-  if (rejectionReason(choice, details).length > 2000)
-    return "The reason can be at most 2,000 characters.";
+  if (rejectionReason(choice, details).length > 2000) return "The reason can be at most 2,000 characters.";
   return "";
 }
 export function proposalHref(id: string, query: URLSearchParams): string {

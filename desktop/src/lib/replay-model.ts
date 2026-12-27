@@ -4,8 +4,8 @@
 
 /** The event stream `activity.events` returns, made into steps a replay plays over the library mind map. */
 
-import { plural } from "./format.ts";
 import type { GetResult } from "./client";
+import { plural } from "./format.ts";
 
 export type UsageEventRow = GetResult<"/events">["events"][number];
 

@@ -986,4 +986,11 @@
       grid-template-columns: 1fr;
     }
   }
+  @media (width < 48rem) {
+    .stage-tools,
+    .transport,
+    .kinds {
+      flex-wrap: wrap;
+    }
+  }
 </style>

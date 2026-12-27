@@ -8,8 +8,8 @@
   import { OUTCOME_LABEL, type Outcome } from "./run-model";
   /** A run's outcome: a mark and a word, never colour alone. `detail` is the recorded status when it says more. */
   let { outcome, detail = "" }: { outcome: Outcome; detail?: string } = $props();
-  const tone = { completed: "ok", failed: "fail", terminated: "warn", unknown: "neutral" } as const;
-  const mark = { completed: "●", failed: "▲", terminated: "■", unknown: "◆" } as const;
+  const tone = { completed: "ok", failed: "fail", terminated: "warn", running: "neutral", unknown: "neutral" } as const;
+  const mark = { completed: "●", failed: "▲", terminated: "■", running: "▶", unknown: "◆" } as const;
 </script>
 
 <span class="badge" data-tone={tone[outcome]}

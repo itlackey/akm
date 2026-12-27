@@ -105,8 +105,14 @@ function offScale(css) {
   for (const [text] of rules.matchAll(/@media[^{]*/g))
     for (const [, width] of text.matchAll(/width\s*[<>]=?\s*([\d.]+\w+)/g))
       if (!["48rem", "64rem", "80rem"].includes(width)) found.push(text.trim());
-  for (const [text, value] of rules.matchAll(/(?<![\w-])(?:margin|padding|gap|inset|border-radius)[\w-]*\s*:\s*([^;}]+)/g))
-    if ([...value.matchAll(/(?<![\w.-])([\d.]+)(px|rem|em)\b/g)].some(([, n, unit]) => Number(n) * (unit === "px" ? 1 : 16) > 2))
+  for (const [text, value] of rules.matchAll(
+    /(?<![\w-])(?:margin|padding|gap|inset|border-radius)[\w-]*\s*:\s*([^;}]+)/g,
+  ))
+    if (
+      [...value.matchAll(/(?<![\w.-])([\d.]+)(px|rem|em)\b/g)].some(
+        ([, n, unit]) => Number(n) * (unit === "px" ? 1 : 16) > 2,
+      )
+    )
       found.push(text);
   return found;
 }

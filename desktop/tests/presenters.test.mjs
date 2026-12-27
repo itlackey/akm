@@ -4,27 +4,12 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  attentionItems,
-  duration,
-  healthGroup,
-  percent,
-  runTimelineRows,
-  tokens,
-} from "../src/lib/activity-presenter.ts";
+import { attentionItems, healthGroup, runTimelineRows, tokens } from "../src/lib/activity-presenter.ts";
 import { pageTitle } from "../src/lib/page-title.ts";
 import { configurationChanges } from "../src/lib/settings-presenter.ts";
 
 test("activity/settings presentation keeps measured zero separate from missing observations", () => {
-  assert.equal(duration(0), "0 ms");
-  assert.equal(duration(null), "Not recorded");
-  assert.equal(duration(1500), "1.5 s");
-  assert.equal(duration(360_000), "6 min");
-  assert.equal(duration(125_000), "2 min 5 s");
-  assert.equal(duration(3_660_000), "1 h 1 min");
-  assert.equal(percent(0), "0%");
-  assert.equal(percent(null), "Not measured");
-  assert.equal(tokens({ calls: 2, usageCalls: 0, totalTokens: 0 }), "Not reported");
+  assert.equal(tokens({ calls: 2, usageCalls: 0, totalTokens: 0 }), "No data");
   assert.equal(tokens({ calls: 0, usageCalls: 0, totalTokens: 0 }), "0");
   // An unknown check lands where akm's reason says, whatever its message says.
   const unknown = (reason, message = "") => healthGroup({ name: "x", status: "unknown", reason, message });
@@ -69,14 +54,14 @@ test("attention ranks real faults before review work and never treats unknown ru
     items.map((item) => item.tone),
     ["fail", "fail", "warn", "work", "work"],
   );
-  assert.equal(items[0].text, "1 failing check");
-  assert.equal(items[1].text, "1 failed improve run in latest records");
+  assert.equal(items[0].text, "1 failed check");
+  assert.equal(items[1].text, "1 failed improve run");
   // The view names the check by its label, so the item carries the id apart from the text (F16).
   assert.equal(items[2].text, "1 health warning");
   assert.equal(items[2].check, "index");
   assert.equal(items[3].href, "/review");
-  assert.equal(items[3].text, "3 proposals waiting for review");
-  assert.equal(items[4].text, "1 query found nothing on multiple days");
+  assert.equal(items[3].text, "3 suggested changes waiting for review");
+  assert.equal(items[4].text, "1 search with no results on more than one day");
   assert.equal(attentionItems({ health: null, improveRuns: [{ ok: null }] }, null).length, 0);
 });
 
@@ -100,7 +85,7 @@ test("every view has a document title of its own, most specific part first", () 
   assert.equal(title("/"), "Home · AKM Desktop");
   assert.equal(title("/setup"), "Set up · AKM Desktop");
   assert.equal(title("/library/search"), "Search · Library · AKM Desktop");
-  assert.equal(title("/library/search?tab=misses"), "Search gaps · Library · AKM Desktop");
+  assert.equal(title("/library/search?tab=misses"), "Searches with no results · Library · AKM Desktop");
   assert.equal(
     title("/library/search?ref=personal%2F%2Fknowledge%2Frestore-laptop"),
     "restore laptop · Library · AKM Desktop",
@@ -120,15 +105,15 @@ test("every view has a document title of its own, most specific part first", () 
     "Edit restore laptop · Library · AKM Desktop",
   );
   assert.equal(title("/library/new-sensitive?kind=secret"), "New secret · Library · AKM Desktop");
-  assert.equal(title("/review"), "Pending · Review · AKM Desktop");
+  assert.equal(title("/review"), "Waiting · Review · AKM Desktop");
   assert.equal(title("/review?status=recent"), "Recent decisions · Review · AKM Desktop");
-  assert.equal(title("/review/8f0c"), "Proposal · Review · AKM Desktop");
+  assert.equal(title("/review/8f0c"), "Suggested change · Review · AKM Desktop");
   assert.equal(title("/activity/overview"), "Health · Activity · AKM Desktop");
   assert.equal(title("/activity/overview?view=runs"), "Runs · Activity · AKM Desktop");
   assert.equal(title("/activity/overview?view=retrieval"), "Usage & retrieval · Activity · AKM Desktop");
   assert.equal(title("/activity/improve"), "Improve impact · Activity · AKM Desktop");
   assert.equal(title("/activity/history"), "Source history · Activity · AKM Desktop");
-  assert.equal(title("/settings/bundles"), "Bundles & index · Settings · AKM Desktop");
+  assert.equal(title("/settings/bundles"), "Bundles and index · Settings · AKM Desktop");
   assert.equal(title("/settings/config"), "Configuration · Settings · AKM Desktop");
   assert.equal(title("/projects"), "Projects · AKM Desktop");
   assert.equal(title("/projects/docs"), "docs · Projects · AKM Desktop");
@@ -196,11 +181,12 @@ test("the run timeline draws only what akm recorded inside the window: a row per
   );
   assert.deepEqual(rows[2].runs[0], {
     at: "2026-11-10T01:00:00.000Z",
+    outcome: "completed",
     tone: "ok",
     durationMs: 300000,
-    said: "completed, started by claude",
+    said: "completed, started by Claude Code",
     runId: "run-1",
   });
-  assert.equal(rows[3].runs[1].said, "outcome not recorded");
+  assert.equal(rows[3].runs[1].said, "no result");
   assert.deepEqual(runTimelineRows({ ...data, metrics: null }, taskRuns, workflowRuns), []);
 });

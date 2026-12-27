@@ -12,13 +12,11 @@ import {
   commitOutcome,
   conceptLocation,
   nextAfterDecision,
-  plural,
   proposalHref,
   proposalReason,
   queueState,
   rejectionError,
   rejectionReason,
-  relativeAge,
   settleDecision,
   withoutDecided,
 } from "../src/lib/review-model.ts";
@@ -31,16 +29,13 @@ test("review helpers preserve route filters and bound composed rejection reasons
   assert.equal(href, "/review/id%2Fwith%20space?source=reflect&age=older");
   assert.equal(rejectionReason("Stale", "  verify target  "), "Stale: verify target");
   assert.equal(rejectionError("Stale", ""), "");
-  assert.match(rejectionError("Other", ""), /required/);
-  assert.match(rejectionError("Wrong", "a".repeat(2000)), /2000/);
+  assert.match(rejectionError("Other", ""), /Choose a reason/);
+  assert.match(rejectionError("Wrong", "a".repeat(2000)), /2,000/);
   // Printed as akm reports it: a commit, or none and why; a failed commit is shown as failed.
   assert.equal(commitOutcome(null), "");
   assert.equal(commitOutcome({ committed: true, sha: "1234567890" }), "Saved to Git history as 12345678.");
-  assert.match(commitOutcome({ committed: false, reason: "not-git" }), /not a Git repository/);
-  assert.match(
-    commitOutcome({ committed: false, reason: "failed", error: "disk full" }),
-    /commit failed \(disk full\)/,
-  );
+  assert.match(commitOutcome({ committed: false, reason: "not-git" }), /has no Git history/);
+  assert.match(commitOutcome({ committed: false, reason: "failed", error: "disk full" }), /disk full/);
   assert.match(commitOutcome({ committed: false, reason: "new-reason" }), /new-reason/);
   const saved = { ok: true, commit: { committed: true, sha: "abcdefabcd" } };
   assert.equal(batchCommitOutcome({ results: [saved, saved, { ok: false }] }), "Saved to Git history as abcdefab.");
@@ -198,25 +193,12 @@ test("a batch keeps its failures selected and inspectable, and an unreported id 
   assert.deepEqual(outcome.selected, ["b", "d"]);
   assert.deepEqual(outcome.failed, [
     { id: "b", ref: "p//k/b", error: "Not pending", code: "PROPOSAL_NOT_PENDING" },
-    { id: "d", error: "The result did not report this proposal." },
+    { id: "d", error: "akm did not report a result for this change." },
   ]);
   assert.deepEqual(batchOutcome(["a"], {}).selected, ["a"]);
 });
 
-test("waiting time reads in the largest whole unit", () => {
-  const now = Date.parse("2026-11-10T12:00:00Z");
-  const ago = (ms) => new Date(now - ms).toISOString();
-  assert.equal(relativeAge(ago(20000), now), "just now");
-  assert.equal(relativeAge(ago(61 * 60000), now), "1 hour");
-  assert.equal(relativeAge(ago(3 * 86400000 + 5000), now), "3 days");
-  assert.equal(relativeAge(undefined, now), "Not recorded");
-  assert.equal(relativeAge("nonsense", now), "Not recorded");
-});
-
-test("counts read as words and long text is cut with an ellipsis", () => {
-  assert.equal(plural(1, "finding"), "1 finding");
-  assert.equal(plural(3, "finding"), "3 findings");
-  assert.equal(plural(0, "setting still names it", "settings still name it"), "0 settings still name it");
+test("long text is cut with an ellipsis", () => {
   assert.equal(clip("short", 60), "short");
   assert.equal(clip("a".repeat(70), 60).length, 60);
   assert.ok(clip("a".repeat(70), 60).endsWith("…"));

@@ -5,8 +5,7 @@
 import type { activity } from "akm-cli/workspace";
 
 /** What Desktop's own `INDEX_SCHEMA_INCOMPATIBLE` means to its user: akm's text says "upgrade akm", and Desktop is akm. */
-export const NEWER_INDEX_MESSAGE =
-  "A newer akm has changed this library. Update AKM Desktop to open it.";
+export const NEWER_INDEX_MESSAGE = "A newer akm has changed this library. Update AKM Desktop to open it.";
 
 /**
  * What a version difference between the host CLI and Desktop's engine asks of the person. A difference inside one release
@@ -35,8 +34,7 @@ export function skewAdvice(
   };
 }
 
-export const UNVERIFIED_RELEASE =
-  "The new version could not be verified. Check for updates and try again.";
+export const UNVERIFIED_RELEASE = "The new version could not be verified. Check for updates and try again.";
 
 /**
  * Why Update is held, said as the rule. akm updates the CLI and its plugins together, so the plugins wait with it.

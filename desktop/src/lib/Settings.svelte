@@ -317,7 +317,7 @@
         class="btn-quiet"
         bind:this={refreshButton}
         disabled={busy || loading}
-        onclick={refresh}><Icon name="refresh" /> Refresh</button
+        onclick={refresh}><Icon name="refresh" /> <span class="sr-only-phone">Refresh</span></button
       >{/if}
   {/snippet}
 </PageHeader>
@@ -334,7 +334,7 @@
     >{/if}
   {#if loading && !config}<Loading label="Loading settings…" rows={8} />{:else if route !== "config"}
     <p class="muted" hidden={!!manageName}>
-      Default bundle: <strong>{listing?.defaultBundle ?? "none yet"}</strong>. Save new content in:
+      Default bundle: <strong>{listing?.defaultBundle ?? "none yet"}</strong>. Saves to:
       <strong>{listing?.defaultWriteTarget ?? "a bundle chosen automatically"}</strong>.
       <a href={appHref("/settings/config")}>Change library defaults</a>
       <a href={appHref("/setup")}>Run setup again</a>
@@ -706,7 +706,7 @@
   }
   .index-facts {
     display: grid;
-    grid-template-columns: minmax(6rem, 12rem) minmax(0, 1fr);
+    grid-template-columns: max-content minmax(0, 1fr);
     gap: var(--space-2) var(--space-4);
     margin: 0 0 var(--space-4);
   }

@@ -8,13 +8,10 @@ import {
   ancestorPaths,
   directoryKey,
   filesHref,
-  folderUnder,
   followMove,
-  modifiedShort,
   newFileLabel,
   parentPath,
   parseFilesHref,
-  sizeText,
   treeNodes,
 } from "../src/lib/library-files-model.ts";
 
@@ -104,14 +101,6 @@ test("tree only presents expanded immediate directory responses and keeps bundle
   assert.equal(visible[3].parentKey, folder);
 });
 
-test("a chosen folder is a path under the root, with either separator, or nothing", () => {
-  assert.equal(folderUnder("/lib/personal/knowledge", "/lib/personal/knowledge"), "");
-  assert.equal(folderUnder("/lib/personal/knowledge/", "/lib/personal/knowledge/runbooks/backup/"), "runbooks/backup");
-  assert.equal(folderUnder("C:\\lib\\knowledge", "C:\\lib\\knowledge\\runbooks"), "runbooks");
-  assert.equal(folderUnder("/lib/personal/knowledge", "/lib/personal/knowledge-other"), null);
-  assert.equal(folderUnder("/lib/personal/knowledge", "/elsewhere"), null);
-});
-
 test("a moved path is followed inside the moved folder and nowhere else", () => {
   assert.equal(followMove("skills/a", "skills/a", "archive/a"), "archive/a");
   assert.equal(followMove("skills/a/SKILL.md", "skills/a", "archive/a"), "archive/a/SKILL.md");
@@ -123,20 +112,4 @@ test("the button names the type akm gives the folder, and a plain file when it g
   assert.equal(newFileLabel({ allowed: true, type: "lesson" }), "New lesson");
   assert.equal(newFileLabel({ allowed: true, type: null }), "New file");
   assert.equal(newFileLabel(undefined), "New file");
-});
-
-test("sizes read in the largest whole unit", () => {
-  assert.equal(sizeText(undefined), "");
-  assert.equal(sizeText(0), "0 B");
-  assert.equal(sizeText(1023), "1023 B");
-  assert.equal(sizeText(1536), "1.5 KiB");
-  assert.equal(sizeText(5 * 1024 * 1024), "5.0 MiB");
-});
-
-test("a modified time is compact, and carries the year only when it is not this year's", () => {
-  const now = new Date("2026-11-17T12:00:00");
-  assert.equal(modifiedShort("2026-03-05T14:30:00", now).includes("2026"), false);
-  assert.equal(modifiedShort("2025-03-05T14:30:00", now).includes("2025"), true);
-  assert.equal(modifiedShort(undefined, now), "");
-  assert.equal(modifiedShort("not a time", now), "");
 });

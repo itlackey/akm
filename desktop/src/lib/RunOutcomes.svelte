@@ -96,6 +96,10 @@
   .swatch.terminated {
     background: var(--warn);
   }
+  .seg.running,
+  .swatch.running {
+    background: var(--muted);
+  }
   .seg.unknown,
   .swatch.unknown {
     background: repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 5px);

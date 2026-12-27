@@ -61,6 +61,9 @@
 
   section {
     min-inline-size: 0;
+  }
+
+  * + section {
     margin-block-start: var(--space-6);
   }
 
@@ -125,6 +128,9 @@
       border-block-end: 2px solid currentColor;
       border-inline-end: 2px solid currentColor;
       transform: rotate(-45deg);
+      @media (prefers-reduced-motion: no-preference) {
+        transition: transform 120ms;
+      }
     }
     &:hover {
       color: var(--text);
@@ -133,12 +139,6 @@
 
   details[open] > summary::before {
     transform: rotate(45deg);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    summary::before {
-      transition: transform 120ms;
-    }
   }
 
   /* ---- tables ---- */

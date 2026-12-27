@@ -84,4 +84,9 @@
     margin-block-start: var(--space-1);
     color: var(--muted);
   }
+  .facts > :global(:is(a, button)) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
 </style>

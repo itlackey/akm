@@ -42,13 +42,7 @@
   import TaskRunDetail from "./TaskRunDetail.svelte";
   import Outcome from "./Outcome.svelte";
   import RunOutcomes from "./RunOutcomes.svelte";
-  import {
-    outcomeCounts,
-    improveOutcome,
-    statusOutcome,
-    type Outcome as OutcomeKind,
-    type OutcomeRow,
-  } from "./run-model";
+  import { outcomeCounts, improveOutcome, statusOutcome, type OutcomeRow } from "./run-model";
   let {
     data,
     retrieval,
@@ -218,13 +212,7 @@
   });
   const timeline = $derived(runTimelineRows(data, taskRuns, workflowRuns));
   const kindOutcomes = (kind: TimelineRow["kind"]) =>
-    timeline
-      .filter((row) => row.kind === kind)
-      .flatMap((row) =>
-        row.runs.map(
-          (run) => (run.tone === "ok" ? "completed" : run.tone === "fail" ? "failed" : "unknown") as OutcomeKind,
-        ),
-      );
+    timeline.filter((row) => row.kind === kind).flatMap((row) => row.runs.map((run) => run.outcome));
   const outcomeRows = $derived<OutcomeRow[]>([
     {
       label: "Improve",

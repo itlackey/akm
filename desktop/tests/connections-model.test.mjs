@@ -103,15 +103,15 @@ test("a save sends the whole entry under its name", () => {
 });
 
 test("summaries and deletion impact use akm's default rule", () => {
-  assert.equal(connectionSummary(lab), "Models fast, judge, extra · Key $LAB_KEY");
-  assert.equal(
-    connectionSummary({ models: { a: "1", b: "2", c: "3", d: "4", e: "5" } }),
-    "Models a, b, c, +2 · No key",
-  );
+  assert.equal(connectionSummary(lab), "fast, judge, extra. Key from $LAB_KEY");
+  assert.equal(connectionSummary({ models: { a: "1", b: "2", c: "3", d: "4", e: "5" } }), "a, b, c and 2 more. No key");
   assert.equal(optionsText({ top_p: 0.9, t: { a: 1 }, s: "x" }), 'top_p: 0.9, t: {"a":1}, s: "x"');
   const row = { name: "default", usedBy: ["improve.connection"] };
   assert.match(deletionImpact(row, ["default", "lab"], "default").defaultLine, /lab becomes the default/);
-  assert.match(deletionImpact(row, ["default", "a", "b"], "default").defaultLine, /no connection is the default/);
+  assert.match(
+    deletionImpact(row, ["default", "a", "b"], "default").defaultLine,
+    /It is the default connection\. Work that uses the default will run on your agent/,
+  );
   assert.equal(deletionImpact({ name: "lab" }, ["default", "lab"], "default").defaultLine, "");
 });
 

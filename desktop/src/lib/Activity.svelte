@@ -229,7 +229,7 @@
 <PageHeader title="Activity" tabs={views.map((tab) => ({ name: tab.name, href: appHref(tab.path) }))} current={view}>
   {#snippet actions()}
     {#if view !== "Source history" && view !== "Health" && view !== "Replay"}<label class="period"
-        >Period<select
+        ><span class="sr-only-phone">Period</span><select
           value={route === "improve" ? since : window}
           onchange={(event) => changeWindow(event.currentTarget.value)}
           >{#if route === "improve"}<option value="90d">90 days</option><option value="365d">1 year</option
@@ -241,7 +241,7 @@
         class="btn-quiet"
         bind:this={refreshButton}
         onclick={refresh}
-        disabled={loading}><Icon name="refresh" /> Refresh</button
+        disabled={loading}><Icon name="refresh" /> <span class="sr-only-phone">Refresh</span></button
       >{/if}
   {/snippet}
 </PageHeader>

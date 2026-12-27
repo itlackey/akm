@@ -1531,4 +1531,10 @@
       grid-template-columns: 1fr;
     }
   }
+  @media (width < 48rem) {
+    .stage-tools {
+      flex-wrap: wrap;
+      padding-inline-end: var(--space-2);
+    }
+  }
 </style>

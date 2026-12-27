@@ -13,7 +13,6 @@ import {
   projectDraft,
   projectEntry,
   projectRows,
-  projectSummary,
   rulesLine,
 } from "../src/lib/projects-model.ts";
 
@@ -113,7 +112,7 @@ test("a key named twice in one list is a form error, not a silent overwrite", ()
   assert.deepEqual(draftErrors(projectDraft("p", acme)), []);
 });
 
-test("rows are inherited unless the config file holds them, and summaries name what a project sets", () => {
+test("rows are inherited unless the config file holds them", () => {
   const rows = projectRows({ acme: {}, "acme.corp": {}, base: {} }, ["acme"]);
   assert.deepEqual(
     rows.map((row) => [row.name, row.inherited]),
@@ -123,13 +122,6 @@ test("rows are inherited unless the config file holds them, and summaries name w
       ["base", true],
     ],
   );
-  assert.deepEqual(projectSummary(acme), [
-    "Reads acme-team, personal",
-    "Filters channel, team",
-    "Prefers team",
-    "Writes to acme-team",
-  ]);
-  assert.deepEqual(projectSummary({ paths: ["/a"] }), []);
   assert.deepEqual(projectRows(undefined, []), []);
 });
 
@@ -155,11 +147,11 @@ test("a project name is checked for the reserved words and for duplicates, and m
   draft.filters[0].values = "z";
   draft.metadata.push({ key: "k", value: "v" });
   assert.equal(draftChanges(draft, base), 4);
-  assert.equal(filterLine({}), "No filters · default preference");
-  assert.equal(filterLine(entry), "1 filter · default preference");
+  assert.equal(filterLine({}), "No filters");
+  assert.equal(filterLine(entry), "1 filter");
   assert.equal(
     filterLine({ filters: { a: "1", b: "2" }, prefer: { channel: ["w", "x"] } }),
-    "2 filters · ranks channel = w +1 first",
+    "2 filters, channel w and 1 more first",
   );
 });
 
@@ -205,7 +197,7 @@ test("moving a rule swaps it with its neighbour and stops at the ends", () => {
 });
 
 test("the list card says whether a rules list replaces automatic selection", () => {
-  assert.equal(rulesLine({}), "Rules: its project: rules and the shared ones");
-  assert.equal(rulesLine({ rules: ["rules/a"] }), "Loads 1 listed rule, in order");
-  assert.equal(rulesLine({ rules: ["rules/a", "rules/b"] }), "Loads 2 listed rules, in order");
+  assert.equal(rulesLine({}), "Loads its own rules and the shared ones");
+  assert.equal(rulesLine({ rules: ["rules/a"] }), "Loads 1 chosen rule");
+  assert.equal(rulesLine({ rules: ["rules/a", "rules/b"] }), "Loads 2 chosen rules");
 });

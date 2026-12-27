@@ -16,7 +16,7 @@ description: How to deploy
 ---
 # Deploy guide
 
-Read **carefully**, then *slowly*. Uses \$HOME/\$USER and [[knowledge/restore-laptop]].
+Read **carefully**, then *slowly*. Uses $HOME/$USER and [[knowledge/restore-laptop]].
 
 * a star list
 * with two items

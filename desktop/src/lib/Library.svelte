@@ -785,7 +785,8 @@
 {:else if searchParams.get("tab") === "misses"}
   <section class="library-gaps">
     <PageHeader title="Searches with no results" crumbs={[{ label: "Library", href: appHref(tabHref("results")) }]}
-      >{#if misses}{number(misses.foundNothing)} of {plural(misses.searches, "search", "searches")} in the last 30 days{/if}</PageHeader
+      >{#if misses?.searches}{number(misses.foundNothing)} of {plural(misses.searches, "search", "searches")} in the last
+        30 days{/if}</PageHeader
     >
     {#if misses}{#if misses.misses.length}<div class="table-wrap">
           <table>
@@ -804,9 +805,9 @@
                 >{/each}</tbody
             >
           </table>
-        </div>{:else}<Empty text="Every search in the last 30 days found something." />{/if}{:else if loading}<Loading
-        label="Loading searches with no results…"
-      />{/if}
+        </div>{:else}<Empty
+          text={misses.searches ? "Every search in the last 30 days had results." : "No searches in the last 30 days."}
+        />{/if}{:else if loading}<Loading label="Loading searches with no results…" />{/if}
   </section>
 {:else}
   <section class="search-page" bind:this={searchContainer}>
@@ -933,7 +934,6 @@
   .search-page > section {
     margin-block-start: 0;
   }
-  /* Above the search and gaps pages the tabs share their centred column; above Files they span the page. */
   .search-page {
     max-width: var(--reading-max);
   }
@@ -1151,9 +1151,6 @@
     max-width: var(--reading-max);
   }
   @media (width < 48rem) {
-    .search-page {
-      padding: var(--space-5) var(--space-5);
-    }
     .search-form {
       flex-wrap: wrap;
     }

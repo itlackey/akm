@@ -11,6 +11,7 @@ import type {
   ModelCount,
 } from "./activity-types";
 import { agentLabel, number, plural } from "./format.ts";
+import { OUTCOME_LABEL, type Outcome, statusOutcome } from "./run-model.ts";
 
 /** `check` is the first check behind the item, for the view to name by its label. */
 export type AttentionItem = {
@@ -82,8 +83,7 @@ export function attentionItems(data: ActivityOverview, pulse: ActivityPulse | nu
   return items;
 }
 
-export const tokens = (row: ModelCount) =>
-  row.calls > 0 && !row.usageCalls ? "No data" : number(row.totalTokens);
+export const tokens = (row: ModelCount) => (row.calls > 0 && !row.usageCalls ? "No data" : number(row.totalTokens));
 /** Where a check lands: its status, or for `unknown` the reason akm reports. */
 export function healthGroup(check: ActivityCheck): string {
   return check.status === "unknown" ? check.reason : check.status;
@@ -97,6 +97,7 @@ export const outcomeClasses = [
 ] as const;
 export type TimelineRun = {
   at: string;
+  outcome: Outcome;
   tone: "ok" | "fail" | "other";
   durationMs: number | null;
   said: string;
@@ -115,6 +116,12 @@ export type TimelineRow = {
   runs: TimelineRun[];
   recorded: number | null;
 };
+/** A run's outcome, its mark on the timeline, and its word: a status akm has no end for is given after "no result". */
+const ended = (outcome: Outcome, status = "") => ({
+  outcome,
+  tone: (outcome === "completed" ? "ok" : outcome === "failed" ? "fail" : "other") as TimelineRun["tone"],
+  said: OUTCOME_LABEL[outcome].toLowerCase() + (outcome === "unknown" && status ? ` (${status})` : ""),
+});
 const trigger = (value: ActivityTaskRun["trigger"]) =>
   value === "schedule" ? ", started by the schedule" : value === "manual" ? ", started by hand" : "";
 /**
@@ -137,11 +144,12 @@ export function runTimelineRows(
   for (const run of taskRuns) {
     if (!inside(run.startedAt)) continue;
     const list = byTask.get(run.taskId) ?? [];
+    const end = ended(statusOutcome(run.status), run.status);
     list.push({
       at: run.startedAt,
-      tone: run.status === "completed" ? "ok" : run.status === "failed" ? "fail" : "other",
+      ...end,
       durationMs: run.durationMs,
-      said: `${run.status}${trigger(run.trigger)}`,
+      said: `${end.said}${trigger(run.trigger)}`,
       taskAt: run.startedAt,
     });
     byTask.set(run.taskId, list);
@@ -152,13 +160,14 @@ export function runTimelineRows(
   for (const run of workflowRuns) {
     if (!inside(run.createdAt)) continue;
     const name = `Workflow ${run.title || run.workflowRef}`;
-    const end = run.completedAt ? Date.parse(run.completedAt) : Number.NaN;
+    const end = ended(statusOutcome(run.status), run.status);
+    const until = run.completedAt ? Date.parse(run.completedAt) : Number.NaN;
     const list = byWorkflow.get(name) ?? [];
     list.push({
       at: run.createdAt,
-      tone: run.status === "completed" ? "ok" : run.status === "failed" ? "fail" : "other",
-      durationMs: Number.isFinite(end) ? Math.max(0, end - Date.parse(run.createdAt)) : null,
-      said: `${run.status}${run.harness ? `, started by ${agentLabel(run.harness)}` : ""}`,
+      ...end,
+      durationMs: Number.isFinite(until) ? Math.max(0, until - Date.parse(run.createdAt)) : null,
+      said: `${end.said}${run.harness ? `, started by ${agentLabel(run.harness)}` : ""}`,
       runId: run.id,
     });
     byWorkflow.set(name, list);
@@ -173,9 +182,8 @@ export function runTimelineRows(
       recorded: null,
       runs: improve.map((run) => ({
         at: run.startedAt,
-        tone: run.ok === true ? "ok" : run.ok === false ? "fail" : "other",
+        ...ended(run.ok === true ? "completed" : run.ok === false ? "failed" : "unknown"),
         durationMs: run.durationMs,
-        said: run.ok === true ? "completed" : run.ok === false ? "failed" : "no result",
         improveId: run.id,
       })),
     });
@@ -186,7 +194,12 @@ export function runTimelineRows(
       name: "Index builds",
       kind: "index",
       recorded: index.runs,
-      runs: builds.map((run) => ({ at: run.at, tone: "ok", durationMs: run.totalMs, said: `${run.mode} build` })),
+      runs: builds.map((run) => ({
+        at: run.at,
+        ...ended("completed"),
+        durationMs: run.totalMs,
+        said: `${run.mode} build`,
+      })),
     });
   return rows;
 }

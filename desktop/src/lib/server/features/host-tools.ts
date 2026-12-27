@@ -382,8 +382,7 @@ export class HostTools {
         await this.inventory(env);
         if (action === "install-cli") await this.installCli(env, options);
         if (action === "upgrade-cli") {
-          if (!this.state.cli?.runnable || !this.state.cli.path)
-            throw new SoftwareError("Install akm first.");
+          if (!this.state.cli?.runnable || !this.state.cli.path) throw new SoftwareError("Install akm first.");
           const flags = ["--channel", await channelOf(env)];
           await this.verifyTarget(env, flags, options.checkUpgrade);
           this.state.command = ["akm upgrade", ...flags, "--format json"].join(" ");
@@ -511,9 +510,7 @@ export class HostTools {
         "Nothing was changed, because the new version could not be verified. Check for updates and try again.",
       );
     if (decision === "held")
-      throw new SoftwareError(
-        `Update AKM Desktop first. akm ${summary.latestVersion} is newer than this app can use.`,
-      );
+      throw new SoftwareError(`Update AKM Desktop first. akm ${summary.latestVersion} is newer than this app can use.`);
   }
   async installCli(env: Env, options: StartOptions) {
     if (!["linux", "darwin", "win32"].includes(this.platform))
@@ -540,9 +537,7 @@ export class HostTools {
       return undefined;
     });
     if (found && !found.isFile())
-      throw new SoftwareError(
-        `${targetFile} was put there by another installer. Update it the same way.`,
-      );
+      throw new SoftwareError(`${targetFile} was put there by another installer. Update it the same way.`);
     const present = Boolean(found);
     if (present && !options.consent) {
       this.state.consent = "cli";
@@ -597,9 +592,7 @@ export class HostTools {
         `The installer put akm ${installed.version} in place, not the ${stamped} that matches this app.`,
       );
     this.state.receipt = `akm is installed in ${target.shown}. ${
-      windows
-        ? "Open a new terminal to use it."
-        : "To use it in a terminal, add that folder to your PATH."
+      windows ? "Open a new terminal to use it." : "To use it in a terminal, add that folder to your PATH."
     }`;
   }
   async installPlugin(harnessId: string, channel: string, env: Env, options: StartOptions) {
@@ -627,7 +620,7 @@ export class HostTools {
     if (plan.keepsMarketplace && channel === "next" && !options.consent) {
       this.state.consent = harnessId;
       throw new SoftwareError(
-        "Nothing was changed. The akm-plugins marketplace is already set up and does not follow prereleases.",
+        "Nothing was changed. The akm-plugins marketplace is already set up and keeps its own release channel.",
       );
     }
     for (const args of plan.steps) await command(args);
@@ -657,7 +650,7 @@ function upgradeFailure(summary: UpgradeSummary): string | undefined {
       .map((item) => `the ${item.harness} plugin failed`),
   ].filter(Boolean);
   return parts.length
-    ? `The update of akm did not finish: ${parts.join(", ")}. The versions shown are what is installed now. Use akm upgrade in your terminal to review its diagnostics.`
+    ? `The update did not finish: ${parts.join(", ")}. The versions shown are the ones installed now. Run akm upgrade in a terminal to see more.`
     : undefined;
 }
 
@@ -670,8 +663,8 @@ function unfinished(summary: UpgradeSummary, message: string | undefined): strin
       .map((item) => `the ${item.harness} plugin was ${item.outcome}${item.reason ? ` (${item.reason})` : ""}`),
   ].filter(Boolean);
   return reported.length
-    ? `The update of akm exited with an error. akm reported: ${reported.join("; ")}. The versions shown are what is installed now.`
-    : "The update of akm exited with an error and reported no reason. Use akm upgrade in your terminal to review its diagnostics.";
+    ? `The update did not finish. akm reported: ${reported.join("; ")}. The versions shown are the ones installed now.`
+    : "The update did not finish, and akm gave no reason. Run akm upgrade in a terminal to see more.";
 }
 
 export function summarizeUpgrade(result: Loose): UpgradeSummary {

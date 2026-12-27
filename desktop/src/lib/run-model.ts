@@ -10,12 +10,13 @@
 import type { ActivityRun, WorkflowTrace } from "./activity-types";
 
 /** `terminated` is a run stopped from outside, and only an improve run's record says so (a signal or an exception). */
-export type Outcome = "completed" | "failed" | "terminated" | "unknown";
-export const OUTCOMES: Outcome[] = ["completed", "failed", "terminated", "unknown"];
+export type Outcome = "completed" | "failed" | "terminated" | "running" | "unknown";
+export const OUTCOMES: Outcome[] = ["completed", "failed", "terminated", "running", "unknown"];
 export const OUTCOME_LABEL: Record<Outcome, string> = {
   completed: "Completed",
   failed: "Failed",
   terminated: "Stopped",
+  running: "Running",
   unknown: "No result",
 };
 
@@ -29,9 +30,10 @@ export type OutcomeRow = {
   unknown?: string;
 };
 
-/** A task or workflow run's recorded status. `blocked`, `active` and `interrupted` have no end recorded, so they are unknown. */
+/** A task or workflow run's recorded status. `blocked` and `interrupted` (its process is gone) have no end recorded. */
 export function statusOutcome(status: string): Outcome {
-  return status === "completed" ? "completed" : status === "failed" ? "failed" : "unknown";
+  if (status === "completed" || status === "failed") return status;
+  return status === "active" ? "running" : "unknown";
 }
 /** An improve run's recorded `ok`: absent means no outcome was recorded. */
 export function improveOutcome(run: Pick<ActivityRun, "ok" | "terminated">): Outcome {
@@ -105,7 +107,7 @@ export function workflowFacts(trace: WorkflowTrace) {
 
 /** Counts of each outcome, for the summary above the timeline. */
 export function outcomeCounts(outcomes: Outcome[]): Record<Outcome, number> {
-  const counts: Record<Outcome, number> = { completed: 0, failed: 0, terminated: 0, unknown: 0 };
+  const counts: Record<Outcome, number> = { completed: 0, failed: 0, terminated: 0, running: 0, unknown: 0 };
   for (const outcome of outcomes) counts[outcome]++;
   return counts;
 }

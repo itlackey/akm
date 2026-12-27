@@ -124,8 +124,8 @@ test("one card per harness found, with the plugin's version, the Bun gate and ak
       ],
     ],
   );
-  assert.deepEqual(cards[1].plugin, { text: "AKM plugin 0.9.1" });
-  assert.deepEqual(cards[2].plugin, { text: "AKM plugin akm-opencode@next" });
+  assert.deepEqual(cards[1].plugin, { text: "akm plugin 0.9.1" });
+  assert.deepEqual(cards[2].plugin, { text: "akm plugin set up" });
   assert.deepEqual(
     cards.map((card) => card.name),
     ["Claude Code", "Codex", "OpenCode"],
@@ -136,9 +136,9 @@ test("OpenCode 2 is the same program told apart by its major, and the plugin row
   assert.equal(harnessLabel({ id: "opencode", major: 2 }), "OpenCode 2");
   assert.equal(harnessLabel({ id: "opencode", major: 1 }), "OpenCode");
   assert.equal(harnessLabel({ id: "codex" }), "Codex");
-  assert.equal(pluginLine({ id: "opencode", installed: false }), "Harness not found");
-  assert.equal(pluginLine({ id: "claude", installed: true, runnable: false }), "Harness could not start");
-  assert.equal(pluginLine({ id: "claude", installed: true, runnable: true }), "AKM plugin not checked");
+  assert.equal(pluginLine({ id: "opencode", installed: false }), "Not installed");
+  assert.equal(pluginLine({ id: "claude", installed: true, runnable: false }), "Could not start");
+  assert.equal(pluginLine({ id: "claude", installed: true, runnable: true }), "akm plugin not checked");
   assert.equal(
     pluginLine({
       id: "claude",
@@ -146,7 +146,7 @@ test("OpenCode 2 is the same program told apart by its major, and the plugin row
       runnable: true,
       plugin: { state: "installed", version: "0.10.261118" },
     }),
-    "AKM plugin 0.10.261118 installed",
+    "akm plugin 0.10.261118",
   );
   assert.equal(
     pluginLine({
@@ -155,7 +155,7 @@ test("OpenCode 2 is the same program told apart by its major, and the plugin row
       runnable: true,
       plugin: { state: "disabled", version: "0.10.261118" },
     }),
-    "AKM plugin 0.10.261118 installed but turned off in the harness",
+    "akm plugin 0.10.261118, turned off",
   );
   assert.equal(
     pluginLine({
@@ -164,11 +164,11 @@ test("OpenCode 2 is the same program told apart by its major, and the plugin row
       runnable: true,
       plugin: { state: "configured", spec: "akm-opencode@next" },
     }),
-    "AKM plugin akm-opencode@next configured (OpenCode installs it when it starts)",
+    "akm plugin set up. OpenCode installs it when it starts",
   );
   assert.equal(
     pluginLine({ id: "codex", installed: true, runnable: true, plugin: { state: "unknown" } }),
-    "AKM plugin could not be verified",
+    "akm plugin could not be checked",
   );
   const plugins = [
     { harness: "claude-code", channel: "next" },

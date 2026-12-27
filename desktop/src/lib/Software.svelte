@@ -439,6 +439,9 @@
   .plugin-heading p {
     margin: var(--space-2) 0;
   }
+  .saved + .software-row {
+    margin-block-start: var(--space-5);
+  }
   .channel-choice {
     max-width: 320px;
   }

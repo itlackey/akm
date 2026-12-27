@@ -143,9 +143,7 @@ export function agentCards(host: HostSnapshot, detected: Detected): AgentCard[] 
         name: harnessLabel(harness),
         version: harness.version,
         state,
-        ...(state === "connected"
-          ? { plugin: { text: version ? `akm plugin ${version}` : "akm plugin set up" } }
-          : {}),
+        ...(state === "connected" ? { plugin: { text: version ? `akm plugin ${version}` : "akm plugin set up" } } : {}),
         needsBun: ["claude", "codex"].includes(harness.id) && host.bun?.installed === false,
         learning: {
           available: seen !== undefined,

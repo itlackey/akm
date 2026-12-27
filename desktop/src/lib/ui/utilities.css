@@ -38,4 +38,15 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+
+  /* The words of a control that has an icon too, where a phone has no room for them. */
+  @media (width < 48rem) {
+    .sr-only-phone {
+      position: absolute;
+      inline-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
 }

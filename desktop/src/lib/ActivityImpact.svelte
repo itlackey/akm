@@ -191,11 +191,11 @@
           : "No decisions by this process in this period."}
         onSelect={inspectMark}
       >
-        {#snippet controls()}<label class="process-control"
-            >Process<select value={activeProcess} onchange={(event) => changeProcess(event.currentTarget.value)}
-              >{#each availableProcesses as process}<option value={process}>{process}</option>{/each}</select
-            ></label
-          >{/snippet}
+        {#snippet controls()}{#if availableProcesses.length}<label class="process-control"
+              >Process<select value={activeProcess} onchange={(event) => changeProcess(event.currentTarget.value)}
+                >{#each availableProcesses as process}<option value={process}>{process}</option>{/each}</select
+              ></label
+            >{/if}{/snippet}
         <table>
           <caption>Decisions by week</caption><thead
             ><tr

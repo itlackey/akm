@@ -78,7 +78,7 @@ test("the replay: hits apart from searches, and totals at any moment", () => {
   assert.equal(middle.used.size, 1);
   assert.deepEqual(middle.misses, [["deploy", 1]]);
   assert.equal(totalsAt(steps, Date.parse(replayAt(9))).negative, 1);
-  // A search that found nothing and recorded no query is still listed.
+  // A search that no results and recorded no query is still listed.
   const unnamed = replaySteps(
     [{ id: 1, at: replayAt(0), eventType: "search", source: "user", byPerson: true, resultCount: 0 }],
     new Map(),
@@ -108,7 +108,7 @@ test("replay: a curate is a curate, not a search, and a curate row with a ref is
   assert.equal(total.used.size, 0);
   assert.equal(
     describe(replaySteps([{ ...events[0], resultCount: 0 }], replayIndex)[0]),
-    "curated “release notes”, found nothing",
+    "curated “release notes”, no results",
   );
 });
 
@@ -307,7 +307,7 @@ test("a workflow trace: a band per step, a bar per attempt, and a step's span ta
     layout.rows.map((row) =>
       row.kind === "step" ? `# ${row.label}` : `${row.label}: ${row.attempts.map((bar) => bar.cls).join(",")}`,
     ),
-    ["# Collect", "collect: ok", "# Review", "review[a]: fail,running", "review·gate · gate: gate"],
+    ["# Collect", "collect: ok", "# Review", "review[a]: fail,running", "review·gate (check): gate"],
   );
   // A running attempt ends now; the clock runs from the first start to the last end.
   assert.equal(layout.start, Date.parse(t(0)));

@@ -208,9 +208,7 @@ export function projectChange(draft: ProjectDraft, original: { name: string; ent
 /** The list card's rules line: a list replaces the `project:` and shared selection. */
 export function rulesLine(entry: ProjectEntry): string {
   const count = entry.rules?.length ?? 0;
-  return count
-    ? `Loads ${plural(count, "chosen rule")}`
-    : "Loads its own rules and the shared ones";
+  return count ? `Loads ${plural(count, "chosen rule")}` : "Loads its own rules and the shared ones";
 }
 
 /** What `GET /api/rules/choices` returns: the rules to choose from, and where a saved project's list stands. */

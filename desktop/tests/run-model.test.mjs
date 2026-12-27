@@ -9,10 +9,11 @@ import { improveOutcome, outcomeCounts, statusOutcome, workflowFacts } from "../
 const minute = 60_000;
 const at = (offset) => new Date(Date.parse("2026-11-12T12:00:00.000Z") + offset * minute).toISOString();
 
-test("a run with no recorded end is unknown, never completed", () => {
+test("a run with no recorded end is running or unknown, never completed", () => {
   assert.equal(statusOutcome("completed"), "completed");
   assert.equal(statusOutcome("failed"), "failed");
-  for (const status of ["active", "blocked", "running", "", "something-new"])
+  assert.equal(statusOutcome("active"), "running");
+  for (const status of ["interrupted", "blocked", "running", "", "something-new"])
     assert.equal(statusOutcome(status), "unknown");
   assert.equal(improveOutcome({ ok: true }), "completed");
   assert.equal(improveOutcome({ ok: false }), "failed");
@@ -21,6 +22,7 @@ test("a run with no recorded end is unknown, never completed", () => {
     completed: 1,
     failed: 1,
     terminated: 0,
+    running: 0,
     unknown: 2,
   });
 });

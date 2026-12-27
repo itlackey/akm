@@ -8,7 +8,6 @@ import {
   buildOverview,
   clusterPlace,
   DAY,
-  flatPlace,
   groupFacts,
   groupJoins,
   groupsOf,
@@ -314,12 +313,9 @@ test("group joins: links and near-duplicates across groups, or only the given li
   assert.deepEqual(groupJoins(o, 1, OUTDATED_LINKS), []);
 });
 
-test("the overview keeps akm's place for each asset, and the same places in one plane", () => {
+test("the overview keeps akm's place for each asset", () => {
   const o = buildOverview(placed, now);
   assert.deepEqual([...o.place.subarray(9, 12)], [50, 0, 10]);
-  const flat = flatPlace(o);
-  for (let i = 0; i < o.count; i++)
-    assert.deepEqual([...flat.subarray(i * 3, i * 3 + 3)], [o.place[i * 3], o.place[i * 3 + 1], 0]);
 });
 
 test("gathered by its groups, each group is a cluster of its assets that overlaps no other, in the plane and in space", () => {
