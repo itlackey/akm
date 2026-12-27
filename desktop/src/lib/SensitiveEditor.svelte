@@ -171,37 +171,39 @@
         void save();
       }}
     >
-      {#if creating}<Field label="Bundle" error={asked && !bundle ? "No bundle accepts changes." : ""}>
-          {#snippet children(field)}<select {...field} bind:value={bundle} disabled={busy} onchange={changed}
-              >{#each bundles as item}<option value={item.name} disabled={item.writeBlocker !== null}
-                  >{item.name}{item.writeBlocker === null ? "" : " (read only)"}</option
-                >{/each}</select
-            >{/snippet}
-        </Field>
-        <Field label="File name" error={asked && !name.trim() ? "Enter a name." : ""}>
-          {#snippet children(field)}<input
+      <div class="settings-fields">
+        {#if creating}<Field label="Bundle" error={asked && !bundle ? "No bundle accepts changes." : ""}>
+            {#snippet children(field)}<select {...field} bind:value={bundle} disabled={busy} onchange={changed}
+                >{#each bundles as item}<option value={item.name} disabled={item.writeBlocker !== null}
+                    >{item.name}{item.writeBlocker === null ? "" : " (read only)"}</option
+                  >{/each}</select
+              >{/snippet}
+          </Field>
+          <Field label="File name" error={asked && !name.trim() ? "Enter a name." : ""}>
+            {#snippet children(field)}<input
+                {...field}
+                bind:value={name}
+                oninput={changed}
+                required
+                disabled={busy}
+                autocomplete="off"
+                placeholder={type === "env" ? "service.env" : "api-key"}
+              />{/snippet}
+          </Field>{/if}
+        <Field label="File contents">
+          {#snippet children(field)}<textarea
               {...field}
-              bind:value={name}
+              bind:this={editor}
+              bind:value={content}
               oninput={changed}
-              required
               disabled={busy}
+              spellcheck="false"
               autocomplete="off"
-              placeholder={type === "env" ? "service.env" : "api-key"}
-            />{/snippet}
-        </Field>{/if}
-      <Field label="File contents">
-        {#snippet children(field)}<textarea
-            {...field}
-            bind:this={editor}
-            bind:value={content}
-            oninput={changed}
-            disabled={busy}
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"></textarea>{/snippet}
-      </Field>
-      <div class="settings-footer">
-        <span class="muted" role="status">{dirty ? "Unsaved changes" : ""}</span>
+              autocapitalize="off"></textarea>{/snippet}
+        </Field>
+      </div>
+      <div class="settings-footer sticky-footer" data-bottom-bar>
+        <span class="muted sr-only-phone" role="status">{dirty ? "Unsaved changes" : ""}</span>
         <div class="btn-row">
           <button type="button" class="btn-secondary" disabled={busy} onclick={cancel}>Cancel</button><button
             disabled={busy || (!creating && !dirty)}
@@ -233,13 +235,27 @@
   }
   .sensitive-editor form {
     max-inline-size: var(--form-max);
-    display: grid;
-    gap: var(--space-5);
   }
   .sensitive-editor textarea {
     font-family: var(--mono);
     min-height: 25vh;
     resize: vertical;
     line-height: var(--leading);
+  }
+  .settings-footer {
+    background: var(--surface);
+  }
+  /* On a phone the page scrolls and not the pane, so the bar stands on the window's edge, as the editor's does. */
+  @media (width < 48rem) {
+    .sensitive-editor {
+      padding-block-end: calc(var(--control-height) + 2 * var(--space-3));
+    }
+    .settings-footer {
+      position: fixed;
+      inset-inline: 0;
+      padding: var(--space-3) var(--page-inset);
+      background: var(--bg);
+      box-shadow: var(--shadow-sticky);
+    }
   }
 </style>

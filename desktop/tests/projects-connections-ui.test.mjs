@@ -91,7 +91,8 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(page.getByRole("button", { name: "Add filter" })).toBeHidden();
   await expect(page.getByText("No unsaved changes")).toHaveCount(0);
   await page.getByRole("button", { name: "Add project" }).click();
-  await expect(page.getByText("Enter a name.")).toBeVisible();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveAccessibleDescription("Enter a name.");
+  await expect(page.getByLabel("Folders", { exact: true })).toHaveAccessibleDescription("One folder per line");
   await page.getByLabel(/^Name/).fill("none");
   await page.getByRole("button", { name: "Add project" }).click();
   await expect(page.getByText("“none” is reserved. Choose another name.")).toBeVisible();
@@ -176,10 +177,11 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(page).toHaveURL(/\/settings\/connections\?add$/);
   await page.goto(`${server.origin}/settings/config`);
   const sections = page.getByRole("navigation", { name: "Configuration sections" });
-  await expect(sections.getByRole("link")).toHaveCount(5);
+  await expect(sections.getByRole("link")).toHaveCount(6);
   assert.deepEqual(await sections.getByRole("link").allInnerTexts(), [
     "Library defaults",
     "Semantic search",
+    "Background learning",
     "Command output",
     "Usage reports",
     "Advanced",
@@ -290,7 +292,8 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   // Add: a name, an address, a key and one model. The key must be a reference; a literal one never reaches akm.
   await page.goto(`${server.origin}/settings/connections?add`);
   await expect(page.getByRole("textbox")).toHaveCount(4);
-  await page.getByRole("textbox", { name: /^Name akm/ }).fill("Bad Name");
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("Bad Name");
   await page.getByLabel(/^Endpoint/).fill("nope");
   await page.getByLabel(/^API key/).fill("sk-literal");
   await page.getByRole("button", { name: "Add connection" }).click();
@@ -298,7 +301,15 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   await expect(page.getByText("Enter a complete http or https URL.")).toBeVisible();
   await expect(page.getByText("The key itself is not saved here.")).toBeVisible();
   await expect(page.getByText("Enter the model name.")).toBeVisible();
-  await page.getByRole("textbox", { name: /^Name akm/ }).fill("extra");
+  // Help and reasons describe a field and are no part of its name.
+  await expect(name).toHaveAccessibleDescription(/when nothing else is chosen\. Use lowercase letters/);
+  await expect(page.getByRole("textbox", { name: "Endpoint", exact: true })).toHaveAccessibleDescription(
+    /complete http/,
+  );
+  await expect(page.getByRole("textbox", { name: "Model", exact: true })).toHaveAccessibleDescription(
+    "Enter the model name.",
+  );
+  await name.fill("extra");
   await page.getByLabel(/^Endpoint/).fill("https://api.example.test/v1");
   await page.getByLabel(/^API key/).fill("$EXTRA_KEY");
   await page.getByRole("textbox", { name: /^Model(?! \d)/ }).fill("m1");
@@ -334,6 +345,30 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   assert.equal(saved.connections.lab, undefined);
   assert.deepEqual(Object.keys(saved.connections), ["default", "extra"]);
   assert.equal(saved.improve.connection, "lab");
+
+  // A day later the message is gone. Home, Health and the setup name what is missing and lead to where another is chosen.
+  await page.goto(`${server.origin}/setup`);
+  await expect(page.getByText("Background learning uses the connection “lab”, which does not exist.")).toBeVisible();
+  for (const address of ["/activity/health", "/"]) {
+    await page.goto(server.origin + address);
+    const row = page.getByRole("listitem").filter({ hasText: "Improve uses the connection lab, which does not exist" });
+    await expect(row).toContainText("They fail until you choose another.");
+    await expect(row.getByRole("link")).toHaveAttribute("href", /\?section=learning-settings$/);
+  }
+  await page.getByRole("link", { name: /^Choose another/ }).click();
+  await expect(page.getByRole("heading", { name: "Background learning", level: 2 })).toBeFocused();
+  const chosen = page.getByLabel("Connection for improve runs");
+  await expect(chosen).toHaveAccessibleDescription(/The connection “lab” does not exist\. Choose another\.$/);
+  await expect(chosen).toHaveAttribute("aria-invalid", "true");
+  await chosen.selectOption("extra");
+  await expect(chosen).not.toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Settings saved" })).toBeVisible();
+  assert.equal((await configOf(server)).improve.connection, "extra");
+  await expect(chosen.getByRole("option", { name: /lab/ })).toHaveCount(0);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByRole("heading", { name: /need attention/ })).toBeVisible();
+  await expect(page.getByText("which does not exist")).toHaveCount(0);
   assert.deepEqual(errors, []);
 });
 

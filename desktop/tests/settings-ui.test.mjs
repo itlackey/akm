@@ -282,6 +282,7 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await expect(page.getByRole("combobox", { name: "Section", exact: true }).locator("option")).toHaveText([
     "Library defaults (unsaved)",
     "Semantic search (unsaved)",
+    "Background learning",
     "Command output",
     "Usage reports",
     "Advanced (unsaved)",
@@ -415,6 +416,7 @@ test("Configuration: the address of every section opens it", { timeout: 60000 },
     ["search-settings", "Semantic search"],
     // The search model had a section of its own.
     ["embedding-settings", "Semantic search"],
+    ["learning-settings", "Background learning"],
     ["output-settings", "Command output"],
     ["usage-report-settings", "Usage reports"],
     ["advanced-settings", "Advanced"],

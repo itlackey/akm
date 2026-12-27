@@ -241,6 +241,25 @@ test("work whose settings lead nowhere is said once for each fault", () => {
     ],
   );
 });
+test("work that names a connection which does not exist says which one, and leads to where another is chosen", () => {
+  const gone = 'Connection "lab" is not configured. Configured connections: default.';
+  const found = (...rows) => said(rows.map(([process, problem = gone]) => ({ type: "process", process, problem })));
+  const [all] = found(["improve"], ["judges"], ["extract"], ["enrich"]);
+  assert.equal(all.title, "Improve uses the connection lab, which does not exist");
+  assert.equal(
+    all.detail,
+    "Checking suggested changes, learning from sessions and describing new memories use it too. They fail until you choose another.",
+  );
+  assert.deepEqual([all.href, all.action], ["/settings/config?section=learning-settings", "Choose another"]);
+  // One part of improve runs can name a connection of its own.
+  const [one] = found(["judges"]);
+  assert.equal(one.title, "Checking suggested changes uses the connection lab, which does not exist");
+  assert.equal(one.detail, "It fails until you choose another.");
+  // The config has it and akm cannot use it: that it does not exist would be wrong.
+  const unusable =
+    'Connection "lab" is not configured. config.json has a connection by that name that akm ignores, because it has no endpoint.';
+  assert.equal(found(["improve", unusable])[0].title, "Improve cannot run");
+});
 test("a case Desktop has no words for is shown as akm wrote it", () => {
   const message = "Local embeddings ran on onnx-wasm.";
   for (const check of [

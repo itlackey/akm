@@ -170,6 +170,33 @@ describe("setup.apply", () => {
     }
   });
 
+  test("a connection given for learning takes the place of one that no longer exists, and a chosen one stays", async () => {
+    const cron = fakeCrontab();
+    try {
+      const given = { connection: { endpoint: "http://localhost:1234", model: "qwen" }, learning: { on: true } };
+      await setup.apply({ dir: library(), ...given });
+      change({ set: { "improve.connection": "lab" } });
+      // Nothing was given: the name in the config is not replaced.
+      await setup.apply({ dir: library(), learning: { on: true } });
+      expect(savedConfig().improve.connection).toBe("lab");
+      const after = await setup.apply({ dir: library(), ...given });
+      expect(savedConfig().improve.connection).toBe("default");
+      expect(after.modelCalls.description).toContain('connection "default"');
+
+      change({
+        set: {
+          "connections.lab.endpoint": "http://localhost:4321/v1",
+          "connections.lab.models.fast": "m",
+          "improve.connection": "lab",
+        },
+      });
+      await setup.apply({ dir: library(), ...given });
+      expect(savedConfig().improve.connection).toBe("lab");
+    } finally {
+      cron.restore();
+    }
+  });
+
   test("learning on imports and schedules the shipped v5 task with its authored options", async () => {
     await setup.apply({ dir: library() });
     const cron = fakeCrontab();

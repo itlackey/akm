@@ -112,7 +112,8 @@ the first step this computer needs, and a step that finishes opens the next. Not
      any enabled agent (`improve.harness`), with akm's own note on whether that agent can be limited to reading and
      searching (a warning when it cannot). With no connection configured, enter its endpoint, its model and the NAME of the
      variable holding its key (never the key); until then learning stays off and setup says what is missing. An existing
-     connection is changed in Settings → Connections. Turning learning on removes every `enabled: false` of those processes, a person's own included, because the config does not
+     connection is changed in Settings → Connections, and another one chosen in Settings → Configuration → Background
+     learning. Turning learning on removes every `enabled: false` of those processes, a person's own included, because the config does not
      say who wrote it. The result reports what akm says afterwards. Learning reads on wherever akm's model calls could
      run with nothing switched off, scheduled or not (an only agent akm made its default harness, with no connection,
      takes them at every session end), so that state is shown, not hidden.

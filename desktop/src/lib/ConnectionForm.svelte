@@ -8,6 +8,7 @@
   import { appHref } from "./client";
   import { onDestroy, tick } from "svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
   import Notice from "./ui/Notice.svelte";
   import { plural } from "./format";
   import { workspace } from "./state/workspace.svelte";
@@ -96,20 +97,17 @@
     >{/if}{/snippet}
 
 {#snippet text(key: "name" | "endpoint" | "apiKey" | "model", label: string, hint: string, placeholder = "")}
-  <label class="field">
-    <span class="field-label">{label}</span>
-    <input
-      type={key === "endpoint" ? "url" : "text"}
-      bind:value={draft[key]}
-      disabled={busy}
-      {placeholder}
-      autocomplete="off"
-      spellcheck="false"
-      aria-invalid={shown(key) ? "true" : undefined}
-      aria-describedby={shown(key) ? `err-${key}` : undefined}
-    />
-    {#if hint}<span class="field-hint">{hint}</span>{/if}{@render err(key)}
-  </label>
+  <Field {label} {hint} error={shown(key)}>
+    {#snippet children(field)}<input
+        {...field}
+        type={key === "endpoint" ? "url" : "text"}
+        bind:value={draft[key]}
+        disabled={busy}
+        {placeholder}
+        autocomplete="off"
+        spellcheck="false"
+      />{/snippet}
+  </Field>
 {/snippet}
 
 {#snippet models(hint: string)}
@@ -180,17 +178,14 @@
     <div class="fields">
       {#if creating}{@render models("akm picks a model by these names. An empty one uses the model above.")}{/if}
       <div class="numbers">
-        <label class="field">
-          <span class="field-label">Context length (tokens)</span>
-          <input
-            inputmode="numeric"
-            bind:value={draft.contextLength}
-            disabled={busy}
-            aria-invalid={shown("contextLength") ? "true" : undefined}
-            aria-describedby={shown("contextLength") ? "err-contextLength" : undefined}
-          />
-          {@render err("contextLength")}
-        </label>
+        <Field label="Context length (tokens)" error={shown("contextLength")}>
+          {#snippet children(field)}<input
+              {...field}
+              inputmode="numeric"
+              bind:value={draft.contextLength}
+              disabled={busy}
+            />{/snippet}
+        </Field>
         <div class="field">
           <label class="field-label" for="conn-timeout">Timeout (milliseconds)</label>
           <input
@@ -206,46 +201,40 @@
           >
           {@render err("timeoutMs")}
         </div>
-        <label class="field">
-          <span class="field-label">Requests at once</span>
-          <input
-            inputmode="numeric"
-            bind:value={draft.concurrency}
-            disabled={busy}
-            aria-invalid={shown("concurrency") ? "true" : undefined}
-            aria-describedby={shown("concurrency") ? "err-concurrency" : undefined}
-          />
-          {@render err("concurrency")}
-        </label>
+        <Field label="Requests at once" error={shown("concurrency")}>
+          {#snippet children(field)}<input
+              {...field}
+              inputmode="numeric"
+              bind:value={draft.concurrency}
+              disabled={busy}
+            />{/snippet}
+        </Field>
       </div>
-      <label class="field">
-        <span class="field-label">Request options</span>
-        <textarea
-          class="mono"
-          rows="3"
-          bind:value={draft.options}
-          disabled={busy}
-          placeholder={'{ "temperature": 0 }'}
-          spellcheck="false"
-          aria-invalid={shown("options") ? "true" : undefined}
-          aria-describedby={shown("options") ? "err-options" : undefined}></textarea>
-        <span class="field-hint">JSON sent with every request</span>{@render err("options")}
-      </label>
+      <Field label="Request options" hint="JSON sent with every request" error={shown("options")}>
+        {#snippet children(field)}<textarea
+            {...field}
+            class="mono"
+            rows="3"
+            bind:value={draft.options}
+            disabled={busy}
+            placeholder={'{ "temperature": 0 }'}
+            spellcheck="false"></textarea>{/snippet}
+      </Field>
       {#if draft.models.length}<details bind:open={modelOptions}>
           <summary>Request options for one model</summary>
           <div class="fields">
-            {#each draft.models as row, index}<label class="field">
-                <span class="field-label">Options for {row.alias.trim() || `model ${index + 1}`}</span>
-                <textarea
-                  class="mono"
-                  rows="3"
-                  bind:value={row.options}
-                  disabled={busy}
-                  spellcheck="false"
-                  aria-invalid={shown(`modelOptions-${index}`) ? "true" : undefined}
-                  aria-describedby={shown(`modelOptions-${index}`) ? `err-modelOptions-${index}` : undefined}
-                ></textarea>{@render err(`modelOptions-${index}`)}
-              </label>{/each}
+            {#each draft.models as row, index}<Field
+                label={`Options for ${row.alias.trim() || `model ${index + 1}`}`}
+                error={shown(`modelOptions-${index}`)}
+              >
+                {#snippet children(field)}<textarea
+                    {...field}
+                    class="mono"
+                    rows="3"
+                    bind:value={row.options}
+                    disabled={busy}
+                    spellcheck="false"></textarea>{/snippet}
+              </Field>{/each}
           </div>
         </details>{/if}
     </div>

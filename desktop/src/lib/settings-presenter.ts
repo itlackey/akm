@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { GetResult } from "./client";
+import { usedFor } from "./connections-model.ts";
+import { agentLabel } from "./format.ts";
 
 export type SettingsBundleResponse = GetResult<"/bundles">;
 export type SettingsBundle = SettingsBundleResponse["bundles"][number];
@@ -15,6 +17,8 @@ export interface SettingsField {
   options?: Array<[string, string]>;
   disabledOptions?: string[];
   hint?: string;
+  /** What is wrong with the saved value, said until another is chosen. */
+  problem?: string;
   placeholder?: string;
   /** What akm does while the key is not set, where that is not "off": the box is drawn as akm behaves. */
   unset?: string;
@@ -80,6 +84,9 @@ export function configurationChanges(
 
 /** The section of Configuration that Bundles, Health, the Map, Replay and an asset link to. */
 export const SEMANTIC_SEARCH = "search-settings";
+/** The section where the connection of improve runs is chosen, and its address. */
+const LEARNING = "learning-settings";
+export const learningSettings = `/settings/config?section=${LEARNING}`;
 
 /** Whether search by meaning works: `waiting` until the index holds every asset, `broken` where akm could not add them. */
 export function semanticState(index: SettingsBundleResponse["index"]): "off" | "waiting" | "broken" | "ready" {
@@ -88,6 +95,37 @@ export function semanticState(index: SettingsBundleResponse["index"]): "off" | "
   if (mode === "off") return "off";
   if (status === "blocked" || status === "unavailable" || status === "unknown") return "broken";
   return status === "ready-js" && (index.embeddingCoverage ?? 1) >= 1 ? "ready" : "waiting";
+}
+
+/** The connection of improve runs, then of each part of them that has a setting of its own. */
+function connectionFields({ config, connections, defaultConnection, entries }: SettingsConfig) {
+  const names = connections.map((connection) => connection.name);
+  const agent = valueAt(config, "improve.harness");
+  const automatic = agent
+    ? agentLabel(String(valueAt(config, `harnesses.${agent}.platform`) ?? agent))
+    : defaultConnection;
+  const own = entries.map((entry) => entry.path).filter((key) => usedFor(key) && key !== "improve.connection");
+  return ["improve.connection", ...own].map((key): SettingsField => {
+    const name = fieldText(valueAt(config, key));
+    const gone = name !== "" && !names.includes(name);
+    const use = usedFor(key);
+    const everything = key === "improve.connection";
+    return {
+      key,
+      label: `Connection for ${use.charAt(0).toLowerCase()}${use.slice(1)}`,
+      kind: "select",
+      hint: everything ? "akm calls it to improve assets, check suggested changes and learn from sessions." : undefined,
+      problem: gone
+        ? `The connection “${name}” does not exist. ${names.length ? "Choose another." : "Add a connection first."}`
+        : undefined,
+      disabledOptions: gone ? [name] : [],
+      options: [
+        ["", everything ? `Automatic${automatic ? ` (${automatic})` : ""}` : "The same as improve runs"],
+        ...(gone ? [[name, `${name} (does not exist)`] as [string, string]] : []),
+        ...names.map((option) => [option, option] as [string, string]),
+      ],
+    };
+  });
 }
 
 /** The settings a person can change without knowing their keys, in the order of the list beside them. */
@@ -155,6 +193,7 @@ export function configurationGroups(config: SettingsConfig, listing: SettingsBun
     },
     // Drawn by EmbeddingSettings: the switch and its model are saved together, as akm's setup saves them.
     { id: SEMANTIC_SEARCH, title: "Semantic search", fields: [] },
+    { id: LEARNING, title: "Background learning", fields: connectionFields(config) },
     {
       id: "output-settings",
       title: "Command output",

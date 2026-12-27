@@ -65,7 +65,8 @@ Until there is a library, the app opens on Setup, and the sections that need a l
   offers it), a model served by the default connection, or a remote endpoint with its model and key, saved as `akm setup` saves them. A
   `$VAR` key is written as the block's `apiKey`; a typed key goes to `credentials.json` for that endpoint and is never
   shown again. Changing the model makes the next `akm index` embed each entry again; **Refresh the index**, there and on
-  Bundles, runs it.
+  Bundles, runs it. **Configuration → Background learning** is where the connection of improve runs is chosen. When the
+  one it names was removed, Home, Health and Set up akm say so and lead there.
   **Software** manages the host CLI and harness plugins.
 
 Writes use AKM's normal policy: a Git-backed bundle may commit and push changes.

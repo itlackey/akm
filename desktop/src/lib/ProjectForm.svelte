@@ -9,6 +9,7 @@
   import ProjectRules from "./ProjectRules.svelte";
   import { onDestroy, tick } from "svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
   import Notice from "./ui/Notice.svelte";
   import { plural } from "./format";
   import { workspace } from "./state/workspace.svelte";
@@ -156,33 +157,25 @@
   {#if inherited}<Notice>
       <p>This project comes from a config file this one extends. Saving makes a copy here, which is used instead.</p>
     </Notice>{/if}
-  <label class="field">
-    <span class="field-label">Name</span>
-    <input
-      bind:value={draft.name}
-      disabled={busy || inherited}
-      autocomplete="off"
-      spellcheck="false"
-      aria-invalid={submitted && nameProblem ? "true" : undefined}
-      aria-describedby={submitted && nameProblem ? "project-name-error" : undefined}
-    />
-    {#if inherited}<span class="field-hint">The copy keeps this name.</span>{/if}
-    {#if submitted && nameProblem}<span class="field-error" id="project-name-error">{nameProblem}</span>{/if}
-  </label>
-  <label class="field">
-    <span class="field-label">Folders</span>
-    <textarea
-      class="mono"
-      bind:value={draft.paths}
-      rows="3"
-      disabled={busy}
-      placeholder={"~/code/my-project\n/work/my-project"}
-      aria-invalid={submitted && pathsProblem ? "true" : undefined}
-      aria-describedby={submitted && pathsProblem ? "project-paths-error" : undefined}
-      spellcheck="false"></textarea>
-    <span class="field-hint">One folder per line</span>
-    {#if submitted && pathsProblem}<span class="field-error" id="project-paths-error">{pathsProblem}</span>{/if}
-  </label>
+  <Field label="Name" hint={inherited ? "The copy keeps this name." : ""} error={submitted ? nameProblem : ""}>
+    {#snippet children(field)}<input
+        {...field}
+        bind:value={draft.name}
+        disabled={busy || inherited}
+        autocomplete="off"
+        spellcheck="false"
+      />{/snippet}
+  </Field>
+  <Field label="Folders" hint="One folder per line" error={submitted ? pathsProblem : ""}>
+    {#snippet children(field)}<textarea
+        {...field}
+        class="mono"
+        bind:value={draft.paths}
+        rows="3"
+        disabled={busy}
+        placeholder={"~/code/my-project\n/work/my-project"}
+        spellcheck="false"></textarea>{/snippet}
+  </Field>
   <details bind:open={advanced}>
     <summary>Advanced</summary>
     <div class="fields">
