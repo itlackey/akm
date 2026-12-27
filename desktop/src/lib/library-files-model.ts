@@ -95,7 +95,19 @@ export function treeNodes(bundles: string[], listings: Map<string, FileListing>,
   return result;
 }
 
-/** The types "Create asset" offers, in the order of the list: the ones a person writes. akm makes the others itself, and a skill is a folder. */
+/** Why a new file or folder cannot have this name, for beside the field; "" when it can. */
+export function nameProblem(name: string): string {
+  if (!name.trim()) return "Enter a name.";
+  const refused = name.match(/[/\\#]/)?.[0];
+  return refused ? `A name cannot contain ${refused}` : "";
+}
+/** The new name of a file, with the ending it had when none is given: "notes" for "old.md" is "notes.md". */
+export function keepEnding(name: string, old: string): string {
+  const ending = /(?<=.)\.[a-z][a-z0-9]*$/i;
+  return ending.test(name) ? name : name + (old.match(ending)?.[0] ?? "");
+}
+
+/** The types "Create asset" offers, in the order of the list: the ones a person writes. akm makes the others itself. */
 export const assetTypes: { type: string; label: string }[] = [
   { type: "knowledge", label: "Knowledge" },
   { type: "memory", label: "Memory" },
@@ -103,6 +115,7 @@ export const assetTypes: { type: string; label: string }[] = [
   { type: "fact", label: "Fact" },
   { type: "rule", label: "Rule" },
   { type: "instruction", label: "Instruction" },
+  { type: "skill", label: "Skill" },
   { type: "command", label: "Command" },
   { type: "agent", label: "Agent" },
   { type: "workflow", label: "Workflow" },

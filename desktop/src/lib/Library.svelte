@@ -301,6 +301,7 @@
     await navigate(withReview("/library/files?" + params));
   }
   async function savedSensitive(saved: { bundle: string; file: string; ref: string; warnings: string[] }) {
+    showToast({ title: `${saved.file.split("/").at(-1)} created` });
     writeWarnings = saved.warnings;
     mutationRevision++;
     await navigate(

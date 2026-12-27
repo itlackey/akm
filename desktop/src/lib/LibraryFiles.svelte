@@ -8,7 +8,7 @@
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { api, apiPost, appHref } from "./client";
   import { explain } from "./messages";
-  import { ancestorPaths, directoryKey, followMove, parentPath } from "./library-files-model";
+  import { ancestorPaths, directoryKey, followMove, keepEnding, nameProblem, parentPath } from "./library-files-model";
   import type {
     FileActions,
     FileEntry,
@@ -107,6 +107,8 @@
     renaming = $state<{ bundle: string; path: string; where: "tree" | "list" } | null>(null),
     dragging = $state<{ bundle: string; path: string; name: string; actions: FileActions } | null>(null),
     dropKey = $state("");
+  /** The entry a change gave a new place: it gets focus when its folder has been read again. */
+  let awaited = $state<{ bundle: string; path: string; where: "tree" | "list" } | null>(null);
   /** akm's own list of what a commit would take, read again when files changed. */
   let uncommitted = $state<Uncommitted | null>(null),
     committing = $state<Uncommitted | null>(null),
@@ -163,10 +165,11 @@
   $effect(() => {
     const location = `${bundleName}\n${path}\n${file}`;
     if (location === seen) return;
+    const moved = seen !== "";
     seen = location;
     filter = "";
     creating = committing = request = null;
-    untrack(() => void revealLocation());
+    untrack(() => void revealLocation(moved));
   });
   // The files changed: the folders already opened are read again.
   $effect(() => {
@@ -178,7 +181,20 @@
     void revision;
     if (bundleName && git && !git.error) untrack(readChanges);
   });
-  async function revealLocation() {
+  $effect(() => {
+    const place = awaited;
+    if (!place || !entryOf(place)) return;
+    awaited = null;
+    void focusEntry(place);
+  });
+  /** Focus goes to an entry in the tree or the list, unless the person has it somewhere else by now. */
+  async function focusEntry(place: { bundle: string; path: string; where: "tree" | "list" }) {
+    await tick();
+    if (document.activeElement !== document.body) return;
+    if (place.where === "tree") await fileTree?.focus(directoryKey(place.bundle, place.path));
+    else contentPane?.querySelector<HTMLElement>(`.file-link[data-path="${CSS.escape(place.path)}"]`)?.focus();
+  }
+  async function revealLocation(moved = false) {
     if (!bundleName || !names.includes(bundleName)) return;
     const requested = seen;
     for (const ancestor of ancestorPaths(path)) {
@@ -196,6 +212,9 @@
       row?.scrollIntoView({ block: "nearest" });
       row?.querySelector<HTMLButtonElement>(".file-link")?.focus({ preventScroll: true });
     }
+    // What was open is gone, and what had focus with it: the list it was in is next.
+    if (!documentOpen && !file && moved && document.activeElement === document.body)
+      contentPane?.focus({ preventScroll: true });
     if (restoreLocation === requested && treePane) treePane.scrollTop = viewState.scroll ?? 0;
     restoreLocation = undefined;
   }
@@ -302,10 +321,14 @@
     else if (action === "reveal") await reveal(target.bundle, target.path);
     else if (action === "new-file" || action === "new-folder") await startCreate(action, target.bundle, target.path);
   }
-  async function renameTo(node: { bundle: string; path: string; name: string }, name: string) {
+  async function renameTo(node: { bundle: string; path: string; name: string; kind: string }, given: string) {
+    const where = renaming?.where ?? "list";
+    const name = given.trim() && node.kind !== "directory" ? keepEnding(given.trim(), node.name) : given.trim();
     renaming = null;
+    void focusEntry({ ...node, where });
     if (!name || name === node.name) return;
-    failure = null;
+    failure = nameProblem(name) || null;
+    if (failure) return;
     try {
       const result = await apiPost("/desktop/files/move", {
         bundle: node.bundle,
@@ -313,6 +336,7 @@
         folder: parentPath(node.path),
         name,
       });
+      awaited = { bundle: node.bundle, path: result.to, where };
       moved(node, result, `${node.name} renamed to ${name}`);
     } catch (cause) {
       failure = cause;
@@ -360,12 +384,14 @@
           label: "Undo",
           run: async () => {
             await apiPost(`/proposals/${encodeURIComponent(receipt.proposalId)}/revert`, {});
+            awaited = { bundle, path: filePath, where: "list" };
             onChanged?.();
           },
         },
       });
       onChanged?.();
       if (file === filePath) onNavigate?.({ bundle, path: parentPath(filePath) });
+      else contentPane?.focus({ preventScroll: true });
     } catch (cause) {
       failure = cause;
     }
@@ -389,7 +415,12 @@
       showToast({ title: `${done.name} deleted` });
       onChanged?.();
       if (followMove(file, done.path, "") !== null) onNavigate?.({ bundle: done.bundle, path: parentPath(done.path) });
-    } else if ("to" in result) {
+      // The row that opened the dialog is about to go.
+      await tick();
+      contentPane?.focus({ preventScroll: true });
+      return;
+    }
+    if ("to" in result) {
       const where = destination.path || destination.bundle;
       moved(
         done,
@@ -672,10 +703,16 @@
                                 if (event.key === "Enter") {
                                   event.preventDefault();
                                   void renameTo({ bundle: bundleName, ...entry }, event.currentTarget.value);
-                                } else if (event.key === "Escape") renaming = null;
+                                } else if (event.key === "Escape") {
+                                  renaming = null;
+                                  void focusEntry({ bundle: bundleName, path: entry.path, where: "list" });
+                                }
                               }}
                               onblur={() => (renaming = null)}
-                            />{:else}<button class="file-link" onclick={() => open(bundleName, entry)}
+                            />{:else}<button
+                              class="file-link"
+                              data-path={entry.path}
+                              onclick={() => open(bundleName, entry)}
                               ><Icon name={entry.kind === "directory" ? "folder" : "file"} /><span>{entry.name}</span
                               >{#if entry.symlink}<Icon name="external" />{/if}</button
                             >{/if}

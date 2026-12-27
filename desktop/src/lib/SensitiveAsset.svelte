@@ -5,9 +5,10 @@
 -->
 
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
   import { afterNavigate } from "$app/navigation";
-  import { api, apiPost, appHref } from "./client";
+  import { api, apiPost } from "./client";
+  import { navigate } from "./navigation";
   import { explain } from "./messages";
   import { showToast } from "./state/toasts.svelte";
   import SensitiveEditor from "./SensitiveEditor.svelte";
@@ -39,8 +40,8 @@
     generation = 0;
   let editing = $state(false),
     deleting = $state(false),
-    deleted = $state(false),
-    warnings = $state<string[]>([]);
+    warnings = $state<string[]>([]),
+    heading = $state<HTMLElement>();
   const selector = (): Record<string, string> => (ref ? { ref } : { bundle, file });
   function hide() {
     generation++;
@@ -59,6 +60,8 @@
     } catch (cause) {
       error = (cause as Error).message;
     }
+    await tick();
+    heading?.focus({ preventScroll: true });
   }
   onMount(load);
   async function remove() {
@@ -69,9 +72,14 @@
       revision: info.revision,
     });
     hide();
-    deleted = true;
-    warnings = result.warnings;
+    showToast({
+      title: `${info.name} deleted`,
+      ...(result.warnings.length ? { kind: "warning", detail: result.warnings.join(" ") } : {}),
+    });
+    deleting = false;
+    await tick();
     onChanged?.();
+    await navigate("/library/files?" + new URLSearchParams({ bundle: info.bundle, path: info.location.parent }));
   }
   async function saved(result: { warnings: string[] }) {
     editing = false;
@@ -97,13 +105,7 @@
 </script>
 
 <section class="sensitive-reader" aria-label="Protected file">
-  {#if deleted && info}<PageHeader {level} title="File deleted">{info.location.path}</PageHeader>
-    <a
-      class="btn btn-secondary"
-      href={appHref("/library/files?" + new URLSearchParams({ bundle: info.bundle, path: info.location.parent }))}
-      >Back to folder</a
-    >
-  {:else if editing && info}<SensitiveEditor
+  {#if editing && info}<SensitiveEditor
       bundle={info.bundle}
       file={info.location.path}
       type={info.type}
@@ -114,7 +116,7 @@
       }}
     />
   {:else if info}
-    <PageHeader {level} title={info.name}>
+    <PageHeader {level} title={info.name} bind:heading>
       {#snippet actions()}
         <button
           class="btn-secondary"
