@@ -20,7 +20,7 @@ import {
   countUseByRef,
   usageRetentionSince,
 } from "../storage/repositories/usage-events-repository";
-import { withReadonlyStateDb } from "./readers";
+import { withReadonlyStateDb } from "../storage/state-db";
 
 /** Types never drawn: protected files and session logs, as `assets.related` leaves them out. */
 const HIDDEN_TYPES = ["secret", "env", "session"];
@@ -133,6 +133,7 @@ async function readGraph() {
     result.bundles.push(...[...perBundle.keys()].sort((x, y) => perBundle.get(y)! - perBundle.get(x)!));
     const bundleAt = new Map(result.bundles.map((bundle, i) => [bundle, i]));
     const since = usageRetentionSince();
+    // Without a state.db these stay null: the assets are here, so zeros would say that nobody used them.
     const use = withReadonlyStateDb((state) => countUseByRef(state, since), null);
     const feedback = withReadonlyStateDb(
       (state) =>

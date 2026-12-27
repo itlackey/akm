@@ -636,12 +636,12 @@ describe("visualization reads", () => {
     await expectUsage(() => activity.workflowRun({ id: " " }));
   });
 
-  test("workflow reads never create or migrate state.db: absent is unavailable, behind on migrations is untouched", async () => {
+  test("workflow reads never create or migrate state.db: absent is empty, behind on migrations is untouched", async () => {
     const file = getStateDbPath();
     fs.rmSync(file, { force: true });
-    expect(await out(activity.workflowRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
-    expect(await out(activity.taskRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
-    expect(await out(activity.improveRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
+    expect(await out(activity.workflowRuns())).toMatchObject({ available: true, runs: [] });
+    expect(await out(activity.taskRuns())).toMatchObject({ available: true, runs: [] });
+    expect(await out(activity.improveRuns())).toMatchObject({ available: true, runs: [] });
     await expectAkmError(() => activity.workflowRun({ id: "any" }), { kind: "not-found", code: "WORKFLOW_NOT_FOUND" });
     expect(fs.existsSync(file)).toBe(false);
     // A database no migration has run on yet: read as unavailable, left exactly as it was.

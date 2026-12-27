@@ -14,17 +14,35 @@ import { UsageError } from "../core/errors";
 import { isWriteCapableSourceKind, resolveWorkingStashTarget } from "../core/write-source";
 import { readUsableIndex } from "../indexer/index-readiness";
 import { implicitStashDir } from "../indexer/search/search-source";
+import type { Database } from "../storage/database";
 import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/index-entries-repository";
-import { getStateDbPath } from "../storage/state-db";
+import { withReadonlyStateDb as existingStateDb, getStateDbPath, openStateDatabase } from "../storage/state-db";
 
-export { withReadonlyStateDb } from "../storage/state-db";
+/** Whether akm has recorded anything yet: its first record creates state.db. */
+export function hasStateDb(): boolean {
+  // asset-io: state
+  return fs.existsSync(getStateDbPath());
+}
 
-/** Why `withReadonlyStateDb` could not read: there is no state.db yet, or akm has migrations to apply to it. */
-export type StateDbUnavailable = { available: false; reason: "absent" | "needs-migration" };
+/**
+ * Run `fn` against state.db read-only, or return `fallback` when akm has migrations to apply to it. Where nothing has
+ * been recorded yet there is no file: that reads as an empty database, and no file is created.
+ */
+export function withReadonlyStateDb<T>(fn: (db: Database) => T, fallback: T): T {
+  if (hasStateDb()) return existingStateDb(fn, fallback);
+  const empty = openStateDatabase(":memory:");
+  try {
+    return fn(empty);
+  } finally {
+    empty.close();
+  }
+}
+
+/** What an operation returns when `withReadonlyStateDb` could not read: akm has migrations to apply to state.db. */
+export type StateDbUnavailable = { available: false; reason: "needs-migration" };
 
 export function stateDbUnavailable(): StateDbUnavailable {
-  // asset-io: state
-  return { available: false, reason: fs.existsSync(getStateDbPath()) ? "needs-migration" : "absent" };
+  return { available: false, reason: "needs-migration" };
 }
 
 export function tryStashDir(): string | null {
