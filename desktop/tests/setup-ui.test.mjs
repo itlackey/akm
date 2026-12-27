@@ -3,12 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import assert from "node:assert/strict";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect } from "@playwright/test";
-import { akm, answered, launchFixture } from "./support.mjs";
+import { akm, answered, launchFixture, noStateDatabase } from "./support.mjs";
 
 const ENGINE = JSON.parse(await readFile(new URL("../.core/package.json", import.meta.url), "utf8")).version;
 const PLUGIN = "0.10.261020";
@@ -138,6 +138,8 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   // A failed starter bundle does not undo or block the library; it can be tried again.
   const notAdded = page.getByRole("alert").filter({ hasText: "The starter bundle could not be added" });
   await expect(notAdded).toContainText("Could not reach GitHub.");
+  // The button that started it is gone, so the focus is on the message and not lost.
+  await expect(page.locator(":focus")).toContainText("The starter bundle could not be added");
   await expect(page.getByText("1 bundle", { exact: true })).toBeVisible();
   await expect(step(page, STEPS[0])).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("button", { name: "Continue without it" })).toBeVisible();
@@ -309,6 +311,8 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await expect(
     page.getByRole("list", { name: "Search results" }).getByRole("link", { name: "Deploy checklist" }),
   ).toHaveAttribute("href", /\/library\/asset\?ref=/);
+  // A search with results is what the step is for; the agent's search is said below it.
+  await expect(page.getByText("Search works", { exact: true })).toBeVisible();
   await expect(page.getByText("/akm-search deploy")).toBeVisible();
   await expect(page.getByText("Waiting for a search from an agent…")).toBeVisible();
   await expect(page.getByText(/A search reached akm/)).toHaveCount(0);
@@ -476,6 +480,69 @@ test("learning that is already on with no library says why its switch cannot be 
   await expect(learning).toBeChecked();
   await expect(learning).toBeDisabled();
   await expect(learning).toHaveAccessibleDescription(/Create your library first\./);
+});
+
+/** Every section a person looks into first, each with the words that say its reads were answered. */
+const SECTIONS = [
+  ["/", /^Home$/],
+  ["/review", /^Review$/],
+  ["/activity/health", /^Activity$/],
+  ["/activity/runs", /^Activity$/],
+  ["/activity/insights", /^Activity$/],
+  ["/library/search", /^Library$/],
+  ["/settings/bundles", /^Settings$/],
+];
+async function expectNoFailures(page, server) {
+  for (const [address, name] of SECTIONS) {
+    await page.goto(`${server.origin}${address}`);
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(page.getByRole("main").getByText(/^Loading|^Opening/)).toHaveCount(0);
+    await expect(page.getByRole("alert"), address).toHaveCount(0);
+    await expect(page.getByRole("main"), address).not.toContainText(/could not|is not working|needs an update/i);
+  }
+}
+
+test("a library alone, with every other step skipped, leaves no section that says it failed", {
+  timeout: 180000,
+}, async (t) => {
+  const server = await launchFixture({
+    empty: true,
+    // Nothing on PATH, so that no akm, harness or Bun of the machine running the test is found.
+    configureFixture: async (fixture) => {
+      await mkdir(path.join(fixture.root, "bin"));
+      fixture.env.PATH = path.join(fixture.root, "bin");
+    },
+  });
+  t.after(() => server.stop());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await page.goto(server.url);
+  // No folder dialog in a browser: the button stays and says where it works. A folder akm refuses is said at the field.
+  const location = page.getByLabel("Location");
+  const browse = page.getByRole("button", { name: "Browse folders…" });
+  await expect(browse).toHaveAttribute("aria-disabled", "true");
+  await expect(browse).toHaveAccessibleDescription(/Browse folders opens only in the AKM Desktop app\.$/);
+  await page.getByRole("checkbox", { name: /starter bundle/ }).uncheck();
+  await location.fill("notes");
+  await page.getByRole("button", { name: "Create library" }).click();
+  await expect(location).toBeFocused();
+  await expect(location).toHaveAccessibleDescription(/Enter the whole path of the folder\.$/);
+  await location.fill("~/notes");
+  await page.getByRole("button", { name: "Create library" }).click();
+  await expect(page.getByText(`Library created at ${path.join(server.root, "home", "notes")}`)).toBeVisible();
+  for (const file of ["index.db", "state.db"]) await access(path.join(server.env.AKM_DATA_DIR, file));
+  await expectNoFailures(page, server);
+});
+
+test("a library akm has recorded nothing for has empty sections, not failed ones", { timeout: 180000 }, async (t) => {
+  const server = await launchFixture({ configureFixture: noStateDatabase });
+  t.after(() => server.stop());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await page.goto(server.url);
+  await expectNoFailures(page, server);
 });
 
 test("with no library, every section that needs one leads to Setup, and Settings stays open", {

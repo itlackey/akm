@@ -24,6 +24,8 @@
     hits = $state<SearchHit[] | null>(null),
     searchError = $state(""),
     searching = $state(false),
+    /** A search from here had results. */
+    found = $state(false),
     copied = $state(""),
     baseline = $state<number | null>(null),
     latest = $state<number | null>(null),
@@ -40,6 +42,7 @@
     searchError = "";
     try {
       hits = localSearchResults(await api("/search", { q: query, limit: "5" })).hits;
+      found ||= hits.length > 0;
     } catch (cause) {
       searchError = (cause as Error).message;
     } finally {
@@ -90,8 +93,8 @@
   id="setup-try"
   number={3}
   title="Check that it works"
-  status={observed ? "Your agent reached akm" : ""}
-  done={observed}
+  status={observed ? "Your agent reached akm" : found ? "Search works" : ""}
+  done={observed || found}
   bind:open
 >
   {#if !library}<p class="muted">Create your library first.</p>{:else}

@@ -5,8 +5,9 @@
 -->
 
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { apiPost, appHref, pickFolder } from "./client";
+  import { tick, untrack } from "svelte";
+  import { apiPost, appHref, canPickFolder, NO_FOLDER_DIALOG, pickFolder } from "./client";
+  import { explain } from "./messages";
   import { hasStarter } from "./setup-model";
   import SetupStep from "./SetupStep.svelte";
   import { showToast } from "./state/toasts.svelte";
@@ -28,8 +29,15 @@
     starter = $state(true),
     busy = $state(false),
     failure = $state<{ title: string; error: unknown } | null>(null),
-    dirInput = $state<HTMLInputElement>();
+    dirInput = $state<HTMLInputElement>(),
+    failed = $state<HTMLElement>();
 
+  const pickable = canPickFolder();
+  /** What is wrong with the folder; every other failure is told under the fields. */
+  const badFolder = $derived.by(() => {
+    const said = failure && explain(failure.error);
+    return said?.about === "location" ? said.message : "";
+  });
   const created = $derived(!workspace.unconfigured);
   const offerStarter = $derived(workspace.starter !== null && !hasStarter(workspace.bundles, workspace.starter));
 
@@ -63,9 +71,12 @@
       ondone();
     } finally {
       busy = false;
+      // The button that started it may be gone, so the person goes on from the message.
+      if (failure) void tick().then(() => (badFolder ? dirInput : failed)?.focus());
     }
   }
   async function browse() {
+    if (!pickable) return;
     failure = null;
     try {
       const folder = await pickFolder(dir || stashDir);
@@ -97,15 +108,27 @@
       <div class="field-control">
         <input
           id="setup-dir"
-          aria-describedby="setup-dir-hint"
+          aria-invalid={badFolder ? "true" : undefined}
+          aria-describedby="setup-dir-hint{badFolder ? ' setup-dir-error' : ''}"
           bind:this={dirInput}
           bind:value={dir}
+          oninput={() => (failure = null)}
           autocomplete="off"
           spellcheck="false"
         />
-        <button class="btn-secondary" type="button" onclick={browse}>Browse folders…</button>
+        <button
+          class="btn-secondary"
+          type="button"
+          aria-disabled={!pickable}
+          aria-describedby={pickable ? undefined : "setup-dir-hint"}
+          onclick={browse}>Browse folders…</button
+        >
       </div>
-      <p class="field-hint" id="setup-dir-hint">The folder where akm keeps what your agents learn.</p>
+      <p class="field-hint" id="setup-dir-hint">
+        The folder where akm keeps what your agents learn.
+        {pickable ? "" : NO_FOLDER_DIALOG}
+      </p>
+      {#if badFolder}<p class="field-error" id="setup-dir-error">{badFolder}</p>{/if}
     </div>
     {#if offerStarter}
       <div class="starter">
@@ -118,7 +141,9 @@
       </div>
     {/if}
   {/if}
-  {#if failure}<ErrorBlock title={failure.title} error={failure.error} />{/if}
+  {#if failure && !badFolder}<div bind:this={failed} tabindex="-1">
+      <ErrorBlock title={failure.title} error={failure.error} />
+    </div>{/if}
   {#if !created}
     <div class="btn-row">
       <button aria-disabled={busy} onclick={() => !busy && run()}

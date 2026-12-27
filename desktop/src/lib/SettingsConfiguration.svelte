@@ -9,6 +9,7 @@
   import { apiPost, appHref } from "./client";
   import EmbeddingSettings from "./EmbeddingSettings.svelte";
   import { plural } from "./format";
+  import { explain } from "./messages";
   import { navigate } from "./navigation";
   import SettingsFieldControl from "./SettingsField.svelte";
   import {
@@ -16,6 +17,7 @@
     configurationGroups,
     fieldValue,
     provenance,
+    SEMANTIC_SEARCH,
     type SettingsBundleResponse,
     type SettingsConfig,
     type SettingsGroup,
@@ -36,16 +38,16 @@
     query: URLSearchParams;
     reload: () => Promise<void>;
   } = $props();
-  const SEARCH_MODEL = "embedding-settings",
-    ADVANCED = "advanced-settings";
+  const ADVANCED = "advanced-settings";
   let busy = $state(false),
     /** Values typed and not saved, by key. */
     edits = $state<Record<string, string>>({}),
-    modelChanges = $state(0),
+    semanticChanges = $state(0),
     failure = $state<{ at: string; error: unknown } | null>(null),
     key = $state(""),
     value = $state(""),
-    unset = $state(false);
+    unset = $state(false),
+    form = $state<HTMLFormElement>();
 
   const groups = $derived(configurationGroups(config, listing));
   const sections = $derived([...groups.map(({ id, title }) => ({ id, title })), { id: ADVANCED, title: "Advanced" }]);
@@ -61,6 +63,9 @@
     const changes = changesOf(entry);
     return Object.keys(changes.set).length + changes.unset.length;
   };
+  const refused = $derived(failure?.at === selected ? explain(failure.error) : null);
+  /** The setting whose value akm refused, when it is on this page: the reason stands at the field. */
+  const refusedField = $derived(group?.fields.find((field) => field.key === refused?.about)?.key);
   const sourceMap = $derived(new Map(config.entries.map((entry) => [entry.path, entry.source])));
   const typedInAdvanced = $derived(key.trim() !== "" || value !== "" || unset);
   /** The number of unsaved changes in a section of the list. */
@@ -68,8 +73,8 @@
     Object.fromEntries(
       sections.map(({ id }) => [
         id,
-        id === SEARCH_MODEL
-          ? modelChanges
+        id === SEMANTIC_SEARCH
+          ? semanticChanges
           : id === ADVANCED
             ? Number(typedInAdvanced)
             : editCount(groups.find((entry) => entry.id === id)),
@@ -105,6 +110,7 @@
       return true;
     } catch (error) {
       failure = { at: selected, error };
+      if (refusedField) void tick().then(() => form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return false;
     } finally {
       busy = false;
@@ -148,12 +154,14 @@
   </div>
 
   <div class="content">
-    {#if group && selected !== SEARCH_MODEL}
+    {#if group && selected !== SEMANTIC_SEARCH}
       {@const count = editCount(group)}
       <section aria-labelledby={group.id}>
         <h2 id={group.id} tabindex="-1">{group.title}</h2>
         {#if group.description}<p class="muted">{group.description}</p>{/if}
         <form
+          bind:this={form}
+          novalidate
           onsubmit={(event) => {
             event.preventDefault();
             if (count) void save(changesOf(group));
@@ -164,13 +172,20 @@
                 {field}
                 bind:value={
                   () => edits[field.key] ?? initial[field.key] ?? "",
-                  (next) => (edits = { ...edits, [field.key]: next })
+                  (next) => {
+                    edits = { ...edits, [field.key]: next };
+                    if (refusedField === field.key) failure = null;
+                  }
                 }
                 source={sourceMap.get(field.key)}
+                error={refusedField === field.key ? refused?.message : ""}
                 disabled={busy}
               />{/each}
           </div>
-          {#if failure?.at === selected}<ErrorBlock title="The change was not saved" error={failure.error} />{/if}
+          {#if failure?.at === selected && !refusedField}<ErrorBlock
+              title="The change was not saved"
+              error={failure.error}
+            />{/if}
           <div class="settings-footer">
             <span class="muted small">{count ? plural(count, "unsaved change") : ""}</span>
             <div class="btn-row">
@@ -183,10 +198,10 @@
       </section>
     {/if}
     <!-- Kept while another section is open, so what was typed is still there. -->
-    <section aria-labelledby={SEARCH_MODEL} hidden={selected !== SEARCH_MODEL}>
-      <h2 id={SEARCH_MODEL} tabindex="-1">Search model</h2>
-      <p class="muted">The model used for semantic search.</p>
-      <EmbeddingSettings {config} {reload} bind:unsaved={modelChanges} />
+    <section aria-labelledby={SEMANTIC_SEARCH} hidden={selected !== SEMANTIC_SEARCH}>
+      <h2 id={SEMANTIC_SEARCH} tabindex="-1">Semantic search</h2>
+      <p class="muted">Finds assets by meaning as well as by words.</p>
+      <EmbeddingSettings {config} index={listing.index} {reload} bind:unsaved={semanticChanges} />
     </section>
     {#if selected === ADVANCED}
       <section aria-labelledby={ADVANCED}>

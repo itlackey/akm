@@ -97,3 +97,33 @@ test("a failure Desktop knows is said in its own words with akm's text kept, and
   assert.deepEqual(explain(new Error("The disk is full.")), { message: "The disk is full." });
   assert.equal(explain(null).message, "No reason was given.");
 });
+
+test("what a form got wrong names the field, and says what to type", () => {
+  const said = (text) => {
+    const { about, message } = explain(new Error(text));
+    return [about, message];
+  };
+  assert.deepEqual(said("Local path not found: /work/notes"), ["location", "There is no folder at /work/notes."]);
+  assert.deepEqual(said('Invalid npm package name: "not a thing" contains invalid characters.'), [
+    "location",
+    "This is not a folder, a Git address, an npm package or a website.",
+  ]);
+  assert.deepEqual(said('Bundle name "notes" already exists.'), ["name", "A bundle called “notes” already exists."]);
+  const refused = (key, why) => said(`Invalid value for ${key}:\n  - ${key}: ${why}`);
+  assert.deepEqual(refused("archiveRetentionDays", "Too small: expected number to be >=0"), [
+    "archiveRetentionDays",
+    "Enter 0 or more.",
+  ]);
+  assert.deepEqual(refused("search.minScore", "Invalid input: expected number, received string"), [
+    "search.minScore",
+    "Enter a number.",
+  ]);
+  assert.deepEqual(refused("a.b", "something new"), ["a.b", "akm does not accept this value."]);
+  // A download that failed is not the field's: the address can be right.
+  const failed = explain(
+    new Error("Failed to clone https://host.example/x: Cloning into '/tmp/x'...\nfatal: unable to access"),
+  );
+  assert.equal(failed.about, undefined);
+  assert.equal(failed.message, "The repository could not be downloaded. Check the address and your network.");
+  assert.match(failed.original, /unable to access/);
+});
