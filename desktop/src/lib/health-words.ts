@@ -226,11 +226,29 @@ const said: Record<string, (evidence: Evidence, message: string) => CheckSaid | 
     detail: "Run akm index --full while nothing else uses akm.",
   }),
   "bundle-checkouts": (e) => {
-    const names = new Set(list(e.findings).map((finding) => String(finding).split(":")[0]));
-    return {
-      title: `${plural(names.size, "bundle")} not in step with Git`,
-      detail: `${[...names].join(", ")}. Commit in Files, or run akm sync to see what blocks it.`,
-    };
+    const found = list(e.findings).map(
+      (finding) => /^(.*?): (.*)$/s.exec(String(finding)) ?? ["", "", String(finding)],
+    );
+    return [...new Set(found.map(([, name]) => name!))].map((name) => {
+      const lines = found.filter(([, of]) => of === name).map(([, , line]) => line!);
+      const waits = lines.flatMap((line) => {
+        const [, count, what] = /^(\d+) (commit|file)\(s\) not /.exec(line) ?? [];
+        return what ? [`${plural(Number(count), what)} to ${what === "commit" ? "push" : "commit"}`] : [];
+      });
+      if (waits.length === lines.length)
+        return {
+          title: `${name} has ${waits.join(" and ")}`,
+          detail: "This work is only on this computer.",
+          href: filesHref({ bundle: name, path: "" }),
+          action: "Open Files",
+        };
+      return {
+        title: `Bundle ${name} is not in step with Git`,
+        detail: `${lines.join("; ")}.`,
+        href: `/settings/bundles?manage=${encodeURIComponent(name)}`,
+        action: "Open the bundle",
+      };
+    });
   },
   "bundle-shared-path": (e) => {
     const pair = list(e.pairs)[0];

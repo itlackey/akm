@@ -174,6 +174,27 @@ test("a check that warns says what is wrong and what to do, and leads to exactly
       message: "",
       evidence: { bundles: [{ bundle: "/b", id: "personal", files }], files, blockedRuns: [] },
     })[0];
+  // What waits in a bundle's Git has the words and the place where it is done; what blocks one keeps akm's reason.
+  const git = (...findings) => checkSaid({ name: "bundle-checkouts", message: "", evidence: { findings } });
+  assert.deepEqual(
+    git(
+      "notes: 1 commit(s) not on origin/main",
+      "team: on branch x, but the bundle follows main",
+      "notes: 2 file(s) not committed",
+    ).map(({ title, detail, href }) => [title, detail, href]),
+    [
+      [
+        "notes has 1 commit to push and 2 files to commit",
+        "This work is only on this computer.",
+        "/library/files?bundle=notes&path=",
+      ],
+      [
+        "Bundle team is not in step with Git",
+        "on branch x, but the bundle follows main.",
+        "/settings/bundles?manage=team",
+      ],
+    ],
+  );
   // The index leaves out a workflow it cannot read, so Search would not show it: the link opens the file, or its folder.
   assert.equal(
     workflows("/b/workflows/x/release.md").href,
