@@ -195,15 +195,24 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   // Advanced: a key inside a plugin's own setting takes a value, and asking for it removes the key again.
   await sections.getByRole("link", { name: "Advanced" }).click();
   const apply = page.getByRole("button", { name: "Save setting" });
-  await expect(apply).toBeDisabled();
+  await apply.click();
+  await expect(page.getByText("Enter a key.")).toBeVisible();
   await page.getByLabel("Key", { exact: true }).fill("plugins.redact.pii");
-  await expect(apply, "a key without a value has nothing to save").toBeDisabled();
+  await apply.click();
+  await expect(page.getByText("Enter a value.")).toBeVisible();
+  assert.equal((await configOf(server)).plugins, undefined, "a key without a value saves nothing");
   await page.getByLabel("Value", { exact: true }).fill("true");
   await apply.click();
   await expect.poll(async () => (await configOf(server)).plugins?.redact).toEqual({ pii: true });
   await expect(page.getByLabel("Key", { exact: true }), "a saved form starts over").toHaveValue("");
   await page.getByLabel("Key", { exact: true }).fill("plugins.redact.pii");
-  await expect(apply, "an empty value never removes the key by itself").toBeDisabled();
+  await apply.click();
+  await expect(page.getByText("Enter a value.")).toBeVisible();
+  assert.deepEqual(
+    (await configOf(server)).plugins?.redact,
+    { pii: true },
+    "an empty value never removes the key by itself",
+  );
   await page.getByRole("checkbox", { name: "Remove the saved value instead" }).check();
   await apply.click();
   await expect.poll(async () => (await configOf(server)).plugins?.redact).toEqual({});

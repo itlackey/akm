@@ -9,7 +9,7 @@ import path from "node:path";
 import test from "node:test";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect } from "@playwright/test";
-import { launchFixture, tabStops } from "./support.mjs";
+import { launchFixture, projectsAndConnections, tabStops } from "./support.mjs";
 
 // Visual judgement still needs screenshots. These checks prevent specific
 // regressions: noisy control chrome, font-glyph icons, and an oversized shell.
@@ -80,6 +80,129 @@ test("desktop chrome and action groups share one readable control language", { t
       assert.notEqual(label.transform, "uppercase");
       assert.ok(!/mono/i.test(label.font));
     }
+  }
+});
+
+// One row design: the words of every list and table start where the page's title does, the fill under the pointer
+// passes them by the same space on both sides, and what opens an item looks the same on every page.
+test("every list draws its rows alike", { timeout: 120000 }, async (t) => {
+  const app = await launchFixture({
+    proposals: true,
+    metrics: true,
+    git: true,
+    configureFixture: projectsAndConnections,
+  });
+  t.after(() => app.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const misses = [{ query: "restore a phone", count: 2, lastAt: new Date().toISOString() }];
+  await page.route("**/api/search/misses?*", (route) =>
+    route.fulfill({ json: { ok: true, data: { available: true, searches: 9, foundNothing: 2, misses } } }),
+  );
+  await page.goto(app.url);
+  await expect(page.locator(".home-attention")).toBeVisible();
+  for (const [route, row] of [
+    ["/", ".home-changes > li"],
+    ["/library/search", ".search-result"],
+    ["/library/search?tab=misses", "tbody > tr"],
+    ["/projects", "tbody > tr"],
+    ["/activity/runs", "tbody > tr"],
+    ["/activity/insights", "[data-opens] tbody > tr"],
+    ["/settings/bundles", "tbody > tr"],
+    ["/settings/connections", "tbody > tr"],
+  ])
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${app.origin}${route}`);
+      const first = page.locator(`main ${row}`).first();
+      await expect(first, route).toBeVisible();
+      await first.hover();
+      const drawn = await first.evaluate((e) => {
+        const link = getComputedStyle(e.querySelector("a[href]"));
+        const title = document.querySelector("main h1").getBoundingClientRect();
+        const words = document.createRange();
+        words.selectNodeContents(e.querySelector("a[href]"));
+        return {
+          from: Math.round(words.getBoundingClientRect().left - title.left),
+          title: `${link.fontSize} ${link.fontWeight}`,
+          accent: link.color !== getComputedStyle(document.body).color,
+          fill: getComputedStyle(e).boxShadow.match(/-?\d+px 0px 0px 0px/g),
+          sideways: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      assert.deepEqual(
+        drawn,
+        { from: 0, title: "14px 500", accent: true, fill: ["-12px 0px 0px 0px", "12px 0px 0px 0px"], sideways: 0 },
+        `${route} at ${width}`,
+      );
+    }
+});
+
+// One way to end a form: Cancel, then the main action, at the form's right edge. What is missing is said at its field when
+// the form is sent, and never by a main button that is off without a word.
+test("every form ends alike and says at the field what is missing", { timeout: 120000 }, async (t) => {
+  const app = await launchFixture({ git: true });
+  t.after(() => app.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await page.goto(app.url);
+  await expect(page.locator(".home-attention")).toBeVisible();
+  const asset = `/library/search?ref=${encodeURIComponent(app.refs.document)}`;
+  const press = (name) => page.getByRole("button", { name, exact: true }).click();
+  const forms = [
+    ["Add project", "/projects?add", ["Enter a name."]],
+    ["Add bundle", "/settings/bundles?add", ["Enter a location."]],
+    ["Create secret", "/library/new-sensitive?kind=secret&bundle=personal", ["Enter a name."]],
+    ["Save setting", "/settings/config?section=advanced-settings", ["Enter a key.", "Enter a value."]],
+    [
+      "Make correction",
+      asset,
+      ["Enter the text to replace.", "Enter the new text.", "Say what is wrong.", "Say where it comes from."],
+      () => page.getByRole("link", { name: "Correct a mistake" }).click(),
+    ],
+    ["Send feedback", asset, [], () => press("Not right")],
+    ["Apply filters", "/library/search", [], () => page.locator(".search-filters > summary").click()],
+    [
+      "Preview rename",
+      "/settings/bundles?manage=personal",
+      ["Enter a name."],
+      async () => {
+        await press("Rename…");
+        await page.getByLabel("New name").fill("");
+      },
+    ],
+    ["Create asset", "/library/files?bundle=personal&path=knowledge", ["Enter a name."], () => press("Create asset")],
+    ["Create folder", "/library/files?bundle=personal&path=knowledge", ["Enter a name."], () => press("New folder")],
+  ];
+  for (const [action, route, missing, open] of forms) {
+    await page.goto(`${app.origin}${route}`);
+    await open?.();
+    const main = page.locator("form .btn-row").getByRole("button", { name: action, exact: true });
+    await expect(main, route).toBeEnabled();
+    const end = await main.evaluate((e) => {
+      const row = e.closest(".btn-row");
+      const form = e.closest(".filter-panel") ?? e.form;
+      const edge = form.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(form).paddingRight);
+      return {
+        last: row.lastElementChild === e,
+        gap: Math.abs(Math.round(edge - e.getBoundingClientRect().right)) <= 1,
+        before: e.previousElementSibling?.textContent.trim() ?? "Cancel",
+        filled: [...document.querySelectorAll("main form :is(button, .btn), dialog[open] :is(button, .btn)")]
+          .filter((b) => b.getClientRects().length && getComputedStyle(b).backgroundColor === getComputedStyle(e).backgroundColor)
+          .map((b) => b.textContent.trim()),
+      };
+    });
+    assert.deepEqual(end, { last: true, gap: true, before: "Cancel", filled: [action] }, `${route}: ${action}`);
+    if (!missing.length) continue;
+    await main.click();
+    await expect(page.locator(".field > .field-error"), route).toHaveText(missing);
+    assert.equal(
+      await page.evaluate(() => document.activeElement.getAttribute("aria-invalid")),
+      "true",
+      `${route}: the keyboard is at the first field that needs an answer`,
+    );
   }
 });
 

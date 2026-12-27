@@ -309,7 +309,7 @@
     gap: var(--space-5);
   }
   .project-form {
-    max-inline-size: 44rem;
+    max-inline-size: var(--form-max);
   }
   .fields {
     padding-block-start: var(--space-3);
@@ -320,9 +320,6 @@
   }
   h2:not(:first-child) {
     margin-block-start: var(--space-3);
-  }
-  .settings-footer .btn-row {
-    margin-inline: auto 0;
   }
   /* A field focused near the save bar, or opened by a link, scrolls clear of it. */
   .project-form :is(input, textarea, select, button, fieldset) {

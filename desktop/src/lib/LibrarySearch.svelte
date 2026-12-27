@@ -38,6 +38,7 @@
   let words = $state(""),
     filters = $state<Record<string, string>>({});
   let details = $state<HTMLDetailsElement>(),
+    filtering = $state(false),
     trigger = $state<HTMLElement>(),
     list = $state<HTMLElement>();
   const asked = $derived(search.params.get("q") ?? "");
@@ -162,8 +163,9 @@
 <svelte:window onclick={dismissFilters} onkeydown={dismissFilters} />
 <form role="search" onsubmit={submit}>
   <input type="search" bind:value={words} placeholder="Search the library" aria-label="Search library" />
-  <button><Icon name="search" /><span>Search</span></button>
-  <details class="search-filters" bind:this={details} onfocusout={leaveFilters}>
+  <!-- One filled button at a time: while the filters are open, it is theirs. -->
+  <button class:btn-secondary={filtering}><Icon name="search" /><span>Search</span></button>
+  <details class="search-filters" bind:open={filtering} bind:this={details} onfocusout={leaveFilters}>
     <summary
       class="btn btn-secondary"
       bind:this={trigger}
@@ -207,15 +209,12 @@
             >{/each}
         </div>
       </details>
-      <div class="btn-row">
-        <button type="submit">Apply filters</button><button type="button" class="btn-secondary" onclick={closeFilters}
-          >Cancel</button
-        >{#if active.length}<a
-            class="btn btn-quiet"
-            href={clearHref}
-            data-sveltekit-reset="false"
-            onclick={closeFilters}>Clear filters</a
-          >{/if}
+      <div class="btn-row at-end">
+        {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false" onclick={closeFilters}
+            >Clear filters</a
+          >{/if}<button type="button" class="btn-secondary" onclick={closeFilters}>Cancel</button><button type="submit"
+          >Apply filters</button
+        >
       </div>
     </div>
   </details>
@@ -263,7 +262,7 @@
       {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false">Clear filters</a
         >{/if}</Empty
     >
-  {:else}<ul class="plain" {@attach rowLinks}>
+  {:else}<ul class="row-list" {@attach rowLinks}>
       {#each hits as hit (hit.ref)}
         <li class="search-result">
           <h2>
@@ -273,7 +272,7 @@
               onclick={() => (search.scroll = window.scrollY)}>{title(hit)}</a
             >
           </h2>
-          {#if about(hit)}<p>{about(hit)}</p>{/if}
+          {#if about(hit)}<p class="row-more">{about(hit)}</p>{/if}
           <div class="where">
             <span>{kind(hit)}</span>{#if folder(hit)}<span>{folder(hit)}</span>{/if}
           </div>
@@ -384,34 +383,15 @@
       outline: none;
     }
   }
-  ul {
-    border-block-start: 1px solid var(--border);
-  }
   .search-result {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 16rem) auto;
     column-gap: var(--space-5);
     align-items: start;
-    padding-block: var(--space-2);
-    border-block-end: 1px solid var(--border);
-  }
-  h2 {
-    margin: 0;
-    font-size: var(--text-s);
-    line-height: var(--leading);
-    overflow-wrap: anywhere;
-  }
-  h2 a {
-    text-decoration: none;
-    &:hover {
-      text-decoration: underline;
-    }
   }
   .search-result p {
     grid-column: 1;
-    margin: 0;
     overflow: hidden;
-    color: var(--muted);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -472,7 +452,6 @@
     }
     .search-result {
       grid-template-columns: minmax(0, 1fr) auto;
-      padding-block: var(--space-3);
     }
     .search-result p {
       display: -webkit-box;

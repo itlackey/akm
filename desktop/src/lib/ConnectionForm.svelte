@@ -275,13 +275,10 @@
     gap: var(--space-5);
   }
   .connection-form {
-    max-inline-size: 44rem;
+    max-inline-size: var(--form-max);
   }
   .fields {
     padding-block-start: var(--space-3);
-  }
-  .settings-footer .btn-row {
-    margin-inline: auto 0;
   }
   /* A field focused near the save bar scrolls clear of it. */
   .connection-form :is(input, textarea, button) {

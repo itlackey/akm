@@ -9,6 +9,7 @@
   import { apiPost, type PostResult } from "./client";
   import { plural } from "./format";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
 
   let {
     bundle,
@@ -45,7 +46,8 @@
   }
   /** The first press shows what the rename changes; the second one renames. */
   async function submit() {
-    if (busy || unsaved || !name.trim() || name.trim() === bundle) return;
+    if (busy || unsaved || name.trim() === bundle) return;
+    if (!name.trim()) return input?.focus();
     busy = true;
     error = null;
     try {
@@ -74,25 +76,25 @@
       onclick={() => !disabled && !unsaved && start()}>Rename…</button
     >
   {:else}<form
+      novalidate
       onsubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <div class="field">
-        <label class="field-label" for="bundle-new-name">New name</label>
-        <input
-          id="bundle-new-name"
-          bind:this={input}
-          bind:value={name}
-          oninput={() => (plan = null)}
-          aria-describedby="bundle-rename-hint"
-          readonly={busy}
-          required
-          autocomplete="off"
-          spellcheck="false"
-        />
-      </div>
+      <Field label="New name" error={name.trim() ? "" : "Enter a name."}>
+        {#snippet children(field)}<input
+            {...field}
+            aria-describedby={["bundle-rename-hint", field["aria-describedby"]].filter(Boolean).join(" ")}
+            bind:this={input}
+            bind:value={name}
+            oninput={() => (plan = null)}
+            readonly={busy}
+            required
+            autocomplete="off"
+            spellcheck="false"
+          />{/snippet}
+      </Field>
       {#if error}<ErrorBlock title="The bundle was not renamed" {error} />{/if}
       <div aria-live="polite">
         {#if plan}<ul class="plan">
@@ -115,9 +117,9 @@
               </li>{/if}
           </ul>{/if}
       </div>
-      <div class="btn-row">
+      <div class="btn-row at-end">
         <button type="button" class="btn-secondary" onclick={stop}>Cancel</button>
-        <button aria-disabled={disabled || unsaved || busy || !name.trim() || name.trim() === bundle}
+        <button aria-disabled={disabled || unsaved || busy || name.trim() === bundle}
           >{plan ? (busy ? "Renaming…" : "Rename bundle") : busy ? "Checking…" : "Preview rename"}</button
         >
       </div>
@@ -128,7 +130,7 @@
   form {
     display: grid;
     gap: var(--space-3);
-    max-inline-size: 40rem;
+    max-inline-size: var(--form-max);
   }
   .plan {
     margin: 0;

@@ -33,6 +33,7 @@
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import Time from "./ui/Time.svelte";
@@ -117,7 +118,8 @@
   let creating = $state<{ kind: "new-file" | "new-folder"; bundle: string; path: string; type: string | null } | null>(
       null,
     ),
-    folderName = $state("");
+    folderName = $state(""),
+    folderAsked = $state(false);
   let restoreLocation = kept.location;
   const names = $derived(bundles.filter((b) => b.enabled).map((b) => b.name));
   const key = $derived(directoryKey(bundleName, path));
@@ -511,11 +513,14 @@
     const here = tree.listings.get(directoryKey(bundle, folder));
     if (!(kind === "new-file" ? here?.newFile : here?.place)?.allowed) return;
     folderName = "";
+    folderAsked = false;
     creating = { kind, bundle, path: folder, type: here?.newFile.type ?? null };
   }
   async function createFolder() {
     const asked = creating;
     if (!asked) return;
+    folderAsked = true;
+    if (!folderName.trim()) return false;
     const { bundle, path: parent } = asked,
       name = folderName.trim();
     await apiPost("/desktop/files/folder", { bundle, folder: parent, name });
@@ -776,12 +781,17 @@
   bind:open={() => creating?.kind === "new-folder", (open) => !open && (creating = null)}
   title="New folder"
   confirm="Create folder"
-  disabled={!folderName.trim()}
   onconfirm={createFolder}
 >
-  <label class="field"
-    ><span class="field-label">Name</span><input bind:value={folderName} autocomplete="off" spellcheck="false" /></label
-  >
+  <Field label="Name" error={folderAsked && !folderName.trim() ? "Enter a name." : ""}>
+    {#snippet children(field)}<input
+        {...field}
+        bind:value={folderName}
+        required
+        autocomplete="off"
+        spellcheck="false"
+      />{/snippet}
+  </Field>
 </ConfirmDialog>
 {#if request}<FileDialog {request} bundles={names} onDone={requestDone} onCancel={cancelRequest} />{/if}
 
@@ -984,28 +994,23 @@
     height: 32px;
     font-size: var(--text-s);
   }
-  .folder-table th {
-    font-size: var(--text-xs);
-    padding: var(--space-2) var(--space-3);
-    background: none;
-    color: var(--muted);
-  }
   .folder-table td {
     position: relative;
-    font-size: var(--text-xs);
-    padding: 2px var(--space-3);
+    padding-block: 2px;
     vertical-align: middle;
-    border-bottom-color: var(--border);
   }
-  .folder-table td:first-child,
-  .folder-table th:first-child {
-    padding-left: 0;
+  .folder-table tbody tr {
+    --fill: transparent;
+    background: var(--fill);
+    box-shadow:
+      calc(-1 * var(--space-3)) 0 var(--fill),
+      var(--space-3) 0 var(--fill);
   }
   .folder-table tbody tr:hover {
-    background: var(--surface-2);
+    --fill: var(--surface-2);
   }
-  .folder-table tr.selected {
-    background: var(--accent-bg);
+  .folder-table tbody tr.selected {
+    --fill: var(--accent-bg);
   }
   .entry-name {
     display: flex;
@@ -1020,9 +1025,7 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--text);
-    font-size: var(--text-s);
-    font-weight: var(--weight-medium);
+    color: var(--link);
     text-align: left;
     overflow-wrap: anywhere;
   }
@@ -1031,7 +1034,7 @@
     min-width: 0;
   }
   .file-link:hover {
-    color: var(--accent);
+    text-decoration: underline;
   }
   .mobile-control {
     display: none;

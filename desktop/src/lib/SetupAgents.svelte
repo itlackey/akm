@@ -349,12 +349,12 @@
       <p class="muted">No agent was found on this computer. akm works with Claude Code, Codex and OpenCode.</p>
     {/if}
 
-    <div class="btn-row">
+    <div class="btn-row at-end">
+      <button class:btn-secondary={work > 0 || busy} onclick={ondone}>{done ? "Continue" : "Skip this step"}</button>
       <!-- Not `disabled`: the button keeps keyboard focus while it works, so the results below can be reached from it. -->
       <button class:btn-secondary={!work && !busy} aria-disabled={hostBusy || work === 0} onclick={run}
         >{busy ? "Working…" : installs || (!work && installable) ? "Install selected" : "Save choices"}</button
       >
-      <button class:btn-secondary={work > 0 || busy} onclick={ondone}>{done ? "Continue" : "Skip this step"}</button>
     </div>
     <!-- The region is always there, so each result arriving in it is announced. -->
     <div class="outcomes" aria-live="polite">

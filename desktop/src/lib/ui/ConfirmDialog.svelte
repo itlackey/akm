@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { explain } from "../messages";
 
   let {
@@ -28,12 +28,13 @@
     cancel?: string;
     /** What it does cannot be undone. */
     danger?: boolean;
-    /** A field inside still needs an answer. */
+    /** There is nothing to do, or akm refuses it and the dialog says why. A missing answer does not disable the button. */
     disabled?: boolean;
     /** For a list or a diff inside. */
     wide?: boolean;
     /**
-     * The dialog stays open and busy until this settles. A failure is shown inside; success closes it. Focus goes back to
+     * The dialog stays open and busy until this settles. A failure is shown inside; success closes it. `false` keeps it
+     * open: a field inside says what is missing (`aria-invalid`), and focus goes there. Focus goes back to
      * the control that opened it: to put it elsewhere, set `open` to false and `await tick()` before focusing.
      */
     onconfirm: () => unknown;
@@ -68,8 +69,11 @@
     busy = true;
     error = "";
     try {
-      await onconfirm();
-      open = false;
+      if ((await onconfirm()) !== false) open = false;
+      else {
+        await tick();
+        dialog.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      }
     } catch (cause) {
       error = explain(cause).message;
     } finally {
@@ -87,11 +91,11 @@
     dismiss();
   }}
 >
-  <form onsubmit={submit}>
+  <form onsubmit={submit} novalidate>
     <h2 {id}>{title}</h2>
     {@render children?.()}
     {#if error}<p class="notice notice-fail" role="alert">{error}</p>{/if}
-    <div class="btn-row">
+    <div class="btn-row at-end">
       <button type="button" class="btn-secondary" aria-disabled={busy} onclick={dismiss}>{cancel}</button><button
         class:btn-danger={danger}
         aria-disabled={busy || disabled}
@@ -103,10 +107,9 @@
 
 <style>
   .wide {
-    inline-size: 45rem;
+    inline-size: var(--form-max);
   }
   .btn-row {
-    justify-content: flex-end;
     margin-block-start: var(--space-5);
   }
 </style>

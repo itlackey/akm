@@ -11,6 +11,7 @@
   import { assetTypes, createSensitiveHref, parentPath } from "./library-files-model";
   import type { Bundle } from "./types";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import Field from "./ui/Field.svelte";
   let {
     bundles,
     bundle,
@@ -40,7 +41,8 @@
     chosenBundle = $state(here.bundle),
     // A bundle's own top folder takes any file, and what a person makes there is most often knowledge.
     chosenType = $state(here.type === plainFile && !here.folder ? "knowledge" : here.type),
-    chosenName = $state(untrack(() => name));
+    chosenName = $state(untrack(() => name)),
+    asked = $state(false);
   const inFolder = $derived(
     here.folder !== undefined && chosenBundle === here.bundle && chosenType === here.type ? here.folder : undefined,
   );
@@ -48,6 +50,8 @@
   const isProtected = $derived(chosenType === "env" || chosenType === "secret");
 
   async function create() {
+    asked = true;
+    if (!chosenName.trim()) return false;
     if (isProtected) {
       await navigate(createSensitiveHref(chosenType, chosenBundle, inFolder ?? here.folder ?? "", chosenName.trim()));
       onCancel();
@@ -73,18 +77,20 @@
   bind:open
   title="Create asset"
   confirm={isProtected ? "Continue" : "Create asset"}
-  disabled={!chosenName.trim() || !chosenBundle}
+  disabled={!chosenBundle}
   onconfirm={create}
   oncancel={onCancel}
 >
   <div class="form">
-    <label class="field"
-      ><span class="field-label">Name</span><input
-        bind:value={chosenName}
-        autocomplete="off"
-        spellcheck="false"
-      /></label
-    >
+    <Field label="Name" error={asked && !chosenName.trim() ? "Enter a name." : ""}>
+      {#snippet children(field)}<input
+          {...field}
+          bind:value={chosenName}
+          required
+          autocomplete="off"
+          spellcheck="false"
+        />{/snippet}
+    </Field>
     <label class="field"
       ><span class="field-label">Type</span><select bind:value={chosenType}
         >{#each types as option (option.type)}<option value={option.type}>{option.label}</option>{/each}</select

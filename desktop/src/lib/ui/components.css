@@ -80,6 +80,11 @@
     margin: var(--space-3) 0 0;
   }
 
+  /* The end of every form, on a page, in a dialog or in a popover: Cancel, then the main action, at the right edge. */
+  .btn-row.at-end {
+    justify-content: flex-end;
+  }
+
   /* A row of controls over a list, a table or a drawing: everything in it is the small size. */
   .toolbar {
     --control-height: var(--control-height-small);
@@ -275,11 +280,48 @@
     font-size: var(--text-s);
   }
 
-  /* ---- tables ---- */
+  /* ---- rows: every list and table. The words start on the page's edge; the fill under the pointer passes it. ---- */
   .table-wrap {
     /* Visually hidden text in a wide table stays inside it, and does not widen the page. */
     position: relative;
     overflow-x: auto;
+    /* Room for the fill: a scroller clips what is outside its padding. */
+    margin-inline: calc(-1 * var(--space-3));
+    padding-inline: var(--space-3);
+  }
+
+  .row-list {
+    margin: 0;
+    padding: 0;
+    border-block-start: 1px solid var(--border);
+    list-style: none;
+    & > li {
+      padding-block: var(--space-2);
+      border-block-end: 1px solid var(--border);
+      &:last-child {
+        border-block-end: 0;
+      }
+      @media (width < 48rem) {
+        padding-block: var(--space-3);
+      }
+    }
+    & :is(h2, h3, h4) {
+      margin: 0;
+      font-size: var(--text-s);
+      font-weight: var(--weight-medium);
+      line-height: var(--leading);
+      overflow-wrap: anywhere;
+    }
+  }
+
+  /* The line under a row's title. */
+  .row-more {
+    display: block;
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-s);
+    font-weight: normal;
+    overflow-wrap: anywhere;
   }
 
   /* Rows that open something (`rowLinks` marks the list): the whole row answers, so the whole row lights. */
@@ -287,6 +329,9 @@
     cursor: pointer;
     &:hover {
       background: var(--surface-2);
+      box-shadow:
+        calc(-1 * var(--space-3)) 0 var(--surface-2),
+        var(--space-3) 0 var(--surface-2);
     }
   }
 
@@ -371,21 +416,6 @@
     margin-inline-start: calc(var(--space-5) + var(--space-1));
   }
 
-  .form-grid {
-    display: grid;
-    gap: var(--space-4);
-    margin: var(--space-4) 0;
-    & label:not(.check-label) {
-      display: grid;
-      gap: var(--space-1);
-      font-weight: var(--weight-medium);
-    }
-    & :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
-      inline-size: 100%;
-      min-inline-size: 0;
-    }
-  }
-
   .settings-fields {
     display: flex;
     flex-direction: column;
@@ -402,13 +432,12 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
     gap: var(--space-3);
     margin-block-start: var(--space-5);
     padding-block-start: var(--space-3);
     border-block-start: 1px solid var(--border);
-    & > :first-child {
-      margin-inline-end: auto;
+    & > .btn-row {
+      margin: 0 0 0 auto;
     }
   }
 

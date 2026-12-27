@@ -158,7 +158,7 @@ test("the search", async (t) => {
     await page.getByRole("link", { name: "Searches with no results" }).click();
     await expect(heading(page, "Searches with no results")).toBeVisible();
     await expect(page.getByText("62 of 90 searches in the last 30 days")).toBeVisible();
-    const list = page.getByRole("list", { name: "Searches with no results" }).getByRole("listitem");
+    const list = page.getByRole("table", { name: "Searches with no results" }).locator("tbody tr");
     await expect(list.nth(0)).toContainText("Searched 3 times, last 1 day ago");
     await expect(list.nth(1)).toContainText("Searched once, 1 day ago");
     const button = await list.nth(0).getByRole("button", { name: "Create asset for unknown thing 0" }).boundingBox();

@@ -100,7 +100,7 @@
           <h2 id="home-review-title">{plural(queue.fullCount, "suggested change")} to review</h2>
           <a class="btn" href={appHref("/review")}>Review changes</a>
         </div>
-        <ul class="home-changes" {@attach rowLinks}>
+        <ul class="row-list home-changes" {@attach rowLinks}>
           {#each queue.proposals as change (change.id)}<li>
               <a href={appHref(`/review/${encodeURIComponent(change.id)}`)} title={change.ref}>{title(change)}</a>
               <span class="home-where">{change.isRetire ? "Archives the asset" : conceptLocation(change.ref)}</span>
@@ -127,14 +127,14 @@
         </Notice>{/if}
       {#if pruned}<p class="home-pruned muted small" role="status">Deleted {pruned}.</p>{/if}
       {#if concerns.length}
-        <ul class="home-concerns" {@attach rowLinks}>
+        <ul class="row-list home-concerns" {@attach rowLinks}>
           {#each concerns.slice(0, shown) as item (item.key)}<li>
               <span role="img" class={item.tone} aria-label={item.tone === "fail" ? "Failure" : "Warning"}
                 ><Icon name={item.tone === "fail" ? "alert" : "warning"} size={20} /></span
               >
               <div>
                 <h3>{item.title}</h3>
-                {#if item.detail}<p>{item.detail}</p>{/if}
+                {#if item.detail}<p class="row-more">{item.detail}</p>{/if}
                 {#if item.key === "data-dir-usage"}<BackupsPrune
                     onDone={(result) => {
                       pruned = pruneSummary(result);
@@ -185,27 +185,13 @@
   .home-count {
     color: var(--muted);
   }
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    border-block-start: 1px solid var(--border);
-  }
-  li {
-    border-block-end: 1px solid var(--border);
-  }
   .home-changes li {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 8rem;
     align-items: center;
     gap: var(--space-1) var(--space-4);
-    min-block-size: 44px;
-    padding-block: var(--space-2);
   }
   .home-changes a {
-    font-size: var(--text-m);
-    font-weight: var(--weight-medium);
-    text-decoration: none;
     overflow-wrap: anywhere;
   }
   .home-changes a::first-letter {
@@ -214,7 +200,6 @@
   .home-where,
   .home-changes :global(time) {
     color: var(--muted);
-    font-size: var(--text-s);
     overflow-wrap: anywhere;
   }
   .home-changes :global(time) {
@@ -225,21 +210,9 @@
     grid-template-columns: 20px minmax(0, 1fr) auto;
     gap: var(--space-3);
     align-items: start;
-    padding-block: var(--space-3);
-  }
-  .home-concerns h3 {
-    font-size: var(--text-m);
-    font-weight: var(--weight-medium);
-    line-height: var(--leading);
-  }
-  .home-concerns p {
-    color: var(--muted);
-    font-size: var(--text-s);
-    overflow-wrap: anywhere;
   }
   .home-concerns [role="img"] {
     display: flex;
-    margin-block-start: 2px;
   }
   .fail {
     color: var(--fail);
@@ -251,7 +224,6 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    text-decoration: none;
   }
   .home-pruned {
     margin-block-end: var(--space-3);

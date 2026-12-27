@@ -22,6 +22,7 @@
     name = $state(""),
     writable = $state(false),
     busy = $state(false),
+    missing = $state(false),
     failure = $state<{ title: string; error: unknown } | null>(null),
     sourceInput = $state<HTMLInputElement>();
 
@@ -34,6 +35,8 @@
   });
   async function add() {
     if (busy) return;
+    missing = !source.trim();
+    if (missing) return sourceInput?.focus();
     busy = true;
     failure = null;
     const before = new Set(listing.bundles.map((bundle) => bundle.name));
@@ -63,6 +66,7 @@
 </script>
 
 <form
+  novalidate
   aria-busy={busy}
   onsubmit={(event) => {
     event.preventDefault();
@@ -79,13 +83,15 @@
           bind:value={source}
           required
           placeholder="github:owner/repository"
-          aria-describedby="bundle-source-hint"
+          aria-invalid={missing && !source.trim() ? "true" : undefined}
+          aria-describedby="bundle-source-hint bundle-source-error"
           autocomplete="off"
           spellcheck="false"
         />
         <button class="btn-secondary" type="button" onclick={browse}>Browse folders…</button>
       </div>
       <p class="field-hint" id="bundle-source-hint">A folder, a Git address, an npm package or a website.</p>
+      {#if missing && !source.trim()}<p class="field-error" id="bundle-source-error">Enter a location.</p>{/if}
     </div>
     <div class="field">
       <label class="field-label" for="bundle-name">Name (optional)</label>
@@ -119,9 +125,6 @@
 
 <style>
   form {
-    max-inline-size: 40rem;
-  }
-  .settings-footer .btn-row {
-    margin: 0 0 0 auto;
+    max-inline-size: var(--form-max);
   }
 </style>

@@ -169,7 +169,7 @@
             >{#each rows.slice(0, runList.shown) as run (run.key)}<tr
                 ><th scope="row"
                   ><a href={appHref(run.href)} onclick={() => (runList.opened = run.href)}>{run.name}</a
-                  >{#if run.why}<span class="why" title={run.why}>{run.why}</span>{/if}</th
+                  >{#if run.why}<span class="row-more why" title={run.why}>{run.why}</span>{/if}</th
                 ><td class="kind">{KIND_LABEL[run.kind]}</td><td class="result"
                   ><Outcome outcome={run.outcome} /><span class="when"><Time value={run.startedAt} /></span></td
                 ><td class="started"><Time value={run.startedAt} /></td><td class="num took"
@@ -245,11 +245,7 @@
     overflow-wrap: anywhere;
   }
   .why {
-    display: block;
     overflow: hidden;
-    color: var(--muted);
-    font-size: var(--text-s);
-    font-weight: normal;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
