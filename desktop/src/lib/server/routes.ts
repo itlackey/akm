@@ -144,18 +144,14 @@ export const routes = [
       pluginChannel?: unknown;
     }>(value, ["theme", "updateChannel", "pluginChannel"], "preferences");
     if (theme !== undefined && !validTheme(theme))
-      throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose system, light, or dark appearance.");
+      throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose the system, light or dark appearance.");
     if (updateChannel !== undefined && !validUpdateChannel(updateChannel))
-      throw new HttpFailure(
-        400,
-        "INVALID_PREFERENCE",
-        "Desktop updates follow stable releases, or stable and prereleases.",
-      );
+      throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose the stable or the prerelease channel for AKM Desktop.");
     if (pluginChannel !== undefined && !validPluginChannel(pluginChannel))
       throw new HttpFailure(
         400,
         "INVALID_PREFERENCE",
-        "Plugins install from the stable (latest) or prerelease (next) channel.",
+        "Choose the stable (latest) or the prerelease (next) channel for akm and its plugins.",
       );
     const saved = await savePreferences({
       ...(validTheme(theme) ? { theme } : {}),
@@ -188,7 +184,7 @@ export const routes = [
       (request.harness !== undefined && typeof request.harness !== "string") ||
       (request.consent !== undefined && typeof request.consent !== "boolean")
     )
-      throw new HttpFailure(400, "INVALID_SOFTWARE_ACTION", "Invalid software action or harness.");
+      throw new HttpFailure(400, "INVALID_SOFTWARE_ACTION", "AKM Desktop cannot install or update that.");
     try {
       // A host upgrade past Desktop's engine would leave Desktop unable to read an index the host migrated; HostTools
       // asks akm for the release it would install, right before it upgrades, and applies the same policy as the preview.
@@ -210,14 +206,14 @@ export const routes = [
       throw new HttpFailure(
         400,
         "SOFTWARE_ACTION_FAILED",
-        error instanceof Error ? error.message : "Software operation failed.",
+        error instanceof Error ? error.message : "The installation or update did not finish.",
       );
     }
   }),
   post("/api/desktop/pick-folder", async (value) => {
     const { start } = fields<{ start?: unknown }>(value, ["start"], "folder dialog");
     if (start !== undefined && typeof start !== "string")
-      throw new HttpFailure(400, "INVALID_FOLDER_DIALOG", "The folder dialog start must be a path.");
+      throw new HttpFailure(400, "INVALID_FOLDER_DIALOG", "The folder to start in must be a path.");
     try {
       const path = await desktopApp("pick-folder", start === undefined ? {} : { start });
       return { path: typeof path === "string" ? path : null };
@@ -225,7 +221,7 @@ export const routes = [
       throw new HttpFailure(
         400,
         "FOLDER_DIALOG_FAILED",
-        error instanceof Error ? error.message : "The folder dialog failed.",
+        error instanceof Error ? error.message : "The folder dialog did not open.",
       );
     }
   }),

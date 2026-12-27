@@ -17,13 +17,13 @@ function operation(route: Route) {
   async function run(params: Record<string, unknown>, { signal }: { signal?: AbortSignal } = {}) {
     signal?.throwIfAborted();
     if (!params || typeof params !== "object" || Array.isArray(params))
-      return { ok: false, status: 400, code: "INVALID_JSON_ARGUMENT", error: "Expected an object." };
+      return { ok: false, status: 400, code: "INVALID_JSON_ARGUMENT", error: "The request must be an object." };
     const input = { ...params };
     const values: Record<string, string> = {};
     for (const key of keys) {
       const value = input[key];
       if (typeof value !== "string" || !value)
-        return { ok: false, status: 400, code: "INVALID_ARGUMENT", error: `Missing ${key}.` };
+        return { ok: false, status: 400, code: "INVALID_ARGUMENT", error: `The request needs a value for ${key}.` };
       values[key] = value;
       delete input[key];
     }
@@ -31,7 +31,7 @@ function operation(route: Route) {
     const response = await execute(route, values, body);
     if (path === "/api/desktop/software" && route.method === "POST") await hostTools.pending;
     if (response.status >= 500)
-      return { ok: false, status: response.status, code: "INTERNAL_ERROR", error: "AKM Web operation failed." };
+      return { ok: false, status: response.status, code: "INTERNAL_ERROR", error: "AKM Desktop could not do this." };
     const result = await response.json();
     return response.ok ? result : { ...result, status: response.status };
   }
