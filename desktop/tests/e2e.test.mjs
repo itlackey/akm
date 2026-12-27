@@ -232,6 +232,8 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await page.goto(
       `${server.origin}/library/files?${new URLSearchParams({ bundle: "personal", path: "memories", file: "memories/backup-preference.md", ref: server.refs.memory, open: "1" })}`,
     );
+    // What was opened takes the focus once it is there.
+    await expect(page.locator(".document-body")).toContainText("offline copy");
     await page
       .getByRole("tree", { name: "Bundle files" })
       .getByRole("treeitem", { name: "backup-preference.md" })
