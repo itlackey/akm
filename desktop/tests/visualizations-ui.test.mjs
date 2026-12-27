@@ -7,7 +7,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, documentEditor, launchFixture, open, pick } from "./support.mjs";
+import { akm, documentEditor, go, launchFixture, open, pick } from "./support.mjs";
 
 // The replay and the library mind map: responses in the wrong order, the three views of the map, choosing a tag, a
 // library that is missing or empty, and a page that scrolls in one place only.
@@ -138,7 +138,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
       const max = Number(await slider(page).getAttribute("max"));
       // The replay opens at the end, so the button offers to play from the start.
       const before = Number(await slider(page).inputValue());
-      await page.getByRole("combobox", { name: "Speed" }).selectOption({ label: "Fast (4×)" });
+      await page.getByRole("combobox", { name: "Speed" }).selectOption({ label: "4×" });
       await page.getByRole("button", { name: "Play from start", exact: true }).click();
       await expect.poll(async () => Number(await slider(page).inputValue())).toBeLessThan(before);
       const first = Number(await slider(page).inputValue());
@@ -177,7 +177,6 @@ test("visualizations survive late responses, a changed library and a narrow wind
       "title",
       /Plays the whole period in about 1 minute/,
     );
-    await expect(replay).toContainText("Tallest bar =");
     await page.getByRole("combobox", { name: "Period" }).selectOption("7d");
     await expect(slider(page)).toBeVisible();
     await toEnd(page);
@@ -201,8 +200,88 @@ test("visualizations survive late responses, a changed library and a narrow wind
     );
     await open(page, server, "/activity/replay");
     await expect(page.getByText("Synthetic: no index here.")).toBeVisible();
-    await expect(page.getByText("assets used")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^Play/ })).toBeDisabled();
+    // Nothing to play, so no player.
+    await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
+    await expect(slider(page)).toHaveCount(0);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  await t.test("Replay: after an error there is no player, and Try again brings it", async () => {
+    let fail = true;
+    const { page } = await fresh((page) =>
+      page.route("**/api/events*", (route) =>
+        fail
+          ? route.fulfill({ status: 500, json: { ok: false, error: "Synthetic: the events failed." } })
+          : route.continue(),
+      ),
+    );
+    await open(page, server, "/activity/replay");
+    await expect(page.getByRole("alert")).toContainText("The replay could not load");
+    await expect(page.getByRole("button", { name: /^(Play|Pause)/ })).toHaveCount(0);
+    await expect(slider(page)).toHaveCount(0);
+    fail = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(slider(page)).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.close();
+  });
+
+  await t.test("Replay: the period, whose events, the drawing and the playhead are in the address", async () => {
+    const { page, errors } = await fresh();
+    const counted = [];
+    page.on("request", (request) => request.url().endsWith("/usage/page") && counted.push(request.postData()));
+    await open(page, server, "/activity/replay");
+    await expect(slider(page)).toBeVisible();
+    counted.length = 0;
+    const drawn = (name) => page.getByRole("group", { name: "Map drawing" }).getByRole("button", { name });
+    await page.getByRole("combobox", { name: "Period" }).selectOption("7d");
+    await page.getByRole("combobox", { name: "Events by" }).selectOption({ label: "All events" });
+    await drawn("3D").click();
+    const track = await page.locator(".scrub").boundingBox();
+    await page.mouse.click(track.x + track.width / 4, track.y + track.height / 2);
+    await expect(page).toHaveURL(/[?&]at=/);
+    const at = Number(await slider(page).inputValue());
+    const shown = async () => {
+      await expect(page.getByRole("combobox", { name: "Period" })).toHaveValue("7d");
+      await expect(page.getByRole("combobox", { name: "Events by" }).locator("option:checked")).toHaveText(
+        "All events",
+      );
+      await expect(drawn("3D")).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(async () => Math.abs(Number(await slider(page).inputValue()) - at)).toBeLessThan(120_000);
+    };
+    // A move of the playhead is not a page opened, for the usage counts.
+    assert.deepEqual(counted, []);
+    await page.reload();
+    await shown();
+    // The tab goes back to the replay as it was left, and Back undoes one choice at a time.
+    await go(page, "/activity");
+    await expect(slider(page)).toHaveCount(0);
+    await go(page, "/activity/replay");
+    await shown();
+    await drawn("2D").click();
+    await expect(drawn("2D")).toHaveAttribute("aria-pressed", "true");
+    await page.goBack();
+    await shown();
+    // At the period's end there is no time to keep.
+    await toEnd(page);
+    await expect(page).not.toHaveURL(/[?&]at=/);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  await t.test("Replay: at phone width it lists the events by day, with no player and nothing sideways", async () => {
+    const { page, errors } = await fresh((page) => page.setViewportSize({ width: 390, height: 844 }));
+    await open(page, server, "/activity/replay");
+    const replay = page.getByRole("region", { name: "Activity replay", exact: true });
+    await expect(replay.getByRole("heading", { level: 2 }).first()).toHaveText(/^(Today|Yesterday)$/);
+    await expect(replay).toContainText("Searched “missing restore steps”");
+    await expect(replay.locator(".rows a").first()).toHaveAttribute("href", /\/library\/search\?ref=/);
+    await expect(slider(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
+    await expect(page.locator(".mind-map, .stage-3d")).toHaveCount(0);
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(sideways <= 1, `the page scrolls ${sideways}px sideways`);
     assert.deepEqual(errors, []);
     await page.close();
   });
@@ -751,7 +830,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
     await expect(mapButton(page, "auth (Memories and facts): 2 events")).toBeVisible();
     await expect(mapButton(page, "deploy (Knowledge): 1 event")).toBeVisible();
     await expect(replay.locator(".root")).toContainText("3 events");
-    await expect(replay).toContainText("read notes//memories/auth/e");
+    await expect(replay).toContainText("Read memories/auth/e");
     await mapButton(page, "auth (Memories and facts): 2 events").click();
     await expect(mapButton(page, "auth (Memories and facts): 2 events")).toHaveAttribute("aria-pressed", "true");
     // At the start of the period nothing has happened yet.

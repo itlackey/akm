@@ -498,15 +498,15 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       await replay.locator(".stage-3d .group-name").first().press("Enter");
       const chosen = replay.locator(".replay-side");
       await expect(chosen.getByRole("heading", { level: 2 })).toBeVisible();
-      await expect(chosen).toContainText(/Group by meaning · \d+ assets · /);
+      await expect(chosen).toContainText(/Group by meaning · \d+ assets/);
       await chosen.getByRole("button", { name: "Close" }).click();
       await expect(replay.getByRole("heading", { name: /^Feedback/ })).toBeVisible();
       await expect(replay.locator(".replay-side")).toContainText("knowledge/chain/n2");
       // The key names every mark, and what has no place is counted, not dropped.
       const key = replay.getByRole("list", { name: "Key to the 3D map" });
-      for (const name of ["Used, by type", "Not used yet", "Ring = current event", "Read", "Search result"])
-        await expect(key).toContainText(name);
-      await expect(replay).toContainText(/2 events so far\s+are for assets that are not on this map/);
+      for (const name of ["Knowledge", "Not used yet"]) await expect(key).toContainText(name);
+      await expect(replay.getByRole("list", { name: "Key to the rings" })).toContainText("Search result");
+      await expect(replay).toContainText(/2 events\s+are not on this map\./);
       // Play runs in 3D, with no errors, and pauses.
       await replay.getByRole("button", { name: /^Play/ }).click();
       await expect(replay.getByRole("button", { name: "Pause" })).toBeVisible();
