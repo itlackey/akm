@@ -15,6 +15,7 @@
     type ReviewProposal,
   } from "./review-model";
   import { appHref, title } from "./client";
+  import { plural } from "./format";
 
   let {
     current,
@@ -66,35 +67,32 @@
   const action = $derived(intent.replace("batch-", ""));
   const rejecting = $derived(action === "reject");
   const questions: Record<string, [string, string]> = {
-    accept: [
-      "Accept this proposal?",
-      "Writes through AKM; Git-backed bundles commit and may push per their Git policy.",
-    ],
-    reject: ["Reject this proposal?", "It can be reopened later while its target is valid."],
-    reopen: ["Reopen this proposal?", "It returns to the pending queue if its target is still valid."],
-    revert: [
-      "Revert this accepted change?",
-      "Restores the backup kept at acceptance. AKM refuses if the asset changed since.",
-    ],
+    accept: ["Accept this change?", "It is written to the asset, and committed if the bundle uses Git."],
+    reject: ["Reject this change?", "You can reopen it later."],
+    reopen: ["Reopen this change?", "It goes back to waiting for review."],
+    revert: ["Revert this change?", "The asset goes back to how it was before."],
   };
   const question = $derived(
     batch
       ? action === "accept"
-        ? [
-            `Accept ${selectedCount} selected proposals?`,
-            "Each is written separately; some can succeed while others fail.",
-          ]
-        : [`Reject ${selectedCount} selected proposals?`, "The reason is recorded for each."]
+        ? [`Accept ${plural(selectedCount, "change")}?`, "Each one is written on its own."]
+        : [`Reject ${plural(selectedCount, "change")}?`, "The reason is saved with each one."]
       : (questions[action] ?? ["", ""]),
   );
   const verbs: Record<string, [string, string]> = {
-    accept: ["Confirm accept", "Accepting…"],
-    reject: ["Confirm reject", "Rejecting…"],
-    reopen: ["Confirm reopen", "Reopening…"],
-    revert: ["Confirm revert", "Reverting…"],
+    accept: ["Accept change", "Accepting…"],
+    reject: ["Reject change", "Rejecting…"],
+    reopen: ["Reopen change", "Reopening…"],
+    revert: ["Revert change", "Reverting…"],
   };
-  const confirmLabel = $derived(busy ? verbs[action]?.[1] : `${verbs[action]?.[0]}${batch ? ` ${selectedCount}` : ""}`);
-  const nextLabel = $derived(status === "pending" ? "pending" : "decision");
+  const confirmLabel = $derived(
+    busy
+      ? verbs[action]?.[1]
+      : batch
+        ? `${verbs[action]?.[0].split(" ")[0]} ${plural(selectedCount, "change")}`
+        : verbs[action]?.[0],
+  );
+  const nextLabel = $derived(status === "pending" ? "change" : "decision");
 </script>
 
 {#snippet confirmButtons()}
@@ -115,7 +113,7 @@
   class="decision-shelf"
   data-bottom-bar
   class:rejecting={!!intent && rejecting}
-  aria-label="Proposal decision"
+  aria-label="Decision"
   aria-busy={busy}
   bind:this={el}
 >
@@ -130,7 +128,7 @@
       <ul class="plain">
         {#each report.failed as f}<li>
             <span class="badge" data-tone="fail">Failed</span>
-            <a href={appHref(proposalHref(f.id, query))}>{f.ref ?? f.id}</a> — {f.error}{#if f.code}{" "}<code
+            <a href={appHref(proposalHref(f.id, query))}>{f.ref ?? f.id}</a>: {f.error}{#if f.code}{" "}<code
                 >{f.code}</code
               >{/if}
           </li>{/each}
@@ -194,23 +192,19 @@
       {:else if current}
         <div class="shelf-left muted">
           {#if last}<span class="last"
-              ><span class="last-text" title={[`${last.title} — ${last.ref}`, last.commit].filter(Boolean).join("\n")}
+              ><span class="last-text" title={[last.ref, last.commit].filter(Boolean).join("\n")}
                 >Last: {decisionVerb(last.action)} “{last.title}”</span
               >{#if last.action === "accept" && last.revertable}
-                · <button type="button" class="link-button" disabled={busy} onclick={() => openLast("revert")}
-                  >Undo…</button
+                <button type="button" class="btn-link" disabled={busy} onclick={() => openLast("revert")}>Undo…</button
                 >{:else if last.action === "reject"}
-                · <button type="button" class="link-button" disabled={busy} onclick={() => openLast("reopen")}
+                <button type="button" class="btn-link" disabled={busy} onclick={() => openLast("reopen")}
                   >Reopen…</button
                 >{/if}</span
             >{/if}
         </div>
         <div class="btn-row">
           <button type="button" class="btn-quiet" disabled={busy || !canNext} onclick={next}
-            ><span>Next<span class="next-context">&nbsp;{nextLabel}</span></span><Icon
-              name="arrow-right"
-              size={16}
-            /></button
+            ><span>Next<span class="next-context">&nbsp;{nextLabel}</span></span><Icon name="arrow-right" /></button
           >
           {#if current.status === "pending"}<button
               type="button"
@@ -286,17 +280,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .link-button {
-    background: none;
-    border: 0;
-    padding: 0;
-    min-height: 0;
-    color: var(--link);
-    text-decoration: underline;
-    font: inherit;
-    cursor: pointer;
-    box-shadow: none;
   }
   .btn-row {
     display: flex;

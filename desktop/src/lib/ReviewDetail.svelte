@@ -6,10 +6,10 @@
 
 <script lang="ts">
   import Diff from "./Diff.svelte";
-  import Icon from "./Icon.svelte";
   import ReviewEvidence from "./ReviewEvidence.svelte";
   import { appHref, title } from "./client";
-  import { proposalHref } from "./review-model";
+  import Crumbs from "./ui/Crumbs.svelte";
+  import { changeStatus, proposalHref } from "./review-model";
   import type { ProposalDetail } from "./types";
 
   let {
@@ -23,18 +23,15 @@
 
 <!-- Reading order, visual and DOM, at every window size: what it is, what to watch for, why it was proposed, the change
      itself, then the rest of the evidence. The reason is short, so it never pushes out of view with a long diff. -->
-<nav class="crumbs proposal-back" aria-label="Proposal breadcrumb">
-  <a class="back" href={appHref(proposalHref("", query))}
-    ><Icon name="arrow-left" size={16} /><span>Back to queue</span></a
-  >
-</nav>
+<div class="proposal-back">
+  <Crumbs crumbs={[{ label: "All suggested changes", href: appHref(proposalHref("", query)) }]} />
+</div>
 <header class="proposal-summary">
   <div class="proposal-title">
     <h2 bind:this={heading} tabindex="-1">{title(current)}</h2>
     <div class="badges">
-      <span class="badge">{current.status}</span><span class="badge">{current.source}</span>{#if current.isRetire}<span
-          class="badge">Retirement</span
-        >{/if}
+      {#if current.status !== "pending"}<span class="badge">{changeStatus(current.status)}</span
+        >{/if}{#if current.isRetire}<span class="badge">Archives the asset</span>{/if}
     </div>
   </div>
   <div class="proposal-location">
@@ -50,29 +47,20 @@
 {#key current.id}<ReviewEvidence {detail} {noop}>
     <!-- The diff below names itself (one region, not one inside another); the heading says what it is here. -->
     <section class="change">
-      <h3>Proposed change</h3>
+      <h3>Suggested change</h3>
       {#if detail.diff}<Diff
           before={detail.diff.before}
           after={detail.diff.after}
           unified={detail.diff.unified ?? ""}
           redacted={detail.diff.redacted ?? false}
           truncated={detail.diff.truncated ?? false}
-        />{:else}<p class="muted">No change preview is available.</p>{/if}
+        />{:else}<p class="muted">The change could not be shown.</p>{/if}
     </section>
   </ReviewEvidence>{/key}
 
 <style>
   .proposal-back {
     display: none;
-  }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    text-decoration: none;
-  }
-  .back span {
-    text-decoration: underline;
   }
   .proposal-summary {
     margin: 0 0 var(--space-2);

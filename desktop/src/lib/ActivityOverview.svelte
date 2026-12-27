@@ -160,7 +160,7 @@
   // `said` is the group's count inside a sentence ("1 warning, 3 not checked"), for the line that reports a probe.
   const groups = [
     { key: "fail", label: "Failing", said: (n: number) => `${n} failing` },
-    { key: "warn", label: "Warnings", said: (n: number) => `${n} ${n === 1 ? "warning" : "warnings"}` },
+    { key: "warn", label: "Warnings", said: (n: number) => plural(n, "warning") },
     { key: "off", label: "Turned off", said: (n: number) => `${n} turned off` },
     { key: "not-probed", label: "Not checked", said: (n: number) => `${n} not checked` },
     { key: "blocked", label: "Could not check", said: (n: number) => `${n} could not be checked` },

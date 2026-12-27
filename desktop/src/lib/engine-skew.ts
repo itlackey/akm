@@ -6,7 +6,7 @@ import type { activity } from "akm-cli/workspace";
 
 /** What Desktop's own `INDEX_SCHEMA_INCOMPATIBLE` means to its user: akm's text says "upgrade akm", and Desktop is akm. */
 export const NEWER_INDEX_MESSAGE =
-  "This library was upgraded by a newer AKM than the one built into this app. Update AKM Desktop to the latest release.";
+  "A newer akm has changed this library. Update AKM Desktop to open it.";
 
 /**
  * What a version difference between the host CLI and Desktop's engine asks of the person. A difference inside one release
@@ -20,27 +20,27 @@ export function skewAdvice(
 ): { kind: "none" | "info" | "act"; text: string } {
   const skew = version?.skew;
   if (skew !== "host-older" && skew !== "host-newer") return { kind: "none", text: "" };
-  const where = `Host akm ${host} is ${skew === "host-older" ? "older" : "newer"} than this app's engine (${engine}).`;
+  const where = `akm on this computer is ${host}. AKM Desktop has ${engine}.`;
   if (version?.sameReleaseLine)
     return {
       kind: "info",
-      text: `${where} They are builds of the same release line, so nothing needs doing unless AKM Desktop reports an incompatible library.`,
+      text: `${where} They work together.`,
     };
   return {
     kind: "act",
     text:
       skew === "host-older"
-        ? `${where} If the library index changed, the CLI will ask you to upgrade: use Update CLI & plugins.`
-        : `${where} If AKM Desktop says the library was upgraded by a newer AKM, update AKM Desktop.`,
+        ? `${where} Update akm to keep using it in a terminal.`
+        : `${where} Update AKM Desktop when it is offered.`,
   };
 }
 
 export const UNVERIFIED_RELEASE =
-  "The release the update would install could not be verified. Use Check CLI & plugins and try again.";
+  "The new version could not be verified. Check for updates and try again.";
 
 /**
  * Why Update is held, said as the rule. akm updates the CLI and its plugins together, so the plugins wait with it.
  */
 export function holdReason(engine: string | undefined, latestVersion: string | undefined): string {
-  return `Update would move the CLI to ${latestVersion}, newer than the AKM built into this app (${engine}). The plugins update with the CLI, so Update is held until AKM Desktop can read what the CLI migrates.`;
+  return `akm ${latestVersion} is newer than the one in AKM Desktop (${engine}), so AKM Desktop has to be updated first.`;
 }

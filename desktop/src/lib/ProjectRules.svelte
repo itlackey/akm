@@ -78,9 +78,8 @@
 <fieldset class="field wide rules" bind:this={fieldset}>
   <legend class="field-label">Rules to load</legend>
   <p class="field-hint">
-    {#if rules.length}A list replaces automatic selection: only these rules load, in this order, from any enabled
-      bundle.{:else}With no list, this project gets the rules marked project={name.trim() || "<name>"} plus the shared rules
-      (those that name no project). Choose rules to load exactly those instead, in the order you set.{/if}
+    {#if rules.length}Only these rules load, in this order.{:else}With none chosen, the project loads its own rules and
+      the shared ones.{/if}
   </p>
   {#if error}<p class="notice notice-fail" role="alert">The rules could not be listed: {error}</p>{/if}
   {#if choices}
@@ -97,7 +96,7 @@
             >{/if}</label
         >
       {/each}
-    {:else}<p class="muted">No enabled bundle has rules yet (files in a bundle's top-level rules/ folder).</p>{/if}
+    {:else}<p class="muted">No enabled bundle has rules yet.</p>{/if}
   {/if}
   {#if rules.length}
     <h3 class="rules-order" id="rules-order">Load order</h3>
@@ -143,9 +142,9 @@
   <p class="sr-only" role="status">{announce}</p>
   {#if project && choices}
     <p class="muted small">
-      {#if choices.applies.length}Loaded today (saved settings): <span class="mono wrap"
+      {#if choices.applies.length}Loads now: <span class="mono wrap"
           >{choices.applies.map((rule) => rule.ref).join(", ")}</span
-        >{:else}Loaded today (saved settings): no rules.{/if}
+        >{:else}Loads no rules now.{/if}
     </p>
   {/if}
 </fieldset>

@@ -102,26 +102,21 @@
   }
 </script>
 
-<dialog
-  class="leave-editor-dialog file-dialog"
-  bind:this={dialog}
-  aria-labelledby="file-dialog-title"
-  oncancel={onCancel}
->
+<dialog class="file-dialog" bind:this={dialog} aria-labelledby="file-dialog-title" oncancel={onCancel}>
   <h2 id="file-dialog-title">{title}</h2>
   {#if request.kind === "delete"}
     <p>
       {request.actions.delete.allowed ? "This cannot be undone." : "This cannot be deleted."}
     </p>
   {:else if request.kind === "drop"}
-    <p>The file is renamed on disk into that folder; its history goes with it.</p>
+    <p>It keeps its history.</p>
   {:else}
     <p id="file-dialog-where">Choose the folder it goes into.</p>
-    {#if copiesAs}<p class="notice">This copies the whole folder {copiesAs}, not only {request.name}.</p>{/if}
+    {#if copiesAs}<p class="notice">This copies the whole folder {copiesAs}.</p>{/if}
     <div class="picker" aria-describedby="file-dialog-where">
       <FileTree {bundles} {tree} label="Folders" selectedKey={key} foldersOnly bind:focused onOpen={choose} />
     </div>
-    <p class="muted small">Into: <strong>{destination.bundle}/{destination.path}</strong></p>
+    <p class="muted small">To <strong>{destination.bundle}/{destination.path}</strong></p>
     {#if request.kind === "copy"}<label class="copy-name">Name of the copy<input bind:value={name} /></label>{/if}
   {/if}
   {#if refusal}<p class="notice" id="file-dialog-reason">{refusal}</p>{/if}
@@ -160,7 +155,6 @@
   .copy-name {
     display: grid;
     gap: var(--space-2);
-    font-size: var(--text-s);
     font-weight: var(--weight-medium);
   }
   h2 {

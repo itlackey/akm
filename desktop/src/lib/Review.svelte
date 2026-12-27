@@ -9,12 +9,14 @@
   import { refreshPending, workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
   import { onDestroy, tick, untrack } from "svelte";
-  import { api, apiPost, apiState, appHref, date, title, toggleSelection } from "./client";
+  import { api, apiPost, apiState, appHref, title, toggleSelection } from "./client";
   import Icon from "./Icon.svelte";
+  import { number, plural } from "./format";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import Time from "./ui/Time.svelte";
   import ReviewDetail from "./ReviewDetail.svelte";
   import ReviewFinished from "./ReviewFinished.svelte";
   import ReviewShelf from "./ReviewShelf.svelte";
@@ -23,6 +25,7 @@
     activityReturn,
     batchCommitOutcome,
     batchOutcome,
+    changeStatus,
     commitOutcome,
     conceptLocation,
     decisionVerb,
@@ -263,12 +266,6 @@
   function select(next: string, replace = false) {
     void navigate(proposalHref(next, query), replace);
   }
-  function queueDate(value: unknown) {
-    const parsed = new Date(String(value ?? ""));
-    return Number.isNaN(parsed.valueOf())
-      ? "Date unavailable"
-      : parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  }
   /** Undo… and Reopen… open the decided proposal with its confirmation ready, wherever the reviewer is. */
   function openDecided(proposal: string, action: "revert" | "reopen") {
     if (desiredId === proposal) void begin(action);
@@ -393,9 +390,9 @@
       showToast({
         kind: "warning",
         key: "queue-refresh",
-        title: "Decision recorded; the queue did not refresh.",
+        title: "The decision is saved, but the list did not refresh.",
         detail: `${result.refreshError}. Counts may be out of date.`,
-        action: { label: "Refresh queue", run: refreshFromToast },
+        action: { label: "Refresh", run: refreshFromToast },
       });
     void refreshPending();
     if (advance) await advanceFrom(order, target.id);
@@ -463,9 +460,9 @@
       showToast({
         kind: "warning",
         key: "queue-refresh",
-        title: "Decision recorded; the queue did not refresh.",
+        title: "The decision is saved, but the list did not refresh.",
         detail: `${result.refreshError}. Counts may be out of date.`,
-        action: { label: "Refresh queue", run: refreshFromToast },
+        action: { label: "Refresh", run: refreshFromToast },
       });
     void refreshPending();
     if (done.failed.length) {
@@ -476,7 +473,7 @@
       showToast({
         kind: warnings.length ? "warning" : "success",
         key: "decision",
-        title: `${decisionVerb(action)} ${done.done.length} proposals`,
+        title: `${decisionVerb(action)} ${plural(done.done.length, "change")}`,
         detail: [commitSaid, ...warnings, "Details are in Recent decisions."].filter(Boolean).join(" "),
         action: { label: "View", run: () => navigate(proposalHref("", new URLSearchParams({ status: "recent" }))) },
       });
@@ -626,7 +623,7 @@
       {#snippet actions()}
         <label
           >Source<select value={source} onchange={(e) => filter("source", e.currentTarget.value)}
-            ><option value="">All processes</option
+            ><option value="">All sources</option
             >{#each [...new Set([...Object.keys(queue?.bySource ?? {}), ...(source ? [source] : [])])] as s}<option
                 value={s}>{s} ({queue?.bySource[s] ?? 0})</option
               >{/each}</select
@@ -655,12 +652,17 @@
     <section class="review-list proposal-list" aria-label="Suggested changes">
       {#if queue}<section class="queue-summary" aria-label="Queue summary">
           <p>
-            <strong class="num">{queue.fullCount ?? queue.totalCount}</strong>
-            {status === "pending"
-              ? "waiting for review"
-              : "recent decisions"}{#if source || age || week || outcome}<span class="muted">
-                {" "}· {queue.totalCount} match the filters</span
-              >{/if}
+            {#if source || age || week || outcome}<strong>{number(queue.totalCount)}</strong> of {number(
+                queue.fullCount ?? queue.totalCount,
+              )}
+              {status === "pending" ? "waiting" : "recent decisions"}{:else}<strong
+                >{number(queue.fullCount ?? queue.totalCount)}</strong
+              >
+              {status === "pending"
+                ? "waiting"
+                : (queue.fullCount ?? queue.totalCount) === 1
+                  ? "recent decision"
+                  : "recent decisions"}{/if}
           </p>
         </section>{/if}
 
@@ -689,42 +691,39 @@
               href={appHref(proposalHref(p.id, query))}
               ><strong>{title(p)}</strong><span class="queue-location">{conceptLocation(p.ref)}</span><span
                 class="queue-meta"
-                ><span>{p.isRetire ? "Retirement" : p.source}</span><time
-                  title={date(status === "recent" ? (record(p.review).decidedAt ?? p.updatedAt) : p.waitingSince)}
-                  >{queueDate(status === "recent" ? (record(p.review).decidedAt ?? p.updatedAt) : p.waitingSince)}</time
-                ></span
+                ><span>{p.isRetire ? "Archives the asset" : p.source}</span><Time
+                  value={status === "recent" ? text(record(p.review).decidedAt ?? p.updatedAt, "") : p.waitingSince}
+                /></span
               >{#if status === "recent"}<span class="small muted"
-                  >{p.status}{record(p.review).reason ? ` · ${text(record(p.review).reason)}` : ""}</span
+                  >{changeStatus(p.status)}{record(p.review).reason ? `: ${text(record(p.review).reason)}` : ""}</span
                 >{/if}</a
             >
           </li>{/each}
       </ul>
-      {#if queue && !queue.proposals.length && !showFinished}<div class="state">
-          <Empty
-            text={source || age
-              ? "No suggested changes match these filters."
-              : status === "pending"
-                ? "Nothing is waiting for review."
-                : "Nothing was decided recently."}
-          />
-        </div>{/if}
+      {#if queue && !queue.proposals.length && !showFinished}
+        <Empty
+          text={source || age
+            ? "No suggested changes match these filters."
+            : status === "pending"
+              ? "Nothing is waiting for review."
+              : "Nothing was decided recently."}
+        />{/if}
       {#if queue && queue.totalCount > queue.proposals.length}<p class="muted small">
-          Showing {queue.proposals.length} of {queue.totalCount}. Use the filters to see fewer.
+          Showing the first {number(queue.proposals.length)} of {number(queue.totalCount)}. Filter to see the rest.
         </p>{/if}
-      <p class="muted small">{reviewed} reviewed this session.</p>
       <div class="queue-utilities">
         {#if queue?.backlog?.length && status === "pending"}<details>
             <summary>By source and age</summary>
-            <p class="muted small">Age counts from the last reopening.</p>
             <div class="table-wrap">
               <table>
+                <caption>Waiting changes by source and age</caption>
                 <thead
                   ><tr
-                    ><th>Process</th>{#each Object.values(ageBands) as label}<th>{label}</th>{/each}</tr
+                    ><th>Source</th>{#each Object.values(ageBands) as label}<th class="num">{label}</th>{/each}</tr
                   ></thead
                 ><tbody
                   >{#each queue.backlog as row}<tr
-                      ><th>{row.source}</th>{#each Object.keys(ageBands) as band}<td
+                      ><th>{row.source}</th>{#each Object.keys(ageBands) as band}<td class="num"
                           ><a href={appHref(proposalHref("", new URLSearchParams({ source: row.source, age: band })))}
                             >{row[band as keyof typeof row]}</a
                           ></td
@@ -736,16 +735,15 @@
           </details>{/if}
         <details class="shortcuts">
           <summary>Keyboard shortcuts</summary><label class="check-label"
-            ><input type="checkbox" bind:checked={shortcutsEnabled} /> Enable single-key shortcuts for this window</label
+            ><input type="checkbox" bind:checked={shortcutsEnabled} /> Use single-key shortcuts</label
           >
-          <p class="muted small">
-            <kbd>j</kbd>/<kbd>k</kbd> next/previous · <kbd>a</kbd> accept, <kbd>a</kbd> again to confirm · <kbd>r</kbd>
-            reject ·
-            <kbd>x</kbd> select · <kbd>u</kbd> revert confirmation · <kbd>[</kbd> <kbd>]</kbd> changed blocks ·
-            <kbd>Esc</kbd>
-            cancel. After accept or reject the next change opens. With several selected, accept and reject apply to all of
-            them.
-          </p>
+          <dl class="keys">
+            {#each [["j", "Next change"], ["k", "Previous change"], ["a", "Accept, then again to confirm"], ["r", "Reject"], ["u", "Revert"], ["x", "Select"], ["]", "Next edit in the change"], ["[", "Previous edit in the change"], ["Esc", "Cancel"]] as [key, does]}<dt
+              >
+                <kbd>{key}</kbd>
+              </dt>
+              <dd>{does}</dd>{/each}
+          </dl>
         </details>
       </div>
     </section>
@@ -765,9 +763,7 @@
             remaining={queue?.fullCount ?? 0}
             {reviewed}
             bind:heading={finishedHeading}
-          />{:else}<div class="state welcome">
-            <h2>Select a change to review</h2>
-          </div>{/if}
+          />{:else}<Empty text="Select a change to review." />{/if}
       </div>
       {#if current || intent || selected.length || report}<ReviewShelf
           {current}
@@ -830,6 +826,15 @@
     margin-top: var(--space-5);
     font-size: var(--text-s);
   }
+  .keys {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+  }
+  .keys dd {
+    margin: 0;
+  }
   .queue-utilities details {
     margin: var(--space-2) 0;
   }
@@ -840,9 +845,6 @@
     gap: var(--space-1) var(--space-2);
     color: var(--muted);
     font-size: var(--text-xs);
-  }
-  .queue-meta time {
-    white-space: nowrap;
   }
   .queue-location {
     color: var(--muted);
@@ -930,16 +932,6 @@
     display: flex;
     gap: var(--space-2);
     align-items: center;
-  }
-  .state {
-    padding: var(--space-6) var(--space-4);
-  }
-  .welcome {
-    border: 0;
-    background: none;
-    box-shadow: none;
-    text-align: left;
-    padding: var(--space-6) var(--space-2);
   }
   @media (width < 64rem) {
     .review-workspace {

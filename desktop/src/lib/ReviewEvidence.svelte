@@ -7,8 +7,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { ProposalDetail } from "./types";
-  import { plural, proposalReason, record, relativeAge, rows, text } from "./review-model";
-  import { appHref, date } from "./client";
+  import { changeStatus, proposalReason, record, rows, text } from "./review-model";
+  import { appHref } from "./client";
+  import { age, exactDate, plural } from "./format";
+  import Time from "./ui/Time.svelte";
 
   let {
     detail,
@@ -17,7 +19,7 @@
   }: {
     detail: ProposalDetail;
     noop: boolean;
-    /** The proposed change: it is read after the warnings and the reason, and before the rest of the evidence. */
+    /** The suggested change: it is read after the warnings and the reason, and before the rest of the evidence. */
     children?: Snippet;
   } = $props();
   const p = $derived(detail.proposal);
@@ -36,10 +38,10 @@
     (({ error: "Error", warn: "Warning", warning: "Warning", info: "Info" }) as Record<string, string>)[
       text(value, "info")
     ] ?? text(value, "info");
-  const missing = (value: string) => value === "Not recorded" || value === "Unavailable";
+  const missing = (value: string) => value === "Not recorded";
   const validationText = $derived(
     detail.validation == null
-      ? "Unavailable"
+      ? "Not recorded"
       : validation.ok === false
         ? "Did not pass"
         : findings.length
@@ -50,27 +52,28 @@
 
 <!-- Actionable warnings and the reason come first, so they are never hidden beneath the diff; the rest of the evidence follows it. -->
 {#if validation.ok === false}<div class="notice notice-fail">
-    <strong>Validation did not pass.</strong> Read the findings below before deciding.
+    <strong>This change did not pass its checks.</strong> See the findings below.
   </div>{/if}
 {#if noop}<div class="notice notice-warn">
-    <strong>This proposal changes nothing.</strong> Its proposed content matches the current asset. Reject it as a no-op,
-    or accept anyway.
+    <strong>This change is already in the asset.</strong> You can reject it.
   </div>{/if}
 {#if p.retirement && risk.failingQueries !== undefined}<div class="notice notice-warn">
-    <strong>Continuity risk flagged.</strong>
-    {text(risk.failingQueries, "Unknown")} failing and {text(risk.unverifiedQueries, "0")} unverified queries. See retirement
-    evidence below.
+    <strong>Some searches may stop finding this.</strong>
+    {plural(Number(risk.failingQueries) || 0, "search", "searches")} no longer find it, and {text(
+      risk.unverifiedQueries,
+      "0",
+    )} could not be checked.
   </div>{/if}
 {#if detail.diffError}<div class="notice notice-warn">
-    <strong>Change preview unavailable:</strong>
-    {detail.diffError}. AKM still validates a decision.
+    <strong>The change could not be shown.</strong>
+    {detail.diffError}
   </div>{/if}
 
 <section class="why" aria-labelledby="review-why">
   <!-- With no reason on record the note shares the heading's line, so a short window keeps room for the change. -->
   <div class="why-head">
-    <h3 id="review-why">{record(p).reason ? "Why AKM proposed this" : "Why it needs your review"}</h3>
-    {#if !reasonText}<span class="muted">No reason recorded.</span>{/if}
+    <h3 id="review-why">{record(p).reason ? "Why akm suggests this" : "Why it needs your review"}</h3>
+    {#if !reasonText}<span class="muted">No reason was recorded.</span>{/if}
   </div>
   {#if reasonText}<p class="reason">{reasonText}</p>{/if}
   <dl class="facts">
@@ -80,8 +83,8 @@
     </div>
     <div>
       <dt>Waiting</dt>
-      <dd class={missing(relativeAge(p.waitingSince)) ? "missing" : undefined}>
-        <span title={date(p.waitingSince)}>{relativeAge(p.waitingSince)}</span>
+      <dd class={missing(age(p.waitingSince)) ? "missing" : undefined}>
+        <span title={exactDate(p.waitingSince)}>{age(p.waitingSince)}</span>
       </dd>
     </div>
     <div>
@@ -95,7 +98,7 @@
       </dd>
     </div>
     <div>
-      <dt>Validation</dt>
+      <dt>Checks</dt>
       <dd class={missing(validationText) ? "missing" : undefined}>{validationText}</dd>
     </div>
   </dl>
@@ -106,7 +109,7 @@
   {#if p.gateDecision?.reason}<p class="judge muted small" title={p.gateDecision.reason}>
       Judge: {p.gateDecision.reason}
     </p>{/if}
-  {#if findings.length}<ul class="plain findings" aria-label="Validation findings">
+  {#if findings.length}<ul class="plain findings" aria-label="Findings">
       {#each errors as finding}{@render item(finding)}{/each}
       {#each others.slice(0, 3) as finding}{@render item(finding)}{/each}
     </ul>
@@ -118,40 +121,44 @@
       </details>{/if}{/if}
   {#if p.retirement}
     <p class="retire">
-      Retires <a
+      Archives <a
         class="mono wrap"
         href={appHref(`/library/asset?ref=${encodeURIComponent(text(retirement.retiredRef, p.ref))}`)}
         >{text(retirement.retiredRef, p.ref)}</a
       >
-      →
+      and keeps
       {#if typeof retirement.successorRef === "string"}<a
           class="mono wrap"
           href={appHref(`/library/asset?ref=${encodeURIComponent(retirement.successorRef)}`)}
           >{retirement.successorRef}</a
-        >{:else}no successor{/if}
-      · similarity {typeof retirement.cosine === "number" ? retirement.cosine.toFixed(2) : "not recorded"}
+        >{:else}nothing in its place{/if}{typeof retirement.cosine === "number"
+        ? `. They are ${Math.round(retirement.cosine * 100)}% similar.`
+        : "."}
     </p>
     <p class="muted small">Reason: {text(retirement.reason)}</p>
     <details>
-      <summary>Retirement details</summary>
+      <summary>Compare the two</summary>
       <dl class="evidence-grid">
         <dt>Judge</dt>
-        <dd>{text(retirement.judgeLabel)} — {text(retirement.judgeReason)}</dd>
-        {#each [["onlyInRetired", "Only in retired"], ["onlyInSuccessor", "Only in successor"]] as [key, label]}<dt>
+        <dd>{text(retirement.judgeLabel)}: {text(retirement.judgeReason)}</dd>
+        {#each [["onlyInRetired", "Only in the archived asset"], ["onlyInSuccessor", "Only in the asset it keeps"]] as [key, label]}<dt
+          >
             {label}
           </dt>
           <dd>
             {#if Array.isArray(retirement[key]) && retirement[key].length}<ul>
                 {#each retirement[key] as entry}<li>{text(entry)}</li>{/each}
-              </ul>{:else}Nothing recorded{/if}
+              </ul>{:else}Nothing{/if}
           </dd>{/each}
       </dl>
-      {#if rows(risk.ranks).length}<div class="risk-table">
+      {#if rows(risk.ranks).length}<div class="table-wrap">
           <table>
-            <thead><tr><th>Query</th><th>Retired rank</th><th>Successor rank</th></tr></thead><tbody
+            <caption>Where each search finds the two assets</caption>
+            <thead><tr><th>Search</th><th class="num">Archived asset</th><th class="num">Kept asset</th></tr></thead
+            ><tbody
               >{#each rows(risk.ranks) as rank}<tr
-                  ><th>{text(rank.query)}</th><td>{text(rank.retiredRank)}</td><td
-                    >{text(rank.successorRank, "Not in top 10")}</td
+                  ><th>{text(rank.query)}</th><td class="num">{text(rank.retiredRank)}</td><td class="num"
+                    >{text(rank.successorRank, "Not in the first 10")}</td
                   ></tr
                 >{/each}</tbody
             >
@@ -160,20 +167,24 @@
     </details>
   {/if}
   <details>
-    <summary>Provenance and changed assets ({rows(p.changes).length})</summary>
+    <summary>Technical details</summary>
     <dl class="evidence-grid">
-      <dt>Proposal ID</dt>
+      <dt>Suggested change id</dt>
       <dd class="mono wrap">{p.id}</dd>
-      <dt>Created</dt>
-      <dd>{date(p.createdAt)}</dd>
-      {#if p.sourceRun}<dt>Source run</dt>
+      <dt>Suggested</dt>
+      <dd><Time value={p.createdAt} /></dd>
+      {#if p.sourceRun}<dt>From run</dt>
         <dd class="mono wrap">{p.sourceRun}</dd>{/if}
       {#if p.gateDecision?.reason}<dt>Judge reason</dt>
         <dd>{p.gateDecision.reason}</dd>{/if}
-      {#if p.proposedTarget}<dt>Target bundle</dt>
+      {#if p.proposedTarget}<dt>Saves to</dt>
         <dd>{p.proposedTarget.source}</dd>{/if}
       {#if p.review}<dt>Decision</dt>
-        <dd>{text(review.outcome)} · {date(review.decidedAt)} · {p.decider ?? "Decider unknown"}</dd>
+        <dd>
+          {changeStatus(text(review.outcome))}{p.decider ? ` by ${p.decider}` : ""}, <Time
+            value={text(review.decidedAt, "")}
+          />
+        </dd>
         <dt>Reason</dt>
         <dd>{text(review.reason)}</dd>{/if}
     </dl>
@@ -181,7 +192,7 @@
         {#each rows(p.changes) as change}<li>
             <span class="badge">{text(change.op)}</span> <code class="wrap">{text(change.ref)}</code>
           </li>{/each}
-      </ul>{:else}<p class="muted">No changed-asset metadata recorded.</p>{/if}
+      </ul>{/if}
   </details>
 </section>
 
@@ -261,7 +272,7 @@
   }
   .facts dd.missing {
     color: var(--muted);
-    font-weight: 400;
+    font-weight: inherit;
   }
   .judge {
     margin: var(--space-1) 0 0;
@@ -302,9 +313,6 @@
   .evidence-grid dd {
     margin: 0;
     overflow-wrap: anywhere;
-  }
-  .risk-table {
-    overflow-x: auto;
   }
   .notice {
     margin-block: var(--space-2);

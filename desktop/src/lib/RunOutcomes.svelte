@@ -5,7 +5,6 @@
 -->
 
 <script lang="ts">
-  import Icon from "./Icon.svelte";
   import { OUTCOME_LABEL, OUTCOMES, type OutcomeRow } from "./run-model";
 
   /** How the recorded runs of each kind ended, as one bar of the outcomes per kind. The counts are in the text. */
@@ -15,7 +14,7 @@
 </script>
 
 <section class="outcomes" aria-labelledby="outcomes-title">
-  <h2 id="outcomes-title">How runs ended in this window</h2>
+  <h2 id="outcomes-title">How runs ended</h2>
   <ul class="outcome-list">
     {#each rows as row}{@const n = total(row)}
       <li>
@@ -32,13 +31,11 @@
           <span class="outcome-counts num"
             >{OUTCOMES.filter((key) => row.counts[key])
               .map((key) => `${row.counts[key]} ${OUTCOME_LABEL[key].toLowerCase()}`)
-              .join(" · ")}</span
-          >{:else if row.unknown}<span class="muted">{row.unknown}</span>{:else}<span class="muted"
-            >No runs recorded</span
-          >{/if}
+              .join(", ")}</span
+          >{:else if row.unknown}<span class="muted">{row.unknown}</span>{:else}<span class="muted">No runs</span>{/if}
         {#if row.failed?.length}<span class="outcome-failed"
-            >{#each row.failed as task}<button class="btn-quiet" onclick={() => oninspect(task)}
-                >Inspect failed task {task}<Icon name="arrow-right" size={16} /></button
+            >{#each row.failed as task}<button class="btn-link" onclick={() => oninspect(task)}
+                >See failed runs of {task}</button
               >{/each}</span
           >{/if}
         {#if row.note}<span class="muted small outcome-note">{row.note}</span>{/if}
@@ -47,9 +44,6 @@
   <ul class="outcome-key" aria-label="Outcome key">
     {#each shown as key}<li><span class={`swatch ${key}`} aria-hidden="true"></span>{OUTCOME_LABEL[key]}</li>{/each}
   </ul>
-  <p class="muted small">
-    No error recorded is Unknown, not Completed: a run still active, blocked, or with no recorded end is Unknown.
-  </p>
 </section>
 
 <style>

@@ -7,6 +7,7 @@
 <script lang="ts">
   import { apiPost, appHref, pickFolder } from "./client";
   import { hasStarter } from "./setup-model";
+  import { plural } from "./format";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
 
   let { stashDir }: { stashDir: string } = $props();
@@ -41,7 +42,7 @@
       if (wantsStarter) {
         try {
           await apiPost("/bundles/add", { source: workspace.starter!.source });
-          outcomes.push({ ok: true, text: "Starter bundle added and indexed." });
+          outcomes.push({ ok: true, text: "Starter bundle added." });
         } catch (cause) {
           outcomes.push({ ok: false, text: `The starter bundle could not be added. ${message(cause)}` });
         } finally {
@@ -66,20 +67,17 @@
 <section class="setup-step" aria-labelledby="setup-library">
   <div class="step-head">
     <h2 id="setup-library">1. Your library</h2>
-    <span class="badge" data-tone={created ? "ok" : "warn"}>{created ? "✓ Ready" : "Not created yet"}</span>
+    <span class="muted">{created ? "Ready" : "Not created yet"}</span>
   </div>
   {#if created}
     <p>
-      Your library is set up with {workspace.bundles.length}
-      {workspace.bundles.length === 1 ? "bundle" : "bundles"}:
-      {workspace.bundles.map((bundle) => bundle.name).join(", ") || "the working library"}.
+      Your library has {plural(workspace.bundles.length, "bundle")}{workspace.bundles.length
+        ? `: ${workspace.bundles.map((bundle) => bundle.name).join(", ")}`
+        : ""}.
       <a href={appHref("/settings/bundles")}>Manage bundles</a>
     </p>
   {:else}
-    <p>
-      The library is the folder where akm keeps what your agents learn. Nothing else works until it exists. It stays on
-      this computer.
-    </p>
+    <p>The library is the folder where akm keeps what your agents learn. It stays on this computer.</p>
     <div class="field">
       <label class="field-label" for="setup-dir">Location</label>
       <div class="field-control">
@@ -90,12 +88,11 @@
   {/if}
   {#if !created || offerStarter}
     <label class="check-label">
-      <input type="checkbox" bind:checked={starter} /> Add the AKM starter bundle
-      <span class="muted">(<code>itlackey/akm-stash</code>; downloads from GitHub)</span>
+      <input type="checkbox" bind:checked={starter} /> Add the starter bundle, from GitHub
     </label>
     <div class="btn-row">
       <button disabled={busy || (created && !wantsStarter)} onclick={run}
-        >{busy ? "Working…" : failed ? "Retry" : created ? "Add starter bundle" : "Create library"}</button
+        >{busy ? "Working…" : failed ? "Try again" : created ? "Add starter bundle" : "Create library"}</button
       >
     </div>
   {/if}

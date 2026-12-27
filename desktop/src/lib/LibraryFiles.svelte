@@ -19,6 +19,7 @@
     FilesViewState,
   } from "./library-files-model";
   import { FileTreeState } from "./file-tree-state.svelte";
+  import { showToast } from "./state/toasts.svelte";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
   import type { Bundle, Retirement } from "./types";
   import FileDialog from "./FileDialog.svelte";
@@ -313,7 +314,7 @@
     message: string,
     follow = true,
   ) {
-    notice = message;
+    showToast({ title: message });
     if (result.indexError) failure = `The change was made, but akm could not index it: ${result.indexError}`;
     else if ("warnings" in result && result.warnings?.length) failure = result.warnings.join(" ");
     const { to, toBundle } = result;
@@ -335,14 +336,23 @@
     const entry = entryOf({ bundle, path: filePath });
     if (!entry) return;
     if (entry.assets.length !== 1) {
-      failure = `${entry.name} holds ${entry.assets.length} assets: open one and retire it from its page.`;
+      failure = `${entry.name} holds ${plural(entry.assets.length, "asset")}. Open one to archive it.`;
       return;
     }
     try {
       const ref = entry.assets[0].ref;
       const { revision: current } = await api("/desktop/file", { ref });
       const receipt = await apiPost("/asset/retire", { ref, revision: current });
-      notice = `Retired ${entry.name}. Restore it from Review (proposal ${receipt.proposalId}).`;
+      showToast({
+        title: `${entry.name} archived`,
+        action: {
+          label: "Undo",
+          run: async () => {
+            await apiPost(`/proposals/${encodeURIComponent(receipt.proposalId)}/revert`, {});
+            onChanged?.();
+          },
+        },
+      });
       onChanged?.();
       if (file === filePath) onNavigate?.({ bundle, path: parentPath(filePath) });
     } catch (cause) {
@@ -365,7 +375,7 @@
     request = null;
     failure = "";
     if (done.kind === "delete") {
-      notice = `Deleted ${done.name}.`;
+      showToast({ title: `${done.name} deleted` });
       onChanged?.();
       if (followMove(file, done.path, "") !== null) onNavigate?.({ bundle: done.bundle, path: parentPath(done.path) });
     } else if ("to" in result) {
@@ -457,7 +467,7 @@
     try {
       if (made.kind === "new-folder") {
         await apiPost("/desktop/files/folder", { bundle: made.bundle, folder: made.path, name: createName.trim() });
-        notice = `Created folder ${createName.trim()}.`;
+        showToast({ title: `Folder ${createName.trim()} created` });
         creating = null;
         onChanged?.();
       } else {
@@ -838,7 +848,7 @@
     background: none;
     color: var(--muted);
     padding: var(--space-1) 2px;
-    min-height: 28px;
+    min-height: var(--control-height-small);
     font-size: var(--text-s);
     font-weight: 400;
   }

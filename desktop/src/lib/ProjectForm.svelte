@@ -8,6 +8,9 @@
   import { appHref } from "./client";
   import ProjectRules from "./ProjectRules.svelte";
   import { onDestroy, tick } from "svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import { plural } from "./format";
   import { workspace } from "./state/workspace.svelte";
   import {
     draftChanges,
@@ -38,12 +41,13 @@
     /** The write bundle used when the project names none, for the select's first option. */
     defaultTarget: string;
     busy: boolean;
-    /** What akm said when it refused the save or the removal. */
+    /** What akm said when it refused the save. */
     failure: string;
     cancelHref: string;
     /** Resolves to false when the save failed, so the form is dirty again. */
     save: (body: ReturnType<typeof projectChange>, name: string) => Promise<boolean> | void;
-    remove: () => Promise<boolean> | void;
+    /** Throws when the removal failed. */
+    remove: () => Promise<void>;
   } = $props();
 
   // The form is keyed by the project, so what it starts from never changes while it is open.
@@ -62,7 +66,7 @@
   const choices = $derived([...new Set([...known, ...base.from, ...draft.from])]);
   const note = (name: string) => {
     const bundle = bundles.find((b) => b.name === name);
-    return !bundle ? " (not registered)" : bundle.writeBlocker === null ? "" : ` (${bundle.writeBlocker})`;
+    return !bundle ? " (not added)" : bundle.writeBlocker === null ? "" : ` (${bundle.writeBlocker})`;
   };
   const unusableForWrites = (name: string) => {
     const bundle = bundles.find((b) => b.name === name);
@@ -102,20 +106,13 @@
     saving = true;
     if ((await save(projectChange(draft, original), draft.name.trim())) === false) saving = false;
   }
-  async function askRemove() {
-    removing = true;
-    await tick();
-    form?.querySelector<HTMLElement>("[data-keep]")?.focus();
-  }
-  async function keep() {
-    removing = false;
-    await tick();
-    form?.querySelector<HTMLElement>("[data-remove]")?.focus();
-  }
-  function keydown(event: KeyboardEvent) {
-    if (event.key === "Escape" && removing && !busy) {
-      event.preventDefault();
-      void keep();
+  async function confirmRemove() {
+    saving = true;
+    try {
+      await remove();
+    } catch (cause) {
+      saving = false;
+      throw cause;
     }
   }
   function toggle(bundle: string, on: boolean) {
@@ -143,7 +140,7 @@
           aria-label={`${label} values ${index + 1}`}></textarea>
         <div class="row-foot">
           <label class="inline-check"
-            ><input type="checkbox" bind:checked={row.absent} disabled={busy} /> Also when the key is absent</label
+            ><input type="checkbox" bind:checked={row.absent} disabled={busy} /> Also assets without this key</label
           >
           <button
             type="button"
@@ -166,9 +163,8 @@
   </fieldset>
 {/snippet}
 
-<!-- Esc cancels the inline removal confirmation; the form's own controls are the interactive elements. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<form class="project-form" bind:this={form} onsubmit={submit} onkeydown={keydown} aria-busy={busy} novalidate>
+<form class="project-form" bind:this={form} onsubmit={submit} aria-busy={busy} novalidate>
   {#if inherited}<p class="notice">
       This project comes from a config this one extends. Saving creates a local copy with the same name that overrides
       it.
@@ -188,13 +184,13 @@
         >{inherited
           ? "An inherited project keeps its name."
           : original
-            ? "Renaming moves its settings to the new name. Filter and preference values stay as written."
-            : "Used with --project and shown in Desktop."}</span
+            ? "Filters and preferences keep their values."
+            : "Use it with --project in a terminal."}</span
       >
       {#if submitted && nameProblem}<span class="field-error" id="project-name-error">{nameProblem}</span>{/if}
     </label>
     <label class="field">
-      <span class="field-label">Directories</span>
+      <span class="field-label">Folders</span>
       <textarea
         bind:value={draft.paths}
         rows="3"
@@ -202,13 +198,13 @@
         placeholder={"~/code/my-project\n/work/my-project"}
         aria-invalid={submitted && pathsProblem ? "true" : undefined}
         spellcheck="false"></textarea>
-      <span class="field-hint">One per line, absolute or starting with ~. The most specific match wins.</span>
+      <span class="field-hint">One per line, absolute or starting with ~.</span>
       {#if submitted && pathsProblem}<span class="field-error">{pathsProblem}</span>{/if}
     </label>
     <h2 class="group">Reads</h2>
     <fieldset class="field reads-bundles">
       <legend class="field-label">Bundles to read</legend>
-      <p class="field-hint">None selected reads all enabled bundles.</p>
+      <p class="field-hint">With none selected, akm reads every enabled bundle.</p>
       {#each choices as bundle (bundle)}
         <label class="check-label"
           ><input
@@ -221,30 +217,20 @@
         >
       {/each}
     </fieldset>
-    {@render scope(
-      draft.filters,
-      "Filters",
-      "Only assets with one of the values are read. A row without values is left out.",
-      "Add filter",
-    )}
-    {@render scope(
-      draft.prefer,
-      "Prefer",
-      `Assets with one of the values rank first. Without any, assets marked project=${draft.name.trim() || "<name>"} do.`,
-      "Add preference",
-    )}
+    {@render scope(draft.filters, "Filters", "akm reads only assets with one of these values.", "Add filter")}
+    {@render scope(draft.prefer, "Prefer", "Assets with one of these values come first.", "Add preference")}
     <h2 class="group">Rules</h2>
     <ProjectRules bind:rules={draft.rules} project={original?.name ?? ""} name={draft.name} {busy} />
-    <h2 class="group">Writes</h2>
+    <h2 class="group">Saves</h2>
     <label class="field">
-      <span class="field-label">Bundle</span>
+      <span class="field-label">Save new content in</span>
       <select bind:value={draft.bundle} disabled={busy}>
-        <option value="">Default write target{defaultTarget ? ` (${defaultTarget})` : ""}</option>
+        <option value="">Library default{defaultTarget ? ` (${defaultTarget})` : ""}</option>
         {#each choices as bundle}<option value={bundle} disabled={unusableForWrites(bundle) && bundle !== draft.bundle}
             >{bundle}{note(bundle)}</option
           >{/each}
       </select>
-      <span class="field-hint">Applied to new memories and proposals made in these directories.</span>
+      <span class="field-hint">For work in these folders.</span>
     </label>
     <div class="settings-grid">
       <label class="field"><span class="field-label">User</span><input bind:value={draft.user} disabled={busy} /></label
@@ -258,7 +244,7 @@
     </div>
     <div class="field wide">
       <span class="field-label">Metadata</span>
-      <span class="field-hint">Frontmatter keys added to what is written. Empty keys are left out.</span>
+      <span class="field-hint">Properties added to every new asset.</span>
       {#each draft.metadata as row, index}
         <div class="scope-row meta">
           <input bind:value={row.key} disabled={busy} placeholder="Key" aria-label={`Metadata key ${index + 1}`} />
@@ -288,56 +274,40 @@
     </div>
     {#if original}<div class="project-removal">
         <h2 class="group">Remove</h2>
-        {#if inherited}<p class="muted small">To remove it, edit the config that defines it.</p>
-        {:else if !removing}<button
-            type="button"
-            class="btn-quiet danger-action"
-            data-remove
-            disabled={busy}
-            onclick={askRemove}>Remove {original.name}…</button
-          >{:else}<p>
-            Removes “{original.name}” from this computer's config.json. Its bundles and assets are not changed. If a
-            config this one extends also defines “{original.name}”, that definition applies again.
-          </p>
-          <div class="btn-row">
-            <button type="button" class="btn-secondary" data-keep disabled={busy} onclick={keep}>Keep project</button
-            ><button
-              type="button"
-              class="btn-danger"
-              disabled={busy}
-              onclick={async () => {
-                saving = true;
-                if ((await remove()) === false) saving = false;
-              }}
-              >{#if busy}<span class="spinner" aria-hidden="true"></span> Removing…{:else}Remove project{/if}</button
-            >
-          </div>{/if}
+        {#if inherited}<p class="muted small">It is inherited. Remove it from the config that defines it.</p>
+        {:else}<button type="button" class="btn-quiet danger-action" disabled={busy} onclick={() => (removing = true)}
+            >Remove project…</button
+          >{/if}
       </div>{/if}
   </div>
-  {#if failure}<div class="notice notice-fail" role="alert">
-      <strong>The project was not saved.</strong>
-      {failure}
-    </div>{/if}
+  {#if failure}<ErrorBlock title="The project was not saved" error={failure} />{/if}
   {#each submitted ? listErrors : [] as message}<p class="field-error" role="alert">{message}</p>{/each}
   {#if submitted && problems}<p class="field-error" role="alert">
-      Fix {problems}
-      {problems === 1 ? "problem" : "problems"} before saving.
+      Fix {plural(problems, "problem")} before saving.
     </p>{/if}
   <div class="settings-footer sticky-footer" data-bottom-bar>
-    <span class="muted small"
-      >{changes ? `${changes} unsaved ${changes === 1 ? "change" : "changes"}` : "No unsaved changes"}</span
-    >
+    <span class="muted small">{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span>
     <div class="btn-row">
       <a class="btn btn-secondary" href={appHref(cancelHref)}>Cancel</a><button
         type="submit"
         disabled={busy || (!!original && !changes)}
-        >{#if busy && !removing}<span class="spinner" aria-hidden="true"></span> Saving…{:else}{original
+        >{#if busy}<span class="spinner" aria-hidden="true"></span> Saving…{:else}{original
             ? "Save project"
             : "Add project"}{/if}</button
       >
     </div>
   </div>
 </form>
+{#if original}<ConfirmDialog
+    bind:open={removing}
+    title={`Remove project “${original.name}”?`}
+    confirm="Remove project"
+    cancel="Keep project"
+    danger
+    onconfirm={confirmRemove}
+  >
+    <p>Its bundles and assets stay as they are.</p>
+  </ConfirmDialog>{/if}
 
 <style>
   .project-form {

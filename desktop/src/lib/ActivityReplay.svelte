@@ -21,6 +21,7 @@
   import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import { onDestroy } from "svelte";
+  import { plural } from "./format";
   import { api, appHref } from "./client";
   import { FAMILIES } from "./graph-model";
   import { buildOverview, groupsOf, mindMap, type Overview } from "./library-overview";
@@ -139,7 +140,7 @@
     const full = countsAt(end);
     return Math.max(1, ...branches.flatMap((b) => b.leaves.map((l) => full.get(l.key) ?? 0)));
   });
-  const eventsText = (n: number) => (n ? `${n.toLocaleString()} event${n === 1 ? "" : "s"}` : "");
+  const eventsText = (n: number) => (n ? plural(n, "event") : "");
   const offMap = $derived(
     steps.filter((s) => s.t <= clock && s.kind !== "hit" && s.ref && (s.node < 0 || !keysOf.has(s.node))).length,
   );
@@ -229,8 +230,7 @@
       const [built, events] = await Promise.all([overviewOnce, api("/events", { since: period })]);
       if (mine !== generation) return;
       if (!built) return;
-      unavailable =
-        events.available === false ? "Usage events are not recorded here yet, so there is nothing to replay." : "";
+      unavailable = events.available === false ? "There is nothing to replay yet." : "";
       o = built;
       allSteps = replaySteps(events.events, new Map(built.ref.map((ref, i) => [ref, i])));
       range = events.window;
@@ -316,7 +316,7 @@
           aria-expanded={sideOpen}
           aria-label={sideOpen ? "Hide panel" : "Show panel"}
           title={sideOpen ? "Hide panel" : "Show panel"}
-          onclick={() => (sideOpen = sideRemembered = !sideOpen)}><Icon name="panel-right" size={16} /></button
+          onclick={() => (sideOpen = sideRemembered = !sideOpen)}><Icon name="panel-right" /></button
         >
         <div class="stage-tools">
           <Segmented
@@ -373,11 +373,8 @@
               {/snippet}
             </SimilarityMap>
             {#if unplaced && (unplaced.notOnMap || unplaced.notListed)}<p class="muted small" role="status">
-                {#if unplaced.notOnMap}{unplaced.notOnMap.toLocaleString()}
-                  {unplaced.notOnMap === 1 ? "event" : "events"} so far touched assets with no place on this map (no group
-                  by meaning: not embedded, or added since the last index build).{/if}
-                {#if unplaced.notListed}{unplaced.notListed.toLocaleString()}
-                  {unplaced.notListed === 1 ? "event" : "events"} so far touched assets the index no longer lists.{/if}
+                {plural(unplaced.notOnMap + unplaced.notListed, "event")} so far
+                {unplaced.notOnMap + unplaced.notListed === 1 ? "is" : "are"} for assets that are not on this map.
               </p>{/if}{:else}<p class="notice">
               No stored embeddings, so assets cannot be placed by meaning and the 3D map cannot be drawn: {steps
                 .filter((s) => s.t <= clock && s.kind !== "hit" && s.ref)
@@ -425,7 +422,7 @@
                 onclick={() => {
                   picked = -1;
                   selected = "";
-                }}><Icon name="close" size={14} /></button
+                }}><Icon name="close" /></button
               >
             </header>
             <section>
@@ -456,7 +453,7 @@
             ]}
             <section>
               <h3>
-                Searches that found nothing
+                Searches with no results
                 <span>{totals.foundNothing.toLocaleString()} of {totals.searches.toLocaleString()}</span>
               </h3>
               <ul class="rows">
@@ -688,7 +685,7 @@
   .timeline svg {
     display: block;
     inline-size: 100%;
-    block-size: 28px;
+    block-size: var(--control-height-small);
     cursor: ew-resize;
     touch-action: none;
   }
@@ -787,9 +784,9 @@
     z-index: 3;
     display: grid;
     place-items: center;
-    inline-size: 28px;
-    block-size: 28px;
-    min-block-size: 28px;
+    inline-size: var(--control-height-small);
+    block-size: var(--control-height-small);
+    min-block-size: var(--control-height-small);
     padding: 0;
     color: var(--muted);
     background: var(--surface);
@@ -840,7 +837,7 @@
     display: flex;
     gap: var(--space-2);
     align-items: start;
-    min-block-size: 44px;
+    min-block-size: var(--target-min);
     padding: var(--space-2) var(--space-3);
   }
   .panel-head div {
@@ -859,7 +856,7 @@
     color: var(--muted);
   }
   .panel-head .btn {
-    min-block-size: 28px;
+    min-block-size: var(--control-height-small);
     padding: 2px var(--space-3);
     font-size: var(--text-s);
   }
@@ -867,8 +864,8 @@
     flex: none;
     display: grid;
     place-items: center;
-    inline-size: 28px;
-    block-size: 28px;
+    inline-size: var(--control-height-small);
+    block-size: var(--control-height-small);
     min-block-size: 0;
     padding: 0;
     color: var(--muted);

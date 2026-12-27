@@ -62,7 +62,7 @@
     if (!loading) void tick().then(() => root?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true }));
   });
 
-  async function write(body: ReturnType<typeof projectChange> | { unset: string[] }) {
+  async function write(body: ReturnType<typeof projectChange>) {
     busy = true;
     failure = "";
     try {
@@ -87,22 +87,23 @@
         ? { kind: "info", title: "No changes to save" }
         : {
             title: adding
-              ? `Added project “${saved}”`
+              ? `Project “${saved}” added`
               : old && old !== saved
-                ? `Renamed project “${old}” to “${saved}”`
-                : `Saved project “${saved}”`,
+                ? `Project “${old}” renamed to “${saved}”`
+                : `Project “${saved}” saved`,
           },
     );
     await navigate(`/projects/${enc(saved)}`, true);
     return true;
   }
-  async function remove(): Promise<boolean> {
-    if (!row) return true;
+  /** Throws when akm refuses, so that the dialog that asked shows why. */
+  async function remove() {
+    if (!row) return;
     const removed = row.name;
-    if ((await write({ unset: [removed] })) === "failed") return false;
-    showToast({ title: `Removed project “${removed}”`, detail: "Its bundles and assets are unchanged." });
+    await apiPost("/config/projects", { unset: [removed] });
+    await load();
+    showToast({ title: `Project “${removed}” removed` });
     await navigate("/projects", true);
-    return true;
   }
   // A page of a project that was renamed in this session opens the new name instead.
   $effect(() => {
@@ -141,7 +142,7 @@
       {failure}
       cancelHref="/projects"
       save={(body, saved) => save(body, saved)}
-      remove={async () => true}
+      remove={async () => {}}
     />
   {:else if view === "missing"}
     <PageHeader title="Project not found" crumbs={[all]} />

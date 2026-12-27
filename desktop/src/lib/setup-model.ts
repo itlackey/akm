@@ -5,6 +5,7 @@
 /** First-run setup as a view model. Every state here is derived from what akm and the host report; none is stored. */
 
 import type { GetResult } from "./client";
+import { agentLabel } from "./format.ts";
 import type { Bundle } from "./types";
 
 export type Starter = GetResult<"/bundles">["starter"];
@@ -28,15 +29,9 @@ export interface HostSnapshot {
   harnesses: HostHarness[];
 }
 
-export const harnessNames: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-};
-
-/** The harness's name for a person: OpenCode 2 installs as the same `opencode` program and is told apart by its major. */
+/** The agent's name for a person: OpenCode 2 installs as the same `opencode` program and is told apart by its major. */
 export const harnessLabel = (harness: { id: string; major?: number }) =>
-  harness.id === "opencode" && harness.major === 2 ? "OpenCode 2" : (harnessNames[harness.id] ?? harness.id);
+  harness.id === "opencode" && harness.major === 2 ? "OpenCode 2" : agentLabel(harness.id);
 
 /**
  * The one release channel for the host's CLI and plugins: the saved choice, else the channel akm reports the installed
@@ -54,22 +49,22 @@ export const pluginChannel = (
 
 /** What the harness says about the akm plugin, in words. */
 export function pluginLine(harness: HostHarness): string {
-  if (!harness.installed) return "Harness not found";
-  if (!harness.runnable) return "Harness could not start";
+  if (!harness.installed) return "Not installed";
+  if (!harness.runnable) return "Could not start";
   const plugin = harness.plugin;
-  if (!plugin) return "AKM plugin not checked";
+  if (!plugin) return "akm plugin not checked";
   const version = plugin.version ? ` ${plugin.version}` : "";
   switch (plugin.state) {
     case "missing":
-      return "AKM plugin not installed";
+      return "akm plugin not installed";
     case "installed":
-      return `AKM plugin${version} installed`;
+      return `akm plugin${version}`;
     case "disabled":
-      return `AKM plugin${version} installed but turned off in the harness`;
+      return `akm plugin${version}, turned off`;
     case "configured":
-      return `AKM plugin ${plugin.spec ?? ""} configured (OpenCode installs it when it starts)`.replace("  ", " ");
+      return "akm plugin set up. OpenCode installs it when it starts";
     default:
-      return "AKM plugin could not be verified";
+      return "akm plugin could not be checked";
   }
 }
 
@@ -149,7 +144,7 @@ export function agentCards(host: HostSnapshot, detected: Detected): AgentCard[] 
         version: harness.version,
         state,
         ...(state === "connected"
-          ? { plugin: { text: version ? `AKM plugin ${version}` : `AKM plugin ${harness.plugin?.spec ?? ""}`.trim() } }
+          ? { plugin: { text: version ? `akm plugin ${version}` : "akm plugin set up" } }
           : {}),
         needsBun: ["claude", "codex"].includes(harness.id) && host.bun?.installed === false,
         learning: {
@@ -202,7 +197,7 @@ export function learnPlan(detected: Detected, agents: string[], input: LearnInpu
   const connection = endpoint && model ? { endpoint, model, ...(keyEnv ? { apiKeyEnv: keyEnv } : {}) } : undefined;
   const problem =
     on && where === "internal" && detected.connection === null && !connection
-      ? "akm itself needs a model connection: enter an endpoint and a model below, or choose an agent."
+      ? "akm needs a model connection. Enter an endpoint and a model below, or choose an agent."
       : undefined;
   const target = on && where !== "internal" ? where : null;
   const changed =

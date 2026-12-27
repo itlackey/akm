@@ -9,6 +9,10 @@
   import { UNVERIFIED_RELEASE } from "./engine-skew";
   import Icon from "./Icon.svelte";
   import SetupLearning from "./SetupLearning.svelte";
+  import AgentMark from "./ui/AgentMark.svelte";
+  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import { plural } from "./format";
   import {
     learnPlan,
     learnReceipt,
@@ -90,12 +94,12 @@
       let cliOk = !cliMissing;
       if (cliMissing && wantsCli) {
         const outcome = await runSoftware("install-cli");
-        outcomes.push({ label: "akm command-line tool", ...outcome });
+        outcomes.push({ label: "akm", ...outcome });
         cliOk = !outcome.error;
       }
       for (const card of pending) {
         if (!cliOk) {
-          outcomes.push({ label: card.name, error: "Skipped: the akm command-line tool is not installed." });
+          outcomes.push({ label: card.name, error: "Skipped, because akm is not installed." });
           continue;
         }
         const outcome = await runSoftware("install-plugin", { harness: card.id, channel });
@@ -121,7 +125,7 @@
           endpoint = model = keyEnv = "";
           outcomes.push({
             label: "Agents and learning",
-            receipt: `${enabled.size} agent${enabled.size === 1 ? " is" : "s are"} enabled for akm. ${learnReceipt(next, wantedOn, agentName)}`,
+            receipt: `akm can use ${plural(enabled.size, "agent")}. ${learnReceipt(next, wantedOn, agentName)}`,
           });
         } catch (cause) {
           outcomes.push({ label: "Agents and learning", error: (cause as Error).message });
@@ -133,7 +137,7 @@
   }
   async function update() {
     if (hostBusy) return;
-    outcomes = [{ label: "akm command-line tool", ...(await runSoftware("upgrade-cli")) }];
+    outcomes = [{ label: "akm", ...(await runSoftware("upgrade-cli")) }];
   }
   async function copy(text: string) {
     try {
@@ -146,7 +150,7 @@
   // Said once, after this page installed the plugin; a plugin found installed was loaded long ago.
   const after: Record<string, string> = {
     claude: "Restart Claude Code, or run /reload-plugins in a session that is already open.",
-    codex: "Open Codex, run /hooks, and trust the two AKM hooks. Installing the plugin does not approve them.",
+    codex: "Open Codex, run /hooks and trust the two akm hooks.",
     opencode: "Restart OpenCode to load the plugin.",
   };
 </script>
@@ -154,21 +158,18 @@
 <section class="setup-step" aria-labelledby="setup-agents" aria-busy={hostBusy}>
   <div class="step-head">
     <h2 id="setup-agents">2. Connect your agents</h2>
-    <span class="badge" data-tone={cards.some((card) => card.state === "connected") ? "ok" : "warn"}
+    <span class="muted"
       >{cards.filter((card) => card.state === "connected").length
-        ? `✓ ${cards.filter((card) => card.state === "connected").length} connected`
+        ? `${cards.filter((card) => card.state === "connected").length} connected`
         : "None connected yet"}</span
     >
   </div>
-  {#if !software.data}<p role="status">Looking for agents on this computer…</p>{:else}
-    <p>
-      The akm plugin lets an agent search your library and learn from its work. The command-line tool lets any agent
-      without a plugin use akm too.
-    </p>
+  {#if !software.data}<Loading label="Looking for agents on this computer…" />{:else}
+    <p>The akm plugin lets an agent search your library and save what it learns.</p>
 
     <!-- Each card is a named group; a hint is the description of the control it explains. -->
     <div class="item" role="group" aria-labelledby="setup-cli-name">
-      <h3 id="setup-cli-name">akm command-line tool</h3>
+      <h3 id="setup-cli-name">akm</h3>
       {#if cliMissing}
         <label class="check-label">
           <input
@@ -180,25 +181,23 @@
           Install {release} to <code>{host?.cliDirectory}</code>
         </label>
         <p class="field-hint" id="setup-cli-hint">
-          Uses the official release installer, which checks its download. No administrator password. Desktop finds akm
-          there; your terminal needs that folder on its PATH.
+          Agents and your terminal run akm from here. It needs no administrator password.
         </p>
       {:else if cli?.installed && cli.runnable}
-        <p><span class="badge" data-tone="ok">✓ Installed</span> akm {cli.version} at <code>{cli.path}</code></p>
+        <p>Version {cli.version}, in <code>{cli.path}</code></p>
         {#if desktopBehind}<p class="notice notice-warn">
-            A newer akm exists than the one built into this app. Update AKM Desktop first, then update the CLI.
+            A newer akm is available. Update AKM Desktop first, then update akm.
           </p>
         {:else if unverified}<p class="notice notice-warn">{UNVERIFIED_RELEASE}</p>
         {:else if skew === "host-older"}<p class="notice">
-            This akm is older than the engine built into this app ({engine}).
-            <button class="btn-secondary" aria-disabled={hostBusy} onclick={update}>Update CLI &amp; plugins</button>
+            This akm is older than the one in AKM Desktop ({engine}).
+            <button class="btn-secondary" aria-disabled={hostBusy} onclick={update}>Update akm and plugins</button>
           </p>
         {:else if skew === "host-newer"}<p class="notice">
-            This akm is newer than the engine built into this app ({engine}). If Desktop says the library was upgraded
-            by a newer akm, update AKM Desktop.
+            This akm is newer than the one in AKM Desktop ({engine}). Update AKM Desktop when it is offered.
           </p>{/if}
       {:else if cli?.installed}
-        <p class="notice notice-warn">akm is installed at <code>{cli.path}</code> but did not report a version.</p>
+        <p class="notice notice-warn">akm is installed at <code>{cli.path}</code> but did not start.</p>
       {/if}
     </div>
 
@@ -214,25 +213,22 @@
         aria-describedby={restart ? `agent-${card.id}-after` : undefined}
       >
         <h3 id="agent-{card.id}-name">
-          {card.name}
+          <AgentMark agent={card.id} name={card.name} />
           <span class="muted small">{card.version ?? ""}</span>
           <!-- The tick is akm's own "up to date" for this plugin; with no check yet, nothing is claimed. -->
-          {#if card.state === "connected"}<span
-              class="badge"
-              data-tone={needsUpdate ? "warn" : plan?.outcome === "current" ? "ok" : undefined}
-              >{plan?.outcome === "current" ? "✓ " : ""}{card.plugin?.text}</span
-            >{/if}
+          {#if card.state === "connected"}{#if needsUpdate}<span class="badge" data-tone="warn">Update available</span
+              >{:else}<span class="muted small">{card.plugin?.text}</span>{/if}{/if}
         </h3>
         {#if card.state === "stopped"}
-          <p class="notice notice-warn">This program is installed but did not start, so nothing was changed.</p>
+          <p class="notice notice-warn">{card.name} is installed but did not start.</p>
         {:else if card.state === "disabled"}
           <p class="notice notice-warn">
-            The akm plugin is installed in {card.name} but turned off. Turn it on there (<code>/plugin</code>).
+            The akm plugin is turned off in {card.name}. Turn it on there with <code>/plugin</code>.
           </p>
         {:else if card.state === "unverified"}
           <p class="notice notice-warn">
-            {card.name} could not say whether the akm plugin is installed, so nothing was installed over it. Check it in Settings
-            → Software.
+            {card.name} did not say whether it has the akm plugin.
+            <a href={appHref("/settings/software")}>Open Software</a>
           </p>
         {:else if card.state === "ready"}
           <label class="check-label">
@@ -243,20 +239,17 @@
               aria-describedby={card.needsBun ? `agent-${card.id}-bun` : undefined}
               onchange={(event) => (plugins[card.id] = event.currentTarget.checked)}
             />
-            Install the akm plugin for {card.name} ({channel === "next" ? "prerelease" : "stable"} channel{builtFor
-              ? `, for akm ${builtFor}`
-              : ""})
+            Install the akm plugin{channel === "next" ? " (prerelease)" : ""}
           </label>
         {:else if plan && (needsUpdate || plan.reason)}
           <p class={needsUpdate ? "notice notice-warn" : "muted small"}>
-            {planText(plan)}{needsUpdate ? " Use Update CLI & plugins in Settings → Software." : ""}
+            {planText(plan)}{needsUpdate ? " Update it in Software." : ""}
           </p>
         {/if}
         {#if card.needsBun}
           <div class="notice notice-warn">
             <p id="agent-{card.id}-bun">
-              The {card.name} plugin's hooks run on Bun, and Bun is not installed. Desktop does not install it. Run this in
-              a terminal, then check again:
+              The {card.name} plugin needs Bun. Run this in a terminal, then check again.
             </p>
             <div class="command">
               <code>{host?.bun?.installCommand}</code>
@@ -265,13 +258,13 @@
                 class="btn-secondary"
                 aria-label={copied ? "Copied Bun's install command" : "Copy Bun's install command"}
                 onclick={() => copy(host?.bun?.installCommand ?? "")}
-                ><Icon name="copy" size={16} />{copied ? "Copied" : "Copy"}</button
+                ><Icon name="copy" />{copied ? "Copied" : "Copy"}</button
               >
               <button
                 class="btn-secondary"
                 aria-label="Check again for Bun"
                 aria-disabled={hostBusy}
-                onclick={() => !hostBusy && actSoftware("check")}><Icon name="refresh" size={16} />Check again</button
+                onclick={() => !hostBusy && actSoftware("check")}><Icon name="refresh" />Check again</button
               >
               <span class="sr-only" role="status">{copied ? "Bun's install command copied." : ""}</span>
             </div>
@@ -293,17 +286,17 @@
           </label>
           <p class="field-hint" id="agent-{card.id}-use-hint">
             {card.learning.enabled
-              ? "Enabled: akm can run work on this agent (akm agent, tasks)."
+              ? "akm can run tasks on it."
               : !card.learning.available
-                ? "akm could not find this program on its own PATH, so it cannot use it."
+                ? "akm could not find this program, so it cannot use it."
                 : !library
                   ? "Create your library first."
-                  : "Lets akm run agent work and tasks on it. This does not run akm's background learning on it."}
+                  : "akm can run tasks on it."}
           </p>
         {/if}
       </div>
     {:else}
-      <p class="muted">No agent program (Claude Code, Codex or OpenCode) was found on this computer.</p>
+      <p class="muted">No agent was found on this computer. akm works with Claude Code, Codex and OpenCode.</p>
     {/each}
 
     {#if allowed.length || learningRuns(detected) || plan.on}
@@ -324,13 +317,9 @@
           <div class="notice notice-warn" role="alert">
             <p><strong>{outcome.label}.</strong> {outcome.error}</p>
             {#if software.data?.host.consent}<p>
-                <a href={appHref("/settings/software")}>Continue in Settings → Software</a>, where you can choose to
-                install from the existing marketplace or replace the CLI.
+                <a href={appHref("/settings/software")}>Choose how to install it in Software</a>
               </p>{/if}
-            {#if outcome.errorDetail}<details>
-                <summary>Details</summary>
-                <pre class="mono">{outcome.errorDetail}</pre>
-              </details>{/if}
+            {#if outcome.errorDetail}<TechnicalDetails text={outcome.errorDetail} />{/if}
           </div>
         {:else}<p class="notice notice-ok">
             <strong>{outcome.label}.</strong>

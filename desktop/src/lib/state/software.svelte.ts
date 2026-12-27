@@ -68,7 +68,7 @@ export async function runSoftware(action: string, details: Record<string, unknow
   );
   if (!connected)
     return {
-      error: "Lost contact with the status connection. The operation was not cancelled and may still be running.",
+      error: "AKM Desktop lost track of this. It may still be running.",
     };
   const { error, errorDetail, receipt } = software.data?.host ?? {};
   return { error, errorDetail, receipt };

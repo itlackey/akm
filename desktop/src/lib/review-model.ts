@@ -9,9 +9,9 @@ export type ReviewQueue = ProposalQueue;
 export type ReviewProposal = Proposal | ProposalDetail["proposal"];
 export const ageBands = {
   underDay: "Under 1 day",
-  underWeek: "1–7 days",
-  older: "7+ days",
-  unknown: "No recorded age",
+  underWeek: "1 to 7 days",
+  older: "Over 7 days",
+  unknown: "Not recorded",
 };
 export const rejectionChoices = ["Wrong", "Stale", "Duplicate", "Style", "Other"];
 /** A concept's canonical parent, not a claim about its physical filesystem path. */
@@ -25,9 +25,9 @@ export function rejectionReason(choice: string, details: string): string {
 }
 export function rejectionError(choice: string, details: string): string {
   if (!details.trim() && (!choice || choice === "Other"))
-    return "Choose a reason or write details. Details are required for Other.";
+    return "Choose a reason, or write one below. Other needs a written reason.";
   if (rejectionReason(choice, details).length > 2000)
-    return "The combined rejection reason must be at most 2000 characters.";
+    return "The reason can be at most 2,000 characters.";
   return "";
 }
 export function proposalHref(id: string, query: URLSearchParams): string {
@@ -58,9 +58,9 @@ export function proposalReason(p: ReviewProposal): string {
   );
 }
 const noCommitSaid: Record<string, string> = {
-  "not-git": "This bundle is not a Git repository, so nothing was saved to Git history.",
-  ignored: "Every written path is ignored by .gitignore, so nothing was saved to Git history.",
-  "nothing-to-commit": "There was nothing to commit, so nothing was saved to Git history.",
+  "not-git": "This bundle has no Git history.",
+  ignored: "Not saved to Git history, because .gitignore leaves these files out.",
+  "nothing-to-commit": "There was nothing new to save to Git history.",
 };
 /** What to tell a reviewer about the Git commit an accept made, as akm reports it; empty when akm reported none. */
 export function commitOutcome(value: unknown): string {
@@ -78,10 +78,9 @@ export function batchCommitOutcome(result: { results?: Array<{ ok: boolean; comm
     .filter(Boolean)
     .join(" ");
 }
-/** "1 finding", "2 findings". */
-export function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
+/** What each status is called. */
+export const changeStatus = (status: string): string =>
+  ({ pending: "Waiting", accepted: "Accepted", rejected: "Rejected", reverted: "Reverted" })[status] ?? status;
 /** The text cut to `max` characters with an ellipsis when it is longer. */
 export function clip(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
@@ -194,25 +193,12 @@ export function batchOutcome(
       failed.push({
         id,
         ...(typeof ref === "string" && ref ? { ref } : {}),
-        error: r?.error ?? "The result did not report this proposal.",
+        error: r?.error ?? "akm did not report a result for this change.",
         ...(r?.code ? { code: r.code } : {}),
       });
     }
   }
   return { done, failed, selected: failed.map((f) => f.id) };
-}
-
-/** How long ago, in the largest whole unit ("3 days", "5 hours", "just now"); "Not recorded" without a usable date. */
-export function relativeAge(value: unknown, now = Date.now()): string {
-  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  if (Number.isNaN(at)) return "Not recorded";
-  const minutes = Math.max(0, Math.floor((now - at) / 60000));
-  const unit = (n: number, name: string) => `${n} ${name}${n === 1 ? "" : "s"}`;
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return unit(minutes, "minute");
-  if (minutes < 1440) return unit(Math.floor(minutes / 60), "hour");
-  if (minutes < 43200) return unit(Math.floor(minutes / 1440), "day");
-  return unit(Math.floor(minutes / 43200), "month");
 }
 
 /** The one-line toast and last-decision text for a decision. */

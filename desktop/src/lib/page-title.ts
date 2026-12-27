@@ -34,10 +34,10 @@ export function viewTitle(url: Address): string {
     if (first === "files") return ref ? named(ref) : fileName(query.get("file") ?? "") || "Files";
     if (first === "map") return "Map";
     if (ref) return named(ref);
-    return query.get("tab") === "misses" ? "Search gaps" : "Search";
+    return query.get("tab") === "misses" ? "Searches with no results" : "Search";
   }
   if (section === "review")
-    return first ? "Proposal" : query.get("status") === "recent" ? "Recent decisions" : "Pending";
+    return first ? "Suggested change" : query.get("status") === "recent" ? "Recent decisions" : "Waiting";
   if (section === "activity") {
     // The names Activity gives its views.
     if (first === "improve") return "Improve impact";
@@ -48,7 +48,7 @@ export function viewTitle(url: Address): string {
   }
   if (section === "settings")
     return (
-      { bundles: "Bundles & index", connections: "Connections", config: "Configuration", software: "Software" }[
+      { bundles: "Bundles and index", connections: "Connections", config: "Configuration", software: "Software" }[
         first
       ] ?? ""
     );

@@ -5,8 +5,8 @@
 -->
 
 <script lang="ts">
-  import { date } from "./client";
-  import { number } from "./activity-presenter";
+  import { number, plural } from "./format";
+  import Time from "./ui/Time.svelte";
   import { workflowFacts } from "./run-model";
   import type { WorkflowTrace } from "./activity-types";
 
@@ -19,45 +19,50 @@
 
 <section class="facts" aria-label="What failed and what the run used">
   <div>
-    <h3>What failed, and when</h3>
-    {#if facts.failures.length}<table>
-        <caption>Failed attempts in the order they ended</caption><thead
-          ><tr><th>When</th><th>Step</th><th>Unit</th><th>Attempt</th><th>Recorded reason</th></tr></thead
-        ><tbody
-          >{#each facts.failures as failure}<tr
-              ><td>{date(failure.at)}</td><td>{failure.step}</td><td class="mono">{failure.unit}</td><td
-                >{failure.attempt}</td
-              ><td>{failure.reason ?? "No reason recorded"}</td></tr
-            >{/each}</tbody
-        >
-      </table>{:else if facts.failedWithoutFailedUnit}<p>
-        The run is recorded as failed, and no attempt of it is. akm records a run that was abandoned or stopped as
-        failed too, so this does not say which happened.
-      </p>{:else}<p class="muted">No failed attempt is recorded for this run.</p>{/if}
+    <h3>What failed</h3>
+    {#if facts.failures.length}<div class="table-wrap">
+        <table>
+          <caption>Failed attempts, in order</caption><thead
+            ><tr><th>Time</th><th>Step</th><th>Unit</th><th class="num">Attempt</th><th>Reason</th></tr></thead
+          ><tbody
+            >{#each facts.failures as failure}<tr
+                ><td><Time value={failure.at} /></td><td>{failure.step}</td><td>{failure.unit}</td><td class="num"
+                  >{failure.attempt}</td
+                ><td>{failure.reason ?? "Not recorded"}</td></tr
+              >{/each}</tbody
+          >
+        </table>
+      </div>{:else if facts.failedWithoutFailedUnit}<p>
+        No attempt failed. The run may have been stopped before it finished.
+      </p>{:else}<p class="muted">Nothing failed.</p>{/if}
   </div>
   <div>
     <h3>Model usage</h3>
-    {#if facts.engines.length}<table>
-        <caption>Tokens by execution target</caption><thead
-          ><tr><th>Target</th><th>Attempts</th><th>Failed</th><th>Tokens reported</th></tr></thead
-        ><tbody
-          >{#each facts.engines as row}<tr
-              ><th>{row.engine}</th><td>{row.attempts}</td><td>{row.failed}</td><td class="usage"
-                ><span
-                  class="usage-bar"
-                  style={`inline-size:${Math.max(row.tokens ? 2 : 0, (row.tokens / most) * 100)}%`}
-                ></span><span class="num"
-                  >{row.tokens ? number(row.tokens) : row.unreported ? "Not reported" : "0"}</span
-                ></td
-              ></tr
-            >{/each}</tbody
-        >
-      </table>
-      <p class="muted small">
-        {unreported
-          ? `${unreported} attempt${unreported === 1 ? "" : "s"} reported no tokens: they are counted as unreported, not as zero. `
-          : ""}Tokens are not money. akm records the target of each unit, not the model, for a workflow run.
-      </p>{:else}<p class="muted">No units are recorded, so there is no model usage to show.</p>{/if}
+    {#if facts.engines.length}<div class="table-wrap">
+        <table>
+          <caption>Tokens by agent or connection</caption><thead
+            ><tr><th>Agent or connection</th><th class="num">Attempts</th><th class="num">Failed</th><th>Tokens</th></tr
+            ></thead
+          ><tbody
+            >{#each facts.engines as row}<tr
+                ><th>{row.engine}</th><td class="num">{number(row.attempts)}</td><td class="num"
+                  >{number(row.failed)}</td
+                ><td class="usage"
+                  ><span
+                    class="usage-bar"
+                    style={`inline-size:${Math.max(row.tokens ? 2 : 0, (row.tokens / most) * 100)}%`}
+                  ></span><span class="num">{row.tokens ? number(row.tokens) : row.unreported ? "No data" : "0"}</span
+                  ></td
+                ></tr
+              >{/each}</tbody
+          >
+        </table>
+      </div>
+      {#if unreported}<p class="muted small">{plural(unreported, "attempt")} reported no tokens.</p>{/if}{:else}<p
+        class="muted"
+      >
+        No model was used.
+      </p>{/if}
   </div>
 </section>
 

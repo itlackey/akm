@@ -54,7 +54,7 @@ const byText: Array<[RegExp, Said]> = [
   ],
   [/^No matching stash assets/, { message: "No assets match. Try other words." }],
   [/no search index for this library/i, noIndex],
-  [/^AKM has no state database yet/, { message: "akm has not recorded anything yet." }],
+  [/^akm has no state database yet/, { message: "akm has not recorded anything yet." }],
   [
     /state database needs a migration/i,
     {
@@ -64,7 +64,7 @@ const byText: Array<[RegExp, Said]> = [
     },
   ],
   [/^(Failed to fetch|NetworkError|Load failed|fetch failed)/, { message: "AKM Desktop did not answer." }],
-  [/^AKM returned an invalid/, { message: "AKM Desktop gave an answer that could not be read." }],
+  [/^akm returned an invalid/, { message: "AKM Desktop gave an answer that could not be read." }],
 ];
 
 /** What to show for a failure, or for a text akm returned. */

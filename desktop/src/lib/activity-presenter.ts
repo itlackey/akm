@@ -10,6 +10,7 @@ import type {
   ActivityWorkflowRun,
   ModelCount,
 } from "./activity-types";
+import { agentLabel, number, plural } from "./format.ts";
 
 /** `check` is the first check behind the item, for the view to name by its label. */
 export type AttentionItem = {
@@ -19,7 +20,6 @@ export type AttentionItem = {
   action: string;
   check?: string;
 };
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 /** Rank recorded faults before ordinary work. Missing pulse data never means an all-clear. */
 export function attentionItems(data: ActivityOverview, pulse: ActivityPulse | null): AttentionItem[] {
   const items: AttentionItem[] = [];
@@ -29,10 +29,10 @@ export function attentionItems(data: ActivityOverview, pulse: ActivityPulse | nu
     if (matches.length)
       items.push({
         tone: status,
-        text: plural(matches.length, status === "fail" ? "failing check" : "health warning"),
+        text: plural(matches.length, status === "fail" ? "failed check" : "health warning"),
         check: matches[0].name,
         href: `/activity/overview?view=health&anchor=health-${encodeURIComponent(status)}`,
-        action: "Inspect checks",
+        action: "See checks",
       });
   }
   // The pulse failure total includes unknown improve outcomes; use recorded false values instead.
@@ -42,62 +42,48 @@ export function attentionItems(data: ActivityOverview, pulse: ActivityPulse | nu
     items.splice(checks.some((check) => check.status === "fail") ? 1 : 0, 0, {
       tone: "fail",
       text: [
-        failedImprove && `${plural(failedImprove, "failed improve run")} in latest records`,
+        failedImprove && plural(failedImprove, "failed improve run"),
         failedTasks && `${plural(failedTasks, "failed task run")} this week`,
       ]
         .filter(Boolean)
         .join(" and "),
       href: "/activity/overview?view=runs",
-      action: "Inspect runs",
+      action: "See runs",
     });
   const pending = pulse?.attention?.pending;
   if (pending?.count)
     items.push({
       tone: "work",
-      text: `${plural(pending.count, "proposal")} waiting for review`,
+      text: `${plural(pending.count, "suggested change")} waiting for review`,
       href: "/review",
-      action: "Review changes",
+      action: "Review",
     });
   if (pulse?.attention?.misses.queries)
     items.push({
       tone: "work",
-      text: `${plural(pulse.attention.misses.queries, "query", "queries")} found nothing on multiple days`,
+      text: `${plural(pulse.attention.misses.queries, "search", "searches")} with no results on more than one day`,
       href: "/activity/overview?view=misses",
-      action: "Inspect search gaps",
+      action: "See searches",
     });
   if (pulse?.attention?.harm.reverted)
     items.push({
       tone: "work",
       text: `${plural(pulse.attention.harm.reverted, "change")} reverted this week`,
       href: "/activity/improve?anchor=harm",
-      action: "Inspect reversions",
+      action: "See reverted changes",
     });
   if (pulse?.attention?.setup)
     items.push({
       tone: "work",
-      text: "No model connection configured for improvement work",
+      text: "No model connection for improve runs",
       href: "/settings/config?section=add-connection",
-      action: "Configure connection",
+      action: "Add connection",
     });
   return items;
 }
 
-export const number = (value: number | null | undefined) => (value == null ? "Unknown" : value.toLocaleString());
-export const percent = (value: number | null | undefined) =>
-  value == null ? "Not measured" : `${Math.round(value * 1000) / 10}%`;
-export const duration = (value: number | null | undefined) => {
-  if (value == null) return "Not recorded";
-  if (value < 1000) return `${Math.round(value)} ms`;
-  if (value < 60_000) return `${(value / 1000).toFixed(1)} s`;
-  const total = Math.round(value / 1000);
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  if (minutes < 60) return seconds ? `${minutes} min ${seconds} s` : `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
-};
 export const tokens = (row: ModelCount) =>
-  row.calls > 0 && !row.usageCalls ? "Not reported" : number(row.totalTokens);
+  row.calls > 0 && !row.usageCalls ? "No data" : number(row.totalTokens);
 /** Where a check lands: its status, or for `unknown` the reason akm reports. */
 export function healthGroup(check: ActivityCheck): string {
   return check.status === "unknown" ? check.reason : check.status;
@@ -105,7 +91,7 @@ export function healthGroup(check: ActivityCheck): string {
 export const outcomeClasses = [
   { key: "judge", label: "Accepted by the judge" },
   { key: "you", label: "Accepted by you" },
-  { key: "unknown", label: "Accepted, decider not recorded" },
+  { key: "unknown", label: "Accepted, by whom not recorded" },
   { key: "rejected", label: "Rejected" },
   { key: "reverted", label: "Reverted" },
 ] as const;
@@ -172,7 +158,7 @@ export function runTimelineRows(
       at: run.createdAt,
       tone: run.status === "completed" ? "ok" : run.status === "failed" ? "fail" : "other",
       durationMs: Number.isFinite(end) ? Math.max(0, end - Date.parse(run.createdAt)) : null,
-      said: `${run.status}${run.harness ? `, started by ${run.harness}` : ""}`,
+      said: `${run.status}${run.harness ? `, started by ${agentLabel(run.harness)}` : ""}`,
       runId: run.id,
     });
     byWorkflow.set(name, list);
@@ -189,7 +175,7 @@ export function runTimelineRows(
         at: run.startedAt,
         tone: run.ok === true ? "ok" : run.ok === false ? "fail" : "other",
         durationMs: run.durationMs,
-        said: run.ok === true ? "finished" : run.ok === false ? "failed" : "outcome not recorded",
+        said: run.ok === true ? "completed" : run.ok === false ? "failed" : "no result",
         improveId: run.id,
       })),
     });

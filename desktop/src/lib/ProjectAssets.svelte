@@ -98,13 +98,13 @@
         const values = f.values.filter(Boolean);
         return `${f.key} = ${values.join(", ")}${f.values.includes("") ? (values.length ? ` or no ${f.key}` : `no ${f.key}`) : ""}`;
       })
-      .join(" · "),
+      .join(", "),
   );
   const preferText = $derived(
     Object.keys(row.entry.prefer ?? {}).length
       ? scopeText(row.entry.prefer)
           .map((f) => `${f.key} = ${f.values.join(", ")}`)
-          .join(" · ")
+          .join(", ")
       : `project = ${name}`,
   );
   const hits = $derived(result?.hits ?? []);
@@ -185,7 +185,7 @@
           </h2>
           {#if hit.description}<p>{hit.description}</p>{/if}
           <div class="result-context">
-            {hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "Default bundle")} · {hit.type}
+            {hit.type} in {hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "the default bundle")}
           </div>
         </article>
       </li>{/each}

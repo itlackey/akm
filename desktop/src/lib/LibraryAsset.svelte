@@ -632,7 +632,7 @@
               <h3>Suggested changes</h3>
               <ul>
                 {#each improve.proposals.filter((p) => p.status === "pending") as p}<li>
-                    <a href={appHref("/review/" + encodeURIComponent(p.id))}>{p.id}</a> · {p.source}
+                    <a href={appHref("/review/" + encodeURIComponent(p.id))}>Open the change from {p.source}</a>
                   </li>{/each}
               </ul>
             </section>{/if}

@@ -44,11 +44,11 @@
           { id: "rename", label: "Rename", verdict: actions.move },
           { id: "move", label: "Move to…", verdict: actions.move },
           { id: "copy", label: "Copy to…", verdict: actions.copy },
-          { id: "retire", label: "Retire", verdict: actions.retire },
+          { id: "retire", label: "Archive", verdict: actions.retire },
           { id: "delete", label: "Delete", verdict: actions.delete },
         ]
       : []),
-    ...(native && actions ? [{ id: "reveal", label: "Reveal in file manager", verdict: allowed }] : []),
+    ...(native && actions ? [{ id: "reveal", label: "Show in the file manager", verdict: allowed }] : []),
   ] as Item[]);
   let menu = $state<HTMLElement>();
   const position = (() => {
@@ -127,14 +127,13 @@
     display: grid;
     gap: 2px;
     width: 100%;
-    min-height: 36px;
+    min-height: var(--control-height-small);
     padding: var(--space-1) var(--space-3);
     border: 0;
     background: none;
     color: var(--text);
     text-align: left;
     font-size: var(--text-s);
-    font-weight: var(--weight-medium);
     border-radius: var(--radius-xs);
   }
   [role="menuitem"]:hover,
@@ -151,7 +150,6 @@
   }
   .menu-reason {
     font-size: var(--text-xs);
-    font-weight: 400;
     white-space: normal;
   }
 </style>

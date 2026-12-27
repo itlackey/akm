@@ -8,6 +8,9 @@
   import { onMount } from "svelte";
   import { api, title } from "./client";
   import Icon from "./Icon.svelte";
+  import AgentMark from "./ui/AgentMark.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
   import { checkPrompt, searchCount, type AgentCard } from "./setup-model";
   import { localSearchResults, type SearchHit } from "./library-model";
 
@@ -76,9 +79,6 @@
 <section class="setup-step" id="setup-try" aria-labelledby="setup-try-title">
   <div class="step-head">
     <h2 id="setup-try-title">3. Try it</h2>
-    {#if connected.length}<span class="badge" data-tone={observed ? "ok" : "info"}
-        >{observed ? `✓ A search reached akm at ${seenAt}` : "Waiting for a search from an agent"}</span
-      >{/if}
   </div>
   <form
     class="search"
@@ -90,10 +90,10 @@
     <label class="field-label" for="setup-query">Search your library</label>
     <div class="field-control">
       <input id="setup-query" type="search" bind:value={query} autocomplete="off" />
-      <button disabled={searching || !query.trim()}><Icon name="search" size={16} />Search</button>
+      <button disabled={searching || !query.trim()}><Icon name="search" />Search</button>
     </div>
   </form>
-  {#if searchError}<p class="notice notice-warn" role="alert">{searchError}</p>{/if}
+  {#if searchError}<ErrorBlock title="The search did not run" error={searchError} />{/if}
   {#if hits}
     {#if hits.length}
       <ul class="hits" aria-label="Search results">
@@ -101,42 +101,35 @@
             <strong>{title(hit)}</strong> <span class="muted small mono">{hit.ref}</span>
           </li>{/each}
       </ul>
-    {:else}<p class="notice" role="status">
-        Nothing matched “{query}”. Search works on the words in your library, so try another word, or add the starter
-        bundle in step 1.
-      </p>{/if}
+    {:else}<Empty text={`Nothing matches “${query}”. Try another word, or add the starter bundle in step 1.`} />{/if}
   {/if}
 
   {#if connected.length}
     <h3>Ask your agent</h3>
-    <p>
-      Paste one of these into a new session. akm counts the searches it receives: when the count rises, this page says
-      so. It cannot tell which agent searched, so check one agent at a time.
-    </p>
+    <p>Paste this into a new session. When the search reaches akm, it shows here.</p>
     {#each connected as card (card.id)}
       <div class="prompt">
-        <strong>{card.name}</strong>
+        <AgentMark agent={card.id} name={card.name} />
         <code>{checkPrompt(card.id, query)}</code>
         <button class="btn-secondary" onclick={() => copy(card.id, checkPrompt(card.id, query))}
-          ><Icon name="copy" size={16} />{copied === card.id ? "Copied" : "Copy"}</button
+          ><Icon name="copy" />{copied === card.id ? "Copied" : "Copy"}</button
         >
       </div>
     {/each}
     {#if observed}
       <p class="notice notice-ok" role="status">
-        akm received a search from an agent or terminal ({baseline} → {latest} searches today), seen at {seenAt}.
+        A search reached akm at {seenAt}.
       </p>
     {:else if tips}
       <div class="notice notice-warn" role="status">
-        <p>No search has reached akm yet. Things to check:</p>
+        <p>No search has reached akm yet. Try these:</p>
         <ul>
           <li>Restart the agent, or open a new session, so it loads the plugin.</li>
-          <li>In Codex, run <code>/hooks</code> and trust the two AKM hooks.</li>
-          <li>For Claude Code and Codex, make sure Bun is installed and on the PATH of the program you started.</li>
-          <li>The agent's own session-start message says if akm or its library could not be found.</li>
+          <li>In Codex, run <code>/hooks</code> and trust the two akm hooks.</li>
+          <li>For Claude Code and Codex, make sure Bun is installed.</li>
         </ul>
       </div>
-    {:else}<p class="muted small" role="status">Waiting. Nothing has been seen yet.</p>{/if}
+    {:else}<p class="muted small" role="status">Waiting for a search from an agent…</p>{/if}
   {:else}
     <p class="muted">Connect an agent in step 2 to check that it reaches your library.</p>
   {/if}

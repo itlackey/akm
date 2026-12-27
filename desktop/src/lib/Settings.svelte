@@ -339,9 +339,6 @@
       <a href={appHref("/settings/config")}>Change library defaults</a>
       <a href={appHref("/setup")}>Run setup again</a>
     </p>
-    {#if manageName}<a class="bundle-back" href={appHref("/settings/bundles")}
-        ><Icon name="arrow-left" size={16} /> Back to bundles</a
-      >{/if}
     <section
       class="settings-section bundle-section"
       class:manage-view={!!manageName}
@@ -379,7 +376,7 @@
           <p>akm finds the format, checks the content and indexes it.</p>
         </div>
         <form
-          class="card settings-card"
+          class="settings-card"
           onsubmit={(event) => {
             event.preventDefault();
             void action("/bundles/add", { source, name, writable });
@@ -436,11 +433,11 @@
               </dd>
             </dl>
             {#if listing.index.unavailable}<p class="notice notice-warn">
-                Index unavailable: {typeof listing.index.unavailable === "string"
+                The index could not load: {typeof listing.index.unavailable === "string"
                   ? listing.index.unavailable
                   : JSON.stringify(listing.index.unavailable)}
               </p>{/if}{#if listing.index.unreadable}<p class="notice notice-warn">
-                Index unreadable: {typeof listing.index.unreadable === "string"
+                The index could not be read: {typeof listing.index.unreadable === "string"
                   ? listing.index.unreadable
                   : JSON.stringify(listing.index.unreadable)}
               </p>{/if}
@@ -494,7 +491,7 @@
               <p>{group.description}</p>
             </div>
             <form
-              class="card settings-card"
+              class="settings-card"
               onsubmit={(event) => {
                 event.preventDefault();
                 void action("/config/set", configurationChanges(group.fields, initial, drafts));
@@ -551,7 +548,7 @@
               <p>Set any configuration key. Objects and lists take JSON.</p>
             </div>
             <form
-              class="card settings-card"
+              class="settings-card"
               onsubmit={(event) => {
                 event.preventDefault();
                 void action("/config/set", unset || !value.trim() ? { unset: [key] } : { set: { [key]: value } });
@@ -644,20 +641,12 @@
   }
   .settings-card {
     max-width: var(--reading-max);
-    padding: 0;
-    background: none;
   }
   .settings-card .settings-fields {
     max-width: 35rem;
   }
   p a {
     margin-inline-start: var(--space-3);
-  }
-  .bundle-back {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin-block-end: var(--space-4);
   }
   .bundle-panels {
     display: grid;

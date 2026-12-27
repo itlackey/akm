@@ -47,7 +47,7 @@ type RequestOptions = { method: "GET"; signal?: AbortSignal } | { method: "POST"
 
 async function request(path: string, options: RequestOptions): Promise<Response> {
   if (hosted) {
-    if (typeof hostRequest !== "function") throw new Error("Open AKM Web from its host application.");
+    if (typeof hostRequest !== "function") throw new Error("Open akm from the app that hosts it.");
     return hostRequest(path, options);
   }
   if (options.method === "POST")
@@ -109,7 +109,7 @@ async function readResponse(response: Response, path: string): Promise<unknown> 
   try {
     payload = await response.json();
   } catch {
-    throw new ApiError("AKM returned an invalid JSON response.", "", response.status);
+    throw new ApiError("akm returned an invalid JSON response.", "", response.status);
   }
   if (payload !== null && typeof payload === "object") {
     // An embedding host or proxy can deny the request before it reaches AKM's route.
@@ -136,15 +136,15 @@ async function readResponse(response: Response, path: string): Promise<unknown> 
       if (path !== "/session" && Object.hasOwn(payload, "data") && "data" in payload) return payload.data;
     }
   }
-  throw new ApiError("AKM returned an invalid response.", "", response.status);
+  throw new ApiError("akm returned an invalid response.", "", response.status);
 }
 
 /** akm says its state database cannot be read: there is none yet, or it needs a migration first. */
 export type StateUnavailable = { available: false; reason: "absent" | "needs-migration" };
 export function stateUnavailableText(state: StateUnavailable): string {
   return state.reason === "absent"
-    ? "AKM has no state database yet."
-    : "AKM's state database needs a migration first: run `akm migrate apply`.";
+    ? "akm has no state database yet."
+    : "akm's state database needs a migration first: run `akm migrate apply`.";
 }
 export type StateResult<Path extends keyof GetResponses> = Exclude<GetResult<Path>, StateUnavailable>;
 
@@ -199,11 +199,6 @@ export function matchesAssetRef(
 export function assetSource(asset?: Pick<Partial<Asset>, "content" | "template" | "prompt"> | null): string {
   return asset?.content || asset?.template || asset?.prompt || "";
 }
-export function date(value: unknown): string {
-  if (typeof value !== "string" || !value) return "Not recorded";
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.valueOf()) ? value : parsed.toLocaleString();
-}
 export function saveContent(source: string, draft: string): string {
   if (draft === source.replace(/\r\n?/g, "\n")) return source;
   return source.includes("\r\n") && !/[\r\n]/.test(source.replace(/\r\n/g, ""))
@@ -216,14 +211,4 @@ export function toggleSelection(selected: string[], id: string, max = Infinity):
     : selected.length < max
       ? [...selected, id]
       : selected;
-}
-/** A bounded, integer-only scale for count charts, including the single-event case. */
-export function countAxis(observedMaximum: number): { maximum: number; ticks: number[] } {
-  const observed = Number.isFinite(observedMaximum) ? Math.max(1, Math.ceil(observedMaximum)) : 1;
-  const roughStep = observed / 4;
-  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
-  const factor = [1, 2, 5, 10].find((value) => value * magnitude >= roughStep) ?? 10;
-  const step = Math.max(1, factor * magnitude);
-  const maximum = Math.ceil(observed / step) * step;
-  return { maximum, ticks: Array.from({ length: Math.round(maximum / step) + 1 }, (_, index) => index * step) };
 }

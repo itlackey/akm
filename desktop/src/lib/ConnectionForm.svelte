@@ -18,6 +18,8 @@
 <script lang="ts">
   import { appHref } from "./client";
   import { onDestroy, tick } from "svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import { plural } from "./format";
   import { workspace } from "./state/workspace.svelte";
   import {
     connectionChanges,
@@ -95,12 +97,8 @@
     >{/if}{/snippet}
 
 <form class="connection-form" bind:this={form} onsubmit={submit} aria-busy={busy} novalidate>
-  {#if inherited}<p class="notice">
-      This connection comes from a config this one extends. Saving creates a local copy that overrides it.
-    </p>{/if}
-  {#if original?.apiKeyFile}<p class="notice">
-      This connection still has apiKeyFile, which akm no longer reads. Remove it in Advanced or the config file.
-    </p>{/if}
+  {#if inherited}<p class="notice">This connection is inherited. Saving makes a copy of it here.</p>{/if}
+  {#if original?.apiKeyFile}<p class="notice">akm no longer reads apiKeyFile. Remove it in Advanced.</p>{/if}
   <div class="settings-fields">
     {#if creating}<label class="field">
         <span class="field-label">Name</span>
@@ -113,11 +111,10 @@
           aria-describedby={shown("name") ? "err-name" : undefined}
         />
         <span class="field-hint"
-          >Lowercase letters, digits and hyphens. Name it “default” to make it the default connection.</span
+          >Lowercase letters, digits and hyphens. The one named “default” is the default connection.</span
         >{@render err("name")}
       </label>{:else}<div class="field">
         <span class="field-label">Name</span><span class="mono">{name}</span>
-        <span class="field-hint">A connection keeps its name.</span>
       </div>{/if}
     <label class="field">
       <span class="field-label">Endpoint</span>
@@ -135,7 +132,7 @@
       )}
     </label>
     <label class="field">
-      <span class="field-label">API key reference</span>
+      <span class="field-label">API key variable</span>
       <input
         class="mono"
         bind:value={draft.apiKey}
@@ -153,9 +150,7 @@
     </label>
     <fieldset class="field models wide">
       <legend class="field-label">Models</legend>
-      <p class="field-hint">
-        Aliases such as fast, balanced and reasoning name the model to use. Add any alias you need.
-      </p>
+      <p class="field-hint">akm asks for a model by its alias, such as fast, balanced or reasoning.</p>
       {#each draft.models as row, index}
         <div class="model-row">
           <label class="field"
@@ -188,9 +183,7 @@
           <details class="model-options" open={!!row.options && !!shown(`modelOptions-${index}`)}>
             <summary>Options ({row.options.trim() ? Object.keys(safe(row.options)).length : 0})</summary>
             <label class="field"
-              ><span class="field-hint"
-                >Sent with requests to this model, overriding the connection's options. A JSON object.</span
-              ><textarea
+              ><span class="field-hint">A JSON object, sent with each request to this model.</span><textarea
                 class="mono"
                 rows="4"
                 bind:value={row.options}
@@ -223,7 +216,7 @@
           aria-invalid={shown("contextLength") ? "true" : undefined}
           aria-describedby={shown("contextLength") ? "err-contextLength" : undefined}
         />
-        <span class="field-hint">Leave empty if unknown.</span>{@render err("contextLength")}
+        {@render err("contextLength")}
       </label>
       <div class="field">
         <label class="field-label" for="conn-timeout">Timeout (milliseconds)</label>
@@ -262,25 +255,16 @@
         spellcheck="false"
         aria-invalid={shown("options") ? "true" : undefined}
         aria-describedby={shown("options") ? "err-options" : undefined}></textarea>
-      <span class="field-hint"
-        >Sent with every request to this endpoint, in the endpoint's own spelling, e.g. {'{"temperature": 0}'}. A JSON
-        object.</span
+      <span class="field-hint">A JSON object, sent with every request, such as {'{"temperature": 0}'}.</span
       >{@render err("options")}
     </label>
   </div>
-  {#if failure}<div class="notice notice-fail" role="alert">
-      <strong>The connection was not saved.</strong>
-      {failure}
-    </div>{/if}
+  {#if failure}<ErrorBlock title="The connection was not saved" error={failure} />{/if}
   {#if submitted && problems}<p class="field-error" role="alert">
-      Fix {problems}
-      {problems === 1 ? "problem" : "problems"} before saving.
+      Fix {plural(problems, "problem")} before saving.
     </p>{/if}
   <div class="settings-footer sticky-footer" data-bottom-bar>
-    <span class="muted small"
-      >{changes ? `${changes} unsaved ${changes === 1 ? "change" : "changes"}` : "No unsaved changes"} · Desktop does not
-      test connections. Saving only checks the configuration.</span
-    >
+    <span class="muted small">{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span>
     <div class="btn-row">
       <a class="btn btn-secondary" href={appHref(cancelHref)}>Cancel</a><button
         type="submit"

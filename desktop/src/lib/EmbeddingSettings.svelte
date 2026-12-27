@@ -17,6 +17,7 @@
     type EmbeddingDraft,
     type EmbeddingSource,
   } from "./embedding-model";
+  import { plural } from "./format";
   import type { SettingsConfig } from "./settings-presenter";
 
   let { config, saved }: { config: SettingsConfig; saved: () => Promise<void> } = $props();
@@ -36,9 +37,9 @@
   const errors = $derived(embeddingErrors(draft, { hasConnection }));
   const changes = $derived(embeddingChanges(draft, base));
   const sources: Array<[EmbeddingSource, string]> = [
-    ["local", "Built-in local embedder"],
+    ["local", "Built in, on this computer"],
     ["connection", "A model served by the default connection"],
-    ["endpoint", "A remote endpoint"],
+    ["endpoint", "Another endpoint"],
   ];
   const disabled = (source: EmbeddingSource) =>
     (source === "local" && !config.localEmbeddings && base.source !== "local") ||
@@ -54,20 +55,20 @@
       await apiPost("/config/embedding", embeddingAnswer(draft));
       await saved();
     } catch (cause) {
-      failure = `Nothing was saved: ${(cause as ApiError).message}`;
+      failure = `The settings were not saved. ${(cause as ApiError).message}`;
     } finally {
       busy = false;
     }
   }
 </script>
 
-<form class="card settings-card" onsubmit={save}>
+<form class="embeddings" onsubmit={save}>
   <div class="settings-fields">
     <div class="field">
       <label class="field-label" for="embedding-source">Embedding model</label>
       <select id="embedding-source" bind:value={draft.source} disabled={busy}>
         {#each sources as [value, label]}<option {value} disabled={disabled(value)}
-            >{label}{value === "local" && !config.localEmbeddings ? " (not available on this platform)" : ""}</option
+            >{label}{value === "local" && !config.localEmbeddings ? " (not available on this computer)" : ""}</option
           >{/each}
       </select>
       <p class="field-hint">Saving also turns semantic search on.</p>
@@ -133,7 +134,7 @@
   </div>
   {#if failure}<div class="notice notice-fail" role="alert">{failure}</div>{/if}
   <div class="settings-footer">
-    <span class="muted small">{changes ? `${changes} unsaved changes` : "No unsaved changes"}</span>
+    <span class="muted small">{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span>
     <div class="btn-row">
       <button class="btn-secondary" type="button" disabled={busy || !changes} onclick={() => (draft = { ...base })}
         >Reset changes</button

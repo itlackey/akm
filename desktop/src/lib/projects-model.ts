@@ -8,6 +8,7 @@
  */
 
 import type { GetResult } from "./client";
+import { plural } from "./format.ts";
 
 type Scalar = string | number | boolean;
 type Scope = Record<string, string | string[]>;
@@ -204,24 +205,12 @@ export function projectChange(draft: ProjectDraft, original: { name: string; ent
   };
 }
 
-/** One line for the list: where the project lives and what it sets. */
-export function projectSummary(entry: ProjectEntry): string[] {
-  const filters = Object.keys(entry.filters ?? {});
-  const prefer = Object.keys(entry.prefer ?? {});
-  return [
-    ...(entry.from !== undefined ? [`Reads ${list(entry.from).join(", ")}`] : []),
-    ...(filters.length ? [`Filters ${filters.join(", ")}`] : []),
-    ...(prefer.length ? [`Prefers ${prefer.join(", ")}`] : []),
-    ...(entry.write?.bundle ? [`Writes to ${entry.write.bundle}`] : []),
-  ];
-}
-
 /** The list card's rules line: a list replaces the `project:` and shared selection. */
 export function rulesLine(entry: ProjectEntry): string {
   const count = entry.rules?.length ?? 0;
   return count
-    ? `Loads ${count} listed ${count === 1 ? "rule" : "rules"}, in order`
-    : "Rules: its project: rules and the shared ones";
+    ? `Loads ${plural(count, "chosen rule")}`
+    : "Loads its own rules and the shared ones";
 }
 
 /** What `GET /api/rules/choices` returns: the rules to choose from, and where a saved project's list stands. */
@@ -267,14 +256,15 @@ export function scopeText(scope: Scope | undefined): Array<{ key: string; values
   return Object.entries(scope ?? {}).map(([key, value]) => ({ key, values: list(value) }));
 }
 
-/** The list card's filter and preference line: "2 filters · ranks channel = work first". */
+/** The list card's filter and preference line: "2 filters, channel work first". */
 export function filterLine(entry: ProjectEntry): string {
   const filters = Object.keys(entry.filters ?? {}).length;
   const prefer = scopeText(entry.prefer)[0];
+  const first = prefer ? prefer.values.filter(Boolean) : [];
   const ranks = prefer
-    ? `ranks ${prefer.key} = ${prefer.values.filter(Boolean)[0] ?? ""}${prefer.values.filter(Boolean).length > 1 ? ` +${prefer.values.filter(Boolean).length - 1}` : ""} first`
-    : "default preference";
-  return `${filters ? `${filters} ${filters === 1 ? "filter" : "filters"}` : "No filters"} · ${ranks}`;
+    ? `, ${prefer.key} ${first[0] ?? ""}${first.length > 1 ? ` and ${first.length - 1} more` : ""} first`
+    : "";
+  return `${filters ? plural(filters, "filter") : "No filters"}${ranks}`;
 }
 
 /** What `GET /api/projects/overview` returns: a project's effective read and write bundles with their counts. */
@@ -283,7 +273,7 @@ export type OverviewBundle = Overview["bundles"][number];
 export type BundleCount = NonNullable<OverviewBundle["total"]>;
 /** Why a count is missing: akm reports `null` where a bundle cannot be read or nothing is indexed in it. */
 export const COUNTS_UNKNOWN =
-  "Counts unknown: akm could not count these assets (the bundle cannot be read, or nothing is indexed).";
+  "akm could not count these assets. The bundle cannot be read, or it has no search index yet.";
 
 /** The indexed and eligible asset counts of `bundles`, summed from what akm reported; null when it reported none for any of them. */
 export function assetCounts(bundles: readonly OverviewBundle[]): { total: number; eligible: number } | null {

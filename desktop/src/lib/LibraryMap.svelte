@@ -40,6 +40,7 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
+  import { plural } from "./format";
   import { FAMILIES } from "./graph-model";
   import {
     buildOverview,
@@ -120,7 +121,7 @@
       ["compare", a],
       ["compare", b],
     ])}`;
-  const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
   const short = (ref: string) => ref.split("//").at(-1) ?? ref;
 
   async function load() {
@@ -302,8 +303,8 @@
         {
           id: "retire",
           label: "Not read, untouched 6+ months",
-          unit: "to retire",
-          hint: "Longest untouched first. Open one to retire it.",
+          unit: "to archive",
+          hint: "Longest untouched first. Open one to archive it.",
           assets: pool
             .filter((i) => o!.use[i] === "unread")
             .sort((a, b) => (o!.modified[a] ?? "").localeCompare(o!.modified[b] ?? "") || a - b),
@@ -341,7 +342,7 @@
               id: "outdatedRead",
               label: "Outdated, still read",
               unit: "outdated, still read",
-              hint: "Agents are still given these. Most read first. Open one to retire it or fix its link.",
+              hint: "Agents are still given these. Most read first. Open one to archive it or fix its link.",
               assets: top(f.outdated, (i) => o!.shows[i]!),
               note: outdatedNote,
             },
@@ -351,7 +352,7 @@
               id: "outdated",
               label: "Outdated",
               unit: "outdated",
-              hint: "Open one to retire it or fix its link.",
+              hint: "Open one to archive it or fix its link.",
               assets: f.outdated,
               note: outdatedNote,
             },
@@ -390,7 +391,7 @@
                 id: "outdatedUnread",
                 label: "Outdated, unread",
                 unit: "outdated, unread",
-                hint: `Not read in ${windowText}. Retire them when convenient.`,
+                hint: `Not read in ${windowText}. Archive the ones you do not need.`,
                 assets: f.outdated.filter((i) => !o!.shows[i]),
                 note: outdatedNote,
               },
@@ -691,7 +692,7 @@
             aria-expanded={sideOpen}
             aria-label={sideOpen ? "Hide panel" : "Show panel"}
             title={sideOpen ? "Hide panel" : "Show panel"}
-            onclick={() => (sideOpen = !sideOpen)}><Icon name="panel-right" size={16} /></button
+            onclick={() => (sideOpen = !sideOpen)}><Icon name="panel-right" /></button
           >{/if}
         <div class="stage-tools">
           <Segmented
@@ -730,7 +731,7 @@
                 >{finding
                   ? `${chosenIds.length > 1 ? `${chosenIds.length} selected` : finding.label} (${(finding.pairs ?? finding.assets).length.toLocaleString()})`
                   : "All assets"}</span
-              ><Icon name="chevron-down" size={14} /></summary
+              ><Icon name="chevron-down" /></summary
             >
             <div class="show-menu" role="group" aria-label="Show on the map">
               {#each findings as f (f.id)}<label class:none={!f.assets.length}
@@ -752,7 +753,7 @@
               class="scope"
               aria-label={`Leave ${part.name}`}
               title="Counts are for this group only. Choose to go back to the whole bundle."
-              onclick={() => choose(selected)}><span>In {part.name}</span><Icon name="close" size={12} /></button
+              onclick={() => choose(selected)}><span>In {part.name}</span><Icon name="close" /></button
             >{/if}
         </div>
         {#if points}{#if groups.length}<SimilarityMap
@@ -829,10 +830,10 @@
             </SimilarityMap>
             {#if offMap}<p class="muted small map-note" role="status">
                 {plural(offMap, "asset")}
-                {offMap === 1 ? "has" : "have"} no group by meaning, so {offMap === 1 ? "is" : "are"} not shown (not embedded,
-                or added since the last index build).
+                not shown. The index does not hold {offMap === 1 ? "its" : "their"} meaning yet.
               </p>{/if}{:else}<p class="notice">
-              No stored embeddings, so assets cannot be placed by meaning. Build the index with embeddings, or use Tags.
+              The index holds no embeddings, so there is no map by meaning. Use Tags, or turn on semantic search in
+              Settings.
             </p>{/if}
         {:else}<MindMap
             {branches}
@@ -862,9 +863,7 @@
                 <h2>{short(o.ref[i]!)}</h2>
                 <p class="muted small">{o.types[o.type[i]!]} · {o.bundles[o.bundle[i]!]}</p>
               </div>
-              <button class="icon-btn" onclick={() => (picked = -1)} aria-label="Close"
-                ><Icon name="close" size={14} /></button
-              >
+              <button class="icon-btn" onclick={() => (picked = -1)} aria-label="Close"><Icon name="close" /></button>
             </header>
             <section>
               <div class="actions">
@@ -882,7 +881,7 @@
                       {#each o.outdatedWhy[i]! as x, n}{n ? ", " : ""}{x.why}{#if x.by >= 0}{" by "}<a
                             href={appHref(open(o.ref[x.by]!))}
                             title={o.ref[x.by]}>{short(o.ref[x.by]!)}</a
-                          >{/if}{/each}. Open it to retire it or fix the link.
+                          >{/if}{/each}. Open it to archive it or fix the link.
                     </li>{/if}
                   {#if o.problems[i]!.includes("negative")}<li>
                       <strong>Disliked:</strong>
@@ -942,7 +941,7 @@
                   </p>
                 </div>
                 <button class="icon-btn" onclick={() => choose(selected)} aria-label="Close"
-                  ><Icon name="close" size={14} /></button
+                  ><Icon name="close" /></button
                 >
               </header>
             {:else if finding}<header class="side-head">
@@ -1198,7 +1197,7 @@
     display: flex;
     gap: var(--space-2);
     align-items: center;
-    block-size: 28px;
+    block-size: var(--control-height-small);
     padding: 0 var(--space-2);
     white-space: nowrap;
     cursor: pointer;
@@ -1337,7 +1336,7 @@
     display: flex;
     gap: var(--space-2);
     align-items: start;
-    min-block-size: 44px;
+    min-block-size: var(--target-min);
     padding: var(--space-2) var(--space-3);
   }
   .side-head div {
@@ -1358,8 +1357,8 @@
     flex: none;
     display: grid;
     place-items: center;
-    inline-size: 28px;
-    block-size: 28px;
+    inline-size: var(--control-height-small);
+    block-size: var(--control-height-small);
     min-block-size: 0;
     padding: 0;
     color: var(--muted);
@@ -1469,7 +1468,7 @@
   }
   .actions :global(.btn),
   .actions button {
-    min-block-size: 28px;
+    min-block-size: var(--control-height-small);
     padding: 2px var(--space-3);
     font-size: var(--text-s);
   }

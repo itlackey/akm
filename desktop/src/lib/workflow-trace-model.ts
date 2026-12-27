@@ -80,13 +80,13 @@ export function traceRows(trace: WorkflowTrace, now = Date.now()) {
             from,
             to,
             cls,
-            title: `${unit.unitId} · attempt ${attempt.attempt} · ${attempt.status}${attempt.failureReason ? ` · ${attempt.failureReason}` : ""}`,
+            title: `${unit.unitId}, attempt ${attempt.attempt}: ${attempt.status}${attempt.failureReason ? `, ${attempt.failureReason}` : ""}`,
           } as TraceBar,
         ];
       });
       rows.push({
         kind: "unit",
-        label: unit.phase === "gate" ? `${unit.unitId} · gate` : unit.unitId,
+        label: unit.phase === "gate" ? `${unit.unitId} (check)` : unit.unitId,
         status: unit.status,
         unit,
         attempts,

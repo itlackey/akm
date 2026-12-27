@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import { appHref } from "./client";
+  import { plural } from "./format";
   import { assetMap, fit, type MapGroup } from "./asset-map-model";
   let {
     ref,
@@ -98,10 +99,7 @@
     >
   </svg>
   {#if map.similarLeftOut}<p class="muted small left-out">
-      {map.similarLeftOut} similar {map.similarLeftOut === 1 ? "asset" : "assets"} left out: already shown as {map.similarLeftOut ===
-      1
-        ? "a link"
-        : "links"}.
+      {plural(map.similarLeftOut, "similar asset")} not shown, because {map.similarLeftOut === 1 ? "it is" : "they are"} linked.
     </p>{/if}
 </div>
 

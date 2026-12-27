@@ -117,7 +117,7 @@ export async function saveFile(body: unknown) {
   const live = fs.readFileSync(chosen.real);
   if (digest(live) !== value.revision)
     throw new UsageError(
-      "The file changed after it was opened. Review the newer version before saving.",
+      "The file was changed somewhere else after you opened it. Compare the two before you save.",
       "ASSET_CONTENT_CHANGED",
     );
   const next = Buffer.from(value.content);
@@ -141,6 +141,6 @@ export async function saveFile(body: unknown) {
     unchanged: false,
     revision: digest(next),
     indexed,
-    warnings: indexed ? [] : ["The file was saved, but the index could not be refreshed. Run akm index."],
+    warnings: indexed ? [] : ["The file was saved, but search does not show the change yet."],
   };
 }

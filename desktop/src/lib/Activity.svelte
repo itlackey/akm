@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { api, apiState, appHref, date, type GetResult, type StateResult } from "./client";
+  import { api, apiState, appHref, type GetResult, type StateResult } from "./client";
   import { navigate } from "./navigation";
   import ActivityOverview from "./ActivityOverview.svelte";
   import ActivityImpact from "./ActivityImpact.svelte";
@@ -16,7 +16,9 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
-  import { plural } from "./format";
+  import Time from "./ui/Time.svelte";
+  import { rowLinks } from "./ui/row-links";
+  import { exactDate, number, plural } from "./format";
   import type {
     ActivityOverview as Overview,
     ActivityImpact as Impact,
@@ -253,10 +255,8 @@
         class="muted small"
       >
         {overview.metrics
-          ? `${overview.metrics.window.since.slice(0, 16)} to ${overview.metrics.window.until.slice(0, 16)}, UTC.`
-          : "Metric window unavailable."}{view === "Runs"
-          ? " Improve history shows the latest records across all time."
-          : " Retrieval uses the selected window."}
+          ? `${exactDate(overview.metrics.window.since)} to ${exactDate(overview.metrics.window.until)}`
+          : ""}
       </p>{/if}<ActivityOverview
       mode={view === "Health" ? "health" : view === "Runs" ? "runs" : "usage"}
       data={overview}
@@ -279,13 +279,11 @@
       bind:selectedProcess={impactProcess}
     />{/if}
 {:else if view === "Replay"}<ActivityReplay />
-{:else if shown && view === "Source history" && changes}<h2>Write-target history</h2>
-  <p class="muted">{changes.bundle} · <span class="mono wrap">{changes.path}</span></p>
-  {#if !changes.git}<p class="empty">
-      This write target is not a Git repository. AKM does not retain general manual-edit undo for a non-Git bundle.
-    </p>{:else if changes.error}<p class="notice notice-warn" role="alert">
-      Git could not be read: {changes.error}
-    </p>{:else}<form
+{:else if shown && view === "Source history" && changes}<h2>{changes.bundle}</h2>
+  <p class="mono wrap small muted">{changes.path}</p>
+  {#if !changes.git}<Empty
+      text="This bundle is not a Git repository, so it has no history."
+    />{:else if changes.error}<ErrorBlock title="The history could not load" error={changes.error} />{:else}<form
       class="history-filter"
       role="search"
       aria-label="Filter commits"
@@ -295,55 +293,57 @@
       }}
     >
       <label>Subject, author or path<input type="search" bind:value={historyFilter} /></label><button
-        >Filter history</button
+        class="btn-secondary">Filter history</button
       >
     </form>
     <ol class="commits">
       {#each filteredCommits as commit}<li class="commit">
           <div class="commit-head">
-            <span>{date(commit.time)}</span><strong>{commit.subject}</strong>
+            <strong>{commit.subject}</strong><Time value={commit.time} />
           </div>
           <p class="muted small">
-            <code>{commit.shortSha ?? commit.sha.slice(0, 8)}</code> by {commit.author ?? "Unknown author"}
+            <code>{commit.shortSha ?? commit.sha.slice(0, 8)}</code> by {commit.author ?? "an unnamed author"}
           </p>
           {#if commit.pathCount || commit.paths?.length}<details>
-              <summary>{commit.pathCount ?? commit.paths?.length} changed paths</summary>
+              <summary>{plural(commit.pathCount ?? commit.paths?.length ?? 0, "changed file")}</summary>
               <ul>
                 {#each commit.paths ?? [] as path}<li class="mono wrap">{path}</li>{/each}
               </ul>
               {#if (commit.pathCount ?? 0) > (commit.paths?.length ?? 0)}<p>
-                  {(commit.pathCount ?? 0) - (commit.paths?.length ?? 0)} more paths not included in this response.
+                  And {plural((commit.pathCount ?? 0) - (commit.paths?.length ?? 0), "more file", "more files")}.
                 </p>{/if}
             </details>{/if}
         </li>{/each}
     </ol>
-    {#if !filteredCommits.length}<p class="empty">
-        {changes.commits.length ? "No commits match these filters." : "No commits recorded yet."}
-      </p>{/if}{/if}
+    {#if !filteredCommits.length}<Empty
+        text={changes.commits.length ? "No commits match." : "No commits yet."}
+      />{/if}{/if}
 {/if}
 {#if view === "Usage & retrieval"}<section id="search-gaps" class="search-gaps" aria-labelledby="search-gaps-title">
-    <h2 id="search-gaps-title">Repeated search gaps</h2>
+    <h2 id="search-gaps-title">Searches with no results</h2>
     {#if misses}<p class="muted small">
-        {misses.foundNothing} of {misses.searches} searches returned no results. Review the query and existing material before
-        adding anything.
+        {number(misses.foundNothing)} of {plural(misses.searches, "search", "searches")}. These had no results on more
+        than one day.
       </p>
       {#if repeatedMisses.length}<div class="table-wrap">
-          <table>
-            <caption>Repeated search misses</caption><thead
-              ><tr><th>Query</th><th>Times</th><th>Days</th><th>Last seen</th><th>Next step</th></tr></thead
+          <table {@attach rowLinks}>
+            <caption>Searches with no results on more than one day</caption><thead
+              ><tr><th>Search</th><th class="num">Times</th><th class="num">Days</th><th>Last searched</th></tr></thead
             ><tbody
               >{#each repeatedMisses as miss}<tr
-                  ><th>{miss.query}</th><td>{miss.count}</td><td>{miss.days}</td><td>{date(miss.lastAt)}</td><td
-                    ><a href={appHref(`/library/search?tab=misses&q=${encodeURIComponent(miss.query)}`)}
-                      >Review search gap</a
-                    ></td
+                  ><th
+                    ><a href={appHref(`/library/search?tab=misses&q=${encodeURIComponent(miss.query)}`)}>{miss.query}</a
+                    ></th
+                  ><td class="num">{number(miss.count)}</td><td class="num">{number(miss.days)}</td><td
+                    ><Time value={miss.lastAt} /></td
                   ></tr
                 >{/each}</tbody
             >
           </table>
-        </div>{:else}<p>No query found nothing on more than one day in this window.</p>{/if}{:else}<p class="muted">
-        Search-gap measurements are unavailable.{missesNote ? ` ${missesNote}` : ""}
-      </p>{/if}
+        </div>{:else}<Empty text="No search came back empty on more than one day." />{/if}{:else}<ErrorBlock
+        title="These searches could not load"
+        error={missesNote}
+      />{/if}
   </section>{/if}
 
 <style>

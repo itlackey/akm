@@ -896,10 +896,10 @@
     </details>{/if}
   <div class="view-buttons">
     <button title="Zoom out (−)" aria-label="Zoom out" onclick={() => world && orbit(0, 0, 1 / ZOOM)}
-      ><Icon name="minus" size={14} /></button
+      ><Icon name="minus" /></button
     >
     <button title="Zoom in (+)" aria-label="Zoom in" onclick={() => world && orbit(0, 0, ZOOM)}
-      ><Icon name="plus" size={14} /></button
+      ><Icon name="plus" /></button
     >
     <button class="reset" title="The view back to where the map opens" onclick={reset}>Reset view</button>
   </div>
@@ -951,7 +951,7 @@
     display: flex;
     gap: var(--space-2);
     align-items: center;
-    block-size: 28px;
+    block-size: var(--control-height-small);
     min-block-size: 0;
     margin: 0;
     padding: 0 var(--space-3);
@@ -1007,9 +1007,9 @@
   .view-buttons button {
     display: grid;
     place-items: center;
-    inline-size: 28px;
-    block-size: 28px;
-    min-block-size: 28px;
+    inline-size: var(--control-height-small);
+    block-size: var(--control-height-small);
+    min-block-size: var(--control-height-small);
     padding: 0;
     font: inherit;
     font-size: var(--text-s);

@@ -142,7 +142,7 @@
   {#each nodes as node (node.key)}
     {#if renaming && !node.root && renaming.bundle === node.bundle && renaming.path === node.path}
       <div class="tree-rename" style:padding-left={`${8 + (node.level - 1) * 14}px`}>
-        <Icon name={node.kind === "directory" ? "folder" : "file"} size={16} /><input
+        <Icon name={node.kind === "directory" ? "folder" : "file"} /><input
           aria-label={`New name for ${node.name}`}
           value={node.name}
           use:enterRename={node}
@@ -185,10 +185,9 @@
         <span class="twisty" data-expander aria-hidden="true"
           >{#if node.kind === "directory"}<Icon
               name={tree.expanded.has(node.key) ? "chevron-down" : "chevron-right"}
-              size={14}
             />{/if}</span
         >
-        <Icon name={node.kind === "directory" ? "folder" : "file"} size={16} />
+        <Icon name={node.kind === "directory" ? "folder" : "file"} />
         <span class="node-name">{node.name}</span>{#if node.unavailable}<span
             class="unavailable-dot"
             aria-label="Unavailable"
@@ -267,11 +266,11 @@
   }
   @media (width < 48rem) {
     [role="treeitem"] {
-      min-height: 44px;
+      min-height: var(--target-min);
       font-size: var(--text-s);
     }
     .tree-rename {
-      min-height: 44px;
+      min-height: var(--target-min);
     }
   }
 </style>

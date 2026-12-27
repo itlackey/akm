@@ -46,10 +46,9 @@
     Let akm learn in the background
   </label>
   <p class="field-hint" id="learn-hint">
-    Off unless you turn it on. Learning is akm's own model calls (improving assets, judging, and extracting what a
-    session taught when it ends), and it uses model quota. Turning it on also schedules akm's improve task.
-    {learningRuns(detected) ? `Now: on, ${detected.modelCalls.description.replace(/\.$/, "")}.` : "Now: off."}
-    {library ? "" : "Create your library first. Until then this cannot be changed."}
+    akm improves your assets and learns from finished sessions. This uses your model quota.
+    {learningRuns(detected) ? `On now: ${detected.modelCalls.description.replace(/\.$/, "")}.` : ""}
+    {library ? "" : "Create your library first."}
   </p>
   {#if plan.on}
     <fieldset class="learn-where">
@@ -63,12 +62,12 @@
           aria-describedby="learn-where-internal-hint"
           onchange={() => (where = "internal")}
         />
-        akm itself (a model connection)
+        akm, with a model connection
       </label>
       <p class="field-hint" id="learn-where-internal-hint">
         {hasConnection
-          ? `akm calls a model through ${detected.connection ? `its connection "${detected.connection}"` : "the connection below"}, not through an agent program.`
-          : "Not available yet: akm has no model connection. Enter one below, or choose an agent."}
+          ? `Uses ${detected.connection ? `the connection “${detected.connection}”` : "the connection below"}.`
+          : "Enter a model connection below first."}
       </p>
       {#each allowed as card (card.id)}
         <label class="check-label">
@@ -82,18 +81,12 @@
           {card.name}
         </label>
         <p class="field-hint" id="learn-where-{card.id}-hint">
-          akm runs {card.name} for this: {card.learning.note}.{card.learning.readOnly === false
-            ? " Choose it only if you accept that."
-            : ""}
+          {card.learning.note}.
         </p>
       {/each}
     </fieldset>
     <fieldset class="learn-where">
-      <legend
-        >{detected.connection
-          ? `Change the connection "${detected.connection}" (optional)`
-          : "A model connection for akm itself"}</legend
-      >
+      <legend>{detected.connection ? `Change the connection “${detected.connection}”` : "Model connection"}</legend>
       <div class="learn-field">
         <label for="learn-endpoint">Endpoint</label>
         <input id="learn-endpoint" type="url" placeholder="http://localhost:11434/v1" bind:value={endpoint} />
@@ -108,10 +101,10 @@
           aria-describedby="learn-model-hint"
           bind:value={model}
         />
-        <p class="field-hint" id="learn-model-hint">A model name the endpoint serves.</p>
+        <p class="field-hint" id="learn-model-hint">The name the endpoint uses for the model.</p>
       </div>
       <div class="learn-field">
-        <label for="learn-key">API key variable (optional)</label>
+        <label for="learn-key">API key variable</label>
         <input
           id="learn-key"
           type="text"
@@ -121,8 +114,7 @@
         />
       </div>
       <p class="field-hint" id="learn-key-hint">
-        Give the name of the environment variable that holds the key, never the key itself. akm reads it from the
-        environment each time it starts.
+        The environment variable that holds the key. Leave it empty if the endpoint needs no key.
       </p>
     </fieldset>
   {/if}

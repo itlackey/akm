@@ -6,11 +6,16 @@
 
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
-  import { api, apiState, appHref, date } from "./client";
+  import { api, apiState, appHref } from "./client";
   import { navigate } from "./navigation";
   import ActivityChart from "./ActivityChart.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Time from "./ui/Time.svelte";
   import { verticalBars, lines, stepLine } from "./ui/chart-view.js";
-  import { number, percent, outcomeClasses } from "./activity-presenter";
+  import { outcomeClasses } from "./activity-presenter";
+  import { exactDate, number, percent, plural } from "./format";
   import type { ActivityImpact, ActivityRetrieval } from "./activity-types";
   import type { Proposal } from "./types";
   let {
@@ -118,9 +123,9 @@
   }
   const harmLabels: Record<string, string> = {
     reverted: "Reverted",
-    reopened: "Rejection reopened",
-    "risky-retirement": "Retired with a risk flagged",
-    "flag-after-change": "Flag after a change",
+    reopened: "Rejected, then opened again",
+    "risky-retirement": "Archived with a risk noted",
+    "flag-after-change": "Negative feedback after a change",
   };
   async function inspect(source: string, week: string, kind = "") {
     drillTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -154,33 +159,22 @@
   });
 </script>
 
-{#if !impact.available}<div class="empty">
-    <h2>Improve measurements unavailable</h2>
-    <p>No readable state database was found. This is not a measured zero.</p>
-  </div>{:else}
+{#if !impact.available}<Empty text="akm has not recorded any improve runs yet." />{:else}
   <p class="impact-summary">
-    <strong>{impact.since === "365d" ? "Last year" : "Last 90 days"}:</strong>
-    {number(impact.summary.kept)} kept · {number(impact.summary.reverted)} reverted · {number(impact.summary.flags)} flags
-    after a change · {number(impact.summary.tokens)} reported tokens. Token coverage: {percent(
-      impact.summary.tokenCoverage,
-    )}.
-    {#if !impact.usageComplete}Flags and the found and negative counts cover usage only from {date(impact.usageSince)}:
-      akm purges older usage, so earlier flags and counts are not recorded, not zero.{/if}
-  </p>
-  <p class="measurement-note">
-    Weeks start Monday, UTC. Kept means accepted and not reverted. Flags are negative feedback within 14 days. These are
-    observed signals, not proof of causation.
+    {number(impact.summary.kept)} kept, {number(impact.summary.reverted)} reverted, {number(impact.summary.flags)} with negative
+    feedback within 14 days.
+    {#if !impact.usageComplete}Feedback is recorded from {exactDate(impact.usageSince)}.{/if}
   </p>
   {#if impact.errors}<div class="notice notice-warn" role="status">
-      <h2>Partial measurements</h2>
+      <h2>Some of this page could not load</h2>
       <ul>
         {#each Object.entries(impact.errors) as [name, error]}<li>
-            {name}: {error}. Dependent figures may be incomplete.
+            {name}: {error}
           </li>{/each}
       </ul>
     </div>{/if}
   <nav class="impact-links" aria-label="Improve sections" data-sveltekit-reset="false">
-    {#each [["outcomes", "Outcomes"], ["search", "Retrieval after changes"], ["flow", "Review flow"], ["library", "Library"], ["harm", "Harm log"], ["cost", "Cost"], ["changed", "Changed assets"], ["judge", "Judge and you"]] as [id, label]}<a
+    {#each [["outcomes", "Outcomes"], ["search", "Search after changes"], ["flow", "Review flow"], ["library", "Library"], ["harm", "Reverted or flagged"], ["cost", "Model calls"], ["changed", "Changed assets"], ["judge", "Judge and you"]] as [id, label]}<a
         href={appHref(`/activity/improve?since=${impact.since}&anchor=${id}`)}>{label}</a
       >{/each}
   </nav>
@@ -190,11 +184,11 @@
         id="impact-weekly-outcomes"
         heading="Decisions by week"
         legend={outcomeClasses.map((item, index) => ({ name: item.label, index: [0, 2, 4, 1, 3][index] }))}
-        description="Select a nonzero segment or table value to inspect its proposals. Decisions are not a quality score."
+        description="Select a segment to see its changes."
         option={weeklyOption}
         empty={weeklyOutcomes.some((row) => outcomeClasses.some((item) => row[item.key] > 0))
           ? ""
-          : "No decisions recorded for this process in this window."}
+          : "No decisions by this process in this period."}
         onSelect={inspectMark}
       >
         {#snippet controls()}<label class="process-control"
@@ -203,15 +197,15 @@
             ></label
           >{/snippet}
         <table>
-          <caption>Weekly decisions for the selected process</caption><thead
+          <caption>Decisions by week</caption><thead
             ><tr
-              ><th>Week of</th>{#each outcomeClasses as item}<th>{item.label}</th>{/each}</tr
+              ><th>Week of</th>{#each outcomeClasses as item}<th class="num">{item.label}</th>{/each}</tr
             ></thead
           ><tbody
             >{#each weeklyOutcomes as row}<tr
-                ><th>{row.week}</th>{#each outcomeClasses as item}<td
+                ><th>{row.week}</th>{#each outcomeClasses as item}<td class="num"
                     >{#if row[item.key] > 0}<button
-                        class="btn-secondary"
+                        class="btn-link"
                         aria-label={`${item.label}: ${row[item.key]}, ${activeProcess}, ${row.week}`}
                         onclick={() => inspect(activeProcess, row.week, item.key)}>{row[item.key]}</button
                       >{:else}0{/if}</td
@@ -219,7 +213,6 @@
               >{/each}</tbody
           >
         </table>
-        {#if !weeklyOutcomes.length}<p>No weekly decisions recorded for this process.</p>{/if}
       </ActivityChart>
       <section class="process-comparison" aria-label="Compare all process totals">
         <ActivityChart
@@ -230,8 +223,8 @@
             process.weeks.some((row) => outcomeClasses.some((item) => row[item.key] > 0)),
           )
             ? ""
-            : "No decisions recorded in this window."}
-          description="Decisions by improvement process, preserving the judge, human and unrecorded decider distinctions. Reverted is not kept."
+            : "No decisions in this period."}
+          description="All decisions, by process."
           option={() =>
             verticalBars(
               (impact.outcomes ?? []).map((process) => process.source),
@@ -247,17 +240,18 @@
             )}
         >
           <table>
-            <caption>Decision outcomes by process and week</caption><thead
+            <caption>Decisions by process and week</caption><thead
               ><tr
-                ><th>Process</th><th>Week of</th>{#each outcomeClasses as item}<th>{item.label}</th>{/each}</tr
+                ><th>Process</th><th>Week of</th>{#each outcomeClasses as item}<th class="num">{item.label}</th
+                  >{/each}</tr
               ></thead
             ><tbody
               >{#each outcomeRows as row}<tr
                   ><th>{row.source}</th><td
-                    ><button class="btn-secondary" onclick={() => inspect(row.source, row.week)}>{row.week}</button></td
-                  >{#each outcomeClasses as item}<td
+                    ><button class="btn-link" onclick={() => inspect(row.source, row.week)}>{row.week}</button></td
+                  >{#each outcomeClasses as item}<td class="num"
                       >{#if row[item.key]}<button
-                          class="btn-secondary"
+                          class="btn-link"
                           aria-label={`${item.label}: ${row[item.key]}, ${row.source}, ${row.week}`}
                           onclick={() => inspect(row.source, row.week, item.key)}>{row[item.key]}</button
                         >{:else}0{/if}</td
@@ -265,7 +259,6 @@
                 >{/each}</tbody
             >
           </table>
-          {#if !outcomeRows.length}<p>No proposals decided in this window.</p>{/if}
         </ActivityChart>
       </section>
       {#if drill}<section
@@ -273,13 +266,18 @@
           class="drill-panel"
           tabindex="-1"
           bind:this={drillPanel}
-          aria-label="Decision proposal details"
+          aria-label="Decided changes"
           aria-live="polite"
         >
-          <h3>{drill.source}, week of {drill.week}{drill.kind ? `, ${drill.kind}` : ""}</h3>
-          {#if drilling}<p role="status">Loading matching proposals…</p>{:else if drillError}<p role="alert">
-              {drillError}
-            </p>{:else}<p class="muted small">Up to 50 matching proposals, not an exhaustive inventory.</p>
+          <h3>
+            {drill.source}, week of {drill.week}{drill.kind
+              ? `, ${outcomeClasses.find((item) => item.key === drill?.kind)?.label.toLowerCase() ?? drill.kind}`
+              : ""}
+          </h3>
+          {#if drilling}<Loading label="Loading the changes…" />{:else if drillError}<ErrorBlock
+              title="The changes could not load"
+              error={drillError}
+            />{:else}
             <ul class="change-list">
               {#each proposals as proposal}<li>
                   <a href={appHref(proposalHref(proposal.id, true))}>{proposal.ref}</a><span>{proposal.status}</span><a
@@ -287,10 +285,9 @@
                   >
                 </li>{/each}
             </ul>
-            {#if !proposals.length}<p>No matching proposals.</p>{/if}{/if}<button
-            class="btn-secondary"
-            onclick={closeDrill}>Close decision details</button
-          >
+            {#if !proposals.length}<Empty text="No changes match." />{:else if proposals.length === 50}<p class="muted">
+                Showing the first 50.
+              </p>{/if}{/if}<button class="btn-secondary" onclick={closeDrill}>Close</button>
         </section>{/if}
     </section>
     <section id="search">
@@ -298,11 +295,11 @@
         <ActivityChart
           id="impact-search"
           legend={[
-            { name: "Searches that found something", index: 0 },
-            { name: "Improve changes kept", index: 0, marker: true },
+            { name: "Searches with results", index: 0 },
+            { name: "Change kept", index: 0, marker: true },
           ]}
           heading="Did improve help search?"
-          description={`Rolling ${rolling.windowDays}-day share of searches that returned something over ${rolling.days} days. Requires ${rolling.minimumSearches} searches. Visible percent axis: ${floor}% to 100%. Markers show days when changes were kept; retrieval does not measure answer correctness.`}
+          description={`Share of searches with results over the last ${rolling.windowDays} days. A mark is a day a change was kept.`}
           option={(token) => ({
             xAxis: {
               type: "category",
@@ -311,7 +308,7 @@
             },
             yAxis: {
               type: "value",
-              name: "Found something",
+              name: "With results",
               min: floor,
               max: 100,
               axisLabel: { formatter: "{value}%" },
@@ -319,7 +316,7 @@
             series: [
               {
                 type: "line",
-                name: "Searches that found something",
+                name: "Searches with results",
                 connectNulls: false,
                 symbol: "none",
                 lineStyle: { width: 2.5 },
@@ -328,7 +325,7 @@
               },
               {
                 type: "bar",
-                name: "Improve changes kept",
+                name: "Change kept",
                 silent: true,
                 barWidth: 2,
                 z: 1,
@@ -339,22 +336,22 @@
           })}
         >
           <table>
-            <caption>Rolling retrieval figures</caption><thead
-              ><tr><th>UTC day</th><th>Found something</th><th>Change kept</th></tr></thead
+            <caption>Searches with results by day</caption><thead
+              ><tr><th>Day (UTC)</th><th class="num">With results</th><th>Change kept</th></tr></thead
             ><tbody
               >{#each rolling.labels as day, i}<tr
-                  ><th>{day}</th><td>{rolling.rates[i] === null ? "Insufficient searches" : `${rolling.rates[i]}%`}</td
+                  ><th>{day}</th><td class="num">{rolling.rates[i] === null ? "No data" : `${rolling.rates[i]}%`}</td
                   ><td>{marked.has(day) ? "Yes" : "No"}</td></tr
                 >{/each}</tbody
             >
           </table>
         </ActivityChart>{:else}<section class="chart-card">
           <h2>Did improve help search?</h2>
-          <p>
-            {retrieval
-              ? "Too few searches to show a rolling trend."
-              : `Search measurements unavailable.${retrievalNote ? ` ${retrievalNote}` : ""}`}
-          </p>
+          <Empty
+            text={retrieval
+              ? "Not enough searches yet to show a trend."
+              : `This could not load.${retrievalNote ? ` ${retrievalNote}` : ""}`}
+          />
         </section>{/if}
     </section>
     <section id="flow">
@@ -362,7 +359,7 @@
       <ActivityChart
         id="impact-waiting"
         heading="Waiting for review"
-        description="Proposals still waiting at each week’s end."
+        description="At the end of each week."
         height="short"
         option={() =>
           stepLine(
@@ -371,34 +368,37 @@
             { name: "Waiting for review", unit: "Waiting" },
           )}
         ><table>
-          <caption>Weekly queue size</caption><thead><tr><th>Week</th><th>Waiting at end</th></tr></thead><tbody
-            >{#each flow as row}<tr><th>{row.week}</th><td>{row.waiting}</td></tr>{/each}</tbody
+          <caption>Waiting for review by week</caption><thead><tr><th>Week</th><th class="num">Waiting</th></tr></thead
+          ><tbody
+            >{#each flow as row}<tr><th>{row.week}</th><td class="num">{number(row.waiting)}</td></tr>{/each}</tbody
           >
         </table></ActivityChart
       >
       <ActivityChart
         id="impact-review-rate"
         legend={[
-          { name: "Made", index: 0 },
+          { name: "Suggested", index: 0 },
           { name: "Decided", index: 2 },
         ]}
-        heading="Made and decided each week"
+        heading="Suggested and decided each week"
         height="short"
         option={() =>
           lines(
             flow.map((row) => row.week.slice(5)),
             [
-              { name: "Made", data: flow.map((row) => row.created), colorIndex: 0 },
+              { name: "Suggested", data: flow.map((row) => row.created), colorIndex: 0 },
               { name: "Decided", data: flow.map((row) => row.decided), colorIndex: 2 },
             ],
-            "Proposals",
+            "Suggested changes",
           )}
         ><table>
-          <caption>Review throughput</caption><thead
-            ><tr><th>Week</th><th>Made</th><th>Decided</th><th>Waiting</th></tr></thead
+          <caption>Suggested and decided by week</caption><thead
+            ><tr><th>Week</th><th class="num">Suggested</th><th class="num">Decided</th><th class="num">Waiting</th></tr
+            ></thead
           ><tbody
             >{#each flow as row}<tr
-                ><th>{row.week}</th><td>{row.created}</td><td>{row.decided}</td><td>{row.waiting}</td></tr
+                ><th>{row.week}</th><td class="num">{number(row.created)}</td><td class="num">{number(row.decided)}</td
+                ><td class="num">{number(row.waiting)}</td></tr
               >{/each}</tbody
           >
         </table></ActivityChart
@@ -408,48 +408,42 @@
       {#if library.filter((row) => row.entries !== null).length >= 2}<ActivityChart
           id="impact-library-size"
           heading="How has the library changed?"
-          description="Assets at each week’s end. Missing index snapshots remain gaps, not zero assets."
+          description="Assets at the end of each week."
           height="short"
           option={libraryOption}
           ><table>
-            <caption>Library snapshots</caption><thead><tr><th>Week</th><th>Assets</th></tr></thead><tbody
-              >{#each library as row}<tr
-                  ><th>{row.week}</th><td>{row.entries === null ? "Not recorded" : number(row.entries)}</td></tr
+            <caption>Assets by week</caption><thead><tr><th>Week</th><th class="num">Assets</th></tr></thead><tbody
+              >{#each library as row}<tr><th>{row.week}</th><td class="num">{number(row.entries)}</td></tr
                 >{/each}</tbody
             >
           </table></ActivityChart
         >{:else}<section class="chart-card">
           <h2>How has the library changed?</h2>
-          <p>Two or more index snapshots in this window are needed to draw the library-size line.</p>
+          <Empty text="Not enough weeks yet to show a trend." />
         </section>{/if}
     </section>
     <section id="harm" class="chart-card">
-      <h2>Harm log{impact.harm?.length ? ` (${impact.harm.length})` : ""}</h2>
-      <p class="muted small">
-        Reversions, reopened rejections, flagged retirements and negative feedback after a change. These records are
-        never collapsed.
-      </p>
+      <h2>Reverted or flagged</h2>
       {#if impact.harm?.length}<ul class="change-list">
           {#each impact.harm as item}<li>
               <strong>{harmLabels[item.kind] ?? item.kind}</strong><a
                 class="mono wrap"
                 href={appHref(assetHref(item.ref))}>{item.ref}</a
-              ><span>{item.detail} · {date(item.at)}</span>{#if item.proposalId}<a
-                  href={appHref(proposalHref(item.proposalId))}>Review proposal</a
+              ><span>{item.detail}</span><Time value={item.at} />{#if item.proposalId}<a
+                  href={appHref(proposalHref(item.proposalId))}>Open the change</a
                 >{/if}
             </li>{/each}
-        </ul>{:else}<p>
-          No harm signals recorded in this window. Checked {number(impact.summary.checked)} decisions; absence of a flag is
-          not proof of correctness.
-        </p>{/if}
+        </ul>{:else}<Empty
+          text={`Nothing was reverted or flagged. ${plural(impact.summary.checked ?? 0, "decision")} checked.`}
+        />{/if}
     </section>
     <section id="cost">
       <ActivityChart
         id="impact-cost"
         legend={processes.map((name, index) => ({ name, index: index % 5 }))}
-        heading="What does improve cost?"
-        empty={costCalls ? "" : "No model calls recorded in this window."}
-        description={`${costCalls} model calls; ${reportedCalls} calls reported tokens. Unreported tokens are unknown, not zero. Tokens are not money.`}
+        heading="Model calls"
+        empty={costCalls ? "" : "No model calls in this period."}
+        description={`${plural(costCalls, "call")}. Tokens are known for ${number(reportedCalls)}.`}
         option={() =>
           verticalBars(
             cost.map((row) => row.week.slice(5)),
@@ -462,65 +456,66 @@
             "Calls",
           )}
         ><table>
-          <caption>Calls and reported tokens by week</caption><thead
+          <caption>Model calls by week</caption><thead
             ><tr
-              ><th>Week</th><th>Calls</th><th>Tokens</th><th>Calls reporting tokens</th>{#each processes as process}<th
-                  >{process}</th
-                >{/each}</tr
+              ><th>Week</th><th class="num">Calls</th><th class="num">Tokens</th><th class="num">Calls with tokens</th
+              >{#each processes as process}<th class="num">{process}</th>{/each}</tr
             ></thead
           ><tbody
             >{#each cost as row}<tr
-                ><th>{row.week}</th><td>{row.calls}</td><td
-                  >{row.usageCalls ? number(row.tokens) : row.calls ? "Not reported" : "0 (no calls)"}</td
-                ><td>{row.usageCalls} / {row.calls}</td>{#each processes as process}<td
+                ><th>{row.week}</th><td class="num">{number(row.calls)}</td><td class="num"
+                  >{row.usageCalls ? number(row.tokens) : row.calls ? "No data" : "0"}</td
+                ><td class="num">{number(row.usageCalls)}</td>{#each processes as process}<td class="num"
                     >{row.byProcess[process] ?? 0}</td
                   >{/each}</tr
               >{/each}</tbody
           >
         </table>
-        {#if !costCalls}<p>No model calls recorded in this window.</p>{/if}</ActivityChart
-      >
+      </ActivityChart>
     </section>
     <section id="changed" class="chart-card">
       <h2>Changed assets, before and after</h2>
-      <p class="measurement-note">
-        Found and negatively rated in the 28 days before/after a change. Changes under 28 days old are partial. These
-        are observations, not causal attribution.
-      </p>
+      <p class="muted">How often each asset was found and rated down in the 28 days before and after a change.</p>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This horizontally scrolling table needs keyboard access.) -->
       <div class="table-wrap" role="region" aria-label="Changed assets, before and after" tabindex="0">
         <table>
-          <caption>Changed-asset follow-up</caption><thead
+          <caption>Changed assets, before and after</caption><thead
             ><tr
-              ><th>Asset</th><th>Process</th><th>Changed</th><th>Found before → after</th><th
-                >Negative before → after</th
-              ><th>After coverage</th></tr
+              ><th>Asset</th><th>Process</th><th>Changed</th><th class="num">Found before</th><th class="num"
+                >Found after</th
+              ><th class="num">Negative before</th><th class="num">Negative after</th><th class="num">Days after</th
+              ></tr
             ></thead
           ><tbody
             >{#each impact.changedAssets ?? [] as item}<tr
                 ><th><a class="wrap" href={appHref(assetHref(item.ref))}>{item.ref}</a></th><td>{item.source}</td><td
-                  >{date(item.decidedAt)}{item.outcome === "reverted" ? " · Reverted" : ""}</td
-                ><td>{item.beforeComplete ? item.before.hits : "Not recorded"} → {item.after.hits}</td><td
-                  >{item.beforeComplete ? item.before.negative : "Not recorded"} → {item.after.negative}</td
-                ><td>{item.complete ? "28 days" : `${item.afterDays} days so far (partial)`}</td></tr
+                  ><Time value={item.decidedAt} />{item.outcome === "reverted" ? ", reverted" : ""}</td
+                ><td class="num">{number(item.beforeComplete ? item.before.hits : null)}</td><td class="num"
+                  >{number(item.after.hits)}</td
+                ><td class="num">{number(item.beforeComplete ? item.before.negative : null)}</td><td class="num"
+                  >{number(item.after.negative)}</td
+                ><td class="num">{item.complete ? 28 : item.afterDays}</td></tr
               >{/each}</tbody
           >
         </table>
       </div>
-      {#if !impact.changedAssets?.length}<p>No changes kept in this window.</p>{/if}
+      {#if !impact.changedAssets?.length}<Empty text="No changes were kept in this period." />{/if}
     </section>
     <section id="judge" class="chart-card">
       <h2>Judge and you</h2>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This horizontally scrolling table needs keyboard access.) -->
-      <div class="table-wrap" role="region" aria-label="Decider outcomes" tabindex="0">
+      <div class="table-wrap" role="region" aria-label="Decisions by the judge and by you" tabindex="0">
         <table>
-          <caption>Decider outcomes</caption><thead
-            ><tr><th>Decided by</th><th>Accepted</th><th>Rejected</th><th>Later reverted</th><th>Kept</th></tr></thead
+          <caption>Decisions by the judge and by you</caption><thead
+            ><tr
+              ><th>Decided by</th><th class="num">Accepted</th><th class="num">Rejected</th><th class="num">Reverted</th
+              ><th class="num">Kept</th></tr
+            ></thead
           ><tbody
             >{#each Object.entries(impact.judgeAndYou ?? {}) as [who, row]}<tr
-                ><th>{who === "judge" ? "The judge" : who === "you" ? "You" : "Decider not recorded"}</th><td
-                  >{row.accepted}</td
-                ><td>{row.rejected}</td><td>{row.reverted}</td><td
+                ><th>{who === "judge" ? "The judge" : who === "you" ? "You" : "Not recorded"}</th><td class="num"
+                  >{number(row.accepted)}</td
+                ><td class="num">{number(row.rejected)}</td><td class="num">{number(row.reverted)}</td><td class="num"
                   >{row.accepted + row.rejected + row.reverted
                     ? percent(row.accepted / (row.accepted + row.rejected + row.reverted))
                     : "No decisions"}</td
@@ -529,7 +524,7 @@
           >
         </table>
       </div>
-      {#if !Object.keys(impact.judgeAndYou ?? {}).length}<p>No decisions recorded.</p>{/if}
+      {#if !Object.keys(impact.judgeAndYou ?? {}).length}<Empty text="No decisions yet." />{/if}
     </section>
   </div>
 {/if}
@@ -544,12 +539,6 @@
   .process-comparison {
     margin-top: var(--space-6);
   }
-  .measurement-note {
-    color: var(--muted);
-    font-size: var(--text-xs);
-    max-width: 85ch;
-    line-height: 1.6;
-  }
   .impact-links {
     display: flex;
     flex-wrap: wrap;
@@ -560,19 +549,23 @@
     display: grid;
     gap: var(--space-6);
   }
-  .table-wrap {
-    overflow-x: auto;
+  .change-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .change-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-4);
+    padding-block: var(--space-3);
+    border-block-end: 1px solid var(--border);
   }
   .drill-panel {
     border: 1px solid var(--border);
     background: var(--surface);
     border-radius: var(--radius);
     padding: var(--space-4);
-  }
-  .change-list li {
-    flex-wrap: wrap;
-  }
-  .impact-summary {
-    line-height: 1.8;
   }
 </style>

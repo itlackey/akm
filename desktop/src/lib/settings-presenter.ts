@@ -6,7 +6,6 @@ import type { GetResult } from "./client";
 
 export type SettingsBundleResponse = GetResult<"/bundles">;
 export type SettingsBundle = SettingsBundleResponse["bundles"][number];
-export type SettingsIndex = SettingsBundleResponse["index"];
 export type SettingsConfig = GetResult<"/config">;
 export type FieldKind = "text" | "number" | "url" | "boolean" | "list" | "select";
 export interface SettingsField {
@@ -38,16 +37,15 @@ export function valueAt(config: Record<string, unknown>, key: string): unknown {
 export function fieldText(value: unknown, kind: FieldKind = "text"): string {
   return value == null ? "" : kind === "list" ? (Array.isArray(value) ? value.join(", ") : "") : String(value);
 }
+/** Where a value in use comes from, for the table of all settings. */
 export function provenance(source: string | null | undefined): string {
-  return source === "default"
-    ? "Default"
-    : source === "file"
-      ? "Set in config.json"
-      : source?.startsWith("extends:")
-        ? `Inherited from ${source.slice(8)}`
-        : source === null
-          ? "Source not recorded"
-          : (source ?? "Not set yet");
+  return source?.startsWith("extends:")
+    ? `Inherited from ${source.slice(8)}`
+    : source === "default"
+      ? "akm's default"
+      : source === "file"
+        ? "config.json"
+        : (source ?? "Not recorded");
 }
 export function configurationChanges(
   fields: SettingsField[],

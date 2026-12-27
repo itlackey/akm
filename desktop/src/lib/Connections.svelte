@@ -185,9 +185,8 @@
                   <td class="mono wrap">{typeof value === "string" ? value : value.model}</td>
                   <td class="mono wrap"
                     >{typeof value === "string"
-                      ? "—"
-                      : optionsText(Object.fromEntries(Object.entries(value).filter(([k]) => k !== "model"))) ||
-                        "—"}</td
+                      ? ""
+                      : optionsText(Object.fromEntries(Object.entries(value).filter(([k]) => k !== "model"))) || ""}</td
                   >
                 </tr>{/each}
             </tbody>

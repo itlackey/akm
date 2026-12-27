@@ -15,8 +15,8 @@ export const OUTCOMES: Outcome[] = ["completed", "failed", "terminated", "unknow
 export const OUTCOME_LABEL: Record<Outcome, string> = {
   completed: "Completed",
   failed: "Failed",
-  terminated: "Terminated",
-  unknown: "Unknown",
+  terminated: "Stopped",
+  unknown: "No result",
 };
 
 /** One kind of run and how its recorded runs ended, for the summary above the timeline. */

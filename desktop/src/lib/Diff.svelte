@@ -12,7 +12,7 @@
     before = "",
     after = "",
     beforeLabel = "Current",
-    afterLabel = "Proposed",
+    afterLabel = "Suggested",
     unified = "",
     truncated = false,
     redacted = false,
@@ -43,9 +43,9 @@
 </script>
 
 <section class="change-preview" aria-label={`${beforeLabel} compared with ${afterLabel}`}>
-  {#if beforeLabel !== "Current" || afterLabel !== "Proposed"}<p class="muted small">
-      {comparing ? "First asset" : "Current"}: {beforeLabel} · {comparing ? "Second asset" : "Proposed"}: {afterLabel}
+  {#if beforeLabel !== "Current" || afterLabel !== "Suggested"}<p class="muted small">
+      {comparing ? "First asset" : "Current"}: {beforeLabel}<br />{comparing ? "Second asset" : "Suggested"}: {afterLabel}
     </p>{/if}
-  {#if redacted}<p class="notice notice-warn">Sensitive values are hidden. No source text is displayed.</p>{/if}
+  {#if redacted}<p class="notice notice-warn">Sensitive values are hidden.</p>{/if}
   <div use:render={{ before, after, unified, truncated, redacted }}></div>
 </section>

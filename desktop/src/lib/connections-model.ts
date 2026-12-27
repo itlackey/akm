@@ -220,13 +220,13 @@ export function connectionChange(name: string, entry: ConnectionEntry) {
   return { name: name.trim(), entry };
 }
 
-/** `Models fast, balanced, reasoning, +2 · Key $OPENAI_API_KEY` for a list row. */
+/** "fast, balanced, reasoning and 2 more. Key from $OPENAI_API_KEY" for a list row. */
 export function connectionSummary(row: ConnectionEntry): string {
   const aliases = Object.keys(row.models ?? {});
   const models = aliases.length
-    ? `Models ${aliases.slice(0, 3).join(", ")}${aliases.length > 3 ? `, +${aliases.length - 3}` : ""}`
+    ? `${aliases.slice(0, 3).join(", ")}${aliases.length > 3 ? ` and ${aliases.length - 3} more` : ""}`
     : "No models";
-  return `${models} · ${row.apiKey ? `Key ${row.apiKey}` : "No key"}`;
+  return `${models}. ${row.apiKey ? `Key from ${row.apiKey}` : "No key"}`;
 }
 
 /** The sentence under the intro, or a warning, for akm's default rule: the one named `default`, else the only one. */
@@ -261,8 +261,8 @@ export function deletionImpact(
       defaultName !== row.name
         ? ""
         : rest.length === 1
-          ? `It is the default connection, used by model work that names none. Afterwards ${rest[0]} becomes the default (the only connection left).`
-          : "It is the default connection, used by model work that names none. Afterwards no connection is the default, so that work runs on the default harness, if one is set.",
+          ? `It is the default connection. ${rest[0]} becomes the default.`
+          : "It is the default connection. Work that uses the default will run on your agent, if one is set.",
     inherited: false,
   };
 }

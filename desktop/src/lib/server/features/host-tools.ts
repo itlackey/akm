@@ -224,7 +224,7 @@ export const runHost: Run = (file, args, { env, home, timeout = 30_000 }) =>
 function json(text: string): Loose {
   const value = JSON.parse(text);
   // AKM's normal JSON is the payload; tolerate an explicitly enveloped response.
-  if (value?.ok === false) throw new Error("AKM reported a failed operation.");
+  if (value?.ok === false) throw new Error("akm reported a failure.");
   return value?.data ?? value;
 }
 
@@ -329,7 +329,7 @@ export class HostTools {
             run: (args) => this.invoke(harness.path as string, args, env),
           });
           if (harnessId === "codex" && harness.plugin.state === "installed")
-            harness.plugin.note = "Review the AKM hooks in Codex /hooks. Installation does not approve them.";
+            harness.plugin.note = "Run /hooks in Codex and trust the akm hooks.";
           if (harnessId === "opencode") harness.major = Number(harness.version?.split(".")[0]);
         } catch (error) {
           harness.plugin = {
@@ -363,7 +363,7 @@ export class HostTools {
     if (this.pending) throw new Error("A software operation is already running.");
     if (action !== "check" && this.state.unsettled)
       throw new Error(
-        `The earlier ${this.state.unsettled} was stopped, and its installer may still be running. Use Check CLI & plugins to confirm what it left before trying again.`,
+        `The last installation was stopped and may still be running. Check for updates before you try again.`,
       );
     if (action !== "check" && process.send) process.send({ type: "desktop-host-operation", busy: true });
     this.state.phase = action;
@@ -383,7 +383,7 @@ export class HostTools {
         if (action === "install-cli") await this.installCli(env, options);
         if (action === "upgrade-cli") {
           if (!this.state.cli?.runnable || !this.state.cli.path)
-            throw new SoftwareError("Install a working CLI first.");
+            throw new SoftwareError("Install akm first.");
           const flags = ["--channel", await channelOf(env)];
           await this.verifyTarget(env, flags, options.checkUpgrade);
           this.state.command = ["akm upgrade", ...flags, "--format json"].join(" ");
@@ -391,7 +391,7 @@ export class HostTools {
           // Summarize only lifecycle fields, not complete migration/file payloads.
           this.state.upgrade = upgraded;
           this.state.action = { command: this.state.command, upgrade: upgraded };
-          this.state.receipt = "Native AKM upgrade completed. The bundled desktop engine is unchanged.";
+          this.state.receipt = "akm and its plugins are updated.";
         }
         if (action === "install-plugin")
           await this.installPlugin(harness as string, await channelOf(env), env, options);
@@ -415,7 +415,7 @@ export class HostTools {
           } catch (error) {
             if (action === "check") throw error;
             // The change itself went through; only looking again failed.
-            this.state.error = "The change completed, but checking the result afterwards failed.";
+            this.state.error = "The change was made, but the check after it failed.";
             this.state.errorDetail = errorDetail(error);
             return;
           } finally {
@@ -446,12 +446,12 @@ export class HostTools {
   /** The channel with no saved choice: the one akm reports the installed CLI follows, from a check that names no channel. */
   async followedChannel(env: Env): Promise<"latest" | "next"> {
     const cli = this.state.cli;
-    if (!cli?.runnable || !cli.path) throw new SoftwareError("Install AKM and the harness first.");
+    if (!cli?.runnable || !cli.path) throw new SoftwareError("Install akm and the agent first.");
     const { currentChannel } = summarizeUpgrade(
       json(await this.invoke(cli.path, ["upgrade", "--check", "--format", "json"], env, 120_000)),
     );
     if (currentChannel !== "latest" && currentChannel !== "next")
-      throw new SoftwareError("akm did not report which channel the CLI follows, so no channel was chosen.");
+      throw new SoftwareError("akm did not say which releases it follows, so nothing was changed.");
     return currentChannel;
   }
   /** Run `akm upgrade`; a nonzero exit still carries akm's own result, so its lifecycle fields are kept. */
@@ -501,23 +501,23 @@ export class HostTools {
       );
     } catch {
       throw new SoftwareError(
-        "Could not check which release the update would install, so nothing was changed. Check the connection, then use Check CLI & plugins and try again.",
+        "Nothing was changed, because the new version could not be looked up. Check the network connection, then check for updates again.",
       );
     }
     this.state.upgrade = summary;
     const decision = checkUpgrade(summary);
     if (decision === "unknown")
       throw new SoftwareError(
-        "The release the update would install could not be verified, so nothing was changed. Use Check CLI & plugins and try again.",
+        "Nothing was changed, because the new version could not be verified. Check for updates and try again.",
       );
     if (decision === "held")
       throw new SoftwareError(
-        `Update AKM Desktop first. The CLI would upgrade to ${summary.latestVersion}, past the engine built into this app.`,
+        `Update AKM Desktop first. akm ${summary.latestVersion} is newer than this app can use.`,
       );
   }
   async installCli(env: Env, options: StartOptions) {
     if (!["linux", "darwin", "win32"].includes(this.platform))
-      throw new SoftwareError("This build supports host installation on Linux, macOS and Windows.");
+      throw new SoftwareError("akm can be installed from here on Linux, macOS and Windows.");
     const windows = this.platform === "win32";
     // The official installer verifies the release checksum and installs a
     // standalone binary. No Node/Bun prerequisite, npm-global shadow copy or sudo.
@@ -528,7 +528,7 @@ export class HostTools {
     // Never overwrite an install Desktop did not make: one elsewhere belongs to the installer that put it there.
     if (detected?.installed && !this.state.cliManaged)
       throw new SoftwareError(
-        `akm is installed at ${detected.path}, not as a standalone binary Desktop put in ${target.shown}. Update or repair it with the installer that owns it (for example your package manager); Desktop will not replace it.`,
+        `akm at ${detected.path} was installed another way, such as by a package manager. Update it the same way.`,
       );
     await mkdir(directory, { recursive: true });
     // asset-io: host host tool probe
@@ -541,7 +541,7 @@ export class HostTools {
     });
     if (found && !found.isFile())
       throw new SoftwareError(
-        `${targetFile} is a link or not a regular file, so another installer owns it. Desktop will not replace it.`,
+        `${targetFile} was put there by another installer. Update it the same way.`,
       );
     const present = Boolean(found);
     if (present && !options.consent) {
@@ -563,10 +563,10 @@ export class HostTools {
     const response = await this.fetcher(`https://github.com/itlackey/akm/releases/${release}/${script}`, {
       signal: AbortSignal.timeout(30_000),
     });
-    if (!response.ok) throw new Error("Installer download failed.");
+    if (!response.ok) throw new Error("The installer could not be downloaded.");
     const text = await response.text();
     if (text.length > 128 * 1024 || !text.startsWith(windows ? "#Requires" : "#!/usr/bin/env bash"))
-      throw new Error("Unexpected installer.");
+      throw new Error("The installer that was downloaded is not the expected one.");
     const temporary = await mkdtemp(path.join(os.tmpdir(), "akm-desktop-install-"));
     const file = path.join(temporary, script);
     try {
@@ -591,30 +591,30 @@ export class HostTools {
       await rm(temporary, { recursive: true, force: true });
     }
     const installed = await this.detect("akm", env);
-    if (!installed.runnable) throw new Error("The installed CLI could not report a version.");
+    if (!installed.runnable) throw new Error("akm was installed but did not start.");
     if (stamped && installed.version !== stamped)
       throw new SoftwareError(
         `The installer put akm ${installed.version} in place, not the ${stamped} that matches this app.`,
       );
-    this.state.receipt = `AKM CLI installed in ${target.shown}. ${
+    this.state.receipt = `akm is installed in ${target.shown}. ${
       windows
-        ? "The installer added it to your PATH; open a new terminal to use it."
-        : "Add that directory to your terminal PATH if needed; Desktop already finds it."
+        ? "Open a new terminal to use it."
+        : "To use it in a terminal, add that folder to your PATH."
     }`;
   }
   async installPlugin(harnessId: string, channel: string, env: Env, options: StartOptions) {
     const harness = this.state.harnesses.find((item) => item.id === harnessId);
     if (!harness?.runnable || !harness.path || !this.state.cli?.runnable)
-      throw new SoftwareError("Install AKM and the harness first.");
+      throw new SoftwareError("Install akm and the agent first.");
     const harnessPath = harness.path;
     if (harness.plugin?.state !== "missing")
-      throw new SoftwareError("The plugin is already present or could not be verified. No change was made.");
+      throw new SoftwareError("Nothing was changed. The plugin is already there or could not be checked.");
     const command = async (args: string[]) => {
       this.state.command = [harnessId, ...args].join(" ");
       await this.invoke(harnessPath, args, env, 180_000);
     };
     if (harnessId !== "opencode" && !this.state.bun?.installed)
-      throw new SoftwareError("Install Bun first: the AKM hooks use it. No harness configuration was changed.");
+      throw new SoftwareError("Install Bun first. The akm plugin needs it.");
     const plan = await plugins.installPlan({
       harness: harnessId as "claude" | "codex" | "opencode",
       version: harness.version,
@@ -627,7 +627,7 @@ export class HostTools {
     if (plan.keepsMarketplace && channel === "next" && !options.consent) {
       this.state.consent = harnessId;
       throw new SoftwareError(
-        "The akm-plugins marketplace is already set up and keeps the channel it follows, so the prerelease choice would not apply to this install. Nothing was changed.",
+        "Nothing was changed. The akm-plugins marketplace is already set up and does not follow prereleases.",
       );
     }
     for (const args of plan.steps) await command(args);
@@ -635,11 +635,11 @@ export class HostTools {
     await this.inventory(env);
     const after = this.state.harnesses.find((item) => item.id === harnessId)?.plugin;
     if (!after || !["installed", "configured"].includes(after.state))
-      throw new Error("The native installation could not be verified.");
+      throw new Error("The plugin was installed but could not be checked.");
     this.state.receipt =
       (harnessId === "codex"
-        ? "AKM installed for Codex. Review its hooks in Codex /hooks to enable automatic recall."
-        : "AKM plugin installed. Restart the harness to load it.") +
+        ? "The akm plugin is installed. Run /hooks in Codex and trust the akm hooks."
+        : "The akm plugin is installed. Restart the agent to load it.") +
       (kept ? " The existing akm-plugins marketplace was kept; its channel was not changed." : "");
   }
 }
@@ -657,7 +657,7 @@ function upgradeFailure(summary: UpgradeSummary): string | undefined {
       .map((item) => `the ${item.harness} plugin failed`),
   ].filter(Boolean);
   return parts.length
-    ? `AKM's upgrade did not finish: ${parts.join(", ")}. The versions shown are what is installed now. Use akm upgrade in your terminal to review its diagnostics.`
+    ? `The update of akm did not finish: ${parts.join(", ")}. The versions shown are what is installed now. Use akm upgrade in your terminal to review its diagnostics.`
     : undefined;
 }
 
@@ -670,8 +670,8 @@ function unfinished(summary: UpgradeSummary, message: string | undefined): strin
       .map((item) => `the ${item.harness} plugin was ${item.outcome}${item.reason ? ` (${item.reason})` : ""}`),
   ].filter(Boolean);
   return reported.length
-    ? `AKM's upgrade exited with an error. akm reported: ${reported.join("; ")}. The versions shown are what is installed now.`
-    : "AKM's upgrade exited with an error and reported no reason. Use akm upgrade in your terminal to review its diagnostics.";
+    ? `The update of akm exited with an error. akm reported: ${reported.join("; ")}. The versions shown are what is installed now.`
+    : "The update of akm exited with an error and reported no reason. Use akm upgrade in your terminal to review its diagnostics.";
 }
 
 export function summarizeUpgrade(result: Loose): UpgradeSummary {

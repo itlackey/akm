@@ -7,7 +7,6 @@ import type { GetResult, PostResult } from "./client";
 export type FileListing = GetResult<"/bundles/files">;
 export type FileEntry = FileListing["entries"][number];
 export type FileActions = FileEntry["actions"];
-export type FileAction = keyof FileActions;
 export type Verdict = FileListing["place"];
 
 export interface FileLocation {
@@ -95,46 +94,10 @@ export function treeNodes(bundles: string[], listings: Map<string, FileListing>,
   return result;
 }
 
-/** The folder `chosen` relative to `root` ("" for `root` itself), or null when it is outside `root`. */
-export function folderUnder(root: string, chosen: string): string | null {
-  const clean = (path: string) => path.replace(/[\\/]+$/, "").replaceAll("\\", "/");
-  const base = clean(root);
-  const target = clean(chosen);
-  if (target === base) return "";
-  return target.startsWith(`${base}/`) ? target.slice(base.length + 1) : null;
-}
-
 /** What akm's verdict for a new file here names on the button: the type akm gives the folder, or a plain file. */
 export function newFileLabel(newFile: FileListing["newFile"] | undefined): string {
   if (newFile?.through === "protected-editor") return newFile.type === "secret" ? "New secret" : "New environment file";
   return newFile?.type ? `New ${newFile.type}` : "New file";
-}
-
-export function sizeText(bytes: number | undefined): string {
-  if (bytes === undefined) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KiB", "MiB", "GiB"];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
-}
-
-/** A modified time that fits one line: month, day and time, with the year only when it is not this year's. */
-export function modifiedShort(iso: string | undefined, now = new Date()): string {
-  if (!iso) return "";
-  const when = new Date(iso);
-  if (Number.isNaN(when.valueOf())) return "";
-  return when.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 /** Where a path goes when the folder `from` is renamed or moved to `to`; null when the path is not inside `from`. */

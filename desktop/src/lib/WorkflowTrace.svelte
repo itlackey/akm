@@ -5,13 +5,16 @@
 -->
 
 <script lang="ts">
-  import { api, appHref, date } from "./client";
-  import { duration } from "./activity-presenter";
+  import { api, appHref } from "./client";
+  import { agentLabel, duration, number, plural } from "./format";
   import type { WorkflowTrace } from "./activity-types";
   import { traceRows, type TraceRow } from "./workflow-trace-model";
   import { statusOutcome, workflowFacts } from "./run-model";
   import Outcome from "./Outcome.svelte";
   import RunFacts from "./RunFacts.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Time from "./ui/Time.svelte";
 
   let { id }: { id: string } = $props();
   let trace = $state<WorkflowTrace | null>(null);
@@ -68,24 +71,20 @@
 </script>
 
 <section id="workflow-trace" class="activity-section trace" tabindex="-1" aria-label="Workflow run trace">
-  {#if error}<div class="notice notice-warn" role="alert">{error}</div>
-  {:else if !trace || !layout}<p class="muted" role="status">Loading the run…</p>
+  {#if error}<ErrorBlock title="The run could not open" {error} />
+  {:else if !trace || !layout}<Loading label="Loading the run…" rows={6} />
   {:else}
     <header class="trace-head">
       <h2>{trace.run.workflowTitle || trace.run.workflowRef}</h2>
-      <Outcome
-        outcome={statusOutcome(trace.run.status)}
-        detail={trace.run.status === "completed" || trace.run.status === "failed"
-          ? ""
-          : (WORD[trace.run.status] ?? trace.run.status).toLowerCase()}
-      />
-      <span class="mono muted small">{trace.run.workflowRef} · {trace.run.id}</span>
+      <Outcome outcome={statusOutcome(trace.run.status)} />
+      <span class="mono muted small">{trace.run.id}</span>
     </header>
     <p class="muted small">
-      Started {date(trace.run.createdAt)}{trace.run.agentHarness ? ` by ${trace.run.agentHarness}` : ""}. {layout.done}
-      of {layout.units} units finished, {facts && facts.tokens
-        ? `${facts.tokens.toLocaleString()} tokens reported${facts.unreported ? `, ${facts.unreported} attempts reported none` : ""}`
-        : "tokens not reported"}. A step has no start time of its own in akm: its span is its units'.
+      Started <Time value={trace.run.createdAt} />{trace.run.agentHarness
+        ? ` by ${agentLabel(trace.run.agentHarness)}`
+        : ""}.
+      {layout.done} of {plural(layout.units, "unit")} finished.
+      {#if facts?.tokens}{number(facts.tokens)} tokens.{/if}
     </p>
     <RunFacts {trace} />
     <ol class="steps">
@@ -94,11 +93,10 @@
           <strong>{step.title}</strong>
           <span class="small"
             >{step.status ? (WORD[step.status] ?? step.status) : step.unitStatuses}{step.failed
-              ? ` · ${step.failed} unit failed`
+              ? `, ${step.failed} failed`
               : ""}</span
           >
-          <span class="muted small"
-            >{step.units} unit{step.units === 1 ? "" : "s"}{step.span === null ? "" : ` · ${mmss(step.span)}`}</span
+          <span class="muted small">{plural(step.units, "unit")}{step.span === null ? "" : `, ${mmss(step.span)}`}</span
           >
         </li>{/each}
     </ol>
@@ -152,38 +150,38 @@
                   >{/each}</g
               >{/if}
           {/each}
-        </svg>{:else}<p>No units recorded for this run yet.</p>{/if}
+        </svg>{:else}<p>No steps have started yet.</p>{/if}
     </div>
     <ul class="key">
       <li><span class="swatch ok"></span>Completed attempt</li>
-      <li><span class="swatch fail"></span>Failed attempt (hatched)</li>
+      <li><span class="swatch fail"></span>Failed attempt</li>
       <li><span class="swatch running"></span>Running</li>
-      <li><span class="swatch gate"></span>Gate check by a judge</li>
+      <li><span class="swatch gate"></span>Check by a judge</li>
     </ul>
     {#if selected && selected.kind === "unit"}<div class="unit-detail" aria-live="polite">
         <h3>{selected.label}</h3>
         <dl>
           <dt>Status</dt>
           <dd>{WORD[selected.status] ?? selected.status}</dd>
-          <dt>Runner</dt>
-          <dd>{selected.unit.runtimeKind ?? "Not recorded"}{selected.unit.phase === "gate" ? " (gate)" : ""}</dd>
-          <dt>Engine</dt>
+          <dt>Kind</dt>
+          <dd>{selected.unit.runtimeKind ?? "Not recorded"}{selected.unit.phase === "gate" ? " (check)" : ""}</dd>
+          <dt>Agent or connection</dt>
           <dd>{selected.unit.engine ?? "None"}</dd>
           <dt>Tokens</dt>
-          <dd>{selected.unit.tokens ?? "Not reported"}</dd>
+          <dd>{number(selected.unit.tokens)}</dd>
         </dl>
         <table>
           <caption>Attempts</caption>
-          <thead><tr><th>#</th><th>Started</th><th>Took</th><th>Outcome</th></tr></thead>
+          <thead><tr><th class="num">Attempt</th><th>Started</th><th class="num">Took</th><th>Status</th></tr></thead>
           <tbody
             >{#each selected.unit.attempts as attempt}<tr
-                ><td>{attempt.attempt}</td><td>{date(attempt.startedAt)}</td><td
+                ><td class="num">{attempt.attempt}</td><td><Time value={attempt.startedAt} /></td><td class="num"
                   >{attempt.finishedAt
                     ? duration(Date.parse(attempt.finishedAt) - Date.parse(attempt.startedAt))
                     : "Running"}</td
                 ><td
                   >{WORD[attempt.status] ?? attempt.status}{attempt.failureReason
-                    ? ` · ${attempt.failureReason}`
+                    ? `: ${attempt.failureReason}`
                     : ""}</td
                 ></tr
               >{/each}</tbody

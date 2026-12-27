@@ -4,6 +4,7 @@
 
 /** The event stream `activity.events` returns, made into steps a replay plays over the library mind map. */
 
+import { plural } from "./format.ts";
 import type { GetResult } from "./client";
 
 export type UsageEventRow = GetResult<"/events">["events"][number];
@@ -70,7 +71,7 @@ const counted = (step: ReplayStep) => step.kind !== "hit";
 export const KINDS = [
   { id: "read", label: "Reads", token: "--use-2" },
   { id: "search", label: "Searches", token: "--accent" },
-  { id: "miss", label: "Searches that found nothing", token: "--fail" },
+  { id: "miss", label: "Searches with no results", token: "--fail" },
   { id: "curate", label: "Curates", token: "--use-1" },
   { id: "feedback", label: "Feedback", token: "--ok" },
   { id: "other", label: "Other events", token: "--border-strong" },
@@ -210,8 +211,8 @@ export function describe(step: ReplayStep): string {
   const quoted = step.query ? ` “${step.query}”` : "";
   if (step.kind === "search" || step.kind === "curate") {
     const verb = step.kind === "curate" ? "curated" : "searched";
-    if (step.results === 0) return `${verb}${quoted}, found nothing`;
-    return `${verb}${quoted}${step.results === undefined ? "" : `, ${step.results} result${step.results === 1 ? "" : "s"}`}`;
+    if (step.results === 0) return `${verb}${quoted}, no results`;
+    return `${verb}${quoted}${step.results === undefined ? "" : `, ${plural(step.results, "result")}`}`;
   }
   if (step.kind === "show") return `read ${step.ref ?? "an asset"}`;
   if (step.kind === "feedback") return `${step.signal ?? ""} feedback on ${step.ref ?? "an asset"}`.trim();
@@ -233,7 +234,7 @@ export const advance = (clock: number, dtMs: number, start: number, end: number,
 /** "Plays the whole period in about 1 minute": how long Play takes at this speed. */
 export function playText(speed: number): string {
   const seconds = Math.round(REPLAY_SECONDS / speed);
-  return `Plays the whole period in about ${seconds >= 60 ? `${Math.round(seconds / 60)} minute${seconds >= 120 ? "s" : ""}` : `${seconds} seconds`}`;
+  return `Plays the whole period in about ${seconds >= 60 ? plural(Math.round(seconds / 60), "minute") : plural(seconds, "second")}`;
 }
 
 // ---- Time on screen ----
