@@ -116,7 +116,8 @@
   /** akm's own list of what a commit would take, read again when files changed. */
   let uncommitted = $state<Uncommitted | null>(null),
     committing = $state<Uncommitted | null>(null),
-    listingChanges = $state(false);
+    listingChanges = $state(false),
+    changesRead = 0;
   let creating = $state<{ kind: "new-file" | "new-folder"; bundle: string; path: string; type: string | null } | null>(
       null,
     ),
@@ -450,16 +451,17 @@
     dropKey = "";
   }
   async function readChanges() {
-    const bundle = bundleName;
-    const read = await api("/bundles/status", { bundle }).catch(() => null);
-    if (read && bundle === bundleName) uncommitted = read;
-    return read;
+    const read = ++changesRead;
+    const changes = await api("/bundles/status", { bundle: bundleName }).catch(() => null);
+    // An answer that an older question gets late says what was true before a commit.
+    if (changes && read === changesRead) uncommitted = changes;
   }
   /** Nothing commits before the person has seen what would be, so the list is read as the dialog opens. */
   async function askToCommit() {
     if (listingChanges) return;
     listingChanges = true;
     failure = null;
+    changesRead++;
     try {
       const changes = await api("/bundles/status", { bundle: bundleName });
       uncommitted = changes;
@@ -473,7 +475,7 @@
   }
   async function committed() {
     committing = null;
-    uncommitted = null;
+    void readChanges();
     void refreshBundles().catch(() => undefined);
     // The button that opened the dialog may have nothing left to commit, and be gone.
     await tick();
@@ -487,13 +489,16 @@
     creating = { kind, bundle, path: folder, type: here?.newFile.type ?? null };
   }
   async function createFolder() {
-    if (!creating) return;
-    const { bundle, path: parent } = creating,
+    const asked = creating;
+    if (!asked) return;
+    const { bundle, path: parent } = asked,
       name = folderName.trim();
     await apiPost("/desktop/files/folder", { bundle, folder: parent, name });
     showToast({ title: `Folder ${name} created` });
-    creating = null;
     onChanged?.();
+    // Someone who went elsewhere meanwhile, which closed this, stays there.
+    if (creating !== asked) return;
+    creating = null;
     if (bundle !== bundleName || parent !== path) onNavigate?.({ bundle, path: parent });
   }
   onMount(() => {
