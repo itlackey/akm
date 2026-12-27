@@ -5,12 +5,14 @@
 -->
 
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { apiPost } from "./client";
-  import { ancestorPaths, directoryKey } from "./library-files-model";
+  import { explain } from "./messages";
+  import { ancestorPaths, directoryKey, parentPath } from "./library-files-model";
   import type { FileActionResult, FileRequest, TreeNode } from "./library-files-model";
   import { FileTreeState } from "./file-tree-state.svelte";
   import FileTree from "./FileTree.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   let {
     request,
     bundles,
@@ -23,18 +25,15 @@
     onCancel: () => void;
   } = $props();
   const tree = new FileTreeState();
-  let dialog = $state<HTMLDialogElement>(),
+  // What akm will copy, said before it happens: a skill's manifest copies as the skill's folder.
+  const copiesAs = $derived(
+    request.kind === "copy" && request.actions.copy.allowed ? request.actions.copy.as : undefined,
+  );
+  let open = $state(true),
     destination = $state(untrack(() => request.destination)),
-    name = $state(
-      untrack(() => {
-        const copy = request.actions.copy;
-        return request.kind === "copy" && copy.allowed && copy.as ? copy.as.split("/").at(-1)! : request.name;
-      }),
-    ),
+    name = $state(untrack(() => copiesAs?.split("/").at(-1) ?? request.name)),
     focused = $state(""),
-    busy = $state(false),
-    error = $state("");
-  const picking = $derived(request.kind === "move" || request.kind === "copy");
+    picker = $state<HTMLElement>();
   const key = $derived(directoryKey(destination.bundle, destination.path));
   const listing = $derived(tree.listings.get(key));
   const own = $derived(
@@ -52,9 +51,12 @@
         ? listing.place.reason
         : "",
   );
-  // What akm will copy, said before it happens: a skill's manifest copies as the skill's folder.
-  const copiesAs = $derived(
-    request.kind === "copy" && request.actions.copy.allowed ? request.actions.copy.as : undefined,
+  // Where it already is, under the name it already has: there is nothing to do until another place is chosen.
+  const unmoved = $derived(
+    request.kind !== "delete" &&
+      destination.bundle === request.bundle &&
+      destination.path === parentPath(copiesAs ?? request.path) &&
+      (request.kind !== "copy" || name === (copiesAs ?? request.path).split("/").at(-1)),
   );
   const title = $derived(
     {
@@ -64,13 +66,13 @@
       delete: `Delete ${request.name}?`,
     }[request.kind],
   );
-  onMount(() => {
-    dialog?.showModal();
-    if (request.kind !== "delete") {
-      for (const path of ancestorPaths(request.destination.path))
-        void tree.open(directoryKey(request.destination.bundle, path), request.destination.bundle, path);
-      focused = key;
-    }
+  onMount(async () => {
+    if (request.kind === "delete") return;
+    focused = key;
+    const { bundle, path: folder } = request.destination;
+    await Promise.all(ancestorPaths(folder).map((path) => tree.open(directoryKey(bundle, path), bundle, path)));
+    await tick();
+    picker?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "center" });
   });
   onDestroy(() => tree.abort());
   function choose(node: TreeNode) {
@@ -79,85 +81,57 @@
     void tree.load(node.bundle, node.path);
   }
   async function confirm() {
-    if (busy || refusal) return;
-    busy = true;
-    error = "";
-    try {
-      const result =
-        request.kind === "delete"
-          ? await apiPost("/desktop/files/delete", { bundle: request.bundle, path: request.path })
-          : await apiPost(`/desktop/files/${request.kind === "copy" ? "copy" : "move"}`, {
-              bundle: request.bundle,
-              from: request.path,
-              toBundle: destination.bundle,
-              folder: destination.path,
-              name: request.kind === "copy" ? name : request.name,
-            });
-      onDone(request, result, destination);
-    } catch (cause) {
-      error = (cause as Error).message;
-    } finally {
-      busy = false;
-    }
+    const result =
+      request.kind === "delete"
+        ? await apiPost("/desktop/files/delete", { bundle: request.bundle, path: request.path })
+        : await apiPost(`/desktop/files/${request.kind === "copy" ? "copy" : "move"}`, {
+            bundle: request.bundle,
+            from: request.path,
+            toBundle: destination.bundle,
+            folder: destination.path,
+            name: request.kind === "copy" ? name : request.name,
+          });
+    onDone(request, result, destination);
   }
 </script>
 
-<dialog class="file-dialog" bind:this={dialog} aria-labelledby="file-dialog-title" oncancel={onCancel}>
-  <h2 id="file-dialog-title">{title}</h2>
+<ConfirmDialog
+  bind:open
+  {title}
+  confirm={request.kind === "delete" ? "Delete" : request.kind === "copy" ? "Copy here" : "Move here"}
+  danger={request.kind === "delete"}
+  disabled={!!refusal || unmoved}
+  onconfirm={confirm}
+  oncancel={onCancel}
+>
   {#if request.kind === "delete"}
-    <p>
-      {request.actions.delete.allowed ? "This cannot be undone." : "This cannot be deleted."}
-    </p>
-  {:else if request.kind === "drop"}
-    <p>It keeps its history.</p>
-  {:else}
-    <p id="file-dialog-where">Choose the folder it goes into.</p>
-    {#if copiesAs}<p class="notice">This copies the whole folder {copiesAs}.</p>{/if}
-    <div class="picker" aria-describedby="file-dialog-where">
+    {#if !refusal}<p>This cannot be undone.</p>{/if}
+  {:else if request.kind !== "drop"}
+    {#if copiesAs}<p>This copies the whole folder {copiesAs}.</p>{/if}
+    <div class="picker" bind:this={picker}>
       <FileTree {bundles} {tree} label="Folders" selectedKey={key} foldersOnly bind:focused onOpen={choose} />
     </div>
-    <p class="muted small">To <strong>{destination.bundle}/{destination.path}</strong></p>
-    {#if request.kind === "copy"}<label class="copy-name">Name of the copy<input bind:value={name} /></label>{/if}
+    <p class="where" role="status">
+      {unmoved ? "It is in" : "To"}
+      <strong>{[destination.bundle, destination.path].filter(Boolean).join("/")}</strong>{unmoved ? " now." : ""}
+    </p>
+    {#if request.kind === "copy"}<label class="field"
+        ><span class="field-label">Name of the copy</span><input bind:value={name} /></label
+      >{/if}
   {/if}
-  {#if refusal}<p class="notice" id="file-dialog-reason">{refusal}</p>{/if}
-  {#if error}<p class="notice notice-fail" role="alert">{error}</p>{/if}
-  <div class="btn-row dialog-actions">
-    <button class="btn-secondary" type="button" onclick={onCancel}>Cancel</button><button
-      class={request.kind === "delete" ? "btn-danger" : ""}
-      type="button"
-      aria-disabled={busy || refusal ? "true" : undefined}
-      aria-busy={busy || undefined}
-      aria-describedby={refusal ? "file-dialog-reason" : undefined}
-      onclick={confirm}
-      >{busy
-        ? "Working…"
-        : request.kind === "delete"
-          ? "Delete"
-          : request.kind === "copy"
-            ? "Copy here"
-            : "Move here"}</button
-    >
-  </div>
-</dialog>
+  {#if refusal && !unmoved}<p class="notice">{explain(refusal).message}</p>{/if}
+</ConfirmDialog>
 
 <style>
-  .file-dialog {
-    inline-size: min(34rem, calc(100vw - 2rem));
+  .where {
+    margin: var(--space-3) 0 0;
+    overflow-wrap: anywhere;
   }
   .picker {
-    max-height: 40vh;
+    max-block-size: 40vh;
     overflow: auto;
     border: 1px solid var(--border);
-    border-radius: var(--radius-xs);
+    border-radius: var(--radius-small);
     padding: var(--space-1);
-    margin-block: var(--space-2);
-  }
-  .copy-name {
-    display: grid;
-    gap: var(--space-2);
-    font-weight: var(--weight-medium);
-  }
-  h2 {
-    overflow-wrap: anywhere;
   }
 </style>

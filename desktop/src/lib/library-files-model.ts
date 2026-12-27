@@ -95,12 +95,6 @@ export function treeNodes(bundles: string[], listings: Map<string, FileListing>,
   return result;
 }
 
-/** What akm's verdict for a new file here names on the button: the type akm gives the folder, or a plain file. */
-export function newFileLabel(newFile: FileListing["newFile"] | undefined): string {
-  if (newFile?.through === "protected-editor") return newFile.type === "secret" ? "New secret" : "New environment file";
-  return newFile?.type ? `New ${newFile.type}` : "New file";
-}
-
 /** The types "Create asset" offers, in the order of the list: the ones a person writes. akm makes the others itself, and a skill is a folder. */
 export const assetTypes: { type: string; label: string }[] = [
   { type: "knowledge", label: "Knowledge" },

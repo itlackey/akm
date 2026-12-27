@@ -152,6 +152,7 @@
       </div>
     {:else}
       <button
+        type="button"
         role="treeitem"
         data-key={node.key}
         class:drop-target={dropKey === node.key}
@@ -203,13 +204,12 @@
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    min-height: 34px;
+    min-height: var(--control-height-small);
     padding: var(--space-1) var(--space-2);
     border: 0;
     background: none;
     color: var(--text);
     text-align: left;
-    font-size: var(--text-xs);
     font-weight: normal;
     border-radius: var(--radius-xs);
   }
@@ -232,13 +232,12 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: 34px;
+    min-height: var(--control-height-small);
     padding: 2px var(--space-2);
   }
   .tree-rename input {
     flex: 1;
     min-width: 0;
-    font-size: var(--text-xs);
     height: 30px;
   }
   .node-name {
@@ -267,7 +266,6 @@
   @media (width < 48rem) {
     [role="treeitem"] {
       min-height: var(--target-min);
-      font-size: var(--text-s);
     }
     .tree-rename {
       min-height: var(--target-min);

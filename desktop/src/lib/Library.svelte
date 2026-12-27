@@ -527,9 +527,6 @@
     params.set("saved", unchanged ? "unchanged" : "1");
     await navigate(withReview("/library/files?" + params));
   }
-  function createSensitiveHref(kind: string, bundle: string, path: string) {
-    return "/library/new-sensitive?" + new URLSearchParams({ kind, bundle, returnTo: filesHref({ bundle, path }) });
-  }
   async function savedSensitive(saved: { bundle: string; file: string; ref: string; warnings: string[] }) {
     writeWarnings = saved.warnings;
     mutationRevision++;
@@ -638,6 +635,7 @@
     bundleName={fileBundle}
     path={filePath}
     file={selectedFilePath}
+    writing={editing || newSensitive}
     documentOpen={editing || newSensitive || !!ref || fileQuery.get("open") === "1" || compareRefs.length === 2}
     revision={bundleRevision + localFileRevision + mutationRevision}
     {comparisonMode}
@@ -645,7 +643,6 @@
     onNavigate={navigateFiles}
     onSelect={(chosen) => (selected = toggleSelection(selected, chosen, 2))}
     onSearch={(name) => navigate(searchHref(new URLSearchParams({ bundle: name })))}
-    onCreateProtected={(kind, bundle, folder) => navigate(createSensitiveHref(kind, bundle, folder))}
     onCreated={openCreated}
     onChanged={(change) => {
       mutationRevision++;
@@ -669,6 +666,7 @@
           {#key query.get("kind")}<SensitiveEditor
               creating
               type={query.get("kind") === "secret" ? "secret" : "env"}
+              named={query.get("name") ?? ""}
               bundle={fileBundle}
               {bundles}
               onSaved={savedSensitive}
@@ -746,7 +744,6 @@
               bundle={fileBundle}
               file={selectedFilePath}
               returnTo={currentHref}
-              folderHref={withReview(filesHref({ bundle: fileBundle, path: filePath }, readingHref))}
             />{/key}
         {:else}<PageHeader level={2} title={selectedFilePath.split("/").at(-1) || "File"} />
           <Empty text="This file is no longer in the folder." />

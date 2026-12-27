@@ -138,11 +138,12 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   await t.test("Library: create knowledge; copy a skill; a refused copy changes nothing", async () => {
     await nav("Library").click();
     await page.goto(`${server.origin}/library/files?bundle=personal&path=knowledge`);
-    await page.getByRole("button", { name: "New knowledge", exact: true }).click();
-    await page.getByRole("textbox", { name: "Name of the new knowledge", exact: true }).fill("desktop-created");
+    await page.getByRole("button", { name: "Create asset", exact: true }).click();
+    const form = page.getByRole("dialog", { name: "Create asset" });
+    await form.getByLabel("Name").fill("desktop-created");
     await Promise.all([
       answered(page, "/api/documents/create-file"),
-      page.getByRole("button", { name: "Create", exact: true }).click(),
+      form.getByRole("button", { name: "Create asset", exact: true }).click(),
     ]);
     await editor.paste("# Desktop created\n\nA synthetic note written by the UI through AKM.\n");
     await Promise.all([

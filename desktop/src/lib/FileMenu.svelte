@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
-  import { newFileLabel } from "./library-files-model";
+  import { explain } from "./messages";
   import type { FileActions, FileListing, Verdict } from "./library-files-model";
   let {
     name,
@@ -35,7 +35,7 @@
   const items = $derived<Item[]>([
     ...(folder
       ? [
-          { id: "new-file", label: newFileLabel(folder.newFile), verdict: folder.newFile },
+          { id: "new-file", label: "Create asset", verdict: folder.newFile },
           { id: "new-folder", label: "New folder", verdict: folder.place },
         ]
       : []),
@@ -50,6 +50,15 @@
       : []),
     ...(native && actions ? [{ id: "reveal", label: "Show in the file manager", verdict: allowed }] : []),
   ] as Item[]);
+  const refused = $derived(items.flatMap(({ verdict }) => (verdict.allowed ? [] : [verdict.reason])));
+  // A reason several items have is said once, under them all.
+  const shared = $derived([...new Set(refused.filter((reason, index) => refused.indexOf(reason) !== index))]);
+  const reasonId = (item: Item) =>
+    item.verdict.allowed
+      ? undefined
+      : shared.includes(item.verdict.reason)
+        ? `menu-shared-${shared.indexOf(item.verdict.reason)}`
+        : `menu-reason-${item.id}`;
   let menu = $state<HTMLElement>();
   const position = (() => {
     const box = origin.getBoundingClientRect();
@@ -58,6 +67,8 @@
   onMount(() => {
     menu?.showPopover();
     menu?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    // Measured away from the window's edge, which would make it narrower than it is.
+    if (menu) menu.style.left = "0";
     const edge = menu?.getBoundingClientRect();
     if (edge && menu) {
       menu.style.left = `${Math.max(8, Math.min(position.x, window.innerWidth - edge.width - 8))}px`;
@@ -99,14 +110,19 @@
     <button
       role="menuitem"
       type="button"
+      aria-label={item.label}
       aria-disabled={item.verdict.allowed ? undefined : "true"}
-      aria-describedby={item.verdict.allowed ? undefined : `menu-reason-${item.id}`}
+      aria-describedby={reasonId(item)}
       onclick={() => choose(item)}
-      ><span>{item.label}</span>{#if !item.verdict.allowed}<span class="menu-reason" id={`menu-reason-${item.id}`}
-          >{item.verdict.reason}</span
+      ><span>{item.label}</span>{#if !item.verdict.allowed && !shared.includes(item.verdict.reason)}<span
+          class="menu-reason"
+          id={reasonId(item)}>{explain(item.verdict.reason).message}</span
         >{/if}</button
     >
   {/each}
+  {#each shared as reason, index (reason)}<div class="menu-reason shared" id={`menu-shared-${index}`}>
+      {explain(reason).message}
+    </div>{/each}
 </div>
 
 <style>
@@ -116,7 +132,7 @@
     margin: 0;
     padding: var(--space-1);
     min-width: 220px;
-    max-width: min(360px, calc(100vw - 16px));
+    max-width: min(280px, calc(100vw - 16px));
     background: var(--surface);
     color: var(--text);
     border: 1px solid var(--border-strong);
@@ -125,6 +141,7 @@
   }
   [role="menuitem"] {
     display: grid;
+    justify-content: start;
     gap: 2px;
     width: 100%;
     min-height: var(--control-height-small);
@@ -151,5 +168,11 @@
   .menu-reason {
     font-size: var(--text-xs);
     white-space: normal;
+  }
+  .shared {
+    margin-block-start: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border-block-start: 1px solid var(--border);
+    color: var(--muted);
   }
 </style>
