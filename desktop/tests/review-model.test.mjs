@@ -5,11 +5,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  acceptWarnings,
   activityReturn,
-  batchCommitOutcome,
   batchOutcome,
   clip,
-  commitOutcome,
   conceptLocation,
   nextAfterDecision,
   proposalHref,
@@ -31,14 +30,18 @@ test("review helpers preserve route filters and bound composed rejection reasons
   assert.equal(rejectionError("Stale", ""), "");
   assert.match(rejectionError("Other", ""), /Choose a reason/);
   assert.match(rejectionError("Wrong", "a".repeat(2000)), /2,000/);
-  // Printed as akm reports it: a commit, or none and why; a failed commit is shown as failed.
-  assert.equal(commitOutcome(null), "");
-  assert.equal(commitOutcome({ committed: true, sha: "1234567890" }), "Saved to Git history as 12345678.");
-  assert.match(commitOutcome({ committed: false, reason: "not-git" }), /has no Git history/);
-  assert.match(commitOutcome({ committed: false, reason: "failed", error: "disk full" }), /disk full/);
-  assert.match(commitOutcome({ committed: false, reason: "new-reason" }), /new-reason/);
-  const saved = { ok: true, commit: { committed: true, sha: "abcdefabcd" } };
-  assert.equal(batchCommitOutcome({ results: [saved, saved, { ok: false }] }), "Saved to Git history as abcdefab.");
+  // An accept says nothing about Git unless the commit it should have made failed; a batch says each thing once.
+  const saved = { ok: true, commit: { committed: true, sha: "1234567890" } };
+  assert.deepEqual(acceptWarnings([saved, { ok: true, commit: { committed: false, reason: "not-git" } }]), []);
+  const failed = {
+    ok: true,
+    warnings: ["Clean-up failed."],
+    commit: { committed: false, reason: "failed", error: "disk full" },
+  };
+  assert.deepEqual(acceptWarnings([failed, saved, failed]), [
+    "Clean-up failed.",
+    "Not saved to Git history: disk full.",
+  ]);
   assert.equal(proposalReason({ id: "p", gateDecision: { outcome: "deferred", reason: "distill-review" } }), "");
   assert.equal(
     proposalReason({
@@ -56,7 +59,9 @@ test("review helpers preserve route filters and bound composed rejection reasons
     "/activity/improve?since=365d&anchor=impact-drill",
   );
   assert.equal(activityReturn("https://example.com"), null);
-  assert.equal(activityReturn("/activity/improve-not-a-route"), null);
+  assert.equal(activityReturn("/activity"), "/activity");
+  assert.equal(activityReturn("/activity-not-a-route"), null);
+  assert.equal(activityReturn("/library/search"), null);
 });
 
 test("upstream diff retains alignment, changed-word marks, escaping and safety fallbacks", () => {
@@ -68,12 +73,30 @@ test("upstream diff retains alignment, changed-word marks, escaping and safety f
   assert.ok(model.parts.some((p) => p.type === "gap"));
   assert.ok(model.rows.some((r) => r.left?.marks?.some(([, changed]) => changed)));
   const view = diffSection({ before, after, unified: "", truncated: false });
-  assert.match(view.markup.text, /data-diff-mode="side"/);
-  assert.match(view.markup.text, /data-diff-mode="inline" aria-pressed="true"/);
+  assert.deepEqual([view.compared, view.added, view.removed], [true, 1, 1]);
   assert.match(view.markup.text, /class="dcol inline"/);
   assert.doesNotMatch(view.markup.text, /class="sbs"/);
-  assert.match(diffSection({ before: null, after: "# New asset" }).markup.text, /class="dcol inline"/);
   assert.match(view.markup.text, /data-gap/);
+  // Side by side, both versions lie on the same rows: the heading, then one row for each line or closed run.
+  const sides = diffSection({ before, after }, { before: "Before", after: "After" }, "side").markup.text;
+  assert.match(sides, /class="sbs" style="--rows: 10"/);
+  assert.match(sides, /aria-label="Before"[\s\S]*aria-label="After"/);
+  assert.equal(sides.split('class="drow').length - 1, 18);
+  // A run of unchanged lines the reader opened stays open in either layout.
+  const opened = diffSection({ before, after }, undefined, "side", new Set([0])).markup.text;
+  assert.match(opened, /Evidence line 0:/);
+  const added = diffSection({ before: null, after: "# New asset" });
+  assert.deepEqual([added.compared, added.added, added.removed], [false, 1, 0]);
+  assert.match(added.markup.text, /class="dcol inline"/);
+  // An asset that is archived leaves as it is: its lines with their numbers, without the header lines of a patch.
+  const leaves = diffSection({
+    before: null,
+    after: null,
+    unified: "--- p//k/a (existing)\n+++ /dev/null (retired: archived)\n@@ 1,3 0,0 @@\n----\n-title: A\n-<b>",
+  });
+  assert.deepEqual([leaves.compared, leaves.added, leaves.removed], [false, 0, 3]);
+  assert.doesNotMatch(leaves.markup.text, /dev\/null|@@|<b>/);
+  assert.match(leaves.markup.text, /class="ln">1<\/span>.*class="code">---</);
   const malicious = diffSection({
     before: "same <script>bad()</script>",
     after: "same <img onerror=bad()>",
@@ -98,9 +121,9 @@ test("upstream diff retains alignment, changed-word marks, escaping and safety f
 });
 
 test("queue locations distinguish same-named concepts without inventing physical paths", () => {
-  assert.equal(conceptLocation("personal//knowledge/laptops/recovery"), "personal//knowledge/laptops");
-  assert.equal(conceptLocation("personal//knowledge/servers/recovery"), "personal//knowledge/servers");
-  assert.equal(conceptLocation("personal//recovery"), "personal//");
+  assert.equal(conceptLocation("personal//knowledge/laptops/recovery"), "knowledge/laptops in personal");
+  assert.equal(conceptLocation("personal//knowledge/servers/recovery"), "knowledge/servers in personal");
+  assert.equal(conceptLocation("personal//recovery"), "personal");
   assert.equal(conceptLocation("knowledge/recovery"), "knowledge");
 });
 
@@ -162,11 +185,14 @@ test("a queue is finished only when nothing matches; an empty fetch with matches
 });
 
 test("a failed write and a successful write with a failed refresh are told apart", async () => {
+  // The error comes back whole: its code decides what the reviewer is told.
+  const refused = new Error("Proposal changed");
   const failed = await settleDecision(
-    () => Promise.reject(new Error("Proposal changed")),
+    () => Promise.reject(refused),
     () => assert.fail("no refresh after a failed write"),
   );
-  assert.deepEqual(failed, { status: "failed", error: "Proposal changed" });
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.error, refused);
   const refreshFailed = await settleDecision(
     async () => ({ ref: "x" }),
     () => Promise.reject(new Error("offline")),

@@ -148,28 +148,31 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
     `the inline diff must wrap long lines, not scroll sideways: ${JSON.stringify(inline)}`,
   );
 
-  // Short and wide (a laptop browser, the native minimum): the reason and its facts, and the start of the proposed
-  // change, are readable without scrolling the pane.
+  // Short and wide (a laptop browser, the native minimum): what the change does, its decision, and the start of the
+  // change are readable without scrolling.
   for (const viewport of [
     { width: 900, height: 593 },
     { width: 1280, height: 600 },
   ]) {
     await page.setViewportSize(viewport);
     await open(`/review/${app.proposals.fresh}`, ".dcol.inline");
-    const { visibleRows, whyVisible } = await page.evaluate(() => {
-      const pane = document.querySelector(".review-scroll").getBoundingClientRect();
-      const inPane = (el) => {
+    const { visibleRows, factsVisible } = await page.evaluate(() => {
+      const inside = (box) => (el) => {
         const r = el.getBoundingClientRect();
-        return r.top >= pane.top && r.bottom <= pane.bottom;
+        return r.height > 0 && r.top >= box.top && r.bottom <= box.bottom;
       };
+      const pane = document.querySelector(".review-scroll").getBoundingClientRect();
       return {
-        visibleRows: [...document.querySelectorAll(".dcol .drow")].filter(inPane).length,
-        whyVisible: inPane(document.querySelector(".why")),
+        visibleRows: [...document.querySelectorAll(".dcol .drow")].filter(inside(pane)).length,
+        factsVisible: [
+          ...document.querySelectorAll(".review-pane .page-header .facts, .review-pane .page-header button"),
+        ].filter(inside({ top: 0, bottom: innerHeight })).length,
       };
     });
-    assert.ok(
-      whyVisible,
-      `${viewport.width}×${viewport.height}: the reason and its facts must be visible without scrolling`,
+    assert.equal(
+      factsVisible,
+      3,
+      `${viewport.width}×${viewport.height}: the facts, Reject and Accept must be visible without scrolling`,
     );
     assert.ok(
       visibleRows >= 3,
@@ -258,9 +261,9 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
 
   // Review: Tab never moves up, or left on the same row, from the control before; and no focus ring is cut.
   await open(`/review/${app.proposals.fresh}`, ".dcol.inline");
-  await expect(page.locator(".review-pane").getByRole("button", { name: "Accept…", exact: true })).toBeVisible();
+  await expect(page.locator(".review-pane").getByRole("button", { name: "Accept change", exact: true })).toBeVisible();
   const proposal = await tabStops(page, ".review-pane");
-  assert.ok(proposal.length >= 5, `the proposal pane has its controls in the tab order (${proposal.length})`);
+  assert.ok(proposal.length >= 4, `the proposal pane has its controls in the tab order (${proposal.length})`);
   assert.deepEqual(out(proposal, "moved"), [], "Review, short window: focus order is reading order in the proposal");
   assert.deepEqual(out(proposal, "clipped"), [], "Review, short window: no focus ring is cut in the proposal");
   // The diff is announced once: one named region around it, whichever layout it is in.
@@ -268,7 +271,10 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     page.evaluate(() => {
       const named = '[role="region"], section[aria-label], section[aria-labelledby]';
       let count = 0;
-      for (let node = document.querySelector(".review-scroll .dcol"); node && !node.matches(".review-scroll"); ) {
+      for (
+        let node = document.querySelector(".review-scroll :is(.dcol, .sbs)");
+        node && !node.matches(".review-scroll");
+      ) {
         if (node.matches(named)) count++;
         node = node.parentElement;
       }
@@ -279,16 +285,16 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await page.getByRole("button", { name: "Side by side", exact: true }).click();
   await expect(page.locator(".sbs")).toBeVisible();
   assert.equal(await diffRegions(), 1, "the side-by-side diff is in one named region");
-  await open("/review", '[aria-label="Queue summary"]');
+  await open("/review", ".review-item");
   const heading = await tabStops(page, ".page-header");
-  assert.ok(heading.length >= 5, `the Review heading has its controls in the tab order (${heading.length})`);
+  assert.ok(heading.length >= 3, `the Review heading has its controls in the tab order (${heading.length})`);
   assert.deepEqual(out(heading, "moved"), [], "Review: focus order is reading order across the heading row");
   const queue = await tabStops(page, ".review-list");
   assert.deepEqual(out(queue, "clipped"), [], "Review: no focus ring is cut in the queue");
   // Opening a proposal with the keyboard puts focus on it: here the queue it was opened from is no longer shown.
   await page.locator(".review-item").first().focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".proposal-title h2")).toBeFocused();
+  await expect(page.locator(".review-pane h1")).toBeFocused();
 
   // The filter panel: a named group; Escape and Apply hand focus back to Filters; tabbing out of it closes it.
   await open("/library/search", ".library-hit-content");
@@ -428,7 +434,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   for (const [state, route, ready] of [
     ["files", "/library/files?bundle=personal&path=knowledge", ".folder-table tbody tr"],
     ["editor", `/library/edit?ref=${longRef}`, ".markdown-editor"],
-    ["review queue", "/review", '[aria-label="Queue summary"]'],
+    ["review queue", "/review", ".review-item"],
     ["review proposal", `/review/${app.proposals.fresh}`, ".change-preview"],
     ["activity runs", "/activity/overview?view=runs", ".tabs"],
     ["activity improve", "/activity/improve", ".impact-links"],

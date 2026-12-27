@@ -103,9 +103,9 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await item.focus();
       await page.keyboard.press("Enter");
       const detail = page.getByRole("region", { name: "Selected change", exact: true });
-      await expect(detail.locator(".proposal-title h2")).toBeFocused();
-      await expect(detail).toContainText("New asset");
-      await expect(detail.getByRole("link", { name: "Open in Files", exact: true })).toHaveCount(0);
+      await expect(detail.getByRole("heading", { name: "recovery checklist", level: 1 })).toBeFocused();
+      await expect(detail).toContainText("Adds knowledge/recovery-checklist to personal");
+      await expect(detail.getByRole("link", { name: "knowledge/recovery-checklist", exact: true })).toHaveCount(0);
       await detail.getByRole("link", { name: "All suggested changes", exact: true }).click();
       await expect(item).toBeFocused();
     },

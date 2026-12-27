@@ -204,40 +204,38 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       .getByRole("link")
       .filter({ hasText: "review example" })
       .click();
-    await page.getByRole("button", { name: "Reject…", exact: true }).click();
-    await page.getByRole("textbox", { name: "Details" }).fill("Synthetic review: verify the evidence first.");
-    await refuse("**/api/proposals/*/reject", 409, "PROPOSAL_NOT_PENDING", "This proposal is no longer pending.");
     await page.getByRole("button", { name: "Reject change", exact: true }).click();
+    const reject = page.getByRole("dialog", { name: "Reject review example?" });
+    await reject.getByRole("textbox", { name: "Details" }).fill("Synthetic review: verify the evidence first.");
+    await refuse("**/api/proposals/*/reject", 409, "PROPOSAL_NOT_PENDING", "This proposal is no longer pending.");
+    await reject.getByRole("button", { name: "Reject change", exact: true }).click();
     // A refused write is not recorded, nothing advances, and the reviewer's input stays.
-    await expect(page.getByRole("alert").filter({ hasText: "The decision was not recorded." })).toContainText(
-      "no longer pending",
-    );
-    await expect(page.getByRole("textbox", { name: "Details" })).toHaveValue(/verify the evidence/);
-    await expect(page.getByRole("heading", { name: "review example", exact: true })).toBeVisible();
+    await expect(reject.getByRole("alert")).toContainText("This suggested change was already decided.");
+    await expect(reject.getByRole("textbox", { name: "Details" })).toHaveValue(/verify the evidence/);
     await Promise.all([
       answered(page, /^\/api\/proposals\/[^/]+\/reject$/),
-      page.getByRole("button", { name: "Reject change", exact: true }).click(),
+      reject.getByRole("button", { name: "Reject change", exact: true }).click(),
     ]);
-    // The next proposal opens by itself, and the Last line (no toast, no Dismiss step) says what was rejected, with Reopen….
+    // The next change opens by itself, and a toast says what was rejected and takes it back.
     await expect(page.getByRole("heading", { name: "review example", exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("region", { name: "Selected change" }).getByRole("heading", { level: 2 }),
     ).toBeFocused();
-    await expect(page.getByRole("region", { name: "Selected change" }).getByText(/^Last: Rejected/)).toBeVisible();
+    const toast = (text) => page.locator("[data-toast]").filter({ hasText: text });
+    await expect(toast("review example rejected").getByRole("button", { name: "Undo" })).toBeVisible();
     await page
       .getByRole("region", { name: "Suggested changes" })
       .getByRole("link")
       .filter({ hasText: "recovery checklist" })
       .click();
     await page.screenshot({ path: path.join(screenshots, "review-desktop.png"), fullPage: true });
-    await page.getByRole("button", { name: "Accept…", exact: true }).click();
+    // This one adds an asset, which has no Undo, so it is asked about.
+    await page.getByRole("button", { name: "Accept change", exact: true }).click();
     await Promise.all([
       answered(page, /^\/api\/proposals\/[^/]+\/accept$/),
-      page.getByRole("button", { name: "Accept change", exact: true }).click(),
+      page.getByRole("dialog").getByRole("button", { name: "Accept change", exact: true }).click(),
     ]);
-    await expect(
-      page.getByRole("region", { name: "Selected change" }).getByText(/^Last: Accepted “recovery checklist”/),
-    ).toBeVisible();
+    await expect(toast("recovery checklist accepted")).toBeVisible();
     assert.match(
       await readFile(path.join(server.root, "personal/knowledge/recovery-checklist.md"), "utf8"),
       /Preserve the original backup/,

@@ -5,108 +5,200 @@
 -->
 
 <script lang="ts">
-  import Diff from "./Diff.svelte";
-  import ReviewEvidence from "./ReviewEvidence.svelte";
+  import type { Snippet } from "svelte";
   import { appHref, title } from "./client";
-  import Crumbs from "./ui/Crumbs.svelte";
-  import { changeStatus, proposalHref } from "./review-model";
+  import Diff from "./Diff.svelte";
+  import { age, exactDate, percent, plural } from "./format";
+  import ReviewEvidence from "./ReviewEvidence.svelte";
+  import {
+    activityReturn,
+    proposalHref,
+    proposalReason,
+    record,
+    refParts,
+    rows,
+    text,
+    type ReviewProposal,
+  } from "./review-model";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Notice from "./ui/Notice.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Time from "./ui/Time.svelte";
   import type { ProposalDetail } from "./types";
 
   let {
+    proposal,
     detail,
+    error,
+    retry,
     noop,
     query,
+    alone,
+    actions,
+    failure,
+    layout = $bindable(),
     heading = $bindable(),
-  }: { detail: ProposalDetail; noop: boolean; query: URLSearchParams; heading?: HTMLHeadingElement } = $props();
-  const current = $derived(detail.proposal);
+    scroller = $bindable(),
+  }: {
+    /** What is known of the change so far: its row in the list, or its detail. */
+    proposal: ReviewProposal | undefined;
+    detail: ProposalDetail | null;
+    /** Why the detail could not load. */
+    error: unknown;
+    retry: () => unknown;
+    /** The asset already holds the suggested text. */
+    noop: boolean;
+    query: URLSearchParams;
+    /** The list is not beside it, so this is the page: it has the page's heading and the way back. */
+    alone: boolean;
+    actions?: Snippet | undefined;
+    /** What went wrong with the last decision on it. */
+    failure?: Snippet | undefined;
+    layout: "inline" | "side";
+    heading?: HTMLElement | undefined;
+    scroller?: HTMLElement | undefined;
+  } = $props();
+
+  const target = $derived(refParts(proposal?.ref ?? ""));
+  const pending = $derived(proposal?.status === "pending");
+  const happened = $derived(proposal?.status === "accepted" || proposal?.status === "reverted");
+  const review = $derived(record(proposal?.review));
+  const reason = $derived(proposal ? proposalReason(proposal) : "");
+  const verb = $derived.by(() => {
+    const [now, past] = proposal?.isRetire
+      ? ["Archives", "Archived"]
+      : detail?.diff?.isNew
+        ? ["Adds", "Added"]
+        : ["Updates", "Updated"];
+    return happened ? past : pending ? now : "For";
+  });
+  const joined = $derived(verb === "Adds" || verb === "Added" ? "to" : "in");
+  /** A new asset exists once it is accepted; an archived one no longer does. */
+  const exists = $derived(proposal?.isRetire ? pending : !detail?.diff?.isNew || proposal?.status === "accepted");
+  const outcome = $derived(
+    ({ accepted: "Accepted", rejected: "Rejected", reverted: "Reverted" } as Record<string, string>)[
+      proposal?.status ?? ""
+    ],
+  );
+  // akm keeps who accepted a change through its revert, so a reverted one names no one.
+  const decider = $derived(
+    proposal?.status === "reverted"
+      ? ""
+      : (({ human: " by you", triage: " by the judge" } as Record<string, string>)[proposal?.decider ?? ""] ?? ""),
+  );
+  const waited = $derived.by(() => {
+    const time = age(proposal?.waitingSince);
+    return time === "just now" ? "less than a minute" : time;
+  });
+  const validation = $derived(record(detail?.validation));
+  const errors = $derived(rows(validation.findings).filter((finding) => finding.severity === "error"));
+  const risk = $derived(record(record(detail?.proposal.retirement).continuityRisk));
+  const lost = $derived(Number(risk.failingQueries) || 0);
+  const unchecked = $derived(Number(risk.unverifiedQueries) || 0);
+  const searches = $derived(
+    [
+      lost ? `${plural(lost, "search no longer finds", "searches no longer find")} it` : "",
+      unchecked ? `${plural(unchecked, "search", "searches")} could not be checked` : "",
+    ].filter(Boolean),
+  );
+  const analytics = $derived(activityReturn(query.get("returnTo")));
 </script>
 
-<!-- Reading order, visual and DOM, at every window size: what it is, what to watch for, why it was proposed, the change
-     itself, then the rest of the evidence. The reason is short, so it never pushes out of view with a long diff. -->
-<div class="proposal-back">
-  <Crumbs crumbs={[{ label: "All suggested changes", href: appHref(proposalHref("", query)) }]} />
-</div>
-<header class="proposal-summary">
-  <div class="proposal-title">
-    <h2 bind:this={heading} tabindex="-1">{title(current)}</h2>
-    <div class="badges">
-      {#if current.status !== "pending"}<span class="badge">{changeStatus(current.status)}</span
-        >{/if}{#if current.isRetire}<span class="badge">Archives the asset</span>{/if}
-    </div>
-  </div>
-  <div class="proposal-location">
-    <span class="mono wrap small">{current.ref}</span>{#if detail.diff?.isNew}<span class="muted small">New asset</span
-      >{:else}<a
-        class="target-link"
-        href={appHref(
-          `/library/asset?ref=${encodeURIComponent(current.ref)}&view=files&returnTo=${encodeURIComponent(proposalHref(current.id, query))}`,
-        )}>Open in Files</a
-      >{/if}
-  </div>
-</header>
-{#key current.id}<ReviewEvidence {detail} {noop}>
-    <!-- The diff below names itself (one region, not one inside another); the heading says what it is here. -->
+<PageHeader
+  title={proposal ? title(proposal) : "Suggested change"}
+  level={alone ? 1 : 2}
+  crumbs={alone
+    ? [
+        ...(analytics ? [{ label: "Activity", href: appHref(analytics) }] : []),
+        {
+          label: query.get("status") === "recent" ? "Recent decisions" : "All suggested changes",
+          href: appHref(proposalHref("", query)),
+        },
+      ]
+    : []}
+  {actions}
+  bind:heading
+>
+  {#if detail && proposal}
+    <span
+      >{verb}
+      {#if exists}<a
+          href={appHref(
+            `/library/asset?ref=${encodeURIComponent(proposal.ref)}&returnTo=${encodeURIComponent(proposalHref(proposal.id, query))}`,
+          )}>{target.asset}</a
+        >{:else}{target.asset}{/if}{#if target.bundle}{" "}{joined} {target.bundle}{/if}</span
+    >
+    {#if outcome}<span>{outcome}{decider}, <Time value={text(review.decidedAt ?? proposal.updatedAt, "")} /></span>{/if}
+    <span>From {proposal.source}</span>
+    {#if pending}<span title={exactDate(proposal.waitingSince)}>Waiting {waited}</span>
+      {#if typeof proposal.confidence === "number"}<span>Confidence {percent(proposal.confidence)}</span>{/if}
+      {#if validation.ok === true}<span>Checks passed</span>{/if}{/if}
+  {:else}&nbsp;{/if}
+</PageHeader>
+
+<div class="review-scroll" bind:this={scroller}>
+  {@render failure?.()}
+  {#if error}<ErrorBlock title="This change could not open" {error} {retry} />
+  {:else if !detail || !proposal}<Loading label="Loading the suggested change…" rows={8} />
+  {:else}
+    {#if validation.ok === false}<Notice tone="warn" title="This change did not pass its checks.">
+        {#if errors.length}<ul>
+            {#each errors as finding}<li>{text(finding.message)}</li>{/each}
+          </ul>{/if}
+      </Notice>{/if}
+    {#if noop}<Notice tone="warn"><p>This change is already in the asset. You can reject it.</p></Notice>{/if}
+    {#if searches.length}<Notice tone="warn" title="Some searches may stop finding this.">
+        <p>{searches.join(", and ")}.</p>
+      </Notice>{/if}
+    {#if proposal.status === "rejected" && review.reason}<section>
+        <h3>Why it was rejected</h3>
+        <p class="reason">{text(review.reason)}</p>
+      </section>{/if}
+    {#if reason}<section>
+        <h3>Why akm suggested this</h3>
+        <p class="reason">{reason}</p>
+      </section>{/if}
     <section class="change">
-      <h3>Suggested change</h3>
-      {#if detail.diff}<Diff
+      {#if detail.diffError}<Notice tone="warn" title="The change could not be shown.">
+          <p>{detail.diffError}</p>
+        </Notice>
+      {:else if happened && !proposal.isRetire && detail.diff && !detail.diff.isNew && !detail.diff.redacted && detail.diff.before === null}
+        <p class="muted">akm kept no earlier version of this asset, so what changed cannot be shown.</p>
+      {:else if detail.diff}<Diff
           before={detail.diff.before}
           after={detail.diff.after}
+          beforeLabel={happened ? "Before" : "Current"}
+          afterLabel={happened ? "After" : "Suggested"}
           unified={detail.diff.unified ?? ""}
           redacted={detail.diff.redacted ?? false}
           truncated={detail.diff.truncated ?? false}
-        />{:else}<p class="muted">The change could not be shown.</p>{/if}
+          bind:layout
+        />{/if}
     </section>
-  </ReviewEvidence>{/key}
+    {#key proposal.id}<ReviewEvidence {detail} />{/key}
+  {/if}
+</div>
 
 <style>
-  .proposal-back {
-    display: none;
+  .review-scroll {
+    display: grid;
+    align-content: start;
+    gap: var(--space-5);
   }
-  .proposal-summary {
-    margin: 0 0 var(--space-2);
+  .review-scroll > :global(:is(section, .notice)) {
+    margin-block: 0;
   }
-  .proposal-title,
-  .proposal-location {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2) var(--space-4);
-    flex-wrap: wrap;
+  .review-scroll :global(section > h3) {
+    margin-block: 0 var(--space-1);
   }
-  .proposal-title h2 {
-    font-size: var(--text-l);
+  .reason {
+    max-inline-size: 72ch;
     margin: 0;
-    scroll-margin-top: calc(var(--top-inset) + 8px);
-  }
-  .proposal-location {
-    margin-top: var(--space-1);
-  }
-  .target-link {
-    font-size: var(--text-s);
+    font-size: var(--text-m);
+    white-space: pre-line;
   }
   .change {
-    margin-block-start: var(--space-2);
-    scroll-margin-block-start: calc(var(--top-inset) + var(--space-2));
-  }
-  section h3 {
-    font-size: var(--text-s);
-    margin: var(--space-2) 0 var(--space-2);
-  }
-  .wrap {
-    overflow-wrap: anywhere;
-  }
-  section :global(.change-preview) {
-    margin-block-start: 0;
-  }
-  @media (width < 48rem) {
-    .proposal-back {
-      display: block;
-      margin: 0 0 var(--space-3);
-    }
-  }
-  @media (width >= 48rem) and (max-height: 700px) {
-    .proposal-back {
-      display: block;
-      margin: 0 0 var(--space-2);
-    }
+    min-inline-size: 0;
   }
 </style>

@@ -45,8 +45,9 @@ Until there is a library, the app opens on Setup, and the sections that need a l
   Environment files and secrets open masked; use **Show / Hide** to read them.
   Create, edit and delete them directly; values and edits stay in memory only,
   never in retained drafts. Leaving unsaved edits asks before discarding them.
-- **Review:** inspect suggested changes and evidence; accept, reject, reopen,
-  or revert when AKM supports it. Batch decisions retain individual outcomes.
+- **Review:** read a suggested change and why akm suggested it, then accept or reject it; the next one opens by
+  itself. Replacing an asset and rejecting can be undone from the message that follows. Recent decisions shows who
+  decided and what each change did, and can revert or reopen it. Batch decisions keep each outcome.
 - **Activity:** separate Health, Runs, Usage & retrieval, Improve impact and
   Source history views. Charts retain their data tables, periods and drilldowns;
   observations are not quality or causality scores. Runs has an outcome bar per kind of run, a view of each improve, task and workflow run, and a timeline of recorded
@@ -74,9 +75,8 @@ Leaving an edited document asks whether to stay or leave and keep the draft;
 moving focus or expanding the folder tree does not interrupt editing.
 
 Library shows whether a draft is unsaved or restored, and offers an explicit
-discard action that never changes the saved asset. Review's single-key shortcuts
-are off by default; enable them under Keyboard shortcuts for the current window.
-They work only while focus is inside Review, not while typing.
+discard action that never changes the saved asset. In Review, single keys accept (A), reject (R),
+undo (U) and move between changes (J, K); they do nothing while you type. Turn them off under Keyboard shortcuts.
 
 Appearance (System, Light, Dark; the icon in the top bar) is saved separately from AKM settings in
 `$XDG_CONFIG_HOME/akm-desktop/preferences.json` (normally

@@ -60,7 +60,7 @@ async function sweep(browser, app, theme, output) {
       ready: ".properties",
     },
     { id: "editor", route: `/library/edit?ref=${ref}`, ready: ".properties-form" },
-    { id: "review-queue", route: "/review", ready: '[aria-label="Queue summary"]' },
+    { id: "review-queue", route: "/review", ready: ".review-item" },
     { id: "review-detail", route: `/review/${app.proposals.stale}`, ready: ".change-preview" },
     { id: "activity", route: "/activity/overview", ready: "#attention-title" },
     { id: "retrieval", route: "/activity/overview?view=retrieval", ready: "#activity-retrieval-rate svg" },
