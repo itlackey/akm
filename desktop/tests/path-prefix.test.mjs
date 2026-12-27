@@ -159,7 +159,7 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
     await expect(page).toHaveURL(/\/akm\/settings\//);
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
     // The title and the current section come from the address without the prefix.
-    await expect(page).toHaveTitle("Bundles & index · Settings · AKM Desktop");
+    await expect(page).toHaveTitle("Bundles and index · Settings · AKM Desktop");
     await expect(nav("Settings")).toHaveAttribute("aria-current", "page");
   });
 

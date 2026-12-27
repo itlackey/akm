@@ -10,7 +10,7 @@ colours come from the tokens in [theming.md](theming.md).
 | [`PageHeader`](../src/lib/ui/PageHeader.svelte) | The top of every page: `title`, `crumbs` (the way back), `actions` (a snippet, at most one filled button), `children` (facts in one muted line), `tabs` with `tabsLabel` and `current`. `level={2}` for an item opened in a pane beside a list. |
 | [`Tabs`](../src/lib/ui/Tabs.svelte) | Links between the views of a section: `label`, `tabs` (`name`, `href`, `count`), `current`. `PageHeader` draws it from `tabs`; use it alone only under a level 2 header. |
 | [`Crumbs`](../src/lib/ui/Crumbs.svelte) | The way back, without the page itself: `crumbs`. `PageHeader` draws it. |
-| [`Segmented`](../src/lib/ui/Segmented.svelte) | A choice between a few views of the same thing: `label`, `options` (`value`, `label`), `bind:value`, `onchange`. |
+| [`Segmented`](../src/lib/ui/Segmented.svelte) | A choice between a few views of the same thing: `label`, `options` (`value`, `label`, `title` for its tooltip), `bind:value`, `onchange`. |
 | [`Loading`](../src/lib/ui/Loading.svelte) | In place of content that is on its way: `label`, `rows`. Nothing shows for 300ms, and the space is kept. |
 | [`Empty`](../src/lib/ui/Empty.svelte) | In place of content that does not exist: `text` (one sentence), `children` (one action). |
 | [`ErrorBlock`](../src/lib/ui/ErrorBlock.svelte) | In place of content that could not load, or beside a form that could not save: `title`, `error` (the caught error), `retry`, `children` (another next step). Desktop's words first, akm's under Technical details. |
@@ -32,9 +32,12 @@ Classes, from `components.css` and `utilities.css`: buttons are filled by defaul
 `.badge` is for exceptions; `.card`, `.kv` (names and values), `.field`, `.table-wrap`, `.num` (numbers in a table), `.muted`,
 `.small`, `.mono`, `.sr-only` and `.sr-only-phone` (words a phone has no room for).
 
+The save bar of a long form is `.settings-footer.sticky-footer`. A part that sticks or scrolls into view keeps clear of the
+bars with `--top-inset` and `--bottom-inset`.
+
 The page frame is in `base.css` and `+layout.svelte`: every page starts at `--page-inset`, the content of a
-reading page sets `max-inline-size: var(--reading-max)`, and `workspace-active` makes a page of panes fill the window. No page sets its own outer margin or centres
-itself.
+reading page sets `max-inline-size: var(--reading-max)`, and `workspace-active` makes a page of panes fill the window. No page
+sets its own outer margin or centres itself.
 
 ## Rules for new controls
 

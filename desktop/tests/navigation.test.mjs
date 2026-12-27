@@ -101,6 +101,12 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
     await expect(page.getByRole("navigation", { name: "Primary navigation" }).locator("[aria-current]")).toHaveCount(0);
     await page.getByRole("link", { name: "Go to Home", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+
+    // An asset that is gone keeps its name and the way back.
+    await page.goto(`${server.origin}/library/search?ref=personal%2F%2Fknowledge%2Fnot-there`);
+    await expect(page.getByRole("heading", { level: 1, name: "not-there" })).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("This asset no longer exists.");
+    await expect(page.getByRole("link", { name: "Search results" })).toBeVisible();
   });
 
   await t.test("a whole row opens what its link opens; selecting its text does not", async () => {

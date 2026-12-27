@@ -114,6 +114,9 @@
       } as Record<string, string>
     )[tab] ?? "",
   );
+  const wayBack = $derived(
+    mode === "search" && !hideBack ? [{ label: "Search results", href: appHref(returnTo) }] : [],
+  );
   const editorHref = $derived(
     editHref ||
       `/library/edit?ref=${encodeURIComponent(canonical)}&returnTo=${encodeURIComponent(filesHref || returnTo)}&readingFrom=${encodeURIComponent(readingHref || `/library/asset?ref=${encodeURIComponent(canonical)}&returnTo=${encodeURIComponent(returnTo)}`)}`,
@@ -393,6 +396,7 @@
   onDestroy(() => controller?.abort());
 </script>
 
+{#if error && !data}<PageHeader {level} title={ref.split("/").at(-1) ?? ref} crumbs={wayBack} />{/if}
 {#if error}<ErrorBlock
     title={data ? "That did not work" : "This asset could not open"}
     {error}
@@ -416,13 +420,7 @@
 {:else if data}
   {#if data.redacted}{#key canonical}<SensitiveAsset ref={canonical} {level} {onChanged} />{/key}
   {:else}
-    <PageHeader
-      {level}
-      title={documentTitle(data.asset)}
-      id={titleAnchor}
-      bind:heading
-      crumbs={mode === "search" && !hideBack ? [{ label: "Search results", href: appHref(returnTo) }] : []}
-    >
+    <PageHeader {level} title={documentTitle(data.asset)} id={titleAnchor} bind:heading crumbs={wayBack}>
       {#snippet actions()}
         {#if data?.actions?.edit.allowed}<a class="btn btn-secondary" href={appHref(editorHref)}
             ><Icon name="edit" />Edit</a
