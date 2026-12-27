@@ -42,6 +42,8 @@
       .join(", "),
   );
   const git = $derived(bundle.git && !bundle.git.error ? bundle.git : null);
+  /** Commits that origin does not have yet, where akm may push them. */
+  const toPush = $derived((bundle.writable && git?.ahead) || 0);
 
   async function update() {
     if (updating) return;
@@ -111,7 +113,9 @@
     <dt>Git branch</dt>
     <dd>
       {git.branch ?? "No branch"}{#if git.upstream}<span class="muted counts"
-          >{git.upstream}{git.ahead ? `, ${git.ahead} ahead` : ""}{git.behind ? `, ${git.behind} behind` : ""}</span
+          >{git.upstream}{git.ahead && !toPush ? `, ${git.ahead} ahead` : ""}{git.behind
+            ? `, ${git.behind} behind`
+            : ""}</span
         >{/if}
     </dd>
     <dt>To commit</dt>
@@ -120,6 +124,13 @@
         <a href={appHref(`/library/files?bundle=${encodeURIComponent(bundle.name)}`)}>Open in Files</a>
       {:else}{git.uncommitted === 0 ? "Nothing" : "No data"}{/if}
     </dd>
+    {#if toPush}<dt>To push</dt>
+      <dd>
+        {plural(toPush, "commit")}
+        {#if !git.uncommitted}<a href={appHref(`/library/files?bundle=${encodeURIComponent(bundle.name)}`)}
+            >Open in Files</a
+          >{/if}
+      </dd>{/if}
     <dt>Last commit</dt>
     <dd>
       {#if git.lastCommit}{git.lastCommit.subject}

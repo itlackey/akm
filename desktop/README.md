@@ -576,8 +576,12 @@ protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the cl
   files has a **Commit** button that counts them. It opens every file the commit would
   take (`akm sync`), whether each was added, modified or deleted, and a message to edit,
   and says when the commit is also pushed. Environment files and secrets come first, and a
-  line names them. The message that a document was saved offers the same **Commit**.
-  Nothing commits by itself.
+  line names them. An asset opened from a search has the same button, and so has the
+  message that a document was saved. Nothing commits by itself. When nothing is left to
+  commit and commits wait for `origin`, the button is **Push 1 commit**; the list of
+  bundles in Settings counts them too. A push that failed says why, with **Try again** and
+  Git's own text under Technical details. When `origin` has newer commits, Try again merges
+  them first. Nothing is ever force-pushed.
 
 Reading and editing show a file's **Properties**: in the header and folded under it
 for every kind, and in the editor as one line above the document. The line opens to

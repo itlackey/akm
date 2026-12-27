@@ -31,6 +31,7 @@
   import { plural } from "./format";
   import { explain } from "./messages";
   import { showToast } from "./state/toasts.svelte";
+  import { refreshBundles } from "./state/workspace.svelte";
   import { navigate } from "./navigation";
   import { ownPage, wayBack } from "./page-title";
   import { assetHref } from "./ui/lib.js";
@@ -280,12 +281,13 @@
         }),
     );
   }
+  const pageHeading = () => document.querySelector<HTMLElement>("main :is(h1, h2)[tabindex]");
   /** Lists what a commit would take, from the message that a file was saved. */
   async function askToCommit(bundle: string) {
     try {
       const changes = await api("/bundles/status", { bundle });
       // The dialog gives focus back to what had it: the message with the button is gone by then.
-      document.querySelector<HTMLElement>("main :is(h1, h2)[tabindex]")?.focus({ preventScroll: true });
+      pageHeading()?.focus({ preventScroll: true });
       if (changes.uncommitted) committing = changes;
       else showToast({ kind: "info", title: "Nothing to commit" });
     } catch (cause) {
@@ -372,6 +374,9 @@
         onUpdated={() => {
           mutationRevision++;
           void checkMovedLinks();
+          // The button is about to go.
+          const next = document.querySelector<HTMLElement>(".files-content") ?? pageHeading();
+          next?.focus({ preventScroll: true });
         }}
       />{/key}{/if}
 </div>
@@ -534,7 +539,7 @@
     changes={committing}
     onDone={() => {
       committing = null;
-      changed();
+      void refreshBundles().catch(() => undefined);
     }}
     onCancel={() => (committing = null)}
   />{/if}

@@ -18,13 +18,12 @@
     FileRequest,
     Placement,
     FilesViewState,
-    Uncommitted,
   } from "./library-files-model";
   import { FileTreeState } from "./file-tree-state.svelte";
   import { showToast } from "./state/toasts.svelte";
-  import { refreshBundles, workspace } from "./state/workspace.svelte";
+  import { workspace } from "./state/workspace.svelte";
   import type { Bundle, Retirement } from "./types";
-  import CommitDialog from "./CommitDialog.svelte";
+  import BundleChanges from "./BundleChanges.svelte";
   import CreateAsset from "./CreateAsset.svelte";
   import FileDialog from "./FileDialog.svelte";
   import FileMenu from "./FileMenu.svelte";
@@ -113,11 +112,6 @@
     dropKey = $state("");
   /** The entry a change gave a new place: it gets focus when its folder has been read again. */
   let awaited = $state<{ bundle: string; path: string; where: "tree" | "list" } | null>(null);
-  /** akm's own list of what a commit would take, read again when files changed. */
-  let uncommitted = $state<Uncommitted | null>(null),
-    committing = $state<Uncommitted | null>(null),
-    listingChanges = $state(false),
-    changesRead = 0;
   let creating = $state<{ kind: "new-file" | "new-folder"; bundle: string; path: string; type: string | null } | null>(
       null,
     ),
@@ -151,7 +145,6 @@
   const showKind = $derived(new Set(listing?.entries.map(entryKind)).size > 1);
   const showSize = $derived(listing?.entries.some((entry) => entry.kind === "file") ?? false);
   const git = $derived(bundles.find((entry) => entry.name === bundleName)?.git);
-  const changedFiles = $derived(uncommitted?.name === bundleName ? uncommitted.uncommitted : git?.uncommitted);
   const newFile = $derived(listing?.newFile);
   const newPlace = $derived(listing?.place);
   // Why a new asset or folder cannot be made here, each reason once.
@@ -173,7 +166,7 @@
     const moved = seen !== "";
     seen = location;
     filter = "";
-    creating = committing = request = null;
+    creating = request = null;
     untrack(() => void revealLocation(moved));
   });
   // The files changed: the folders already opened are read again.
@@ -181,10 +174,6 @@
     if (seenRevision === revision) return;
     seenRevision = revision;
     untrack(invalidate);
-  });
-  $effect(() => {
-    void revision;
-    if (bundleName && git && !git.error) untrack(readChanges);
   });
   $effect(() => {
     const place = awaited;
@@ -353,9 +342,9 @@
     message: string,
     follow = true,
   ) {
-    showToast({ title: message });
+    const [remark] = "warnings" in result ? (result.warnings ?? []) : [];
+    showToast({ title: message, ...(remark ? { kind: "warning", detail: explain(remark).message } : {}) });
     if (result.indexError) failure = `The change was made, but akm could not index it: ${result.indexError}`;
-    else if ("warnings" in result && result.warnings?.length) failure = result.warnings.join(" ");
     const { to, toBundle } = result;
     const next = follow && bundleName === node.bundle ? followMove(file, node.path, to) : null;
     onChanged?.({ moved: result });
@@ -434,7 +423,9 @@
       );
     }
     await tick();
-    if (requestOrigin?.isConnected) requestOrigin.focus();
+    // The row a move started from is about to go; the one a copy was made of stays.
+    if (done.kind === "copy" && requestOrigin?.isConnected) requestOrigin.focus();
+    else contentPane?.focus({ preventScroll: true });
   }
   async function cancelRequest() {
     request = null;
@@ -479,36 +470,10 @@
     dragging = null;
     dropKey = "";
   }
-  async function readChanges() {
-    const read = ++changesRead;
-    const changes = await api("/bundles/status", { bundle: bundleName }).catch(() => null);
-    // An answer that an older question gets late says what was true before a commit.
-    if (changes && read === changesRead) uncommitted = changes;
-  }
-  /** Nothing commits before the person has seen what would be, so the list is read as the dialog opens. */
-  async function askToCommit() {
-    if (listingChanges) return;
-    listingChanges = true;
-    failure = null;
-    changesRead++;
-    try {
-      const changes = await api("/bundles/status", { bundle: bundleName });
-      uncommitted = changes;
-      if (changes.uncommitted) committing = changes;
-      else if (changes.uncommitted === 0) showToast({ kind: "info", title: "Nothing to commit" });
-    } catch (cause) {
-      failure = cause;
-    } finally {
-      listingChanges = false;
-    }
-  }
-  async function committed() {
-    committing = null;
-    void readChanges();
-    void refreshBundles().catch(() => undefined);
-    // The button that opened the dialog may have nothing left to commit, and be gone.
-    await tick();
-    contentPane?.focus();
+  /** A commit or a push is done: its button may have nothing left to do, and be gone. A person who went elsewhere stays there. */
+  function committed() {
+    if (document.activeElement === document.body || document.activeElement?.closest(".files-location"))
+      contentPane?.focus();
   }
   async function startCreate(kind: "new-file" | "new-folder", bundle: string, folder: string) {
     await tree.load(bundle, folder);
@@ -607,18 +572,7 @@
             >{/if}{/each}
       </nav>
       {@render actions?.()}
-      {#if git && !git.error && !writing}
-        {#if changedFiles}<button
-            class="btn-secondary"
-            aria-disabled={listingChanges ? "true" : undefined}
-            aria-busy={listingChanges || undefined}
-            aria-label={`Commit ${plural(changedFiles, "file")}…`}
-            onclick={askToCommit}
-            ><span>Commit<span class="if-room">&nbsp;{plural(changedFiles, "file")}</span>…</span></button
-          >{:else if changedFiles !== 0}<span class="muted" id="commit-reason"
-            >akm could not list the files to commit.</span
-          ><button class="btn-secondary" aria-disabled="true" aria-describedby="commit-reason">Commit…</button>{/if}
-      {/if}
+      {#if !writing}<BundleChanges bundle={bundleName} {revision} onDone={committed} />{/if}
     </div>
     {#if git?.error && !writing}<div class="files-failure">
         <ErrorBlock title="Git could not be read" error={git.error} />
@@ -782,7 +736,6 @@
     onChoose={choose}
     onClose={() => closeMenu(false)}
   />{/if}
-{#if committing}<CommitDialog changes={committing} onDone={committed} onCancel={() => (committing = null)} />{/if}
 {#if creating?.kind === "new-file"}<CreateAsset
     {bundles}
     bundle={creating.bundle}

@@ -5,10 +5,11 @@
 -->
 
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { apiPost } from "./client";
+  import { tick, untrack } from "svelte";
+  import { ApiError, apiPost } from "./client";
   import { number, plural } from "./format";
   import { commitMessage, type Uncommitted } from "./library-files-model";
+  import PushFailed from "./PushFailed.svelte";
   import { showToast } from "./state/toasts.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import Field from "./ui/Field.svelte";
@@ -24,7 +25,9 @@
   } = $props();
   let open = $state(true),
     message = $state(untrack(() => commitMessage(changes))),
-    asked = $state(false);
+    asked = $state(false),
+    /** Why the new commit stays here, when akm could not push it. */
+    unsent = $state.raw<ApiError | null>(null);
   const files = $derived(changes.uncommittedFiles);
   /** Env and secret files that this commit would put into Git. */
   const held = $derived(files.filter((file) => file.protected && file.change !== "deleted").map((file) => file.path));
@@ -35,15 +38,28 @@
     asked = true;
     if (!message.trim()) return false;
     const result = await apiPost("/bundles/commit", { bundle: changes.name, message });
-    const left = result.partiallyStaged ?? [];
+    const left = result.partiallyStaged ?? [],
+      detail = leftOut(left),
+      failure = result.publication && result.reason ? new ApiError(result.reason, result.publication) : null;
     if (!result.committed)
-      showToast({ kind: "warning", title: "Nothing was committed", detail: result.reason ?? leftOut(left) });
-    else {
+      showToast({
+        kind: "warning",
+        title: "Nothing was committed",
+        detail: failure ? detail : (result.reason ?? detail),
+      });
+    else if (detail || !failure) {
       const title = `${plural(total - left.length, "file")} committed${result.pushed ? " and pushed" : ""}`;
-      const detail = [result.reason, leftOut(left)].filter(Boolean).join(" ");
       showToast(detail ? { kind: "warning", title, detail } : { title });
     }
-    onDone();
+    if (!failure) return onDone();
+    // Closed before the next dialog opens: focus then goes back to the control that opened this one.
+    open = false;
+    await tick();
+    unsent = failure;
+  }
+  /** The suggested message is selected as the dialog opens, so that typing replaces it. */
+  function selectOnce(input: HTMLInputElement) {
+    input.addEventListener("focus", () => input.select(), { once: true });
   }
   const leftOut = (paths: string[]) =>
     paths.length ? `Left out because only part of the change is staged in Git: ${paths.join(", ")}` : "";
@@ -61,6 +77,7 @@
     {#snippet children(field)}<input
         {...field}
         bind:value={message}
+        {@attach selectOnce}
         required
         autocomplete="off"
         maxlength="200"
@@ -86,6 +103,7 @@
       The commit is also pushed{changes.upstream ? ` to ${changes.upstream}` : ""}.
     </p>{/if}
 </ConfirmDialog>
+{#if unsent}<PushFailed bundle={changes.name} error={unsent} {onDone} onCancel={onDone} />{/if}
 
 <style>
   .files {

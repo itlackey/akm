@@ -60,13 +60,17 @@
     void tick().then(() => root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }));
   });
 
+  /** Commits that origin does not have yet, where akm may push them. */
+  const toPush = (row: BundleRow) => (row.writable && row.git?.ahead) || 0;
   const toCommit = (row: BundleRow) =>
     !row.git
       ? "Not in Git"
       : row.git.error || row.git.uncommitted == null
         ? "No data"
         : row.git.uncommitted === 0
-          ? "Nothing"
+          ? toPush(row)
+            ? `${plural(toPush(row), "commit")} to push`
+            : "Nothing"
           : plural(row.git.uncommitted, "file");
   const manageHref = (bundle: string) => `${LIST}?manage=${encodeURIComponent(bundle)}`;
   async function rename(from: string, to: string) {
@@ -139,7 +143,7 @@
       <div class="table-wrap">
         <table {@attach rowLinks}>
           <caption>Bundles</caption>
-          <thead><tr><th>Bundle</th><th class="num">Assets</th><th class="num">To commit</th></tr></thead>
+          <thead><tr><th>Bundle</th><th class="num">Assets</th><th class="num">To commit or push</th></tr></thead>
           <tbody>
             {#each listing.bundles as row (row.name)}<tr>
                 <th scope="row">
@@ -153,7 +157,7 @@
                   </span>
                 </th>
                 <td class="num">{number(row.itemCount)}</td>
-                <td class="num" class:muted={!row.git?.uncommitted}>{toCommit(row)}</td>
+                <td class="num" class:muted={!row.git?.uncommitted && !toPush(row)}>{toCommit(row)}</td>
               </tr>{/each}
           </tbody>
         </table>

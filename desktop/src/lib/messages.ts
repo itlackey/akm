@@ -116,6 +116,33 @@ const byText: Array<[RegExp, Said | ((found: RegExpExecArray) => Said)]> = [
   ],
   [/^Failed to clone .*branch\/tag does not exist/, { message: "The repository does not have this branch or tag." }],
   [/^Failed to clone /, { message: "The repository could not be downloaded. Check the address and your network." }],
+  // Said after a move or a rename, whose file akm could not pair with the asset it was.
+  [
+    /^\[index\] (could not carry over the history|\d+ moved file\(s\) not paired)/,
+    { message: "Its history stays with the old name." },
+  ],
+  // Why commits stay here, from `akm sync` ("not pushed: …") and from a push alone ("git push failed: …").
+  [
+    /^not pushed: (.+) is not on origin/,
+    ([, branch]) => ({ message: `origin has no branch “${branch}” yet. Try again creates it.` }),
+  ],
+  [
+    /git push failed: .*(fetch first|non-fast-forward)/,
+    { message: "origin has newer commits. Try again gets them first, then pushes." },
+  ],
+  [
+    /merging the upstream conflicts in (.+); the branch was left/,
+    ([, files]) => ({ message: `Newer commits on origin conflict with yours in ${files}. Merge them with Git.` }),
+  ],
+  [
+    /(could not fetch origin|git push failed: )[\s\S]*(denied|error: 40[13]|Authentication failed|could not read (Username|Password))/,
+    { message: "origin refused access. Check how Git signs in on this computer." },
+  ],
+  [
+    /could not fetch origin|git push failed: ([\s\S]*fatal: |unknown error)/,
+    { message: "origin could not be reached." },
+  ],
+  [/^(not pushed|git push failed): /, { message: "Git could not push the commits." }],
   [/^Invalid value for ([\w.-]+):([\s\S]+)/, ([, about, why = ""]) => ({ about, message: valueWanted(why) })],
   [/^akm returned an invalid/, { message: "AKM Desktop gave an answer that could not be read." }],
 ];

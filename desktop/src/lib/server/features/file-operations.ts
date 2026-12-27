@@ -57,7 +57,8 @@ async function place(body: unknown, how: "move" | "copy") {
       done: true,
       assets: after?.assets ?? [],
       moves: indexed?.moves,
-      warnings: indexed?.warnings ?? [],
+      // The run reads the whole library. A fault that it met in another file is no part of this answer; that file says it.
+      warnings: (indexed?.warnings ?? []).filter((warning) => warning.startsWith("[index] ")),
       ...(indexError ? { indexError } : {}),
     };
   };

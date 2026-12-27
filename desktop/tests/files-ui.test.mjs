@@ -183,6 +183,7 @@ test("dropping a file on a folder names both and asks once; protected files cann
     page.getByRole("dialog").getByRole("button", { name: "Move here" }).click(),
   ]);
   await expect(page.getByRole("row", { name: /restore-laptop\.md/ })).toHaveCount(0);
+  await expect(page.locator(".files-content")).toBeFocused();
   assert.equal(await exists(path.join(app.root, "personal/knowledge/archive/restore-laptop.md")), true);
   await go(page, "/library/files?bundle=personal&path=env");
   await expect(page.getByRole("row", { name: /prod\.env/ })).not.toHaveAttribute("draggable", "true");
@@ -251,6 +252,7 @@ test("after a move the page counts the links that still name the old place; one 
     notice.getByRole("button", { name: "Update 1 link" }).click(),
   ]);
   await expect(page.getByRole("status").filter({ hasText: "Updated 1 link in 1 file" })).toContainText("linker.md");
+  await expect(page.locator(".files-content")).toBeFocused();
   assert.match(
     await fs.readFile(path.join(app.root, "personal/knowledge/linker.md"), "utf8"),
     /personal\/\/knowledge\/archive\/restore-laptop for details/,
@@ -306,6 +308,39 @@ test("a rename without an ending keeps it, a relative link to the file is follow
   ]);
   const text = await fs.readFile(path.join(path.dirname(linking), "linking.md"), "utf8");
   assert.match(text, /\[the guide\]\(restore%20a%20desktop\.md#steps\) and \[the old one\]\(gone\.md\)/);
+});
+
+test("a rename that worked is no failure: a fault in another file is not told, a history that stays behind is", async (t) => {
+  const { app, page } = await session(t);
+  const personal = (file) => path.join(app.root, "personal", file);
+  const rename = async (from, to) => {
+    await page.getByRole("button", { name: `Actions for ${from}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Rename/ }).click();
+    const input = page.getByRole("textbox", { name: `New name for ${from}` });
+    await input.fill(to);
+    const [answer] = await Promise.all([answered(page, "/api/desktop/files/move"), input.press("Enter")]);
+    await expect(page.locator(".file-link", { hasText: to })).toBeFocused();
+    return answer;
+  };
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+  // akm says of this file, whenever it indexes, that it skips it.
+  await fs.mkdir(personal("workflows"), { recursive: true });
+  await fs.writeFile(personal("workflows/release.md"), "---\ntitle: Release\n---\n# Release\n\n## Steps\n\n1. Go\n");
+  await rename("review-example.md", "reviewed.md");
+  const said = page.locator(".toasts").getByRole("group", { name: "Notification" });
+  await expect(said.filter({ hasText: "review-example.md renamed to reviewed.md" })).toHaveAttribute(
+    "data-toast",
+    "success",
+  );
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("release.md");
+  // A second new file with the same text: akm cannot tell which of the two the asset became.
+  await fs.copyFile(personal("knowledge/reviewed.md"), personal("knowledge/twin.md"));
+  await rename("reviewed.md", "once-more.md");
+  await expect(said.filter({ hasText: "renamed to once-more.md" })).toContainText(
+    "Its history stays with the old name.",
+  );
+  await expect(page.locator("main")).not.toContainText("That did not work");
 });
 
 test("the page has no move form: More offers no rename or move, and Edit and Archive come from akm's verdicts", async (t) => {
@@ -541,6 +576,7 @@ const uncommitted = async (app, bundle) =>
   (await app.call("/api/bundles")).body.data.bundles.find((entry) => entry.name === bundle).git?.uncommitted;
 
 const commitButton = (page) => page.getByRole("button", { name: /^Commit/ });
+const pushButton = (page) => page.getByRole("button", { name: /^Push / });
 
 test("Commit lists every file it would record and asks for a message; nothing commits before that, and with nothing to commit there is no button", async (t) => {
   const { app, page } = await session(t, { git: true });
@@ -581,6 +617,8 @@ test("Commit lists every file it would record and asks for a message; nothing co
   assert.equal(after.subject, "Tidy the notes");
   assert.equal(await uncommitted(app, "personal"), 0);
   await expect(commitButton(page)).toHaveCount(0);
+  // This repository has no remote, so nothing waits for one.
+  await expect(pushButton(page)).toHaveCount(0);
   // The count is read again after any file operation here, and the button is back with it.
   await fs.appendFile(app.documentPath, "\nAnd another.\n");
   await page.getByRole("button", { name: "New folder", exact: true }).click();
@@ -619,7 +657,7 @@ test("Commit names the env and secret files it would put into Git, and lists the
   ]);
 });
 
-test("Edit from a search result: Close and Save return to it, and the message that it was saved offers the commit", async (t) => {
+test("Edit from a search result: Close and Save return to it, and the message and the page offer the commit", async (t) => {
   const { app, page } = await session(t, { git: true });
   const editor = documentEditor(page);
   await go(page, "/library/search?q=laptop");
@@ -649,10 +687,22 @@ test("Edit from a search result: Close and Save return to it, and the message th
   await expect(dialog.getByRole("listitem")).toHaveText(["knowledge/restore-laptop.md Modified"]);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(heading).toBeFocused();
+  // The message goes; the page has the button of Files for as long as something waits.
+  await page.getByRole("button", { name: "Commit 1 file…" }).click();
+  await expect(dialog.getByLabel("Message")).toBeFocused();
+  await page.keyboard.type("Keep it for later");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "1 file committed" })).toBeVisible();
+  await expect(commitButton(page)).toHaveCount(0);
+  await expect(heading).toBeFocused();
+  const { lastCommit } = (await app.call("/api/bundles")).body.data.bundles.find(
+    (entry) => entry.name === "personal",
+  ).git;
+  assert.equal(lastCommit.subject, "Keep it for later", "typing replaced the suggested message");
   // The editor is not left behind in the history.
   await page.goBack();
   await expect(page.getByRole("button", { name: "Save changes", exact: true })).toHaveCount(0);
-  assert.equal(await uncommitted(app, "personal"), 1);
+  assert.equal(await uncommitted(app, "personal"), 0);
 });
 
 test("a folder, a file and an asset that are gone are each said once, with one way on", async (t) => {
@@ -687,29 +737,111 @@ test("on a phone the rows of the tree and of the folder are as high as a finger 
   for (const height of [...folder, ...(await heights(tree))]) assert.ok(height >= 44, `${height}`);
 });
 
-test("Commit says when the commit is also pushed, and why one was not pushed", async (t) => {
+/** Git in a repository of the fixture, and a bare one there that stands in for the remote: nothing leaves this computer. */
+function withOrigin(app) {
+  const personal = path.join(app.root, "personal"),
+    bare = path.join(app.root, "origin.git");
+  const git = (cwd, ...args) =>
+    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.test", "-C", cwd, ...args], {
+      encoding: "utf8",
+    }).trim();
+  git(app.root, "init", "--quiet", "--bare", bare);
+  git(personal, "remote", "add", "origin", bare);
+  const branch = git(personal, "symbolic-ref", "--short", "HEAD");
+  return {
+    git,
+    personal,
+    bare,
+    branch,
+    sent: () => git(bare, "rev-parse", branch) === git(personal, "rev-parse", "HEAD"),
+  };
+}
+/** A commit that akm makes and leaves here, as accepting and archiving do. */
+async function commitHere(app, name) {
+  await fs.writeFile(path.join(app.root, "personal/knowledge", name), `# ${name}\n`);
+  const { body } = await app.call("/api/bundles/commit", { bundle: "personal", push: false });
+  assert.equal(body.data.committed, true);
+}
+
+test("a commit whose push failed says so plainly with akm's whole answer, and Try again sends it", async (t) => {
   const { app, page } = await session(t, { git: true });
-  // An origin that is not there: the commit is made, and the push fails without a network call.
-  execFileSync("git", [
-    "-C",
-    path.join(app.root, "personal"),
-    "remote",
-    "add",
-    "origin",
-    path.join(app.root, "gone.git"),
-  ]);
+  const { git, personal, bare, branch, sent } = withOrigin(app);
+  git(personal, "push", "--quiet", "origin", branch);
+  await fs.rename(bare, `${bare}.away`);
   await fs.writeFile(path.join(app.root, "personal/knowledge/new-note.md"), "# New note\n");
   await go(page, "/library/files?bundle=personal&path=knowledge");
   await commitButton(page).click();
   const dialog = page.getByRole("dialog", { name: "Commit changes in personal" });
-  await expect(dialog).toContainText("The commit is also pushed");
+  await expect(dialog).toContainText(`The commit is also pushed to origin/${branch}.`);
   await expect(dialog.getByLabel("Message")).toHaveValue("Add knowledge/new-note.md");
-  await Promise.all([
-    answered(page, "/api/bundles/commit"),
-    dialog.getByRole("button", { name: "Commit 1 file" }).click(),
-  ]);
-  const toast = page.getByRole("alert").filter({ hasText: "1 file committed" });
-  await expect(toast).toContainText("not pushed");
+  await dialog.getByRole("button", { name: "Commit 1 file" }).click();
+  const failed = page.getByRole("dialog", { name: "Committed, not pushed" });
+  await expect(failed.getByRole("alert")).toHaveText("origin could not be reached.");
+  await failed.getByText("Technical details").click();
+  await expect(failed.locator("pre")).toContainText("could not fetch origin");
+  await expect(failed.locator("pre")).toContainText(bare);
+  // Closed, the commit still waits where the Commit button was. Asked for again, the answer is the same one.
+  await failed.getByRole("button", { name: "Close" }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(commitButton(page)).toHaveCount(0);
+  await pushButton(page).click();
+  await expect(failed.getByRole("alert")).toHaveText("origin could not be reached.");
+  await page.keyboard.press("Escape");
+  await expect(pushButton(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(failed).toBeVisible();
+  await fs.rename(`${bare}.away`, bare);
+  assert.equal(sent(), false);
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Pushed to origin" })).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await expect(pushButton(page)).toHaveCount(0);
+  assert.equal(sent(), true, "origin has the commit");
+});
+
+test("a commit that was left here is counted in Files, in the list of bundles and on the bundle's page, and one press sends it", async (t) => {
+  const { app, page } = await session(t, { git: true });
+  const { git, personal, bare, branch, sent } = withOrigin(app);
+  // A branch that origin has never seen waits as a whole.
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+  await page.getByRole("button", { name: `Push branch ${branch}` }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Pushed to origin" })).toBeVisible();
+  await expect(pushButton(page)).toHaveCount(0);
+  assert.equal(sent(), true);
+
+  await commitHere(app, "first.md");
+  await go(page, "/settings/bundles");
+  const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: "personal", exact: true }) });
+  await expect(row).toContainText("1 commit to push");
+  await row.getByRole("link", { name: "personal", exact: true }).click();
+  const waiting = page.locator("dt", { hasText: "To push" }).locator("+ dd");
+  await expect(waiting).toContainText("1 commit");
+  await waiting.getByRole("link", { name: "Open in Files" }).click();
+  await expect(page.getByRole("button", { name: "Push 1 commit" })).toBeVisible();
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+
+  // Someone else pushed in the meantime: the page says so, and Try again merges as akm does before its own push.
+  const other = path.join(app.root, "other");
+  git(app.root, "clone", "--quiet", "--branch", branch, bare, other);
+  await fs.writeFile(path.join(other, "knowledge/theirs.md"), "# Theirs\n");
+  git(other, "add", ".");
+  git(other, "commit", "--quiet", "-m", "Theirs");
+  git(other, "push", "--quiet", "origin", branch);
+  await pushButton(page).click();
+  const failed = page.getByRole("dialog", { name: "Committed, not pushed" });
+  const theirs = page.getByRole("tree", { name: "Bundle files" }).getByRole("treeitem", { name: "theirs.md" });
+  await expect(failed.getByRole("alert")).toHaveText(
+    "origin has newer commits. Try again gets them first, then pushes.",
+  );
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(failed).toHaveCount(0, { timeout: 30000 });
+  await expect(pushButton(page)).toHaveCount(0);
+  assert.equal(sent(), true);
+  await expect(theirs).toBeVisible();
+  assert.equal(await exists(path.join(personal, "knowledge/first.md")), true);
+
+  await go(page, "/settings/bundles");
+  await expect(row).toContainText("Nothing");
 });
 
 test("when akm could not list the changes the count is unknown, never zero, and Commit is off with the reason", async (t) => {

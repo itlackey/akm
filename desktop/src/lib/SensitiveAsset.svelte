@@ -13,6 +13,7 @@
   import { showToast } from "./state/toasts.svelte";
   import SensitiveEditor from "./SensitiveEditor.svelte";
   import Icon from "./Icon.svelte";
+  import BundleChanges from "./BundleChanges.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -137,6 +138,10 @@
             editing = true;
           }}><Icon name="edit" />Edit</button
         >
+        {#if level === 1 && info}{#key info}<BundleChanges
+              bundle={info.bundle}
+              onDone={() => heading?.focus()}
+            />{/key}{/if}
         <MoreMenu label="File actions">
           <button
             type="button"
