@@ -328,13 +328,15 @@
       >{/if}</ErrorBlock
   >{/if}
 {#if movedLinksError}<p class="notice notice-warn" role="alert">{movedLinksError}</p>{/if}
-{#if movedLinks}{#key movedChecks}<MovedLinks
-      report={movedLinks}
-      onUpdated={() => {
-        mutationRevision++;
-        void checkMovedLinks();
-      }}
-    />{/key}{/if}
+<div class="moved" aria-live="polite">
+  {#if movedLinks}{#key movedChecks}<MovedLinks
+        report={movedLinks}
+        onUpdated={() => {
+          mutationRevision++;
+          void checkMovedLinks();
+        }}
+      />{/key}{/if}
+</div>
 
 {#if inFiles}
   <LibraryFiles
@@ -497,6 +499,14 @@
   />{/if}
 
 <style>
+  /* On a phone the page has scrolled to the file that was renamed, so what can be updated comes along. */
+  @media (width < 48rem) {
+    .moved:has(:global(button)) {
+      position: sticky;
+      inset-block-start: var(--space-2);
+      z-index: 10;
+    }
+  }
   .inspector {
     min-width: 0;
     margin-block-start: 0;

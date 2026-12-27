@@ -279,6 +279,12 @@ test("a rename without an ending keeps it, a relative link to the file is follow
   await Promise.all([answered(page, "/api/desktop/files/move"), input.press("Enter")]);
   await expect(page.getByRole("status").filter({ hasText: "renamed to restore a desktop.md" })).toBeAttached();
   await expect(page.locator(".file-link", { hasText: "restore a desktop.md" })).toBeFocused();
+  // On a phone the links that are left are in view beside the renamed file, however far the list has scrolled.
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.locator(".file-link", { hasText: "restore a desktop.md" }).scrollIntoViewIfNeeded();
+  await page.mouse.wheel(0, 400);
+  await expect(page.getByRole("button", { name: "Update 1 link" })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 860 });
   // Until the link is updated, the reader sees that it is broken.
   await go(page, opened("personal//knowledge/linker", "knowledge", "knowledge/linker.md"));
   await expect(page.locator(".document-body")).toContainText("the guide (broken link: restore-laptop.md#steps)");
