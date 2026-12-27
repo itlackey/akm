@@ -403,10 +403,15 @@
     position: relative;
     display: grid;
     place-items: center;
-    inline-size: 2.25rem;
-    block-size: 2.25rem;
+    --box: 2.25rem;
+    inline-size: var(--box);
+    block-size: var(--box);
     border-radius: var(--radius-small);
     color: var(--muted);
+  }
+  /* The icon, and not the unseen box around it, ends on the margin. */
+  .theme:last-child {
+    margin-inline-end: calc((var(--space-4) - var(--box)) / 2);
   }
   .theme:hover {
     background: var(--surface-2);
@@ -426,6 +431,7 @@
   .logout {
     min-block-size: 2.25rem;
     padding-inline: var(--space-3);
+    margin-inline-end: calc(-1 * var(--space-3));
   }
   main {
     flex: 1;
@@ -474,7 +480,6 @@
     .topbar {
       position: static;
       justify-content: space-between;
-      padding-inline-end: var(--space-2);
     }
     nav {
       position: fixed;
@@ -522,10 +527,11 @@
       color: var(--on-accent);
       line-height: var(--leading-tight);
     }
-    .theme,
+    .theme {
+      --box: var(--control-height);
+    }
     .logout {
       min-block-size: var(--control-height);
-      min-inline-size: var(--control-height);
     }
   }
   @media (forced-colors: active) {

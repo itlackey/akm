@@ -1144,8 +1144,13 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-small);
     background: var(--surface);
+    color: var(--text);
+    font-weight: normal;
     cursor: pointer;
     list-style: none;
+    & > :global(svg) {
+      color: var(--muted);
+    }
   }
   .show summary::before {
     display: none;

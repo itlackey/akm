@@ -19,6 +19,7 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import { rowLinks } from "./ui/row-links";
+  import { scrollEdges } from "./ui/scroll-edges";
   import Segmented from "./ui/Segmented.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
@@ -116,7 +117,7 @@
 </script>
 
 <div class="toolbar">
-  <div class="results">
+  <div class="results" {@attach scrollEdges}>
     <Segmented
       label="Result"
       options={results}
@@ -215,7 +216,6 @@
   .results {
     max-inline-size: 100%;
     margin-inline-end: auto;
-    overflow-x: auto;
   }
   .name input {
     inline-size: 11rem;

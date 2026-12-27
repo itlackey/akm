@@ -78,6 +78,10 @@
     align-items: center;
     gap: var(--space-2);
   }
+  /* A quiet button shows no box, so at the end of the line its words stand on the margin, and not the box. */
+  .actions > :global(.btn-quiet:not(:has(~ :is(button, .btn, div)))) {
+    margin-inline-end: calc(-1 * var(--space-4));
+  }
   .facts {
     display: flex;
     flex-wrap: wrap;

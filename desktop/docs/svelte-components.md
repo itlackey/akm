@@ -45,6 +45,10 @@ then the main action, at the form's right edge. The main button of an incomplete
 what is missing, and focus goes to the first one. It is off only when there is nothing to save, or while akm refuses and the page
 says why. A form is `novalidate`, so that the browser's own bubbles do not speak instead.
 
+A row that scrolls sideways takes `{@attach scrollEdges}` (`src/lib/ui/scroll-edges.ts`), which fades it out at a side that
+hides something; `Tabs` has it. A quiet button (`.btn-quiet`) at the end of a line reaches past the margin with its unseen
+padding, so that its words end on it: `PageHeader` and the last cell of a row do this.
+
 The save bar of a long form is `.settings-footer.sticky-footer`. A part that sticks or scrolls into view keeps clear of the
 bars with `--top-inset` and `--bottom-inset`.
 

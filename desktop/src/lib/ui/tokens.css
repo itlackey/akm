@@ -76,7 +76,8 @@
     --content-max: 100rem;
     --reading-max: 60rem;
     --form-max: 45rem;
-    /* Buttons, inputs and selects have one height; those in tables and toolbars have the small one. */
+    /* Buttons, inputs and selects have one height; those in tables and toolbars have the small one.
+       On a phone all of them are as high as a thumb needs. */
     --control-height: 2.5rem;
     --control-height-small: 2rem;
     --space-1: 4px;
@@ -137,6 +138,7 @@
       --bottom-inset: 3.5rem;
       --page-inset: var(--space-4);
       --control-height: 2.75rem;
+      --control-height-small: 2.75rem;
     }
   }
 }
