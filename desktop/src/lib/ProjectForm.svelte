@@ -258,7 +258,8 @@
   {#each submitted ? listErrors : [] as message}<p class="field-error" role="alert">{message}</p>{/each}
   <div class="settings-footer sticky-footer" data-bottom-bar>
     {#if submitted && problems}<p class="field-error" role="alert">Fix {plural(problems, "problem")} before saving.</p>
-    {:else if original}<span class="muted">{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span
+    {:else if original}<span class="muted sr-only-phone"
+        >{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span
       >{/if}
     <div class="btn-row">
       <a class="btn btn-secondary" href={appHref(cancelHref)}>Cancel</a><button
@@ -279,7 +280,7 @@
     gap: var(--space-5);
   }
   .project-form {
-    max-inline-size: 44rem;
+    max-inline-size: var(--form-max);
   }
   .fields {
     padding-block-start: var(--space-3);
@@ -290,9 +291,6 @@
   }
   h2:not(:first-child) {
     margin-block-start: var(--space-3);
-  }
-  .settings-footer .btn-row {
-    margin-inline: auto 0;
   }
   fieldset.field {
     gap: var(--space-2);

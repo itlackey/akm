@@ -18,6 +18,7 @@
 
 <script lang="ts">
   import { number } from "../format";
+  import { scrollEdges } from "./scroll-edges";
 
   let {
     label,
@@ -40,7 +41,7 @@
   });
 </script>
 
-<nav class="tabs" aria-label={label} bind:this={nav} data-sveltekit-reset="false">
+<nav class="tabs" aria-label={label} bind:this={nav} data-sveltekit-reset="false" {@attach scrollEdges}>
   {#each tabs as tab (tab.name)}<a href={tab.href} aria-current={tab.name === current ? "page" : undefined}
       >{tab.name}{#if tab.count}<span class="count num">{number(tab.count)}</span>{/if}{#if tab.mark}<span
           class="dot"
@@ -54,9 +55,10 @@
     position: relative;
     display: flex;
     gap: var(--space-5);
-    overflow-x: auto;
-    scrollbar-width: none;
     border-block-end: 1px solid var(--border);
+    @media (width < 48rem) {
+      gap: var(--space-4);
+    }
   }
   a {
     display: inline-flex;

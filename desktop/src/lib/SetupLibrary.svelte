@@ -145,13 +145,14 @@
       <ErrorBlock title={failure.title} error={failure.error} />
     </div>{/if}
   {#if !created}
-    <div class="btn-row">
+    <div class="btn-row at-end">
       <button aria-disabled={busy} onclick={() => !busy && run()}
         >{busy ? "Creating…" : failure ? "Try again" : "Create library"}</button
       >
     </div>
   {:else if offerStarter}
-    <div class="btn-row">
+    <div class="btn-row at-end">
+      <button class="btn-secondary" onclick={ondone}>{failure ? "Continue without it" : "Continue"}</button>
       <button
         aria-disabled={busy}
         onclick={() => {
@@ -160,7 +161,6 @@
           void run();
         }}>{busy ? "Adding…" : failure ? "Try again" : "Add the starter bundle"}</button
       >
-      <button class="btn-secondary" onclick={ondone}>{failure ? "Continue without it" : "Continue"}</button>
     </div>
   {/if}
 </SetupStep>

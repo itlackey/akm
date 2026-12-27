@@ -223,7 +223,7 @@
             {#each modelRows(entryOf(row)) as { alias, model, options } (alias)}<tr>
                 <th scope="row">{alias}</th>
                 <td
-                  >{model}{#if options}<span class="under small">{options}</span>{/if}</td
+                  >{model}{#if options}<span class="row-more">{options}</span>{/if}</td
                 >
               </tr>{/each}
           </tbody>
@@ -273,7 +273,7 @@
                     {#if config?.connectionWarnings?.[r.name]}<span class="badge" data-tone="fail">Cannot be used</span
                       >{/if}</span
                   >
-                  <span class="under small mono">{r.endpoint ?? ""}</span>
+                  <span class="row-more mono">{r.endpoint ?? ""}</span>
                 </th>
                 <td class="muted">{modelsSummary(entryOf(r))}</td>
               </tr>{/each}
@@ -286,13 +286,6 @@
 <style>
   .connections {
     max-inline-size: var(--reading-max);
-  }
-  /* The line under a name: the address of a connection, the request options of a model. */
-  .under {
-    display: block;
-    color: var(--muted);
-    font-weight: normal;
-    overflow-wrap: anywhere;
   }
   .models {
     margin-block-start: var(--space-5);

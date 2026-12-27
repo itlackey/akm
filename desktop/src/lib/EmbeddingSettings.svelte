@@ -5,6 +5,7 @@
 -->
 
 <script lang="ts">
+  import { tick } from "svelte";
   import { apiPost } from "./client";
   import {
     embeddingAnswer,
@@ -47,6 +48,7 @@
   let busy = $state(false),
     submitted = $state(false),
     failure = $state<unknown>(null),
+    form = $state<HTMLFormElement>(),
     baseline = "";
   // The form starts from what is saved, and starts again only when that changed: saving another section keeps this one.
   $effect.pre(() => {
@@ -82,7 +84,11 @@
     event.preventDefault();
     if (busy || !changes) return;
     submitted = true;
-    if (Object.keys(errors).length) return;
+    if (Object.keys(errors).length) {
+      await tick();
+      form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      return;
+    }
     busy = true;
     failure = null;
     try {
@@ -113,7 +119,7 @@
     {#if index.semanticSearch?.reason}<TechnicalDetails text={index.semanticSearch.reason} />{/if}
   </Notice>{/if}
 
-<form onsubmit={save}>
+<form bind:this={form} novalidate onsubmit={save}>
   <div class="settings-fields">
     <label class="check-label"><input type="checkbox" bind:checked={on} disabled={busy} /> Use semantic search</label>
     {#if on}
@@ -200,8 +206,5 @@
 <style>
   form {
     margin-block-start: var(--space-4);
-  }
-  .settings-footer .btn-row {
-    margin: 0 0 0 auto;
   }
 </style>

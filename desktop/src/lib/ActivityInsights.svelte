@@ -228,10 +228,10 @@
                               ? changeHref(item.proposalId)
                               : `/library/asset?ref=${encodeURIComponent(item.ref)}`,
                           )}>{item.ref.split("/").at(-1)}</a
-                        ><span class="place">{conceptLocation(item.ref)}</span></th
-                      ><td>{HARM[item.kind] ?? item.detail}<span class="when"><Time value={item.at} /></span></td><td
-                        class="date"><Time value={item.at} /></td
-                      ></tr
+                        ><span class="row-more">{conceptLocation(item.ref)}</span></th
+                      ><td
+                        >{HARM[item.kind] ?? item.detail}<span class="row-more when"><Time value={item.at} /></span></td
+                      ><td class="date"><Time value={item.at} /></td></tr
                     >{/each}</tbody
                 >
               </table>
@@ -326,13 +326,6 @@
     font-size: var(--text-xs);
     text-align: center;
     white-space: nowrap;
-  }
-  .place,
-  .when {
-    display: block;
-    color: var(--muted);
-    font-size: var(--text-s);
-    font-weight: normal;
   }
   .when {
     display: none;

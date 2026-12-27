@@ -101,7 +101,7 @@
   {#if map}<AssetMap {ref} {name} {connections} similar={similar?.matches ?? []} {href} />
   {:else}{#each groups as group (group.direction)}<section>
         <svelte:element this={`h${level}`}>{group.title}</svelte:element>
-        {#each group.kinds as links (links.kind)}<ul class="plain">
+        {#each group.kinds as links (links.kind)}<ul class="row-list">
             {#each links.refs as target (target)}<li>
                 {#if group.direction === "unresolved"}<span class="missing">{target.split("//").at(-1)}</span>
                 {:else}{@render row(
@@ -134,7 +134,7 @@
         ><option value="all">All bundles</option><option value="bundle">This bundle</option></select
       ></label
     >
-    {#if similar.matches.length}<ul class="plain">
+    {#if similar.matches.length}<ul class="row-list">
         {#each similar.matches as match (match.ref)}<li>
             {@render row(match.ref, match.title, `${Math.round(match.cosine * 100)}% similar, ${place(match.ref)}`)}
           </li>{/each}
@@ -155,8 +155,9 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--space-4);
+  }
+  .row-list > li {
     padding-block: var(--space-1);
-    border-block-end: 1px solid var(--border);
   }
   li > a,
   .missing {
@@ -164,12 +165,7 @@
     min-inline-size: 0;
     min-block-size: var(--control-height);
     align-content: center;
-    font-weight: var(--weight-medium);
-    text-decoration: none;
     overflow-wrap: anywhere;
-    &:hover {
-      text-decoration: underline;
-    }
   }
   .about,
   .missing {

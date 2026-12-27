@@ -69,7 +69,8 @@ breakpoints are written out. `tests/style-tokens.test.mjs` fails on any other te
 padding, gap, inset or radius.
 
 Every page starts at the same left edge, `--page-inset` from the window. A page of tables, charts or panes may use the
-width up to `--content-max`; a page of text, forms or settings stops at `--reading-max`.
+width up to `--content-max`; a page of text, facts or settings stops at `--reading-max`, and the fields of a form at
+`--form-max`.
 
 ## What stays literal
 
@@ -139,9 +140,10 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--page-inset` | From the window to the left edge of every page | `var(--space-6)`; `var(--space-4)` below 48rem | same |
 | `--frame-h` | Top bar, page header and page padding: a pane of a whole-window page is `calc(100dvh - var(--frame-h))` tall | `calc(var(--topbar-h) + var(--space-4) + 2 * var(--control-height) + var(--space-5))` | same |
 | `--content-max` | Widest a page of tables, charts or panes grows | `100rem` | same |
-| `--reading-max` | Widest a page of text, forms or settings grows | `60rem` | same |
+| `--reading-max` | Widest a page of text, facts or settings grows | `60rem` | same |
+| `--form-max` | Widest the fields of a form grow | `45rem` | same |
 | `--control-height` | Buttons, inputs, selects | `2.5rem`; `2.75rem` below 48rem | same |
-| `--control-height-small` | Buttons and selects in tables and toolbars | `2rem` | same |
+| `--control-height-small` | Buttons and selects in tables and toolbars | `2rem`; `2.75rem` below 48rem | same |
 | `--space-1` | Spacing scale | `4px` | same |
 | `--space-2` | Spacing scale | `8px` | same |
 | `--space-3` | Spacing scale | `12px` | same |

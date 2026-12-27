@@ -64,6 +64,10 @@
 </div>
 
 <style>
+  /* Its words, and not its unseen box, end on the page's margin. */
+  .btn-quiet {
+    margin-inline-end: calc(-1 * var(--space-4));
+  }
   .menu {
     position: fixed;
     position-area: bottom span-left;
@@ -106,9 +110,6 @@
     }
     &:global([aria-disabled="true"]) {
       color: var(--faint);
-    }
-    @media (width < 48rem) {
-      --control-height: 2.75rem;
     }
   }
 </style>

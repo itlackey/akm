@@ -25,6 +25,7 @@
   import { showToast } from "./state/toasts.svelte";
   import { workspace } from "./state/workspace.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
 
   let {
@@ -47,7 +48,9 @@
     key = $state(""),
     value = $state(""),
     unset = $state(false),
-    form = $state<HTMLFormElement>();
+    form = $state<HTMLFormElement>(),
+    asked = $state(false),
+    advanced = $state<HTMLFormElement>();
 
   const groups = $derived(configurationGroups(config, listing));
   const sections = $derived([...groups.map(({ id, title }) => ({ id, title })), { id: ADVANCED, title: "Advanced" }]);
@@ -87,7 +90,6 @@
   onDestroy(() => {
     workspace.guard.configuration = false;
   });
-  const advancedReady = $derived(key.trim() !== "" && (unset || value.trim() !== ""));
 
   // The section the address names is opened, with the keyboard on its heading.
   $effect(() => {
@@ -117,10 +119,15 @@
     }
   }
   async function saveAdvanced() {
-    if (!advancedReady) return;
+    asked = true;
+    if (!key.trim() || (!unset && !value.trim())) {
+      await tick();
+      advanced?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      return;
+    }
     if (await save(unset ? { unset: [key.trim()] } : { set: { [key.trim()]: value } })) {
       key = value = "";
-      unset = false;
+      unset = asked = false;
     }
   }
   const reset = (entry: SettingsGroup) =>
@@ -208,42 +215,42 @@
         <h2 id={ADVANCED} tabindex="-1">Advanced</h2>
         <p class="muted">Change one setting by its key. akm checks the value before it saves it.</p>
         <form
+          bind:this={advanced}
+          novalidate
           onsubmit={(event) => {
             event.preventDefault();
             void saveAdvanced();
           }}
         >
           <div class="settings-fields">
-            <div class="field">
-              <label class="field-label" for="advanced-key">Key</label>
-              <input
-                id="advanced-key"
-                class="mono"
-                bind:value={key}
-                list="config-keys"
-                placeholder="improve.enabled"
-                autocomplete="off"
-                spellcheck="false"
-              />
-              <datalist id="config-keys"
-                >{#each config.entries as entry}<option value={entry.path}></option>{/each}</datalist
-              >
-            </div>
-            <div class="field">
-              <label class="field-label" for="advanced-value">Value</label>
-              <input
-                id="advanced-value"
-                class="mono"
-                bind:value
-                disabled={unset}
-                aria-describedby="advanced-value-hint"
-                autocomplete="off"
-                spellcheck="false"
-              />
-              <p class="field-hint" id="advanced-value-hint">
-                Text, a number, true or false. A list or an object is written as JSON.
-              </p>
-            </div>
+            <Field label="Key" error={asked && !key.trim() ? "Enter a key." : ""}>
+              {#snippet children(field)}<input
+                  {...field}
+                  class="mono"
+                  bind:value={key}
+                  required
+                  list="config-keys"
+                  placeholder="improve.enabled"
+                  autocomplete="off"
+                  spellcheck="false"
+                /><datalist id="config-keys"
+                  >{#each config.entries as entry}<option value={entry.path}></option>{/each}</datalist
+                >{/snippet}
+            </Field>
+            <Field
+              label="Value"
+              hint="Text, a number, true or false. A list or an object is written as JSON."
+              error={asked && !unset && !value.trim() ? "Enter a value." : ""}
+            >
+              {#snippet children(field)}<input
+                  {...field}
+                  class="mono"
+                  bind:value
+                  disabled={unset}
+                  autocomplete="off"
+                  spellcheck="false"
+                />{/snippet}
+            </Field>
             <label class="check-label"
               ><input type="checkbox" bind:checked={unset} /> Remove the saved value instead</label
             >
@@ -251,7 +258,7 @@
           {#if failure?.at === selected}<ErrorBlock title="The change was not saved" error={failure.error} />{/if}
           <div class="settings-footer">
             <div class="btn-row">
-              <button aria-disabled={busy || !advancedReady}>{busy ? "Saving…" : "Save setting"}</button>
+              <button aria-disabled={busy}>{busy ? "Saving…" : "Save setting"}</button>
             </div>
           </div>
         </form>
@@ -323,9 +330,6 @@
   }
   form {
     margin-block-start: var(--space-4);
-  }
-  .settings-footer .btn-row {
-    margin: 0 0 0 auto;
   }
   nav {
     position: sticky;

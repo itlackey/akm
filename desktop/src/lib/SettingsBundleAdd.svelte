@@ -160,9 +160,6 @@
 
 <style>
   form {
-    max-inline-size: 40rem;
-  }
-  .settings-footer .btn-row {
-    margin: 0 0 0 auto;
+    max-inline-size: var(--form-max);
   }
 </style>

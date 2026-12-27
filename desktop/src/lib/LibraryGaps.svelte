@@ -13,6 +13,7 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import { rowLinks } from "./ui/row-links";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
   let {
@@ -51,21 +52,37 @@
 {:else if !found.misses.length}<Empty
     text={found.searches ? "Every search in the last 30 days had results." : "No searches in the last 30 days."}
   />
-{:else}<ul class="plain" aria-label="Searches with no results">
-    {#each found.misses.slice(0, shown) as miss (miss.query)}<li>
-        <a href={appHref(searchHref(new URLSearchParams({ q: miss.query })))}>{miss.query}</a>
-        <span class="when"
-          >{miss.count === 1 ? "Searched once," : `Searched ${plural(miss.count, "time")}, last`}
-          <Time value={miss.lastAt} /></span
-        >
-        <button
-          type="button"
-          class="btn-quiet"
-          aria-label={`Create asset for ${miss.query}`}
-          onclick={() => onCreate(miss.query)}>Create asset</button
-        >
-      </li>{/each}
-  </ul>
+{:else}<div class="table-wrap">
+    <table {@attach rowLinks}>
+      <caption>Searches with no results</caption>
+      <thead
+        ><tr
+          ><th scope="col">Search</th><th scope="col" class="num times">Times</th><th scope="col" class="last"
+            >Last searched</th
+          ><th class="create"><span class="sr-only">Actions</span></th></tr
+        ></thead
+      >
+      <tbody
+        >{#each found.misses.slice(0, shown) as miss (miss.query)}<tr
+            ><th scope="row" class="wrap"
+              ><a href={appHref(searchHref(new URLSearchParams({ q: miss.query })))}>{miss.query}</a><span
+                class="row-more when"
+                >{miss.count === 1 ? "Searched once," : `Searched ${plural(miss.count, "time")}, last`}
+                <Time value={miss.lastAt} /></span
+              ></th
+            ><td class="num times">{number(miss.count)}</td><td class="last"><Time value={miss.lastAt} /></td><td
+              class="create"
+              ><button
+                type="button"
+                class="btn-quiet"
+                aria-label={`Create asset for ${miss.query}`}
+                onclick={() => onCreate(miss.query)}>Create asset</button
+              ></td
+            ></tr
+          >{/each}</tbody
+      >
+    </table>
+  </div>
   {#if found.misses.length > 50}<ShowMore
       bind:shown
       total={found.misses.length}
@@ -74,39 +91,26 @@
     />{/if}{/if}
 
 <style>
-  ul {
-    max-inline-size: var(--reading-max);
-    border-block-start: 1px solid var(--border);
+  .table-wrap {
+    max-inline-size: calc(var(--reading-max) + 2 * var(--space-3));
   }
-  li {
-    --control-height: var(--control-height-small);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: center;
-    gap: var(--space-1) var(--space-5);
-    padding-block: var(--space-2);
-    border-block-end: 1px solid var(--border);
-  }
-  a {
-    font-weight: var(--weight-medium);
-    text-decoration: none;
-    overflow-wrap: anywhere;
-    &:hover {
-      text-decoration: underline;
-    }
+  /* The button's own space puts its text on the edge; the row keeps the height of the others. */
+  .create {
+    inline-size: 0;
+    padding-block: 0;
+    vertical-align: middle;
+    white-space: nowrap;
   }
   .when {
-    color: var(--muted);
+    display: none;
   }
   @media (width < 48rem) {
-    li {
-      --control-height: 2.75rem;
-      grid-template-columns: minmax(0, 1fr);
-      justify-items: start;
-      padding-block: var(--space-3) var(--space-1);
+    .times,
+    .last {
+      display: none;
     }
-    button {
-      padding-inline: 0;
+    .when {
+      display: block;
     }
   }
 </style>

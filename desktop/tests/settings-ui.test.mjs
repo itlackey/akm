@@ -379,6 +379,7 @@ test("Semantic search: the link where it is missing leads to its switch, and the
   await page.getByRole("checkbox", { name: "Use semantic search" }).check();
   await page.getByLabel("Where the model runs").selectOption({ label: "Another endpoint" });
   await save.click();
+  await expect(page.getByLabel("Endpoint")).toBeFocused();
   await expect(page.getByLabel("Model", { exact: true })).toHaveAccessibleDescription("Enter the model's name.");
   assert.equal((await configOf(server)).semanticSearchMode, "off");
 
