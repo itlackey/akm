@@ -507,8 +507,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       const key = replay.getByRole("list", { name: "Key to the 3D map" });
       for (const name of ["Used, by type", "Not used yet", "Ring = current event", "Read", "Search result"])
         await expect(key).toContainText(name);
-      await expect(replay).toContainText(/1 event so far\s+is for assets that are not on this map/);
-      await expect(replay).toContainText("1 event so far touched assets the index no longer lists");
+      await expect(replay).toContainText(/2 events so far\s+are for assets that are not on this map/);
       // Play runs in 3D, with no errors, and pauses.
       await replay.getByRole("button", { name: /^Play/ }).click();
       await expect(replay.getByRole("button", { name: "Pause" })).toBeVisible();

@@ -82,7 +82,7 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
   await page.getByLabel(/^Name/).fill("docs");
   await expect(page.getByText("A project named “docs” already exists.")).toBeVisible();
   await page.getByLabel(/^Name/).fill("fresh");
-  await page.getByLabel(/^Directories/).fill("/work/fresh");
+  await page.getByLabel(/^Folders/).fill("/work/fresh");
   await page.getByRole("button", { name: "Add project" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Project “fresh” added" })).toBeVisible();
   await expect(page).toHaveURL(/\/projects\/fresh$/);
@@ -102,24 +102,24 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
   await expect(page).toHaveURL(/\/projects\/docs$/);
   await page.goto(`${server.origin}/projects?add`);
   await page.getByLabel(/^Name/).fill("rel");
-  await page.getByLabel(/^Directories/).fill("relative/path");
+  await page.getByLabel(/^Folders/).fill("relative/path");
   await page.getByRole("button", { name: "Add project" }).click();
   await expect(page.getByText("Use an absolute path or one starting with ~.")).toBeVisible();
   assert.equal((await configOf(server)).projects.rel, undefined);
-  await page.getByLabel(/^Directories/).fill("/work/rel");
+  await page.getByLabel(/^Folders/).fill("/work/rel");
   await page.getByRole("button", { name: "Add project" }).click();
   await expect(page).toHaveURL(/\/projects\/rel$/);
 
   // A dirty form asks before it is left; Keep editing stays.
   await page.goto(`${server.origin}/projects/fresh`);
   await page.getByRole("link", { name: "Edit project" }).click();
-  await page.getByLabel(/^Directories/).fill("/work/changed");
+  await page.getByLabel(/^Folders/).fill("/work/changed");
   await expect(page.getByText("1 unsaved change")).toBeVisible();
   await page.getByRole("link", { name: "Cancel" }).click();
   const dialog = page.getByRole("dialog", { name: "Discard unsaved changes?" });
   await expect(dialog).toContainText("Your changes to “fresh” have not been saved.");
   await dialog.getByRole("button", { name: "Keep editing" }).click();
-  await expect(page.getByLabel(/^Directories/)).toHaveValue("/work/changed");
+  await expect(page.getByLabel(/^Folders/)).toHaveValue("/work/changed");
   // Rename keeps the settings under the new name and the old name is gone.
   await page.getByLabel(/^Name/).fill("fresh-2");
   await page.getByRole("button", { name: "Save project" }).click();
@@ -143,7 +143,7 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Remove project…" })).toBeFocused();
   await page.getByRole("button", { name: "Remove project…" }).click();
-  await page.getByRole("button", { name: "Remove project" }).click();
+  await page.getByRole("button", { name: "Remove project", exact: true }).click();
   await expect(page).toHaveURL(/\/projects$/);
   assert.equal((await configOf(server)).projects["fresh-2"], undefined);
   assert.deepEqual(Object.keys((await configOf(server)).projects), ["docs", "notes", "rel"]);

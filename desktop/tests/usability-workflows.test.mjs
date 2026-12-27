@@ -91,7 +91,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await workspace.getByRole("link", { name: "Back to file", exact: true }).click();
     await expect(workspace.locator(".document-body")).toContainText("Verify the checksum");
     await expect(page).toHaveURL(/\/library\/files\?/);
-    await page.getByRole("link", { name: "Back to reading", exact: true }).click();
+    await page.getByRole("link", { name: "Back to the asset", exact: true }).click();
     await workspace.getByRole("link", { name: /Search results/ }).click();
     await expect(page.locator(".library-hit-content").filter({ hasText: "restore laptop" })).toBeFocused();
   });
@@ -235,11 +235,11 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
   await t.test("phone chrome: a one-row bar, one row of tabs with the open one in view, and 44px targets", async () => {
     const small = [];
     for (const [href, ready] of [
-      ["/library/search?q=backup", ".tabs"],
+      ["/library/search?q=backup", '[aria-label="Library views"]'],
       ["/library/files?bundle=personal&path=knowledge", ".file-breadcrumbs"],
-      ["/review", ".tabs"],
-      ["/settings/config", ".tabs"],
-      ["/activity/overview", ".tabs"],
+      ["/review", '[aria-label="Review views"]'],
+      ["/settings/config", '[aria-label="Settings views"]'],
+      ["/activity/overview", '[aria-label="Activity views"]'],
     ]) {
       await navigate(href);
       await expect(page.locator(ready).first()).toBeVisible();
