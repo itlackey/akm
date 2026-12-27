@@ -19,7 +19,7 @@
 
   let { connected, open = $bindable() }: { connected: AgentCard[]; open: string } = $props();
   const TIPS_AFTER_MS = 120_000;
-  // What the person typed wins over the sample, which can arrive after they started.
+  // The text of a field the person is in wins over the sample, which can arrive after they went there.
   let typed = $state<string>(),
     sampleQuery = $state(""),
     hits = $state<SearchHit[] | null>(null),
@@ -127,6 +127,7 @@
           type="search"
           bind:this={field}
           bind:value={() => query, (value) => (typed = value)}
+          onfocus={() => (typed ??= query)}
           autocomplete="off"
         />
         <!-- Not `disabled`: the button keeps the focus while it works. -->

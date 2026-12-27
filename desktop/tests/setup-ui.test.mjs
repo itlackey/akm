@@ -460,6 +460,37 @@ test("a machine with the same akm as the app is not offered an update", { timeou
   await expect(page.getByRole("button", { name: "Update akm and plugins" })).toHaveCount(0);
 });
 
+test("Setup: a sample search that arrives late leaves the text of a field the person is in", {
+  timeout: 60000,
+}, async (t) => {
+  const server = await launchFixture();
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(server.url);
+  await expect(page.locator(".attention, .home-clear")).toBeVisible();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const sample = (url) => url.pathname.endsWith("/search") && url.searchParams.get("limit") === "1";
+  await page.route(sample, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${server.origin}/setup`);
+  const last = step(page, STEPS[2]);
+  await expect(last).toBeVisible();
+  if ((await last.getAttribute("aria-expanded")) !== "true") await last.click();
+  const field = page.getByRole("searchbox", { name: "Search your library" });
+  await field.selectText();
+  const arrived = page.waitForResponse((response) => sample(new URL(response.url())));
+  release();
+  await (await arrived).finished();
+  await page.waitForTimeout(200);
+  await page.keyboard.type("postgres");
+  await expect(field).toHaveValue("postgres");
+});
+
 test("learning that is already on with no library says why its switch cannot be changed", {
   timeout: 120000,
 }, async (t) => {
