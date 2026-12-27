@@ -13,7 +13,6 @@ export const workspace = $state({
   defaultWriteTarget: "",
   /** The starter bundle as akm reports it; null until the bundle list has been read. */
   starter: null as Starter | null,
-  bundlesReady: false,
   /** Nothing is configured: no bundle and no working library, so first-run setup is what comes next. */
   unconfigured: false,
   /** Bumped when the bundle list changes, so a view showing derived results knows to look again. */
@@ -29,6 +28,8 @@ export const workspace = $state({
    * is for Settings → Configuration, which keeps what was typed while any part of Settings is open: leaving Settings asks.
    */
   guard: { dirty: false, what: "", configuration: false },
+  /** What the open page calls the thing it shows (`nameOpened`), for the window's title. */
+  opened: "",
   /** Projects renamed in this session, old name to new, so Back to an old page finds the project. */
   renamedProjects: {} as Record<string, string>,
   /** Where each section was last left, so the primary navigation returns to it. */
@@ -41,6 +42,16 @@ export const workspace = $state({
     Settings: "/settings/bundles",
   } as Record<string, string>,
 });
+
+/** The page's name for the one thing it shows, "" until it knows: `nameOpened(() => run?.name ?? "")`. */
+export function nameOpened(name: () => string) {
+  $effect(() => {
+    workspace.opened = name();
+    return () => {
+      workspace.opened = "";
+    };
+  });
+}
 
 export async function refreshPending() {
   try {
@@ -57,7 +68,6 @@ export async function refreshBundles(onlyIfChanged = false) {
   const changed =
     JSON.stringify(workspace.bundles) !== JSON.stringify(data.bundles) || workspace.defaultWriteTarget !== target;
   workspace.bundles = data.bundles;
-  workspace.bundlesReady = true;
   workspace.unconfigured = isUnconfigured(data);
   workspace.defaultWriteTarget = target;
   workspace.starter = data.starter;

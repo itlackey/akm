@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { movedActivity, runsHref } from "../src/lib/activity-address.ts";
 import { changesVerdict, searchVerdict } from "../src/lib/insights-model.ts";
-import { pageTitle } from "../src/lib/page-title.ts";
+import { pageHead, pageTitle } from "../src/lib/page-title.ts";
 import { configurationChanges } from "../src/lib/settings-presenter.ts";
 
 test("a configuration change says what to set and what to go back to the default", () => {
@@ -85,7 +85,7 @@ test("an address of Activity from before the five tabs leads to what it named", 
 });
 
 test("every view has a document title of its own, most specific part first", () => {
-  const title = (address) => pageTitle(new URL(address, "http://desktop.test"));
+  const title = (address, opened) => pageTitle(new URL(address, "http://desktop.test"), opened);
   assert.equal(title("/"), "Home · AKM Desktop");
   assert.equal(title("/setup"), "Set up · AKM Desktop");
   assert.equal(title("/library/search"), "Search · Library · AKM Desktop");
@@ -127,7 +127,44 @@ test("every view has a document title of its own, most specific part first", () 
   assert.equal(title("/activity/history"), "Source history · Activity · AKM Desktop");
   assert.equal(title("/settings/bundles"), "Bundles · Settings · AKM Desktop");
   assert.equal(title("/settings/config"), "Configuration · Settings · AKM Desktop");
+  assert.equal(title("/settings/bundles?manage=personal"), "personal · Settings · AKM Desktop");
+  assert.equal(title("/settings/bundles?add"), "Add a bundle · Settings · AKM Desktop");
+  assert.equal(title("/settings/connections?name=lab"), "lab · Settings · AKM Desktop");
+  assert.equal(title("/settings/connections?name=lab&edit"), "Edit lab · Settings · AKM Desktop");
+  assert.equal(title("/settings/connections?add"), "Add a connection · Settings · AKM Desktop");
   assert.equal(title("/projects"), "Projects · AKM Desktop");
   assert.equal(title("/projects/docs"), "docs · Projects · AKM Desktop");
   assert.equal(title("/projects/docs/edit"), "Edit docs · Projects · AKM Desktop");
+  // An address holds a ref or an id; once the page has read the thing, its own name is in the title.
+  assert.equal(title("/review/8f0c", "Restore a laptop"), "Restore a laptop · Review · AKM Desktop");
+  assert.equal(title("/activity/run?workflow=w1", "Release"), "Release · Activity · AKM Desktop");
+  assert.equal(
+    title("/library/edit?ref=personal%2F%2Fknowledge%2Frestore-laptop", "Restore a laptop"),
+    "Edit Restore a laptop · Library · AKM Desktop",
+  );
+  assert.equal(title("/review", "Restore a laptop"), "Waiting · Review · AKM Desktop");
+});
+
+test("the header that stands before a page is there names its section and open tab, or one opened thing", () => {
+  const head = (address) => pageHead(new URL(address, "http://desktop.test"));
+  const tab = (address) => [head(address).title, head(address).current];
+  assert.deepEqual(head("/"), { title: "Home" });
+  assert.deepEqual(head("/setup"), { title: "Set up akm" });
+  assert.deepEqual(head("/projects"), { title: "Projects" });
+  assert.deepEqual(tab("/library/edit?ref=a%2F%2Fnotes%2Fx"), ["Library", "Files"]);
+  assert.deepEqual(tab("/library/map"), ["Library", "Map"]);
+  assert.deepEqual(tab("/library/search?q=restore"), ["Library", "Search"]);
+  assert.deepEqual(tab("/review?status=recent"), ["Review", "Recent decisions"]);
+  assert.deepEqual(tab("/review"), ["Review", "Waiting"]);
+  assert.deepEqual(tab("/activity/history"), ["Activity", "Source history"]);
+  assert.deepEqual(tab("/settings/connections?name=lab"), ["Settings", "Connections"]);
+  assert.deepEqual(head("/activity/run?task=sync"), {
+    title: "sync",
+    crumbs: [{ label: "Runs", href: "/activity/runs" }],
+  });
+  assert.equal(head("/library/search?ref=a%2F%2Fnotes%2Frestore-laptop").title, "Restore laptop");
+  assert.deepEqual(
+    head("/projects/docs/edit").crumbs.map((crumb) => crumb.href),
+    ["/projects", "/projects/docs"],
+  );
 });

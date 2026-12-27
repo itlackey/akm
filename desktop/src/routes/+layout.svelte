@@ -8,17 +8,19 @@
   import { onMount, tick, type Snippet } from "svelte";
   import { afterNavigate, beforeNavigate } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, apiPost, type GetResult, appHref, appPath, hosted, setCookieSession } from "../lib/client";
+  import { api, apiPost, type GetResult, appHref, appPath, hosted, watchSession } from "../lib/client";
   import { hasStoredDrafts, hasUnsaved } from "../lib/drafts";
   import Icon from "../lib/Icon.svelte";
   import { navigate } from "../lib/navigation";
   import { plural } from "../lib/format";
-  import { pageTitle } from "../lib/page-title";
+  import { pageHead, pageTitle, viewTitle } from "../lib/page-title";
   import { usagePage } from "../lib/page-names";
   import Toasts from "../lib/Toasts.svelte";
   import ConfirmDialog from "../lib/ui/ConfirmDialog.svelte";
   import ErrorBlock from "../lib/ui/ErrorBlock.svelte";
   import Loading from "../lib/ui/Loading.svelte";
+  import PageHeader from "../lib/ui/PageHeader.svelte";
+  import { explain } from "../lib/messages";
   import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
   import { showToast } from "../lib/state/toasts.svelte";
   import "../lib/ui/tokens.css";
@@ -41,16 +43,20 @@
   type Metadata = GetResult<"/desktop">;
 
   let ready = $state(false);
+  /** Why the library could not be read; the page then says this in place of its content. */
   let error = $state<unknown>(null);
   let metadata = $state<Metadata | null>(null);
   // True for a person logged in with a session cookie; not in Desktop or behind a proxy that sends the header.
   let session = $state(false);
   let main: HTMLElement;
   let pending = $state<{ href: string; delta?: number; discards: string } | null>(null);
+  /** What becomes of the text that is not saved, once the session has ended. */
+  let loggedOut = $state("");
+  let leaving = false;
   let approved = "";
 
-  const host = $derived(metadata?.hostname ?? "This computer");
   const path = $derived(appPath(page.url.pathname));
+  const address = $derived({ pathname: path, searchParams: page.url.searchParams });
   const prefix = $derived(path.split("/")[1] ?? "");
   const section = $derived(sections.find((item) => item.prefix === prefix) ?? sections[0]);
   // First-run setup and an address that leads nowhere belong to no section, so none is current there.
@@ -58,6 +64,8 @@
   // Without a library the other sections have nothing to show, so they lead to the setup that makes one.
   const needsLibrary = (sectionPrefix: string) => workspace.unconfigured && sectionPrefix !== "settings";
   const toSetup = $derived(prefix !== "setup" && !page.error && needsLibrary(prefix));
+  // Settings reads what it shows by itself, and is where a library that cannot be read is put right.
+  const opens = $derived(page.error || ((ready || (error && prefix === "settings")) && !toSetup));
   $effect(() => {
     if (ready && toSetup) void navigate("/setup", true);
   });
@@ -78,6 +86,7 @@
       .filter(Boolean)
       .join(" ");
   beforeNavigate((navigation) => {
+    if (leaving) return;
     if (approved && navigation.to?.url.href === approved) {
       approved = "";
       return;
@@ -106,16 +115,26 @@
     }
     if (section.prefix) workspace.sectionHref[section.name] = path + page.url.search;
     if (section.name === "Review" || section.name === "Home") void refreshPending();
-    if (navigation.type !== "enter" && appPath(navigation.from?.url.pathname ?? "").split("/")[1] !== prefix) {
-      void tick().then(() => {
-        const heading = main?.querySelector<HTMLElement>("h1");
-        if (heading) {
-          heading.tabIndex = -1;
-          heading.focus({ preventScroll: true });
-        }
-      });
-    }
+    if (navigation.type !== "enter" && navigation.from) void focusHeading(navigation.from.url);
   });
+  /**
+   * A section starts at its title, unless the page has put the focus on what it opened. Inside a section, a link that is
+   * gone with the list it stood in leaves the focus nowhere, so the heading of what it opened has it.
+   */
+  async function focusHeading(from: URL) {
+    const before = { pathname: appPath(from.pathname), searchParams: from.searchParams };
+    await tick();
+    const at = document.activeElement;
+    if (at !== main && main.contains(at)) return;
+    const entered = before.pathname.split("/")[1] !== prefix && !editing;
+    if (!entered && (at !== document.body || viewTitle(before) === viewTitle(address))) return;
+    const heading = entered
+      ? main?.querySelector<HTMLElement>("h1")
+      : [...(main?.querySelectorAll<HTMLElement>(".page-header :is(h1, h2)") ?? [])].at(-1);
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
 
   async function leaveAndKeep() {
     const destination = pending;
@@ -131,12 +150,14 @@
         await navigate(destination.href);
       } catch (cause) {
         approved = "";
-        error = cause;
+        failed("The page could not open", cause);
       }
   }
+  const failed = (title: string, cause: unknown) =>
+    showToast({ kind: "error", title, detail: explain(cause).message, key: title });
   async function load() {
     error = null;
-    const outcomes = await Promise.allSettled([
+    const [, bundles] = await Promise.allSettled([
       api("/desktop").then((value) => {
         metadata = value;
         workspace.native = value.native;
@@ -145,12 +166,24 @@
       !hosted &&
         api("/session").then((value) => {
           session = value.session;
-          setCookieSession(value.session);
+          // Later, because a form that is being saved counts as unsaved again once the failure has reached it.
+          watchSession(value.session ? () => setTimeout(sessionEnded) : null);
         }),
     ]);
-    error = outcomes.find((outcome) => outcome.status === "rejected")?.reason ?? null;
-    ready = true;
+    if (bundles.status === "rejected") error = bundles.reason;
+    else ready = true;
     void refreshPending();
+  }
+  /** The login form stands at every address, and comes back to it. */
+  function logIn() {
+    leaving = true;
+    location.reload();
+  }
+  function sessionEnded() {
+    if (editing && hasUnsaved() && hasStoredDrafts()) loggedOut = "Your draft is kept.";
+    else if (hasUnsaved() || discards(undefined))
+      loggedOut = "What you have not saved is lost when you log in. Copy it first.";
+    else if (!leaving) logIn();
   }
   async function logout() {
     try {
@@ -158,7 +191,7 @@
       // The session is gone, so a reload shows the login form.
       location.reload();
     } catch (cause) {
-      error = cause;
+      failed("You are still logged in", cause);
     }
   }
   async function saveTheme() {
@@ -186,12 +219,12 @@
         await tick();
         main.querySelector<HTMLInputElement>('.library-page input[type="search"]')?.focus();
       } catch (cause) {
-        error = cause;
+        failed("Search could not open", cause);
       }
     }
   }
   function unload(event: BeforeUnloadEvent) {
-    if (hasUnsaved() || hasStoredDrafts() || discards(undefined)) {
+    if (!leaving && (hasUnsaved() || hasStoredDrafts() || discards(undefined))) {
       event.preventDefault();
       event.returnValue = "";
     }
@@ -204,7 +237,7 @@
       /* System is the default. */
     }
     applyTheme();
-    void load();
+    const loading = load();
     const initialTheme = workspace.theme;
     void api("/desktop/preferences")
       .then((saved) => {
@@ -220,18 +253,19 @@
           applyTheme();
         }
       })
-      .catch(() => {
-        showToast({ kind: "warning", title: "Saved appearance could not be loaded", key: "theme" });
+      .catch(async () => {
+        // Where the library cannot be read either, the page says so.
+        await loading;
+        if (!error) showToast({ kind: "warning", title: "Saved appearance could not be loaded", key: "theme" });
       });
   });
 </script>
 
 <svelte:head
-  ><title
-    >{page.error
-      ? "Page not found · AKM Desktop"
-      : pageTitle({ pathname: path, searchParams: page.url.searchParams })}</title
-  ><meta name="color-scheme" content="light dark" /></svelte:head
+  ><title>{page.error ? "Page not found · AKM Desktop" : pageTitle(address, workspace.opened)}</title><meta
+    name="color-scheme"
+    content="light dark"
+  /></svelte:head
 >
 <svelte:window onkeydown={shortcuts} onbeforeunload={unload} />
 <a
@@ -270,7 +304,7 @@
       {/each}
     </nav>
     <div class="session">
-      <span class="host">{host}</span>
+      <span class="host">{metadata?.hostname ?? ""}</span>
       <!-- The menu is the browser's own; the icon over it shows the choice. -->
       <span class="theme" title="Appearance"
         ><Icon name={themes[workspace.theme as keyof typeof themes] ?? "contrast"} /><select
@@ -284,17 +318,28 @@
     </div>
   </header>
   <main id="main" tabindex="-1" bind:this={main}>
-    {#if error}<ErrorBlock title="Your library details could not load" {error} retry={load} />{/if}
-    {#if ready && !toSetup}
-      {@render children()}
-    {:else}<Loading label="Opening your library…" />{/if}
+    {#if opens}{@render children()}
+    {:else}
+      <!-- What the address already says is there from the first moment, and stays in place. -->
+      <PageHeader {...pageHead(toSetup ? { ...address, pathname: "/setup" } : address)} />
+      {#if error}<ErrorBlock title="Your library could not load" {error} retry={load} />
+      {:else}<Loading label="Opening your library…" />{/if}
+    {/if}
   </main>
   <footer>
-    <span class="footer-host">{host}</span>
+    <span class="footer-host">{metadata?.hostname ?? ""}</span>
     <span title={metadata?.commit ? `Build ${metadata.commit}` : undefined}>AKM Desktop {metadata?.version ?? ""}</span>
   </footer>
   <Toasts />
 </div>
+<ConfirmDialog
+  bind:open={() => loggedOut !== "", (open) => !open && (loggedOut = "")}
+  title="You were logged out"
+  confirm="Log in"
+  onconfirm={logIn}
+>
+  <p>{loggedOut}</p>
+</ConfirmDialog>
 <ConfirmDialog
   bind:open={() => pending !== null, (open) => !open && (pending = null)}
   title={pending?.discards ? "Discard unsaved changes?" : "Leave this draft?"}

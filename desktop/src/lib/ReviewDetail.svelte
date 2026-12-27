@@ -22,6 +22,7 @@
     text,
     type ReviewProposal,
   } from "./review-model";
+  import { nameOpened } from "./state/workspace.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
@@ -63,6 +64,7 @@
   } = $props();
 
   const pending = $derived(proposal?.status === "pending");
+  nameOpened(() => (proposal ? title(proposal) : ""));
   const happened = $derived(proposal?.status === "accepted" || proposal?.status === "reverted");
   const review = $derived(record(proposal?.review));
   const reason = $derived(proposal ? proposalReason(proposal) : "");

@@ -266,6 +266,9 @@ header. Logout ends your own session only; there is no way to end someone else's
 constants, not settings: 8 hours without use for a session, 60 seconds and one use for a login link. The cookie name carries the port, so two instances on one host do not share
 sessions.
 
+The login form stands at every address and comes back to it. When a session ends while the UI is open, the next request
+opens the form; with something not saved the UI says "You were logged out" first, and whether the draft is kept.
+
 ##### Checks that are always on
 
 None can be turned off, whichever way you come in.

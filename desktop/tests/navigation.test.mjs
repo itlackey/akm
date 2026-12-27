@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { documentEditor, launchFixture, open } from "./support.mjs";
+import { documentEditor, launchFixture, open, projectsAndConnections } from "./support.mjs";
 
 test("pages are addressable; history, unsaved drafts and appearance survive navigation", {
   timeout: 90000,
@@ -154,4 +154,87 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     assert.deepEqual(errors, []);
   });
+});
+
+test("the title and the tabs are there from the first moment, and a failure is said once, under them", {
+  timeout: 120000,
+}, async (t) => {
+  const server = await launchFixture({ metrics: true, git: true, configureFixture: projectsAndConnections });
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await open(page, server, "/");
+  const header = page.locator("main .page-header").first();
+  const drawn = async () => ({
+    title: await header.locator("h1").innerText(),
+    tabs: await header.getByRole("navigation").getByRole("link").allInnerTexts(),
+    top: (await header.locator("h1").boundingBox())?.y,
+  });
+  let answer = "wait";
+  const waiting = [];
+  await page.route("**/api/**", async (route) => {
+    if (new URL(route.request().url()).pathname === "/api/session") return route.continue();
+    if (answer === "wait") await new Promise((resolve) => waiting.push(resolve));
+    if (answer !== "fail") return route.continue();
+    return route.fulfill({ status: 500, json: { ok: false, error: "disk I/O error", code: "" } });
+  });
+  for (const address of [
+    "/",
+    "/library/search",
+    "/library/map",
+    `/library/edit?${new URLSearchParams({ ref: server.refs.document })}`,
+    "/projects",
+    "/projects?add",
+    "/review",
+    "/activity/insights",
+    "/settings/config",
+  ]) {
+    answer = "wait";
+    await page.goto(server.origin + address, { waitUntil: "commit" });
+    await expect(header.locator("h1")).toBeVisible();
+    const first = await drawn();
+    answer = "fail";
+    for (const go of waiting.splice(0)) go();
+    const failure = page.locator("main [role=alert]");
+    await expect(failure, address).toHaveCount(1);
+    await expect(failure).toContainText("disk I/O error");
+    assert.deepEqual(await drawn(), first, `${address} keeps its header when it fails`);
+    await expect(page.getByText(/Checked just now|^Updated|No enabled bundles|Saved appearance/)).toHaveCount(0);
+    answer = "pass";
+    await failure.getByRole("button", { name: "Try again" }).click();
+    await expect(failure).toHaveCount(0);
+    await expect(page.getByText("Opening your library…")).toHaveCount(0);
+    await expect.poll(drawn, `${address} keeps its header when it opens`).toEqual(first);
+  }
+});
+
+test("what is opened from a list has the focus on its heading and its name in the window's title", {
+  timeout: 90000,
+}, async (t) => {
+  const server = await launchFixture({ metrics: true, proposals: true });
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await open(page, server, "/activity/runs");
+  const run = page.locator("tbody a").first();
+  const name = await run.innerText();
+  await run.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeFocused();
+  await expect(page).toHaveTitle(`${name} · Activity · AKM Desktop`);
+
+  await page.goto(`${server.origin}/library/search?${new URLSearchParams({ ref: server.refs.document })}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Restore a laptop", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Edit", exact: true }).press("Enter");
+  await expect(page.locator(".document-editor .page-header h2")).toBeFocused();
+  await expect(page).toHaveTitle("Edit Restore a laptop · Library · AKM Desktop");
+
+  await page.goto(server.origin);
+  const link = page.locator(".home-changes a").first();
+  const change = await link.innerText();
+  await link.press("Enter");
+  await expect(page.getByRole("heading", { level: 2, name: change, exact: true })).toBeFocused();
+  await expect(page).toHaveTitle(`${change} · Review · AKM Desktop`);
 });

@@ -55,6 +55,11 @@ does both. The save bar of a long form is `.settings-footer.sticky-footer`, and 
 scrolls clear of it. A part that sticks or scrolls into view keeps clear of the
 bars with `--top-inset` and `--bottom-inset`.
 
+`+layout.svelte` draws the header of an address (`pageHead` in `src/lib/page-title.ts`, which holds the title and the tabs of
+every section) until the library is read, and says under it when it cannot be. So a page never shows its own guess for
+data that did not arrive. A page that shows one thing gives its name with `nameOpened(() => …)`, for the window's title. After
+a link inside a section, the heading of what it opened has the focus when the link is gone.
+
 The page frame is in `base.css` and `+layout.svelte`: every page starts at `--page-inset`, the content of a
 reading page sets `max-inline-size: var(--reading-max)`, and `workspace-active` makes a page of panes fill the window. No page
 sets its own outer margin or centres itself.

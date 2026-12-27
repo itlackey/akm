@@ -17,6 +17,7 @@
   import { explain } from "./messages";
   import { navigate } from "./navigation";
   import { showToast } from "./state/toasts.svelte";
+  import { nameOpened } from "./state/workspace.svelte";
   import Markdown from "./Markdown.svelte";
   import Icon from "./Icon.svelte";
   import AssetHeader from "./ui/AssetHeader.svelte";
@@ -113,6 +114,7 @@
   const bodyStart = $derived(file ? (properties?.bodyStart ?? 0) : (data?.bodyStart ?? 0));
   const body = $derived(source.slice(bodyStart));
   const name = $derived(data?.asset ? documentTitle(data.asset) : match ? title(match) : nameTitle(ref));
+  nameOpened(() => (data ? name : ""));
   const facts = $derived(headerFacts(properties));
   // Until the asset is read, its header keeps the lines and the buttons it will have, so the tabs under it do not move.
   const loading = $derived(!data && !error);

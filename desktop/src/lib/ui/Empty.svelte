@@ -29,7 +29,9 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2) var(--space-4);
-    padding-block: var(--space-4);
+    /* As high as the action beside it, so its words stand where the first line of the content would. */
+    min-block-size: var(--control-height);
+    margin-block-end: var(--space-4);
     color: var(--muted);
   }
   p {

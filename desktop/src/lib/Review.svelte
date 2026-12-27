@@ -40,6 +40,7 @@
     type ReviewProposal,
     type ReviewQueue,
   } from "./review-model";
+  import { sectionHead } from "./page-title";
   import { showToast } from "./state/toasts.svelte";
   import { refreshPending, workspace } from "./state/workspace.svelte";
   import type { ProposalDetail } from "./types";
@@ -537,13 +538,8 @@
 
 <div class="review-page" bind:this={region}>
   {#if !alone}<PageHeader
-      title="Review"
+      {...sectionHead("review", recent ? "/review?status=recent" : "")}
       crumbs={analytics ? [{ label: "Insights", href: appHref(analytics) }] : []}
-      tabs={[
-        { name: "Waiting", href: appHref("/review?status=pending") },
-        { name: "Recent decisions", href: appHref("/review?status=recent") },
-      ]}
-      current={recent ? "Recent decisions" : "Waiting"}
     >
       {#snippet actions()}
         {#if !phone.current}{@render filters()}{/if}

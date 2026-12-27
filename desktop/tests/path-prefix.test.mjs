@@ -320,8 +320,7 @@ test("a person logs in through the proxy under the prefix, by the form and by a 
   await page.getByLabel("Access secret").fill(server.secret);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(nav).toBeVisible();
-  // The page that was asked for, still under the prefix.
-  await expect(page).toHaveURL(proxy.at("/settings/bundles"));
+  await expect(page, "back at the address the form stood at").toHaveURL(proxy.at("/settings/bundles"));
 
   // A login link: a program asks the server for it (with the header and the public Origin); the app puts its own
   // prefix in front of the address it gets back, and the person opens that through the proxy.

@@ -60,6 +60,7 @@
     else searchError = search.reason;
     if (changes.status === "fulfilled") impact = changes.value.available ? changes.value : null;
     else impactError = changes.reason;
+    if (searchError && impactError) return;
     shown = FEW;
     of = since;
     onload();
@@ -94,7 +95,9 @@
       ></label
     >
   </div>
-  {#if !of}<Loading label="Loading insights…" rows={14} />{:else}<div class="answers" class:stale={of !== period}>
+  <!-- With nothing read there is one failure to say, and no question to answer. -->
+  {#if searchError && impactError}<ErrorBlock title="Insights could not load" error={searchError} retry={load} />
+  {:else if !of}<Loading label="Loading insights…" rows={14} />{:else}<div class="answers" class:stale={of !== period}>
       <section aria-labelledby="search-title">
         <h2 id="search-title">Is search finding what you need?</h2>
         {#if searchError}<ErrorBlock title="The searches could not load" error={searchError} retry={load} />
