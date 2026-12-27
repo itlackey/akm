@@ -143,7 +143,10 @@ export function readUncommittedFiles(target: GitTarget): {
 } {
   const { paths, added, ok } = pathsSyncWouldCommit(target);
   const inBundle = (file: string) =>
-    path.relative(target.contentRoot ?? target.repoDir, path.join(target.repoDir, file)).split(path.sep).join("/");
+    path
+      .relative(target.contentRoot ?? target.repoDir, path.join(target.repoDir, file))
+      .split(path.sep)
+      .join("/");
   const held = new Set(paths.filter((file) => protectedTypeOf(inBundle(file)) !== undefined));
   const listed = [...[...held].sort(), ...paths.filter((file) => !held.has(file)).sort()].slice(0, UNCOMMITTED_LISTED);
   return {
