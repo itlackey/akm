@@ -634,11 +634,13 @@
   {#if total > limit}<ShowMore bind:shown={() => shown[id] ?? limit, (n) => (shown[id] = n)} {total} {one} />{/if}
 {/snippet}
 
+{#snippet name(ref: string)}{#each short(ref).split("/") as part, k}{#if k}/<wbr />{/if}{part}{/each}{/snippet}
+
 {#snippet assetList(list: number[], note: (i: number) => string, limit: number, id: string)}
   <ul class="rows">
     {#each list.slice(0, shown[id] ?? limit) as i (i)}<li>
-        <a href={appHref(open(o!.ref[i]!))} title={o!.ref[i]}>{short(o!.ref[i]!)}</a>{#if note(i)}<span class="count"
-            >{note(i)}</span
+        <a href={appHref(open(o!.ref[i]!))} title={o!.ref[i]}>{@render name(o!.ref[i]!)}</a>{#if note(i)}<span
+            class="count">{note(i)}</span
           >{/if}
       </li>{/each}
   </ul>
@@ -660,8 +662,8 @@
 {#snippet pairList(list: Pair[], id: string)}
   <ul class="pairs">
     {#each list.slice(0, shown[id] ?? 8) as d (`${d.a} ${d.b}`)}<li>
-        <a href={appHref(open(o!.ref[d.a]!))} title={o!.ref[d.a]}>{short(o!.ref[d.a]!)}</a>
-        <a href={appHref(open(o!.ref[d.b]!))} title={o!.ref[d.b]}>{short(o!.ref[d.b]!)}</a>
+        <a href={appHref(open(o!.ref[d.a]!))} title={o!.ref[d.a]}>{@render name(o!.ref[d.a]!)}</a>
+        <a href={appHref(open(o!.ref[d.b]!))} title={o!.ref[d.b]}>{@render name(o!.ref[d.b]!)}</a>
         <span class="pair-foot"
           ><span class="count">{Math.round(d.cosine * 100)}% alike</span><a
             href={appHref(compare(o!.ref[d.a]!, o!.ref[d.b]!))}>Compare</a
@@ -870,7 +872,7 @@
                       <strong>Outdated:</strong>
                       {#each o.outdatedWhy[i]! as x, n}{n ? ", " : ""}{x.why}{#if x.by >= 0}{" by "}<a
                             href={appHref(open(o.ref[x.by]!))}
-                            title={o.ref[x.by]}>{short(o.ref[x.by]!)}</a
+                            title={o.ref[x.by]}>{@render name(o.ref[x.by]!)}</a
                           >{/if}{/each}. Open it to archive it or fix the link.
                     </li>{/if}
                   {#if o.problems[i]!.includes("negative")}<li>
@@ -881,7 +883,7 @@
                     <li>
                       <strong>Nearly the same as</strong>
                       <button class="btn-link" onclick={() => pick(other)} title={o.ref[other]}
-                        >{short(o.ref[other]!)}</button
+                        >{@render name(o.ref[other]!)}</button
                       >
                       ({Math.round(d.cosine * 100)}% alike).
                       <a href={appHref(compare(o.ref[i]!, o.ref[other]!))}>Compare</a> and keep one.
@@ -907,7 +909,7 @@
                   {:else if !near.matches.length}<p class="muted">Nothing similar was found.</p>
                   {:else}<ul class="rows">
                       {#each near.matches as m}<li>
-                          <a href={appHref(open(m.ref))} title={m.ref}>{short(m.ref)}</a><span class="count"
+                          <a href={appHref(open(m.ref))} title={m.ref}>{@render name(m.ref)}</a><span class="count"
                             >{Math.round(m.cosine * 100)}% alike</span
                           ><a class="compare" href={appHref(compare(o.ref[i]!, m.ref))}>Compare</a>
                         </li>{/each}
@@ -953,7 +955,8 @@
                   </ul>{/if}
                 <ul class="rows">
                   {#each pickedJoins.slice(0, shown[`links:${i}`] ?? 12) as j}<li>
-                      <button class="btn-link" onclick={() => pick(j.i)} title={o.ref[j.i]}>{short(o.ref[j.i]!)}</button
+                      <button class="btn-link" onclick={() => pick(j.i)} title={o.ref[j.i]}
+                        >{@render name(o.ref[j.i]!)}</button
                       ><span class="count">{j.what}</span>
                     </li>{/each}
                 </ul>

@@ -363,7 +363,9 @@
       {many}
     />{/if}
 {/snippet}
-{#snippet asset(ref: string)}<a href={assetHref(ref)} title={ref}>{short(ref)}</a>{/snippet}
+{#snippet asset(ref: string)}<a href={assetHref(ref)} title={ref}
+    >{#each short(ref).split("/") as part, k}{#if k}/<wbr />{/if}{part}{/each}</a
+  >{/snippet}
 {#snippet when(t: number)}<time
     class="fig"
     datetime={new Date(t).toISOString()}
