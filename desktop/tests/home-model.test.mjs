@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   checkLabel,
+  checkSaid,
   healthCheckAnchor,
   homeConcerns,
   homeCoverage,
@@ -74,6 +75,38 @@ test("Unavailable is not all-clear; measured zero stays zero; proposals are not 
   assert.deepEqual(homeConcerns(null), []);
 });
 
+test("a check that warns says what is wrong and what to do; akm's own message stays with it", () => {
+  const stopped = checkSaid({
+    name: "active-runs",
+    message: "1 active task run(s) whose akm process is gone: nightly-digest (started 4321m ago).",
+    evidence: { stuckActiveTasks: [{ taskId: "nightly-digest", ageMs: 4321 * 60_000 }] },
+  });
+  assert.equal(stopped.title, "A task run ended with no result");
+  assert.equal(stopped.detail, "nightly-digest started 3 days ago and is no longer running.");
+  assert.match(stopped.original, /^1 active task run\(s\)/);
+
+  const rows = [
+    { type: "connection", name: "main", key: "env-unset" },
+    { type: "connection", name: "other", key: "env-set", reachable: true },
+    { type: "harness", platform: "codex", installed: true },
+  ];
+  const connection = { name: "connections-and-harnesses", message: "As akm says it" };
+  const key = checkSaid({ ...connection, evidence: { rows } });
+  assert.equal(key.title, "Connection main has no key");
+  assert.equal(key.href, "/settings/connections?name=main");
+  rows[2].installed = false;
+  assert.equal(checkSaid({ ...connection, evidence: { rows } }).title, "2 connections or agents need attention");
+});
+test("a case Desktop has no words for is shown as akm wrote it", () => {
+  const message = "Local embeddings ran on onnx-wasm.";
+  for (const check of [
+    { name: "some-new-check", message },
+    { name: "active-runs", message },
+    { name: "connections-and-harnesses", message, evidence: { rows: [{ type: "harness", problem: "?" }] } },
+    { name: "semantic-search", message, evidence: { status: "ready-js", entryCount: 5, embeddingCount: 5 } },
+  ])
+    assert.deepEqual(checkSaid(check), { title: checkLabel(check.name), detail: message });
+});
 test("a prune is said in counts, size and folders", () => {
   const result = { dryRun: true, olderThan: "30d", count: 3, bytes: 3_000_000_000, folders: [] };
   assert.equal(
