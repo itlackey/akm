@@ -224,7 +224,7 @@
     font-family: var(--mono);
     min-height: 320px;
     resize: vertical;
-    line-height: 1.6;
+    line-height: var(--leading);
   }
   .sensitive-editor footer {
     display: flex;

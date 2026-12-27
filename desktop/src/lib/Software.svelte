@@ -385,7 +385,7 @@
   }
   h3 span,
   h4 span {
-    font-weight: 400;
+    font-weight: normal;
     margin-left: var(--space-2);
   }
   .software-row,

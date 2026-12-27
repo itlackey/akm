@@ -757,7 +757,7 @@
     color: var(--text);
     padding: var(--space-1) var(--space-3);
     font-size: var(--text-s);
-    font-weight: 400;
+    font-weight: normal;
   }
   .menu-group + .menu-group {
     border-top: 1px solid var(--border);
@@ -780,7 +780,7 @@
   .document-body {
     max-width: 76ch;
     font-size: var(--text-m);
-    line-height: 1.75;
+    line-height: var(--leading);
     margin: 0;
     min-width: 0;
   }
@@ -834,7 +834,7 @@
   .heading-navigation li {
     margin: 0 0 var(--space-2);
     font-size: var(--text-s);
-    line-height: 1.5;
+    line-height: var(--leading);
   }
   .heading-navigation a {
     display: block;

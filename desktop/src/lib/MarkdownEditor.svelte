@@ -144,6 +144,6 @@
   .markdown-editor :global(.editor) {
     padding-inline: var(--space-5);
     min-block-size: 320px;
-    line-height: 1.75;
+    line-height: var(--leading);
   }
 </style>

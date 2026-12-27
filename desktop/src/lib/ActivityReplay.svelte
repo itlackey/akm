@@ -766,8 +766,8 @@
   }
   .replay-map:has(:global(.stage-3d)) .stage-tools {
     position: absolute;
-    inset-block-start: 8px;
-    inset-inline-start: 8px;
+    inset-block-start: var(--space-2);
+    inset-inline-start: var(--space-2);
     z-index: 3;
     inline-size: fit-content;
     max-inline-size: calc(100% - 52px);
@@ -779,8 +779,8 @@
   /* The panel's button holds the map's top corner beside the panel, open or closed. */
   .panel-toggle {
     position: absolute;
-    inset-block-start: 8px;
-    inset-inline-end: 8px;
+    inset-block-start: var(--space-2);
+    inset-inline-end: var(--space-2);
     z-index: 3;
     display: grid;
     place-items: center;
@@ -896,7 +896,7 @@
     color: var(--muted);
   }
   .replay-side h3 span {
-    font-weight: 400;
+    font-weight: normal;
   }
   .rows {
     list-style: none;

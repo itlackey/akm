@@ -538,7 +538,7 @@
     padding: var(--space-3) 0;
     color: var(--muted);
     font-size: var(--text-xs);
-    line-height: 1.5;
+    line-height: var(--leading);
   }
   .editor-status > div {
     display: flex;
@@ -553,7 +553,7 @@
     inline-size: 100%;
     font-family: var(--mono);
     font-size: var(--text-s);
-    line-height: 1.75;
+    line-height: var(--leading);
     min-height: 440px;
     height: calc(100dvh - 390px);
     padding: var(--space-2) 0;
@@ -571,7 +571,7 @@
     max-width: 76ch;
     padding-top: var(--space-4);
     font-size: var(--text-m);
-    line-height: 1.75;
+    line-height: var(--leading);
   }
   #editor-preview :global(.md) {
     padding: 0;

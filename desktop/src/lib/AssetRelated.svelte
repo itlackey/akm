@@ -150,7 +150,7 @@
     margin-bottom: var(--space-2);
   }
   .connection-group h4 span {
-    font-weight: 400;
+    font-weight: normal;
     color: var(--muted);
     margin-left: var(--space-3);
   }
@@ -218,7 +218,7 @@
   }
   .similar-toolbar p {
     flex: 1;
-    line-height: 1.6;
+    line-height: var(--leading);
   }
   .similar-toolbar .map-option {
     display: flex;

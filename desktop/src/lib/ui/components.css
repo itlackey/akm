@@ -30,7 +30,7 @@
     border: 0;
     background: none;
     color: var(--link);
-    font-weight: 400;
+    font-weight: normal;
     &:hover:not(:disabled) {
       background: none;
       text-decoration: underline;

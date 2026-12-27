@@ -210,7 +210,7 @@
     color: var(--text);
     text-align: left;
     font-size: var(--text-xs);
-    font-weight: 400;
+    font-weight: normal;
     border-radius: var(--radius-xs);
   }
   [role="treeitem"]:hover {

@@ -932,8 +932,8 @@
   }
   .stage-legend {
     position: absolute;
-    inset-block-end: 8px;
-    inset-inline-start: 8px;
+    inset-block-end: var(--space-2);
+    inset-inline-start: var(--space-2);
     z-index: 2;
     max-inline-size: min(360px, calc(100% - 168px));
     pointer-events: none;
@@ -999,8 +999,8 @@
   /* Zoom and reset are one joined group in the map's other bottom corner. */
   .view-buttons {
     position: absolute;
-    inset-block-end: 8px;
-    inset-inline-end: 8px;
+    inset-block-end: var(--space-2);
+    inset-inline-end: var(--space-2);
     z-index: 2;
     display: flex;
   }
@@ -1059,7 +1059,7 @@
     will-change: transform;
   }
   .value {
-    font-weight: 400;
+    font-weight: normal;
     color: var(--muted);
   }
   /* A group's name is plain text over its points, haloed in the background colour so it reads without a box that
@@ -1075,7 +1075,7 @@
     font: inherit;
     font-size: var(--text-xs);
     font-weight: var(--weight-strong);
-    line-height: 1.3;
+    line-height: var(--leading-tight);
     white-space: nowrap;
     color: var(--text);
     background: none;
@@ -1100,7 +1100,7 @@
     }
   }
   .group-name span {
-    font-weight: 400;
+    font-weight: normal;
     color: var(--muted);
   }
   .group-name .note {

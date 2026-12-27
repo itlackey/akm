@@ -850,7 +850,7 @@
     padding: var(--space-1) 2px;
     min-height: var(--control-height-small);
     font-size: var(--text-s);
-    font-weight: 400;
+    font-weight: normal;
   }
   .file-breadcrumbs [aria-current] {
     color: var(--text);

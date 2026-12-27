@@ -1047,7 +1047,7 @@
   .search-result h2 {
     font-size: var(--text-m);
     font-weight: var(--weight-strong);
-    line-height: 1.4;
+    line-height: var(--leading);
     margin: 0;
   }
   .search-result h2 a {
@@ -1059,7 +1059,7 @@
   }
   .search-result p {
     font-size: var(--text-s);
-    line-height: 1.7;
+    line-height: var(--leading);
     margin: var(--space-1) 0 0;
     max-width: 72ch;
   }

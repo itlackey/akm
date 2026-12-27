@@ -1069,7 +1069,7 @@
   /* The map stays in view while a long list beside it is scrolled with the page: one scroller, not two. */
   .map-stage {
     position: sticky;
-    inset-block-start: 8px;
+    inset-block-start: var(--space-2);
     border: 1px solid var(--border);
     background: var(--surface);
     padding: 0;
@@ -1086,8 +1086,8 @@
   }
   .map-stage:has(:global(.stage-3d)) .stage-tools {
     position: absolute;
-    inset-block-start: 8px;
-    inset-inline-start: 8px;
+    inset-block-start: var(--space-2);
+    inset-inline-start: var(--space-2);
     z-index: 3;
     inline-size: fit-content;
     max-inline-size: calc(100% - 52px);
@@ -1117,8 +1117,8 @@
   /* The panel's button holds the map's top corner beside the panel, open or closed. */
   .panel-toggle {
     position: absolute;
-    inset-block-start: 8px;
-    inset-inline-end: 8px;
+    inset-block-start: var(--space-2);
+    inset-inline-end: var(--space-2);
     z-index: 3;
     display: grid;
     place-items: center;
@@ -1181,7 +1181,7 @@
   }
   .show-menu {
     position: absolute;
-    inset-block-start: calc(100% + 4px);
+    inset-block-start: calc(100% + var(--space-1));
     inset-inline-start: 0;
     z-index: 5;
     display: grid;
@@ -1316,7 +1316,7 @@
   /* It is as tall as the map at most, and scrolls inside that. */
   .map-side {
     position: sticky;
-    inset-block-start: 8px;
+    inset-block-start: var(--space-2);
     max-block-size: calc(var(--stage-size) + 2px);
     overflow-y: auto;
     min-inline-size: 0;
@@ -1381,7 +1381,7 @@
     color: var(--muted);
   }
   h3 span {
-    font-weight: 400;
+    font-weight: normal;
   }
   .figures {
     display: grid;

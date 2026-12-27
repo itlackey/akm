@@ -235,12 +235,12 @@
   }
   .home-page h2 {
     font-size: var(--text-l);
-    line-height: 1.4;
+    line-height: var(--leading);
     letter-spacing: var(--tracking-snug);
   }
   .home-page h3 {
     font-size: var(--text-s);
-    line-height: 1.45;
+    line-height: var(--leading);
     font-weight: var(--weight-strong);
   }
   .home-columns {
@@ -289,7 +289,7 @@
   }
   .home-concern-copy p {
     font-size: var(--text-xs);
-    line-height: 1.55;
+    line-height: var(--leading);
     color: var(--muted);
     margin-top: var(--space-1);
     overflow-wrap: anywhere;
@@ -374,7 +374,7 @@
     gap: var(--space-4);
   }
   .home-glance dt {
-    font-weight: 400;
+    font-weight: normal;
   }
   .home-glance dd {
     margin: 0;

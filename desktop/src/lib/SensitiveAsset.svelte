@@ -179,6 +179,6 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     padding: var(--space-5);
-    line-height: 1.6;
+    line-height: var(--leading);
   }
 </style>

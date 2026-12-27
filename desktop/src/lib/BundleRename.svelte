@@ -104,7 +104,7 @@
   }
   .bundle-rename p {
     margin: 0;
-    line-height: 1.6;
+    line-height: var(--leading);
   }
   .bundle-rename .btn-row {
     justify-content: flex-end;
