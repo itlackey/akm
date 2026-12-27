@@ -4,6 +4,11 @@
   file, You can obtain one at https://mozilla.org/MPL/2.0/.
 -->
 
+<script module lang="ts">
+  /** Single keys decide without asking, so they are off until someone turns them on, and only in this window. */
+  let shortcuts = $state(false);
+</script>
+
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
@@ -67,6 +72,12 @@
   let detailError = $state<unknown>(null);
   let selected = $state<string[]>([]);
   let busy = $state(false);
+  /**
+   * A decision opened this change, less than half a second ago. The second click or tap of a pair belongs to the change
+   * that was here before, so it accepts nothing. A slower pair is told by its click count.
+   */
+  let arriving = $state(false);
+  let arrival = 0;
   /** The decision a dialog asks about, for the open change or for the selected ones. */
   let asking = $state<{ action: Decision; targets: ReviewProposal[]; many: boolean } | null>(null);
   let choice = $state("");
@@ -75,7 +86,6 @@
   /** What a batch could not decide; it stays until it is dismissed. */
   let report = $state<(BatchOutcome & { action: Decision }) | null>(null);
   let refreshed = $state("");
-  let shortcuts = $state(localStorage.getItem("akm-ui-review-keys") !== "off");
   /** The last decision that can be taken back, for the key that does what the toast's Undo does. */
   let last: { action: Decision; target: ReviewProposal } | null = null;
 
@@ -129,6 +139,8 @@
       const previous = shown;
       if (next === previous) return;
       shown = next;
+      clearTimeout(arrival);
+      arriving = busy;
       detail = null;
       detailError = null;
       failure = null;
@@ -144,7 +156,6 @@
       }
     });
   });
-  $effect(() => localStorage.setItem("akm-ui-review-keys", shortcuts ? "on" : "off"));
   onDestroy(() => {
     destroyed = true;
     ++queueGeneration;
@@ -172,7 +183,9 @@
     detailError = null;
     try {
       const next = await api(`/proposals/${encodeURIComponent(proposal)}`);
-      if (generation === detailGeneration) detail = next;
+      if (generation !== detailGeneration) return;
+      detail = next;
+      if (arriving) arrival = window.setTimeout(() => (arriving = false), 500);
     } catch (error) {
       if (generation === detailGeneration) detailError = error;
     }
@@ -217,7 +230,7 @@
       : detail
         ? [detail.proposal]
         : [];
-    if (busy || !targets.length) return;
+    if (busy || !targets.length || (action === "accept" && !many && arriving)) return;
     failure = null;
     if (!many && (action === "reopen" || (action === "accept" && undoable))) {
       void decideNow(action, targets[0]!);
@@ -414,9 +427,12 @@
   }
   function keydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
+    // Enter held down is one press: it must not press what takes the button's place.
+    if (event.repeat && event.key === "Enter" && region?.contains(target) && target.closest("button"))
+      event.preventDefault();
     if (!shortcuts || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     if (target.closest('textarea, select, input:not([type="checkbox"]), [contenteditable="true"]')) return;
-    if (target !== document.body && !target.closest("main")) return;
+    if (!region?.contains(target)) return;
     const key = event.key.toLowerCase();
     if (asking) {
       // Accept, then once more to confirm, without leaving the key.
@@ -446,7 +462,7 @@
     ><button
       type="button"
       aria-keyshortcuts={shortcuts ? "a" : undefined}
-      aria-disabled={busy || !detail}
+      aria-disabled={busy || !detail || arriving}
       aria-busy={busy}
       onclick={(event) => event.detail < 2 && begin("accept")}>Accept change{@render hint("A")}</button
     >{:else if current?.status === "rejected"}<button

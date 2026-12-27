@@ -29,7 +29,7 @@ export function akm(fixture, args, extraEnv = {}) {
 }
 
 /** Queue a pending proposal through the CLI. A stand-in agent returns `content`; no model runs. */
-async function propose(fixture, name, content) {
+export async function propose(fixture, name, content) {
   const reply = path.join(fixture.root, `reply-${name}.json`);
   await writeFile(reply, JSON.stringify({ ref: `knowledge/${name}`, content }));
   return akm(fixture, ["proposal", "new", "knowledge", name, "--task", "synthetic", "--harness", "fake"], {

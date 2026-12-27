@@ -75,8 +75,9 @@ Leaving an edited document asks whether to stay or leave and keep the draft;
 moving focus or expanding the folder tree does not interrupt editing.
 
 Library shows whether a draft is unsaved or restored, and offers an explicit
-discard action that never changes the saved asset. In Review, single keys accept (A), reject (R),
-undo (U) and move between changes (J, K); they do nothing while you type. Turn them off under Keyboard shortcuts.
+discard action that never changes the saved asset. Review's single-key shortcuts
+are off by default; enable them under Keyboard shortcuts for the current window.
+They work only while focus is inside Review, not while typing.
 
 Appearance (System, Light, Dark; the icon in the top bar) is saved separately from AKM settings in
 `$XDG_CONFIG_HOME/akm-desktop/preferences.json` (normally
