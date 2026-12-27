@@ -11,6 +11,8 @@
     href: string;
     /** A number worth seeing before opening the tab. */
     count?: number | null;
+    /** Something in the tab waits, in words for a screen reader: "unsaved changes". Drawn as a dot. */
+    mark?: string | undefined;
   }
 </script>
 
@@ -40,7 +42,10 @@
 
 <nav class="tabs" aria-label={label} bind:this={nav} data-sveltekit-reset="false">
   {#each tabs as tab (tab.name)}<a href={tab.href} aria-current={tab.name === current ? "page" : undefined}
-      >{tab.name}{#if tab.count}<span class="count num">{number(tab.count)}</span>{/if}</a
+      >{tab.name}{#if tab.count}<span class="count num">{number(tab.count)}</span>{/if}{#if tab.mark}<span
+          class="dot"
+          aria-hidden="true"
+        ></span><span class="sr-only">{tab.mark}</span>{/if}</a
     >{/each}
 </nav>
 
@@ -74,6 +79,12 @@
   /* The row scrolls, so a ring outside it would be cut. */
   a:focus-visible {
     outline-offset: -2px;
+  }
+  .dot {
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-radius: 50%;
+    background: var(--accent);
   }
   .count {
     color: var(--muted);

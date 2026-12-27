@@ -12,6 +12,7 @@
   let {
     title,
     level = 1,
+    titleHidden = false,
     id,
     crumbs = [],
     tabs,
@@ -24,6 +25,8 @@
     title: string;
     /** 1 is the page's title. 2 is for an item opened in a pane beside a list, under the section's own title. */
     level?: 1 | 2;
+    /** The open tab above says the title already: a screen reader still has the heading, and the facts take its place. */
+    titleHidden?: boolean;
     id?: string;
     /** The way back, nearest last. Hrefs already passed through `appHref`. */
     crumbs?: { label: string; href: string }[];
@@ -39,13 +42,22 @@
   } = $props();
 </script>
 
+{#snippet facts()}{#if children}<div class="facts">{@render children()}</div>{/if}{/snippet}
+
 <header class="page-header">
   {#if crumbs.length}<Crumbs {crumbs} />{/if}
   <div class="title">
-    <svelte:element this={level === 1 ? "h1" : "h2"} bind:this={heading} {id} tabindex="-1">{title}</svelte:element>
+    <svelte:element
+      this={level === 1 ? "h1" : "h2"}
+      class={{ "sr-only": titleHidden }}
+      bind:this={heading}
+      {id}
+      tabindex="-1">{title}</svelte:element
+    >
+    {#if titleHidden}{@render facts()}{/if}
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
   </div>
-  {#if children}<div class="facts">{@render children()}</div>{/if}
+  {#if !titleHidden}{@render facts()}{/if}
   {#if tabs}<Tabs {tabs} {current} label={tabsLabel} />{/if}
 </header>
 
@@ -78,6 +90,9 @@
     align-items: center;
     gap: var(--space-2);
   }
+  .sr-only ~ .actions {
+    margin-inline-start: auto;
+  }
   .facts {
     display: flex;
     flex-wrap: wrap;
@@ -85,6 +100,9 @@
     gap: var(--space-1) var(--space-4);
     margin-block-start: var(--space-1);
     color: var(--muted);
+  }
+  .title > .facts {
+    margin: 0;
   }
   .facts > :global(:is(a, button)) {
     display: inline-flex;
