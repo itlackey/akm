@@ -422,6 +422,18 @@
     box-shadow: var(--shadow-sticky);
   }
 
+  /*
+   * What gets the focus, or is opened by a link, scrolls clear of the bar, which takes two lines on a phone. Room at the
+   * page's edge and not a margin on each control: Chrome heeds no margin when it brings a text area's caret into view.
+   */
+  html:has(form > .sticky-footer) {
+    scroll-padding-block-end: calc(var(--bottom-inset) + 2 * var(--space-7) + var(--space-5));
+  }
+  /* The bar's own buttons are always in view, so reaching one moves nothing. */
+  .sticky-footer :is(a, button) {
+    scroll-margin-block-end: calc(-2 * var(--space-7) - var(--space-5));
+  }
+
   @media (width < 48rem) {
     .sticky-footer .btn-row {
       inline-size: 100%;

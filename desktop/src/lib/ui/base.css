@@ -292,6 +292,11 @@
     margin: var(--space-1);
   }
 
+  /* A field that is wrong says so at its edge, as well as in the sentence under it. */
+  :is(input, select, textarea)[aria-invalid="true"] {
+    border-color: var(--fail);
+  }
+
   :is(input, select, textarea):disabled {
     background-color: var(--surface-2);
     color: var(--faint);
