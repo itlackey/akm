@@ -138,6 +138,15 @@ async function sweep(browser, app, theme, output) {
       }
       let violations = [];
       if (width === 390 || width === 1280) {
+        // A button that has just been enabled fades to its colours: they are measured when it has arrived.
+        await page.evaluate(() =>
+          Promise.allSettled(
+            document
+              .getAnimations()
+              .filter((animation) => animation instanceof CSSTransition)
+              .map((transition) => transition.finished),
+          ),
+        );
         const results = await new AxeBuilder({ page })
           .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
           .analyze();
