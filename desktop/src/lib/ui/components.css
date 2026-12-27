@@ -239,6 +239,7 @@
   .kv {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
     gap: var(--space-2) var(--space-4);
     margin: 0;
     & dt {
