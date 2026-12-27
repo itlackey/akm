@@ -62,7 +62,10 @@ describe("visualization reads", () => {
     const at = (suffix: string) => refs.findIndex((ref) => ref.endsWith(suffix));
     expect(at("knowledge/guide")).toBeGreaterThanOrEqual(0);
     expect(refs.some((ref) => ref.includes("env/") || ref.includes("secrets/"))).toBe(false);
+    // The title it gives itself: here its heading.
+    expect(graph.nodes.title[at("knowledge/index-page")]).toBe("Index page");
     for (const column of [
+      "title",
       "type",
       "bundle",
       "belief",
