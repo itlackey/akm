@@ -24,10 +24,11 @@ export const workspace = $state({
   /** The app runs in the Electron shell, which can show a file in the system file manager. */
   native: false,
   /**
-   * A form with unsaved changes that is not a Library draft (Projects, Connections): while `dirty`, leaving by
-   * navigation, Back/Forward or closing the window asks first. `what` is the sentence the dialog shows.
+   * A form with unsaved changes that is not a Library draft (Projects, Connections, a bundle): while `dirty`, leaving by
+   * navigation, Back/Forward or closing the window asks first. `what` is the sentence the dialog shows. `configuration`
+   * is for Settings → Configuration, which keeps what was typed while any part of Settings is open: leaving Settings asks.
    */
-  guard: { dirty: false, what: "" },
+  guard: { dirty: false, what: "", configuration: false },
   /** Projects renamed in this session, old name to new, so Back to an old page finds the project. */
   renamedProjects: {} as Record<string, string>,
   /** Where each section was last left, so the primary navigation returns to it. */
