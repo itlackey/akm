@@ -46,9 +46,9 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
     await expect(page.locator(".host")).not.toBeEmpty();
     await page.screenshot({ path: path.join(screenshots, "home-desktop.png"), fullPage: true });
-    await refuse("**/api/overview?*", 500, "INTERNAL_ERROR", "The overview failed.");
+    await refuse("**/api/health", 500, "INTERNAL_ERROR", "The checks failed.");
     await page.getByRole("button", { name: "Check health", exact: true }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "The overview failed." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "The checks failed." })).toBeVisible();
     await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
@@ -71,13 +71,16 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
         const json = await (await route.fetch()).json();
         const { data } = json;
         const passing = (check) => ({ ...check, status: "pass", reason: undefined });
-        data.health.hardChecks = data.health.hardChecks.map(passing);
-        data.health.advisories = [{ name: "cli-version", status: "unknown", reason: "not-probed", message: "" }];
-        data.metrics.tasks.failed = 0;
-        data.improveRuns = [];
+        data.hardChecks = data.hardChecks.map(passing);
+        data.advisories = [{ name: "cli-version", status: "unknown", reason: "not-probed", message: "" }];
         await route.fulfill({ json });
       };
-      await page.route("**/api/overview?*", healthy);
+      const noRuns = async (route) => {
+        const json = await (await route.fetch()).json();
+        await route.fulfill({ json: { ...json, data: { ...json.data, runs: [] } } });
+      };
+      await page.route("**/api/health", healthy);
+      await page.route("**/api/*/runs?*", noRuns);
       await page.route("**/api/proposals?*", async (route) => {
         const json = await (await route.fetch()).json();
         await route.fulfill({ json: { ok: true, data: { ...json.data, totalCount: 0, fullCount: 0, proposals: [] } } });
@@ -94,7 +97,16 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       await expect(main).toContainText("Missing: suggested changes.");
       await expect(main.locator(".home-clear")).toHaveCount(0);
       await page.unroute("**/api/proposals?*");
-      await page.unroute("**/api/overview?*", healthy);
+      // Nor is a list of runs that could not be read a list with no failures.
+      await page.unroute("**/api/*/runs?*", noRuns);
+      await page.route("**/api/tasks/runs?*", (route) => route.abort());
+      await main.getByRole("button", { name: "Check health", exact: true }).click();
+      await expect(main).toContainText("Missing: runs.");
+      await expect(main.locator(".home-clear")).toHaveCount(0);
+      await go(page, "/activity/health");
+      await expect(main).toContainText("Missing: runs.");
+      await page.unroute("**/api/tasks/runs?*");
+      await page.unroute("**/api/health", healthy);
     },
   );
 

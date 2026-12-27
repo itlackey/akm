@@ -266,9 +266,6 @@ export const routes = [
   ),
 
   // Reads.
-  get("/api/overview", (query) =>
-    activity.overview({ probe: flag(query, "probe"), metricsSince: text(query, "metricsSince") }),
-  ),
   get("/api/overview/pulse", () => activity.pulse()),
   get("/api/health", (query) => activity.health({ probe: flag(query, "probe") })),
   get("/api/retrieval", (query) => activity.retrievalTrend({ since: text(query, "since") })),

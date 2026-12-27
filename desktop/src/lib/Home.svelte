@@ -6,59 +6,61 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, apiState, appHref, title } from "./client";
-  import BackupsPrune from "./BackupsPrune.svelte";
+  import Attention from "./Attention.svelte";
+  import { apiState, appHref, title } from "./client";
   import Icon from "./Icon.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
-  import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
   import { rowLinks } from "./ui/row-links";
   import { plural } from "./format";
-  import { homeConcerns, homeCoverage, pruneSummary } from "./home-model";
+  import { healthProblems, notRun } from "./health-model";
   import { conceptLocation } from "./review-model";
+  import type { RunRow } from "./run-model";
+  import { readHealth } from "./state/health.svelte";
+  import { readRuns } from "./state/runs.svelte";
   import { workspace } from "./state/workspace.svelte";
-  import type { ActivityOverview } from "./activity-types";
+  import type { ActivityHealth } from "./activity-types";
   import type { ProposalQueue } from "./types";
 
   /** As many of each as fit one window together. */
   const CHANGES = 5;
   const CONCERNS = 6;
 
-  let data = $state<ActivityOverview | null>(null);
+  let health = $state.raw<ActivityHealth | null>(null);
+  let runs = $state.raw<RunRow[] | null>(null);
   let queue = $state<ProposalQueue | null>(null);
   let loading = $state(false);
-  let refreshedAt = $state("");
+  let loaded = $state(false);
+  /** When the checks were last read; "" when they could not be. */
+  let checkedAt = $state("");
   let error = $state<unknown>(null);
-  let pruned = $state("");
-  let shown = $state(CONCERNS);
   let generation = 0;
   let checkButton = $state<HTMLButtonElement>();
 
-  const concerns = $derived(homeConcerns(data));
-  const missing = $derived([...(queue ? [] : ["suggested changes"]), ...(error ? [] : homeCoverage(data))]);
-  /** Checks that wait for someone to run them, apart from those that are off or have nothing to look at yet. */
-  const notRun = $derived(
-    [...(data?.health?.hardChecks ?? []), ...(data?.health?.advisories ?? [])].filter(
-      (check) => check.reason === "not-probed",
-    ).length,
-  );
+  const problems = $derived(healthProblems(health, runs));
+  /** What of the page could not be read. While anything is here, Home does not say that all is well. */
+  const missing = $derived([...(queue ? [] : ["suggested changes"]), ...(runs ? [] : ["runs"])]);
+  const waiting = $derived(notRun(health));
   async function load() {
     const mine = ++generation;
     loading = true;
     error = null;
-    const [overview, waiting] = await Promise.allSettled([
-      api("/overview", { metricsSince: "7d" }),
+    const [checks, recent, changes] = await Promise.allSettled([
+      readHealth(),
+      readRuns("7d"),
       apiState("/proposals", { status: "pending", limit: String(CHANGES) }),
     ]);
     if (mine !== generation) return;
-    data = overview.status === "fulfilled" ? overview.value : null;
-    if (overview.status === "rejected") error = overview.reason;
-    queue = waiting.status === "fulfilled" ? waiting.value : null;
+    health = checks.status === "fulfilled" ? checks.value : null;
+    if (checks.status === "rejected") error = checks.reason;
+    runs = recent.status === "fulfilled" ? recent.value.rows : null;
+    queue = changes.status === "fulfilled" ? changes.value : null;
     workspace.pendingCount = queue?.fullCount ?? null;
-    refreshedAt = new Date().toISOString();
+    checkedAt = health ? new Date().toISOString() : "";
+    loaded = true;
     loading = false;
   }
   /** A retry button may be gone once the snapshot loads, so focus goes to the refresh control first, not to the page. */
@@ -88,12 +90,16 @@
     {/snippet}
     <!-- A live region: the start and the end of a refresh are heard, not only repainted. -->
     <span role="status"
-      >{#if loading}Checking…{:else if refreshedAt}Checked <Time value={refreshedAt} />{/if}</span
+      >{#if loading}Checking…{:else if checkedAt}Checked <Time value={checkedAt} />{/if}</span
     >
   </PageHeader>
 
   <!-- Once loaded, the page stays on screen while it refreshes, so the page does not blank and focus is kept. -->
-  {#if !refreshedAt}<Loading label="Loading…" rows={8} />{:else}
+  {#if !loaded}<Loading label="Loading…" rows={8} />{:else if !health && !runs && !queue}<ErrorBlock
+      title="Home could not load"
+      {error}
+      {retry}
+    />{:else}
     {#if queue?.fullCount}
       <section aria-labelledby="home-review-title">
         <div class="home-section-title">
@@ -109,55 +115,21 @@
         </ul>
       </section>
     {/if}
-    <section class="home-attention" aria-labelledby={concerns.length ? "home-attention-title" : undefined}>
-      {#if concerns.length}
-        <div class="home-section-title">
-          <h2 id="home-attention-title">Needs attention</h2>
-          <span class="home-count num"
-            >{concerns.length}<span class="sr-only"
-              >{" "}{concerns.length === 1 ? "item needs" : "items need"} attention</span
-            ></span
-          >
-        </div>
-      {/if}
-      {#if error}<ErrorBlock title="akm's health could not load" {error} {retry} />{/if}
-      {#if missing.length}<Notice tone="warn" title="Some of this page could not load">
-          <p>Missing: {missing.join(", ")}.</p>
-          {#if !error}<button class="btn-secondary" aria-disabled={loading} onclick={retry}>Try again</button>{/if}
-        </Notice>{/if}
-      {#if pruned}<p class="home-pruned muted small" role="status">Deleted {pruned}.</p>{/if}
-      {#if concerns.length}
-        <ul class="row-list home-concerns" {@attach rowLinks}>
-          {#each concerns.slice(0, shown) as item (item.key)}<li>
-              <span role="img" class={item.tone} aria-label={item.tone === "fail" ? "Failure" : "Warning"}
-                ><Icon name={item.tone === "fail" ? "alert" : "warning"} size={20} /></span
-              >
-              <div>
-                <h3>{item.title}</h3>
-                {#if item.detail}<p class="row-more">{item.detail}</p>{/if}
-                {#if item.key === "data-dir-usage"}<BackupsPrune
-                    onDone={(result) => {
-                      pruned = pruneSummary(result);
-                      void load();
-                    }}
-                  />{/if}
-              </div>
-              <a href={appHref(item.href)} aria-label={`${item.action}: ${item.title}`}
-                ><span class="home-action">{item.action}</span><Icon name="chevron-right" /></a
-              >
-            </li>{/each}
-        </ul>
-        {#if concerns.length > CONCERNS}<ShowMore bind:shown total={concerns.length} step={CONCERNS} one="item" />{/if}
-      {:else if !error && !missing.length}
-        <p class="home-clear">
-          Nothing needs attention.
-          {#if notRun}<span class="muted"
-              >{plural(notRun, "check has", "checks have")} not run yet.
-              <a href={appHref("/activity/health")}>Run all checks</a></span
-            >{/if}
-        </p>
-      {/if}
-    </section>
+    {#if error}<ErrorBlock title="akm's health could not load" {error} {retry} />{/if}
+    {#if missing.length}<Notice tone="warn" title="Some of this page could not load">
+        <p>Missing: {missing.join(", ")}.</p>
+        {#if !error}<button class="btn-secondary" aria-disabled={loading} onclick={retry}>Try again</button>{/if}
+      </Notice>{/if}
+    {#if problems.length}<Attention {problems} limit={CONCERNS} onchange={load} />
+    {:else if !error && !missing.length}
+      <p class="home-clear">
+        Nothing needs attention.
+        {#if waiting}<span class="muted"
+            >{plural(waiting, "check has", "checks have")} not run yet.
+            <a href={appHref("/activity/health")}>Run all checks</a></span
+          >{/if}
+      </p>
+    {/if}
   {/if}
 </div>
 
@@ -182,9 +154,6 @@
     flex: none;
     margin-inline-start: auto;
   }
-  .home-count {
-    color: var(--muted);
-  }
   .home-changes li {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 8rem;
@@ -205,46 +174,12 @@
   .home-changes :global(time) {
     text-align: end;
   }
-  .home-concerns li {
-    display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    gap: var(--space-3);
-    align-items: start;
-  }
-  .home-concerns [role="img"] {
-    display: flex;
-  }
-  .fail {
-    color: var(--fail);
-  }
-  .warn {
-    color: var(--warn);
-  }
-  .home-concerns li > a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-  .home-pruned {
-    margin-block-end: var(--space-3);
-  }
   @media (max-width: 48rem) {
     .home-changes li {
       grid-template-columns: minmax(0, 1fr) auto;
     }
     .home-changes a {
       grid-column: 1 / -1;
-    }
-    /* The row opens it, so the arrow is enough. */
-    .home-action {
-      display: none;
-    }
-    .home-concerns li > a {
-      align-self: center;
-      justify-content: center;
-      min-block-size: 44px;
-      min-inline-size: 44px;
-      margin: -8px -12px -8px 0;
     }
   }
 </style>

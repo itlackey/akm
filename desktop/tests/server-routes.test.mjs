@@ -26,7 +26,6 @@ test("every read route reaches its operation", async (t) => {
     "/api/desktop",
     "/api/desktop/preferences",
     "/api/desktop/software",
-    "/api/overview",
     "/api/overview/pulse",
     "/api/health",
     "/api/retrieval",

@@ -28,9 +28,11 @@ top bar and the version is at the foot of every page and in Settings → Softwar
 Until there is a library, the app opens on Setup, and the sections that need a library lead there; Settings stays open.
 
 - **Home:** the default starting page: the suggested changes that wait for you, each a link to its review, then
-  what failed or needs attention, each with the one place to go for it. A failed run is said once, as the run and
-  not also as the check about it. With nothing to say it is one sentence. The page refreshes when you return.
-  **Check health** reads akm's records again; the checks that test your connections are run in Activity → Health.
+  what needs attention, each with the one place to go for it: the same list as Activity → Health has. The runs that
+  failed in the last seven days are one item, whatever ran. With nothing to say it is one sentence. The page refreshes
+  when you return. **Check health** reads akm's records again. The checks that ask your connections over the network
+  are run in Activity → Health, or on the page of one connection; what they found stays, with its time, until the next
+  run.
   A figure or a list that could not be read is named as missing, never shown as zero or as all well.
 - **Library:** search and read like a website, or switch to Files to browse real
   bundle folders with a keyboard-operable tree and breadcrumbs. Edit

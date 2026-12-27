@@ -117,10 +117,12 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await navigate("/");
     const check = page.getByRole("button", { name: "Check health" });
     await expect(check).toBeVisible();
-    // The count beside the heading is read with what it counts, and the item link says where it goes.
-    await expect(page.locator(".home-count")).toHaveText(/^\d+ items? needs? attention$/);
+    // The heading counts what it lists, and the link of an item says where it goes and what it is about.
+    const attention = page.getByRole("region", { name: /^\d+ things? needs? attention$/ });
+    const listed = await attention.getByRole("heading", { level: 3 }).allInnerTexts();
+    await expect(attention.getByRole("heading", { level: 2 })).toHaveText(new RegExp(`^${listed.length} things? `));
     await expect(
-      page.getByRole("link", { name: /^See failed runs: 1 of \d+ task runs? failed in the last 7 days$/ }),
+      attention.getByRole("link", { name: "See failed runs: 1 run failed in the last 7 days", exact: true }),
     ).toBeVisible();
     // The runs say it, so the check about the same runs is not a second item.
     await expect(page.getByText("Task failure rate")).toHaveCount(0);
@@ -130,12 +132,12 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await page.keyboard.press("Enter");
     await expect(snapshot).toHaveText(/^Checked /);
     await expect(check).toBeFocused();
-    await expect(page.locator(".home-attention")).toBeVisible();
+    await expect(attention).toBeVisible();
     // The refresh has ended: a busy page ignores the next press, and a slow machine can still show the last refresh.
     await expect(page.locator(".home-page")).toHaveAttribute("aria-busy", "false");
     // A retry takes its own button away when it starts, so focus goes to the refresh control, never to the page.
     let failing = true;
-    await page.route("**/api/overview?*", (route) => (failing ? route.abort() : route.continue()));
+    await page.route("**/api/health", (route) => (failing ? route.abort() : route.continue()));
     await page.keyboard.press("Enter");
     const retry = page.getByRole("button", { name: "Try again" });
     await expect(retry).toBeVisible();
@@ -144,8 +146,11 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await page.keyboard.press("Enter");
     await expect(retry).toHaveCount(0);
     await expect(check).toBeFocused();
-    await expect(page.locator(".home-concerns")).toBeVisible();
-    await page.unroute("**/api/overview?*");
+    await expect(attention).toBeVisible();
+    await page.unroute("**/api/health");
+    // Health says the same things, in the same words and order.
+    await navigate("/activity/health");
+    await expect(attention.getByRole("heading", { level: 3 })).toHaveText(listed);
   });
   await t.test(
     "Activity health: problems are headings with one action, the rest is counted, a probe and a refresh keep the view and are announced",
@@ -153,17 +158,21 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await navigate("/activity/health");
       const attention = page.getByRole("region", { name: /things? needs? attention$/ });
       await expect(attention).toBeVisible();
-      // The failed run is said once: the check that counts failures is part of it, with its id and message inside.
+      // The failed run is said once: the check that counts failures is part of it, and takes its place.
       const check = page.locator("#health-check-task-fail-rate");
-      await expect(check.getByRole("heading", { level: 3, name: "1 run failed this week", exact: true })).toBeVisible();
-      await expect(check.getByRole("link", { name: "See failed runs", exact: true })).toBeVisible();
-      await check.getByText("Technical details", { exact: true }).click();
-      await expect(check).toContainText("task-fail-rate:");
+      await expect(
+        check.getByRole("heading", { level: 3, name: "1 run failed in the last 7 days", exact: true }),
+      ).toBeVisible();
+      await expect(check.getByRole("link", { name: /^See failed runs/ })).toBeVisible();
       // The checks that need nothing are closed, under a line that says how many and why.
       const health = page.getByRole("region", { name: "Other checks", exact: true });
       await expect(health.getByText(/^\d+ passing$/)).toBeVisible();
       await expect(health.getByText("2 turned off", { exact: true })).toBeVisible();
-      await expect(health.getByText("3 not checked", { exact: true })).toBeVisible();
+      await expect(health.getByText("2 not checked", { exact: true })).toBeVisible();
+      await expect(health.getByText("1 run only by akm doctor", { exact: true })).toBeVisible();
+      // akm's own text is offered once, for all of them.
+      await page.getByText("Technical details", { exact: true }).click();
+      await expect(health).toContainText("task-fail-rate:");
       await expect(page.locator("#health-check-state-db-schema")).toBeHidden();
       // Run all checks from the keyboard: its note is its description, the section is busy, one status line says the
       // start and the result, and focus stays on the button.
