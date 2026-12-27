@@ -5,7 +5,6 @@
 import fs from "node:fs";
 import { isValueBearingType } from "../../core/asset/asset-placement";
 import { parseBundleRef } from "../../core/asset/asset-ref";
-import { entryTitle } from "../../core/asset/index-document";
 import { loadConfig } from "../../core/config/config";
 import { readUsableIndex } from "../../indexer/index-readiness";
 import { applyEntryFilters } from "../../indexer/search/db-search";
@@ -15,6 +14,7 @@ import {
   getEntryIdByFilePath,
   getItemRefById,
 } from "../../storage/repositories/index-entries-repository";
+import { indexedTitle } from "../../storage/repositories/index-fts-repository";
 import { getMeta } from "../../storage/repositories/index-meta-repository";
 import {
   getAllEntriesForEmbedding,
@@ -78,7 +78,7 @@ export async function akmRelated(ref: string, scope: RelatedScope = "all") {
       return [
         {
           ref: row.itemRef,
-          title: entryTitle(row.entry) ?? row.entry.name,
+          title: indexedTitle(db, row.itemRef, row.entry) ?? row.entry.name,
           type: row.entry.type,
           cosine: Math.max(-1, Math.min(1, 1 - match.distance ** 2 / 2)),
         },

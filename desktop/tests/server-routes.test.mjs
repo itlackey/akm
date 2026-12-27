@@ -43,6 +43,7 @@ test("every read route reaches its operation", async (t) => {
     `/api/bundles/files${q({ bundle: "personal" })}`,
     `/api/asset${q({ ref })}`,
     `/api/asset/history${q({ ref })}`,
+    `/api/asset/links${q({ ref })}`,
     `/api/asset/related${q({ ref })}`,
     `/api/asset/improve${q({ ref })}`,
     `/api/tasks/history${q({ taskId: "none" })}`,

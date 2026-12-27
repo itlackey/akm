@@ -338,6 +338,7 @@ async function checkIndexRecovers(): Promise<void> {
 
 const WORKSPACE_VERBS: Array<{ name: string; call: () => Promise<unknown> }> = [
   { name: "workspace assets.show", call: () => assets.show({ ref: GUIDE }) },
+  { name: "workspace assets.links", call: () => assets.links({ ref: GUIDE }) },
   { name: "workspace assets.related", call: () => assets.related({ ref: GUIDE }) },
   { name: "workspace assets.search", call: () => assets.search({ q: "deploy" }) },
   { name: "workspace documents.readSource", call: () => documents.readSource({ ref: GUIDE }) },

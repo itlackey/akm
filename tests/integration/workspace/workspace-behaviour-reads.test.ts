@@ -915,15 +915,26 @@ describe("reads", () => {
     write("titled", "---\ntitle: How we ship\n---\n# Another heading\n\nThe zebra step.\n");
     write("headed", "# Zebra checklist\n\nThe zebra step.\n");
     write("bare", "The zebra step and no heading.\n");
+    // Only knowledge has its headings in the index; a memory's first one is read from its indexed text.
+    fs.mkdirSync(path.join(ctx.storage.stashDir, "memories"), { recursive: true });
+    fs.writeFileSync(
+      path.join(ctx.storage.stashDir, "memories", "m1.md"),
+      "---\ndescription: d\n---\n\n```sh\n# not a heading\n```\n\n# zebra memory\n\nText.\n",
+    );
     await akmIndex({ stashDir: ctx.storage.stashDir });
 
     const found = await out(assets.search({ q: "zebra" }));
     const titles = Object.fromEntries(found.hits.map((h: { name: string; title?: string }) => [h.name, h.title]));
-    expect(titles).toEqual({ titled: "How we ship", headed: "Zebra checklist", bare: undefined });
-    expect(found.total).toBe(3);
+    expect(titles).toEqual({
+      titled: "How we ship",
+      headed: "Zebra checklist",
+      bare: undefined,
+      m1: "zebra memory",
+    });
+    expect(found.total).toBe(4);
     // A query and a listing both count past the limit.
     const cut = await out(assets.search({ q: "zebra", limit: 1 }));
-    expect([cut.hits.length, cut.total]).toEqual([1, 3]);
+    expect([cut.hits.length, cut.total]).toEqual([1, 4]);
     const all = await out(assets.search({ q: "", limit: 200 }));
     const page = await out(assets.search({ q: "", limit: 2 }));
     expect([page.hits.length, page.total]).toEqual([2, all.hits.length]);

@@ -310,6 +310,7 @@ export const routes = [
   get("/api/asset/history", (query) =>
     assets.history({ ...refOf(query), revision: query.get("revision") ?? undefined, limit: count(query, "limit") }),
   ),
+  get("/api/asset/links", (query) => assets.links(refOf(query))),
   get("/api/asset/related", (query) =>
     assets.related({ ...refOf(query), scope: (text(query, "scope") as "all" | "bundle") || "all" }),
   ),

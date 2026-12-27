@@ -40,7 +40,8 @@ dispatcher. The v1 folder workspace also uses read-only operations in AKM itself
 bundle, resolves canonical indexed refs, and reports unindexed files honestly
 (it reuses AKM's source roots, containment rules and read-only index connection;
 it does not recursively scan, read file bodies, create an index or mutate files),
-and `assets.related` lists the nearest stored embeddings of an asset.
+`assets.links` lists what an asset links to and what links to it, reading the Markdown
+files for the links in the text, which akm's index does not keep, and `assets.related` lists the nearest stored embeddings of an asset.
 Asset reads carry their physical bundle location for breadcrumbs. These operations
 live in AKM core in this repository, not a second Desktop engine. Copy is
 `documents.copy`, with overwrite disabled. No raw

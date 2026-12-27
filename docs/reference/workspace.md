@@ -783,8 +783,8 @@ default bundle) and `limit` (default 50).
 }
 ```
 
-`title` is what the asset calls itself, its frontmatter `title` or else its first top-level heading as indexed; it is
-absent when the asset has neither. `total` says how many there are when `limit` cuts the list: every eligible asset when
+`title` is what the asset calls itself, its frontmatter `title` or else its first top-level heading, as indexed, whatever
+its type; it is absent when the asset has neither. `total` says how many there are when `limit` cuts the list: every eligible asset when
 `q` is empty, and the matches the search ranked (at most 100 by keyword and 100 by meaning) when it is not.
 `tip` and `warnings` appear when there is something to say (an empty index, a stale one). Pass a hit's `ref` to
 `assets.show`. Registry results are never included, and no search is counted as demand.
@@ -849,6 +849,17 @@ SHA-256 over raw source bytes, independent of the indexed hash. The same authori
 errors of [workspace actions](#workspace-actions): a read-only bundle is a conflict, not an internal error.
 Source editing is also refused when URL redaction would change its contents, so saving never replaces hidden
 credentials with their displayed redactions. This operation does not prepare a Git boundary, fetch or write anything.
+
+## `assets.links`
+
+Input: `ref` (required). What the asset links to and what links to it:
+`{available, links: [{direction, kind, total, assets: [{ref, title?, type?}]}]}`. `direction` is `incoming`, `outgoing` or
+`unresolved`; an unresolved link's `ref` is the text as written. Beside the declared links that `assets.show` groups by
+kind, it has the links in the text, as kind `links_to`: a relative link to an indexed Markdown asset of the same bundle,
+and a `[[ref]]`. The index keeps no link destinations of a plain Markdown bundle, so this reads the Markdown files of
+every enabled bundle (never an env or secret file); ask for it when the links are shown, not with every asset. One target is listed once
+per direction, under its declared kind when it has one. A kind lists its first 100 assets, and `total` counts them all.
+`available` is `false` when the asset is not indexed and for `env` and `secret` assets.
 
 ## `assets.related`
 

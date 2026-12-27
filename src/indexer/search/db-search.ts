@@ -13,7 +13,6 @@
  */
 
 import path from "node:path";
-import { entryTitle } from "../../core/asset/index-document";
 import { displayRef } from "../../core/asset/resolve-ref";
 import type { AkmConfig } from "../../core/config/config";
 import { defaultExcludedTypes } from "../../core/config/schema/search";
@@ -40,6 +39,7 @@ import {
   getEntryById,
 } from "../../storage/repositories/index-entries-repository";
 import type { CandidateFilter } from "../../storage/repositories/index-entry-types";
+import { indexedTitle } from "../../storage/repositories/index-fts-repository";
 import { getMeta } from "../../storage/repositories/index-meta-repository";
 import { type SearchCandidates, searchCandidates } from "../../storage/repositories/index-search-repository";
 import { getEmbeddingCount } from "../../storage/repositories/index-vec-repository";
@@ -891,7 +891,7 @@ export async function buildDbHit(input: {
   const hit: SourceSearchHit = {
     type: input.entry.type,
     name: input.entry.name,
-    title: entryTitle(input.entry),
+    title: indexedTitle(input.db, input.itemRef, input.entry),
     ...(absolutePath === "" ? {} : { path: absolutePath }),
     ref,
     itemRef: input.itemRef,
