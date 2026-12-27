@@ -229,13 +229,18 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   await page.getByRole("link", { name: "lab", exact: true }).click();
   await expect(page.getByRole("heading", { name: "lab", level: 2 })).toBeFocused();
   await expect(page.getByText("temperature: 0")).toBeVisible();
-  // Only what is set is listed, and the check that tells whether it works is one link away.
+  // Only what is set is listed.
   assert.deepEqual(await page.getByRole("term").allInnerTexts(), ["Endpoint", "Request options", "Used by"]);
   await expect(page.getByRole("definition").filter({ hasText: "improve.connection" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Check this connection" })).toHaveAttribute(
-    "href",
-    /\/activity\/overview$/,
-  );
+  // The check runs here and says what it found of this connection, and a reload still knows it.
+  const checked = page.getByRole("status").filter({ hasText: /answer|checked/i });
+  await expect(checked).toHaveText("Not checked yet.");
+  const check = page.getByRole("button", { name: "Check this connection" });
+  await check.press("Enter");
+  await expect(checked).toHaveText(/^It does not answer\. Checked just now\.$/, { timeout: 60000 });
+  await expect(check).toBeFocused();
+  await page.reload();
+  await expect(checked).toHaveText(/^It does not answer\. Checked /);
 
   // Edit one alias: everything untouched is written back as it was (object model, other options).
   const before = (await configOf(server)).connections.lab;
@@ -287,6 +292,11 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
     apiKey: "$EXTRA_KEY",
     models: { fast: "m1", balanced: "m1", reasoning: "m3" },
   });
+  // Its variable is not set: the page says so and names it, and so does its row.
+  await expect(page.getByText("akm reads it from the variable EXTRA_KEY, which is not set.")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Connections" }).last().click();
+  await expect(listed.filter({ hasText: "extra" })).toContainText("No key: EXTRA_KEY is not set");
+  await expect(listed.filter({ hasText: "lab" })).not.toContainText("No key");
 
   // The dialog says what names it; afterwards the setting is reported, and unrelated settings stay.
   await page.goto(`${server.origin}/settings/connections?name=lab`);
