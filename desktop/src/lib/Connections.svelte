@@ -21,6 +21,7 @@
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
+  import { learningSettings } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
   import {
     connectionChange,
@@ -113,7 +114,7 @@
             kind: "warning",
             title: `Connection “${removed}” removed`,
             detail: `${plural(result.references.length, "setting still names it", "settings still name it")} and will fail until changed: ${result.references.join(", ")}.`,
-            action: { label: "Open Advanced", run: () => navigate("/settings/config?section=advanced-settings") },
+            action: { label: "Choose another", run: () => navigate(learningSettings) },
           }
         : { title: `Connection “${removed}” removed` },
     );

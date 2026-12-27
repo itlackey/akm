@@ -305,6 +305,13 @@ export function usedFor(key: string): string {
   return step ? `The ${step} step of improve runs` : "";
 }
 
+/**
+ * The connection that akm says work names and the config does not have; "" for anything else akm says, also of one the
+ * config has and akm cannot use.
+ */
+export const missingConnection = (said: string): string =>
+  /^Connection "([^"]+)" is not configured\.(?! config\.json has)/.exec(said)?.[1] ?? "";
+
 /** The default connection first, then the others in the order they were configured. */
 export function defaultFirst<T extends { name: string }>(rows: T[], defaultName: string | null): T[] {
   return [...rows].sort((a, b) => Number(b.name === defaultName) - Number(a.name === defaultName));

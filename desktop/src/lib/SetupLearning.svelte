@@ -7,7 +7,8 @@
 <script lang="ts">
   import { appHref } from "./client";
   import SetupRow from "./SetupRow.svelte";
-  import { learningRuns, runsOn, type AgentCard, type Detected, type LearnPlan } from "./setup-model";
+  import { learningMisses, learningRuns, runsOn, type AgentCard, type Detected, type LearnPlan } from "./setup-model";
+  import { learningSettings } from "./settings-presenter";
 
   let {
     detected,
@@ -36,6 +37,7 @@
   const elsewhere = $derived(
     learningRuns(detected) && !onConnection && !allowed.some((card) => card.id === detected.learning.harness),
   );
+  const gone = $derived(onConnection ? learningMisses(detected) : "");
   const sentence = (text: string) => (text ? `${text[0]?.toUpperCase()}${text.slice(1).replace(/\.$/, "")}.` : "");
 </script>
 
@@ -73,7 +75,7 @@
         A model connection
       </label>
       <p class="field-hint check-hint" id="learn-where-internal-hint">
-        {#if detected.connection}akm calls {onConnection
+        {#if detected.connection && !gone}akm calls {onConnection
             ? runsOn(detected)
             : `the connection “${detected.connection}”`}.
           <a href={appHref("/settings/connections")}>Manage connections</a>
@@ -127,7 +129,11 @@
   {/if}
   <!-- The region is always there, so the reason learning cannot run yet is announced when it appears. -->
   <div role="status">
-    {#if plan.on && plan.problem}<p class="notice notice-warn">{plan.problem}</p>{/if}
+    {#if plan.on && plan.problem}<p class="notice notice-warn">{plan.problem}</p>
+    {:else if plan.on && plan.where === "internal" && gone}<p class="notice notice-warn">
+        Background learning uses the connection “{gone}”, which does not exist.
+        <a href={appHref(learningSettings)}>Choose another</a>
+      </p>{/if}
   </div>
 </SetupRow>
 

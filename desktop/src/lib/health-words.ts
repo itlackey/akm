@@ -6,7 +6,9 @@
 
 import { runsHref, type Window } from "./activity-address.ts";
 import type { ActivityCheck } from "./activity-types";
+import { missingConnection } from "./connections-model.ts";
 import { age, agentLabel, bytes, percent, plural } from "./format.ts";
+import { learningSettings } from "./settings-presenter.ts";
 
 export const healthCheckAnchor = (name: string) => `health-check-${encodeURIComponent(name)}`;
 /** What each check looks at, in words; a check this Desktop does not know keeps its id, spaced out. */
@@ -129,7 +131,12 @@ function connectionProblems(rows: Evidence[]): CheckSaid[] {
     }
     return [];
   });
-  for (const [fault, work] of settings)
+  for (const [fault, work] of settings) {
+    const gone = missingConnection(fault);
+    const [first, ...others] = work;
+    const shared = new Intl.ListFormat("en-GB").format(
+      others.map((name, at) => (at ? name.charAt(0).toLowerCase() + name.slice(1) : name)),
+    );
     found.push(
       /none is named "default"/.test(fault)
         ? {
@@ -137,12 +144,23 @@ function connectionProblems(rows: Evidence[]): CheckSaid[] {
             detail: "Name one of them “default”. akm uses it for work that names none.",
             ...connections,
           }
-        : {
-            title: `${work.join(", ")} cannot run`,
-            detail: "Its settings name nothing akm can use.",
-            ...configuration,
-          },
+        : gone
+          ? {
+              title: `${first} uses the connection ${gone}, which does not exist`,
+              detail: others.length
+                ? `${shared} ${others.length === 1 ? "uses" : "use"} it too. They fail until you choose another.`
+                : "It fails until you choose another.",
+              href: learningSettings,
+              action: "Choose another",
+            }
+          : {
+              title: `${work.join(", ")} cannot run`,
+              detail: "Its settings name nothing akm can use.",
+              ...configuration,
+              href: learningSettings,
+            },
     );
+  }
   return found;
 }
 

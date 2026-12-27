@@ -5,6 +5,7 @@
 /** First-run setup as a view model. Every state here is derived from what akm and the host report; none is stored. */
 
 import type { GetResult } from "./client";
+import { missingConnection } from "./connections-model.ts";
 import { agentLabel } from "./format.ts";
 import type { Bundle } from "./types";
 
@@ -227,10 +228,16 @@ export const runsOn = (detected: Detected): string =>
     .replace(/^harness "([^"]*)"/, (_, name) => agentLabel(detected.learning.harness ?? name))
     .replace(/^connection "([^"]*)"/, "the connection “$1”");
 
+/** The connection learning is set to use, when there is none of that name; "" when nothing is missing. */
+export const learningMisses = (detected: Detected): string => missingConnection(detected.modelCalls.description);
+
 /** What setup says after turning learning on or off: only what `setup.detect` reports afterwards. */
 export function learnReceipt(next: Detected, wantedOn: boolean): string {
   if (!learningRuns(next)) return wantedOn ? "Background learning stays off." : "Background learning is off.";
-  return `Background learning is on. It runs on ${runsOn(next)}.`;
+  const gone = learningMisses(next);
+  return gone
+    ? `Background learning is on, but its connection “${gone}” does not exist.`
+    : `Background learning is on. It runs on ${runsOn(next)}.`;
 }
 
 /** The prompt to paste into a harness so that it searches akm, written for each harness's own surface (OpenCode 1 and 2 share one). */

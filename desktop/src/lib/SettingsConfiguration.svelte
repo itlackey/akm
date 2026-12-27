@@ -185,7 +185,11 @@
                   }
                 }
                 source={sourceMap.get(field.key)}
-                error={refusedField === field.key ? refused?.message : ""}
+                error={refusedField === field.key
+                  ? refused?.message
+                  : edits[field.key] === undefined
+                    ? field.problem
+                    : ""}
                 disabled={busy}
               />{/each}
           </div>

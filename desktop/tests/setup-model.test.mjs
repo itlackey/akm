@@ -309,4 +309,9 @@ test("the receipt says only what akm reports afterwards", () => {
     learnReceipt(agent, true),
     "Background learning is on. It runs on Claude Code, limited to reading and searching.",
   );
+  const gone = {
+    ...on,
+    modelCalls: { platform: null, description: 'Connection "x" is not configured. Configured connections: lab.' },
+  };
+  assert.equal(learnReceipt(gone, true), "Background learning is on, but its connection “x” does not exist.");
 });

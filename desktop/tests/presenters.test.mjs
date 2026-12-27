@@ -7,7 +7,7 @@ import test from "node:test";
 import { movedActivity, runsHref } from "../src/lib/activity-address.ts";
 import { changesVerdict, searchVerdict } from "../src/lib/insights-model.ts";
 import { pageHead, pageTitle } from "../src/lib/page-title.ts";
-import { configurationChanges } from "../src/lib/settings-presenter.ts";
+import { configurationChanges, configurationGroups } from "../src/lib/settings-presenter.ts";
 
 test("a configuration change says what to set and what to go back to the default", () => {
   assert.deepEqual(
@@ -20,6 +20,51 @@ test("a configuration change says what to set and what to go back to the default
       { "search.defaultExcludeTypes": "memory, script", defaultWriteTarget: "" },
     ),
     { set: { "search.defaultExcludeTypes": '["memory","script"]' }, unset: ["defaultWriteTarget"] },
+  );
+});
+
+test("the connection of improve runs is chosen in Configuration, and one that does not exist is marked", () => {
+  const learning = (improve, names = ["default", "shared"]) =>
+    configurationGroups(
+      {
+        config: { improve, harnesses: { helper: { platform: "claude" } } },
+        connections: names.map((name) => ({ name })),
+        defaultConnection: names[0] ?? null,
+        entries: Object.entries(improve.processes?.distill ?? {}).map(([key]) => ({
+          path: `improve.processes.distill.${key}`,
+        })),
+      },
+      { bundles: [] },
+    ).find((group) => group.id === "learning-settings").fields;
+  const [plain, ...none] = learning({ connection: "shared" });
+  assert.deepEqual(
+    [plain.key, plain.label, plain.problem],
+    ["improve.connection", "Connection for improve runs", undefined],
+  );
+  assert.deepEqual(plain.options, [
+    ["", "Automatic (default)"],
+    ["default", "default"],
+    ["shared", "shared"],
+  ]);
+  assert.deepEqual(none, []);
+  // Without a connection of their own, improve runs go to the agent that setup chose.
+  assert.deepEqual(learning({ harness: "helper" })[0].options[0], ["", "Automatic (Claude Code)"]);
+
+  const [gone, step] = learning({ connection: "lab", processes: { distill: { connection: "old", model: "fast" } } });
+  assert.equal(gone.problem, "The connection “lab” does not exist. Choose another.");
+  assert.deepEqual([gone.options[1], gone.disabledOptions], [["lab", "lab (does not exist)"], ["lab"]]);
+  assert.deepEqual(
+    [step.key, step.label, step.options[0][1], step.disabledOptions],
+    [
+      "improve.processes.distill.connection",
+      "Connection for the distill step of improve runs",
+      "The same as improve runs",
+      ["old"],
+    ],
+  );
+  assert.equal(
+    learning({ connection: "lab" }, [])[0].problem,
+    "The connection “lab” does not exist. Add a connection first.",
   );
 });
 

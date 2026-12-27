@@ -177,10 +177,11 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(page).toHaveURL(/\/settings\/connections\?add$/);
   await page.goto(`${server.origin}/settings/config`);
   const sections = page.getByRole("navigation", { name: "Configuration sections" });
-  await expect(sections.getByRole("link")).toHaveCount(5);
+  await expect(sections.getByRole("link")).toHaveCount(6);
   assert.deepEqual(await sections.getByRole("link").allInnerTexts(), [
     "Library defaults",
     "Semantic search",
+    "Background learning",
     "Command output",
     "Usage reports",
     "Advanced",
@@ -250,7 +251,10 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   await expect(checked).toHaveText("Not checked yet.");
   const check = page.getByRole("button", { name: "Check this connection" });
   await check.press("Enter");
-  await expect(checked).toHaveText(/^It does not answer\. Check its address, and that the service runs\. Checked just now\.$/, { timeout: 60000 });
+  await expect(checked).toHaveText(
+    /^It does not answer\. Check its address, and that the service runs\. Checked just now\.$/,
+    { timeout: 60000 },
+  );
   await expect(check).toBeFocused();
   await page.reload();
   await expect(checked).toHaveText(/^It does not answer\. /);
@@ -341,6 +345,30 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   assert.equal(saved.connections.lab, undefined);
   assert.deepEqual(Object.keys(saved.connections), ["default", "extra"]);
   assert.equal(saved.improve.connection, "lab");
+
+  // A day later the message is gone. Home, Health and the setup name what is missing and lead to where another is chosen.
+  await page.goto(`${server.origin}/setup`);
+  await expect(page.getByText("Background learning uses the connection “lab”, which does not exist.")).toBeVisible();
+  for (const address of ["/activity/health", "/"]) {
+    await page.goto(server.origin + address);
+    const row = page.getByRole("listitem").filter({ hasText: "Improve uses the connection lab, which does not exist" });
+    await expect(row).toContainText("They fail until you choose another.");
+    await expect(row.getByRole("link")).toHaveAttribute("href", /\?section=learning-settings$/);
+  }
+  await page.getByRole("link", { name: /^Choose another/ }).click();
+  await expect(page.getByRole("heading", { name: "Background learning", level: 2 })).toBeFocused();
+  const chosen = page.getByLabel("Connection for improve runs");
+  await expect(chosen).toHaveAccessibleDescription(/The connection “lab” does not exist\. Choose another\.$/);
+  await expect(chosen).toHaveAttribute("aria-invalid", "true");
+  await chosen.selectOption("extra");
+  await expect(chosen).not.toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Settings saved" })).toBeVisible();
+  assert.equal((await configOf(server)).improve.connection, "extra");
+  await expect(chosen.getByRole("option", { name: /lab/ })).toHaveCount(0);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByRole("heading", { name: /need attention/ })).toBeVisible();
+  await expect(page.getByText("which does not exist")).toHaveCount(0);
   assert.deepEqual(errors, []);
 });
 
