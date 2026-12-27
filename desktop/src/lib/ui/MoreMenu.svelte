@@ -1,0 +1,114 @@
+<!--
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import { afterNavigate } from "$app/navigation";
+  import Icon from "../Icon.svelte";
+
+  const own = $props.id();
+  let {
+    id = `more-${own}`,
+    label,
+    trigger = $bindable(),
+    children,
+  }: {
+    id?: string;
+    /** What the actions are for, for a screen reader: "Connection actions". */
+    label: string;
+    trigger?: HTMLButtonElement | undefined;
+    /**
+     * Links and buttons, one a line. What removes or deletes comes last, as `.btn-delete`. One that is refused stays,
+     * with `aria-disabled` and its reason after it in a `.menu-reason`.
+     */
+    children: Snippet;
+  } = $props();
+  let menu = $state<HTMLElement>();
+
+  function close() {
+    if (menu?.isConnected && menu.matches(":popover-open")) menu.hidePopover();
+  }
+  // A popover is drawn over every page: it must not outlive its own.
+  afterNavigate(close);
+  /** Closed before the action runs, so a dialog it opens gives focus back to More and not to an item that is gone. */
+  function choose(event: MouseEvent) {
+    if (!(event.target as Element).closest("a, button:not([aria-disabled=true])")) return;
+    close();
+    trigger?.focus();
+  }
+  /** Focus that moves out of the open menu closes it, so it is not left open over the control that has focus. */
+  function leave(event: FocusEvent) {
+    if (event.relatedTarget instanceof Node && !menu?.contains(event.relatedTarget)) close();
+  }
+</script>
+
+<button type="button" class="btn-quiet" style:anchor-name="--{id}" bind:this={trigger} popovertarget={id}
+  ><Icon name="more" />More</button
+>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (a key presses the items) -->
+<div
+  {id}
+  class="menu"
+  popover="auto"
+  role="group"
+  aria-label={label}
+  style:position-anchor="--{id}"
+  bind:this={menu}
+  onclickcapture={choose}
+  onfocusout={leave}
+>
+  {@render children()}
+</div>
+
+<style>
+  .menu {
+    position: fixed;
+    position-area: bottom span-left;
+    position-try-fallbacks: flip-block, flip-inline;
+    inset: auto;
+    justify-self: end;
+    margin: var(--space-2) 0;
+    width: 260px;
+    max-width: calc(100vw - 24px);
+    max-height: min(calc(100% - 16px), calc(100dvh - 24px));
+    overflow: auto;
+    padding: var(--space-1);
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-menu);
+  }
+  .menu :global(.menu-reason) {
+    display: block;
+    padding: 0 var(--space-3) var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
+  .menu :global(:is(a, button)) {
+    --control-height: var(--control-height-small);
+    display: flex;
+    justify-content: start;
+    inline-size: 100%;
+    padding: var(--space-1) var(--space-3);
+    border: 0;
+    background: none;
+    color: var(--text);
+    font-weight: normal;
+    &:hover {
+      background: var(--surface-2);
+    }
+    &:global(.btn-delete) {
+      color: var(--fail);
+    }
+    &:global([aria-disabled="true"]) {
+      color: var(--faint);
+    }
+    @media (width < 48rem) {
+      --control-height: 2.75rem;
+    }
+  }
+</style>

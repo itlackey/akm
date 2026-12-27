@@ -7,9 +7,10 @@ colours come from the tokens in [theming.md](theming.md).
 
 | Part | What for, and its props |
 | --- | --- |
-| [`PageHeader`](../src/lib/ui/PageHeader.svelte) | The top of every page: `title`, `crumbs` (the way back), `actions` (a snippet, at most one filled button), `children` (facts in one muted line), `tabs` with `tabsLabel` and `current`. `level={2}` for an item opened in a pane beside a list. |
+| [`PageHeader`](../src/lib/ui/PageHeader.svelte) | The top of every page: `title`, `crumbs` (the way back), `actions` (a snippet, at most one filled button), `children` (facts in one muted line), `tabs` with `tabsLabel` and `current`. `level={2}` for an item opened in a pane beside a list. `titleHidden` where the open tab above says the title already. |
 | [`AssetHeader`](../src/lib/ui/AssetHeader.svelte) | The same header for an asset or a file, on its own page (`level={1}`) and in the Files pane (`level={2}`): `title`, `type` and `bundle` (written "Knowledge in personal"), `description`, `crumbs`, `edit` (`href`, `allowed`, `reason`), `actions` (what follows Edit, or Save and Cancel in the editor), `children` (further facts), `tabs`. |
-| [`Tabs`](../src/lib/ui/Tabs.svelte) | Links between the views of a section: `label`, `tabs` (`name`, `href`, `count`), `current`. `PageHeader` draws it from `tabs`; use it alone only under a level 2 header. |
+| [`Tabs`](../src/lib/ui/Tabs.svelte) | Links between the views of a section: `label`, `tabs` (`name`, `href`, `count`, `mark` for a dot and the words a screen reader hears), `current`. `PageHeader` draws it from `tabs`; use it alone only under a level 2 header. |
+| [`MoreMenu`](../src/lib/ui/MoreMenu.svelte) | The rest of what a detail page can do, after its outlined Edit in `actions`: `label`, `children` (links and buttons, what removes or deletes last as `.btn-delete`; one that is refused stays, with `aria-disabled` and its reason in a `.menu-reason`). |
 | [`Crumbs`](../src/lib/ui/Crumbs.svelte) | The way back, without the page itself: `crumbs`. `PageHeader` draws it. |
 | [`Segmented`](../src/lib/ui/Segmented.svelte) | A choice between a few views of the same thing: `label`, `options` (`value`, `label`, `title` for its tooltip), `bind:value`, `onchange`. |
 | [`Loading`](../src/lib/ui/Loading.svelte) | In place of content that is on its way: `label`, `rows`. Nothing shows for 300ms, and the space is kept. |
@@ -34,7 +35,8 @@ Classes, from `components.css` and `utilities.css`: buttons are filled by defaul
 `.badge` is for exceptions; `.card`, `.kv` (names and values), `.field`, `.table-wrap`, `.num` (numbers in a table), `.muted`,
 `.small`, `.mono`, `.sr-only` and `.sr-only-phone` (words a phone has no room for).
 
-The save bar of a long form is `.settings-footer.sticky-footer`. A part that sticks or scrolls into view keeps clear of the
+A field with something wrong has `aria-invalid="true"`, which draws its edge, and its `.field-error` as description.
+The save bar of a long form is `.settings-footer.sticky-footer`; a control that takes the focus in that form scrolls clear of it. A part that sticks or scrolls into view keeps clear of the
 bars with `--top-inset` and `--bottom-inset`.
 
 The page frame is in `base.css` and `+layout.svelte`: every page starts at `--page-inset`, the content of a
