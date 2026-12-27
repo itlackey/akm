@@ -13,7 +13,8 @@ import {
   EVENT_LIMIT,
   KINDS,
   kindBins,
-  PULSES,
+  kindOf,
+  listedKind,
   playText,
   pulsesAt,
   replaySteps,
@@ -26,6 +27,7 @@ import {
   truncationNote,
   unplacedEvents,
   usedList,
+  whenText,
 } from "../src/lib/replay-model.ts";
 
 test("asset types fold into families; a type akm does not list is Other, the last family", () => {
@@ -99,30 +101,35 @@ test("replay: a curate is a curate, not a search, and a curate row with a ref is
       ["hit", 0],
     ],
   );
-  assert.deepEqual(describe(steps[0]), { text: "Curated “release notes”" });
-  assert.deepEqual(describe(steps[1]), { text: "Search result:", ref: "wiki//knowledge/a" });
+  assert.equal(describe(steps[0]), "Curated");
+  // Its result is in the list with the curate's colour, though it is not counted or ringed.
+  assert.equal(describe(steps[1]), "Curate result");
+  assert.equal(listedKind(steps[1]), "curate");
   const total = totalsAt(steps, Date.parse(replayAt(9)));
   assert.equal(total.searches, 0);
   assert.equal(total.curates, 1);
   assert.equal(total.others, 0);
   assert.equal(total.events, 1);
   assert.equal(total.used.size, 0);
-  assert.deepEqual(describe(replaySteps([{ ...events[0], resultCount: 0 }], replayIndex)[0]), {
-    text: "Curated “release notes”, no results",
-  });
+  assert.equal(describe(replaySteps([{ ...events[0], resultCount: 0 }], replayIndex)[0]), "Curated, no results");
 });
 
-test("replay: an event is said in words, with the asset it was on after them", () => {
-  const said = (event) =>
-    describe(replaySteps([{ id: 1, at: replayAt(0), source: "user", byPerson: true, ...event }], replayIndex)[0]);
+test("replay: an event is said in words, and is one kind with one name and one colour", () => {
+  const step = (event) =>
+    replaySteps([{ id: 1, at: replayAt(0), source: "user", byPerson: true, ...event }], replayIndex)[0];
   const ref = "wiki//knowledge/a";
-  assert.deepEqual(said({ eventType: "show", ref }), { text: "Read", ref });
-  assert.deepEqual(said({ eventType: "feedback", ref, signal: "negative" }), { text: "Negative feedback on", ref });
-  assert.deepEqual(said({ eventType: "feedback", signal: "positive" }), { text: "Positive feedback on an asset" });
-  assert.deepEqual(said({ eventType: "search", query: "backup", resultCount: 1 }), {
-    text: "Searched “backup”, 1 result",
-  });
-  assert.deepEqual(said({ eventType: "workflow_started", ref }), { text: "Workflow started on", ref });
+  const said = (event) => [describe(step(event)), kindOf(step(event))];
+  assert.deepEqual(said({ eventType: "show", ref }), ["Read", "read"]);
+  assert.deepEqual(said({ eventType: "feedback", ref, signal: "negative" }), ["Marked Not right", "notRight"]);
+  assert.deepEqual(said({ eventType: "feedback", signal: "positive" }), ["Marked Helpful", "helpful"]);
+  // akm counts neither way what it recorded no signal for.
+  assert.deepEqual(said({ eventType: "feedback", ref }), ["Feedback", "other"]);
+  assert.deepEqual(said({ eventType: "search", query: "backup", resultCount: 1 }), ["Searched, 1 result", "search"]);
+  assert.deepEqual(said({ eventType: "search", query: "backup", resultCount: 0 }), ["Searched, no results", "miss"]);
+  assert.deepEqual(said({ eventType: "search", query: "backup", ref }), ["Search result", null]);
+  assert.equal(listedKind(step({ eventType: "search", query: "backup", ref })), "search");
+  assert.deepEqual(said({ eventType: "workflow_started", ref }), ["Workflow started", "other"]);
+  assert.equal(new Set(KINDS.map((k) => k.token)).size, KINDS.length);
 });
 
 test("replay: a phone lists the events by day, the latest two by name", () => {
@@ -175,7 +182,7 @@ test("replay (5): the used list ranks assets by events so far, ignoring hits, an
 test("timeline bins stack events by kind: a search with no results is a miss, a curate is a curate, hits are not counted, max is the tallest bin", () => {
   assert.deepEqual(
     KINDS.map((k) => k.id),
-    ["read", "search", "miss", "curate", "feedback", "other"],
+    ["read", "search", "miss", "curate", "helpful", "notRight", "other"],
   );
   const ev = (id, minute, eventType, extra = {}) => ({
     id,
@@ -193,6 +200,7 @@ test("timeline bins stack events by kind: a search with no results is a miss, a 
       // A hit is part of its search: not an event of its own.
       ev(4, 0, "search", { query: "backup", ref: "wiki//knowledge/a" }),
       ev(5, 1, "feedback", { ref: "wiki//knowledge/a", signal: "positive" }),
+      ev(8, 1, "feedback", { ref: "wiki//knowledge/a", signal: "negative" }),
       ev(6, 3, "curate", { query: "release" }),
       ev(7, 3, "show", { ref: "wiki//knowledge/a" }),
     ],
@@ -200,10 +208,10 @@ test("timeline bins stack events by kind: a search with no results is a miss, a 
   );
   const bins = kindBins(steps, Date.parse(replayAt(0)), Date.parse(replayAt(4)), 4);
   assert.equal(bins.counts.length, 4);
-  assert.deepEqual(bins.counts[0], { read: 1, search: 1, miss: 1, curate: 0, feedback: 0, other: 0 });
-  assert.deepEqual(bins.counts[1], { read: 0, search: 0, miss: 0, curate: 0, feedback: 1, other: 0 });
-  assert.deepEqual(bins.counts[2], { read: 0, search: 0, miss: 0, curate: 0, feedback: 0, other: 0 });
-  assert.deepEqual(bins.counts[3], { read: 1, search: 0, miss: 0, curate: 1, feedback: 0, other: 0 });
+  assert.deepEqual(bins.counts[0], { read: 1, search: 1, miss: 1, curate: 0, helpful: 0, notRight: 0, other: 0 });
+  assert.deepEqual(bins.counts[1], { read: 0, search: 0, miss: 0, curate: 0, helpful: 1, notRight: 1, other: 0 });
+  assert.deepEqual(bins.counts[2], { read: 0, search: 0, miss: 0, curate: 0, helpful: 0, notRight: 0, other: 0 });
+  assert.deepEqual(bins.counts[3], { read: 1, search: 0, miss: 0, curate: 1, helpful: 0, notRight: 0, other: 0 });
   // The tallest stacked bin, not the tallest kind in it.
   assert.equal(bins.max, 3);
   assert.equal(bins.width, 60_000);
@@ -271,9 +279,12 @@ test("replay time on screen (30, 52, 9): axis labels at start, middle and end; d
   const start = Date.UTC(2026, 10, 4, 12, 0);
   const end = Date.UTC(2026, 10, 11, 12, 0);
   assert.deepEqual(axisLabels(start, end, zone), ["4 Nov, 12:00", "8 Nov, 00:00", "11 Nov, 12:00"]);
-  // A 7-day ticker names the date (the window's first and last days share a weekday); a 24-hour one only the time.
-  assert.equal(stampText(end - 3_600_000, end - start, zone), "11 Nov, 11:00");
-  assert.equal(stampText(end - 3_600_000, 86_400_000, zone), "11:00");
+  assert.equal(stampText(end - 3_600_000, zone), "11 Nov, 11:00");
+  // A list names the day where it is not today.
+  assert.equal(whenText(end - 3_600_000, end, zone), "11:00");
+  assert.equal(whenText(end - 24 * 3_600_000, end, zone), "10 Nov, 12:00");
+  // The hour is written as on every other page: "6:01 AM", never "06:01 AM".
+  assert.match(whenText(Date.UTC(2026, 10, 11, 6, 1), end, { locale: "en-US", timeZone: "UTC" }), /^6:01\sAM$/);
   // 9: the replay keeps the latest 20,000, so it starts later than the period.
   assert.equal(truncationNote(false, start, zone), "");
   assert.equal(
@@ -294,7 +305,7 @@ test("the scrubber reaches the end of a window that is not a whole number of ste
   assert.equal(scrubTime(last - SCRUB_STEP, end), last - SCRUB_STEP);
 });
 
-test("replay pulses: the assets events touched in the window up to the playhead, each with its latest event's pulse", () => {
+test("replay pulses: the assets events touched in the window up to the playhead, each with its latest event's kind", () => {
   const index = new Map([
     ["wiki//knowledge/a", 0],
     ["wiki//knowledge/b", 1],
@@ -322,19 +333,15 @@ test("replay pulses: the assets events touched in the window up to the playhead,
     index,
   );
   const at = (minute, window) => pulsesAt(steps, Date.parse(replayAt(minute)), window * 60_000);
-  // The latest event on an asset in the window decides its pulse: a search hit after a read.
-  assert.deepEqual(at(1, 5), [{ node: 0, pulse: "hit" }]);
+  // The latest event on an asset in the window decides its ring: a search hit after a read.
+  assert.deepEqual(at(1, 5), [{ node: 0, kind: "search" }]);
   // Only events inside the window: the read at minute 0 is out of a one-minute window ending at minute 2.
-  assert.deepEqual(at(2, 1), [{ node: 1, pulse: "down" }]);
-  assert.deepEqual(at(3, 2), [{ node: 1, pulse: "up" }]);
-  // A curate's hit, an asset akm no longer lists and a search with no asset have no pulse on the map.
+  assert.deepEqual(at(2, 1), [{ node: 1, kind: "notRight" }]);
+  assert.deepEqual(at(3, 2), [{ node: 1, kind: "helpful" }]);
+  // A curate's hit, an asset akm no longer lists and a search with no asset ring nothing on the map.
   assert.deepEqual(at(6, 2), []);
   // Nothing after the playhead is played.
-  assert.deepEqual(at(0, 1), [{ node: 0, pulse: "read" }]);
-  assert.deepEqual(
-    PULSES.map((p) => p.token),
-    ["--pulse-read", "--pulse-hit", "--pulse-up", "--pulse-down"],
-  );
+  assert.deepEqual(at(0, 1), [{ node: 0, kind: "read" }]);
 });
 
 test("replay: events on assets with no place on the 3D map, or no longer listed, are counted and not dropped", () => {

@@ -26,7 +26,13 @@
   ];
   const current = $derived(tabs.find((tab) => tab.view === view)?.name ?? "Health");
   const Tab = $derived(
-    { health: ActivityHealth, runs: ActivityRuns, insights: ActivityInsights, history: ActivityHistory }[view],
+    {
+      health: ActivityHealth,
+      runs: ActivityRuns,
+      insights: ActivityInsights,
+      replay: ActivityReplay,
+      history: ActivityHistory,
+    }[view],
   );
   let tab = $state<{ load: () => Promise<void> }>(),
     button = $state<HTMLButtonElement>(),
@@ -67,7 +73,7 @@
       ><span id="activity-status" role="status" class="sr-only">{said}</span>{/if}
   {/snippet}
 </PageHeader>
-{#if Tab}{#key view}<Tab {query} onload={loaded} bind:this={tab} />{/key}{:else}<ActivityReplay />{/if}
+{#if Tab}{#key view}<Tab {query} onload={loaded} bind:this={tab} />{/key}{/if}
 
 <style>
   @media (width < 48rem) {
