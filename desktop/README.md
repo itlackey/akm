@@ -482,9 +482,11 @@ Markdown is edited in [aragonite](https://github.com/voithos-labs/aragonite).
 **Write** draws the document as you type: headings, lists, tables, highlighted
 code, Mermaid diagrams, alerts, footnotes and `<details>`. Type `/` for blocks,
 select text to format it, drag a block by its handle, and press Ctrl/⌘+F to find
-and replace. **Markdown** is the same editor with the marks showing. An edit
+and replace. Tab goes on to the next block or control; in a list and in code it
+indents, and Escape, then Tab, leaves the text. **Markdown** is the same editor with the marks showing. An edit
 changes only the lines it touches; the rest of the file, the frontmatter included,
-stays as written. Images are not loaded: their alt text is shown.
+stays as written. Images are not loaded: their alt text is shown. Saving and closing
+return to the page you pressed Edit on.
 **Preview** is the reading page's own renderer. It supports a safe Markdown subset,
 so diagrams, footnotes and `<details>` show there as source.
 
@@ -556,7 +558,9 @@ protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the cl
 - The list shows each entry's size and modified time. A Git bundle with uncommitted
   files has a **Commit** button that counts them. It opens every file the commit would
   take (`akm sync`), whether each was added, modified or deleted, and a message to edit,
-  and says when the commit is also pushed. Nothing commits by itself.
+  and says when the commit is also pushed. Environment files and secrets come first, and a
+  line names them. The message that a document was saved offers the same **Commit**.
+  Nothing commits by itself.
 
 Reading and editing show a file's **Properties**: in the header and folded under it
 for every kind, and in the editor as one line above the document. The line opens to
