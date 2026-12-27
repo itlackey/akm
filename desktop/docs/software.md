@@ -81,11 +81,12 @@ differ:
 ## First-run setup
 
 On a computer with no library the app opens on `/setup`, and Library, Review and Activity lead there; Settings stays
-open. **Settings → Bundles and index** and **Settings → Software** have **Run setup again**, and an error that says the library is missing links to `/setup`.
-Setup keeps no "done" flag: every step shows what is true now, so running it again only offers what is still missing.
-Nothing runs until you press a button.
+open. **Settings → Software** has **Run setup again**, and an error that says the library is missing links to `/setup`.
+Setup is three steps, one open at a time; the heading of a step opens it, and a step that is done is one line. It keeps
+no "done" flag: every step shows what is true now, so running it again only offers what is still missing. It opens on
+the first step this computer needs, and a step that finishes opens the next. Nothing runs until you press a button.
 
-1. **Your library.** The folder where akm keeps what agents learn (`~/akm` unless you choose another) and the
+1. **Create your library.** The folder where akm keeps what agents learn (`~/akm` unless you choose another) and the
    official starter bundle (`itlackey/akm-stash`), ticked, which downloads from GitHub. Creating the library is
    `akm bundle create` (`setup.apply`); the starter bundle is `bundles.add`. A failed download does not undo the library;
    **Try again** repeats it.
@@ -93,33 +94,33 @@ Nothing runs until you press a button.
    - **akm command-line tool**, ticked when it is missing: it installs akm of Desktop's own release to
      `~/.local/bin` (`%LOCALAPPDATA%\akm` on Windows), so that an agent without a plugin can use akm from a shell. When one is installed, setup shows its
      version, and offers **Update akm and plugins** only when it is older than the engine built into the app.
-   - One card per harness found (Claude Code, Codex, and OpenCode or OpenCode 2: the same `opencode` program, told
+   - One row per harness found (Claude Code, Codex, and OpenCode or OpenCode 2: the same `opencode` program, told
      apart by its version), with the installed plugin's version. The plugin installs from the channel chosen on
      Settings → Software (**Release channel for akm and its plugins**); until one is chosen, the channel Desktop is on: a stable Desktop
      installs the stable plugin, and a prerelease Desktop the `next` one. Plugins share akm's major and minor version
      and number their builds on their own, so a plugin built for another minor is flagged. OpenCode resolves its
-     plugin's exact version when it starts, so its card shows the package it configured. The restart note is shown
+     plugin's exact version when it starts, so its row shows the package it configured. The restart note is shown
      only for a plugin this run installed.
-   - **Let akm use this agent** (ticked) enables the agent in akm's config (`akm setup --yes --harness=<agents>` through
+   - **Let akm use** the agent (ticked) enables the agent in akm's config (`akm setup --yes --harness=<agents>` through
      `setup.apply`) so that `akm agent` and tasks can run on it. The first agent enabled is the default harness, so
      several never leave the default ambiguous. Enabling does not turn learning on: while learning is off, setup writes
      off with it, so the agent takes none of akm's learning calls.
    - **Let akm learn in the background** is a separate choice, off unless you turn it on, because learning (improve,
      judging, extraction) uses model quota. Off writes the one host-wide switch (`improve.enabled: false`), which stops `akm improve` and the plugins' end-of-session `akm proposal extract`; the schedule is left alone. Turned on, it removes the switch (and the seven per-process switches earlier Desktop versions wrote),
      ensures the `improve` task exists and is enabled on every save (adding it from akm's template when the library has none) and asks where to run:
-     **akm itself** (the default: a model reached through a connection, not an agent program; `improve.connection`) or
+     **A model connection** (the default: akm calls the model itself, with no agent program; `improve.connection`) or
      any enabled agent (`improve.harness`), with akm's own note on whether that agent can be limited to reading and
-     searching (a warning when it cannot). akm itself needs a connection: enter its endpoint, model and the NAME of the
-     variable holding its key (never the key); with none configured and none entered it cannot be chosen. Turning
-     learning on removes every `enabled: false` of those processes, a person's own included, because the config does not
+     searching (a warning when it cannot). With no connection configured, enter its endpoint, its model and the NAME of the
+     variable holding its key (never the key); until then learning stays off and setup says what is missing. An existing
+     connection is changed in Settings → Connections. Turning learning on removes every `enabled: false` of those processes, a person's own included, because the config does not
      say who wrote it. The result reports what akm says afterwards. Learning reads on wherever akm's model calls could
      run with nothing switched off, scheduled or not (an only agent akm made its default harness, with no connection,
      takes them at every session end), so that state is shown, not hidden.
    - **Bun.** The Claude Code and Codex hooks are TypeScript files that the harness starts with `bun`; the standalone
      akm CLI does not provide a `bun` command, so Bun is the plugin's own runtime, not just a way to get akm. When Bun
-     is missing the card shows Bun's official install command with **Copy** and **Check again**. Desktop never runs
-     Bun's installer. OpenCode plugins carry their own akm and need no Bun from you.
-3. **Try it.** A real search of the new library, then one line per connected harness to paste into it. Desktop counts
+     is missing the step says so once, above the agents, with Bun's official install command, **Copy** and **Check
+     again**, and the step is not marked done. Desktop never runs Bun's installer. OpenCode plugins carry their own akm and need no Bun from you.
+3. **Check that it works.** A real search of the new library, then one line per connected harness to paste into it. Desktop counts
    the searches akm records for today and says so only when that count rises; it cannot tell which program searched, so
    check one harness at a time. After two minutes without a search it lists what to check (restart the harness, trust
    the Codex hooks, Bun on the harness's PATH).

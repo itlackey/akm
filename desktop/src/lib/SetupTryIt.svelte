@@ -5,18 +5,22 @@
 -->
 
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { api, title } from "./client";
+  import { untrack } from "svelte";
+  import { api, appHref, title } from "./client";
   import Icon from "./Icon.svelte";
+  import SetupStep from "./SetupStep.svelte";
   import AgentMark from "./ui/AgentMark.svelte";
-  import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import { rowLinks } from "./ui/row-links";
   import { checkPrompt, searchCount, type AgentCard } from "./setup-model";
   import { localSearchResults, type SearchHit } from "./library-model";
+  import { workspace } from "./state/workspace.svelte";
 
-  let { connected }: { connected: AgentCard[] } = $props();
+  let { connected, open = $bindable() }: { connected: AgentCard[]; open: string } = $props();
   const TIPS_AFTER_MS = 120_000;
-  let query = $state("deploy"),
+  // What the person typed wins over the sample, which can arrive after they started.
+  let typed = $state<string>(),
+    sampleQuery = $state(""),
     hits = $state<SearchHit[] | null>(null),
     searchError = $state(""),
     searching = $state(false),
@@ -26,6 +30,9 @@
     seenAt = $state(""),
     tips = $state(false);
 
+  const query = $derived(typed ?? (sampleQuery || "deploy"));
+  const library = $derived(!workspace.unconfigured);
+  const isOpen = $derived(open === "setup-try");
   const observed = $derived(baseline !== null && latest !== null && latest > baseline);
 
   async function search() {
@@ -58,14 +65,17 @@
       /* The next poll tries again; nothing is claimed in the meantime. */
     }
   }
-  onMount(() => {
-    // A sample query from what the library holds, so the first search is likely to find something.
-    void api("/search", { q: "", limit: "1" })
-      .then((first) => {
-        const hit = first.hits?.[0];
-        if (hit) query = title(hit).split(/\s+/).slice(0, 2).join(" ");
-      })
-      .catch(() => undefined);
+  /** A sample query from what the library holds, so the first search is likely to find something. */
+  async function sample() {
+    if (sampleQuery) return;
+    const first = await api("/search", { q: "", limit: "1" }).catch(() => null);
+    const hit = first?.hits?.[0];
+    if (hit) sampleQuery = title(hit).split(/\s+/).slice(0, 2).join(" ");
+  }
+  // Only while the step is open: nothing is asked of a library that is not there, or for a check nobody is making.
+  $effect(() => {
+    if (!isOpen || !library) return;
+    untrack(() => void sample());
     void poll();
     const timer = setInterval(() => void poll(), 3000);
     const late = setTimeout(() => (tips = true), TIPS_AFTER_MS);
@@ -76,85 +86,121 @@
   });
 </script>
 
-<section class="setup-step" id="setup-try" aria-labelledby="setup-try-title">
-  <div class="step-head">
-    <h2 id="setup-try-title">3. Try it</h2>
-  </div>
-  <form
-    class="search"
-    onsubmit={(event) => {
-      event.preventDefault();
-      void search();
-    }}
-  >
-    <label class="field-label" for="setup-query">Search your library</label>
-    <div class="field-control">
-      <input id="setup-query" type="search" bind:value={query} autocomplete="off" />
-      <button disabled={searching || !query.trim()}><Icon name="search" />Search</button>
-    </div>
-  </form>
-  {#if searchError}<ErrorBlock title="The search did not run" error={searchError} />{/if}
-  {#if hits}
-    {#if hits.length}
-      <ul class="hits" aria-label="Search results">
+<SetupStep
+  id="setup-try"
+  number={3}
+  title="Check that it works"
+  status={observed ? "Your agent reached akm" : ""}
+  done={observed}
+  bind:open
+>
+  {#if !library}<p class="muted">Create your library first.</p>{:else}
+    <form
+      class="field"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void search();
+      }}
+    >
+      <label class="field-label" for="setup-query">Search your library</label>
+      <div class="field-control">
+        <input id="setup-query" type="search" bind:value={() => query, (value) => (typed = value)} autocomplete="off" />
+        <button disabled={searching || !query.trim()}><Icon name="search" />Search</button>
+      </div>
+    </form>
+    {#if searchError}<ErrorBlock title="The search did not run" error={searchError} />{/if}
+    {#if hits?.length}
+      <ul class="hits plain" aria-label="Search results" {@attach rowLinks}>
         {#each hits as hit}<li>
-            <strong>{title(hit)}</strong> <span class="muted small mono">{hit.ref}</span>
+            <a href={appHref(`/library/asset?ref=${encodeURIComponent(hit.ref)}`)}>{title(hit)}</a>
+            <span class="muted small mono">{hit.ref}</span>
           </li>{/each}
       </ul>
-    {:else}<Empty text={`Nothing matches “${query}”. Try another word, or add the starter bundle in step 1.`} />{/if}
-  {/if}
+    {:else if hits}<p class="muted" role="status">
+        Nothing matches “{query}”. Try another word, or add the starter bundle in step 1.
+      </p>{/if}
 
-  {#if connected.length}
     <h3>Ask your agent</h3>
-    <p>Paste this into a new session. When the search reaches akm, it shows here.</p>
-    {#each connected as card (card.id)}
-      <div class="prompt">
-        <AgentMark agent={card.id} name={card.name} />
-        <code>{checkPrompt(card.id, query)}</code>
-        <button class="btn-secondary" onclick={() => copy(card.id, checkPrompt(card.id, query))}
-          ><Icon name="copy" />{copied === card.id ? "Copied" : "Copy"}</button
-        >
-      </div>
-    {/each}
-    {#if observed}
-      <p class="notice notice-ok" role="status">
-        A search reached akm at {seenAt}.
-      </p>
-    {:else if tips}
-      <div class="notice notice-warn" role="status">
-        <p>No search has reached akm yet. Try these:</p>
-        <ul>
-          <li>Restart the agent, or open a new session, so it loads the plugin.</li>
-          <li>In Codex, run <code>/hooks</code> and trust the two akm hooks.</li>
-          <li>For Claude Code and Codex, make sure Bun is installed.</li>
-        </ul>
-      </div>
-    {:else}<p class="muted small" role="status">Waiting for a search from an agent…</p>{/if}
-  {:else}
-    <p class="muted">Connect an agent in step 2 to check that it reaches your library.</p>
+    {#if connected.length}
+      <p>Paste this into a new session. When the search reaches akm, it shows here.</p>
+      <ul class="plain prompts">
+        {#each connected as card (card.id)}
+          {@const prompt = checkPrompt(card.id, query)}
+          <li>
+            <AgentMark agent={card.id} name={card.name} />
+            <code>{prompt}</code>
+            <button
+              class="btn-secondary"
+              aria-label="{copied === card.id ? 'Copied' : 'Copy'} the prompt for {card.name}"
+              onclick={() => copy(card.id, prompt)}
+              ><Icon name={copied === card.id ? "check" : "copy"} />{copied === card.id ? "Copied" : "Copy"}</button
+            >
+          </li>
+        {/each}
+      </ul>
+      {#if observed}
+        <p class="notice notice-ok" role="status">A search reached akm at {seenAt}.</p>
+      {:else if tips}
+        <div class="notice notice-warn" role="status">
+          <p>No search has reached akm yet. Try these:</p>
+          <ul>
+            <li>Restart the agent, or open a new session, so it loads the plugin.</li>
+            <li>In Codex, run <code>/hooks</code> and trust the two akm hooks.</li>
+            <li>For Claude Code and Codex, make sure Bun is installed.</li>
+          </ul>
+        </div>
+      {:else}<p class="muted waiting" role="status">
+          <span class="spinner" aria-hidden="true"></span>Waiting for a search from an agent…
+        </p>{/if}
+    {:else}
+      <p class="muted">Connect an agent in step 2 to check that it reaches your library.</p>
+    {/if}
+    <div class="btn-row end"><a class="btn btn-secondary" href={appHref("/library/search")}>Open your library</a></div>
   {/if}
-</section>
+</SetupStep>
 
 <style>
   .hits {
-    margin: var(--space-4) 0;
-    padding-inline-start: var(--space-4);
-    display: grid;
+    margin-block: var(--space-3) 0;
+    & li {
+      display: grid;
+      padding: var(--space-2);
+      border-radius: var(--radius-small);
+      overflow-wrap: anywhere;
+    }
+  }
+  h3 {
+    margin-block: var(--space-6) var(--space-2);
+  }
+  .prompts {
+    margin-block: var(--space-3) var(--space-4);
+    & li {
+      display: grid;
+      grid-template-columns: 8rem minmax(0, 1fr) auto;
+      gap: var(--space-2) var(--space-3);
+      align-items: center;
+      padding-block: var(--space-2);
+      border-block-end: 1px solid var(--border);
+    }
+    & code {
+      overflow-wrap: anywhere;
+    }
+  }
+  .waiting {
+    display: flex;
     gap: var(--space-2);
-  }
-  .prompt {
-    display: grid;
-    grid-template-columns: 110px minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--space-3);
-    margin: var(--space-3) 0;
   }
-  .prompt code {
-    overflow-wrap: anywhere;
+  .end {
+    margin-block-start: var(--space-5);
   }
   @media (width < 48rem) {
-    .prompt {
-      grid-template-columns: 1fr;
+    .prompts li {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .prompts code {
+      grid-column: 1 / -1;
+      grid-row: 2;
     }
   }
 </style>

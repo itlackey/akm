@@ -195,7 +195,7 @@ export function learnPlan(detected: Detected, agents: string[], input: LearnInpu
   const connection = endpoint && model ? { endpoint, model, ...(keyEnv ? { apiKeyEnv: keyEnv } : {}) } : undefined;
   const problem =
     on && where === "internal" && detected.connection === null && !connection
-      ? "akm needs a model connection. Enter an endpoint and a model below, or choose an agent."
+      ? "Enter an endpoint and a model, or choose an agent."
       : undefined;
   const target = on && where !== "internal" ? where : null;
   const changed =
@@ -220,13 +220,17 @@ export function learnPlan(detected: Detected, agents: string[], input: LearnInpu
   };
 }
 
+/** Where akm's own model calls run, in akm's words with its names for things replaced by the ones this app shows. */
+export const runsOn = (detected: Detected): string =>
+  detected.modelCalls.description
+    .replace(/\.$/, "")
+    .replace(/^harness "([^"]*)"/, (_, name) => agentLabel(detected.learning.harness ?? name))
+    .replace(/^connection "([^"]*)"/, "the connection “$1”");
+
 /** What setup says after turning learning on or off: only what `setup.detect` reports afterwards. */
-export function learnReceipt(next: Detected, wantedOn: boolean, agentName: string | undefined): string {
-  if (!learningRuns(next)) {
-    return wantedOn ? "Background learning stays off." : "Background learning is off.";
-  }
-  const where = next.learning.harness ? (agentName ?? next.learning.harness) : "akm itself";
-  return `Background learning is on and runs on ${where}: ${next.modelCalls.description.replace(/\.$/, "")}.`;
+export function learnReceipt(next: Detected, wantedOn: boolean): string {
+  if (!learningRuns(next)) return wantedOn ? "Background learning stays off." : "Background learning is off.";
+  return `Background learning is on. It runs on ${runsOn(next)}.`;
 }
 
 /** The prompt to paste into a harness so that it searches akm, written for each harness's own surface (OpenCode 1 and 2 share one). */

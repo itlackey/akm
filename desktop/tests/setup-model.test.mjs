@@ -238,12 +238,12 @@ test("turning learning on never lands on an agent the person has not picked", ()
   const off = detected({ learning: { on: false, harness: "claude", scheduled: false } });
   const plan = learnPlan(off, ["claude"], { ...blank, learn: true });
   assert.equal(plan.where, "internal");
-  assert.match(plan.problem, /model connection/);
+  assert.match(plan.problem, /Enter an endpoint and a model/);
 });
 
 test("learning on needs a connection or an agent, and says why in one line", () => {
   const none = learnPlan(detected(), ["claude"], { ...blank, learn: true });
-  assert.match(none.problem, /needs a model connection/);
+  assert.match(none.problem, /Enter an endpoint and a model/);
   // Not turned on: off is written still, so that an agent enabled in the same apply does not take akm's model calls.
   assert.deepEqual([none.changed, none.learning], [false, { on: false }]);
   const wasOn = learnPlan(detected({ learning: { on: true, harness: "claude", scheduled: false } }), [], {
@@ -292,20 +292,21 @@ test("learning on an agent names its platform, and an agent that is not allowed 
 });
 
 test("the receipt says only what akm reports afterwards", () => {
-  assert.equal(learnReceipt(detected(), false, undefined), "Background learning is off.");
-  assert.equal(learnReceipt(detected(), true, undefined), "Background learning stays off.");
+  assert.equal(learnReceipt(detected(), false), "Background learning is off.");
+  assert.equal(learnReceipt(detected(), true), "Background learning stays off.");
   const on = detected({
     learning: { on: true, harness: null, scheduled: false },
     connection: "lab",
     modelCalls: { platform: null, description: 'connection "lab" (m).' },
   });
-  assert.equal(
-    learnReceipt(on, true, undefined),
-    'Background learning is on and runs on akm itself: connection "lab" (m).',
-  );
+  assert.equal(learnReceipt(on, true), "Background learning is on. It runs on the connection “lab” (m).");
   const agent = detected({
     learning: { on: true, harness: "claude", scheduled: false },
     modelCalls: { platform: "claude", description: 'harness "default", limited to reading and searching' },
   });
-  assert.match(learnReceipt(agent, true, "Claude Code"), /runs on Claude Code: harness "default", limited/);
+  // The agent's own name, and what akm says it can do there is kept.
+  assert.equal(
+    learnReceipt(agent, true),
+    "Background learning is on. It runs on Claude Code, limited to reading and searching.",
+  );
 });
