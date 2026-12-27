@@ -206,9 +206,11 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
       .evaluate((e) => {
         const words = document.createRange();
         words.selectNodeContents(e);
-        return words.getBoundingClientRect().right - innerWidth;
+        // An asset is read in a frame narrower than the window.
+        const edge = e.closest(".reading-inspector")?.getBoundingClientRect().right ?? innerWidth - 32;
+        return words.getBoundingClientRect().right - edge;
       });
-    assert.ok(Math.abs(ends + 32) <= 1, `${name} on ${route} ends ${-ends}px from the edge`);
+    assert.ok(Math.abs(ends) <= 1, `${name} on ${route} ends ${-ends}px from the edge`);
   }
 });
 
