@@ -725,7 +725,8 @@
             type="search"
             bind:value={filter}
             oninput={typed}
-            placeholder="Find by name or tag"
+            placeholder="Find assets"
+            title="Find by name or tag"
             autocomplete="off"
           />{#if matching}<span class="muted small num" role="status"
               >{matching.size.toLocaleString()} of {bundleScope.length.toLocaleString()}<span class="sr-only"
@@ -1236,10 +1237,6 @@
   }
   /* The panel beside the map: as tall as the map at most, and it scrolls inside that. */
   .map-side {
-    position: sticky;
-    inset-block-start: calc(var(--top-inset) + var(--space-2));
-    max-block-size: calc(var(--stage-size) + 2px);
-    overflow-y: auto;
     min-inline-size: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -1376,10 +1373,8 @@
     .map-body {
       grid-template-columns: minmax(0, 1fr);
     }
-    .map-stage,
-    .map-side {
+    .map-stage {
       position: static;
-      max-block-size: none;
     }
   }
   /* A phone has the same types and tags as buttons, then what is chosen as a list. */

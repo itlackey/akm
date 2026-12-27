@@ -138,9 +138,8 @@
       const { camera, controls } = world;
       const reach = Math.tan((camera.fov * Math.PI) / 360);
       const away =
-        // In the plane the frame leaves room for the names above the points.
-        (flat ? 1.28 : 1.12) *
-          Math.max((high[1]! - low[1]!) / 2 / reach, (high[0]! - low[0]!) / 2 / (reach * camera.aspect)) +
+        // The frame leaves room for the names above the points, and in space for the nearest ones, which look larger.
+        1.28 * Math.max((high[1]! - low[1]!) / 2 / reach, (high[0]! - low[0]!) / 2 / (reach * camera.aspect)) +
         (high[2]! - low[2]!) / 2;
       controls.target.set((low[0]! + high[0]!) / 2, (low[1]! + high[1]!) / 2, (low[2]! + high[2]!) / 2);
       camera.position.copy(controls.target).add(new THREE.Vector3(0, flat ? 0 : away * 0.18, away));
@@ -659,8 +658,8 @@
             // A name whose group is in view is kept whole inside the map's edges.
             const half = el.offsetWidth / 2 + 8;
             const x = middle >= 0 && middle <= w ? Math.min(Math.max(middle, half), Math.max(half, w - half)) : middle;
-            // A name that would lie over one already placed is tried just above and below its group's middle before
-            // it is hidden, so a group goes unnamed only where there is no room at all.
+            // A name that would lie over one already placed, or be cut by the map's edge, is tried just above and below
+            // its group's middle before it is hidden, so a group goes unnamed only where there is no room at all.
             const height = el.offsetHeight + 4;
             let box: [number, number, number, number] = [0, 0, 0, 0];
             let hidden = true;
@@ -675,7 +674,9 @@
               hidden =
                 at.z >= 1 ||
                 ((first(g) > 0 || !!(pickEl && picked >= 0)) &&
-                  placed.some((p) => free[0] < p[2] && free[2] > p[0] && free[1] < p[3] && free[3] > p[1]));
+                  (free[1] < 0 ||
+                    free[3] > h ||
+                    placed.some((p) => free[0] < p[2] && free[2] > p[0] && free[1] < p[3] && free[3] > p[1])));
               if (!hidden || at.z >= 1) break;
             }
             el.style.visibility = hidden ? "hidden" : "visible";
@@ -931,7 +932,7 @@
     inline-size: 100%;
     /* All the height the page's column gives the drawing, but for the key under it. */
     flex: 1;
-    min-block-size: 320px;
+    min-block-size: 240px;
     overflow: hidden;
     background: var(--bg);
     cursor: grab;
@@ -951,6 +952,10 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  /* The size, the colours and what else the key has run on in one row. */
+  .stage-key > :global(ul) {
+    display: contents;
   }
   .stage-key {
     padding: var(--space-2) var(--space-3);
