@@ -28,8 +28,8 @@ that.
 - **Reads.** A read operation opens `state.db` and `index.db` read-only and never creates or migrates them. A missing or
   behind-on-migrations `state.db` is reported, never read as empty: the operations that need it return
   `{ "available": false, "reason": "absent" | "needs-migration" }` (`proposals.list`, `activity.pulse`,
-  `assets.improvement`, `assets.searchMisses`, `activity.retrievalTrend`, `activity.improveImpact`, and `taskRuns` and
-  `workflowRuns` with their usual shape). `events` reports `available: false` with its usual shape. `activity.overview`
+  `assets.improvement`, `assets.searchMisses`, `activity.retrievalTrend`, `activity.improveImpact`, and `taskRuns`,
+  `improveRuns` and `workflowRuns` with their usual shape). `events` reports `available: false` with its usual shape. `activity.overview`
   names it in `errors.state` and `health` reports it as a failing check. `activity.pulse` and `assets.improvement` raise the error that names an unresolvable bundle
   directory, and `activity.improveImpact` names it in `errors.proposals`, as `proposals.list` raises it. Searching and showing record no usage events and build no index. Reads write nothing to a bundle, config
   or database.
@@ -145,6 +145,13 @@ Everything an overview needs in one call. Input:
 - A section that fails is `null` (`[]` for `improveRuns`) and named in a top-level `errors` object
   (`{ "errors": { "metrics": "..." } }`); the others still load. `errors` is absent when nothing failed.
 
+## `activity.improveRuns`
+
+Optional `since` (default `30d`). Every real (non-dry-run) improve run that started in the window, newest first:
+`{ available, window, runs: [{ id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated, error }] }`.
+`terminated` says whether the run was stopped; `error` is the reason recorded for it, or the first error of a run that
+did not succeed, else `null`. An absent state.db, or one that needs a migration, is `available: false`.
+
 ## `activity.improveRun`
 
 Requires `id`. Returns the one improve run with that id, however old (the overview lists the latest 10), in the shape of
@@ -163,9 +170,10 @@ and never waits on the network for longer than a few seconds. What is sent is li
 
 ## `activity.taskHistory`
 
-Requires `taskId`; optional `since` (default `30d`, same syntax as metrics) and `limit` (default 50, maximum 200).
+Requires `taskId`; optional `since` (default `30d`, same syntax as metrics), `until` (default now) and `limit` (default
+50, maximum 200). A run's own `startedAt` as both `since` and `until` reads that one run, however old.
 Returns `{ available, totalCount, count, runs }`, newest first. Each run has
-recorded `status`, `startedAt`, nullable `durationMs`, nullable `trigger` (`schedule` when the OS scheduler started
+recorded `status` (an `active` run whose process is gone is `interrupted`, as `akm task history` shows it), `startedAt`, nullable `durationMs`, nullable `trigger` (`schedule` when the OS scheduler started
 it, `manual` otherwise; `null` on a run recorded before akm stored it, or one that failed before it was dispatched),
 nullable `targetKind` (`command`, `workflow`, ...), `targetRef` (the workflow's ref) and `engine` (what ran a command or
 prompt task), and nullable decoded `detail` (`reason`, `error`, `exitCode`, `runId` when recorded). Invalid/missing
@@ -184,8 +192,8 @@ when there is no `logs.db`; nothing is created or migrated.
 
 Optional `since` (default `30d`). Every scheduled-task run that started in the window, for all tasks, newest first:
 `{ available, window, truncated, runs: [{ taskId, status, startedAt, finishedAt, durationMs, trigger, targetKind,
-targetRef }] }`. `trigger` is as in `taskHistory`. At most 20,000 runs; `truncated` says the window held more.
-`taskHistory` has one task's runs with their detail.
+targetRef, detail }] }`. `status`, `trigger` and `detail` are as in `taskHistory`. At most 20,000 runs; `truncated` says
+the window held more. `taskHistory` has one task's runs with their engine and steps.
 
 ## `activity.workflowRuns`
 
@@ -693,8 +701,8 @@ person, `null` for a decision recorded before `decidedBy` existed).
 
 ## `proposals.recentChanges`
 
-Recent commits of the write-target stash (`defaultWriteTarget`, else the default bundle), from its git log. Input:
-`limit` (default 50).
+Recent commits of one bundle, from its git log. Input: `bundle` (default the write target: `defaultWriteTarget`, else the
+default bundle) and `limit` (default 50).
 
 ```json
 {
@@ -863,7 +871,7 @@ What improve proposed for one asset and how the asset has been used since. `ref`
 
 ## `activity.improveImpact`
 
-What improve proposed and changed, week by week. `since` `90d` (default) or `365d` (one year). Each store read (`proposals`,
+What improve proposed and changed, week by week. Optional `since` (default `90d`, same syntax as metrics). Each store read (`proposals`,
 `reopened`, `library`, `usage`, `cost`) stands on its own: one that fails reads as empty and is named under `errors`, and the
 rest is still returned. When the state database is unavailable the response is `{ "available": false }`.
 

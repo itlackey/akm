@@ -320,6 +320,9 @@ describe("reads", () => {
     expect(year.usageComplete).toBe(false);
     expect(Date.parse(year.usageSince)).toBeGreaterThan(Date.now() - 91 * day);
     expect(year.changedAssets[0]).toMatchObject({ beforeComplete: false });
+    // Any window works: the change was accepted more than a week ago, so a week counts no decision.
+    const week = await out(activity.improveImpact({ since: "7d" }));
+    expect(week).toMatchObject({ since: "7d", usageComplete: true, summary: { kept: 0, checked: 0 } });
   });
 
   test("an unreadable proposals table degrades the impact page's proposal cards, not the page", async () => {
@@ -872,6 +875,9 @@ describe("reads", () => {
     expect(changes.commits[0]).toMatchObject({ subject: expect.stringContaining("akm save"), author: "akm-test" });
     expect(changes.commits[0].paths).toEqual(["knowledge/more.md"]);
     expect((await out(proposals.recentChanges({ limit: 1 }))).commits).toHaveLength(1);
+    // A named bundle has its own history; one that is not configured is refused.
+    expect(await out(proposals.recentChanges({ bundle: "stash", limit: 1 }))).toMatchObject({ bundle: "stash" });
+    await expectUsage(() => proposals.recentChanges({ bundle: "nowhere" }));
   });
 
   test("search returns what akmSearch returns, with bundle and type filters", async () => {

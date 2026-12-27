@@ -182,7 +182,7 @@ function judgeAndYou(proposals: Proposal[]) {
 }
 
 export function improveImpact(input: { since?: string } = {}) {
-  const since = input.since === "365d" ? "365d" : "90d";
+  const since = input.since || "90d";
   const now = Date.now();
   const window = metricsWindow(since, now);
   const errors: Record<string, string> = {};

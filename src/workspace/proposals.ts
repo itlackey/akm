@@ -197,9 +197,9 @@ export function get(input: { id: string }) {
   return detail;
 }
 
-export async function recentChanges(input: { limit?: number } = {}) {
+export async function recentChanges(input: { limit?: number; bundle?: string } = {}) {
   const limit = clampLimit(input.limit);
-  const target = resolveWriteTarget(loadConfig(), undefined, { requireWritable: false });
+  const target = resolveWriteTarget(loadConfig(), input.bundle || undefined, { requireWritable: false });
   const root = target.source.path;
   const read = root === undefined ? null : await readRecentCommits(root, limit);
   return {

@@ -10,10 +10,13 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
 import { openExistingDatabase } from "../../../src/storage/repositories/index-connection";
 import { deleteEntriesByIds } from "../../../src/storage/repositories/index-entries-repository";
 import { storeLayout } from "../../../src/storage/repositories/index-layout-repository";
@@ -367,7 +370,15 @@ describe("visualization reads", () => {
         db,
         row("tasks/a", ago(10), "completed", { metadataVersion: 2, durationMs: 5, trigger: "schedule" }),
       );
-      upsertTaskHistory(db, row("tasks/b", ago(5), "failed", { metadataVersion: 2, durationMs: 7, trigger: "manual" }));
+      upsertTaskHistory(
+        db,
+        row("tasks/b", ago(5), "failed", {
+          metadataVersion: 2,
+          durationMs: 7,
+          trigger: "manual",
+          detail: { reason: "non_zero_exit", exitCode: 3 },
+        }),
+      );
       upsertTaskHistory(db, row("tasks/a", ago(60 * 24 * 40), "completed", { durationMs: 1 }));
       upsertTaskHistory(db, row("tasks/c", ago(2), "completed", { durationMs: 1, trigger: "cron?" }));
     } finally {
@@ -386,9 +397,83 @@ describe("visualization reads", () => {
       durationMs: 7,
       targetKind: "workflow",
       targetRef: "workflows/nightly",
+      detail: { reason: "non_zero_exit", exitCode: 3 },
     });
+    expect(result.runs[0].detail).toBeNull();
     expect((await out(activity.taskHistory({ taskId: "tasks/a" }))).runs[0].trigger).toBe("schedule");
+    // A run's own start as both ends of the window reads that run, however many started after it.
+    const [first, last] = (await out(activity.taskHistory({ taskId: "tasks/a", since: "90d" }))).runs;
+    expect(last.startedAt < first.startedAt).toBe(true);
+    const one = await out(activity.taskHistory({ taskId: "tasks/a", since: last.startedAt, until: last.startedAt }));
+    expect(one.runs.map((run: { startedAt: string }) => run.startedAt)).toEqual([last.startedAt]);
+    await expectUsage(() => activity.taskHistory({ taskId: "tasks/a", since: "1d", until: "2d" }));
     await expectUsage(() => activity.taskRuns({ since: "not-a-date" }));
+    expect(dbSnapshot(getStateDbPath())).toBe(before);
+  });
+
+  test("taskRuns and taskHistory: an active run whose process is gone is interrupted, as akm task history says", async () => {
+    await seed();
+    const db = openStateDatabase();
+    const startedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    try {
+      upsertTaskHistory(db, {
+        task_id: "tasks/gone",
+        status: "active",
+        started_at: startedAt,
+        completed_at: null,
+        failed_at: null,
+        log_path: null,
+        target_kind: "command",
+        target_ref: null,
+        metadata_json: JSON.stringify({
+          metadataVersion: 2,
+          durationMs: 0,
+          owner: { pid: 2 ** 22 + 1, host: os.hostname() },
+        }),
+      });
+    } finally {
+      db.close();
+    }
+    expect((await out(activity.taskRuns())).runs[0]).toMatchObject({ taskId: "tasks/gone", status: "interrupted" });
+    expect((await out(activity.taskHistory({ taskId: "tasks/gone" }))).runs[0].status).toBe("interrupted");
+  });
+
+  test("improveRuns: every run of the window, newest first, with the reason of one that did not succeed", async () => {
+    await seed();
+    const db = openStateDatabase();
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const add = (id: string, minutes: number, ok: boolean, result: object) =>
+      recordImproveRun(db, {
+        id,
+        startedAt: ago(minutes),
+        completedAt: ago(minutes - 1),
+        bundleId: stateBundleId(ctx.storage.stashDir),
+        dryRun: false,
+        strategy: "default",
+        scopeMode: "all",
+        scopeValue: null,
+        guidance: null,
+        ok,
+        result: { schemaVersion: 2, ok, dryRun: false, plannedRefs: [], ...result } as never,
+      });
+    try {
+      for (let i = 0; i < 12; i++) add(`many-${i}`, 100 + i, true, {});
+      add("stopped", 60, false, { terminated: { reason: "SIGTERM", at: ago(59), errorMessage: "stopped" } });
+      add("refused", 50, false, {
+        actions: [{ ref: "memory:a", mode: "reflect-failed", result: { ok: false, error: "model timed out" } }],
+      });
+      add("old", 60 * 24 * 40, true, {});
+    } finally {
+      db.close();
+    }
+    const before = dbSnapshot(getStateDbPath());
+    const { runs } = await out(activity.improveRuns({ since: "2h" }));
+    const mine = runs.filter((run: { id: string }) => run.id !== "run-1");
+    expect(mine).toHaveLength(14);
+    expect(mine[0]).toMatchObject({ id: "refused", ok: false, terminated: false, error: "model timed out" });
+    expect(mine[1]).toMatchObject({ id: "stopped", ok: false, terminated: true, error: "stopped" });
+    expect(mine[2]).toMatchObject({ id: "many-0", ok: true, durationMs: 60_000, terminated: false, error: null });
+    await expectUsage(() => activity.improveRuns({ since: "not-a-date" }));
     expect(dbSnapshot(getStateDbPath())).toBe(before);
   });
 
@@ -547,6 +632,7 @@ describe("visualization reads", () => {
     fs.rmSync(file, { force: true });
     expect(await out(activity.workflowRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
     expect(await out(activity.taskRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
+    expect(await out(activity.improveRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
     await expectAkmError(() => activity.workflowRun({ id: "any" }), { kind: "not-found", code: "WORKFLOW_NOT_FOUND" });
     expect(fs.existsSync(file)).toBe(false);
     // A database no migration has run on yet: read as unavailable, left exactly as it was.

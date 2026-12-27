@@ -18,6 +18,7 @@ import {
   getImproveRunById,
   type ImproveRunRow,
   listRecentImproveRuns,
+  queryImproveRuns,
 } from "../storage/repositories/improve-runs-repository";
 import {
   decodeTaskHistoryMetadata,
@@ -26,6 +27,7 @@ import {
 } from "../storage/repositories/task-history-repository";
 import { WorkflowRunsRepository } from "../storage/repositories/workflow-runs-repository";
 import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
+import { classifyAttempt, hereNow } from "../tasks/run/attempt-liveness";
 import { pkgVersion } from "../version";
 import { listWorkflowRunSummaries, readWorkflowStatus } from "../workflows/runtime/runs";
 import { pChart, rollingSearch, weekRange } from "./derive";
@@ -198,6 +200,29 @@ export async function overview(input: { probe?: boolean; metricsSince?: string }
   };
 }
 
+/**
+ * The improve runs that started in the window, newest first, as a list shows them: when, how long, the outcome, and for
+ * a run that did not succeed why it stopped or the first error it recorded. `improveRun` has one run in full.
+ */
+export function improveRuns(input: { since?: string } = {}) {
+  const window = windowOf(input.since, "30d");
+  const result = withReadonlyStateDb(
+    (db) => ({
+      available: true as const,
+      window,
+      runs: queryImproveRuns(db, window.since).map((row) => {
+        // Only a run that did not succeed has a reason to read out of its stored result, which can be large.
+        const run = summarizeImproveRun(row.ok === 1 ? { ...row, result_json: "{}" } : row);
+        const { id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated } = run;
+        const error = terminated?.errorMessage ?? run.errors.shown[0]?.error ?? null;
+        return { id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated: terminated !== null, error };
+      }),
+    }),
+    null,
+  );
+  return result ?? { ...stateDbUnavailable(), window, runs: [] };
+}
+
 /** One improve run by id, however old (the overview lists only the latest 10). Same shape as an `improveRuns` entry. */
 export function improveRun(input: { id: string }) {
   const id = typeof input?.id === "string" ? input.id.trim() : "";
@@ -210,16 +235,29 @@ export function improveRun(input: { id: string }) {
   return read;
 }
 
-export function taskHistory(input: { taskId?: string; since?: string; limit?: number }) {
+/** A run's status, with an attempt whose process is gone as `interrupted`: the rule `akm task history` uses. */
+function runStatus(rows: TaskHistoryRow[]): (row: TaskHistoryRow) => string {
+  const here = rows.some((row) => row.status === "active") ? hereNow() : undefined;
+  return (row) =>
+    here && row.status === "active" && classifyAttempt(row, here) === "interrupted" ? "interrupted" : row.status;
+}
+
+/** A task's runs that started from `since` to `until`, both included, so a run's own start as both reads that one run. */
+export function taskHistory(input: { taskId?: string; since?: string; until?: string; limit?: number }) {
   const taskId = (input.taskId ?? "").trim();
   if (!taskId) throw new UsageError("A taskId is required.", "MISSING_REQUIRED_ARGUMENT");
-  const window = { since: parseHealthSince(input.since || "30d"), until: new Date().toISOString() };
-  if (Date.parse(window.since) >= Date.parse(window.until))
-    throw new UsageError("since must be earlier than now.", "INVALID_FLAG_VALUE");
+  const now = new Date().toISOString();
+  const window = {
+    since: parseHealthSince(input.since || "30d"),
+    until: input.until ? parseHealthSince(input.until) : now,
+  };
+  if (Date.parse(window.since) >= Date.parse(now) || window.since > window.until)
+    throw new UsageError("since must be earlier than until and than now.", "INVALID_FLAG_VALUE");
   const limit = clampLimit(input.limit);
   return withReadonlyStateDb(
     (db) => {
       const rows = queryTaskHistory(db, { ...window, taskId });
+      const status = runStatus(rows);
       const runs = rows.slice(0, limit).map((row) => {
         let metadata: ReturnType<typeof decodeTaskHistoryMetadata> | null = null;
         try {
@@ -228,7 +266,7 @@ export function taskHistory(input: { taskId?: string; since?: string; limit?: nu
           /* Unknown historical detail stays unknown. */
         }
         return {
-          status: row.status,
+          status: status(row),
           startedAt: row.started_at,
           durationMs: metadata?.durationMs ?? null,
           trigger: metadata?.trigger ?? null,
@@ -316,14 +354,15 @@ function windowOf(since: string | undefined, fallback: string) {
 
 /**
  * Every scheduled-task run that started in the window, for all tasks, newest first: what started it (`schedule`,
- * `manual`, or `null` when not recorded), its outcome and how long it took. `taskHistory` has one task's runs with
- * their detail.
+ * `manual`, or `null` when not recorded), its outcome, how long it took, and the recorded failure. `taskHistory` has one
+ * task's runs with their engine and steps.
  */
 export function taskRuns(input: { since?: string } = {}) {
   const window = windowOf(input.since, "30d");
   const result = withReadonlyStateDb((db) => {
     // Newest first, so the cut drops the oldest runs.
     const rows = queryTaskHistory(db, { ...window, limit: WINDOW_ROWS_MAX + 1 });
+    const status = runStatus(rows);
     const runs = rows.slice(0, WINDOW_ROWS_MAX).map((row) => {
       let metadata: ReturnType<typeof decodeTaskHistoryMetadata> | null = null;
       try {
@@ -333,13 +372,14 @@ export function taskRuns(input: { since?: string } = {}) {
       }
       return {
         taskId: row.task_id,
-        status: row.status,
+        status: status(row),
         startedAt: row.started_at,
         finishedAt: row.completed_at ?? row.failed_at ?? null,
         durationMs: metadata?.durationMs ?? null,
         trigger: metadata?.trigger ?? null,
         targetKind: row.target_kind ?? null,
         targetRef: row.target_ref ?? null,
+        detail: metadata?.detail ?? null,
       };
     });
     return { available: true as const, window, truncated: rows.length > runs.length, runs };

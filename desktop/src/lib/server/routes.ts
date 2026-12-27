@@ -278,13 +278,19 @@ export const routes = [
   get("/api/retrieval", (query) => activity.retrievalTrend({ since: text(query, "since") })),
   get("/api/improve/impact", (query) => activity.improveImpact({ since: text(query, "since") })),
   get("/api/tasks/history", (query) =>
-    activity.taskHistory({ taskId: text(query, "taskId"), since: text(query, "since"), limit: count(query, "limit") }),
+    activity.taskHistory({
+      taskId: text(query, "taskId"),
+      since: text(query, "since"),
+      until: text(query, "until"),
+      limit: count(query, "limit"),
+    }),
   ),
   get("/api/tasks/log", (query) =>
     activity.taskRunLog({ taskId: text(query, "taskId"), startedAt: text(query, "startedAt") }),
   ),
   get("/api/meta", () => activity.meta()),
   get("/api/tasks/runs", (query) => activity.taskRuns({ since: text(query, "since") })),
+  get("/api/improve/runs", (query) => activity.improveRuns({ since: text(query, "since") })),
   get("/api/improve/run", (query) => activity.improveRun({ id: text(query, "id") })),
   get("/api/workflows/runs", (query) => activity.workflowRuns({ since: text(query, "since") })),
   get("/api/workflows/run", (query) => activity.workflowRun({ id: text(query, "id") })),
@@ -331,7 +337,9 @@ export const routes = [
     }),
   ),
   get("/api/proposals/:id", (_query, params) => proposals.get({ id: params.id! })),
-  get("/api/changes", (query) => proposals.recentChanges({ limit: count(query, "limit") })),
+  get("/api/changes", (query) =>
+    proposals.recentChanges({ bundle: text(query, "bundle"), limit: count(query, "limit") }),
+  ),
 
   // Writes.
   post("/api/feedback", (value) => {
