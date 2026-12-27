@@ -8,6 +8,7 @@
   import { onMount, onDestroy } from "svelte";
   import { afterNavigate } from "$app/navigation";
   import { api, apiPost, appHref } from "./client";
+  import { explain } from "./messages";
   import { showToast } from "./state/toasts.svelte";
   import SensitiveEditor from "./SensitiveEditor.svelte";
   import Icon from "./Icon.svelte";
@@ -145,7 +146,8 @@
         >
       {/snippet}
       <span>{info.type === "env" ? "Environment file" : "Secret"} in {info.bundle}</span>
-      {#if !info.actions.edit.allowed}<span id="protected-reason">{info.actions.edit.reason}</span>{/if}
+      {#if !info.actions.edit.allowed}<span id="protected-reason">{explain(info.actions.edit.reason).message}</span
+        >{/if}
     </PageHeader>
     <ConfirmDialog
       bind:open={deleting}

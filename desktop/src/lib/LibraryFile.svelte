@@ -7,20 +7,15 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { apiPost, appHref } from "./client";
+  import { explain } from "./messages";
   import { libraryRead } from "./library-model";
-  import Icon from "./Icon.svelte";
   import Markdown from "./Markdown.svelte";
+  import AssetHeader from "./ui/AssetHeader.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
-  import PageHeader from "./ui/PageHeader.svelte";
   import Properties from "./Properties.svelte";
   import type { FrontmatterRead, Source, TextCheck } from "./types";
-  let {
-    bundle,
-    file,
-    returnTo,
-    folderHref = "",
-  }: { bundle: string; file: string; returnTo: string; folderHref?: string } = $props();
+  let { bundle, file, returnTo }: { bundle: string; file: string; returnTo: string } = $props();
   let source = $state<Source | null>(null),
     error = $state(""),
     properties = $state<FrontmatterRead | null>(null),
@@ -48,17 +43,17 @@
   onDestroy(() => controller.abort());
 </script>
 
-<PageHeader level={2} title={file.split("/").at(-1) ?? file}>
-  {#snippet actions()}{#if folderHref}<a class="btn btn-quiet" href={appHref(folderHref)}>Back to folder</a
-      >{/if}{#if source?.actions.edit.allowed}<a
-        class="btn btn-secondary"
-        href={appHref("/library/edit?" + new URLSearchParams({ bundle, file, returnTo }))}><Icon name="edit" /> Edit</a
-      >{:else if source}<button class="btn btn-secondary" aria-disabled="true" aria-describedby="edit-reason"
-        ><Icon name="edit" /> Edit</button
-      >{/if}{/snippet}
-  {#if source}<span>File in {bundle}{source.ref ? "" : ", not in the search index"}</span>
-    {#if !source.actions.edit.allowed}<span id="edit-reason">{source.actions.edit.reason}</span>{/if}{/if}
-</PageHeader>
+<AssetHeader
+  level={2}
+  title={file.split("/").at(-1) ?? file}
+  edit={source
+    ? {
+        href: appHref("/library/edit?" + new URLSearchParams({ bundle, file, returnTo })),
+        allowed: source.actions.edit.allowed,
+        reason: source.actions.edit.allowed ? "" : explain(source.actions.edit.reason).message,
+      }
+    : undefined}
+/>
 {#if error}<ErrorBlock title="The file could not load" {error} />
 {:else if source}
   {#if unreadable && !source.ref}<p class="notice notice-warn reason" role="status">
