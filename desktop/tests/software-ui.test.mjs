@@ -56,7 +56,7 @@ else {process.exitCode=1}
   await expect(page.getByRole("heading", { name: "Programs", exact: true })).toBeVisible();
   // The state is words: no middle dot standing in for "is".
   await expect(page.getByText("Version 0.10.261105 is available", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download a newer version" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "Check the releases page" })).toHaveAttribute(
     "href",
     "https://github.com/itlackey/akm/releases",
   );

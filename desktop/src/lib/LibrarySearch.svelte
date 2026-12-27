@@ -246,7 +246,7 @@
 {#if search.warnings.length && !search.error}<Notice>
     <p>
       The search index is not complete or not up to date, so an asset can be missing here.
-      <a href={appHref("/settings/bundles")}>Open Bundles and index</a>
+      <a href={appHref("/settings/bundles")}>Open Bundles</a>
     </p>
     <TechnicalDetails text={search.warnings.join("\n")} />
   </Notice>{/if}

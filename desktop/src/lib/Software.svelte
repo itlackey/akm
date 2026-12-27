@@ -107,7 +107,7 @@
   onMount(watchSoftware);
 </script>
 
-{#snippet version(value: string | undefined)}{#if value}<span class="mono">{value}</span>{/if}{/snippet}
+{#snippet version(value: string | undefined)}{#if value}<span class="version">{value}</span>{/if}{/snippet}
 
 <div class="software">
   <PageHeader level={2} title="Programs">
@@ -142,11 +142,11 @@
           {:else if update?.state === "error"}{update.during === "download"
               ? `Could not download version ${update.version ?? ""}. It is tried again in six hours.`
               : "Could not check for updates."}
-            <a href={releases}>Download a newer version</a>
+            <a href={releases}>Check the releases page</a>
           {:else}{update?.state === "unsupported" && update.reason === "off"
               ? "Update checks are turned off."
               : "It does not update by itself."}
-            <a href={releases}>Download a newer version</a>{/if}
+            <a href={releases}>Check the releases page</a>{/if}
         </p>
       </div>
       {#if update?.state === "error" && update.error}<TechnicalDetails text={update.error} />{/if}
@@ -345,7 +345,7 @@
       <TechnicalDetails label="Installation details">
         <dl class="kv">
           <dt>akm in AKM Desktop</dt>
-          <dd class="mono">{data.engine}</dd>
+          <dd>{data.engine}</dd>
           {#if update?.state === "unsupported" && whyUnchecked[update.reason ?? ""]}<dt>Update checks</dt>
             <dd>{whyUnchecked[update.reason ?? ""]}</dd>{/if}
           <dt>akm on this computer</dt>
@@ -398,7 +398,7 @@
     margin: 0;
     font-size: var(--text-s);
   }
-  h3 .mono {
+  h3 .version {
     color: var(--muted);
     font-weight: normal;
   }
