@@ -477,7 +477,10 @@ It is a current snapshot, not a time-series of historical queue size.
       {
         "id": "d6bb7f94-69aa-48cf-9084-5dba2fa1afb3",
         "source": "consolidate-pair",
+        "ownChange": false,
         "ref": "stash//knowledge/old-note",
+        "title": "Old note",
+        "type": "knowledge",
         "status": "pending",
         "createdAt": "2026-10-16T15:46:41.896Z",
         "updatedAt": "2026-10-16T15:46:41.896Z",
@@ -504,6 +507,12 @@ It is a current snapshot, not a time-series of historical queue size.
 ```
 
 - `totalCount` and `bySource` count the whole selection; `proposals` holds the first `limit`.
+- `title` is what the asset calls itself, as search returns it; for an asset that is not in the index (a new or an
+  archived one) it comes from the text the proposal holds: the frontmatter `title`, else the first top-level heading.
+  It is `null` when there is neither, and always for an env or secret target. `type` is the asset's type, `null` when
+  neither the index nor the ref's folder gives one.
+- `ownChange` is `true` for what a person did themselves and applied at once: an archive by hand, or the typed fix of
+  `akm feedback`. Its `source` (`propose`, `feedback`) alone does not tell it from a suggestion.
 - `waitingSince` is the last reopen, else creation: the age to show. `decidedAt` is `null` while pending, else the
   decision time (a reverted proposal is dated by its accept). `gateDecision` is the drain's or quality gate's
   verdict (`outcome`: `staged`, `auto-rejected`, `deferred`, ...; `reason` is a stable token). `review` is
@@ -530,8 +539,12 @@ pending one, or an asset ref. Unknown: `PROPOSAL_NOT_FOUND`.
     "proposal": {
       "id": "d6bb7f94-69aa-48cf-9084-5dba2fa1afb3",
       "source": "reflect",
+      "ownChange": false,
       "ref": "stash//lessons/rg",
+      "title": null,
+      "type": "lesson",
       "status": "pending",
+      "stale": false,
       "createdAt": "2026-10-16T15:46:41.896Z",
       "updatedAt": "2026-10-16T15:46:41.896Z",
       "waitingSince": "2026-10-16T15:46:41.896Z",
@@ -566,7 +579,9 @@ pending one, or an asset ref. Unknown: `PROPOSAL_NOT_FOUND`.
 - `proposal` carries the full metadata (everything `akm proposal show` prints) except content: the proposed text is in
   `diff.unified` and `diff.after`, `payload.content` is omitted, and `changes` lists `{ op, path }` only. The prior content kept for
   `akm proposal revert` is returned only as `diff.before`. The summary fields from the list are repeated, and `retirement` is the full
-  record (with content hashes) on a retire proposal.
+  record (with content hashes) on a retire proposal, with `successorTitle`: the title of the asset that stays, or `null`.
+- `stale` is `true` on a pending proposal whose target (or, for a retirement, either asset) changed after the proposal
+  was made: `proposals.accept` refuses it with `PROPOSAL_STALE`. The list does not carry it, because it reads each asset.
 - `diff.before` and `diff.after` are the two texts the unified diff compares, read the same way (same target
   resolution as accept): the asset as it is now (`null` when the proposal creates it) and the content accept would
   write. A host lines them up itself, because the unified text pairs lines by position and so shows one inserted
@@ -871,7 +886,7 @@ outside the returned file history are refused. No fetch, restore, rename trackin
 
 What improve proposed for one asset and how the asset has been used since. `ref` (`<bundle>//<type>/<name>`) is required.
 
-- `proposals`: each proposal for the ref, newest first: `id`, `source`, `status`, `outcome` (`judge`, `you`, `unknown`,
+- `proposals`: each proposal for the ref, newest first: `id`, `source`, `ownChange`, `status`, `outcome` (`judge`, `you`, `unknown`,
   `rejected`, `reverted` or `pending`), `createdAt`, `decidedAt`.
 - `usageByWeek`: the last 90 days by ISO week (Monday, UTC): `hits` (searches and shows that returned the asset),
   `positive` and `negative` feedback.

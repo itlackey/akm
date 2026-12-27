@@ -9,6 +9,7 @@ import { listStateProposals } from "../commands/proposal/read-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { UsageError } from "../core/errors";
+import { isOwnChange } from "../proposals/proposal-types";
 import { classifyOutcome, decidedAt, weekOf, weekRange } from "./derive";
 import { stateDbUnavailable, withReadonlyStateDb } from "./readers";
 
@@ -47,6 +48,7 @@ export function assetImprove(input: { ref: string }) {
       .map((p) => ({
         id: p.id,
         source: p.source,
+        ownChange: isOwnChange(p),
         status: p.status,
         outcome: classifyOutcome(p),
         createdAt: p.createdAt,
