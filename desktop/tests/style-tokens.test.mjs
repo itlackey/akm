@@ -20,7 +20,7 @@ const ALLOWED = {
   "lib/SimilarityMap.svelte": ["#fff", "#fff", "#fff", "rgba(255,255,255,0)"],
 };
 /** Not the UI: the vendored chart library, the server (its login page has its own minimal style), and the tokens. */
-const SKIP = new Set(["lib/ui/echarts.js", "lib/ui/tokens.css"]);
+const SKIP = new Set(["lib/ui/tokens.css"]);
 
 // CSS's named colours. `transparent`, `currentColor` and the system colours used under forced colours are not themes.
 const NAMED =

@@ -197,7 +197,7 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
       for (const route of [
         "/settings/connections",
         "/library/files?bundle=personal&path=knowledge",
-        "/activity/overview",
+        "/activity/health",
       ]) {
         const before = proxy.requests.length;
         await page.goto(at(route));
@@ -352,11 +352,7 @@ test("a person logs in through the proxy under the prefix, by the form and by a 
 // the browser tests above follow those.
 test("no source file uses a root-absolute address without appHref", async () => {
   const files = (await readdir(new URL("../src", import.meta.url), { recursive: true })).filter(
-    (name) =>
-      /\.(svelte|ts|js|css)$/.test(name) &&
-      !name.startsWith("lib/server") &&
-      name !== "hooks.server.ts" &&
-      name !== "lib/ui/echarts.js",
+    (name) => /\.(svelte|ts|js|css)$/.test(name) && !name.startsWith("lib/server") && name !== "hooks.server.ts",
   );
   const root = String.raw`["'\`]\/(?!\/)`;
   const bare = new RegExp(

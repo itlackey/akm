@@ -30,7 +30,7 @@ For a host-supplied transport see the [hosted client contract](hosted-client.md)
 | `src/lib/MarkdownEditor.svelte` | The Markdown editor: aragonite, its plugins and Desktop's colours. It takes text and reports edits; `LibraryEditor.svelte` owns the draft and the save, and loads it when a document opens for editing |
 | `src/lib/*.svelte` | Presentation and review confirmation |
 | `src/lib/navigation.ts` | `goto` for in-app navigation, so Back/forward goes through `beforeNavigate` |
-| `src/lib/ui/` | Desktop-owned presentation: design tokens (`tokens.css`, the one place a style value is written), escaped Markdown, diff and chart rendering |
+| `src/lib/ui/` | Desktop-owned presentation: design tokens (`tokens.css`, the one place a style value is written), escaped Markdown and diff rendering |
 | `akm-cli/workspace` | Typed operations: reads, writes, validation, policy (revisions, leases, writability), proposals, persistence |
 
 The namespace is a set of typed operations grouped by capability (assets, documents, proposals, bundles, config,

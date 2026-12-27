@@ -424,35 +424,6 @@
     }
   }
 
-  /* ---- charts ---- */
-  .echarts-view {
-    inline-size: 100%;
-    block-size: 280px;
-    min-inline-size: 0;
-    &[data-height="short"] {
-      block-size: 7.5rem;
-    }
-    &[data-height="strip"] {
-      block-size: 2.5rem;
-    }
-  }
-
-  .chart-card {
-    min-inline-size: 0;
-    margin: 0;
-    & > div {
-      min-inline-size: 0;
-      max-inline-size: 100%;
-    }
-  }
-
-  .chart-failed {
-    display: grid;
-    place-items: center;
-    color: var(--muted);
-    text-align: center;
-  }
-
   /* ---- code and rendered documents ---- */
   pre.code {
     padding: var(--space-3) var(--space-4);

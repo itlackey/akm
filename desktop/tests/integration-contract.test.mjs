@@ -92,7 +92,7 @@ test("only electron/ imports electron or electron-updater", async () => {
 test("every Desktop source file carries the MPL header", async () => {
   for (const top of ["src", "electron", "server", "scripts", "tests"]) {
     for (const file of await readdir(path.join(desktop, top), { recursive: true })) {
-      if (!/\.(?:ts|mjs|js|svelte)$/.test(file) || file.endsWith(path.join("ui", "echarts.js"))) continue;
+      if (!/\.(?:ts|mjs|js|svelte)$/.test(file)) continue;
       const source = await readFile(path.join(desktop, top, file), "utf8");
       assert.match(
         source.slice(0, 400).replace(/(?:\/\/|<!--|-->|\s)+/g, " "),

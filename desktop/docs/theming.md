@@ -2,7 +2,7 @@
 
 Every colour, font, type size, radius, shadow, focus ring, spacing step and page dimension the UI draws is a CSS custom
 property on `#akm-web` (the UI's `html` element), defined once in [`src/lib/ui/tokens.css`](../src/lib/ui/tokens.css) inside `@layer tokens`.
-Styles, components, charts and maps read these properties; charts and the library maps read the computed value when
+Styles, components, charts and maps read these properties; the library maps read the computed value when
 they draw, so a changed token reaches them too. `tests/style-tokens.test.mjs` fails on a colour or a size
 written anywhere else.
 
@@ -78,7 +78,6 @@ A value is a token when an app would change it to match its own look. These stay
 - Column and panel widths (a 236px file tree): each view's own composition.
 - `50%` on dots, and the `1em` sizes of inline code and icons, which follow the text around them.
 - `z-index`: the order of the UI's own layers.
-- Chart geometry and the chart tooltip's 12px text: ECharts draws in pixels; its colours and font come from the tokens.
 - The 3D map's point sprites are white alpha masks that take each point's token colour.
 
 ## Tokens
@@ -111,12 +110,8 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--del-strong` | Diff: removed word | `#f5b3b9` | `#7f2a2f` |
 | `--hunk-bg` | Diff: hunk header | `#f3efff` | `#16162b` |
 | `--link` | Links, focus ring | `#5936ad` | `#c9b4f6` |
-| `--s1` | Chart series 1 | `#2f64d0` | `#c4b5fd` |
-| `--s2` | Chart series 2 | `#b45309` | `#fbbf24` |
-| `--s3` | Chart series 3 | `#0f766e` | `#34d399` |
-| `--s4` | Chart series 4 | `#be185d` | `#f472b6` |
-| `--s5` | Chart series 5 | `#7c3aed` | `#60a5fa` |
-| `--s6` | Chart series 6 | `#6b7280` | `#9a9aa6` |
+| `--s1` | The columns of a chart | `#2f64d0` | `#c4b5fd` |
+| `--s4` | An Important callout in the editor | `#be185d` | `#f472b6` |
 | `--map-1` | Map: category 1 | `#cc7b01` | `#d55f00` |
 | `--map-2` | Map: category 2 | `#8a7cff` | `#0174b2` |
 | `--map-3` | Map: category 3 | `#059783` | `#0ddd60` |
@@ -135,7 +130,6 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--use-2` | Use colouring, step 2 | `#1d65c9` | `#3d82e3` |
 | `--use-3` | Use colouring, step 3 | `#154a93` | `#76a7eb` |
 | `--use-4` | Use colouring, step 4 (most) | `#0e3161` | `#afccf4` |
-| `--marker` | A reference marker on a chart, and its key | `#a16207` | `#fbbf24` |
 | `--backdrop` | Behind a dialog | `rgb(0 0 0 / 0.4)` | same |
 | `--target-min` | Smallest click target | `24px` | same |
 | `--topbar-h` | Top bar height | `3.5rem`; `3rem` below 48rem | same |

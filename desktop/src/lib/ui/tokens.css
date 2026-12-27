@@ -32,11 +32,7 @@
     --hunk-bg: light-dark(#f3efff, #16162b);
     --link: light-dark(#5936ad, #c9b4f6);
     --s1: light-dark(#2f64d0, #c4b5fd);
-    --s2: light-dark(#b45309, #fbbf24);
-    --s3: light-dark(#0f766e, #34d399);
     --s4: light-dark(#be185d, #f472b6);
-    --s5: light-dark(#7c3aed, #60a5fa);
-    --s6: light-dark(#6b7280, #9a9aa6);
     /* The library map's eight categorical slots, one set per scheme (light, dark), measured by tests/map-palette.test.mjs:
        every pair is at least 25 apart (CIE76) for normal vision and for protan, deutan and tritan simulation, and every
        slot is at least 3:1 against --bg. Slot 8 is the neutral "Other". The highlight is a ninth colour that is not a
@@ -64,7 +60,6 @@
     --use-2: light-dark(#1d65c9, #3d82e3);
     --use-3: light-dark(#154a93, #76a7eb);
     --use-4: light-dark(#0e3161, #afccf4);
-    --marker: light-dark(#a16207, #fbbf24);
     /* The dimming behind a modal dialog, the same in both schemes. */
     --backdrop: rgb(0 0 0 / 0.4);
     --target-min: 24px;
