@@ -38,6 +38,7 @@
   let words = $state(""),
     filters = $state<Record<string, string>>({});
   let details = $state<HTMLDetailsElement>(),
+    filtering = $state(false),
     trigger = $state<HTMLElement>(),
     list = $state<HTMLElement>();
   const asked = $derived(search.params.get("q") ?? "");
@@ -162,8 +163,9 @@
 <svelte:window onclick={dismissFilters} onkeydown={dismissFilters} />
 <form role="search" onsubmit={submit}>
   <input type="search" bind:value={words} placeholder="Search the library" aria-label="Search library" />
-  <button><Icon name="search" /><span>Search</span></button>
-  <details class="search-filters" bind:this={details} onfocusout={leaveFilters}>
+  <!-- One filled button at a time: while the filters are open, it is theirs. -->
+  <button class:btn-secondary={filtering}><Icon name="search" /><span>Search</span></button>
+  <details class="search-filters" bind:open={filtering} bind:this={details} onfocusout={leaveFilters}>
     <summary
       class="btn btn-secondary"
       bind:this={trigger}
@@ -207,15 +209,12 @@
             >{/each}
         </div>
       </details>
-      <div class="btn-row">
-        <button type="submit">Apply filters</button><button type="button" class="btn-secondary" onclick={closeFilters}
-          >Cancel</button
-        >{#if active.length}<a
-            class="btn btn-quiet"
-            href={clearHref}
-            data-sveltekit-reset="false"
-            onclick={closeFilters}>Clear filters</a
-          >{/if}
+      <div class="btn-row at-end">
+        {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false" onclick={closeFilters}
+            >Clear filters</a
+          >{/if}<button type="button" class="btn-secondary" onclick={closeFilters}>Cancel</button><button type="submit"
+          >Apply filters</button
+        >
       </div>
     </div>
   </details>

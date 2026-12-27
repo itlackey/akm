@@ -28,7 +28,8 @@
     baseline = $state<number | null>(null),
     latest = $state<number | null>(null),
     seenAt = $state(""),
-    tips = $state(false);
+    tips = $state(false),
+    field = $state<HTMLInputElement>();
 
   const query = $derived(typed ?? (sampleQuery || "deploy"));
   const library = $derived(!workspace.unconfigured);
@@ -99,13 +100,20 @@
       class="field"
       onsubmit={(event) => {
         event.preventDefault();
-        void search();
+        if (query.trim()) void search();
+        else field?.focus();
       }}
     >
       <label class="field-label" for="setup-query">Search your library</label>
       <div class="field-control">
-        <input id="setup-query" type="search" bind:value={() => query, (value) => (typed = value)} autocomplete="off" />
-        <button disabled={searching || !query.trim()}><Icon name="search" />Search</button>
+        <input
+          id="setup-query"
+          type="search"
+          bind:this={field}
+          bind:value={() => query, (value) => (typed = value)}
+          autocomplete="off"
+        />
+        <button disabled={searching}><Icon name="search" />Search</button>
       </div>
     </form>
     {#if searchError}<ErrorBlock title="The search did not run" error={searchError} />{/if}
@@ -155,7 +163,9 @@
     {:else}
       <p class="muted">Connect an agent in step 2 to check that it reaches your library.</p>
     {/if}
-    <div class="btn-row end"><a class="btn btn-secondary" href={appHref("/library/search")}>Open your library</a></div>
+    <div class="btn-row at-end end">
+      <a class="btn btn-secondary" href={appHref("/library/search")}>Open your library</a>
+    </div>
   {/if}
 </SetupStep>
 

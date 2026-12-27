@@ -321,9 +321,6 @@
   h2:not(:first-child) {
     margin-block-start: var(--space-3);
   }
-  .settings-footer .btn-row {
-    margin-inline: auto 0;
-  }
   /* A field focused near the save bar, or opened by a link, scrolls clear of it. */
   .project-form :is(input, textarea, select, button, fieldset) {
     scroll-margin-block: var(--space-6) 6rem;

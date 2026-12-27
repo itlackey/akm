@@ -5,11 +5,12 @@
 -->
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { apiPost } from "./client";
   import { plural } from "./format";
   import { undoable } from "./library-model";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
   let {
     ref,
     name,
@@ -34,22 +35,27 @@
     reason = $state(""),
     source = $state("");
   let busy = $state(false),
+    asked = $state(false),
     problem = $state(""),
     error = $state<unknown>(null);
-  let first = $state<HTMLTextAreaElement>();
+  let form = $state<HTMLFormElement>(),
+    first = $state<HTMLTextAreaElement>();
   onMount(() => first?.focus());
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (busy) return;
+    asked = true;
     const found = content.replace(/\r\n?/g, "\n").split(old).length - 1;
-    problem =
-      found === 1
+    problem = !old
+      ? "Enter the text to replace."
+      : found === 1
         ? ""
         : found
           ? `This text is in the asset ${plural(found, "time")}. Include some of the text around it.`
           : "This text is not in the asset. Copy it exactly.";
-    if (problem) {
-      first?.focus();
+    if (problem || !replacement || !reason.trim() || !source.trim()) {
+      await tick();
+      form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
     busy = true;
@@ -73,39 +79,35 @@
   }
 </script>
 
-<form onsubmit={submit} aria-labelledby="change-title">
+<form bind:this={form} onsubmit={submit} novalidate aria-labelledby="change-title">
   <svelte:element this={`h${level}`} id="change-title">Correct a mistake</svelte:element>
   <p class="muted">The asset changes at once. You can undo it here or in Review.</p>
-  <div class="field">
-    <label class="field-label" for="change-old">Text to replace</label>
-    <textarea
-      id="change-old"
-      rows="3"
-      required
-      bind:value={old}
-      bind:this={first}
-      aria-invalid={problem ? "true" : undefined}
-      aria-describedby={problem ? "change-problem" : undefined}></textarea>
-    {#if problem}<p class="field-error" id="change-problem">{problem}</p>{/if}
-  </div>
-  <div class="field">
-    <label class="field-label" for="change-new">New text</label>
-    <textarea id="change-new" rows="3" required bind:value={replacement}></textarea>
-  </div>
-  <div class="field">
-    <label class="field-label" for="change-reason">What is wrong</label>
-    <input id="change-reason" required bind:value={reason} />
-  </div>
-  <div class="field">
-    <label class="field-label" for="change-source">Where the right text comes from</label>
-    <input id="change-source" required bind:value={source} placeholder="A web address, a command or a file" />
-  </div>
+  <Field id="change-old" label="Text to replace" error={problem}>
+    {#snippet children(field)}<textarea {...field} rows="3" required bind:value={old} bind:this={first}
+      ></textarea>{/snippet}
+  </Field>
+  <Field id="change-new" label="New text" error={asked && !replacement ? "Enter the new text." : ""}>
+    {#snippet children(field)}<textarea {...field} rows="3" required bind:value={replacement}></textarea>{/snippet}
+  </Field>
+  <Field id="change-reason" label="What is wrong" error={asked && !reason.trim() ? "Say what is wrong." : ""}>
+    {#snippet children(field)}<input {...field} required bind:value={reason} />{/snippet}
+  </Field>
+  <Field
+    id="change-source"
+    label="Where the right text comes from"
+    error={asked && !source.trim() ? "Say where it comes from." : ""}
+  >
+    {#snippet children(field)}<input
+        {...field}
+        required
+        bind:value={source}
+        placeholder="A web address, a command or a file"
+      />{/snippet}
+  </Field>
   {#if error}<ErrorBlock title="The change was not made" {error} />{/if}
-  <div class="btn-row">
-    <button aria-disabled={busy ? "true" : undefined}>{busy ? "Changing…" : "Make correction"}</button><button
-      type="button"
-      class="btn-quiet"
-      onclick={onCancel}>Cancel</button
+  <div class="btn-row at-end">
+    <button type="button" class="btn-secondary" onclick={onCancel}>Cancel</button><button
+      aria-disabled={busy ? "true" : undefined}>{busy ? "Changing…" : "Make correction"}</button
     >
   </div>
 </form>

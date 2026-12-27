@@ -12,6 +12,7 @@
   import { setUnsaved } from "./drafts";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import type { Bundle, SensitiveValue, SensitiveWriteResult } from "./types";
@@ -42,12 +43,14 @@
     busy = $state(false),
     loaded = $state(false),
     dirty = $state(false),
+    asked = $state(false),
     error = $state(""),
     alive = true;
   let pending = $state(""),
     pendingDelta = 0,
     approved = "",
     asking = $state(false),
+    form = $state<HTMLFormElement>(),
     editor = $state<HTMLTextAreaElement>();
   const writable = $derived(bundles.filter((item) => item.writeBlocker === null));
   const noun = $derived(type === "env" ? "environment file" : "secret");
@@ -92,6 +95,12 @@
     } else onCancel?.();
   }
   async function save() {
+    asked = true;
+    if (creating && (!bundle || !name.trim())) {
+      await tick();
+      form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      return;
+    }
     busy = true;
     setUnsaved(true);
     error = "";
@@ -155,48 +164,51 @@
   >
   {#if error}<ErrorBlock title={loaded ? "The file was not saved" : "The file could not open"} {error} />{/if}
   {#if loaded}<form
+      novalidate
+      bind:this={form}
       onsubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      {#if creating}<div class="form-grid">
-          <label
-            >Bundle<select bind:value={bundle} disabled={busy} onchange={changed}
+      {#if creating}<Field label="Bundle" error={asked && !bundle ? "No bundle accepts changes." : ""}>
+          {#snippet children(field)}<select {...field} bind:value={bundle} disabled={busy} onchange={changed}
               >{#each bundles as item}<option value={item.name} disabled={item.writeBlocker !== null}
                   >{item.name}{item.writeBlocker === null ? "" : " (read only)"}</option
                 >{/each}</select
-            ></label
-          ><label
-            >File name<input
+            >{/snippet}
+        </Field>
+        <Field label="File name" error={asked && !name.trim() ? "Enter a name." : ""}>
+          {#snippet children(field)}<input
+              {...field}
               bind:value={name}
               oninput={changed}
               required
               disabled={busy}
               autocomplete="off"
               placeholder={type === "env" ? "service.env" : "api-key"}
-            /></label
-          >
-        </div>{/if}
-      <label class="field"
-        >File contents<textarea
-          bind:this={editor}
-          bind:value={content}
-          oninput={changed}
-          disabled={busy}
-          spellcheck="false"
-          autocomplete="off"
-          autocapitalize="off"></textarea></label
-      >
-      <footer>
+            />{/snippet}
+        </Field>{/if}
+      <Field label="File contents">
+        {#snippet children(field)}<textarea
+            {...field}
+            bind:this={editor}
+            bind:value={content}
+            oninput={changed}
+            disabled={busy}
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"></textarea>{/snippet}
+      </Field>
+      <div class="settings-footer">
         <span class="muted" role="status">{dirty ? "Unsaved changes" : ""}</span>
         <div class="btn-row">
           <button type="button" class="btn-secondary" disabled={busy} onclick={cancel}>Cancel</button><button
-            disabled={busy || !bundle || (creating ? !name.trim() : !dirty)}
+            disabled={busy || (!creating && !dirty)}
             >{busy ? "Saving…" : creating ? `Create ${noun}` : "Save changes"}</button
           >
         </div>
-      </footer>
+      </div>
     </form>{:else if busy}<Loading label="Opening the editor…" rows={8} />{:else}<button
       class="btn-secondary"
       onclick={() => onCancel?.()}>Back to file</button
@@ -228,15 +240,5 @@
     min-height: 25vh;
     resize: vertical;
     line-height: var(--leading);
-  }
-  .sensitive-editor footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    flex-wrap: wrap;
-  }
-  .sensitive-editor .btn-row {
-    margin: 0;
   }
 </style>

@@ -80,6 +80,11 @@
     margin: var(--space-3) 0 0;
   }
 
+  /* The end of every form, on a page, in a dialog or in a popover: Cancel, then the main action, at the right edge. */
+  .btn-row.at-end {
+    justify-content: flex-end;
+  }
+
   /* A row of controls over a list, a table or a drawing: everything in it is the small size. */
   .toolbar {
     --control-height: var(--control-height-small);
@@ -411,21 +416,6 @@
     margin-inline-start: calc(var(--space-5) + var(--space-1));
   }
 
-  .form-grid {
-    display: grid;
-    gap: var(--space-4);
-    margin: var(--space-4) 0;
-    & label:not(.check-label) {
-      display: grid;
-      gap: var(--space-1);
-      font-weight: var(--weight-medium);
-    }
-    & :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
-      inline-size: 100%;
-      min-inline-size: 0;
-    }
-  }
-
   .settings-fields {
     display: flex;
     flex-direction: column;
@@ -442,13 +432,12 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
     gap: var(--space-3);
     margin-block-start: var(--space-5);
     padding-block-start: var(--space-3);
     border-block-start: 1px solid var(--border);
-    & > :first-child {
-      margin-inline-end: auto;
+    & > .btn-row {
+      margin: 0 0 0 auto;
     }
   }
 

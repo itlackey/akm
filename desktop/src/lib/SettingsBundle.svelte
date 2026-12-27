@@ -184,7 +184,7 @@
   </div>
   {#if inherited}<p class="field-hint">These come from {inherited}. Saving makes a copy of them here.</p>{/if}
   {@render failed("settings")}
-  <div class="btn-row">
+  <div class="btn-row at-end">
     <button aria-disabled={!dirty || !!busy}>{busy === "settings" ? "Saving…" : "Save changes"}</button>
   </div>
 </form>
