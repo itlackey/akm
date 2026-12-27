@@ -42,7 +42,7 @@ test("links in the text count, both ways, with the asset's title", async () => {
     [
       "---\ntitle: Database runbook\n---\n# Runbook\n",
       "Read the [handover](handover%20notes.md#who), [again](./handover%20notes.md), the [skill](../../skills/check/SKILL.md),",
-      "[this page](runbook.md), [the web](https://example.com/x.md), [nothing](gone.md) and `[code](../other.md)`.",
+      "[this page](runbook.md), [the web](https://example.com/x.md), [nothing](gone.md), [outside](../../../out.md) and `[code](../other.md)`.",
     ].join("\n"),
   );
   write("knowledge/db/handover notes.md", "# Handover\n\nSee the [runbook](runbook.md).\n");
@@ -65,6 +65,8 @@ test("links in the text count, both ways, with the asset's title", async () => {
       assets: [{ ref: "stash//knowledge/db/runbook", type: "knowledge", title: "Database runbook" }],
     },
   ]);
+  // A reader is told of the link whose file is gone, and not of a path outside the bundle.
+  expect((await assets.show({ ref: "knowledge/db/runbook" })).brokenLinks).toEqual(["gone.md"]);
 });
 
 test("a wikilink counts too, from another bundle as well", async () => {

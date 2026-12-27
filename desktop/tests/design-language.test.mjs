@@ -439,7 +439,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(filters).toBeFocused();
   await expect(filterPanel).not.toHaveAttribute("open", "");
   await openFilters();
-  await page.getByRole("button", { name: "Cancel", exact: true }).focus();
+  await page.getByRole("button", { name: "Apply filters", exact: true }).focus();
   await page.keyboard.press("Tab");
   await expect(filterPanel, "tabbing out of the filter panel closes it").not.toHaveAttribute("open", "");
   await openFilters();

@@ -63,6 +63,15 @@ test("all new formatting preserves escaped HTML and the existing URL policy", ()
   );
 });
 
+test("a link whose file is gone says so beside its words, and only when the reader knows", () => {
+  const source = "See [the *old* plan](old&plan.md).";
+  assert.match(
+    markdown(source, { brokenLinks: ["old&plan.md"] }).text,
+    /<span class="broken-link">the <em>old<\/em> plan <small>\(broken link: old&amp;plan\.md\)<\/small><\/span>/,
+  );
+  assert.ok(!markdown(source).text.includes("broken"));
+});
+
 test("preview does not mutate frontmatter or source bytes and retains indexed heading/link context", () => {
   const source =
     '---\r\ntitle: "Safe guide"\r\ncustom: [unchanged, metadata]\r\n---\r\n# Safe guide\r\n\r\n> *Read this*\r\n';
