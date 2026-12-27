@@ -467,6 +467,10 @@
       display: none;
     }
   }
+  /* Its words, and not its unseen box, end on the margin. */
+  .more-actions {
+    margin-inline-end: calc(-1 * var(--space-4));
+  }
   .more-actions > button {
     anchor-name: --asset-actions;
   }
@@ -566,9 +570,6 @@
         display: block;
         block-size: 1lh;
       }
-    }
-    .action-menu :is(a, button) {
-      --control-height: 2.75rem;
     }
   }
 </style>

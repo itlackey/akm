@@ -176,7 +176,7 @@
       var(--space-3) 0 var(--surface-2);
   }
   .review-row > input {
-    margin-block-start: calc(var(--space-2) + 3px);
+    margin-block-start: calc(var(--space-2) + 2px);
   }
   .review-item {
     display: grid;

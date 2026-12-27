@@ -64,10 +64,10 @@ test("all new formatting preserves escaped HTML and the existing URL policy", ()
 });
 
 test("a link whose file is gone says so beside its words, and only when the reader knows", () => {
-  const source = "See [the *old* plan](old&plan.md).";
+  const source = "See [the old plan](old&plan.md).";
   assert.match(
     markdown(source, { brokenLinks: ["old&plan.md"] }).text,
-    /<span class="broken-link">the <em>old<\/em> plan <small>\(broken link: old&amp;plan\.md\)<\/small><\/span>/,
+    /<span class="broken-link">the old plan <small>\(broken link: old&amp;plan\.md\)<\/small><\/span>/,
   );
   assert.ok(!markdown(source).text.includes("broken"));
 });

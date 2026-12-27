@@ -131,9 +131,6 @@
     margin-inline-start: auto;
   }
   @media (width < 48rem) {
-    .line {
-      --control-height: 2.75rem;
-    }
     p {
       flex-basis: 100%;
     }

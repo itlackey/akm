@@ -139,6 +139,79 @@ test("every list draws its rows alike", { timeout: 120000 }, async (t) => {
     }
 });
 
+// Phone controls are as high as a thumb needs, a row that goes on past the edge shows that it does, and words end on the margin.
+test("shared parts keep their size and their edges at every width", { timeout: 120000 }, async (t) => {
+  const app = await launchFixture({ metrics: true, git: true, configureFixture: projectsAndConnections });
+  t.after(() => app.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(app.url);
+  await expect(page.locator(".home-attention")).toBeVisible();
+  const go = async (route, ready) => {
+    await page.goto(`${app.origin}${route}`);
+    await expect(page.locator(ready).first(), route).toBeVisible();
+  };
+  for (const [route, ready] of [
+    ["/activity/runs", "tbody tr"],
+    ["/activity/insights", "main select"],
+    ["/activity/history", "main select"],
+    ["/library/search", ".search-result"],
+    ["/library/map", ".map-tools select"],
+    ["/library/files?bundle=personal&path=knowledge", "main table tbody tr"],
+  ]) {
+    await go(route, ready);
+    const low = await page.locator("main").evaluate((main) =>
+      [...main.querySelectorAll("button, .btn, summary, select, input:not([type=checkbox], [type=radio], [type=range])")]
+        .filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < (e.closest(".segmented") ? 42 : 44))
+        .map((e) => `${e.ariaLabel || e.textContent.trim() || e.tagName}: ${e.getBoundingClientRect().height}`),
+    );
+    assert.deepEqual(low, [], `controls lower than 44px on ${route}`);
+  }
+
+  // A narrow phone cannot hold five tabs.
+  await page.setViewportSize({ width: 320, height: 700 });
+  await go("/activity/runs", "tbody tr");
+  const tabs = page.getByRole("navigation", { name: "Activity views" });
+  await expect(tabs).toHaveClass(/more-after/);
+  await tabs.evaluate((e) => e.scrollTo(e.scrollWidth, 0));
+  await expect(tabs).toHaveClass(/more-before/);
+  await expect(tabs, "the last one is whole").not.toHaveClass(/more-after/);
+  await go("/settings/config", "main .check-label");
+  const [box, label] = await page.locator("main .check-label").evaluate((e) => {
+    const words = document.createRange();
+    words.selectNode(e.lastChild);
+    return [e.querySelector("input"), words].map((part) => part.getBoundingClientRect().toJSON());
+  });
+  assert.ok(label.left > box.right && label.top < box.bottom, "a label that wraps stays beside its box");
+
+  // The save bar casts a shadow on what scrolls under it, and none over an empty page.
+  await page.setViewportSize({ width: 1440, height: 400 });
+  await go("/projects?add", ".sticky-footer");
+  const shadow = () => page.locator(".sticky-footer").evaluate((e) => getComputedStyle(e, "::before").boxShadow);
+  await expect.poll(shadow).not.toBe("none");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(shadow).toBe("none");
+
+  for (const [route, name] of [
+    ["/activity/runs", "Refresh"],
+    ["/library/search", "Searches with no results"],
+    [`/library/search?ref=${encodeURIComponent(app.refs.document)}`, "More"],
+  ]) {
+    await go(route, "main .btn-quiet");
+    const ends = await page
+      .locator("main .btn-quiet")
+      .filter({ hasText: name })
+      .first()
+      .evaluate((e) => {
+        const words = document.createRange();
+        words.selectNodeContents(e);
+        return words.getBoundingClientRect().right - innerWidth;
+      });
+    assert.ok(Math.abs(ends + 32) <= 1, `${name} on ${route} ends ${-ends}px from the edge`);
+  }
+});
+
 // One way to end a form: Cancel, then the main action, at the form's right edge. What is missing is said at its field when
 // the form is sent, and never by a main button that is off without a word.
 test("every form ends alike and says at the field what is missing", { timeout: 120000 }, async (t) => {

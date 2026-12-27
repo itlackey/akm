@@ -279,7 +279,9 @@
       Fix {plural(problems, "problem")} before saving.
     </p>{/if}
   <div class="settings-footer sticky-footer" data-bottom-bar>
-    {#if original}<span class="muted">{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span>{/if}
+    {#if original}<span class="muted sr-only-phone"
+        >{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span
+      >{/if}
     <div class="btn-row">
       <a class="btn btn-secondary" href={appHref(cancelHref)}>Cancel</a><button
         type="submit"

@@ -135,6 +135,9 @@
     &:hover {
       color: var(--text);
     }
+    @media (width < 48rem) {
+      min-block-size: var(--control-height);
+    }
   }
 
   details[open] > summary::before {
@@ -285,14 +288,13 @@
   select {
     appearance: none;
     padding-inline-end: var(--space-6);
-    /* Two half-squares make the chevron, so it takes the text colour token in both schemes. */
-    background-image:
-      linear-gradient(45deg, transparent 50%, var(--muted) 50%),
-      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    /* The icon chevron-down, drawn from two strokes, so it takes the text colour token in both schemes. */
+    --stroke: transparent 40%, var(--muted) 42% 58%, transparent 60%;
+    background-image: linear-gradient(45deg, var(--stroke)), linear-gradient(-45deg, var(--stroke));
     background-repeat: no-repeat;
     background-size: 5px 5px;
     background-position:
-      right calc(var(--space-3) + 5px) center,
+      right calc(var(--space-3) + 4px) center,
       right var(--space-3) center;
   }
 
@@ -308,6 +310,18 @@
     inline-size: 1rem;
     block-size: 1rem;
     margin: var(--space-1);
+  }
+
+  /* An empty box is drawn as the fields are: the browser's own is a grey square in a dark scheme. */
+  :is(input[type="checkbox"], input[type="radio"]):not(:checked, :indeterminate) {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    background: var(--surface);
+  }
+
+  input[type="radio"]:not(:checked) {
+    border-radius: 50%;
   }
 
   :is(input, select, textarea):disabled {

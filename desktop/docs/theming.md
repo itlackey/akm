@@ -143,7 +143,7 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--reading-max` | Widest a page of text, facts or settings grows | `60rem` | same |
 | `--form-max` | Widest the fields of a form grow | `45rem` | same |
 | `--control-height` | Buttons, inputs, selects | `2.5rem`; `2.75rem` below 48rem | same |
-| `--control-height-small` | Buttons and selects in tables and toolbars | `2rem` | same |
+| `--control-height-small` | Buttons and selects in tables and toolbars | `2rem`; `2.75rem` below 48rem | same |
 | `--space-1` | Spacing scale | `4px` | same |
 | `--space-2` | Spacing scale | `8px` | same |
 | `--space-3` | Spacing scale | `12px` | same |

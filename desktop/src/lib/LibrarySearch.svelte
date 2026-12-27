@@ -370,6 +370,12 @@
   .toolbar {
     margin-block: var(--space-4) var(--space-2);
   }
+  @media (width >= 48rem) {
+    /* Its words, and not its unseen box, end on the margin. */
+    .toolbar > .btn:last-child {
+      margin-inline-end: calc(-1 * var(--space-4));
+    }
+  }
   .count {
     flex: 1;
     color: var(--muted);

@@ -132,6 +132,27 @@
     }
   }
 
+  /* A row that scrolls sideways (`scrollEdges`): it fades out at a side that hides something. */
+  .scroll-edges {
+    --fade-before: 0px;
+    --fade-after: 0px;
+    overflow-x: auto;
+    scroll-padding-inline: var(--space-7);
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--text) var(--fade-before) calc(100% - var(--fade-after)),
+      transparent
+    );
+    &.more-before {
+      --fade-before: var(--space-7);
+    }
+    &.more-after {
+      --fade-after: var(--space-7);
+    }
+  }
+
   /* ---- badges: an exception or a state that needs attention ---- */
   .badge {
     display: inline-flex;
@@ -324,6 +345,12 @@
     overflow-wrap: anywhere;
   }
 
+  /* A quiet button at the end of a row: its words end where the row does. */
+  :is(td, .row-list > li) > .btn-quiet:last-child {
+    margin-inline-end: calc(-1 * var(--space-3));
+    padding-inline: var(--space-3);
+  }
+
   /* Rows that open something (`rowLinks` marks the list): the whole row answers, so the whole row lights. */
   [data-opens] :is(tbody > tr, li):has(a[href]) {
     cursor: pointer;
@@ -405,7 +432,6 @@
 
   .check-label {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
     min-block-size: var(--target-min);
@@ -441,24 +467,25 @@
     }
   }
 
-  /* The save bar of a long form stays in reach while the form scrolls under it. */
+  /* The save bar of a long form stays in reach while the form scrolls under it, and casts a shadow only then. */
   .sticky-footer {
+    container-type: scroll-state;
     position: sticky;
     inset-block-end: var(--bottom-inset);
     z-index: 2;
     padding-block-end: var(--space-3);
     background: var(--bg);
-    box-shadow: var(--shadow-sticky);
-  }
-
-  @media (width < 48rem) {
-    .sticky-footer .btn-row {
-      inline-size: 100%;
-      & > * {
-        flex: 1;
+    @container scroll-state(stuck: bottom) {
+      &::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        box-shadow: var(--shadow-sticky);
       }
     }
   }
+
 
   /* ---- code and rendered documents ---- */
   pre.code {
