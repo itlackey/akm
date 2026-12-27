@@ -627,7 +627,6 @@
         after={assetSource(compared[1].asset)}
         beforeLabel={documentTitle(compared[0].asset)}
         afterLabel={documentTitle(compared[1].asset)}
-        comparing
       />{/if}
   {/if}
 {/snippet}
