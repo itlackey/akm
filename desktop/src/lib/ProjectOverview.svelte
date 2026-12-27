@@ -172,7 +172,7 @@
     </div>
     {#if !counts && read.length}<p class="muted">
         A bundle without a count cannot be read, or is not indexed yet. <a href={appHref("/settings/bundles")}
-          >Open Bundles and index</a
+          >Open Bundles</a
         >
       </p>{/if}{/if}
 </section>
