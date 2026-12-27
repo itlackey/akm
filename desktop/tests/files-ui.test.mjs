@@ -9,7 +9,7 @@ import path from "node:path";
 import test from "node:test";
 import { chromium, expect } from "@playwright/test";
 import { explain } from "../src/lib/messages.ts";
-import { answered, go, launchFixture } from "./support.mjs";
+import { answered, documentEditor, go, launchFixture } from "./support.mjs";
 
 const opened = (ref, folder, file) =>
   `/library/files?${new URLSearchParams({ bundle: "personal", path: folder, file, ref, open: "1" })}`;
@@ -276,16 +276,11 @@ test("the page has no move form: More offers no rename or move, and Edit and Arc
   );
   const edit = page.getByRole("button", { name: "Edit", exact: true });
   await expect(edit).toHaveAttribute("aria-disabled", "true");
-  const reason = (await folderOf(app, "knowledge", "vendor")).entries.find((entry) => entry.name === "vendor-backup.md")
-    .actions.edit.reason;
-  await expect(page.locator(".page-header .facts")).toContainText(reason);
+  await expect(page.locator(".page-header .facts")).toContainText("This bundle is read only.");
   await page.getByRole("button", { name: "More", exact: true }).click();
   const retire = page.locator("#asset-actions").getByRole("button", { name: "Archive" });
   await expect(retire).toHaveAttribute("aria-disabled", "true");
-  await expect(page.locator("#asset-actions")).toContainText(
-    (await folderOf(app, "knowledge", "vendor")).entries.find((entry) => entry.name === "vendor-backup.md").actions
-      .retire.reason,
-  );
+  await expect(page.locator("#asset-actions")).toContainText("This bundle is read only.");
 });
 
 /** Files' one way to create: opens the form in `folder` of `bundle` and gives the dialog. */
@@ -613,6 +608,9 @@ test("Create asset, for a search with no results, makes a knowledge file in akm'
   const { app, page } = await session(t);
   await go(page, "/library/search?q=zzqqxx+nothing+matches");
   await page.getByRole("button", { name: "Create asset" }).click();
+  const form = page.getByRole("dialog", { name: "Create asset" });
+  await expect(form.getByRole("textbox", { name: "Name" })).toHaveValue("zzqqxx-nothing-matches");
+  await form.getByRole("button", { name: "Create asset" }).click();
   await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
   const writeTarget = (await app.call("/api/bundles")).body.data.writeTarget.name;
   const place = (await folderOf(app, "knowledge", writeTarget)).entries.find(
@@ -636,6 +634,24 @@ test("the editor has one status and leaves committing to the folder", async (t) 
   await expect(page.locator(".editor-header")).toHaveText(
     /^\s*Restore a laptop\s*Cancel\s*Save changes\s*Knowledge in personal\s*$/,
   );
+});
+
+test("an address that names only the asset opens its draft, and does not ask about leaving it", async (t) => {
+  const { app, page } = await session(t);
+  const address = `/library/edit?${new URLSearchParams({ ref: app.refs.document })}`;
+  const editor = documentEditor(page);
+  await go(page, address);
+  await expect(editor.body).toBeVisible();
+  await editor.type("Kept draft");
+  // The folder is found last: the address changes when the draft is already back.
+  await page.route("**/api/asset?*", async (route) => {
+    await new Promise((done) => setTimeout(done, 1000));
+    await route.continue();
+  });
+  await page.evaluate((to) => window.location.assign(to), address);
+  await expect(page).toHaveURL(/returnTo=/);
+  await expect(editor.body).toContainText("Kept draft");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("a skill copies as its folder, from its page and from the tree, and the dialog says so first", async (t) => {

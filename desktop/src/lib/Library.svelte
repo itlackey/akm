@@ -376,6 +376,9 @@
               onSaved={savedSensitive}
               onCancel={() => navigate(query.get("returnTo") || "/library/files")}
             />{/key}
+        {:else if editing && resolvingLocation}
+          <!-- The address is about to name the file's folder. An editor with a restored draft would ask about leaving it. -->
+          <Loading label="Opening the editor…" />
         {:else if editing}
           {#key normalizedRoute + ":" + ref + ":" + query.get("file")}<LibraryEditor
               {ref}
