@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { apiPost, type ApiError } from "./client";
+  import { apiPost } from "./client";
   import {
     embeddingAnswer,
     embeddingChanges,
@@ -19,8 +19,10 @@
   } from "./embedding-model";
   import { plural } from "./format";
   import type { SettingsConfig } from "./settings-presenter";
+  import { showToast } from "./state/toasts.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
 
-  let { config, saved }: { config: SettingsConfig; saved: () => Promise<void> } = $props();
+  let { config, reload }: { config: SettingsConfig; reload: () => Promise<void> } = $props();
 
   const original = $derived(embeddingBlock(config.config.embedding));
   const base = $derived(embeddingDraft(original));
@@ -28,9 +30,13 @@
   let draft = $state<EmbeddingDraft>(embeddingDraft(undefined));
   let busy = $state(false),
     submitted = $state(false),
-    failure = $state("");
-  // A configuration that has just been loaded is the form's baseline.
+    failure = $state<unknown>(null),
+    baseline = "";
+  // The form starts from what is saved, and starts again only when that changed: saving another section keeps this one.
   $effect.pre(() => {
+    const next = JSON.stringify(base);
+    if (next === baseline) return;
+    baseline = next;
     draft = { ...base };
     submitted = false;
   });
@@ -38,7 +44,7 @@
   const changes = $derived(embeddingChanges(draft, base));
   const sources: Array<[EmbeddingSource, string]> = [
     ["local", "Built in, on this computer"],
-    ["connection", "A model served by the default connection"],
+    ["connection", "On the default connection"],
     ["endpoint", "Another endpoint"],
   ];
   const disabled = (source: EmbeddingSource) =>
@@ -47,31 +53,38 @@
 
   async function save(event: Event) {
     event.preventDefault();
+    if (busy || !changes) return;
     submitted = true;
     if (Object.keys(errors).length) return;
     busy = true;
-    failure = "";
+    failure = null;
     try {
       await apiPost("/config/embedding", embeddingAnswer(draft));
-      await saved();
+      await reload();
+      // A key that was typed is saved, not kept in the form.
+      draft = { ...base };
+      submitted = false;
+      showToast({ title: "Settings saved" });
     } catch (cause) {
-      failure = `The settings were not saved. ${(cause as ApiError).message}`;
+      failure = cause;
     } finally {
       busy = false;
     }
   }
 </script>
 
-<form class="embeddings" onsubmit={save}>
+<form onsubmit={save}>
   <div class="settings-fields">
     <div class="field">
-      <label class="field-label" for="embedding-source">Embedding model</label>
+      <label class="field-label" for="embedding-source">Where the model runs</label>
       <select id="embedding-source" bind:value={draft.source} disabled={busy}>
         {#each sources as [value, label]}<option {value} disabled={disabled(value)}
             >{label}{value === "local" && !config.localEmbeddings ? " (not available on this computer)" : ""}</option
           >{/each}
       </select>
-      <p class="field-hint">Saving also turns semantic search on.</p>
+      {#if config.config.semanticSearchMode === "off"}<p class="field-hint">
+          Saving also turns semantic search on.
+        </p>{/if}
     </div>
     {#if draft.source !== "local"}
       {#if draft.source === "endpoint"}<div class="field">
@@ -86,7 +99,7 @@
             aria-invalid={submitted && errors.endpoint ? "true" : undefined}
             aria-describedby={submitted && errors.endpoint ? "embedding-endpoint-error" : undefined}
           />
-          <p class="field-hint">The OpenAI-compatible base URL (…/v1) of the server that embeds.</p>
+          <p class="field-hint">The base URL of an OpenAI-compatible server, ending in /v1.</p>
           {#if submitted && errors.endpoint}<p class="field-error" id="embedding-endpoint-error">
               {errors.endpoint}
             </p>{/if}
@@ -103,9 +116,7 @@
           aria-describedby={submitted && errors.model ? "embedding-model-error" : undefined}
         />
         {#if draft.source === "connection"}<p class="field-hint">
-            Served at the default connection's endpoint, with its key{config.defaultConnection
-              ? ` (${config.defaultConnection})`
-              : ""}.
+            The name the connection {config.defaultConnection ? `“${config.defaultConnection}”` : ""} uses for the model.
           </p>{/if}
         {#if submitted && errors.model}<p class="field-error" id="embedding-model-error">{errors.model}</p>{/if}
       </div>
@@ -122,23 +133,32 @@
             spellcheck="false"
           />
           <p class="field-hint">
-            {keyStatus(original, config.embeddingKeyEndpoint, draft, base)} A variable such as $EMBEDDING_API_KEY is read
-            when needed; a key is kept in credentials.json, never in config.json. Leave empty to keep it.
+            {keyStatus(original, config.embeddingKeyEndpoint, draft, base)} Enter a variable such as $EMBEDDING_API_KEY, or
+            paste a key: akm keeps it in credentials.json. Empty changes nothing.
           </p>
         </div>{/if}
     {/if}
     {#if reembeds(draft, base)}<p class="notice" role="status">
-        Vectors already built stop applying with this change. The next <code>akm index</code> embeds each entry again under
-        the new model.
+        Search will be rebuilt the next time the library is indexed.
       </p>{/if}
   </div>
-  {#if failure}<div class="notice notice-fail" role="alert">{failure}</div>{/if}
+  {#if failure}<ErrorBlock title="The change was not saved" error={failure} />{/if}
   <div class="settings-footer">
-    <span class="muted small">{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span>
+    <span class="muted small">{changes ? plural(changes, "unsaved change") : ""}</span>
     <div class="btn-row">
-      <button class="btn-secondary" type="button" disabled={busy || !changes} onclick={() => (draft = { ...base })}
-        >Reset changes</button
-      ><button disabled={busy || !changes}>Save embeddings</button>
+      {#if changes}<button class="btn-secondary" type="button" onclick={() => (draft = { ...base })}
+          >Reset changes</button
+        >{/if}
+      <button aria-disabled={busy || !changes}>{busy ? "Saving…" : "Save changes"}</button>
     </div>
   </div>
 </form>
+
+<style>
+  form {
+    margin-block-start: var(--space-4);
+  }
+  .btn-row {
+    margin: 0 0 0 auto;
+  }
+</style>

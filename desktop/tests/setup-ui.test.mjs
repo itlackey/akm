@@ -508,6 +508,8 @@ test("with no library, every section that needs one leads to Setup, and Settings
   await expect(page.getByRole("heading", { name: "Set up akm", exact: true })).toBeVisible();
   // Registering a bundle with no library fails the same way, and says where to go.
   await page.goto(`${server.origin}/settings/bundles`);
+  await expect(page.getByRole("main").getByRole("link", { name: "Set up your library" })).toBeVisible();
+  await page.goto(`${server.origin}/settings/bundles?add`);
   await page.getByRole("textbox", { name: "Location" }).fill(server.root);
   await page.getByRole("button", { name: "Add bundle" }).click();
   await expect(page.getByRole("alert").getByRole("link", { name: "Set up your library" })).toBeVisible();

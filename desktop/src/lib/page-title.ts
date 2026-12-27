@@ -48,9 +48,7 @@ export function viewTitle(url: Address): string {
   }
   if (section === "settings")
     return (
-      { bundles: "Bundles and index", connections: "Connections", config: "Configuration", software: "Software" }[
-        first
-      ] ?? ""
+      { bundles: "Bundles", connections: "Connections", config: "Configuration", software: "Software" }[first] ?? ""
     );
   if (section === "projects") {
     if (!first) return query.has("add") ? "Add a project" : "";

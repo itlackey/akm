@@ -158,6 +158,7 @@ test("writes reach their operations and unknown fields are ignored", async (t) =
   });
   assert.equal((await app.call("/api/config/connections/remove", { name: "lab" })).status, 400);
   ok(await app.call("/api/bundles/settings", { bundle: "vendor", enabled: true }));
+  assert.ok(ok(await app.call("/api/bundles/index", {})).totalEntries > 0, "the library is indexed from Settings too");
   ok(await app.call(`/api/proposals/${fresh}/reject`, { reason: "Synthetic" }));
   ok(await app.call(`/api/proposals/${fresh}/reopen`, {}));
   const batch = ok(await app.call("/api/proposals/reject", { ids: [reject, "no-such-proposal"], reason: "Synthetic" }));

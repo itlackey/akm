@@ -349,6 +349,7 @@ export const routes = [
   }),
   post("/api/bundles/add", body(bundles.add, ["source", "name", "writable"], "bundle add")),
   post("/api/backups/prune", body(backups.prune, ["olderThan", "dryRun", "confirm"], "backups prune")),
+  post("/api/bundles/index", () => bundles.index()),
   post("/api/bundles/remove", body(bundles.remove, ["bundle", "confirm"], "bundle remove")),
   post("/api/bundles/update", body(bundles.update, ["bundle"], "bundle update")),
   post("/api/bundles/rename", body(bundles.rename, ["bundle", "name", "dryRun"], "bundle rename")),
