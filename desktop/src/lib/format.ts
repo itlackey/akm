@@ -67,3 +67,11 @@ export const exactDate = (value: unknown) =>
 const agents: Record<string, string> = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 /** An agent's own name for akm's id of it; an id Desktop does not know stays as it is. */
 export const agentLabel = (id: string) => agents[id] ?? id;
+
+/** A name on disk as a title: "postgres/restore-laptop" is "Restore laptop". A file name keeps its spelling: "hello.sh". */
+export function nameTitle(name: string): string {
+  const last = name.split("/").filter(Boolean).at(-1) ?? "";
+  if (/\.\w+$/.test(last)) return last;
+  const words = last.replace(/[-_]+/g, " ").trim();
+  return words && words[0].toUpperCase() + words.slice(1);
+}

@@ -4,7 +4,18 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { age, agentLabel, bytes, duration, exactDate, number, percent, plural, shortDate } from "../src/lib/format.ts";
+import {
+  age,
+  agentLabel,
+  bytes,
+  duration,
+  exactDate,
+  nameTitle,
+  number,
+  percent,
+  plural,
+  shortDate,
+} from "../src/lib/format.ts";
 import { explain } from "../src/lib/messages.ts";
 
 const now = Date.parse("2026-11-10T12:00:00Z");
@@ -54,6 +65,13 @@ test("a date is relative for a week, then a day, with its year only when it is a
   assert.equal(shortDate("nonsense", now), "Not recorded");
   assert.match(exactDate(ago(0)), /2026/);
   assert.equal(exactDate(null), "");
+});
+
+test("a name on disk reads as a title, and a file name keeps its spelling", () => {
+  assert.equal(nameTitle("personal//knowledge/postgres/restore-laptop"), "Restore laptop");
+  assert.equal(nameTitle("when_to_use"), "When to use");
+  assert.equal(nameTitle("scripts/hello-there.sh"), "hello-there.sh");
+  assert.equal(nameTitle(""), "");
 });
 
 test("an agent has its own name, and one Desktop does not know keeps akm's id", () => {

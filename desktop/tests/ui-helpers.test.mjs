@@ -34,9 +34,9 @@ test("asset bodies follow the current AKM UI contract, including command and age
 });
 
 test("human titles use actual title metadata, then readable name/ref fallback", () => {
-  assert.equal(title({ ref: "personal//knowledge/restore-laptop" }), "restore laptop");
+  assert.equal(title({ ref: "personal//knowledge/restore-laptop" }), "Restore laptop");
   assert.equal(title({ ref: "knowledge/file", metadata: { title: "Restore your laptop" } }), "Restore your laptop");
-  assert.equal(title({ ref: "knowledge/file", metadata: { title: { unsafe: true } } }), "file");
+  assert.equal(title({ ref: "knowledge/file", metadata: { title: { unsafe: true } } }), "File");
   assert.equal(title(), "Untitled asset");
 });
 test("save keeps untouched bytes and uniform CRLF; never changes mixed line endings incidentally", () => {
