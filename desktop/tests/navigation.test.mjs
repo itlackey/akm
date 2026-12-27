@@ -169,7 +169,7 @@ test("the title and the tabs are there from the first moment, and a failure is s
   const drawn = async () => ({
     title: await header.locator("h1").innerText(),
     tabs: await header.getByRole("navigation").getByRole("link").allInnerTexts(),
-    top: (await header.locator("h1").boundingBox()).y,
+    top: (await header.locator("h1").boundingBox())?.y,
   });
   let answer = "wait";
   const waiting = [];
@@ -205,7 +205,7 @@ test("the title and the tabs are there from the first moment, and a failure is s
     await failure.getByRole("button", { name: "Try again" }).click();
     await expect(failure).toHaveCount(0);
     await expect(page.getByText("Opening your library…")).toHaveCount(0);
-    assert.deepEqual(await drawn(), first, `${address} keeps its header when it opens`);
+    await expect.poll(drawn, `${address} keeps its header when it opens`).toEqual(first);
   }
 });
 
@@ -226,10 +226,10 @@ test("what is opened from a list has the focus on its heading and its name in th
   await expect(page).toHaveTitle(`${name} · Activity · AKM Desktop`);
 
   await page.goto(`${server.origin}/library/search?${new URLSearchParams({ ref: server.refs.document })}`);
-  const title = await page.getByRole("heading", { level: 1 }).innerText();
+  await expect(page.getByRole("heading", { level: 1, name: "Restore a laptop", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Edit", exact: true }).press("Enter");
   await expect(page.locator(".document-editor .page-header h2")).toBeFocused();
-  await expect(page).toHaveTitle(`Edit ${title} · Library · AKM Desktop`);
+  await expect(page).toHaveTitle("Edit Restore a laptop · Library · AKM Desktop");
 
   await page.goto(server.origin);
   const link = page.locator(".home-changes a").first();
