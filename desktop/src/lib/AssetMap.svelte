@@ -105,10 +105,10 @@
       ><title>{ref}</title>{fit(name, Math.floor((box - 16) / 6.8))}</text
     >
   </svg>
-  {#if map.similarLeftOut}<p class="muted small left-out">
-      {plural(map.similarLeftOut, "similar asset")} not shown, because {map.similarLeftOut === 1 ? "it is" : "they are"} linked.
-    </p>{/if}
 </div>
+{#if map.similarLeftOut}<p class="muted small left-out">
+    {plural(map.similarLeftOut, "similar asset")} not shown, because {map.similarLeftOut === 1 ? "it is" : "they are"} linked.
+  </p>{/if}
 
 <style>
   .asset-map {
