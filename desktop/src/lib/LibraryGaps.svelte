@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
-  import { appHref, type StateResult, stateUnavailableText } from "./client";
+  import { appHref, type StateResult, STATE_UNAVAILABLE } from "./client";
   import { number, plural } from "./format";
   import { libraryRead, searchHref } from "./library-model";
   import Empty from "./ui/Empty.svelte";
@@ -29,7 +29,7 @@
     error = null;
     try {
       const read = await libraryRead("/search/misses", { since: "30d" }, controller.signal);
-      if (!read.available) throw new Error(stateUnavailableText(read));
+      if (!read.available) throw new Error(STATE_UNAVAILABLE);
       found = read;
     } catch (cause) {
       if (!controller.signal.aborted) error = cause;

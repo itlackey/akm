@@ -9,7 +9,7 @@
   // models it called and the record akm keeps.
   import { onDestroy, untrack } from "svelte";
   import { runsHref, taskRunHref, workflowRunHref } from "./activity-address";
-  import { ApiError, api, apiState, appHref, type StateResult } from "./client";
+  import { ApiError, api, apiState, appHref, type GetResult, type StateResult } from "./client";
   import { duration, exactDate, number, plural } from "./format";
   import Icon from "./Icon.svelte";
   import Outcome from "./Outcome.svelte";
@@ -40,7 +40,7 @@
   let view = $state<RunView | null>(null),
     record = $state.raw<TaskRun | WorkflowTrace | ImproveRun | null>(null),
     timeline = $state.raw<Timeline | null>(null),
-    log = $state.raw<StateResult<"/tasks/log"> | "none" | null>(null),
+    log = $state.raw<Extract<GetResult<"/tasks/log">, { available: true }> | "none" | null>(null),
     logError = $state<unknown>(null),
     others = $state.raw<StateResult<"/tasks/history"> | null>(null),
     missing = $state(false),

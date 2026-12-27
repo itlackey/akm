@@ -8,7 +8,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
-  import { ApiError, apiPost, appHref, appPath, assetSource, stateUnavailableText, title } from "./client";
+  import { ApiError, apiPost, appHref, appPath, assetSource, STATE_UNAVAILABLE, title } from "./client";
   import { documentTitle, headerFacts, libraryRead, undoable } from "./library-model";
   import type { AssetRead, Improvement, SearchHit } from "./library-model";
   import type { FileRequest } from "./library-files-model";
@@ -208,7 +208,7 @@
   async function readImprovement(signal: AbortSignal) {
     try {
       const read = await libraryRead("/asset/improve", { ref: canonical }, signal);
-      if ("reason" in read) improveNote = stateUnavailableText(read);
+      if ("reason" in read) improveNote = STATE_UNAVAILABLE;
       else improve = read;
     } catch (cause) {
       if (!signal.aborted) improveNote = (cause as Error).message;

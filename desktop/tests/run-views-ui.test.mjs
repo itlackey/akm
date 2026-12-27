@@ -3,11 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
-import path from "node:path";
 import { after, test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, launchFixture, open, runViewIds } from "./support.mjs";
+import { akm, launchFixture, oldStateDatabase, open, runViewIds } from "./support.mjs";
 
 // The tests that only read share a workspace with those seeded the same way; each starts its own browser.
 const shared = new Map();
@@ -241,25 +239,23 @@ test("every Activity view fits a phone, and a run and why it failed can be read 
   }
 });
 
-// A state.db that does not exist is not an empty one: every view read from it gives akm's reason.
-test("with no state.db Runs and Insights say akm has recorded nothing, not that nothing failed", {
+// A state.db that cannot be read is not an empty one: every view read from it gives akm's reason.
+test("with a state.db akm must migrate first, Runs and Insights say so, not that nothing failed", {
   timeout: 240000,
 }, async (t) => {
-  const server = await launchFixture({
-    configureFixture: async (fixture) => fs.rm(path.join(fixture.env.AKM_DATA_DIR, "state.db"), { force: true }),
-  });
+  const server = await launchFixture({ configureFixture: oldStateDatabase });
   t.after(() => server.stop());
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  const absent = "akm has not recorded anything yet.";
+  const reason = "akm's records are from an older version and need an update first.";
 
   await open(page, server, "/activity/runs");
-  await expect(page.getByRole("alert").filter({ hasText: "Runs could not load" })).toContainText(absent);
+  await expect(page.getByRole("alert").filter({ hasText: "Runs could not load" })).toContainText(reason);
   await expect(page.getByRole("main")).not.toContainText("Nothing ran");
 
   await open(page, server, "/activity/insights");
-  await expect(page.getByRole("alert").filter({ hasText: "The searches could not load" })).toContainText(absent);
+  await expect(page.getByRole("alert").filter({ hasText: "The searches could not load" })).toContainText(reason);
   await expect(page.getByRole("main")).not.toContainText("No searches");
 });
 
