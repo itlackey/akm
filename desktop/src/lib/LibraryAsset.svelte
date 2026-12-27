@@ -434,6 +434,7 @@
               ref={canonical}
               bundle={data.bundle ?? ""}
               links={data.links ?? {}}
+              brokenLinks={data.brokenLinks}
               {headings}
             />
           {:else if !source.trim()}<Empty text="This file is empty." />{/if}

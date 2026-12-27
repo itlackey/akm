@@ -18,7 +18,7 @@ import { isValueBearingType } from "../core/asset/asset-placement";
 import { parseBundleRef } from "../core/asset/asset-ref";
 import { readFrontmatter } from "../core/asset/frontmatter-edit";
 import { parseMarkdownToc, uniqueHeadingSlugs } from "../core/asset/markdown";
-import { protectedTypeOf } from "../core/assets/files";
+import { isFileOrFileSymlink, protectedTypeOf } from "../core/assets/files";
 import { assetType } from "../core/assets/type";
 import { loadConfig } from "../core/config/config";
 import { defaultExcludedTypes } from "../core/config/schema/search";
@@ -202,7 +202,9 @@ export async function show(input: { ref: string }) {
   const bodyStart = readFrontmatter(shown.content || shown.template || shown.prompt || "").bodyStart;
   const headings = parseMarkdownToc(content).headings;
   const slugs = uniqueHeadingSlugs(headings);
+  const location = shown.path ? bundleFileLocation(shown.path) : null;
   const links: Record<string, string> = {};
+  const brokenLinks: string[] = [];
   if (shown.path && durableRef) {
     const shownDir = path.dirname(shown.path);
     const owner = parseBundleRef(durableRef).bundle;
@@ -211,10 +213,15 @@ export async function show(input: { ref: string }) {
         const id = getEntryIdByFilePath(db, path.resolve(shownDir, file));
         const target = id === undefined ? undefined : getItemRefById(db, id);
         if (target && parseBundleRef(target).bundle === owner) links[raw] = target + (fragment ? `#${fragment}` : "");
+        else if (
+          location &&
+          !path.posix.join(location.parent, file).startsWith("..") &&
+          !isFileOrFileSymlink(path.resolve(shownDir, file))
+        )
+          brokenLinks.push(raw);
       }
     }, undefined);
   }
-  const location = shown.path ? bundleFileLocation(shown.path) : null;
   return {
     redacted: false as const,
     durableRef,
@@ -240,6 +247,7 @@ export async function show(input: { ref: string }) {
     feedback: feedbackFor(durableRef),
     feedbackRequireReason: loadConfig().feedback?.requireReason !== false,
     links,
+    brokenLinks,
     headings: headings.map((heading, i) => ({ ...heading, slug: slugs[i]! })),
   };
 }

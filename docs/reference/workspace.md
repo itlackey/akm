@@ -835,7 +835,8 @@ its type; it is absent when the asset has neither. `total` says how many there a
 The response also supplies `location` (`{bundle, path, parent}` relative to the
 resolved bundle root, or null), `feedbackRequireReason`, the owning `bundle`, `headings` with existing AKM fragment
 selectors, and a `links` map for supported relative inline Markdown links. A relative `.md` target must already be
-indexed in the same bundle. Missing/out-of-bundle paths remain text; no arbitrary-file read is added. Explicit
+indexed in the same bundle. `brokenLinks` lists the targets inside the bundle that have no file; an out-of-bundle path
+remains text, and no arbitrary-file read is added. Explicit
 cross-bundle refs remain available. Relative images, uploads, universal title/alias resolution and unsupported
 Markdown extensions are not provided. A host renders basic tables and disabled task-list checkboxes; raw HTML
 is always escaped.

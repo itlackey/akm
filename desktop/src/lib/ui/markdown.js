@@ -38,6 +38,8 @@ function link(text, url, context) {
     if (!context.ref) return html`${text}`;
     return html`<a href="${place(context, `${assetHref(context.ref)}&section=${encodeURIComponent(url.slice(1))}`)}">${text}</a>`;
   }
+  if (context.brokenLinks?.includes(url))
+    return html`<span class="broken-link">${text} <small>(broken link: ${url})</small></span>`;
   if (!SAFE_URL.test(url)) return html`${text}`;
   const external = /^(https?:|mailto:)/i.test(url);
   return external
@@ -121,7 +123,8 @@ const cells = (line) =>
 
 /**
  * Render markdown text to safe HTML. `context` is optional: `ref` and `bundle` anchor `#section` links and
- * bare [[wikilinks]] to the asset, `links` maps raw link targets to indexed refs, and `headings` is the
+ * bare [[wikilinks]] to the asset, `links` maps raw link targets to indexed refs, `brokenLinks` are the targets with
+ * no file, and `headings` is the
  * server's heading list ({line, slug}), matched by `line` against `startLine`, the source line of the
  * text's first line (after frontmatter). `href` maps an app path ("/library/asset?ref=a") to the address of a link.
  */
