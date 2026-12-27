@@ -63,6 +63,13 @@ test("a date is relative for a week, then a day, with its year only when it is a
   assert.match(shortDate(ago(400 * DAY), now), /2025/);
   assert.doesNotMatch(shortDate(new Date(now + DAY).toISOString(), now), /ago/);
   assert.equal(shortDate("nonsense", now), "Not recorded");
+  // A date without a time is a day where the reader is, not a time of that day.
+  const noon = new Date(2026, 10, 10, 12).getTime();
+  assert.equal(shortDate("2026-11-10", noon), "today");
+  assert.equal(shortDate("2026-11-09", noon), "yesterday");
+  assert.equal(shortDate("2026-11-05", noon), "5 days ago");
+  assert.match(shortDate("2026-11-02", noon), /2/);
+  assert.doesNotMatch(shortDate("2026-11-02", noon), /ago/);
   assert.match(exactDate(ago(0)), /2026/);
   assert.equal(exactDate(null), "");
 });

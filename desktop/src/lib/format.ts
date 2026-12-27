@@ -51,8 +51,12 @@ export function age(value: unknown, now = Date.now()): string {
 /** A time as a page shows it: "5 minutes ago" in the last week, else "Mar 5", with the year when it is another one. */
 export function shortDate(value: unknown, now = Date.now()): string {
   if (!known(value)) return "Not recorded";
-  const at = Date.parse(value);
-  if (at <= now && now - at < 7 * 86_400_000) return now - at < 60_000 ? "just now" : `${age(value, now)} ago`;
+  // A date without a time is that day where the reader is: "yesterday", never "5 hours ago".
+  const day = /^\d{4}-\d\d-\d\d$/.test(value);
+  const at = Date.parse(day ? `${value}T00:00:00` : value);
+  const days = Math.floor((now - at) / 86_400_000);
+  if (day && days >= 0 && days < 7) return ["today", "yesterday"][days] ?? `${days} days ago`;
+  if (at <= now && days < 7) return now - at < 60_000 ? "just now" : `${age(value, now)} ago`;
   const when = new Date(at);
   return when.toLocaleDateString(undefined, {
     month: "short",

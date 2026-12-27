@@ -34,9 +34,6 @@ export function documentTitle(asset?: Partial<Asset>): string {
     title(asset)
   );
 }
-/** A date without a time is that day where the reader is, not midnight UTC. */
-const localDay = (value: string) => (/^\d{4}-\d\d-\d\d$/.test(value) ? `${value}T00:00:00` : value);
-
 /**
  * What a file's header says from its properties: the description as a sentence, the tags, and when it was last updated.
  * `rest` is what the header does not say. The title is the header's own, so it is in neither.
@@ -48,7 +45,7 @@ export function headerFacts(properties: FrontmatterRead | null) {
     if (Array.isArray(value)) return value.join(", ");
     return typeof value === "string" || typeof value === "number" ? String(value) : "";
   };
-  const updated = shortDate(localDay(words("updated")));
+  const updated = shortDate(words("updated"));
   const facts = {
     description: words("description"),
     tags: words("tags"),
