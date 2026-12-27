@@ -35,15 +35,19 @@ export function relativeLinks(content: string): Array<{ raw: string; file: strin
   });
 }
 
+/** The Markdown assets of every enabled bundle, or of one; never an env or secret file. */
+export const markdownDocuments = (bundle?: string) =>
+  listAssets(bundle === undefined ? {} : { bundle }).filter(
+    ({ entry }) => entry.key.toLowerCase().endsWith(".md") && protectedTypeOf(entry.key) === undefined,
+  );
+
 /**
  * The refs the text of `ref` links to and the refs whose text links to it, as a reader can follow them: a relative link
  * within the bundle, or a `[[ref]]`. The index keeps no link destinations of a plain Markdown bundle, so this reads the
  * documents of every enabled bundle.
  */
 function textLinks(ref: string): { outgoing: string[]; incoming: string[] } {
-  const documents = listAssets().filter(
-    ({ entry }) => entry.key.toLowerCase().endsWith(".md") && protectedTypeOf(entry.key) === undefined,
-  );
+  const documents = markdownDocuments();
   const self = documents.find((document) => document.ref === ref);
   if (!self) return { outgoing: [], incoming: [] };
   const place = (bundle: string, key: string) => `${bundle} ${key}`;
