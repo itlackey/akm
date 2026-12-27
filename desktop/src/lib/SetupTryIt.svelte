@@ -7,6 +7,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, appHref, title } from "./client";
+  import { plural } from "./format";
   import Icon from "./Icon.svelte";
   import SetupStep from "./SetupStep.svelte";
   import AgentMark from "./ui/AgentMark.svelte";
@@ -22,6 +23,8 @@
   let typed = $state<string>(),
     sampleQuery = $state(""),
     hits = $state<SearchHit[] | null>(null),
+    /** What the search found, in words. */
+    said = $state(""),
     searchError = $state(""),
     searching = $state(false),
     /** A search from here had results. */
@@ -39,12 +42,22 @@
   const observed = $derived(baseline !== null && latest !== null && latest > baseline);
 
   async function search() {
+    if (searching) return;
     searching = true;
     searchError = "";
+    const asked = query;
     try {
-      hits = localSearchResults(await api("/search", { q: query, limit: "5" })).hits;
+      const result = localSearchResults(await api("/search", { q: asked, limit: "5" }));
+      hits = result.hits;
       found ||= hits.length > 0;
+      const total = Math.max(result.total ?? 0, hits.length);
+      const more = total > hits.length ? ` These are the first ${hits.length}.` : "";
+      said = hits.length
+        ? `Found ${plural(total, "asset")} for “${asked}”.${more}`
+        : `Nothing matches “${asked}”. Try another word, or add the starter bundle in step 1.`;
     } catch (cause) {
+      hits = null;
+      said = "";
       searchError = (cause as Error).message;
     } finally {
       searching = false;
@@ -116,20 +129,22 @@
           bind:value={() => query, (value) => (typed = value)}
           autocomplete="off"
         />
-        <button disabled={searching}><Icon name="search" />Search</button>
+        <!-- Not `disabled`: the button keeps the focus while it works. -->
+        <button aria-disabled={searching}><Icon name="search" />Search</button>
       </div>
     </form>
     {#if searchError}<ErrorBlock title="The search did not run" error={searchError} />{/if}
+    <!-- The region is always there, so what the search found is announced. -->
+    <div role="status">
+      {#if said}<p class="muted said">{said}</p>{/if}
+    </div>
     {#if hits?.length}
       <ul class="hits row-list" aria-label="Search results" {@attach rowLinks}>
         {#each hits as hit}<li>
             <a href={appHref(`/library/asset?ref=${encodeURIComponent(hit.ref)}`)}>{title(hit)}</a>
             <span class="row-more">{hit.ref}</span>
           </li>{/each}
-      </ul>
-    {:else if hits}<p class="muted" role="status">
-        Nothing matches “{query}”. Try another word, or add the starter bundle in step 1.
-      </p>{/if}
+      </ul>{/if}
 
     <h3>Ask your agent</h3>
     {#if connected.length}
@@ -173,6 +188,9 @@
 </SetupStep>
 
 <style>
+  .said {
+    margin-block: var(--space-3) 0;
+  }
   .hits {
     margin-block: var(--space-3) 0;
     & li {

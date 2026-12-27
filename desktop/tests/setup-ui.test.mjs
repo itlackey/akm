@@ -307,7 +307,15 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   // 3. Try it: a real search, and the agent check, which claims nothing until akm's count rises.
   await expect(page.getByRole("searchbox", { name: "Search your library" })).toHaveValue(/\w/);
   await page.getByRole("searchbox", { name: "Search your library" }).fill("deploy");
-  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const searchButton = page.getByRole("button", { name: "Search", exact: true });
+  await searchButton.click();
+  // How many there are is announced, with the ones shown when that is not all of them.
+  const said = page.getByRole("status").filter({ hasText: /^\s*Found \d+ assets? for “deploy”\./ });
+  await expect(said).toBeVisible();
+  const shown = await page.getByRole("list", { name: "Search results" }).getByRole("listitem").count();
+  const total = Number(/\d+/.exec(await said.innerText())[0]);
+  assert.equal(shown, Math.min(total, 5));
+  await expect(searchButton).toBeFocused();
   await expect(
     page.getByRole("list", { name: "Search results" }).getByRole("link", { name: "Deploy checklist" }),
   ).toHaveAttribute("href", /\/library\/asset\?ref=/);
