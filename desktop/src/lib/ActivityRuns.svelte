@@ -19,6 +19,7 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import { rowLinks } from "./ui/row-links";
+  import { scrollEdges } from "./ui/scroll-edges";
   import Segmented from "./ui/Segmented.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
@@ -116,7 +117,7 @@
 </script>
 
 <div class="toolbar">
-  <div class="results">
+  <div class="results" {@attach scrollEdges}>
     <Segmented
       label="Result"
       options={results}
@@ -169,7 +170,7 @@
             >{#each rows.slice(0, runList.shown) as run (run.key)}<tr
                 ><th scope="row"
                   ><a href={appHref(run.href)} onclick={() => (runList.opened = run.href)}>{run.name}</a
-                  >{#if run.why}<span class="why" title={run.why}>{run.why}</span>{/if}</th
+                  >{#if run.why}<span class="row-more why" title={run.why}>{run.why}</span>{/if}</th
                 ><td class="kind">{KIND_LABEL[run.kind]}</td><td class="result"
                   ><Outcome outcome={run.outcome} /><span class="when"><Time value={run.startedAt} /></span></td
                 ><td class="started"><Time value={run.startedAt} /></td><td class="num took"
@@ -215,7 +216,6 @@
   .results {
     max-inline-size: 100%;
     margin-inline-end: auto;
-    overflow-x: auto;
   }
   .name input {
     inline-size: 11rem;
@@ -245,11 +245,7 @@
     overflow-wrap: anywhere;
   }
   .why {
-    display: block;
     overflow: hidden;
-    color: var(--muted);
-    font-size: var(--text-s);
-    font-weight: normal;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

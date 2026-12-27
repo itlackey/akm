@@ -58,7 +58,7 @@
 
 <section>
   <svelte:element this={`h${level}`}>Feedback</svelte:element>
-  {#if answers.length}<ul class="plain">
+  {#if answers.length}<ul class="row-list">
       {#each answers.slice(0, shownAnswers) as answer}<li>
           <span class="what"
             >{answer.signal === "positive" ? "Helpful" : "Not right"}{answer.reason ? `: ${answer.reason}` : ""}</span
@@ -71,7 +71,7 @@
 
 <section>
   <svelte:element this={`h${level}`}>Suggested changes</svelte:element>
-  {#if improve?.proposals.length}<ul class="plain">
+  {#if improve?.proposals.length}<ul class="row-list">
       {#each improve.proposals.slice(0, shownChanges) as proposal (proposal.id)}<li>
           <a class="what" href={appHref("/review/" + encodeURIComponent(proposal.id))}
             >{decision(proposal.status === "pending" ? "pending" : proposal.outcome)}</a
@@ -110,8 +110,6 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0 var(--space-4);
-    padding-block: var(--space-2);
-    border-block-end: 1px solid var(--border);
   }
   .what {
     flex: 1 1 20rem;

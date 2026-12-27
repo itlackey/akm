@@ -459,6 +459,10 @@
   />{/if}
 
 <style>
+  /* Its words, and not its unseen box, end on the margin. */
+  .more-actions {
+    margin-inline-end: calc(-1 * var(--space-4));
+  }
   .more-actions > button {
     anchor-name: --asset-actions;
   }
@@ -549,11 +553,6 @@
     }
     .outline > summary {
       padding-block-start: 0;
-    }
-  }
-  @media (width < 48rem) {
-    .action-menu :is(a, button) {
-      --control-height: 2.75rem;
     }
   }
 </style>

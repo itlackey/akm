@@ -219,7 +219,7 @@
 
     {#if children.length}<section>
         <h2>Workflows it started</h2>
-        <ul class="plain">
+        <ul class="row-list">
           {#each children as child (child.runId)}<li>
               <a href={appHref(workflowRunHref(child.runId))}>{child.workflowTitle || child.workflowRef}</a>
               <Outcome outcome={statusOutcome(child.status)} />
@@ -243,7 +243,7 @@
             <tbody
               >{#each view.usage as row, index (index)}<tr
                   ><th scope="row" class="wrap"
-                    >{row.name}{#if row.detail}<span class="detail">{row.detail}</span>{/if}</th
+                    >{row.name}{#if row.detail}<span class="row-more">{row.detail}</span>{/if}</th
                   ><td class="num">{number(row.calls)}</td><td class="num">{number(row.failures)}</td><td class="num"
                     >{row.tokens}</td
                   ></tr
@@ -315,16 +315,9 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding-block: var(--space-2);
   }
   .took {
     white-space: nowrap;
-  }
-  .detail {
-    display: block;
-    color: var(--muted);
-    font-size: var(--text-s);
-    font-weight: normal;
   }
   .all {
     margin-block-start: var(--space-3);

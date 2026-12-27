@@ -93,8 +93,11 @@
             disabled={busy}
             onchange={(event) => toggle(rule.ref, event.currentTarget.checked)}
           />
-          <span class="mono">{rule.ref}</span>{#if rule.description}<span class="muted small">{rule.description}</span
-            >{/if}</label
+          <span
+            ><span class="mono wrap">{rule.ref}</span>{#if rule.description}{" "}<span class="muted small"
+                >{rule.description}</span
+              >{/if}</span
+          ></label
         >
       {/each}
     {:else}<p class="muted">No enabled bundle has rules yet.</p>{/if}
@@ -153,7 +156,6 @@
 <style>
   .rule-choice {
     align-items: baseline;
-    column-gap: var(--space-3);
   }
   .rule-order {
     list-style: none;

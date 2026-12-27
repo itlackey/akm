@@ -495,9 +495,10 @@
               <Diff before={latest.content} after={draft} beforeLabel="The file now" afterLabel="Your draft" />
             </div>
             <div class="btn-row">
-              <button type="button" disabled={busy} onclick={() => save(true)}
+              <button type="button" class="btn-secondary" onclick={() => (comparing = false)}>Keep editing</button
+              ><button type="button" disabled={busy} onclick={() => save(true)}
                 >{busy ? "Saving…" : "Save my version"}</button
-              ><button type="button" class="btn-secondary" onclick={() => (comparing = false)}>Keep editing</button>
+              >
             </div>{:else}<div class="btn-row">
               <button type="button" onclick={compare}>Compare and save</button>
             </div>{/if}
