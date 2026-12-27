@@ -420,11 +420,12 @@ export function taskRuns(input: { since?: string } = {}) {
 export function workflowRuns(input: { since?: string } = {}) {
   const window = windowOf(input.since, "30d");
   const since = Date.parse(window.since);
-  const result = withReadonlyStateDb(
-    (db) => ({
+  const result = withReadonlyStateDb((db) => {
+    const repo = new WorkflowRunsRepository(db);
+    return {
       available: true as const,
       window,
-      runs: listWorkflowRunSummaries(new WorkflowRunsRepository(db))
+      runs: listWorkflowRunSummaries(repo)
         .filter((run) => run.status === "active" || Date.parse(run.createdAt) >= since)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         .map((run) => ({
@@ -435,13 +436,20 @@ export function workflowRuns(input: { since?: string } = {}) {
           createdAt: run.createdAt,
           updatedAt: run.updatedAt,
           completedAt: run.completedAt ?? null,
+          failureReason: run.status === "failed" ? failureReasonOf(repo, run.id) : null,
           harness: run.agentHarness ?? null,
           session: run.agentSessionId ?? null,
         })),
-    }),
-    null,
-  );
+    };
+  }, null);
   return result ?? { ...stateDbUnavailable(), window, runs: [] };
+}
+
+/** Why a run failed: the reason recorded for the first unit that failed in its failed step; null when there is none. */
+function failureReasonOf(repo: WorkflowRunsRepository, runId: string): string | null {
+  const step = repo.getStepsForRun(runId).find((one) => one.status === "failed")?.step_id;
+  const failed = repo.getUnitsForRun(runId).filter((unit) => unit.status === "failed");
+  return (failed.find((unit) => unit.step_id === step) ?? failed[0])?.failure_reason ?? null;
 }
 
 /**

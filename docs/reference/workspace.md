@@ -200,7 +200,9 @@ the window held more. `taskHistory` has one task's runs with their engine and st
 
 Optional `since` (default `30d`). The workflow runs created in the window, or still active, newest first, as `akm
 workflow list` lists them: `{ available, window, runs: [{ id, workflowRef, title, status, createdAt, updatedAt,
-completedAt, harness, session }] }`. `harness` and `session` are the agent that started the run, when it was recorded.
+completedAt, failureReason, harness, session }] }`. `failureReason` is the reason recorded for the first unit that failed
+in a failed run's failed step (`null` when none was). `harness` and `session` are the agent that started the run, when it
+was recorded.
 Child runs are not listed; they are in their parent's `workflowRun`. Like the other activity reads it uses the read-only
 state connection: an absent state.db, or one that needs a migration, is `available: false`, and nothing is created or
 migrated.
@@ -885,6 +887,9 @@ What improve proposed and changed, week by week. Optional `since` (default `90d`
 `reopened`, `library`, `usage`, `cost`) stands on its own: one that fails reads as empty and is named under `errors`, and the
 rest is still returned. When the state database is unavailable the response is `{ "available": false }`.
 
+Only suggested changes are counted. What a person did themselves and applied at once (an archive by hand, the typed fix of
+`akm feedback`) is in none of the figures, and neither is its undo.
+
 A proposal that was later reverted is dated by its accept (`acceptedAt`) in `outcomes`, `reviewFlow`, `changedAssets` and
 `summary.kept`, and keeps the decider of its accept in `judgeAndYou`. The revert itself is the `reverted` entry of `harm`.
 
@@ -913,7 +918,7 @@ The last seven days against the eight weeks before them, the four-week improve l
 - `tiles.negativeFeedback`: `count`, `assets`, `latest`, and a `usual` weekly range (`state: "low-data"` with fewer than
   four weeks of data).
 - `tiles.runs`: improve and task runs that finished ok, and the latest failed tasks.
-- `improveLine`: proposals made in the last four weeks and what became of them.
+- `improveLine`: proposals made in the last four weeks and what became of them, counted as in `activity.improveImpact`.
 - `attention`: `pending` (stash-scoped, not windowed), `misses`, `failedRuns`, `harm`, and `setup` when no model
   connection is configured.
 

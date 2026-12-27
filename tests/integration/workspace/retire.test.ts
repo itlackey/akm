@@ -22,7 +22,7 @@ import { writeLockfile } from "../../../src/integrations/lockfile";
 import { upsertProposal } from "../../../src/storage/repositories/proposals-repository";
 import { openStateDatabase } from "../../../src/storage/state-db";
 import type { SchedulerBackend } from "../../../src/tasks/backends/types";
-import { assets, documents } from "../../../src/workspace";
+import { activity, assets, documents } from "../../../src/workspace";
 import { git, makeGitRepo } from "../../_helpers/git";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
@@ -78,6 +78,24 @@ test("retire is an accepted retire proposal; revert restores bytes, mode and bel
   expect(fs.statSync(file()).mode & 0o777).toBe(0o640);
   expect(fs.existsSync(dir!)).toBe(false);
   expect(await assets.show({ ref })).toMatchObject({ durableRef: ref });
+});
+
+test("an archive by hand and its undo are not counted as suggested changes, before or after the undo", async () => {
+  const receipt = await retireAsset(ref, hash());
+  const nothing = { summary: { kept: 0, reverted: 0, checked: 0 }, harm: [], judgeAndYou: {}, outcomes: [] };
+  expect(await activity.improveImpact()).toMatchObject(nothing);
+  await revert(receipt);
+  expect(getProposal(storage.stashDir, receipt.proposalId).status).toBe("reverted");
+  expect(await activity.improveImpact()).toMatchObject(nothing);
+  expect(await activity.pulse()).toMatchObject({
+    improveLine: { proposed: 0, accepted: 0, acceptedThenReverted: 0 },
+    attention: { harm: { reverted: 0 } },
+  });
+  // A suggestion that someone accepted and took back is.
+  const suggested = createProposal(storage.stashDir, { ref, source: "reflect", payload: { content: `${body}More.` } });
+  await akmProposalAccept({ id: suggested.id });
+  await akmProposalRevert({ id: suggested.id });
+  expect(await activity.improveImpact()).toMatchObject({ summary: { kept: 0, reverted: 1, checked: 1 } });
 });
 
 test("memory retirement and revert carry its derived twin", async () => {

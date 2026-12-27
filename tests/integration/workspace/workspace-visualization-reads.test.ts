@@ -619,10 +619,19 @@ describe("visualization reads", () => {
         workflowRef: "workflows/demo",
         title: "Demo",
         status: "active",
+        failureReason: null,
         harness: "claude",
         session: "s-9",
       }),
     ]);
+    // Once the run has failed, the list says why, as its page does.
+    const failed = openStateDatabase();
+    failed.prepare("UPDATE workflow_runs SET status = 'failed' WHERE id = ?").run(runId);
+    failed.close();
+    expect((await out(activity.workflowRuns({ since: "7d" }))).runs[0]).toMatchObject({
+      status: "failed",
+      failureReason: "timeout",
+    });
     const trace = await out(activity.workflowRun({ id: runId }));
     expect(trace.run.id).toBe(runId);
     expect(trace.run.params).toBeUndefined();
