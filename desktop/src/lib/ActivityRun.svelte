@@ -17,6 +17,7 @@
   import { taskTimeline, type Timeline, workflowTimeline } from "./run-timeline";
   import RunTimeline from "./RunTimeline.svelte";
   import { runList } from "./state/runs.svelte";
+  import { nameOpened } from "./state/workspace.svelte";
   import type { ImproveRun, TaskRun, WorkflowTrace } from "./activity-types";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -36,6 +37,7 @@
   }));
   const asked = task || (workflow ? "Workflow run" : improve ? "Improve run" : "Run");
   const crumbs = [{ label: "Runs", href: appHref(runList.href) }];
+  nameOpened(() => view?.name ?? "");
 
   let view = $state<RunView | null>(null),
     record = $state.raw<TaskRun | WorkflowTrace | ImproveRun | null>(null),

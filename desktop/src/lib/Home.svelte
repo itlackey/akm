@@ -88,7 +88,7 @@
     {/snippet}
     <!-- A live region: the start and the end of a refresh are heard, not only repainted. -->
     <span role="status"
-      >{#if loading}Checking…{:else if refreshedAt}Checked <Time value={refreshedAt} />{/if}</span
+      >{#if loading}Checking…{:else if data || queue}Checked <Time value={refreshedAt} />{/if}</span
     >
   </PageHeader>
 
@@ -120,10 +120,10 @@
           >
         </div>
       {/if}
-      {#if error}<ErrorBlock title="akm's health could not load" {error} {retry} />{/if}
-      {#if missing.length}<Notice tone="warn" title="Some of this page could not load">
+      {#if error}<ErrorBlock title={queue ? "akm's health could not load" : "Home could not load"} {error} {retry} />
+      {:else if missing.length}<Notice tone="warn" title="Some of this page could not load">
           <p>Missing: {missing.join(", ")}.</p>
-          {#if !error}<button class="btn-secondary" aria-disabled={loading} onclick={retry}>Try again</button>{/if}
+          <button class="btn-secondary" aria-disabled={loading} onclick={retry}>Try again</button>
         </Notice>{/if}
       {#if pruned}<p class="home-pruned muted small" role="status">Deleted {pruned}.</p>{/if}
       {#if concerns.length}

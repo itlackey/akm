@@ -5,6 +5,7 @@
 // The document title of every page: "<view> · <section> · AKM Desktop". After a navigation the route announcer reads
 // the title out, so a view inside a section needs a title of its own for the change to be heard.
 
+import { appHref } from "./client.ts";
 import { nameTitle } from "./format.ts";
 
 const sections: Record<string, string> = {
@@ -20,6 +21,49 @@ const sections: Record<string, string> = {
 /** What a title is made from: the path and the query of an address (a URL, or the read-only one Kit hands out). */
 type Address = { pathname: string; searchParams: Pick<URLSearchParams, "get" | "getAll" | "has"> };
 
+/** The views of each section, in the order of its tabs; the first one opens where an address names none. */
+const sectionViews: Record<string, { name: string; path: string }[]> = {
+  library: [
+    { name: "Search", path: "/library/search" },
+    { name: "Files", path: "/library/files" },
+    { name: "Map", path: "/library/map" },
+  ],
+  review: [
+    { name: "Waiting", path: "/review?status=pending" },
+    { name: "Recent decisions", path: "/review?status=recent" },
+  ],
+  activity: [
+    { name: "Health", path: "/activity/health" },
+    { name: "Runs", path: "/activity/runs" },
+    { name: "Insights", path: "/activity/insights" },
+    { name: "Replay", path: "/activity/replay" },
+    { name: "Source history", path: "/activity/history" },
+  ],
+  settings: [
+    { name: "Bundles", path: "/settings/bundles" },
+    { name: "Connections", path: "/settings/connections" },
+    { name: "Configuration", path: "/settings/config" },
+    { name: "Software", path: "/settings/software" },
+  ],
+};
+const openView = (section: string, path: string) =>
+  sectionViews[section]?.find((view) => view.path === path) ?? sectionViews[section]?.[0];
+
+/** The header of a section, for `PageHeader`: its title, its tabs and the open one, whose path is `path`. */
+export const sectionHead = (section: string, path: string) => ({
+  title: sections[section] ?? "",
+  ...(sectionViews[section] && {
+    tabs: sectionViews[section].map((view) => ({ name: view.name, href: appHref(view.path) })),
+    current: openView(section, path)?.name,
+  }),
+});
+/** The path of the tab an address belongs to. */
+function tabPath({ pathname, searchParams }: Address): string {
+  const [section = "", first = ""] = pathname.split("/").slice(1);
+  if (section === "review") return `/review?status=${searchParams.get("status")}`;
+  return `/${section}/${["edit", "new-sensitive"].includes(first) ? "files" : first}`;
+}
+
 /** The views of an asset that are not its text. */
 const assetViews: Record<string, string> = {
   related: "Related",
@@ -28,53 +72,68 @@ const assetViews: Record<string, string> = {
   details: "Details",
   change: "Correct a mistake",
 };
-const assetTitle = (ref: string, view: string) =>
-  assetViews[view] ? `${assetViews[view]}, ${nameTitle(ref)}` : nameTitle(ref);
+const assetTitle = (name: string, view: string) => (assetViews[view] ? `${assetViews[view]}, ${name}` : name);
 const fileName = (path: string) => path.split("/").at(-1) ?? "";
 
-/** The name of the view an address shows inside its section; "" where the section is the whole page. */
-export function viewTitle(url: Address): string {
+/**
+ * The name of the view an address shows inside its section; "" where the section is the whole page. `opened` is the name
+ * of the thing the page shows, once the page has read it (`nameOpened`): an address holds only a ref or an id.
+ */
+export function viewTitle(url: Address, opened = ""): string {
   const [section = "", first = "", second = ""] = url.pathname.split("/").slice(1).map(decodeURIComponent);
   const query = url.searchParams;
   const ref = query.get("ref") ?? "";
+  const asset = opened || nameTitle(ref);
   if (section === "library") {
     if (query.getAll("compare").length === 2) return "Compare assets";
-    if (first === "edit") return `Edit ${ref ? nameTitle(ref) : fileName(query.get("file") ?? "")}`.trim();
+    if (first === "edit") return `Edit ${ref ? asset : fileName(query.get("file") ?? "")}`.trim();
     if (first === "new-sensitive") return query.get("kind") === "secret" ? "New secret" : "New environment file";
     const view = query.get("view") ?? "";
-    if (first === "files") return ref ? assetTitle(ref, view) : fileName(query.get("file") ?? "") || "Files";
+    if (first === "files") return ref ? assetTitle(asset, view) : fileName(query.get("file") ?? "") || "Files";
     if (first === "map") return "Map";
-    if (ref) return assetTitle(ref, view);
-    return query.get("tab") === "misses" ? "Searches with no results" : "Search";
+    if (ref) return assetTitle(asset, view);
+    if (query.get("tab") === "misses") return "Searches with no results";
   }
-  if (section === "review")
-    return first ? "Suggested change" : query.get("status") === "recent" ? "Recent decisions" : "Waiting";
-  if (section === "activity") {
-    if (first === "run")
-      return (
-        query.get("task") || (query.has("workflow") ? "Workflow run" : query.has("improve") ? "Improve run" : "Run")
-      );
-    const names: Record<string, string> = {
-      runs: "Runs",
-      insights: "Insights",
-      replay: "Replay",
-      history: "Source history",
-    };
-    return names[first] ?? "Health";
-  }
-  if (section === "settings")
+  if (section === "review" && first) return opened || "Suggested change";
+  if (section === "activity" && first === "run")
     return (
-      { bundles: "Bundles", connections: "Connections", config: "Configuration", software: "Software" }[first] ?? ""
+      opened ||
+      query.get("task") ||
+      (query.has("workflow") ? "Workflow run" : query.has("improve") ? "Improve run" : "Run")
     );
+  if (section === "settings") {
+    if (query.has("add") && first === "bundles") return "Add a bundle";
+    if (query.has("add") && first === "connections") return "Add a connection";
+    const name = query.get(first === "bundles" ? "manage" : "name");
+    if (name && first !== "software") return first === "connections" && query.has("edit") ? `Edit ${name}` : name;
+  }
   if (section === "projects") {
     if (!first) return query.has("add") ? "Add a project" : "";
     return second === "edit" ? `Edit ${first}` : first;
   }
-  return "";
+  return openView(section, tabPath(url))?.name ?? "";
 }
 
 /** "<view> · <section> · AKM Desktop", without the view where the section is the whole page. */
-export function pageTitle(url: Address): string {
+export function pageTitle(url: Address, opened = ""): string {
   const section = sections[url.pathname.split("/")[1] ?? ""] ?? "Page not found";
-  return [viewTitle(url), section, "AKM Desktop"].filter(Boolean).join(" · ");
+  return [viewTitle(url, opened), section, "AKM Desktop"].filter(Boolean).join(" · ");
+}
+
+/** The header an address has before its page is there: that of its section, or the name of one opened thing and the way back. */
+export function pageHead(url: Address): { title: string; crumbs?: { label: string; href: string }[] } {
+  const [section = "", first = "", second = ""] = url.pathname.split("/").slice(1).map(decodeURIComponent);
+  const back = (label: string, path: string) => ({ title: viewTitle(url), crumbs: [{ label, href: appHref(path) }] });
+  if (section === "setup") return { title: "Set up akm" };
+  const head = sectionHead(section, tabPath(url));
+  if (section === "library" && head.current === "Search" && viewTitle(url) !== "Search")
+    return back(url.searchParams.has("tab") ? "Search" : "Search results", "/library/search");
+  if (section === "activity" && first === "run") return back("Runs", "/activity/runs");
+  if (section === "projects" && (first || url.searchParams.has("add"))) {
+    const opened = back("Projects", "/projects");
+    if (second === "edit")
+      opened.crumbs.push({ label: first, href: appHref(`/projects/${encodeURIComponent(first)}`) });
+    return opened;
+  }
+  return head;
 }

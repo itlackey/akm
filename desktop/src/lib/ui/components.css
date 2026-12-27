@@ -486,7 +486,6 @@
     }
   }
 
-
   /* ---- code and rendered documents ---- */
   pre.code {
     padding: var(--space-3) var(--space-4);

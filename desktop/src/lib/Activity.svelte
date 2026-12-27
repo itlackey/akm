@@ -12,19 +12,13 @@
   import ActivityInsights from "./ActivityInsights.svelte";
   import ActivityReplay from "./ActivityReplay.svelte";
   import ActivityRuns from "./ActivityRuns.svelte";
-  import { appHref } from "./client";
   import Icon from "./Icon.svelte";
+  import { sectionHead } from "./page-title";
   import PageHeader from "./ui/PageHeader.svelte";
 
   let { view, query }: { view: string; query: URLSearchParams } = $props();
-  const tabs = [
-    { view: "health", name: "Health" },
-    { view: "runs", name: "Runs" },
-    { view: "insights", name: "Insights" },
-    { view: "replay", name: "Replay" },
-    { view: "history", name: "Source history" },
-  ];
-  const current = $derived(tabs.find((tab) => tab.view === view)?.name ?? "Health");
+  const head = $derived(sectionHead("activity", `/activity/${view}`));
+  const current = $derived(head.current ?? "");
   const Tab = $derived(
     { health: ActivityHealth, runs: ActivityRuns, insights: ActivityInsights, history: ActivityHistory }[view],
   );
@@ -53,11 +47,7 @@
   }
 </script>
 
-<PageHeader
-  title="Activity"
-  tabs={tabs.map((one) => ({ name: one.name, href: appHref(`/activity/${one.view}`) }))}
-  {current}
->
+<PageHeader {...head}>
   {#snippet actions()}
     {#if Tab}{#if updated}<span class="updated muted">Updated {updated}</span>{/if}<button
         class="btn-quiet"

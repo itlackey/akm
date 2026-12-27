@@ -6,11 +6,12 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { api, appHref } from "./client";
+  import { api } from "./client";
   import Connections from "./Connections.svelte";
   import SettingsBundles from "./SettingsBundles.svelte";
   import SettingsConfiguration from "./SettingsConfiguration.svelte";
   import Software from "./Software.svelte";
+  import { sectionHead } from "./page-title";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
@@ -19,12 +20,6 @@
 
   let { route = "bundles", query = new URLSearchParams() }: { route?: string; query?: URLSearchParams } = $props();
 
-  const views = [
-    { route: "bundles", name: "Bundles" },
-    { route: "connections", name: "Connections" },
-    { route: "config", name: "Configuration" },
-    { route: "software", name: "Software" },
-  ];
   let config = $state<SettingsConfig | null>(null),
     listing = $state<SettingsBundleResponse | null>(null),
     configured = $state(false),
@@ -61,11 +56,7 @@
   });
 </script>
 
-<PageHeader
-  title="Settings"
-  tabs={views.map((view) => ({ name: view.name, href: appHref(`/settings/${view.route}`) }))}
-  current={views.find((view) => view.route === route)?.name}
-/>
+<PageHeader {...sectionHead("settings", `/settings/${route}`)} />
 <div class="section">
   {#if route === "software"}<Software />{:else if route === "connections"}<Connections {query} />{:else}
     {#if error}<ErrorBlock title="Settings could not load" {error} retry={load} />{/if}

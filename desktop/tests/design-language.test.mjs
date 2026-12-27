@@ -161,11 +161,19 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
     ["/library/files?bundle=personal&path=knowledge", "main table tbody tr"],
   ]) {
     await go(route, ready);
-    const low = await page.locator("main").evaluate((main) =>
-      [...main.querySelectorAll("button, .btn, summary, select, input:not([type=checkbox], [type=radio], [type=range])")]
-        .filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < (e.closest(".segmented") ? 42 : 44))
-        .map((e) => `${e.ariaLabel || e.textContent.trim() || e.tagName}: ${e.getBoundingClientRect().height}`),
-    );
+    const low = await page
+      .locator("main")
+      .evaluate((main) =>
+        [
+          ...main.querySelectorAll(
+            "button, .btn, summary, select, input:not([type=checkbox], [type=radio], [type=range])",
+          ),
+        ]
+          .filter(
+            (e) => e.getClientRects().length && e.getBoundingClientRect().height < (e.closest(".segmented") ? 42 : 44),
+          )
+          .map((e) => `${e.ariaLabel || e.textContent.trim() || e.tagName}: ${e.getBoundingClientRect().height}`),
+      );
     assert.deepEqual(low, [], `controls lower than 44px on ${route}`);
   }
 
@@ -254,20 +262,26 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
     await open?.();
     const main = page.locator("form .btn-row").getByRole("button", { name: action, exact: true });
     await expect(main, route).toBeEnabled();
-    const end = await main.evaluate((e) => {
-      const row = e.closest(".btn-row");
-      const form = e.closest(".filter-panel") ?? e.form;
-      const edge = form.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(form).paddingRight);
-      return {
-        last: row.lastElementChild === e,
-        gap: Math.abs(Math.round(edge - e.getBoundingClientRect().right)) <= 1,
-        before: e.previousElementSibling?.textContent.trim() ?? "Cancel",
-        filled: [...document.querySelectorAll("main form :is(button, .btn), dialog[open] :is(button, .btn)")]
-          .filter((b) => b.getClientRects().length && getComputedStyle(b).backgroundColor === getComputedStyle(e).backgroundColor)
-          .map((b) => b.textContent.trim()),
-      };
-    });
-    assert.deepEqual(end, { last: true, gap: true, before: "Cancel", filled: [action] }, `${route}: ${action}`);
+    const end = () =>
+      main.evaluate((e) => {
+        const row = e.closest(".btn-row");
+        const form = e.closest(".filter-panel") ?? e.form;
+        const edge = form.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(form).paddingRight);
+        return {
+          last: row.lastElementChild === e,
+          gap: Math.abs(Math.round(edge - e.getBoundingClientRect().right)) <= 1,
+          before: e.previousElementSibling?.textContent.trim() ?? "Cancel",
+          filled: [...document.querySelectorAll("main form :is(button, .btn), dialog[open] :is(button, .btn)")]
+            .filter(
+              (b) =>
+                b.getClientRects().length &&
+                getComputedStyle(b).backgroundColor === getComputedStyle(e).backgroundColor,
+            )
+            .map((b) => b.textContent.trim()),
+        };
+      });
+    const alike = { last: true, gap: true, before: "Cancel", filled: [action] };
+    await expect.poll(end, `${route}: ${action}`).toEqual(alike);
     if (!missing.length) continue;
     await main.click();
     await expect(page.locator(".field > .field-error"), route).toHaveText(missing);

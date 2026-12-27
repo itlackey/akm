@@ -23,7 +23,7 @@
   import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
   import { navigate } from "./navigation";
-  import { workspace } from "./state/workspace.svelte";
+  import { nameOpened, workspace } from "./state/workspace.svelte";
   let {
     ref = "",
     file = undefined,
@@ -123,6 +123,7 @@
     workspace.theme === "dark" || (workspace.theme !== "light" && systemDark.current) ? "dark" : "light",
   );
   const key = () => draftKey({ file, ref });
+  nameOpened(() => (source && !file ? documentTitle({ ref, content: source.content }) : ""));
   function persist() {
     retained = true;
     setUnsaved(true);
