@@ -236,17 +236,17 @@ test("the login form, the session cookie and logout", async (t) => {
   // The form comes back to the address it stands at, also after a wrong secret, and never leads to another site.
   const inPlace = await app.request('/library/search?q="a"&ref=b', { headers: { Accept: "text/html" } });
   const address = "/library/search?q=%22a%22&ref=b";
-  assert.ok(inPlace.text.includes(`name="to" value="${address.replace("&", "&#38;")}"`), inPlace.text);
-  const goTo = (to, secret = app.secret) =>
+  assert.ok(inPlace.text.includes(`name="page" value="${address.replace("&", "&amp;")}"`), inPlace.text);
+  const goTo = (page, secret = app.secret) =>
     app.request("/api/session", {
       method: "POST",
       headers: { Origin: app.origin, "Content-Type": FORM },
-      body: form({ secret, to }),
+      body: form({ secret, page }),
     });
-  assert.ok((await goTo(address, "wrong")).text.includes("q=%22a%22&#38;ref=b"));
+  assert.ok((await goTo(address, "wrong")).text.includes("q=%22a%22&amp;ref=b"));
   assert.equal((await goTo(address)).headers.location, `..${address}`);
   for (const [to, location] of [
-    ["https://evil.example/x", "../x"],
+    ["https://evil.example/x", "../"],
     ["//evil.example", "../"],
     ["http://[", "../"],
     ["/a\r\nSet-Cookie: x=1", "../aSet-Cookie:%20x=1"],

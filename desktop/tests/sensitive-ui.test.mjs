@@ -90,6 +90,7 @@ test("a new secret says that it was made, and deleting it goes back to its folde
   await page.getByRole("button", { name: "Create secret" }).click();
   await expect(said("one-key created")).toBeAttached();
   await expect(page.getByRole("heading", { name: "one-key", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "File actions" }).click();
   await page.getByRole("button", { name: "Delete file…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete file" }).click();
   await expect(said("one-key deleted")).toBeAttached();

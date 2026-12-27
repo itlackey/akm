@@ -131,7 +131,7 @@ test("a folder is made where akm says a folder may go, and skills/ is such a pla
     },
   });
   t.after(() => app.stop());
-  assert.equal((await folderOf(app, "skills")).newFile.allowed, false, "akm takes no file of its own there");
+  assert.deepEqual((await folderOf(app, "skills")).newFile, { allowed: true, type: "skill" }, "a new file is a skill");
   assert.equal(value(await folder(app, { folder: "skills", name: "restore" })).path, "skills/restore");
   assert.ok((await fs.stat(path.join(app.root, "personal/skills/restore"))).isDirectory());
   const refused = await folder(app, { folder: "env", name: "x" });
