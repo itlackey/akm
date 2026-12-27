@@ -148,9 +148,10 @@ Everything an overview needs in one call. Input:
 ## `activity.improveRuns`
 
 Optional `since` (default `30d`). Every real (non-dry-run) improve run that started in the window, newest first:
-`{ available, window, runs: [{ id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated, error }] }`.
+`{ available, window, runs: [{ id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated, error, changes }] }`.
 `terminated` says whether the run was stopped; `error` is the reason recorded for it, or the first error of a run that
-did not succeed, else `null`. An absent state.db, or one that needs a migration, is `available: false`.
+did not succeed, else `null`. `changes` is how many assets the run wrote a change for, or `null` when that was not
+recorded. An absent state.db, or one that needs a migration, is `available: false`.
 
 ## `activity.improveRun`
 
@@ -446,8 +447,9 @@ The effective configuration, as `akm config list` shows it, with where each valu
   hold no credentials.
 - `connections` and `harnesses` are `config.connections` and `config.harnesses` as lists, each entry with its `name`
   and the entry's own keys (a connection's `endpoint` and `models`, a harness's `platform`, ...); keys are never
-  included (`apiKey` shows as `[redacted]` or its `$VAR` reference). Reachability is a health probe, not config: use
-  `activity.overview({probe: true})`. When a connection cannot be validated after redaction, `connectionWarnings`
+  included (`apiKey` shows as `[redacted]` or its `$VAR` reference). A connection's `keyState` says how its key is held:
+  `env-set` or `env-unset` for a `$VAR` that is or is not set where the server runs, `credentials` for a stored key, or
+  `none`. Reachability is a health probe, not config: use `activity.health({probe: true})`. When a connection cannot be validated after redaction, `connectionWarnings`
   reports the problem by name and the connection row retains its redacted fields and source.
 - `env` lists the `AKM_*` environment variables set for the server, which override paths and other settings. A
   secret-like name (`...KEY`, `...TOKEN`, ...) has `value: "[redacted]"`.
@@ -938,7 +940,7 @@ were recorded in the window.
 
 ## `assets.searchMisses`
 
-User searches that found nothing, grouped by normalised query: `query`, `count`, `days` (distinct UTC days),
+User searches that found nothing, grouped by normalised query, the most frequent first and then the latest: `query`, `count`, `days` (distinct UTC days),
 `lastAt` and `repeated` (`true` when it came up on two or more days). `since` is `30d` by default. The response also carries
 `searches` (all user searches in the window) and `foundNothing`. When the state database cannot be read it is
 `{ "available": false, "reason" }`.

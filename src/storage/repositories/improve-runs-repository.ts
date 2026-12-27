@@ -203,6 +203,7 @@ export interface ImproveRunSummaryRow {
   scope_value: string | null;
   strategy: string | null;
   result_json: string;
+  metrics_json: string | null;
 }
 
 /**
@@ -221,8 +222,8 @@ export interface ImproveRunSummaryRow {
  */
 export function queryImproveRuns(db: Database, since: string, until?: string): ImproveRunSummaryRow[] {
   const sql = until
-    ? "SELECT id, started_at, completed_at, ok, scope_mode, scope_value, strategy, result_json FROM improve_runs WHERE started_at >= ? AND started_at < ? AND dry_run = 0 ORDER BY started_at DESC"
-    : "SELECT id, started_at, completed_at, ok, scope_mode, scope_value, strategy, result_json FROM improve_runs WHERE started_at >= ? AND dry_run = 0 ORDER BY started_at DESC";
+    ? "SELECT id, started_at, completed_at, ok, scope_mode, scope_value, strategy, result_json, metrics_json FROM improve_runs WHERE started_at >= ? AND started_at < ? AND dry_run = 0 ORDER BY started_at DESC"
+    : "SELECT id, started_at, completed_at, ok, scope_mode, scope_value, strategy, result_json, metrics_json FROM improve_runs WHERE started_at >= ? AND dry_run = 0 ORDER BY started_at DESC";
   return (until ? db.prepare(sql).all(since, until) : db.prepare(sql).all(since)) as ImproveRunSummaryRow[];
 }
 
@@ -257,7 +258,7 @@ export function getLatestImproveRun(db: Database): ImproveRunRow | undefined {
 export function listRecentImproveRuns(db: Database, limit: number): ImproveRunSummaryRow[] {
   return db
     .prepare(
-      "SELECT id, started_at, completed_at, ok, scope_mode, scope_value, strategy, result_json FROM improve_runs WHERE dry_run = 0 ORDER BY started_at DESC LIMIT ?",
+      "SELECT id, started_at, completed_at, ok, scope_mode, scope_value, strategy, result_json, metrics_json FROM improve_runs WHERE dry_run = 0 ORDER BY started_at DESC LIMIT ?",
     )
     .all(limit) as ImproveRunSummaryRow[];
 }
