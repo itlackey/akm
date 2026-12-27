@@ -43,8 +43,22 @@ p{margin:0}
 .error{color:var(--fail)}
 button{margin-block-start:var(--space-3)}`;
 
-function loginForm(up: string, error: boolean): string {
-  return `<!doctype html><html lang="en" id="akm-web"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Log in · AKM Desktop</title><style>${loginStyle}</style><main><p class="brand">akm<span aria-hidden="true">.</span></p><h1>Log in</h1><form method="post" action="${up}api/session"><label for="secret">Access secret</label><input type="password" name="secret" id="secret" autocomplete="current-password" autofocus required aria-describedby="${error ? "error " : ""}hint"${error ? ' aria-invalid="true"' : ""}>${error ? '<p class="error" id="error" role="alert">That secret is not correct.</p>' : ""}<p class="hint" id="hint">Set by the person who started akm-web, usually as <code>AKM_WEB_SECRET</code>.</p><button type="submit">Log in</button></form></main></html>`;
+/**
+ * The page to open after the login: the path and query of `address`, or "" for Home. Only an address on this origin
+ * counts, and not one of the API's. A long one is dropped, so the form with it stays under the size its reader accepts.
+ */
+function askedPage(address: string | null, origin: string): string {
+  const url = address?.startsWith("/") && URL.canParse(address, origin) ? new URL(address, origin) : undefined;
+  if (!url || url.origin !== origin || url.pathname === "/" || url.pathname.startsWith("/api/")) return "";
+  const page = url.pathname + url.search;
+  return page.length > 1000 ? "" : page;
+}
+
+const attribute = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+function loginForm(up: string, page: string, error: boolean): string {
+  return `<!doctype html><html lang="en" id="akm-web"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Log in · AKM Desktop</title><style>${loginStyle}</style><main><p class="brand">akm<span aria-hidden="true">.</span></p><h1>Log in</h1><form method="post" action="${up}api/session"><input type="hidden" name="page" value="${attribute(page)}"><label for="secret">Access secret</label><input type="password" name="secret" id="secret" autocomplete="current-password" autofocus required aria-describedby="${error ? "error " : ""}hint"${error ? ' aria-invalid="true"' : ""}>${error ? '<p class="error" id="error" role="alert">That secret is not correct.</p>' : ""}<p class="hint" id="hint">Set by the person who started akm-web, usually as <code>AKM_WEB_SECRET</code>.</p><button type="submit">Log in</button></form></main></html>`;
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
@@ -130,9 +144,12 @@ export const handle: Handle = async ({ event, resolve }) => {
       return refuse(415, "UNSUPPORTED_MEDIA_TYPE", "The login form is sent as application/x-www-form-urlencoded.");
     const body = await event.request.text();
     if (body.length > 4096) return refuse(413, "PAYLOAD_TOO_LARGE", "The login form is too large.");
-    if (sameSecret(new URLSearchParams(body).get("secret"), secret))
-      return redirect("../", { "Set-Cookie": cookie(startSession()) });
-    return html(loginForm(up, true), 401);
+    const form = new URLSearchParams(body);
+    const page = askedPage(form.get("page"), origin);
+    // Relative to this path, so the answer cannot lead to another site.
+    if (sameSecret(form.get("secret"), secret))
+      return redirect(`../${page.slice(1)}`, { "Set-Cookie": cookie(startSession()) });
+    return html(loginForm(up, page, true), 401);
   }
 
   const bearer = /^Bearer (.+)$/i.exec(headers.get("authorization") ?? "")?.[1];
@@ -144,7 +161,7 @@ export const handle: Handle = async ({ event, resolve }) => {
       ["GET", "HEAD"].includes(method) &&
       !path.startsWith("/api/") &&
       (headers.get("accept") ?? "").includes("text/html");
-    if (navigation && !byHeader) return html(loginForm(up, false), 401);
+    if (navigation && !byHeader) return html(loginForm(up, askedPage(path + event.url.search, origin), false), 401);
     return refuse(401, "UNAUTHORIZED", "Missing or invalid application session.");
   }
   if (!writeOriginOk) return originDenied();

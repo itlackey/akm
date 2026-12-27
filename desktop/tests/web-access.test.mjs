@@ -113,11 +113,11 @@ async function start(t, { args = [], env = {}, web, secret = randomBytes(32).toS
         body: JSON.stringify(body),
       }),
     /** The login form's post. */
-    login: (value = secret) =>
+    login: (value = secret, page = undefined) =>
       app.request("/api/session", {
         method: "POST",
         headers: { Origin: ready.origin, "Content-Type": FORM },
-        body: form({ secret: value }),
+        body: form({ secret: value, ...(page === undefined ? {} : { page }) }),
       }),
   };
   return app;
@@ -254,6 +254,46 @@ test("the login form, the session cookie and logout", async (t) => {
   assert.equal(out.status, 200);
   assert.match(out.headers["set-cookie"][0], /Max-Age=0/);
   assert.equal((await app.request("/api/session", { headers: { Cookie: cookie } })).status, 401, "the session is gone");
+});
+
+test("logging in opens the page that was asked for, and only a page of this application", async (t) => {
+  const app = await start(t);
+  const asked = "/activity/runs?result=failed&period=7";
+  const written = asked.replace("&", "&amp;");
+  const html = { headers: { Accept: "text/html" } };
+  const hidden = (response) => /name="page" value="([^"]*)"/.exec(response.text)?.[1];
+  assert.equal(hidden(await app.request(asked, html)), written);
+  assert.equal(hidden(await app.request("/?login=used", html)), "", "a used login link is not a page to return to");
+  assert.equal(hidden(await app.request('/library/search?q="><b>', html))?.includes("<"), false);
+
+  const wrong = await app.login("x".repeat(32), asked);
+  assert.equal(wrong.status, 401);
+  assert.equal(hidden(wrong), written, "a wrong secret does not forget it");
+  const right = await app.login(app.secret, asked);
+  assert.equal(right.status, 303);
+  assert.equal(right.headers.location, `..${asked}`, "relative, so it works behind a path prefix");
+
+  for (const elsewhere of [
+    "https://evil.example/",
+    "//evil.example/x",
+    "/\\evil.example/x",
+    "/\t/evil.example/x",
+    "evil.example",
+    "javascript:alert(1)",
+    "/api/session/logout",
+    "/x/../api/session/logout",
+    `/${"x".repeat(2000)}`,
+  ]) {
+    const answer = await app.login(app.secret, elsewhere);
+    assert.equal(answer.status, 303, elsewhere);
+    assert.equal(answer.headers.location, "../", elsewhere);
+  }
+  // Whatever is sent, the answer is a path on this origin.
+  for (const odd of ["/.//evil.example/x", "/x\r\nSet-Cookie: a=b"]) {
+    const { location, ...headers } = (await app.login(app.secret, odd)).headers;
+    assert.equal(new URL(location, `${app.origin}/api/session`).origin, app.origin, odd);
+    assert.equal(headers["set-cookie"].length, 1, odd);
+  }
 });
 
 test("a restart ends sessions; two instances do not share them", async (t) => {
