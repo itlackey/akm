@@ -5,13 +5,20 @@
 -->
 
 <script lang="ts">
+  import { propertySummary } from "./property-names";
   import PropertyValue from "./PropertyValue.svelte";
   let { value }: { value: unknown } = $props();
   const scalar = (item: unknown) => item === null || typeof item !== "object";
   const text = (item: unknown) => (item === null || item === undefined ? "empty" : String(item));
+  /** akm's record of who did something, and when: `{by, at}`, alone or the only one of a list. */
+  const signed = $derived.by(() => {
+    const item = Array.isArray(value) && value.length === 1 ? value[0] : value;
+    return !scalar(item) && typeof item.by === "string" && Object.keys(item).every((key) => ["by", "at"].includes(key));
+  });
 </script>
 
-{#if Array.isArray(value)}
+{#if signed}{propertySummary(value)}
+{:else if Array.isArray(value)}
   {#if value.every(scalar)}{value.map(text).join(", ")}{:else}<ol class="property-list">
       {#each value as item}<li><PropertyValue value={item} /></li>{/each}
     </ol>{/if}
