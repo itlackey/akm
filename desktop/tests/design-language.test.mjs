@@ -433,7 +433,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     ["activity run", "/activity/run?improve=synthetic-improve", "tbody tr"],
     ["activity insights", "/activity/insights", "#search-title"],
     ["settings bundles", "/settings/bundles", "#configured-bundles"],
-    ["settings bundle", "/settings/bundles?manage=personal", "#bundle-remove"],
+    ["settings bundle", "/settings/bundles?manage=personal", ".section dl"],
     ["settings add bundle", "/settings/bundles?add", "#bundle-source"],
   ]) {
     await open(route, ready);

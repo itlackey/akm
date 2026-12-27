@@ -1,0 +1,200 @@
+<!--
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+
+<script lang="ts">
+  import { onDestroy, untrack } from "svelte";
+  import { apiPost, appHref, type PostResult } from "./client";
+  import { plural } from "./format";
+  import { explain } from "./messages";
+  import { navigate } from "./navigation";
+  import type { SettingsBundle } from "./settings-presenter";
+  import { showToast } from "./state/toasts.svelte";
+  import { workspace } from "./state/workspace.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+
+  let {
+    bundle,
+    href,
+    reload,
+    rename,
+  }: {
+    bundle: SettingsBundle;
+    /** The bundle's page, where this form leads back to. */
+    href: string;
+    reload: () => Promise<void>;
+    /** Renames the bundle and opens its page under the new name. */
+    rename: (name: string) => Promise<void>;
+  } = $props();
+
+  /** akm writes only to a folder or a Git bundle; the others are copies it downloads. */
+  const canWrite = $derived(["filesystem", "git"].includes(bundle.kind));
+  const saved = $derived({ enabled: bundle.enabled, writable: bundle.writableSetting ?? bundle.kind === "filesystem" });
+  let name = $state(untrack(() => bundle.name)),
+    enabled = $state(untrack(() => saved.enabled)),
+    writable = $state(untrack(() => saved.writable)),
+    busy = $state(false),
+    done = $state(false),
+    failure = $state<unknown>(null),
+    nameError = $state(""),
+    /** What the rename changes, as akm plans it: shown before anything is saved. */
+    plan = $state<PostResult<"/bundles/rename"> | null>(null),
+    asking = $state(false),
+    input = $state<HTMLInputElement>();
+
+  const newName = $derived(name.trim());
+  const renamed = $derived(newName !== bundle.name);
+  const settings = $derived(Number(enabled !== saved.enabled) + Number(canWrite && writable !== saved.writable));
+  const changes = $derived(Number(renamed) + settings);
+  $effect(() => {
+    workspace.guard.dirty = changes > 0 && !done;
+    workspace.guard.what = `Your changes to “${bundle.name}” have not been saved.`;
+  });
+  onDestroy(() => {
+    workspace.guard.dirty = false;
+  });
+  const inherited = $derived(
+    bundle.settingsSource?.startsWith("extends:") ? bundle.settingsSource.slice("extends:".length) : "",
+  );
+
+  async function save() {
+    if (settings)
+      await apiPost("/bundles/settings", { bundle: bundle.name, enabled, ...(canWrite ? { writable } : {}) });
+    if (renamed) {
+      // The settings are kept if the rename fails, so the form counts them as saved.
+      if (settings) await reload();
+      done = true;
+      try {
+        await rename(newName);
+      } catch (cause) {
+        done = false;
+        throw cause;
+      }
+      return;
+    }
+    await reload();
+    done = true;
+    showToast({ title: `Bundle “${bundle.name}” saved` });
+    await navigate(href, true);
+  }
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (busy || !changes) return;
+    failure = null;
+    nameError = newName ? "" : "Enter a name.";
+    if (nameError) return input?.focus();
+    busy = true;
+    try {
+      if (renamed) {
+        plan = await apiPost("/bundles/rename", { bundle: bundle.name, name: newName, dryRun: true }).catch((cause) => {
+          nameError = explain(cause).message;
+          return null;
+        });
+        asking = plan !== null;
+      } else await save();
+    } catch (cause) {
+      failure = cause;
+    } finally {
+      busy = false;
+      if (nameError) input?.focus();
+    }
+  }
+</script>
+
+<form aria-label="Settings of {bundle.name}" onsubmit={submit} aria-busy={busy} novalidate>
+  <div class="settings-fields">
+    <div class="field">
+      <label class="field-label" for="bundle-name">Name</label>
+      <input
+        id="bundle-name"
+        bind:this={input}
+        bind:value={name}
+        oninput={() => (nameError = "")}
+        autocomplete="off"
+        spellcheck="false"
+        aria-invalid={nameError ? "true" : undefined}
+        aria-describedby={nameError ? "bundle-name-error" : "bundle-name-hint"}
+      />
+      <p class="field-hint" id="bundle-name-hint">The folder keeps its name.</p>
+      {#if nameError}<p class="field-error" id="bundle-name-error">{nameError}</p>{/if}
+    </div>
+    <div>
+      <label class="check-label">
+        <input
+          type="checkbox"
+          bind:checked={enabled}
+          disabled={bundle.default && bundle.enabled}
+          aria-describedby={bundle.default ? "bundle-enabled-hint" : undefined}
+        /> akm uses this bundle</label
+      >
+      {#if bundle.default && bundle.enabled}<p class="field-hint check-hint" id="bundle-enabled-hint">
+          It is the default bundle. <a href={appHref("/settings/config")}>Choose another one</a> before you turn it off.
+        </p>{/if}
+    </div>
+    <div>
+      <label class="check-label">
+        <input
+          type="checkbox"
+          bind:checked={writable}
+          disabled={!canWrite}
+          aria-describedby={canWrite ? undefined : "bundle-writable-hint"}
+        /> akm can change files in this bundle</label
+      >
+      {#if !canWrite}<p class="field-hint check-hint" id="bundle-writable-hint">
+          akm downloads this bundle, so it cannot be changed here.
+        </p>{/if}
+    </div>
+    {#if inherited}<p class="field-hint">These come from {inherited}. Saving makes a copy of them here.</p>{/if}
+  </div>
+  {#if failure}<ErrorBlock title="The change was not saved" error={failure} />{/if}
+  <div class="settings-footer">
+    <span class="muted small">{changes ? plural(changes, "unsaved change") : ""}</span>
+    <div class="btn-row">
+      <a class="btn btn-secondary" href={appHref(href)}>Cancel</a>
+      <button aria-disabled={busy || !changes}>{busy ? "Saving…" : "Save changes"}</button>
+    </div>
+  </div>
+</form>
+{#if plan}<ConfirmDialog
+    bind:open={asking}
+    title={`Rename ${bundle.name} to ${newName}?`}
+    confirm="Rename bundle"
+    onconfirm={save}
+  >
+    <ul>
+      <li>{plural(plan.index.entries, "asset")} will move from {bundle.name} to {newName}.</li>
+      {#if plan.nativeSchedulerRows.length}<li>
+          {plural(plan.nativeSchedulerRows.length, "scheduled task")} will be updated.
+        </li>{/if}
+      {#if plan.activeWorkflowRuns.length}<li>
+          {plural(
+            plan.activeWorkflowRuns.length,
+            "running workflow will keep the old name until it finishes",
+            "running workflows will keep the old name until they finish",
+          )}.
+        </li>{/if}
+      {#if plan.contentRefs.length}<li>
+          Change the old name yourself in {plural(plan.contentRefs.length, "file")}:
+          <ul>
+            {#each plan.contentRefs as file}<li class="mono">{file}</li>{/each}
+          </ul>
+        </li>{/if}
+    </ul>
+  </ConfirmDialog>{/if}
+
+<style>
+  form {
+    max-inline-size: 44rem;
+  }
+  .settings-footer .btn-row {
+    margin: 0 0 0 auto;
+  }
+  ul {
+    margin: 0;
+    padding-inline-start: var(--space-4);
+    overflow-wrap: anywhere;
+  }
+</style>

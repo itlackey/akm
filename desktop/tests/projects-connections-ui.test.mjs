@@ -50,11 +50,11 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(nav.getByRole("link", { name: "Projects" })).toHaveAttribute("aria-current", "page");
 
   // Eligible versus indexed come from akm: the filter matches nothing here, the bundles hold assets. The page names the
-  // filter once, and its one filled button changes it instead of opening an empty list.
+  // filter once, with the link that changes it, and does not offer an empty list.
   const none = page.locator(".notice").filter({ hasText: "No assets match the filters" });
   await expect(none).toContainText(/The filter “project is none-here” leaves out all \d+ assets/);
   await expect(page.getByRole("link", { name: "Browse assets" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Edit project" })).not.toHaveClass(/btn-secondary/);
+  await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveClass(/btn-secondary/);
   await expect(page.locator("dl")).toContainText("personal (default)");
   await none.getByRole("link", { name: "Change the filter" }).click();
   await expect(page.getByRole("textbox", { name: "Filters label 1" })).toBeFocused();
@@ -112,7 +112,7 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(page).toHaveURL(/\/projects\/docs$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   assert.equal((await configOf(server)).projects.docs.write.channel, "synthetic-channel");
-  await page.getByRole("link", { name: "Edit project" }).click();
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
   await page.getByLabel(/^Channel/).fill("again");
   await page.getByRole("button", { name: "Save project" }).click();
   await expect(page).toHaveURL(/\/projects\/docs$/);
@@ -128,7 +128,7 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
 
   // A dirty form asks before it is left; Keep editing stays.
   await page.goto(`${server.origin}/projects/fresh`);
-  await page.getByRole("link", { name: "Edit project" }).click();
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
   await page.getByLabel(/^Folders/).fill("/work/changed");
   await expect(page.getByText("1 unsaved change")).toBeVisible();
   await page.getByRole("link", { name: "Cancel" }).click();
@@ -153,11 +153,14 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(page.getByRole("heading", { name: "Project not found" })).toBeVisible();
 
   // Remove only the entry, after a confirmation.
-  await page.goto(`${server.origin}/projects/fresh-2/edit`);
+  await page.goto(`${server.origin}/projects/fresh-2`);
+  const more = page.getByRole("button", { name: "More", exact: true });
+  await more.click();
   await page.getByRole("button", { name: "Remove project…" }).click();
   await expect(page.getByRole("button", { name: "Keep project" })).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Remove project…" })).toBeFocused();
+  await expect(more).toBeFocused();
+  await more.click();
   await page.getByRole("button", { name: "Remove project…" }).click();
   await page.getByRole("button", { name: "Remove project", exact: true }).click();
   await expect(page).toHaveURL(/\/projects$/);
@@ -173,11 +176,10 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(page).toHaveURL(/\/settings\/connections\?add$/);
   await page.goto(`${server.origin}/settings/config`);
   const sections = page.getByRole("navigation", { name: "Configuration sections" });
-  await expect(sections.getByRole("link")).toHaveCount(6);
+  await expect(sections.getByRole("link")).toHaveCount(5);
   assert.deepEqual(await sections.getByRole("link").allInnerTexts(), [
     "Library defaults",
-    "Search",
-    "Search model",
+    "Semantic search",
     "Command output",
     "Usage reports",
     "Advanced",
@@ -223,15 +225,16 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   await open(page, server, "/settings/connections");
   await expect(page.getByRole("link", { name: "Connections", exact: true })).toHaveAttribute("aria-current", "page");
   const listed = page.getByRole("table", { name: "Connections" }).locator("tbody tr");
-  await expect(listed.first()).toContainText(/^\s*default\s*Default/);
-  await expect(page.locator(".badge", { hasText: "Default" })).toHaveCount(1);
+  // First, and its name says that it is the default: no badge repeats it.
+  await expect(listed.first()).toContainText(/^\s*default/);
+  await expect(page.locator(".badge", { hasText: "Default" })).toHaveCount(0);
   await expect(listed.filter({ hasText: "lab" })).toContainText("mid and 1 more");
   await page.getByRole("link", { name: "lab", exact: true }).click();
   await expect(page.getByRole("heading", { name: "lab", level: 2 })).toBeFocused();
   await expect(page.getByText("temperature: 0")).toBeVisible();
   // Only what is set is listed, and the check that tells whether it works is one link away.
   assert.deepEqual(await page.getByRole("term").allInnerTexts(), ["Endpoint", "Request options", "Used by"]);
-  await expect(page.getByRole("definition").filter({ hasText: "improve.connection" })).toBeVisible();
+  await expect(page.getByRole("definition").filter({ hasText: "Improve runs improve.connection" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Check this connection" })).toHaveAttribute(
     "href",
     /\/activity\/overview$/,
@@ -239,7 +242,7 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
 
   // Edit one alias: everything untouched is written back as it was (object model, other options).
   const before = (await configOf(server)).connections.lab;
-  await page.getByRole("link", { name: "Edit connection" }).click();
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
   await expect(page.getByRole("button", { name: "Save connection" })).toBeDisabled();
   await page.getByRole("textbox", { name: "Model 1" }).fill("mid-2");
   await expect(page.getByText("1 unsaved change")).toBeVisible();
@@ -249,7 +252,7 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   assert.deepEqual(after, { ...before, models: { ...before.models, summarize: "mid-2" } });
 
   // Clearing a model's options removes them from the file, and saving an existing connection finishes.
-  await page.getByRole("link", { name: "Edit connection" }).click();
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
   await page.getByRole("textbox", { name: "Options for judge" }).fill("");
   await page.getByRole("button", { name: "Save connection" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Connection “lab” saved" })).toBeVisible();
@@ -259,8 +262,13 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
 
   // An inherited connection names the config that defines it, not this computer's file.
   await page.goto(`${server.origin}/settings/connections?name=shared`);
-  await expect(page.getByText(/It comes from .*base-config\.json\. Remove it there\./)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove connection…" })).toHaveCount(0);
+  const more = page.getByRole("button", { name: "More", exact: true });
+  const remove = page.getByRole("button", { name: "Remove connection…" });
+  await more.click();
+  await expect(remove).toHaveAttribute("aria-disabled", "true");
+  await expect(remove).toHaveAccessibleDescription(/^It comes from .*base-config\.json\. Remove it there\.$/);
+  await remove.click({ force: true });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Add: a name, an address, a key and one model. The key must be a reference; a literal one never reaches akm.
   await page.goto(`${server.origin}/settings/connections?add`);
@@ -290,9 +298,10 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
 
   // The dialog says what names it; afterwards the setting is reported, and unrelated settings stay.
   await page.goto(`${server.origin}/settings/connections?name=lab`);
-  await page.getByRole("button", { name: "Remove connection…" }).click();
+  await more.click();
+  await remove.click();
   const dialog = page.getByRole("dialog", { name: "Remove connection “lab”?" });
-  await expect(dialog).toContainText("improve.connection");
+  await expect(dialog).toContainText("Improve runs improve.connection");
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
   await dialog.getByRole("button", { name: "Remove connection" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Connection “lab” removed" })).toContainText(
@@ -304,6 +313,37 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   assert.deepEqual(Object.keys(saved.connections), ["default", "extra"]);
   assert.equal(saved.improve.connection, "lab");
   assert.deepEqual(errors, []);
+});
+
+test("a long form on a small phone keeps the control that has the focus above its save bar", {
+  timeout: 120000,
+}, async (t) => {
+  const server = await launchFixture({ configureFixture: configure });
+  t.after(() => server.stop());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 700 } });
+  for (const address of ["/settings/connections?name=lab&edit", "/projects/docs/edit"]) {
+    await open(page, server, address);
+    const form = page.locator("form:has(.sticky-footer)");
+    await form.locator("input, textarea").first().focus();
+    let seen = 0;
+    for (; ; seen++) {
+      const at = await page.evaluate(() => {
+        const focused = document.activeElement;
+        const bar = document.querySelector(".sticky-footer");
+        if (bar.contains(focused) || !focused.closest("form")) return null;
+        const box = focused.getBoundingClientRect();
+        // A tall text area only has to begin in view.
+        const bottom = Math.min(box.bottom, box.top + 44);
+        return { name: focused.outerHTML.slice(0, 120), covered: bottom - bar.getBoundingClientRect().top };
+      });
+      if (!at) break;
+      assert.ok(at.covered <= 0, `${address}: ${at.covered}px under the bar: ${at.name}`);
+      await page.keyboard.press("Tab");
+    }
+    assert.ok(seen > 4, `${address}: ${seen} controls`);
+  }
 });
 
 const withRules = async (fixture) => {

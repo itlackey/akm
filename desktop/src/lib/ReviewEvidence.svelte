@@ -67,7 +67,7 @@
   </section>{/if}
 <TechnicalDetails>
   <dl class="kv">
-    <dt>Id</dt>
+    <dt>ID</dt>
     <dd class="mono">{p.id}</dd>
     <dt>Asset</dt>
     <dd class="mono">{p.ref}</dd>

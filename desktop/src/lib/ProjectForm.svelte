@@ -9,7 +9,6 @@
   import ProjectRules from "./ProjectRules.svelte";
   import { onDestroy, tick } from "svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import Notice from "./ui/Notice.svelte";
   import { plural } from "./format";
   import { workspace } from "./state/workspace.svelte";
@@ -32,7 +31,6 @@
     failure,
     cancelHref,
     save,
-    remove,
   }: {
     /** The project being edited; null when adding. */
     original: ProjectRow | null;
@@ -47,8 +45,6 @@
     cancelHref: string;
     /** Resolves to false when the save failed, so the form is dirty again. */
     save: (body: ReturnType<typeof projectChange>, name: string) => Promise<boolean> | void;
-    /** Throws when the removal failed. */
-    remove: () => Promise<void>;
   } = $props();
 
   // The form is keyed by the project, so what it starts from never changes while it is open.
@@ -58,7 +54,6 @@
   const inherited = !!original?.inherited;
   let draft = $state<ProjectDraft>($state.snapshot(base));
   let submitted = $state(false),
-    removing = $state(false),
     saving = $state(false),
     form = $state<HTMLFormElement>();
 
@@ -109,15 +104,6 @@
     }
     saving = true;
     if ((await save(projectChange(draft, original), draft.name.trim())) === false) saving = false;
-  }
-  async function confirmRemove() {
-    saving = true;
-    try {
-      await remove();
-    } catch (cause) {
-      saving = false;
-      throw cause;
-    }
   }
   function toggle(bundle: string, on: boolean) {
     draft.from = on ? [...draft.from, bundle] : draft.from.filter((name) => name !== bundle);
@@ -268,18 +254,12 @@
       </fieldset>
     </div>
   </details>
-  {#if inherited}<p class="muted">To remove this project, remove it from the config file that has it.</p>
-  {:else if original}<div class="btn-row">
-      <button type="button" class="btn-delete" disabled={busy} onclick={() => (removing = true)}>Remove project…</button
-      >
-    </div>{/if}
   {#if failure}<ErrorBlock title="The project was not saved" error={failure} />{/if}
   {#each submitted ? listErrors : [] as message}<p class="field-error" role="alert">{message}</p>{/each}
-  {#if submitted && problems}<p class="field-error" role="alert">
-      Fix {plural(problems, "problem")} before saving.
-    </p>{/if}
   <div class="settings-footer sticky-footer" data-bottom-bar>
-    {#if original}<span class="muted">{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span>{/if}
+    {#if submitted && problems}<p class="field-error" role="alert">Fix {plural(problems, "problem")} before saving.</p>
+    {:else if original}<span class="muted">{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span
+      >{/if}
     <div class="btn-row">
       <a class="btn btn-secondary" href={appHref(cancelHref)}>Cancel</a><button
         type="submit"
@@ -291,16 +271,6 @@
     </div>
   </div>
 </form>
-{#if original}<ConfirmDialog
-    bind:open={removing}
-    title={`Remove project “${original.name}”?`}
-    confirm="Remove project"
-    cancel="Keep project"
-    danger
-    onconfirm={confirmRemove}
-  >
-    <p>Its bundles and assets stay as they are.</p>
-  </ConfirmDialog>{/if}
 
 <style>
   .project-form,
@@ -323,10 +293,6 @@
   }
   .settings-footer .btn-row {
     margin-inline: auto 0;
-  }
-  /* A field focused near the save bar, or opened by a link, scrolls clear of it. */
-  .project-form :is(input, textarea, select, button, fieldset) {
-    scroll-margin-block: var(--space-6) 6rem;
   }
   fieldset.field {
     gap: var(--space-2);

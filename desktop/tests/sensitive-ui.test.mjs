@@ -113,12 +113,13 @@ test("in a read-only bundle the protected view shows Edit and Delete disabled, w
     page,
     `/library/files?${new URLSearchParams({ bundle: "vendor", path: "env", file: "env/ro.env", open: "1" })}`,
   );
-  for (const name of ["Edit", "Delete file…"]) {
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  for (const name of ["Delete file…", "Edit"]) {
     const control = page.getByRole("button", { name, exact: true });
     await expect(control).toHaveAttribute("aria-disabled", "true");
+    await expect(control).toHaveAccessibleDescription(reason);
     await control.click({ force: true });
   }
-  await expect(page.getByText(reason)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "File contents", exact: true })).toHaveCount(0);
 });

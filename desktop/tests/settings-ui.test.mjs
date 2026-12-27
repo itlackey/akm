@@ -23,6 +23,11 @@ async function session(t, options) {
   return { server, page, errors };
 }
 const said = (page, text) => page.getByRole("status").filter({ hasText: text });
+/** One of the actions a detail page keeps under More. */
+async function more(page, name) {
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name, exact: true }).click();
+}
 
 test("Bundles: a row each, one bundle on its own page, and add, update, rename and remove from there", {
   timeout: 240000,
@@ -48,12 +53,41 @@ test("Bundles: a row each, one bundle on its own page, and add, update, rename a
   // Add: a form of its own; the new bundle is a row, and nothing else on the page moved.
   await page.getByRole("link", { name: "Add bundle" }).click();
   await expect(page.getByRole("heading", { name: "Add a bundle" })).toBeFocused();
-  await page.getByLabel("Location").fill(path.join(server.root, "not-there"));
-  await page.getByRole("button", { name: "Add bundle" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "The bundle was not added" })).toBeVisible();
-  await expect(page.getByLabel("Location")).toHaveValue(/not-there$/);
-  await page.getByLabel("Location").fill(path.join(server.root, notes));
-  await page.getByRole("button", { name: "Add bundle" }).click();
+  // What is wrong is said at the field, which has the focus and keeps what was typed.
+  const location = page.getByLabel("Location");
+  const add = page.getByRole("button", { name: "Add bundle" });
+  await add.click();
+  await expect(location).toBeFocused();
+  await expect(location).toHaveAccessibleDescription(/Enter a location\.$/);
+  await location.fill(path.join(server.root, "not-there"));
+  await add.click();
+  await expect(location).toBeFocused();
+  await expect(location).toHaveAccessibleDescription(/There is no folder at .*not-there\.$/);
+  await expect(location).toHaveAttribute("aria-invalid", "true");
+  await expect(location).toHaveValue(/not-there$/);
+  // The home folder's sign works without a shell.
+  await location.fill("~/not-there");
+  await expect(location).not.toHaveAttribute("aria-invalid");
+  await add.click();
+  await expect(location).toHaveAccessibleDescription(
+    `A folder, a Git address, an npm package or a website. Browse folders opens only in the AKM Desktop app. There is no folder at ${path.join(server.root, "home", "not-there")}.`,
+  );
+  // akm can always change a folder on this computer, so the box shows it; for an address the person chooses.
+  const change = page.getByRole("checkbox", { name: "akm can change files in this bundle" });
+  await expect(change).toBeChecked();
+  await expect(change).toBeDisabled();
+  await location.fill("github:synthetic/repository");
+  await expect(change).not.toBeChecked();
+  await expect(change).toBeEnabled();
+  await location.fill(path.join(server.root, notes));
+  await page.getByLabel("Name (optional)").fill("shared");
+  await add.click();
+  await expect(page.getByLabel("Name (optional)")).toBeFocused();
+  await expect(page.getByLabel("Name (optional)")).toHaveAccessibleDescription(
+    /A bundle called “shared” already exists\.$/,
+  );
+  await page.getByLabel("Name (optional)").fill("");
+  await add.click();
   await expect(said(page, `Bundle “${notes}” added`)).toBeVisible();
   await expect(page).toHaveURL(/\/settings\/bundles$/);
 
@@ -68,27 +102,33 @@ test("Bundles: a row each, one bundle on its own page, and add, update, rename a
   await expect(table).toHaveCount(0);
   await expect(page.getByRole("main").getByText("personal", { exact: true })).toHaveCount(0);
 
-  // Update has an answer, and what cannot be saved yet is not offered.
-  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
-  await page.getByRole("button", { name: "Update", exact: true }).click();
+  // Update has an answer.
+  await more(page, "Update");
   await expect(said(page, `Bundle “${notes}” updated`)).toBeVisible();
 
-  // Rename: first what it changes, then the rename; the page follows the name.
-  await page.getByRole("button", { name: "Rename…" }).click();
-  await expect(page.getByLabel("New name")).toBeFocused();
-  await expect(page.getByRole("button", { name: "Preview rename" })).toBeDisabled();
-  await page.getByLabel("New name").fill("journal");
-  await page.getByRole("button", { name: "Preview rename" }).click();
-  await expect(page.getByText(`1 asset will move from ${notes} to journal.`)).toBeVisible();
-  assert.ok((await configOf(server)).bundles[notes], "a preview writes nothing");
-  await page.getByRole("button", { name: "Rename bundle" }).click();
+  // Edit: nothing to save yet, a name that is taken is said at the name, and a rename first says what it changes.
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("heading", { name: `Edit ${notes}` })).toBeFocused();
+  const save = page.getByRole("button", { name: "Save changes" });
+  const name = page.getByLabel("Name", { exact: true });
+  await expect(save).toBeDisabled();
+  await name.fill("shared");
+  await save.click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription(/already/);
+  await name.fill("journal");
+  await save.click();
+  const rename = page.getByRole("dialog", { name: `Rename ${notes} to journal?` });
+  await expect(rename).toContainText(`1 asset will move from ${notes} to journal.`);
+  assert.ok((await configOf(server)).bundles[notes], "nothing is written before the answer");
+  await rename.getByRole("button", { name: "Rename bundle" }).click();
   await expect(said(page, `Bundle “${notes}” renamed to “journal”`)).toBeVisible();
   await expect(page).toHaveURL(/manage=journal$/);
   await expect(page.getByRole("heading", { name: "journal", exact: true })).toBeVisible();
   assert.equal((await configOf(server)).bundles[notes], undefined);
 
   // Remove: asks first, and says that the files stay.
-  await page.getByRole("button", { name: "Remove…" }).click();
+  await more(page, "Remove bundle…");
   const dialog = page.getByRole("dialog", { name: "Remove journal?" });
   await expect(dialog).toContainText("Your files stay where they are.");
   await dialog.getByRole("button", { name: "Remove bundle" }).click();
@@ -98,7 +138,7 @@ test("Bundles: a row each, one bundle on its own page, and add, update, rename a
   assert.match(await readFile(path.join(server.root, notes, "knowledge/first.md"), "utf8"), /First note/);
 
   // The default bundle cannot be turned off here, and says what to do; an unknown name says so.
-  await page.goto(`${server.origin}/settings/bundles?manage=personal`);
+  await page.goto(`${server.origin}/settings/bundles?manage=personal&edit`);
   const uses = page.getByRole("checkbox", { name: "akm uses this bundle" });
   await expect(uses).toBeDisabled();
   await expect(uses).toHaveAccessibleDescription(/Choose another one before you turn it off/);
@@ -107,13 +147,28 @@ test("Bundles: a row each, one bundle on its own page, and add, update, rename a
   assert.deepEqual(errors, []);
 });
 
+test("Bundles: in the app, Browse folders fills the location", { timeout: 60000 }, async (t) => {
+  const server = await launchFixture();
+  t.after(() => server.stop());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await (await browser.newContext({ userAgent: "Synthetic Electron/1.0.0" })).newPage();
+  await page.route("**/api/desktop/pick-folder", (route) =>
+    route.fulfill({ json: { ok: true, data: { path: "/synthetic/notes" } } }),
+  );
+  await open(page, server, "/settings/bundles?add");
+  await page.getByRole("button", { name: "Browse folders…" }).click();
+  await expect(page.getByLabel("Location")).toHaveValue("/synthetic/notes");
+  await expect(page.getByLabel("Location")).toBeFocused();
+});
+
 test("Bundles: a library without an index says so and can be indexed from there", { timeout: 120000 }, async (t) => {
   const { server, page } = await session(t, {
     configureFixture: async (fixture) => rm(path.join(fixture.env.AKM_DATA_DIR, "index.db"), { force: true }),
   });
   await open(page, server, "/settings/bundles");
   await expect(page.getByText("Search is not working")).toBeVisible();
-  await page.getByRole("button", { name: "Index the library" }).click();
+  await page.getByRole("button", { name: "Refresh the index" }).click();
   await expect(said(page, /assets indexed/)).toBeVisible();
   await expect(page.getByText("Search is not working")).toHaveCount(0);
 });
@@ -137,7 +192,7 @@ test("Configuration: a group is saved alone, the edits of the others stay, and t
   await page.getByLabel("Detail").selectOption("full");
   await page.getByRole("link", { name: "Bundles", exact: true }).click();
   await expect(page.locator("#configured-bundles")).toBeVisible();
-  await page.getByRole("link", { name: "Configuration", exact: true }).click();
+  await page.getByRole("link", { name: /^Configuration/ }).click();
   await sections.getByRole("link", { name: "Command output" }).click();
   await expect(page.getByLabel("Detail")).toHaveValue("full");
   await save.click();
@@ -155,6 +210,16 @@ test("Configuration: a group is saved alone, the edits of the others stay, and t
   await expect.poll(async () => (await configOf(server)).feedback?.requireReason).toBe(false);
   config = await configOf(server);
   assert.equal(config.archiveRetentionDays, undefined);
+
+  // A value akm refuses is said at its field, in words, and only until it is changed.
+  const days = page.getByLabel("Archive undecided changes after (days)");
+  await days.fill("-1");
+  await save.click();
+  await expect(days).toBeFocused();
+  await expect(days).toHaveAccessibleDescription(/Enter 0 or more\.$/);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await days.fill("");
+  await expect(days).not.toHaveAttribute("aria-invalid");
 
   // Advanced: every setting in use is a closed list, and nothing on the page is wider than it.
   await sections.getByRole("link", { name: "Advanced" }).click();
@@ -179,8 +244,9 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
 }, async (t) => {
   const { server, page, errors } = await session(t);
   const sections = page.getByRole("navigation", { name: "Configuration sections" });
-  const tab = (name) =>
-    page.getByRole("navigation", { name: "Settings views" }).getByRole("link", { name, exact: true });
+  const tabs = page.getByRole("navigation", { name: "Settings views" });
+  // The name, and nothing else but the dot's words, so a tab that waits for a save is found too.
+  const tab = (name) => tabs.getByRole("link", { name: new RegExp(`^${name}( ?unsaved changes)?$`) });
   const main = page.getByRole("navigation", { name: "Primary navigation" });
   const question = page.getByRole("dialog", { name: "Discard unsaved changes?" });
   const days = page.getByLabel("Archive undecided changes after (days)");
@@ -189,22 +255,25 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await main.getByRole("link", { name: "Settings" }).click();
   await tab("Configuration").click();
   await days.fill("30");
-  await sections.getByRole("link", { name: "Search model" }).click();
+  await sections.getByRole("link", { name: "Semantic search" }).click();
+  await page.getByRole("checkbox", { name: "Use semantic search" }).check();
   await page.getByLabel("Where the model runs").selectOption({ label: "Another endpoint" });
   await page.getByLabel("Model", { exact: true }).fill("synthetic-model");
   await sections.getByRole("link", { name: "Advanced" }).click();
   await page.getByLabel("Key", { exact: true }).fill("improve.enabled");
 
   // Another group and another part of Settings lose nothing, so nothing is asked, and each group says it has changes.
+  // So does the tab, where nothing of the form is on the page.
   await tab("Software").click();
+  await expect(tabs.getByRole("link", { name: /^Configuration ?unsaved changes$/ })).toBeVisible();
   await expect(page.locator(".software")).toBeVisible();
   await tab("Configuration").click();
   await expect(question).toHaveCount(0);
   await expect(days).toHaveValue("30");
-  for (const name of ["Library defaults", "Search model", "Advanced"])
+  for (const name of ["Library defaults", "Semantic search", "Advanced"])
     await expect(sections.getByRole("link", { name: new RegExp(`^${name}.*unsaved change`) })).toBeVisible();
   await expect(sections.getByRole("link", { name: "Usage reports", exact: true })).toBeVisible();
-  await sections.getByRole("link", { name: /^Search model/ }).click();
+  await sections.getByRole("link", { name: /^Semantic search/ }).click();
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("synthetic-model");
   await sections.getByRole("link", { name: /^Advanced/ }).click();
   await expect(page.getByLabel("Key", { exact: true })).toHaveValue("improve.enabled");
@@ -212,8 +281,7 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("combobox", { name: "Section", exact: true }).locator("option")).toHaveText([
     "Library defaults (unsaved)",
-    "Search",
-    "Search model (unsaved)",
+    "Semantic search (unsaved)",
     "Command output",
     "Usage reports",
     "Advanced (unsaved)",
@@ -235,6 +303,7 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await expect(page).toHaveURL(/\/library\//);
   await main.getByRole("link", { name: "Settings" }).click();
   await expect(days).toHaveValue("");
+  await expect(tabs.getByRole("link", { name: "Configuration", exact: true })).toBeVisible();
   assert.deepEqual(await configOf(server), before, "nothing was saved on the way");
 
   // Saved changes are not asked about.
@@ -245,32 +314,41 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await expect(page).toHaveURL(/\/library\//);
   await expect(question).toHaveCount(0);
 
-  // A bundle's form ends with its page: every way out asks, Back included, and a rename waits for the save.
+  // A bundle's form ends with its page: every way out asks, Back included, and its own name is part of the form.
   await page.goto(`${server.origin}/settings/bundles`);
   await page.getByRole("link", { name: "shared", exact: true }).click();
   const files = page.getByRole("checkbox", { name: "akm can change files in this bundle" });
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
   await files.uncheck();
-  const rename = page.getByRole("button", { name: "Rename…" });
-  await expect(rename).toBeDisabled();
-  await expect(rename).toHaveAccessibleDescription("Save your changes above first.");
+  await page.getByLabel("Name", { exact: true }).fill("renamed");
+  await expect(page.getByText("2 unsaved changes", { exact: true })).toBeVisible();
   await tab("Configuration").click();
   await expect(question).toContainText("Your changes to “shared” have not been saved.");
   await question.getByRole("button", { name: "Keep editing" }).click();
   await page.goBack();
   await expect(question).toBeVisible();
   await question.getByRole("button", { name: "Keep editing" }).click();
-  await expect(page).toHaveURL(/manage=shared$/);
+  await expect(page).toHaveURL(/manage=shared&edit$/);
   await expect(files).not.toBeChecked();
   await page.goBack();
   await question.getByRole("button", { name: "Discard changes" }).click();
-  await expect(page).toHaveURL(/\/settings\/bundles$/);
+  await expect(page).toHaveURL(/manage=shared$/);
   assert.equal((await configOf(server)).bundles.shared.writable, true);
-  await page.getByRole("link", { name: "shared", exact: true }).click();
+  // Both changes at once: the settings, then the name, with no question about what is being saved.
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
   await files.uncheck();
-  await page.getByRole("button", { name: "Remove…" }).click();
-  await page.getByRole("dialog", { name: "Remove shared?" }).getByRole("button", { name: "Remove bundle" }).click();
-  await expect(said(page, "Bundle “shared” removed")).toBeVisible();
-  await expect(question, "what was removed has no changes to lose").toHaveCount(0);
+  await page.getByLabel("Name", { exact: true }).fill("renamed");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page
+    .getByRole("dialog", { name: "Rename shared to renamed?" })
+    .getByRole("button", { name: "Rename bundle" })
+    .click();
+  await expect(said(page, "Bundle “shared” renamed to “renamed”")).toBeVisible();
+  await expect(page).toHaveURL(/manage=renamed$/);
+  await expect(question, "what was saved has no changes to lose").toHaveCount(0);
+  const { bundles } = await configOf(server);
+  assert.deepEqual([bundles.shared, bundles.renamed.writable], [undefined, false]);
+  await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Bundles" }).click();
 
   // The form for a new bundle, too.
   await page.getByRole("link", { name: "Add bundle" }).click();
@@ -282,13 +360,60 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   assert.deepEqual(errors, []);
 });
 
+test("Semantic search: the link where it is missing leads to its switch, and the page says what is left to do", {
+  timeout: 120000,
+}, async (t) => {
+  const { server, page, errors } = await session(t);
+  await page.route("**/api/asset/related?*", (route) =>
+    route.fulfill({ json: { ok: true, data: { available: false, matches: [] } } }),
+  );
+  await open(page, server, `/library/search?ref=${encodeURIComponent(server.refs.document)}&view=related`);
+  await page.getByRole("button", { name: "Find similar" }).click();
+  await page.getByRole("link", { name: "Set up semantic search" }).click();
+  await expect(page.getByRole("heading", { name: "Semantic search", exact: true })).toBeFocused();
+  await expect(page.getByLabel("Where the model runs")).toHaveCount(0);
+  const save = page.getByRole("button", { name: "Save changes" });
+  await expect(save).toBeDisabled();
+
+  // A model that is not complete is not saved, and says so at the field.
+  await page.getByRole("checkbox", { name: "Use semantic search" }).check();
+  await page.getByLabel("Where the model runs").selectOption({ label: "Another endpoint" });
+  await save.click();
+  await expect(page.getByLabel("Model", { exact: true })).toHaveAccessibleDescription("Enter the model's name.");
+  assert.equal((await configOf(server)).semanticSearchMode, "off");
+
+  // The switch and the model are saved at once. Nothing is in semantic search until the index is refreshed.
+  await page.getByLabel("Endpoint").fill("http://127.0.0.1:9/v1");
+  await page.getByLabel("Model", { exact: true }).fill("synthetic-embed");
+  await save.click();
+  await expect(said(page, "Settings saved")).toBeVisible();
+  let config = await configOf(server);
+  assert.equal(config.semanticSearchMode, "auto");
+  assert.equal(config.embedding.model, "synthetic-embed");
+  await expect(page.getByText("Search still uses words alone")).toBeVisible();
+
+  // Nothing answers at that address: the refresh ends, and the page says that semantic search does not work.
+  await page.getByRole("button", { name: "Refresh the index" }).click();
+  await expect(page.getByText("Semantic search is not working")).toBeVisible({ timeout: 60000 });
+
+  // Off is one setting: the model stays for the next time.
+  await page.getByRole("checkbox", { name: "Use semantic search" }).uncheck();
+  await save.click();
+  await expect(page.getByText("Semantic search is not working")).toHaveCount(0);
+  config = await configOf(server);
+  assert.equal(config.semanticSearchMode, "off");
+  assert.equal(config.embedding.model, "synthetic-embed");
+  assert.deepEqual(errors, []);
+});
+
 test("Configuration: the address of every section opens it", { timeout: 60000 }, async (t) => {
   const { server, page } = await session(t);
   await open(page, server, "/settings/config");
   for (const [id, name] of [
     ["library-settings", "Library defaults"],
-    ["search-settings", "Search"],
-    ["embedding-settings", "Search model"],
+    ["search-settings", "Semantic search"],
+    // The search model had a section of its own.
+    ["embedding-settings", "Semantic search"],
     ["output-settings", "Command output"],
     ["usage-report-settings", "Usage reports"],
     ["advanced-settings", "Advanced"],

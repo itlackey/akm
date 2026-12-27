@@ -56,11 +56,13 @@ Until there is a library, the app opens on Setup, and the sections that need a l
   links: see [visualizations](docs/visualizations.md).
 - **Settings:** full bundle management and grouped, validated settings with
   scoped saves. Changing one settings group does not discard another's edits.
-  Each bundle has a page of its own: what it holds, its two settings, and Rename, Update and Remove. A rename does not move its folder.
-  **Configuration → Search model** sets the embedding model for semantic search: the built-in embedder (where akm
+  Each bundle has a page of its own that says what it holds, with **Edit** (its name and two settings) and, under
+  **More**, Update and Remove. A rename does not move its folder.
+  **Configuration → Semantic search** turns it on or off and sets its embedding model: the built-in embedder (where akm
   offers it), a model served by the default connection, or a remote endpoint with its model and key, saved as `akm setup` saves them. A
   `$VAR` key is written as the block's `apiKey`; a typed key goes to `credentials.json` for that endpoint and is never
-  shown again. Changing the model makes the next `akm index` embed each entry again.
+  shown again. Changing the model makes the next `akm index` embed each entry again; **Refresh the index**, there and on
+  Bundles, runs it.
   **Software** manages the host CLI and harness plugins.
 
 Writes use AKM's normal policy: a Git-backed bundle may commit and push changes.
@@ -253,9 +255,10 @@ docker run -p 4444:4444 -e AKM_WEB_SECRET my-image akm-web --host 0.0.0.0 --port
 ##### Sessions
 
 The login form posts the secret in the request body and receives a session: a random identifier in an `HttpOnly`,
-host-only cookie. The secret is never in a cookie. Sessions are kept in memory, in a bounded table, and end after 8
-hours without use, on logout (the "Log out" button in the page's top bar, which calls `POST /api/session/logout`), or when the server
-restarts. "Log out" is shown only to a person with a session cookie, not in AKM Desktop or behind a proxy that sends the
+host-only cookie. The secret is never in a cookie. The page that was asked for opens after the login.
+
+Sessions are kept in memory, in a bounded table, and end after 8 hours without use, on logout (the "Log out" button in the page's
+top bar, which calls `POST /api/session/logout`), or when the server restarts. "Log out" is shown only to a person with a session cookie, not in AKM Desktop or behind a proxy that sends the
 header. Logout ends your own session only; there is no way to end someone else's short of a restart. The lifetimes are
 constants, not settings: 8 hours without use for a session, 60 seconds and one use for a login link. The cookie name carries the port, so two instances on one host do not share
 sessions.

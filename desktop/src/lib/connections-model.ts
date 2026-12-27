@@ -292,6 +292,14 @@ export function deletionImpact(
   };
 }
 
+/** What a setting that names a connection uses it for, in words; "" for one Desktop does not know. */
+export function usedFor(key: string): string {
+  if (key === "improve.connection") return "Improve runs";
+  if (key === "improve.qualityGate.connection") return "Quality checks of improve runs";
+  const step = /^improve\.processes\.([^.]+)\.connection$/.exec(key)?.[1];
+  return step ? `The ${step} step of improve runs` : "";
+}
+
 /** The default connection first, then the others in the order they were configured. */
 export function defaultFirst<T extends { name: string }>(rows: T[], defaultName: string | null): T[] {
   return [...rows].sort((a, b) => Number(b.name === defaultName) - Number(a.name === defaultName));

@@ -8,9 +8,11 @@
   import { onMount } from "svelte";
   import { api, appHref } from "./client";
   import Icon from "./Icon.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
+  import MoreMenu from "./ui/MoreMenu.svelte";
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
@@ -26,7 +28,15 @@
     type ProjectRow,
   } from "./projects-model";
 
-  let { row }: { row: ProjectRow } = $props();
+  let {
+    row,
+    remove,
+  }: {
+    row: ProjectRow;
+    /** Throws when the removal failed. */
+    remove: () => Promise<void>;
+  } = $props();
+  let removing = $state(false);
   const entry = $derived(row.entry);
   const editHref = $derived(appHref(`/projects/${encodeURIComponent(row.name)}/edit`));
 
@@ -76,9 +86,20 @@
 
 <PageHeader title={row.name} id="project-title" crumbs={[{ label: "Projects", href: appHref("/projects") }]}>
   {#snippet actions()}
-    <a class="btn" class:btn-secondary={!shutOut} href={editHref}><Icon name="edit" /> Edit project</a>
     {#if overview && counts?.eligible !== 0}<a class="btn" href={appHref(projectAssetsHref(row.name))}>Browse assets</a
       >{/if}
+    <a class="btn btn-secondary" href={editHref}><Icon name="edit" />Edit</a>
+    <MoreMenu label="Project actions">
+      <button
+        type="button"
+        class="btn-delete"
+        aria-disabled={!!row.inherited}
+        aria-describedby={row.inherited ? "project-remove-reason" : undefined}
+        onclick={() => !row.inherited && (removing = true)}>Remove project…</button
+      >{#if row.inherited}<span class="menu-reason" id="project-remove-reason"
+          >Remove it from the config file that has it.</span
+        >{/if}
+    </MoreMenu>
   {/snippet}
   {#if row.inherited}<span>From a config file this one extends</span>{/if}
 </PageHeader>
@@ -160,7 +181,7 @@
               <td class="num">
                 {#if !bundle.configured}<a href={appHref("/settings/bundles?add")}>Add {bundle.name}</a>
                 {:else if !bundle.enabled}<a
-                    href={appHref(`/settings/bundles?manage=${encodeURIComponent(bundle.name)}`)}
+                    href={appHref(`/settings/bundles?manage=${encodeURIComponent(bundle.name)}&edit`)}
                     >Turn on {bundle.name}</a
                   >
                 {:else}{assets(bundle)}{/if}
@@ -176,6 +197,17 @@
         >
       </p>{/if}{/if}
 </section>
+
+<ConfirmDialog
+  bind:open={removing}
+  title={`Remove project “${row.name}”?`}
+  confirm="Remove project"
+  cancel="Keep project"
+  danger
+  onconfirm={remove}
+>
+  <p>Its bundles and assets stay as they are.</p>
+</ConfirmDialog>
 
 <style>
   section {

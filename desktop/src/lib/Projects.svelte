@@ -138,7 +138,6 @@
       {failure}
       cancelHref="/projects"
       save={(body, saved) => save(body, saved)}
-      remove={async () => {}}
     />
   {:else if view === "missing"}
     <PageHeader title="Project not found" crumbs={[all]} />
@@ -154,10 +153,9 @@
         {failure}
         cancelHref={`/projects/${enc(row.name)}`}
         save={(body, saved) => save(body, saved)}
-        {remove}
       />{/key}
   {:else if row}
-    <ProjectOverview {row} />
+    <ProjectOverview {row} {remove} />
   {/if}
 </div>
 
