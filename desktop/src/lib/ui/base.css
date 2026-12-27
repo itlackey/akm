@@ -169,8 +169,25 @@
     font-weight: var(--weight-medium);
   }
 
+  /* The first and the last column stand on the page's edges, as the title does. */
+  :is(th, td):first-child {
+    padding-inline-start: 0;
+  }
+
+  :is(th, td):last-child {
+    padding-inline-end: 0;
+  }
+
+  /* A row is as tall as a thumb needs. */
+  @media (width < 48rem) {
+    :where(tbody) :is(th, td) {
+      padding-block: var(--space-3);
+    }
+  }
+
   thead th {
     color: var(--muted);
+    font-size: var(--text-xs);
     white-space: nowrap;
   }
 
@@ -183,7 +200,8 @@
     --control-height: var(--control-height-small);
   }
 
-  :where(td, th) a {
+  /* What opens the row's item. */
+  :where(td, th, .row-list) a {
     font-weight: var(--weight-medium);
     text-decoration: none;
     &:hover {

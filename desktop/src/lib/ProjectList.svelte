@@ -42,7 +42,7 @@
                 ><a href={appHref(`/projects/${encodeURIComponent(name)}`)}>{name}</a>
                 {#if inherited}<span class="badge">Inherited</span>{/if}</span
               >
-              <span class="folder small"
+              <span class="row-more"
                 >{#if folder}<span class="mono">{folder}</span
                   >{#if more.length}{` and ${plural(more.length, "more folder")}`}{/if}{:else}No folder{/if}</span
               >
@@ -55,12 +55,6 @@
   </div>{/if}
 
 <style>
-  .folder {
-    display: block;
-    color: var(--muted);
-    font-weight: normal;
-    overflow-wrap: anywhere;
-  }
   td {
     inline-size: 45%;
   }

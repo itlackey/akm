@@ -947,28 +947,23 @@
     height: 32px;
     font-size: var(--text-s);
   }
-  .folder-table th {
-    font-size: var(--text-xs);
-    padding: var(--space-2) var(--space-3);
-    background: none;
-    color: var(--muted);
-  }
   .folder-table td {
     position: relative;
-    font-size: var(--text-xs);
-    padding: 2px var(--space-3);
+    padding-block: 2px;
     vertical-align: middle;
-    border-bottom-color: var(--border);
   }
-  .folder-table td:first-child,
-  .folder-table th:first-child {
-    padding-left: 0;
+  .folder-table tbody tr {
+    --fill: transparent;
+    background: var(--fill);
+    box-shadow:
+      calc(-1 * var(--space-3)) 0 var(--fill),
+      var(--space-3) 0 var(--fill);
   }
   .folder-table tbody tr:hover {
-    background: var(--surface-2);
+    --fill: var(--surface-2);
   }
-  .folder-table tr.selected {
-    background: var(--accent-bg);
+  .folder-table tbody tr.selected {
+    --fill: var(--accent-bg);
   }
   .entry-name {
     display: flex;
@@ -983,9 +978,7 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--text);
-    font-size: var(--text-s);
-    font-weight: var(--weight-medium);
+    color: var(--link);
     text-align: left;
     overflow-wrap: anywhere;
   }
@@ -994,7 +987,7 @@
     min-width: 0;
   }
   .file-link:hover {
-    color: var(--accent);
+    text-decoration: underline;
   }
   .mobile-control {
     display: none;

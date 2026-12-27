@@ -31,8 +31,13 @@ colours come from the tokens in [theming.md](theming.md).
 
 Classes, from `components.css` and `utilities.css`: buttons are filled by default, then `.btn-secondary`, `.btn-quiet`,
 `.btn-link`, `.btn-delete` (starts a deletion) and `.btn-danger` (confirms one); `.btn-row` and `.toolbar` line controls up;
-`.badge` is for exceptions; `.card`, `.kv` (names and values), `.field`, `.table-wrap`, `.num` (numbers in a table), `.muted`,
+`.badge` is for exceptions; `.card`, `.kv` (names and values), `.field`, `.num` (numbers in a table), `.muted`,
 `.small`, `.mono`, `.sr-only` and `.sr-only-phone` (words a phone has no room for).
+
+Every list and table draws its rows alike. A list is `ul.row-list`, a table stands in `.table-wrap`: the words start on the
+page's edge, and the fill under the pointer reaches 12px past them on both sides. A title that opens something is a link
+(14/500, accent), its second line is `.row-more` (14/400, muted), a fact at the end of a row and a column heading are 12px and
+muted, and a value in a column is 14px.
 
 The save bar of a long form is `.settings-footer.sticky-footer`. A part that sticks or scrolls into view keeps clear of the
 bars with `--top-inset` and `--bottom-inset`.

@@ -110,10 +110,10 @@
     </form>
     {#if searchError}<ErrorBlock title="The search did not run" error={searchError} />{/if}
     {#if hits?.length}
-      <ul class="hits plain" aria-label="Search results" {@attach rowLinks}>
+      <ul class="hits row-list" aria-label="Search results" {@attach rowLinks}>
         {#each hits as hit}<li>
             <a href={appHref(`/library/asset?ref=${encodeURIComponent(hit.ref)}`)}>{title(hit)}</a>
-            <span class="muted small mono">{hit.ref}</span>
+            <span class="row-more">{hit.ref}</span>
           </li>{/each}
       </ul>
     {:else if hits}<p class="muted" role="status">
@@ -123,7 +123,7 @@
     <h3>Ask your agent</h3>
     {#if connected.length}
       <p>Paste this into a new session. When the search reaches akm, it shows here.</p>
-      <ul class="plain prompts">
+      <ul class="row-list prompts">
         {#each connected as card (card.id)}
           {@const prompt = checkPrompt(card.id, query)}
           <li>
@@ -164,8 +164,6 @@
     margin-block: var(--space-3) 0;
     & li {
       display: grid;
-      padding: var(--space-2);
-      border-radius: var(--radius-small);
       overflow-wrap: anywhere;
     }
   }
@@ -179,8 +177,6 @@
       grid-template-columns: 8rem minmax(0, 1fr) auto;
       gap: var(--space-2) var(--space-3);
       align-items: center;
-      padding-block: var(--space-2);
-      border-block-end: 1px solid var(--border);
     }
     & code {
       overflow-wrap: anywhere;

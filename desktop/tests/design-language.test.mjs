@@ -9,7 +9,7 @@ import path from "node:path";
 import test from "node:test";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect } from "@playwright/test";
-import { launchFixture, tabStops } from "./support.mjs";
+import { launchFixture, projectsAndConnections, tabStops } from "./support.mjs";
 
 // Visual judgement still needs screenshots. These checks prevent specific
 // regressions: noisy control chrome, font-glyph icons, and an oversized shell.
@@ -81,6 +81,62 @@ test("desktop chrome and action groups share one readable control language", { t
       assert.ok(!/mono/i.test(label.font));
     }
   }
+});
+
+// One row design: the words of every list and table start where the page's title does, the fill under the pointer
+// passes them by the same space on both sides, and what opens an item looks the same on every page.
+test("every list draws its rows alike", { timeout: 120000 }, async (t) => {
+  const app = await launchFixture({
+    proposals: true,
+    metrics: true,
+    git: true,
+    configureFixture: projectsAndConnections,
+  });
+  t.after(() => app.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const misses = [{ query: "restore a phone", count: 2, lastAt: new Date().toISOString() }];
+  await page.route("**/api/search/misses?*", (route) =>
+    route.fulfill({ json: { ok: true, data: { available: true, searches: 9, foundNothing: 2, misses } } }),
+  );
+  await page.goto(app.url);
+  await expect(page.locator(".home-attention")).toBeVisible();
+  for (const [route, row] of [
+    ["/", ".home-changes > li"],
+    ["/library/search", ".search-result"],
+    ["/library/search?tab=misses", "tbody > tr"],
+    ["/projects", "tbody > tr"],
+    ["/activity/runs", "tbody > tr"],
+    ["/activity/insights", "[data-opens] tbody > tr"],
+    ["/settings/bundles", "tbody > tr"],
+    ["/settings/connections", "tbody > tr"],
+  ])
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${app.origin}${route}`);
+      const first = page.locator(`main ${row}`).first();
+      await expect(first, route).toBeVisible();
+      await first.hover();
+      const drawn = await first.evaluate((e) => {
+        const link = getComputedStyle(e.querySelector("a[href]"));
+        const title = document.querySelector("main h1").getBoundingClientRect();
+        const words = document.createRange();
+        words.selectNodeContents(e.querySelector("a[href]"));
+        return {
+          from: Math.round(words.getBoundingClientRect().left - title.left),
+          title: `${link.fontSize} ${link.fontWeight}`,
+          accent: link.color !== getComputedStyle(document.body).color,
+          fill: getComputedStyle(e).boxShadow.match(/-?\d+px 0px 0px 0px/g),
+          sideways: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      assert.deepEqual(
+        drawn,
+        { from: 0, title: "14px 500", accent: true, fill: ["-12px 0px 0px 0px", "12px 0px 0px 0px"], sideways: 0 },
+        `${route} at ${width}`,
+      );
+    }
 });
 
 // A knowledge document with a long title and an unbreakable token, for the headers that must wrap it.
