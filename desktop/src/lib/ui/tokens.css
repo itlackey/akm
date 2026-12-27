@@ -33,33 +33,35 @@
     --link: light-dark(#5936ad, #c9b4f6);
     --s1: light-dark(#2f64d0, #c4b5fd);
     --s4: light-dark(#be185d, #f472b6);
-    /* The library map's eight categorical slots, one set per scheme (light, dark), measured by tests/map-palette.test.mjs:
-       every pair is at least 25 apart (CIE76) for normal vision and for protan, deutan and tritan simulation, and every
-       slot is at least 3:1 against --bg. Slot 8 is the neutral "Other". The highlight is a ninth colour that is not a
-       category, and the map also marks highlighted assets by size, so colour is never the only cue. */
-    --map-1: light-dark(#cc7b01, #d55f00);
-    --map-2: light-dark(#8a7cff, #0174b2);
-    --map-3: light-dark(#059783, #0ddd60);
-    --map-4: light-dark(#8d9258, #f1ea3d);
-    --map-5: light-dark(#0245a0, #8b55f6);
-    --map-6: light-dark(#a13500, #b16d56);
-    --map-7: light-dark(#bc74c5, #795a69);
-    --map-8: light-dark(#383838, #a6a6a6);
-    --map-highlight: light-dark(#8c00ff, #cdffcd);
-    /* Replay's pulses, one colour per event kind (read, search hit, positive and negative feedback), measured by
-       tests/map-palette.test.mjs: at least 3:1 against --bg, at least 18 apart from each other and at least 13 from the
-       eight map colours (CIE76, all four kinds of vision). Pulses also differ in size, and the key names each. */
-    --pulse-read: light-dark(#00000f, #00a5c3);
-    --pulse-hit: light-dark(#e100e1, #f05aff);
-    --pulse-up: light-dark(#00782d, #e1ff69);
-    --pulse-down: light-dark(#f01e3c, #c60d29);
-    /* "Use" colouring: one hue in four steps, each step farther from --bg than the last (3.3, 5.2, 8 and 12 to 1), and a
-       quieter mark for "never shown" that stays visible but is fainter than every used step. */
+    /* The library map's eight categorical slots, one per asset type, measured by tests/map-palette.test.mjs: every pair is
+       at least 25 apart (CIE76) for normal vision and for protan, deutan and tritan simulation, every slot is at least
+       3:1 against --bg and --surface, and a slot keeps its hue in both schemes. Slot 8 is the neutral "Other". The
+       highlight is a ninth colour that is not a category, and the map also marks highlighted assets by size, so colour
+       is never the only cue. */
+    --map-1: light-dark(#cc7b01, #ffae02);
+    --map-2: light-dark(#8a7cff, #7c3cf2);
+    --map-3: light-dark(#059783, #3fcca8);
+    --map-4: light-dark(#8d9258, #818456);
+    --map-5: light-dark(#0245a0, #4970ce);
+    --map-6: light-dark(#a13500, #ce6416);
+    --map-7: light-dark(#bc74c5, #925288);
+    --map-8: light-dark(#383838, #f8f8ff);
+    --map-highlight: light-dark(#8c00ff, #dfacfe);
+    /* Replay's events, one colour per kind wherever the kind is shown (timeline, lists and rings on the points), measured
+       by the same test: at least 18 apart from each other, at least 3:1 against --bg and --surface, the same hue in both
+       schemes, and, for the four that ring an asset (read, search, helpful, not right), at least 13 from the types. */
+    --event-read: light-dark(#2371cc, #4ba0fd);
+    --event-search: light-dark(#99398b, #c86bb9);
+    --event-miss: light-dark(#560040, #ffbbfb);
+    --event-curate: light-dark(#433925, #bca508);
+    --event-helpful: light-dark(#01751e, #8fdf92);
+    --event-not-right: light-dark(#ef303b, #e62142);
+    --event-other: light-dark(#696969, #9c9c9c);
+    /* "Use" colouring: one hue in two steps, read earlier and read lately, the later the farther from --bg, and a quieter
+       mark for "not read" that stays visible but is fainter than both. */
     --use-0: light-dark(#cbcfd6, #3b404b);
     --use-1: light-dark(#4588e4, #1c60c1);
-    --use-2: light-dark(#1d65c9, #3d82e3);
-    --use-3: light-dark(#154a93, #76a7eb);
-    --use-4: light-dark(#0e3161, #afccf4);
+    --use-2: light-dark(#0e3161, #afccf4);
     /* The dimming behind a modal dialog, the same in both schemes. */
     --backdrop: rgb(0 0 0 / 0.4);
     --target-min: 24px;
