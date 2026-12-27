@@ -116,7 +116,7 @@
   form {
     display: grid;
     gap: var(--space-4);
-    max-inline-size: 40rem;
+    max-inline-size: var(--form-max);
   }
   :is(h2, h3, form > p, .btn-row) {
     margin: 0;

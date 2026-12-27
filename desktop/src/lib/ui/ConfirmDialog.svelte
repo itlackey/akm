@@ -107,7 +107,7 @@
 
 <style>
   .wide {
-    inline-size: 45rem;
+    inline-size: var(--form-max);
   }
   .btn-row {
     margin-block-start: var(--space-5);

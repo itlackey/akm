@@ -232,6 +232,7 @@
     max-width: var(--reading-max);
   }
   .sensitive-editor form {
+    max-inline-size: var(--form-max);
     display: grid;
     gap: var(--space-5);
   }

@@ -130,7 +130,7 @@
   form {
     display: grid;
     gap: var(--space-3);
-    max-inline-size: 40rem;
+    max-inline-size: var(--form-max);
   }
   .plan {
     margin: 0;

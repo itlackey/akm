@@ -125,6 +125,6 @@
 
 <style>
   form {
-    max-inline-size: 40rem;
+    max-inline-size: var(--form-max);
   }
 </style>

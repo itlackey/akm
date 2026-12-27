@@ -309,7 +309,7 @@
     gap: var(--space-5);
   }
   .project-form {
-    max-inline-size: 44rem;
+    max-inline-size: var(--form-max);
   }
   .fields {
     padding-block-start: var(--space-3);
