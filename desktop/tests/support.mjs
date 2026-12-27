@@ -147,10 +147,10 @@ function seedRunViews(fixture) {
           ...(detail ? { detail } : {}),
         }),
       );
-  const improve = (id, minutesAgo, ok, report, extra = {}) =>
+  const improve = (id, minutesAgo, ok, report, extra = {}, changed = null) =>
     db
       .prepare(
-        "INSERT INTO improve_runs (id, started_at, completed_at, bundle_id, scope_mode, ok, strategy, result_json) VALUES (?, ?, ?, ?, 'all', ?, 'default', ?)",
+        "INSERT INTO improve_runs (id, started_at, completed_at, bundle_id, scope_mode, ok, strategy, result_json, metrics_json) VALUES (?, ?, ?, ?, 'all', ?, 'default', ?, ?)",
       )
       .run(
         id,
@@ -159,17 +159,32 @@ function seedRunViews(fixture) {
         fixture.env.AKM_BUNDLE_DIR,
         ok ? 1 : 0,
         JSON.stringify({ ...(report ? { usageReport: report } : {}), ...extra }),
+        changed === null ? null : JSON.stringify({ acceptedCount: changed }),
       );
   try {
-    improve("synthetic-improve-a", 60 * 5, true, {
-      byProcessEngineModel: [
-        { process: "reflect", calls: 6, failures: 0 },
-        { process: "triage.judgment", calls: 3, failures: 0 },
-      ],
-    });
-    improve("synthetic-improve-b", 60 * 24 * 2, true, {
-      byProcessEngineModel: [{ process: "reflect", calls: 4, failures: 1 }],
-    });
+    improve(
+      "synthetic-improve-a",
+      60 * 5,
+      true,
+      {
+        byProcessEngineModel: [
+          { process: "reflect", calls: 6, failures: 0 },
+          { process: "triage.judgment", calls: 3, failures: 0 },
+        ],
+      },
+      {},
+      12,
+    );
+    improve(
+      "synthetic-improve-b",
+      60 * 24 * 2,
+      true,
+      {
+        byProcessEngineModel: [{ process: "reflect", calls: 4, failures: 1 }],
+      },
+      {},
+      0,
+    );
     improve(
       runViewIds.failedImprove,
       60 * 24 * 4,

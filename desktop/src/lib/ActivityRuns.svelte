@@ -161,16 +161,18 @@
           <caption>Runs, newest first</caption>
           <thead
             ><tr
-              ><th scope="col">Run</th><th scope="col" class="kind">Kind</th><th scope="col" class="result">Result</th
-              ><th scope="col" class="started">Started</th><th scope="col" class="num took">Took</th></tr
+              ><th scope="col">Run</th><th scope="col" class="kind">Kind</th><th scope="col">Result</th><th
+                scope="col"
+                class="started">Started</th
+              ><th scope="col" class="num took">Took</th></tr
             ></thead
           >
           <tbody
             >{#each rows.slice(0, runList.shown) as run (run.key)}<tr
                 ><th scope="row"
                   ><a href={appHref(run.href)} onclick={() => (runList.opened = run.href)}>{run.name}</a
-                  >{#if run.why}<span class="row-more why" title={run.why}>{run.why}</span>{/if}</th
-                ><td class="kind">{KIND_LABEL[run.kind]}</td><td class="result"
+                  >{#if run.more}<span class="row-more more" title={run.more}>{run.more}</span>{/if}</th
+                ><td class="kind">{KIND_LABEL[run.kind]}</td><td
                   ><Outcome outcome={run.outcome} /><span class="when"><Time value={run.startedAt} /></span></td
                 ><td class="started"><Time value={run.startedAt} /></td><td class="num took"
                   >{run.durationMs === null ? "" : duration(run.durationMs)}</td
@@ -221,59 +223,47 @@
     inline-size: 11rem;
   }
   .list {
+    /* The columns follow the room the list has, which larger text takes from it as a narrow window does. */
+    container-type: inline-size;
     transition: opacity 120ms;
   }
   .stale {
     opacity: 0.5;
   }
-  table {
-    table-layout: fixed;
+  /* The run has the room that the short columns leave. */
+  th:first-child {
+    inline-size: 100%;
   }
-  .kind {
-    inline-size: 8rem;
-  }
-  .result {
-    inline-size: 9rem;
-  }
-  .started {
-    inline-size: 10rem;
-  }
-  .took {
-    inline-size: 9rem;
+  td {
+    white-space: nowrap;
   }
   th a {
     overflow-wrap: anywhere;
   }
-  .why {
+  .more {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .when {
     display: none;
   }
-  @media (width < 48rem) {
-    /* A phone has two columns: the run, and how it ended with when. */
+  @container (width < 40rem) {
+    /* Two columns: the run, and how it ended with when. */
     .kind,
     .started,
     .took {
       display: none;
-    }
-    .result {
-      inline-size: 8rem;
     }
     .when {
       display: block;
       color: var(--muted);
       font-size: var(--text-s);
     }
-    .why {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-      line-clamp: 2;
-      white-space: normal;
-    }
+  }
+  @media (width < 48rem) {
     .name {
       flex: 1 1 100%;
     }

@@ -13,7 +13,7 @@
   import { duration, exactDate, number, plural } from "./format";
   import Icon from "./Icon.svelte";
   import Outcome from "./Outcome.svelte";
-  import { improveView, KIND_LABEL, type RunView, statusOutcome, taskView, workflowView } from "./run-model";
+  import { improveView, KIND_LABEL, refName, type RunView, statusOutcome, taskView, workflowView } from "./run-model";
   import { taskTimeline, type Timeline, workflowTimeline } from "./run-timeline";
   import RunTimeline from "./RunTimeline.svelte";
   import { runList } from "./state/runs.svelte";
@@ -102,14 +102,23 @@
     clearInterval(poll);
   });
 
-  /** The file that says what the run does: the workflow, or the task where its bundle was recorded. */
-  const source = $derived.by(() => {
-    if (!record) return null;
-    if ("run" in record) return { ref: record.run.workflowRef, label: "Open the workflow" };
-    if ("bundle" in record && record.bundle) return { ref: `${record.bundle}//tasks/${task}`, label: "Open the task" };
-    return null;
-  });
   const childRun = $derived(record && "detail" in record && record.detail?.runId ? record.detail.runId : "");
+  const asset = (ref: string) => `/library/asset?ref=${encodeURIComponent(ref)}`;
+  /** The files that say what the run does. A run from before akm recorded a task's bundle can only be looked for. */
+  const sources = $derived.by(() => {
+    if (!record) return [];
+    if ("run" in record) return [{ href: asset(record.run.workflowRef), label: "Open the workflow" }];
+    if (!("targetRef" in record)) return [];
+    const { bundle, targetKind, targetRef } = record;
+    return [
+      bundle
+        ? { href: asset(`${bundle}//tasks/${task}`), label: "Open the task" }
+        : { href: `/library/search?${new URLSearchParams({ q: task, type: "task" })}`, label: "Find the task" },
+      ...(!childRun && targetKind && targetRef?.includes("//")
+        ? [{ href: asset(targetRef), label: `Open the ${targetKind}` }]
+        : []),
+    ];
+  });
   const children = $derived(record && "children" in record ? record.children : []);
   const errors = $derived(record && "errors" in record ? record.errors : null);
   const triage = $derived(
@@ -155,15 +164,14 @@
         <h2>{view.failure.title}</h2>
         {#if view.failure.text}<p>{view.failure.text}</p>{/if}
         {#if view.failure.said}<pre class="said">{view.failure.said}</pre>{/if}
-        {#if childRun || view.failure.href || source}<div class="btn-row">
+        {#if childRun || view.failure.href || sources.length}<div class="btn-row">
             {#if childRun}<a class="btn btn-secondary" href={appHref(workflowRunHref(childRun))}
                 >Open the workflow run</a
               >{:else if view.failure.href}<a class="btn btn-secondary" href={appHref(view.failure.href)}
                 >{view.failure.action}</a
-              >{/if}{#if source}<a
-                class="btn btn-secondary"
-                href={appHref(`/library/asset?ref=${encodeURIComponent(source.ref)}`)}>{source.label}</a
-              >{/if}
+              >{/if}{#each sources as source (source.href)}<a class="btn btn-secondary" href={appHref(source.href)}
+                >{source.label}</a
+              >{/each}
           </div>{/if}
       </section>{:else if childRun}<p>
         <a href={appHref(workflowRunHref(childRun))}>Open the workflow run</a>
@@ -177,7 +185,8 @@
             <thead><tr><th scope="col">Asset</th><th scope="col">What akm recorded</th></tr></thead>
             <tbody
               >{#each errors.shown as row, index (index)}<tr
-                  ><th scope="row" class="wrap">{row.ref}</th><td class="wrap">{row.error}</td></tr
+                  ><th scope="row" class="wrap" title={row.ref}>{refName(row.ref)}</th><td class="wrap">{row.error}</td
+                  ></tr
                 >{/each}</tbody
             >
           </table>
@@ -234,7 +243,7 @@
             <caption>Model use</caption>
             <thead
               ><tr
-                ><th scope="col">{view.kind === "improve" ? "Part of improve" : "Agent or connection"}</th><th
+                ><th scope="col">{view.kind === "improve" ? "What it did" : "Agent or connection"}</th><th
                   scope="col"
                   class="num">Calls</th
                 ><th scope="col" class="num">Failed</th><th scope="col" class="num">Tokens</th></tr
@@ -243,7 +252,7 @@
             <tbody
               >{#each view.usage as row, index (index)}<tr
                   ><th scope="row" class="wrap"
-                    >{row.name}{#if row.detail}<span class="row-more">{row.detail}</span>{/if}</th
+                    >{row.name}{#each row.more as line (line)}<span class="row-more">{line}</span>{/each}</th
                   ><td class="num">{number(row.calls)}</td><td class="num">{number(row.failures)}</td><td class="num"
                     >{row.tokens}</td
                   ></tr
@@ -266,13 +275,13 @@
           <table {@attach rowLinks}>
             <caption>Other runs of this task, newest first</caption>
             <thead
-              ><tr><th scope="col">Started</th><th scope="col">Result</th><th scope="col" class="num took">Took</th></tr
+              ><tr><th scope="col">Started</th><th scope="col">Result</th><th scope="col" class="num">Took</th></tr
               ></thead
             >
             <tbody
               >{#each previous.slice(0, 5) as run (run.startedAt)}<tr
                   ><th scope="row"><a href={appHref(taskRunHref(task, run.startedAt))}>{clock(run.startedAt)}</a></th
-                  ><td><Outcome outcome={statusOutcome(run.status)} /></td><td class="num took"
+                  ><td><Outcome outcome={statusOutcome(run.status)} /></td><td class="num"
                     >{run.durationMs ? duration(run.durationMs) : ""}</td
                   ></tr
                 >{/each}</tbody
@@ -316,7 +325,7 @@
     align-items: center;
     gap: var(--space-3);
   }
-  .took {
+  .num {
     white-space: nowrap;
   }
   .all {

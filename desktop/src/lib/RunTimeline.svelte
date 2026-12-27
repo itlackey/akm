@@ -31,7 +31,7 @@
     <tbody
       >{#each timeline.rows.slice(0, shown) as row (row.key)}<tr class:part={row.part}
           ><th scope="row"
-            >{row.label}{#if row.note}<span class="note">{row.note}</span>{/if}</th
+            >{row.label}{#if row.note}<span class="row-more">{row.note}</span>{/if}</th
           ><td class="result"
             >{#if row.outcome}<Outcome outcome={row.outcome} />{:else}<span class="muted small">{row.word}</span
               >{/if}</td
@@ -54,32 +54,21 @@
 {#if timeline.rows.length > STEP}<ShowMore bind:shown total={timeline.rows.length} step={STEP} one="row" />{/if}
 
 <style>
-  table {
-    table-layout: fixed;
-  }
-  .result {
-    inline-size: 8rem;
-  }
-  .took {
-    inline-size: 6.5rem;
-    white-space: nowrap;
+  /* The step and the clock share the room that the short columns leave. */
+  th:first-child {
+    inline-size: 50%;
   }
   .clock {
-    inline-size: 45%;
+    inline-size: 50%;
   }
-  th[scope="row"] {
-    overflow-wrap: anywhere;
+  .result,
+  .took {
+    white-space: nowrap;
   }
   .axis {
     display: flex;
     justify-content: space-between;
     font-size: var(--text-xs);
-    font-weight: normal;
-  }
-  .note {
-    display: block;
-    color: var(--muted);
-    font-size: var(--text-s);
     font-weight: normal;
   }
   .part th {
@@ -112,13 +101,11 @@
     .clock {
       display: none;
     }
-  }
-  @media (width < 48rem) {
-    .result {
-      inline-size: 6.75rem;
+    th:first-child {
+      inline-size: 100%;
     }
     .took {
-      inline-size: 6.25rem;
+      padding-inline-end: 0;
     }
   }
 </style>

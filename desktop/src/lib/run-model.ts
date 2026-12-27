@@ -16,7 +16,7 @@ import type {
   TaskRun,
   WorkflowTrace,
 } from "./activity-types";
-import { agentLabel, number, plural } from "./format.ts";
+import { agentLabel, nameTitle, number, plural } from "./format.ts";
 
 export type Outcome = "completed" | "failed" | "waiting" | "running" | "unknown";
 export const OUTCOME_LABEL: Record<Outcome, string> = {
@@ -71,6 +71,19 @@ const CONNECTION =
   /^(spawn_failed|spawn_error|agent_failed|dispatch_error|task_dispatch_failed|provider_error|llm_rate_limit)$/;
 const connections = { href: "/settings/connections", action: "Open Connections" };
 
+/** What improve does in each of its parts, as akm names them in its records. */
+const PARTS: Record<string, string> = {
+  reflect: "Suggesting edits",
+  distill: "Writing lessons",
+  consolidate: "Merging memories",
+  "memory-inference": "Deriving memories",
+  "session-extraction": "Learning from sessions",
+  validation: "Checking suggested changes",
+  "triage.judgment": "Deciding on suggested changes",
+};
+/** The name of an asset in a run's record: "personal//memories/laptop-setup", or "memory:laptop-setup" in an old one. */
+export const refName = (ref: string): string => nameTitle(ref.split(/[/:]/).at(-1) ?? "") || ref;
+
 const firstLine = (text: string) => text.trim().split("\n", 1)[0];
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 const improveName = (scope: ImproveRun["scope"]) => (scope.value ? `Improve ${scope.value}` : "Improve run");
@@ -86,8 +99,8 @@ export interface RunRow {
   outcome: Outcome;
   startedAt: string;
   durationMs: number | null;
-  /** Why it failed, in one line; "" when it did not, or when the list is not told. */
-  why: string;
+  /** The line under its name: why it failed, or what an improve run changed; "" when akm recorded neither. */
+  more: string;
   href: string;
 }
 
@@ -96,6 +109,13 @@ function taskReason({ reason, exitCode, runId }: NonNullable<TaskRun["detail"]>)
   if (reason) return reasonWords(reason);
   if (runId) return "The workflow it ran failed";
   return exitCode == null ? "" : `It ended with exit code ${exitCode}`;
+}
+
+/** What sets one improve run apart from the next: its plan, where that is not the usual one, and what it changed. */
+function improveDid({ strategy, changes }: ActivityImproveRun): string {
+  const plan = strategy === "default" ? "" : strategy;
+  const did = changes === null ? "" : changes ? `Changed ${plural(changes, "asset")}` : "Changed nothing";
+  return [did, plan && `${nameTitle(plan)} plan`].filter(Boolean).join(", ");
 }
 
 function taskWhy(run: Pick<ActivityTaskRun, "status" | "detail">): string {
@@ -116,7 +136,7 @@ export function runRows(runs: {
       outcome: statusOutcome(run.status),
       startedAt: run.startedAt,
       durationMs: run.durationMs || elapsed(run.startedAt, run.finishedAt),
-      why: taskWhy(run),
+      more: taskWhy(run),
       href: taskRunHref(run.taskId, run.startedAt),
     })),
     ...runs.workflows.map((run) => ({
@@ -125,7 +145,7 @@ export function runRows(runs: {
       outcome: statusOutcome(run.status),
       startedAt: run.createdAt,
       durationMs: elapsed(run.createdAt, run.completedAt),
-      why: "",
+      more: run.status === "failed" ? reasonWords(run.failureReason) : "",
       href: workflowRunHref(run.id),
     })),
     ...runs.improve.map((run) => ({
@@ -134,7 +154,7 @@ export function runRows(runs: {
       outcome: improveOutcome(run.ok),
       startedAt: run.startedAt,
       durationMs: run.durationMs,
-      why: run.error ? firstLine(run.error) : "",
+      more: run.error ? firstLine(run.error) : improveDid(run),
       href: improveRunHref(run.id),
     })),
   ].map((row) => ({ ...row, key: row.href }));
@@ -142,10 +162,10 @@ export function runRows(runs: {
 }
 
 export interface UsageRow {
-  /** The part of improve that called, or for a workflow the agent or connection. */
+  /** What improve did, or for a workflow the agent or connection. */
   name: string;
-  /** What else was recorded: the connection and the model. */
-  detail: string;
+  /** What else was recorded, a line each: the connection and the model, and the calls that reported no tokens. */
+  more: string[];
   calls: number;
   failures: number;
   tokens: string;
@@ -163,12 +183,13 @@ export interface RunView {
   usage: UsageRow[];
 }
 
-/** Tokens are what the provider reported: a call that reported none is not counted as zero. */
-function tokens(total: number, reported: number | null, calls: number): string {
-  if (reported === 0 || (reported === null && !total)) return "No data";
-  return reported !== null && reported < calls
-    ? `${number(total)} (from ${reported} of ${plural(calls, "call")})`
-    : number(total);
+/** Tokens are what the provider reported: a call that reported none is not counted as zero, and the row says so. */
+function tokens(total: number, reported: number | null, calls: number, made = "") {
+  const some = reported !== null && reported > 0 && reported < calls;
+  return {
+    tokens: reported === 0 || (reported === null && !total) ? "No data" : number(total),
+    more: [made, some ? `${reported} of ${plural(calls, "call")} reported tokens` : ""].filter(Boolean),
+  };
 }
 
 type Said = NonNullable<RunView["failure"]>;
@@ -188,15 +209,16 @@ export function taskView(taskId: string, run: TaskRun): RunView {
   const step = run.steps?.[index];
   const words = run.detail ? taskReason(run.detail) : "";
   const code = reason && exitCode != null ? ` It ended with exit code ${exitCode}.` : "";
+  const limit = reason === "timeout" ? " The time limit is set in the task." : "";
   const failed = step
     ? {
         title: `Failed at step ${index + 1}, ${step.name}`,
-        text: sentence(reasonWords(step.reason) || words || "No reason was recorded"),
+        text: sentence(reasonWords(step.reason) || words || "No reason was recorded") + limit,
         ...(error ? { said: error } : {}),
       }
     : {
         title: words || "No reason was recorded",
-        text: error ? `${sentence(error.trim())}${code}` : code.trim(),
+        text: ((error ? `${sentence(error.trim())}${code}` : code) + limit).trim(),
       };
   return {
     kind: "task",
@@ -228,11 +250,15 @@ export function improveView(run: ImproveRun): RunView {
         text: sentence(run.terminated.errorMessage?.trim() || `The reason recorded is ${run.terminated.reason}`),
       }
     : {
-        title: run.errors.count
-          ? `${plural(run.errors.count, "asset")} could not be improved`
-          : callsFailed.slice(0, -1) || "No reason was recorded",
+        // One asset is named here; several are listed below this.
+        title:
+          run.errors.count === 1 && first?.ref
+            ? `${refName(first.ref)} could not be improved`
+            : run.errors.count
+              ? `${plural(run.errors.count, "asset")} could not be improved`
+              : callsFailed.slice(0, -1) || "No reason was recorded",
         text: [
-          first && sentence([first.ref, first.error.trim()].filter(Boolean).join(": ")),
+          run.errors.count === 1 && first?.error.trim() ? sentence(first.error.trim()) : "",
           run.errors.count ? callsFailed : "",
         ]
           .filter(Boolean)
@@ -247,11 +273,10 @@ export function improveView(run: ImproveRun): RunView {
     by: "",
     failure: notice(outcome, { ...failed, ...(failures ? connections : {}) }, noResult),
     usage: run.usage.map((row) => ({
-      name: row.process,
-      detail: [row.engine, row.model].filter(Boolean).join(", "),
+      name: PARTS[row.process] ?? nameTitle(row.process),
       calls: row.calls,
       failures: row.failures,
-      tokens: tokens(row.totalTokens, row.usageCalls, row.calls),
+      ...tokens(row.totalTokens, row.usageCalls, row.calls, [row.engine, row.model].filter(Boolean).join(", ")),
     })),
   };
 }
@@ -322,10 +347,9 @@ export function workflowView(trace: WorkflowTrace): RunView {
       .sort((a, b) => b[1].tokens - a[1].tokens || a[0].localeCompare(b[0]))
       .map(([engine, row]) => ({
         name: engine || "Not recorded",
-        detail: "",
         calls: row.calls,
         failures: row.failures,
-        tokens: tokens(row.tokens, row.reported, row.calls),
+        ...tokens(row.tokens, row.reported, row.calls),
       })),
   };
 }

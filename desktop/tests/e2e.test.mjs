@@ -331,7 +331,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       await expect(list.getByRole("link", { name: "synthetic-failure", exact: true })).toBeFocused();
       const improve = list.getByRole("link", { name: "Improve run", exact: true });
       await improve.click();
-      await expect(page.getByRole("table", { name: "Model use" })).toContainText("reflect");
+      await expect(page.getByRole("table", { name: "Model use" })).toContainText("Suggesting edits");
       await page.goBack();
       await expect(improve).toBeFocused();
     },
