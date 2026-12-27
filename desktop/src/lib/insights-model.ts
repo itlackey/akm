@@ -60,7 +60,6 @@ export function changesVerdict(summary: ActivityImpact["summary"], window: Windo
 
 export const HARM: Record<string, string> = {
   reverted: "Reverted",
-  reopened: "Rejected, then opened again",
   "risky-retirement": "Archived with a risk noted",
   "flag-after-change": "Rated badly after the change",
 };

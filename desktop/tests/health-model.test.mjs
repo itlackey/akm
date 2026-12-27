@@ -168,9 +168,22 @@ test("a check that warns says what is wrong and what to do, and leads to exactly
   assert.equal(stuck(3, 12).title, "2 task runs ended with no result");
   assert.equal(stuck(3, 12).detail, "nightly-digest is no longer running.");
   assert.equal(stuck(3, 12).href, "/activity/runs?window=30d&kind=task&result=unknown");
-  const files = checkSaid({ name: "workflow-files", message: "", evidence: { files: ["/a"], blockedRuns: [] } })[0];
-  assert.equal(files.href, "/library/search?type=workflow");
-  assert.doesNotMatch(files.detail, /akm migrate/);
+  const workflows = (...files) =>
+    checkSaid({
+      name: "workflow-files",
+      message: "",
+      evidence: { bundles: [{ bundle: "/b", id: "personal", files }], files, blockedRuns: [] },
+    })[0];
+  // The index leaves out a workflow it cannot read, so Search would not show it: the link opens the file, or its folder.
+  assert.equal(
+    workflows("/b/workflows/x/release.md").href,
+    "/library/files?bundle=personal&path=workflows%2Fx&file=workflows%2Fx%2Frelease.md&open=1",
+  );
+  assert.equal(
+    workflows("/b/workflows/a.md", "/b/workflows/b.md").href,
+    "/library/files?bundle=personal&path=workflows",
+  );
+  assert.doesNotMatch(workflows("/b/workflows/a.md").detail, /akm migrate/);
 });
 test("every connection and agent that needs care is a problem of its own, before and after it was asked", () => {
   const rows = [

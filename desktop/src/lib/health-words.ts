@@ -7,6 +7,7 @@
 import { runsHref, type Window } from "./activity-address.ts";
 import type { ActivityCheck } from "./activity-types";
 import { age, agentLabel, bytes, percent, plural } from "./format.ts";
+import { filesHref, parentPath } from "./library-files-model.ts";
 
 export const healthCheckAnchor = (name: string) => `health-check-${encodeURIComponent(name)}`;
 /** What each check looks at, in words; a check this Desktop does not know keeps its id, spaced out. */
@@ -224,12 +225,21 @@ const said: Record<string, (evidence: Evidence, message: string) => CheckSaid | 
   },
   "workflow-files": (e) => {
     const files = list(e.files).length;
+    const [first] = list(e.bundles);
+    const inside = String((first?.files as string[] | undefined)?.[0] ?? "")
+      .slice(String(first?.bundle ?? "").length + 1)
+      .replaceAll("\\", "/");
     const blocked = list(e.blockedRuns).length;
     return files
       ? {
           title: `${plural(files, "workflow file")} will not run in akm 0.11`,
           detail: `Turn ${files === 1 ? "it into a task or a command" : "them into tasks or commands"} before you update akm.`,
-          href: "/library/search?type=workflow",
+          // In Files, for the index leaves out a workflow it cannot read.
+          href: filesHref({
+            bundle: String(first?.id ?? ""),
+            path: files === 1 ? parentPath(inside) : "workflows",
+            ...(files === 1 ? { file: inside, open: true } : {}),
+          }),
           action: files === 1 ? "See the workflow" : "See the workflows",
         }
       : {

@@ -574,7 +574,7 @@ describe("akm doctor", () => {
     expect(advisory?.message).toContain("akm migrate apply <path>");
     expect(advisory?.message).toContain("delete it once the task works");
     expect(advisory?.evidence).toEqual({
-      bundles: [{ bundle: storage.stashDir, files: [file] }],
+      bundles: [{ bundle: storage.stashDir, id: "stash", files: [file] }],
       files: [file],
       blockedRuns: [],
     });

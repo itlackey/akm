@@ -33,6 +33,8 @@ export function workflowFilesIn(root: string): string[] {
 export interface WorkflowFilesOfBundle {
   /** The bundle's root directory. */
   readonly bundle: string;
+  /** Its id; `akm migrate`, which reads no config, has none. */
+  readonly id?: string;
   readonly files: readonly string[];
 }
 
@@ -41,7 +43,9 @@ export function remainingWorkflowFiles(stashDir?: string): WorkflowFilesOfBundle
   return resolveSourceEntries(stashDir)
     .filter((source) => source.writable === true && !source.unresolved)
     .sort((a, b) => Number(b.isDefault === true) - Number(a.isDefault === true))
-    .flatMap(({ path }) => (path === undefined ? [] : [{ bundle: path, files: workflowFilesIn(path) }]))
+    .flatMap(({ path, bundleId }) =>
+      path === undefined ? [] : [{ bundle: path, id: bundleId, files: workflowFilesIn(path) }],
+    )
     .filter((entry) => entry.files.length > 0);
 }
 

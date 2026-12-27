@@ -80,6 +80,8 @@
   const drawn = $derived(weeks.filter((week) => week.n > 0).length >= 5);
   const day = (week: string) =>
     new Date(`${week}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  /** A rejection that was taken back is no change that caused a problem. */
+  const harm = $derived(impact?.harm.filter((item) => item.kind !== "reopened") ?? []);
   const judge = $derived(impact?.judgeAndYou.judge);
   const changeHref = (id: string) =>
     `/review/${encodeURIComponent(id)}?${new URLSearchParams({ status: "recent", returnTo: `/activity/insights?window=${period}` })}`;
@@ -209,7 +211,7 @@
           {#if impact.errors}<Notice tone="warn"
               ><p>Some records could not be read, so these figures may be too low.</p></Notice
             >{/if}
-          {#if impact.harm.length}<h3>Changes that caused problems</h3>
+          {#if harm.length}<h3>Changes that caused problems</h3>
             {#if !impact.usageComplete}<p class="muted">
                 Ratings are recorded from {shortDate(impact.usageSince)}.
               </p>{/if}
@@ -223,7 +225,7 @@
                   ></thead
                 >
                 <tbody
-                  >{#each impact.harm.slice(0, shown) as item, index (index)}<tr
+                  >{#each harm.slice(0, shown) as item, index (index)}<tr
                       ><th scope="row" class="wrap"
                         ><a
                           href={appHref(
@@ -239,7 +241,7 @@
                 >
               </table>
             </div>
-            <ShowMore bind:shown total={impact.harm.length} step={20} one="change" />{/if}
+            <ShowMore bind:shown total={harm.length} step={20} one="change" />{/if}
         {/if}
       </section>
     </div>{/if}
