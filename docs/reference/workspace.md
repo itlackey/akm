@@ -927,7 +927,7 @@ A proposal that was later reverted is dated by its accept (`acceptedAt`) in `out
 - `outcomes`: per process (`source`), per week, the decisions by class: `judge`, `you`, `unknown`, `rejected`, `reverted`.
 - `reviewFlow`: per week, proposals `created`, `decided`, and `waiting` at the end of the week.
 - `library`: per week, the library size at the last index (`entries`, `null` before the index recorded it).
-- `harm`: the log, newest first: `reverted`, `reopened`, `risky-retirement`, `flag-after-change`.
+- `harm`: the log, newest first: `reverted`, `reopened`, `risky-retirement`, `flag-after-change`, each with the `title` its asset has in the index, or `null`.
 - `cost`: per week, model `calls`, `tokens`, `usageCalls` and calls by process.
 - `changedAssets`: for each accepted change, how often the asset was found and rated in the 28 days before and after
   (`complete` is `false` until 28 days have passed since the change; `beforeComplete` is `false` when the 28 days before it

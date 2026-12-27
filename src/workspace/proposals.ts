@@ -60,7 +60,7 @@ export interface ListInput {
 }
 
 /** The indexed assets of these refs, by ref. */
-function indexedAssets(refs: readonly string[]): Map<string, IndexDocument> {
+export function indexedAssets(refs: readonly string[]): Map<string, IndexDocument> {
   const assets = new Map<string, IndexDocument>();
   try {
     readUsableIndex((db) => {

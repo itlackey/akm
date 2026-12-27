@@ -11,7 +11,7 @@
   import { type Window, WINDOWS } from "./activity-address";
   import type { ActivityImpact } from "./activity-types";
   import { api, apiState, appHref, type StateResult } from "./client";
-  import { number, plural, shortDate } from "./format";
+  import { nameTitle, number, plural, shortDate } from "./format";
   import { changesVerdict, HARM, searchVerdict, whole } from "./insights-model";
   import { navigate } from "./navigation";
   import { conceptLocation } from "./review-model";
@@ -230,7 +230,7 @@
                             item.proposalId
                               ? changeHref(item.proposalId)
                               : `/library/asset?ref=${encodeURIComponent(item.ref)}`,
-                          )}>{item.ref.split("/").at(-1)}</a
+                          )}>{item.title || nameTitle(item.ref)}</a
                         ><span class="row-more">{conceptLocation(item.ref)}</span></th
                       ><td
                         >{HARM[item.kind] ?? item.detail}<span class="row-more when"><Time value={item.at} /></span></td

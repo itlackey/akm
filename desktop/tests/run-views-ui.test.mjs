@@ -371,7 +371,13 @@ test("Insights says which accepted changes caused problems and where the ratings
       usageSince: "2026-08-20T12:00:00.000Z",
       summary: { ...body.data.summary, kept: 11, reverted: 1, checked: 12 },
       harm: [
-        { kind: "reverted", ref: "stash//knowledge/old-change", proposalId: "p1", at: "2026-08-25T00:00:00.000Z" },
+        {
+          kind: "reverted",
+          ref: "stash//knowledge/old-change",
+          title: "The old change",
+          proposalId: "p1",
+          at: "2026-08-25T00:00:00.000Z",
+        },
         { kind: "flag-after-change", ref: "stash//skills/other", at: "2026-08-24T00:00:00.000Z" },
       ],
     });
@@ -381,8 +387,8 @@ test("Insights says which accepted changes caused problems and where the ratings
   const changes = page.getByRole("region", { name: "Are accepted changes holding up?" });
   await expect(changes).toContainText("11 of 12 accepted changes in the last 90 days. 1 was reverted.");
   await expect(changes).toContainText("Ratings are recorded from Aug 20");
-  await expect(changes.getByRole("row", { name: /other/ })).toContainText("Rated badly after the change");
-  const link = changes.getByRole("link", { name: "old-change" });
+  await expect(changes.getByRole("row", { name: /^Other/ })).toContainText("Rated badly after the change");
+  const link = changes.getByRole("link", { name: "The old change" });
   assert.match(
     await link.getAttribute("href"),
     /\/review\/p1\?status=recent&returnTo=%2Factivity%2Finsights%3Fwindow%3D90d$/,

@@ -11,6 +11,7 @@
 import { metricsWindow, readLlmRows, readUsageRows } from "../commands/metrics/metrics";
 import type { MetricsUsageRow } from "../commands/metrics/types";
 import { listStateProposals } from "../commands/proposal/read-records";
+import { entryTitle } from "../core/asset/index-document";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { isOwnChange, isRetireProposal, type Proposal } from "../proposals/proposal-types";
@@ -18,6 +19,7 @@ import { readStateEvents } from "../storage/repositories/events-repository";
 import { listIndexCompletedEvents } from "../storage/repositories/metrics-repository";
 import { USAGE_EVENT_RETENTION_DAYS } from "../storage/repositories/usage-events-repository";
 import { classifyOutcome, decidedAt, deciderOf, weekOf, weekRange } from "./derive";
+import { indexedAssets } from "./proposals";
 import { attempt, withReadonlyStateDb } from "./readers";
 
 const DAY = 86_400_000;
@@ -253,7 +255,12 @@ export function improveImpact(input: { since?: string } = {}) {
     week,
     ...(costByWeek.get(week) ?? { calls: 0, tokens: 0, usageCalls: 0, byProcess: {} }),
   }));
-  const harm = harmLog(proposals, usage, state.reopened, window.since);
+  const harmed = harmLog(proposals, usage, state.reopened, window.since);
+  const assets = indexedAssets(harmed.map((item) => item.ref));
+  const harm = harmed.map((item) => {
+    const asset = assets.get(item.ref);
+    return { ...item, title: (asset && entryTitle(asset)) ?? null };
+  });
 
   const decided = proposals.filter((p) => p.status !== "pending" && decidedAt(p) >= window.since);
   const calls = cost.reduce((sum, w) => sum + w.calls, 0);

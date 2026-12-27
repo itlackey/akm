@@ -268,7 +268,8 @@ describe("reads", () => {
     expect(impact.reviewFlow.find((w: Json) => w.week === weekOf(acceptedAt))).toMatchObject({ decided: 1 });
     // The revert kept who accepted: a person, not "unknown".
     expect(impact.judgeAndYou).toEqual({ you: { accepted: 0, rejected: 0, reverted: 1 } });
-    expect(impact.harm.some((item: Json) => item.kind === "reverted" && item.proposalId === id)).toBe(true);
+    const harmed = impact.harm.find((item: Json) => item.kind === "reverted" && item.proposalId === id);
+    expect(harmed.title).toBe((await out(proposals.get({ id }))).proposal.title);
     // The summary counts the reverts the harm log lists.
     expect(impact.summary.reverted).toBe(1);
     // The list that drills into the week shows the accept time, the date that put it in that week.

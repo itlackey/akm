@@ -249,7 +249,10 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   await expect(checked).toHaveText("Not checked yet.");
   const check = page.getByRole("button", { name: "Check this connection" });
   await check.press("Enter");
-  await expect(checked).toHaveText(/^It does not answer\. Check its address, and that the service runs\. Checked just now\.$/, { timeout: 60000 });
+  await expect(checked).toHaveText(
+    /^It does not answer\. Check its address, and that the service runs\. Checked just now\.$/,
+    { timeout: 60000 },
+  );
   await expect(check).toBeFocused();
   await page.reload();
   await expect(checked).toHaveText(/^It does not answer\. /);

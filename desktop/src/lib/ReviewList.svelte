@@ -96,7 +96,9 @@
             ><Time value={recent ? text(record(p.review).decidedAt ?? p.updatedAt, "") : p.waitingSince} /></span
           ><span class="row-more about"
             >{recent
-              ? outcomeLine(p.status, text(record(p.review).reason, ""))
+              ? p.isRetire && p.status === "accepted"
+                ? "Archived"
+                : outcomeLine(p.status, text(record(p.review).reason, ""))
               : p.isRetire
                 ? "Archives the asset"
                 : conceptLocation(p.ref, p.type)}</span
