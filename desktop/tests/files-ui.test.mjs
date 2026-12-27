@@ -784,7 +784,7 @@ test("Create asset, for a search with no results, makes a knowledge file in akm'
   );
   assert.ok(place, "the file is in the knowledge folder of the write target");
   // The file has a file name; the title is what the person searched for.
-  await expect(page.getByRole("heading", { level: 2, name: "zzqqxx nothing matches", exact: true })).toBeVisible();
+  await expect(documentEditor(page).body).toContainText("zzqqxx nothing matches");
   assert.equal(place.assets[0].type, "knowledge");
 });
 

@@ -8,9 +8,8 @@
   import { onMount, onDestroy, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { apiPost, ApiError, appHref, saveContent } from "./client";
-  import { libraryRead } from "./library-model";
+  import { documentTitle, libraryRead } from "./library-model";
   import { parseFilesHref } from "./library-files-model";
-  import { documentTitle } from "./library-model";
   import { clearDraft, draftKey, readDraft, setUnsaved, storeDraft } from "./drafts";
   import type { FrontmatterRead, PropertyChange, Source, TextCheck } from "./types";
   import PropertiesForm from "./PropertiesForm.svelte";

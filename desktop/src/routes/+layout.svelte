@@ -119,7 +119,8 @@
   });
   /**
    * A section starts at its title, unless the page has put the focus on what it opened. Inside a section, a link that is
-   * gone with the list it stood in leaves the focus nowhere, so the heading of what it opened has it.
+   * gone with the list it stood in leaves the focus nowhere, so the heading of what it opened has it, or the list of a
+   * folder.
    */
   async function focusHeading(from: URL) {
     const before = { pathname: appPath(from.pathname), searchParams: from.searchParams };
@@ -130,7 +131,7 @@
     if (!entered && (at !== document.body || viewTitle(before) === viewTitle(address))) return;
     const heading = entered
       ? main?.querySelector<HTMLElement>("h1")
-      : [...(main?.querySelectorAll<HTMLElement>(".page-header :is(h1, h2)") ?? [])].at(-1);
+      : [...(main?.querySelectorAll<HTMLElement>(".page-header :is(h1, h2), .files-content") ?? [])].at(-1);
     if (!heading) return;
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
