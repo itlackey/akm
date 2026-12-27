@@ -128,3 +128,27 @@ test("a diagram is drawn, and what is typed in its source box is saved from the 
     assert.equal(await fs.readFile(file, "utf8"), guide.replace("  A --> B\n", "  A --> B\n  B --> C\n"));
   }
 });
+
+test("the caret stays in view as the arrow keys take it through a list", async (t) => {
+  const { page, body, type, paste } = await edit(t);
+  await type("x");
+  await paste(Array.from({ length: 80 }, (_, n) => `- item ${n}`).join("\n"));
+  await expect(body).toContainText("item 79");
+  for (const [width, height] of [
+    [1280, 700],
+    [390, 700],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await body.getByText("item 40", { exact: true }).click();
+    for (const [key, item] of [
+      ["ArrowUp", "item 5"],
+      ["ArrowDown", "item 45"],
+    ]) {
+      const line = body.getByRole("textbox", { name: /./ }).filter({ hasText: new RegExp(`^${item}$`) });
+      for (let n = 0; n < 60 && !(await line.evaluateAll((all) => all.includes(document.activeElement))); n++)
+        await page.keyboard.press(key);
+      await expect(line).toBeFocused();
+      await expect(line, `${key} at ${width}`).toBeInViewport({ ratio: 1 });
+    }
+  }
+});
