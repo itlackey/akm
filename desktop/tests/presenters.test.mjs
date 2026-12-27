@@ -4,20 +4,13 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attentionItems, healthGroup, runTimelineRows, tokens } from "../src/lib/activity-presenter.ts";
+import { movedActivity, runsHref } from "../src/lib/activity-address.ts";
+import { healthGroups, healthProblems } from "../src/lib/health-model.ts";
+import { changesVerdict, searchVerdict } from "../src/lib/insights-model.ts";
 import { pageTitle } from "../src/lib/page-title.ts";
 import { configurationChanges } from "../src/lib/settings-presenter.ts";
 
-test("activity/settings presentation keeps measured zero separate from missing observations", () => {
-  assert.equal(tokens({ calls: 2, usageCalls: 0, totalTokens: 0 }), "No data");
-  assert.equal(tokens({ calls: 0, usageCalls: 0, totalTokens: 0 }), "0");
-  // An unknown check lands where akm's reason says, whatever its message says.
-  const unknown = (reason, message = "") => healthGroup({ name: "x", status: "unknown", reason, message });
-  assert.equal(unknown("off"), "off");
-  assert.equal(unknown("not-probed"), "not-probed");
-  assert.equal(unknown("blocked", "Nothing to report yet."), "blocked");
-  assert.equal(unknown("idle", "The update check could not reach the release source."), "idle");
-  assert.equal(healthGroup({ name: "x", status: "warn", reason: "off", message: "" }), "warn");
+test("a configuration change says what to set and what to go back to the default", () => {
   assert.deepEqual(
     configurationChanges(
       [
@@ -31,53 +24,131 @@ test("activity/settings presentation keeps measured zero separate from missing o
   );
 });
 
-test("attention ranks real faults before review work and never treats unknown runs as failures", () => {
-  const data = {
-    health: {
-      status: "warn",
-      hardChecks: [{ name: "disk", status: "fail", message: "Full" }],
-      advisories: [{ name: "index", status: "warn", message: "Stale" }],
-    },
-    improveRuns: [{ ok: null }, { ok: false }],
-  };
-  const pulse = {
-    attention: {
-      pending: { count: 3 },
-      misses: { queries: 1 },
-      failedRuns: { improve: 0, tasks: 0 },
-      harm: { reverted: 0 },
-      setup: null,
-    },
-  };
-  const items = attentionItems(data, pulse);
-  assert.deepEqual(
-    items.map((item) => item.tone),
-    ["fail", "fail", "warn", "work", "work"],
-  );
-  assert.equal(items[0].text, "1 failed check");
-  assert.equal(items[1].text, "1 failed improve run");
-  // The view names the check by its label, so the item carries the id apart from the text (F16).
-  assert.equal(items[2].text, "1 health warning");
-  assert.equal(items[2].check, "index");
-  assert.equal(items[3].href, "/review");
-  assert.equal(items[3].text, "3 suggested changes waiting for review");
-  assert.equal(items[4].text, "1 search with no results on more than one day");
-  assert.equal(attentionItems({ health: null, improveRuns: [{ ok: null }] }, null).length, 0);
+const check = (name, status, over = {}) => ({
+  name,
+  kind: "deterministic",
+  status,
+  message: `${name} said this`,
+  confidence: "high",
+  ...over,
+});
+const failedRun = (name, startedAt) => ({
+  key: name,
+  kind: "task",
+  name,
+  outcome: "failed",
+  startedAt,
+  durationMs: null,
+  why: "",
+  href: "/activity/run",
 });
 
-test("attention counts every failed task run akm reports, not the pulse's three-row preview", () => {
-  const pulse = {
-    tiles: { runs: { failedTasks: [{ taskId: "a" }, { taskId: "b" }, { taskId: "c" }] } },
-    attention: {
-      pending: { count: 0 },
-      misses: { queries: 0 },
-      failedRuns: { improve: 0, tasks: 25 },
-      harm: { reverted: 0 },
-      setup: null,
-    },
+test("health: failures before warnings, and failed runs are said once, by the list of runs", () => {
+  const health = {
+    status: "fail",
+    hardChecks: [check("disk", "warn"), check("schema", "fail"), check("fine", "pass")],
+    advisories: [check("task-fail-rate", "warn")],
   };
-  const [item] = attentionItems({ health: null, improveRuns: [] }, pulse);
-  assert.equal(item.text, "25 failed task runs this week");
+  const now = Date.parse("2026-11-12T12:00:00.000Z");
+  const runs = [failedRun("sync", "2026-11-12T10:00:00.000Z"), failedRun("report", "2026-11-11T10:00:00.000Z")];
+  const problems = healthProblems(health, [...runs, { ...runs[0], outcome: "completed" }], now);
+  assert.deepEqual(
+    problems.map((problem) => [problem.tone, problem.checks.map((one) => one.name)]),
+    [
+      ["fail", ["schema"]],
+      ["fail", ["task-fail-rate"]],
+      ["warn", ["disk"]],
+    ],
+  );
+  assert.equal(problems[1].title, "2 runs failed this week");
+  assert.equal(problems[1].detail, "The latest is sync, 2 hours ago.");
+  assert.equal(problems[1].href, "/activity/runs?result=failed");
+  // With no failed run, or none that could be read, akm's own check says what it found.
+  for (const read of [[], null])
+    assert.deepEqual(
+      healthProblems(health, read, now).map((problem) => problem.checks[0].name),
+      ["schema", "disk", "task-fail-rate"],
+    );
+});
+
+test("health: a check with no verdict goes by akm's reason, never by its message, and never counts as passing", () => {
+  const unknown = (reason, message = "") => check(`${reason} one`, "unknown", { reason, message });
+  const groups = healthGroups({
+    status: "ok",
+    hardChecks: [check("fine", "pass"), unknown("off"), unknown("not-probed")],
+    advisories: [unknown("blocked", "Nothing to report yet."), unknown("idle", "Could not reach the source.")],
+  });
+  assert.deepEqual(
+    groups.map((group) => [group.label, group.checks.map((one) => one.name)]),
+    [
+      ["1 passing", ["fine"]],
+      ["1 not checked", ["not-probed one"]],
+      ["1 could not be checked", ["blocked one"]],
+      ["1 turned off", ["off one"]],
+      ["1 with nothing to check yet", ["idle one"]],
+    ],
+  );
+});
+
+test("insights: the share of searches that found something, against the same time before", () => {
+  const of = (searches, foundNothing) => ({ searches, foundNothing });
+  assert.equal(searchVerdict(of(0, 0), of(20, 3), "30d"), null);
+  // `twice` covers both periods: 60 searches in all, 20 of them before, of which 10 found nothing.
+  assert.deepEqual(searchVerdict(of(40, 4), of(60, 14), "30d"), {
+    share: "90%",
+    counted: "36 of 40 searches in the last 30 days.",
+    compared: "Better than in the 30 days before (50%).",
+  });
+  assert.equal(searchVerdict(of(40, 20), of(60, 22), "7d").compared, "Worse than in the 7 days before (90%).");
+  assert.equal(searchVerdict(of(40, 4), of(60, 6), "7d").compared, "About the same as in the 7 days before (90%).");
+  assert.equal(
+    searchVerdict(of(40, 4), of(43, 4), "7d").compared,
+    "There are too few searches to compare with the 7 days before.",
+  );
+  assert.equal(searchVerdict(of(40, 4), null, "90d").compared, "");
+});
+
+test("insights: accepted changes that stayed, and nothing to judge is not a perfect score", () => {
+  const summary = (kept, reverted, checked = 5) => ({
+    kept,
+    reverted,
+    flags: 0,
+    tokens: 0,
+    tokenCoverage: null,
+    checked,
+  });
+  assert.equal(changesVerdict(summary(0, 0, 0), "30d"), null);
+  assert.deepEqual(changesVerdict(summary(0, 0), "30d"), {
+    share: "",
+    text: "No suggested change was accepted in the last 30 days.",
+  });
+  assert.deepEqual(changesVerdict(summary(11, 1), "30d"), {
+    share: "92%",
+    text: "11 of 12 accepted changes in the last 30 days. 1 was reverted.",
+  });
+});
+
+test("an address of Activity from before the five tabs leads to what it named", () => {
+  const moved = (address) => movedActivity(new URL(address, "http://desktop.test"));
+  assert.equal(moved("/activity/overview"), "/activity/health");
+  assert.equal(moved("/activity/overview?view=health&anchor=health-check-state-db"), "/activity/health?check=state-db");
+  assert.equal(moved("/activity/overview?view=runs&window=30d&anchor=automation"), "/activity/runs?window=30d");
+  assert.equal(moved("/activity/overview?view=runs&anchor=run-history"), "/activity/runs");
+  assert.equal(moved("/activity/overview?view=runs&run=w%2F1"), "/activity/run?workflow=w%2F1");
+  assert.equal(moved("/activity/overview?view=runs&improve=i1"), "/activity/run?improve=i1");
+  assert.equal(
+    moved("/activity/overview?view=runs&task=sync&at=2026-11-12T12%3A00%3A00.000Z"),
+    "/activity/run?task=sync&at=2026-11-12T12%3A00%3A00.000Z",
+  );
+  assert.equal(moved("/activity/overview?view=runs&task=nope"), "/activity/runs?q=nope");
+  for (const view of ["usage", "retrieval", "misses"])
+    assert.equal(moved(`/activity/overview?view=${view}&window=90d`), "/activity/insights?window=90d");
+  assert.equal(moved("/activity/improve?since=365d&anchor=impact-drill"), "/activity/insights");
+  // A value nobody offers is not carried on, and a current address stays.
+  assert.equal(moved("/activity/overview?view=runs&window=1000y"), "/activity/runs");
+  for (const current of ["health", "runs", "run", "insights", "replay", "history"])
+    assert.equal(moved(`/activity/${current}?view=runs`), null);
+  assert.equal(runsHref({ window: "7d", kind: "", result: "failed", q: "a b" }), "/activity/runs?result=failed&q=a+b");
 });
 
 test("every view has a document title of its own, most specific part first", () => {
@@ -108,85 +179,17 @@ test("every view has a document title of its own, most specific part first", () 
   assert.equal(title("/review"), "Waiting · Review · AKM Desktop");
   assert.equal(title("/review?status=recent"), "Recent decisions · Review · AKM Desktop");
   assert.equal(title("/review/8f0c"), "Suggested change · Review · AKM Desktop");
-  assert.equal(title("/activity/overview"), "Health · Activity · AKM Desktop");
-  assert.equal(title("/activity/overview?view=runs"), "Runs · Activity · AKM Desktop");
-  assert.equal(title("/activity/overview?view=retrieval"), "Usage & retrieval · Activity · AKM Desktop");
-  assert.equal(title("/activity/improve"), "Improve impact · Activity · AKM Desktop");
+  assert.equal(title("/activity/health"), "Health · Activity · AKM Desktop");
+  assert.equal(title("/activity/runs?result=failed"), "Runs · Activity · AKM Desktop");
+  assert.equal(title("/activity/run?task=sync&at=2026-11-12"), "sync · Activity · AKM Desktop");
+  assert.equal(title("/activity/run?workflow=w1"), "Workflow run · Activity · AKM Desktop");
+  assert.equal(title("/activity/run?improve=i1"), "Improve run · Activity · AKM Desktop");
+  assert.equal(title("/activity/insights"), "Insights · Activity · AKM Desktop");
+  assert.equal(title("/activity/replay"), "Replay · Activity · AKM Desktop");
   assert.equal(title("/activity/history"), "Source history · Activity · AKM Desktop");
   assert.equal(title("/settings/bundles"), "Bundles and index · Settings · AKM Desktop");
   assert.equal(title("/settings/config"), "Configuration · Settings · AKM Desktop");
   assert.equal(title("/projects"), "Projects · AKM Desktop");
   assert.equal(title("/projects/docs"), "docs · Projects · AKM Desktop");
   assert.equal(title("/projects/docs/edit"), "Edit docs · Projects · AKM Desktop");
-});
-
-test("the run timeline draws only what akm recorded inside the window: a row per task, per workflow, then improve and index", () => {
-  const window = { since: "2026-11-01T00:00:00.000Z", until: "2026-11-11T00:00:00.000Z" };
-  const data = {
-    health: null,
-    taskFailures: null,
-    metrics: {
-      window,
-      tasks: { runs: 3, failed: 1, byTask: [] },
-      index: { runs: 40, recent: [{ at: "2026-11-10T08:00:00.000Z", mode: "incremental", totalMs: 900 }] },
-    },
-    improveRuns: [
-      { startedAt: "2026-11-09T02:00:00.000Z", ok: false, durationMs: 60000 },
-      { startedAt: "2026-11-08T02:00:00.000Z", ok: null, durationMs: null },
-      { startedAt: "2026-10-20T02:00:00.000Z", ok: true, durationMs: 1000 },
-    ],
-  };
-  const task = (taskId, status, startedAt, trigger) => ({
-    taskId,
-    status,
-    startedAt,
-    finishedAt: null,
-    durationMs: 5,
-    trigger,
-  });
-  const taskRuns = [
-    task("tasks/sync", "completed", "2026-11-10T00:00:00.000Z", "schedule"),
-    task("tasks/sync", "failed", "2026-11-09T00:00:00.000Z", "manual"),
-    task("tasks/a", "blocked", "2026-11-08T00:00:00.000Z", null),
-    task("tasks/old", "completed", "2026-10-01T00:00:00.000Z", null),
-  ];
-  const workflowRuns = [
-    {
-      id: "run-1",
-      workflowRef: "workflows/release",
-      title: "Release",
-      status: "completed",
-      createdAt: "2026-11-10T01:00:00.000Z",
-      updatedAt: "2026-11-10T01:05:00.000Z",
-      completedAt: "2026-11-10T01:05:00.000Z",
-      harness: "claude",
-      session: null,
-    },
-  ];
-  const rows = runTimelineRows(data, taskRuns, workflowRuns);
-  // A run before the window is not drawn, and a task with none inside it has no row.
-  assert.deepEqual(
-    rows.map((row) => [row.name, row.task, row.runs.map((run) => run.tone)]),
-    [
-      ["tasks/a", "tasks/a", ["other"]],
-      ["tasks/sync", "tasks/sync", ["ok", "fail"]],
-      ["Workflow Release", undefined, ["ok"]],
-      ["Improve", undefined, ["fail", "other"]],
-      ["Index builds", undefined, ["ok"]],
-    ],
-  );
-  assert.deepEqual(
-    rows[1].runs.map((run) => run.said),
-    ["completed, started by the schedule", "failed, started by hand"],
-  );
-  assert.deepEqual(rows[2].runs[0], {
-    at: "2026-11-10T01:00:00.000Z",
-    outcome: "completed",
-    tone: "ok",
-    durationMs: 300000,
-    said: "completed, started by Claude Code",
-    runId: "run-1",
-  });
-  assert.equal(rows[3].runs[1].said, "no result");
-  assert.deepEqual(runTimelineRows({ ...data, metrics: null }, taskRuns, workflowRuns), []);
 });

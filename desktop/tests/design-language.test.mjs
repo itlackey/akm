@@ -350,7 +350,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(menu, "tabbing out of the asset menu closes it").toBeHidden();
 
   // A view change keeps focus on the tab that made it; a section link shows the section it moves focus to.
-  await open("/activity/overview", "#attention-title");
+  await open("/activity/health", "#attention-title");
   const tabs = await tabStops(page, ".tabs");
   assert.deepEqual(out(tabs, "clipped"), [], "Activity: no focus ring is cut on the view tabs");
   const runs = page.locator(".tabs a", { hasText: "Runs" });
@@ -360,7 +360,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(runs, "a view tab keeps focus when it is followed").toBeFocused();
   // Refresh is disabled while it loads, which drops focus: it has focus again when the page is back.
   for (const [route, ready, request] of [
-    ["/activity/overview", "#attention-title", "/api/overview"],
+    ["/activity/health", "#attention-title", "/api/health"],
     ["/settings/bundles", "#configured-bundles", "/api/config"],
   ]) {
     await open(route, ready);
@@ -372,11 +372,11 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     await expect(refresh).toBeEnabled();
     await expect(refresh, `${route}: Refresh has focus again once the page is back`).toBeFocused();
   }
-  await open("/activity/improve", ".impact-links");
-  await page.locator(".impact-links a", { hasText: "Review flow" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(page.locator("#flow")).toBeFocused();
-  await expect(page.locator("#flow"), "the section a link moves focus to is on screen").toBeInViewport();
+  // A link can name one check: the group that holds it opens, and the check is on screen with the focus.
+  await open("/activity/health?check=state-db-schema", "#attention-title");
+  const named = page.locator("#health-check-state-db-schema");
+  await expect(named).toBeFocused();
+  await expect(named, "the check a link names is on screen").toBeInViewport();
 
   // Every page has one h1, here where the section's own heading is not shown: a document, a file or the editor open in
   // Files, the reader, and a proposal in this short window.
@@ -430,8 +430,10 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     ["editor", `/library/edit?ref=${longRef}`, ".markdown-editor"],
     ["review queue", "/review", '[aria-label="Queue summary"]'],
     ["review proposal", `/review/${app.proposals.fresh}`, ".change-preview"],
-    ["activity runs", "/activity/overview?view=runs", ".tabs"],
-    ["activity improve", "/activity/improve", ".impact-links"],
+    ["activity health", "/activity/health", "#attention-title"],
+    ["activity runs", "/activity/runs", "tbody tr"],
+    ["activity run", "/activity/run?improve=synthetic-improve", "tbody tr"],
+    ["activity insights", "/activity/insights", "#search-title"],
     ["settings bundles", "/settings/bundles", "#configured-bundles"],
   ]) {
     await open(route, ready);

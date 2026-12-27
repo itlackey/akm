@@ -142,34 +142,27 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await page.unroute("**/api/overview?*");
   });
   await t.test(
-    "Activity health: checks are headings, counts and tones are said, a probe and a refresh keep the view and are announced",
+    "Activity health: problems are headings with one action, the rest is counted, a probe and a refresh keep the view and are announced",
     async () => {
-      await navigate("/activity/overview");
-      const health = page.locator("#health");
-      await expect(health).toBeVisible();
-      // The header says what did not run as a sentence, in the words the status line uses.
-      await expect(page.locator(".health-overview p")).toHaveText(/^Checked .*\. 2 turned off, 3 not checked\.$/);
-      // A group's heading says its count in words; a check is a heading of its own, with the id as separate text and
-      // its evidence named by the same label.
-      await expect(page.getByRole("heading", { level: 3, name: "Warnings 1 check", exact: true })).toBeVisible();
+      await navigate("/activity/health");
+      const attention = page.getByRole("region", { name: /things? needs? attention$/ });
+      await expect(attention).toBeVisible();
+      // The failed run is said once: the check that counts failures is part of it, with its id and message inside.
       const check = page.locator("#health-check-task-fail-rate");
-      await expect(check.getByRole("heading", { level: 4, name: "Task failure rate", exact: true })).toBeVisible();
-      await expect(check.locator(".check-id")).toHaveText("Check id: task-fail-rate");
-      await expect(check.locator("summary")).toHaveText("Details of Task failure rate");
-      // An attention link says its tone, and its text and action are separate phrases in a correct singular.
-      await expect(
-        page.getByRole("link", {
-          name: "Warning: 1 health warning: Task failure rate. See checks",
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("link", { name: "Failure: 1 failed task run this week. See runs", exact: true }),
-      ).toBeVisible();
+      await expect(check.getByRole("heading", { level: 3, name: "1 run failed this week", exact: true })).toBeVisible();
+      await expect(check.getByRole("link", { name: "See failed runs", exact: true })).toBeVisible();
+      await check.getByText("Technical details", { exact: true }).click();
+      await expect(check).toContainText("task-fail-rate:");
+      // The checks that need nothing are closed, under a line that says how many and why.
+      const health = page.getByRole("region", { name: "Other checks", exact: true });
+      await expect(health.getByText(/^\d+ passing$/)).toBeVisible();
+      await expect(health.getByText("2 turned off", { exact: true })).toBeVisible();
+      await expect(health.getByText("3 not checked", { exact: true })).toBeVisible();
+      await expect(page.locator("#health-check-state-db-schema")).toBeHidden();
       // Run all checks from the keyboard: its note is its description, the section is busy, one status line says the
       // start and the result, and focus stays on the button.
       const run = page.getByRole("button", { name: "Run all checks", exact: true });
-      await expect(run).toHaveAccessibleDescription(/uses the network/);
+      await expect(run).toHaveAccessibleDescription(/over the network/);
       const said = health.getByRole("status");
       await expect(said).toHaveText("");
       await page.route("**/api/health?*", async (route) => {
@@ -180,7 +173,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await page.keyboard.press("Enter");
       await expect(health).toHaveAttribute("aria-busy", "true");
       await expect(said).toHaveText("Running all checks…");
-      await expect(said).toHaveText(/^Checks finished: .*\b1 warning\b.* passing\.$/, { timeout: 60000 });
+      await expect(said).toHaveText(/^Checks finished: \d+ things? needs? attention\.$/, { timeout: 60000 });
       await expect(health).toHaveAttribute("aria-busy", "false");
       await expect(run).toBeFocused();
       await page.unroute("**/api/health?*");
@@ -239,7 +232,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       ["/library/files?bundle=personal&path=knowledge", ".file-breadcrumbs"],
       ["/review", '[aria-label="Review views"]'],
       ["/settings/config", '[aria-label="Settings views"]'],
-      ["/activity/overview", '[aria-label="Activity views"]'],
+      ["/activity/health", '[aria-label="Activity views"]'],
     ]) {
       await navigate(href);
       await expect(page.locator(ready).first()).toBeVisible();
@@ -359,36 +352,10 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await audit("folder drawer open");
     assert.deepEqual(violations, [], "axe at 390 with an overlay open");
   });
-  await t.test("usage charts are directly visible", async () => {
+  await t.test("the answer about search is directly visible", async () => {
     await page.setViewportSize({ width: 1280, height: 860 });
-    await navigate("/activity/overview?view=retrieval");
-    await expect(page.locator("#activity-retrieval-rate svg")).toBeVisible();
-  });
-  await t.test("the weekly decisions chart follows the Process select, as its table does", async () => {
-    // The fixture records no decisions, so two processes with different weeks are added to the measured response.
-    await page.route("**/api/improve/impact*", async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      const week = (date, judge, rejected) => ({ week: date, judge, you: 1, unknown: 0, rejected, reverted: 0 });
-      (body.data ?? body).outcomes = [
-        { source: "reflect", weeks: [week("2026-10-19", 4, 1), week("2026-10-26", 2, 3)] },
-        { source: "distill", weeks: [week("2026-10-19", 0, 6), week("2026-10-26", 7, 0)] },
-      ];
-      await route.fulfill({ response, json: body });
-    });
-    await navigate("/activity/improve");
-    const drawing = page.locator("#impact-weekly-outcomes svg");
-    await expect(drawing).toBeVisible();
-    const table = page.locator("#outcomes .chart-data table").first();
-    const process = page.getByRole("combobox", { name: "Process", exact: true });
-    await expect(process).toHaveValue("reflect");
-    const before = { drawn: await drawing.innerHTML(), listed: await table.textContent() };
-    await process.selectOption("distill");
-    await expect.poll(() => table.textContent()).not.toBe(before.listed);
-    await expect
-      .poll(() => drawing.innerHTML(), "the chart is drawn again for the chosen process")
-      .not.toBe(before.drawn);
-    await page.unroute("**/api/improve/impact*");
+    await navigate("/activity/insights");
+    await expect(page.getByRole("region", { name: "Is search finding what you need?" })).toBeInViewport();
   });
   assert.deepEqual(errors, []);
 });

@@ -26,7 +26,6 @@ import {
   unplacedEvents,
   usedList,
 } from "../src/lib/replay-model.ts";
-import { traceRows } from "../src/lib/workflow-trace-model.ts";
 
 test("asset types fold into families; a type akm does not list is Other, the last family", () => {
   assert.equal(familyOf("knowledge"), 0);
@@ -254,107 +253,6 @@ test("replay time on screen (30, 52, 9): axis labels at start, middle and end; d
     "This period held more than 20,000 events; the replay keeps the latest 20,000, so the replay starts at 9 Nov, 08:30, later than the period.",
   );
   assert.equal(EVENT_LIMIT, 20_000);
-});
-
-test("a workflow trace: a band per step, a bar per attempt, and a step's span taken from its units", () => {
-  const t = (seconds) => new Date(Date.UTC(2026, 10, 11, 10, 0, seconds)).toISOString();
-  const attempt = (n, from, to, status, failureReason = null, phase = "unit") => ({
-    attempt: n,
-    phase,
-    status,
-    startedAt: t(from),
-    finishedAt: to === null ? null : t(to),
-    tokens: 1,
-    failureReason,
-  });
-  const unit = (unitId, stepId, attempts, status, phase = "unit") => ({
-    unitId,
-    nodeId: `${stepId}.unit`,
-    stepId,
-    phase,
-    status,
-    runtimeKind: "harness",
-    engine: null,
-    tokens: 10,
-    startedAt: attempts[0].startedAt,
-    finishedAt: attempts.at(-1).finishedAt,
-    failureReason: null,
-    diagnostic: null,
-    sessionId: null,
-    attempts,
-  });
-  const trace = {
-    run: { id: "r", workflowRef: "workflows/w", workflowTitle: "W", status: "active", createdAt: t(0) },
-    steps: [
-      { id: "review", title: "Review", status: "pending", sequenceIndex: 1, completedAt: null },
-      { id: "collect", title: "Collect", status: "completed", sequenceIndex: 0, completedAt: t(9) },
-    ],
-    units: [
-      unit("collect", "collect", [attempt(1, 0, 9, "completed")], "completed"),
-      unit(
-        "review[a]",
-        "review",
-        [attempt(1, 10, 40, "failed", "timeout"), attempt(2, 42, null, "running")],
-        "running",
-      ),
-      unit("review·gate", "review", [attempt(1, 50, 55, "completed", null, "gate")], "completed", "gate"),
-    ],
-    children: [],
-  };
-  const now = Date.parse(t(60));
-  const layout = traceRows(trace, now);
-  assert.deepEqual(
-    layout.rows.map((row) =>
-      row.kind === "step" ? `# ${row.label}` : `${row.label}: ${row.attempts.map((bar) => bar.cls).join(",")}`,
-    ),
-    ["# Collect", "collect: ok", "# Review", "review[a]: fail,running", "review·gate (check): gate"],
-  );
-  // A running attempt ends now; the clock runs from the first start to the last end.
-  assert.equal(layout.start, Date.parse(t(0)));
-  assert.equal(layout.end, now);
-  assert.deepEqual(
-    layout.steps.map((step) => [step.title, step.units, step.failed, step.span]),
-    [
-      ["Collect", 1, 0, 9000],
-      ["Review", 2, 0, 50000],
-    ],
-  );
-  assert.equal(layout.done, 2);
-});
-
-test("a workflow trace: units that name no known step get no invented status, only what each unit reports", () => {
-  const unit = (unitId, status) => ({
-    unitId,
-    nodeId: unitId,
-    stepId: null,
-    phase: "unit",
-    status,
-    runtimeKind: null,
-    engine: null,
-    tokens: null,
-    startedAt: null,
-    finishedAt: null,
-    failureReason: null,
-    diagnostic: null,
-    sessionId: null,
-    attempts: [],
-  });
-  const trace = {
-    run: {
-      id: "r",
-      workflowRef: "workflows/w",
-      workflowTitle: "W",
-      status: "failed",
-      createdAt: new Date(0).toISOString(),
-    },
-    steps: [],
-    units: [unit("a", "failed"), unit("b", "blocked"), unit("c", "completed")],
-    children: [],
-  };
-  const [other] = traceRows(trace).steps;
-  assert.equal(other.title, "Other units");
-  assert.equal(other.status, "");
-  assert.equal(other.unitStatuses, "1 failed, 1 blocked, 1 completed");
 });
 
 test("the scrubber reaches the end of a window that is not a whole number of steps", () => {

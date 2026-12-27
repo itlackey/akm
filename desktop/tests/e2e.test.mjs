@@ -247,49 +247,34 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
 
   await t.test("Activity: opens its views from recorded measurements; a failed read is shown", async () => {
     await nav("Activity").click();
-    await expect(page.getByRole("heading", { name: "Health checks", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Other checks", exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(screenshots, "activity-desktop.png"), fullPage: true });
-    await page.getByRole("link", { name: "Improve impact", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Is review keeping up?", exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Insights", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Are accepted changes holding up?", exact: true })).toBeVisible();
     await refuse("**/api/improve/impact*", 500, "INTERNAL_ERROR", "Impact could not be read.");
     await page.reload();
     await expect(page.getByText("Impact could not be read.")).toBeVisible();
   });
 
-  await t.test("Activity: a recorded task run and an improve run open in place; Back returns focus", async () => {
-    await go(page, "/activity/overview?view=runs");
-    await page.getByRole("button", { name: "synthetic-failure", exact: true }).click();
-    const task = page.getByRole("region", { name: "Task run details", exact: true });
-    await expect(task).toBeFocused();
-    await expect(task).toContainText("Failed");
-    await task.getByText("timeout", { exact: true }).click();
-    await expect(task).toContainText("Synthetic timeout");
-    // The chart of the latest improve runs opens first; its table lists each run with a button.
-    await page
-      .getByRole("region", { name: "Latest improve runs", exact: true })
-      .getByRole("button", { name: "Table", exact: true })
-      .click();
-    const inspect = page.getByRole("button", { name: "Open run synthetic-improve", exact: true });
-    await inspect.click();
-    const run = page.getByRole("region", { name: "Improve run details", exact: true });
-    await expect(
-      run.getByRole("table", { name: "Model calls by process, agent or connection, and model" }),
-    ).toContainText("reflect");
-    await run.getByRole("button", { name: "Back to runs", exact: true }).click();
-    await expect(inspect).toBeFocused();
-  });
-
-  await t.test("Activity: the run timeline draws the recorded runs and lists them as a table", async () => {
-    await go(page, "/activity/overview?view=runs");
-    const timeline = page.getByRole("region", { name: "Run timeline", exact: true });
-    // One mark per recorded run: the failed task run, the improve run and the fixture's index build.
-    await expect(timeline.locator("#activity-run-timeline svg")).toBeVisible();
-    await timeline.getByRole("button", { name: "Table", exact: true }).click();
-    const cells = (name) => timeline.getByRole("row", { name: new RegExp(`^${name}`) }).getByRole("cell");
-    await expect(cells("synthetic-failure").nth(0)).toHaveText("1");
-    await expect(cells("synthetic-failure").nth(1)).toHaveText("1");
-    await expect(cells("Improve").nth(1)).toHaveText("0");
-  });
+  await t.test(
+    "Activity: a recorded task run and an improve run open on their own page; Back returns focus",
+    async () => {
+      await go(page, "/activity/runs");
+      const list = page.getByRole("table", { name: "Runs, newest first" });
+      await list.getByRole("link", { name: "synthetic-failure", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "synthetic-failure", exact: true })).toBeVisible();
+      const failure = page.getByRole("region", { name: "What failed", exact: true });
+      await expect(failure).toContainText("It took longer than allowed");
+      await expect(failure).toContainText("Synthetic timeout");
+      await page.getByRole("link", { name: "Runs", exact: true }).click();
+      await expect(list.getByRole("link", { name: "synthetic-failure", exact: true })).toBeFocused();
+      const improve = list.getByRole("link", { name: "Improve run", exact: true });
+      await improve.click();
+      await expect(page.getByRole("table", { name: "Model use" })).toContainText("reflect");
+      await page.goBack();
+      await expect(improve).toBeFocused();
+    },
+  );
 
   await t.test("Activity: a workflow run is listed and opens its trace", async () => {
     // A finished run with one step, written as akm's workflow engine journals it.
@@ -310,16 +295,16 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       db.close();
     }
     // The page was already on Runs: Refresh reads the new run.
-    await go(page, "/activity/overview?view=runs");
+    await go(page, "/activity/runs");
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    const runs = page.getByRole("table", { name: /^Workflow runs/ });
-    await expect(runs).toContainText("Claude Code");
+    const runs = page.getByRole("table", { name: "Runs, newest first" });
     await runs.getByRole("link", { name: "Release check", exact: true }).click();
-    const trace = page.getByRole("region", { name: "Workflow run trace", exact: true });
-    await expect(trace).toBeFocused();
-    await expect(trace.getByRole("heading", { name: "Release check" })).toBeVisible();
-    await expect(trace).toContainText("Collect changes");
-    await expect(trace).toContainText("No steps have started yet.");
+    await expect(page.getByRole("heading", { level: 1, name: "Release check" })).toBeVisible();
+    await expect(page.getByText("Started by Claude Code")).toBeVisible();
+    const steps = page.getByRole("table", { name: "Steps, in order" });
+    await expect(steps.getByRole("row", { name: /Collect changes/ })).toContainText("Completed");
+    // No unit of it recorded a start, so there is no clock to draw it on.
+    await expect(steps.getByRole("columnheader")).toHaveCount(3);
   });
 
   await t.test(
@@ -374,16 +359,34 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   });
 
   await t.test("Activity: charts follow the chosen appearance", async () => {
-    await go(page, "/activity/overview?view=retrieval");
-    const label = page.locator("#activity-operations svg text").first();
-    await expect(label).toBeVisible();
+    // The fixture has one week of searches, which is a sentence; a chart takes five.
+    await page.route("**/api/retrieval*", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.data.weekly = [1, 2, 3, 4, 5].map((n) => ({
+        week: `2026-10-0${n}`,
+        n: 10,
+        x: n,
+        rate: n / 10,
+        partial: false,
+      }));
+      await route.fulfill({ response, json: body });
+    });
+    await go(page, "/activity/insights");
+    const column = page
+      .getByRole("img", { name: /by week/ })
+      .locator(".fill")
+      .first();
+    await expect(column).toBeVisible();
+    const colour = () => column.evaluate((element) => getComputedStyle(element).backgroundColor);
     const appearance = page.getByRole("combobox", { name: "Appearance" });
     await appearance.selectOption("light");
-    await expect.poll(() => label.getAttribute("fill")).toBeTruthy();
-    const light = await label.getAttribute("fill");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    const light = await colour();
     await appearance.selectOption("dark");
-    await expect.poll(() => label.getAttribute("fill")).not.toBe(light);
+    await expect.poll(colour).not.toBe(light);
     await appearance.selectOption("system");
+    await page.unroute("**/api/retrieval*");
   });
 
   await t.test("Settings: a bundle setting persists; a refused save keeps the form", async () => {

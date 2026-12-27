@@ -54,7 +54,7 @@ Render the map with a small hand-written WebGL2 renderer checked into Desktop, n
 - Search, hide a group, highlight never-shown or superseded/contradicted assets, click an asset to see its links and open it in Library.
 - The 15 types fold into 8 colour families, because 8 is the most a categorical palette can separate. The shipped palette (`--map-1` to `--map-8`) is held apart for normal, protan, deutan and tritan vision in both themes by `tests/map-palette.test.mjs`, and every colour is at least 3:1 against the background; the prototypes' own colours were not, in the dark theme. The legend and a table view are still required, not optional.
 
-**2. Run timeline** (Activity, Runs: `/activity/overview?view=runs`). One row per task, workflow, improve and index.
+**2. Run timeline** (built, and since replaced by the table of runs at `/activity/runs`). One row per task, workflow, improve and index.
 - Completed runs are quiet grey; failures are taller, red and carry a cross, so they are the first thing seen.
 - A gap in a regular row shows the machine was not running. The example draws no "missed run" marker: that would be a new derived metric, which Desktop's rules exclude.
 - Zoom from 14 days to an hour. Clicking a workflow run opens its trace.

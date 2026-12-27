@@ -609,7 +609,7 @@
       crumbs={analyticsReturn
         ? [
             {
-              label: analyticsReturn.startsWith("/activity/improve") ? "Back to improve impact" : "Back to activity",
+              label: "Insights",
               href: appHref(analyticsReturn),
             },
           ]

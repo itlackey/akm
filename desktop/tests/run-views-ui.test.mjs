@@ -20,9 +20,8 @@ after(async () => {
   for (const started of shared.values()) await (await started.catch(() => null))?.stop();
 });
 
-// The single-run views: an improve run, a task run and a workflow run, each with its outcome, what failed and the
-// recorded error detail; an improve run is not linked to a task run unless akm records the link.
-test("run views show outcomes, failures and error detail, and guess no link between an improve run and a task run", {
+// One list of every run, and one page for each of the three kinds: how it ended, what failed in words, then the rest.
+test("the list of runs and the page of a run say what failed, and guess no link between an improve run and a task run", {
   timeout: 240000,
 }, async (t) => {
   const server = await workspace({ metrics: true, runViews: true });
@@ -31,156 +30,219 @@ test("run views show outcomes, failures and error detail, and guess no link betw
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const runs = "/activity/overview?view=runs";
+  const list = page.getByRole("table", { name: "Runs, newest first" });
+  const failure = page.getByRole("region", { name: "What failed" });
 
-  await t.test("the summary counts a run with no recorded end as having no result, not as completed", async () => {
-    await open(page, server, runs);
-    const summary = page.getByRole("region", { name: "How runs ended" });
-    await expect(summary).toContainText("3 completed, 3 failed, 1 running");
-    await expect(summary).toContainText("1 completed, 1 failed, 1 running");
+  await t.test("the list counts a run with no recorded end apart from the completed ones", async () => {
+    await open(page, server, "/activity/runs");
+    const results = page.getByRole("group", { name: "Result" });
+    await expect(results.getByRole("button", { name: /^Completed \d+$/ })).toBeVisible();
+    await expect(results.getByRole("button", { name: /^Failed \d+$/ })).toBeVisible();
+    await expect(results.getByRole("button", { name: /^Running \d+$/ })).toBeVisible();
+    await expect(list.getByRole("row", { name: /^Digest / })).toContainText("Running");
+    await expect(list.getByRole("row", { name: /^akm-improve-frequent .*Failed/s })).toContainText(
+      "Synthetic: the connection refused the request",
+    );
   });
 
-  await t.test("a failed improve run shows its failing processes and offers no guessed task run", async () => {
-    await open(page, server, `${runs}&improve=${runViewIds.failedImprove}&anchor=improve-run`);
-    const view = page.getByRole("region", { name: "Improve run details", exact: true });
-    await expect(view).toContainText("Failed");
-    const calls = view.getByRole("table", { name: "Model calls by process, agent or connection, and model" });
+  await t.test("something failed: two clicks from Health to what failed, in words, and what to do", async () => {
+    await open(page, server, "/activity/health");
+    await page.getByRole("link", { name: "See failed runs" }).click();
+    await expect(page.getByRole("button", { name: /^Failed \d+$/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(list.getByText("Completed", { exact: true })).toHaveCount(0);
+    await list.getByRole("link", { name: "Nightly index" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Nightly index" })).toBeVisible();
+    await expect(failure).toContainText("Failed at step 2, Build the index");
+    await expect(failure).toContainText("The model provider returned an error. It was tried 2 times.");
+    await expect(failure.getByRole("link", { name: "Open Connections" })).toBeVisible();
+    const steps = page.getByRole("table", { name: "Steps, in order" });
+    await expect(steps.getByRole("row", { name: /Scan sources/ })).toContainText("Completed");
+    await expect(steps.getByRole("row", { name: /Build the index/ })).toContainText("Failed");
+    const usage = page.getByRole("table", { name: "Model use" });
+    await expect(usage.getByRole("row", { name: /lab/ })).toContainText("1,200");
+    await expect(usage.getByRole("row", { name: /cloud/ })).toContainText("800");
+    // Back leads to the list as it was, on the run it came from.
+    await page.getByRole("link", { name: "Runs" }).click();
+    await expect(page).toHaveURL(/\/activity\/runs\?result=failed$/);
+    await expect(list.getByRole("link", { name: "Nightly index" })).toBeFocused();
+  });
+
+  await t.test("a failed improve run shows its failing calls and offers no guessed task run", async () => {
+    await open(page, server, `/activity/run?improve=${runViewIds.failedImprove}`);
+    await expect(failure).toContainText("1 asset could not be improved");
+    await expect(failure).toContainText("Synthetic: model timed out");
+    const calls = page.getByRole("table", { name: "Model use" });
     const reflect = calls.getByRole("row", { name: /reflect/ });
-    await expect(reflect).toContainText(/\b3\b/);
+    await expect(reflect.getByRole("cell", { name: "3", exact: true })).toBeVisible();
     await expect(reflect).toContainText("lab");
     await expect(reflect).toContainText("synthetic-model");
     await expect(reflect).toContainText("5,000 (from 3 of 5 calls)");
     await expect(calls.getByRole("row", { name: /consolidate/ })).toContainText("No data");
-    await expect(view).toContainText("distill (no_signal)");
-    await expect(view).toContainText("Synthetic: model timed out");
-    await expect(view).not.toContainText("cannot show the model");
+    const main = page.getByRole("main");
     // A task run that started within minutes of it (the fixture has one) is not offered as its cause.
-    await expect(view).not.toContainText("Matched by time");
-    await expect(view).not.toContainText("Synthetic: the connection refused the request");
+    await expect(main.getByRole("link", { name: /akm-improve-frequent/ })).toHaveCount(0);
+    await expect(main).not.toContainText("Synthetic: the connection refused the request");
+    await page.getByText("Raw record", { exact: true }).click();
+    await expect(main).toContainText("no_signal");
   });
 
   await t.test("an improve run without a usage report says so instead of showing zero", async () => {
-    await open(page, server, `${runs}&improve=${runViewIds.oldImprove}&anchor=improve-run`);
-    const view = page.getByRole("region", { name: "Improve run details", exact: true });
-    await expect(view).toContainText("No model calls were recorded.");
-    await expect(view).not.toContainText("scheduled task run");
+    await open(page, server, `/activity/run?improve=${runViewIds.oldImprove}`);
+    await expect(page.getByText("No model details for this run.")).toBeVisible();
+    await expect(page.getByRole("table")).toHaveCount(0);
+    await expect(failure).toHaveCount(0);
   });
 
-  await t.test("an improve run older than the latest ten opens by id and shows that it was terminated", async () => {
-    await open(page, server, `${runs}&improve=${runViewIds.terminatedImprove}&anchor=improve-run`);
-    const view = page.getByRole("region", { name: "Improve run details", exact: true });
-    await expect(view).toContainText("Stopped");
-    await expect(view).toContainText("SIGTERM");
-    await expect(view).toContainText("Synthetic: stopped by the scheduler timeout");
-    // It is brought into view, not left at the bottom of the page.
-    await expect(view).toBeInViewport();
+  await t.test(
+    "an address from before the run pages opens the run, however old, and says that it was stopped",
+    async () => {
+      await open(
+        page,
+        server,
+        `/activity/overview?view=runs&improve=${runViewIds.terminatedImprove}&anchor=improve-run`,
+      );
+      await expect(page).toHaveURL(new RegExp(`/activity/run\\?improve=${runViewIds.terminatedImprove}$`));
+      await expect(failure).toContainText("It was stopped before it finished");
+      await expect(failure).toContainText("Synthetic: stopped by the scheduler timeout");
+      await page.getByText("Raw record", { exact: true }).click();
+      await expect(page.getByRole("main")).toContainText("SIGTERM");
+    },
+  );
+
+  await t.test("a run akm does not know says so and has a way back; it is never guessed", async () => {
+    for (const address of [
+      "workflow=no-such-run",
+      "improve=no-such-run",
+      "task=nope&at=2026-01-01T00%3A00%3A00.000Z",
+    ]) {
+      await open(page, server, `/activity/run?${address}`);
+      await expect(page.getByText("akm has no record of this run.")).toBeVisible();
+      await expect(page.getByRole("alert")).toHaveCount(0);
+    }
+    await page.getByRole("link", { name: "See the runs of this task" }).click();
+    await expect(page.getByText("No run is called “nope” in the last 90 days.")).toBeVisible();
+    await page.getByRole("button", { name: "Show all runs" }).click();
+    await expect(list).toBeVisible();
+    await expect(page.getByLabel("Filter by name")).toHaveValue("");
   });
 
-  await t.test("an improve run id can be typed in, and an unknown one is named, not guessed", async () => {
-    await open(page, server, runs);
-    await page.getByLabel("Improve run id").fill(runViewIds.terminatedImprove);
-    await page.getByRole("button", { name: "Open run" }).click();
-    await expect(page.getByRole("region", { name: "Improve run details", exact: true })).toContainText("SIGTERM");
-    await page.getByLabel("Improve run id").fill("no-such-run");
-    await page.getByRole("button", { name: "Open run" }).click();
-    await expect(page.getByText("There is no improve run with the id no-such-run.")).toBeVisible();
-  });
-
-  await t.test("a task run that never recorded an end is running, not completed", async () => {
-    await open(page, server, `${runs}&task=nightly-digest`);
-    const task = page.getByRole("region", { name: "Task run details", exact: true });
-    await task.getByRole("button", { name: /^Open run started/ }).click();
-    await expect(task).toContainText("Running");
-    await expect(task).not.toContainText("Completed");
+  await t.test("a task run that never recorded an end is not completed", async () => {
+    await open(page, server, "/activity/runs?q=nightly-digest");
+    await list.getByRole("link", { name: "nightly-digest" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "nightly-digest" })).toBeVisible();
+    await expect(page.getByText(/^. ?(Running|No result)$/)).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText("Completed");
   });
 
   await t.test("a task run that ran a workflow links to it by run id, and links no improve run", async () => {
-    await open(page, server, `${runs}&task=weekly-review`);
-    const task = page.getByRole("region", { name: "Task run details", exact: true });
-    await task
-      .getByRole("button", { name: /^Open run started/ })
-      .first()
-      .click();
-    await task.getByRole("link", { name: "Open the workflow run" }).click();
-    await expect(page.getByRole("region", { name: "Workflow run trace" })).toBeVisible();
-    await open(page, server, `${runs}&task=akm-improve-frequent`);
-    const frequent = page.getByRole("region", { name: "Task run details", exact: true });
-    await frequent
-      .getByRole("row", { name: /Failed/ })
-      .getByRole("button", { name: /^Open run started/ })
-      .click();
-    await expect(frequent).toContainText("Run started");
-    await expect(frequent).not.toContainText("Matched by time");
-    await expect(frequent.getByRole("link", { name: runViewIds.failedImprove })).toHaveCount(0);
-    // What the run executed comes from akm's history row, and its output from the task log (the fixture has none).
-    await expect(frequent).toContainText("Agent");
-    await frequent.getByText("Log output").click();
-    await expect(frequent).toContainText("No output was recorded.");
-  });
-
-  await t.test("a failed workflow run lists its failed attempts in order and its tokens by target", async () => {
-    await open(page, server, `${runs}&run=${runViewIds.failedWorkflow}&anchor=workflow-trace`);
-    const trace = page.getByRole("region", { name: "Workflow run trace" });
-    const failures = trace.getByRole("table", { name: "Failed attempts, in order" });
-    await expect(failures.getByRole("row")).toHaveCount(3);
-    await expect(failures).toContainText("provider_error");
-    const usage = trace.getByRole("table", { name: "Tokens by agent or connection" });
-    await expect(usage.getByRole("row", { name: /lab/ })).toContainText("1,200");
-    await expect(usage.getByRole("row", { name: /cloud/ })).toContainText("800");
-    await expect(trace).toContainText("Failed");
+    await open(page, server, "/activity/runs?q=weekly-review&result=failed");
+    await list.getByRole("link", { name: "weekly-review" }).click();
+    await expect(failure).toContainText("The workflow it ran failed");
+    await failure.getByRole("link", { name: "Open the workflow run" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Nightly index" })).toBeVisible();
+    await open(page, server, "/activity/runs?q=akm-improve-frequent&result=failed");
+    await list.getByRole("link", { name: "akm-improve-frequent" }).click();
+    await expect(failure).toContainText("The agent ended with an error");
+    await expect(failure).toContainText("Synthetic: the connection refused the request");
+    await expect(failure).toContainText("exit code 1");
+    await expect(page.getByRole("link", { name: runViewIds.failedImprove })).toHaveCount(0);
+    // Its output comes from the task log, and the fixture has none.
+    await expect(page.getByText("No output was kept for this run.")).toBeVisible();
   });
 
   await t.test("a workflow run still active is running, and shows no failure", async () => {
-    await open(page, server, `${runs}&run=${runViewIds.activeWorkflow}&anchor=workflow-trace`);
-    const trace = page.getByRole("region", { name: "Workflow run trace" });
-    await expect(trace).toContainText("Running");
-    await expect(trace).toContainText("Nothing failed.");
+    await open(page, server, `/activity/run?workflow=${runViewIds.activeWorkflow}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Digest" })).toBeVisible();
+    await expect(page.getByText(/^. ?Running$/).first()).toBeVisible();
+    await expect(failure).toHaveCount(0);
   });
 
   assert.deepEqual(errors, []);
 });
 
-// A chart's tooltip is drawn on the page, so neither a short chart nor the window's edge cuts it off.
-test("chart tooltips stay inside the window, over a strip chart and at a narrow width", {
-  timeout: 120000,
+// The list says how much it holds, its filters are in the address, and nothing of it is lost by opening a run.
+test("the list of runs: filters in the address, more on request, and Back to the same place", {
+  timeout: 240000,
 }, async (t) => {
   const server = await workspace({ metrics: true, runViews: true });
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
-  for (const viewport of [
-    { width: 1280, height: 900 },
-    { width: 390, height: 800 },
-  ]) {
-    const page = await browser.newPage({ viewport });
-    await open(page, server, "/activity/overview?view=usage");
-    const strip = page.locator('.echarts-view[data-height="strip"]');
-    await strip.scrollIntoViewIfNeeded();
-    const box = await strip.boundingBox();
-    assert.ok(box, "the strip chart is drawn");
-    // Sweep the strip: wherever a mark's tooltip shows, the whole of it is inside the window.
-    let shown = 0;
-    for (let x = box.x + 2; x < box.x + box.width; x += 4) {
-      await page.mouse.move(x, box.y + box.height / 2);
-      const tip = await page.evaluate(() => {
-        for (const el of document.querySelectorAll("body > div")) {
-          if (el.style.pointerEvents !== "none" || !el.textContent.trim() || getComputedStyle(el).opacity === "0")
-            continue;
-          const r = el.getBoundingClientRect();
-          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, wide: innerWidth, high: innerHeight };
-        }
-        return null;
-      });
-      if (!tip) continue;
-      shown++;
-      assert.ok(tip.left >= 0 && tip.top >= 0 && tip.right <= tip.wide && tip.bottom <= tip.high, JSON.stringify(tip));
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const at = (index) => new Date(Date.now() - (index + 1) * 60_000).toISOString();
+  await page.route("**/api/tasks/runs*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.runs = Array.from({ length: 120 }, (_, index) => ({
+      taskId: `task-${index}`,
+      status: index % 10 === 0 ? "failed" : "completed",
+      startedAt: at(index),
+      finishedAt: at(index),
+      durationMs: 1000,
+      trigger: "schedule",
+      targetKind: "command",
+      targetRef: null,
+      detail: null,
+    }));
+    await route.fulfill({ response, json: body });
+  });
+  const list = page.getByRole("table", { name: "Runs, newest first" });
+  await open(page, server, "/activity/runs?kind=task");
+  await expect(list.getByRole("row")).toHaveCount(51);
+  await expect(page.getByText("Showing 50 of 120 runs")).toBeVisible();
+  await page.getByRole("button", { name: "Show more" }).click();
+  await expect(list.getByRole("row")).toHaveCount(101);
+  await list.getByRole("link", { name: "task-83", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "task-83" })).toBeVisible();
+  await page.goBack();
+  await expect(list.getByRole("row")).toHaveCount(101);
+  await expect(list.getByRole("link", { name: "task-83", exact: true })).toBeFocused();
+  await expect(list.getByRole("link", { name: "task-83", exact: true })).toBeInViewport();
+
+  await page.getByRole("button", { name: "Failed 12" }).click();
+  await page.getByLabel("Filter by name").fill("TASK-1");
+  await expect(page).toHaveURL(/\/activity\/runs\?kind=task&result=failed&q=TASK-1$/);
+  await expect(list.getByRole("row")).toHaveCount(4);
+  await page.reload();
+  await expect(list.getByRole("row")).toHaveCount(4);
+  await expect(page.getByLabel("Filter by name")).toHaveValue("TASK-1");
+  await expect(page.getByRole("button", { name: "Failed 3" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("every Activity view fits a phone, and a run and why it failed can be read there", {
+  timeout: 240000,
+}, async (t) => {
+  const server = await workspace({ metrics: true, runViews: true });
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  for (const width of [390, 320]) {
+    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    for (const address of [
+      "/activity/health",
+      "/activity/runs",
+      "/activity/insights",
+      "/activity/history",
+      `/activity/run?workflow=${runViewIds.failedWorkflow}`,
+      `/activity/run?improve=${runViewIds.failedImprove}`,
+    ]) {
+      await open(page, server, address);
+      await page.waitForLoadState("networkidle");
+      const [scroll, client] = await page.evaluate(() => [
+        document.documentElement.scrollWidth,
+        document.documentElement.clientWidth,
+      ]);
+      assert.ok(scroll <= client, `${address} is ${scroll}px wide at ${client}px`);
     }
-    assert.ok(shown > 0, `a tooltip showed at ${viewport.width}px`);
+    await open(page, server, "/activity/runs?result=failed&kind=task");
+    const why = page.getByText("Synthetic: the connection refused the request");
+    await expect(why).toBeVisible();
+    const box = await why.boundingBox();
+    assert.ok(box && box.width > width / 3, `the reason has ${box?.width}px at ${width}px`);
     await page.close();
   }
 });
 
-// A state.db that does not exist is not an empty one: every figure read from it says so and gives akm's reason.
-test("with no state.db the Runs, Usage and search-gap views say it is absent, not that nothing was recorded", {
+// A state.db that does not exist is not an empty one: every view read from it gives akm's reason.
+test("with no state.db Runs and Insights say akm has recorded nothing, not that nothing failed", {
   timeout: 240000,
 }, async (t) => {
   const server = await launchFixture({
@@ -192,41 +254,65 @@ test("with no state.db the Runs, Usage and search-gap views say it is absent, no
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   const absent = "akm has not recorded anything yet.";
 
-  await open(page, server, "/activity/overview?view=runs");
-  const summary = page.getByRole("region", { name: "How runs ended" });
-  await expect(summary).toContainText(absent);
-  await expect(summary).not.toContainText("No runs");
-  await expect(page.getByRole("alert").filter({ hasText: "Task and workflow runs could not load" })).toContainText(
-    absent,
-  );
-  await expect(page.locator("#workflow-runs")).not.toContainText("No workflow runs in this period.");
+  await open(page, server, "/activity/runs");
+  await expect(page.getByRole("alert").filter({ hasText: "Runs could not load" })).toContainText(absent);
+  await expect(page.getByRole("main")).not.toContainText("Nothing ran");
 
-  await open(page, server, "/activity/overview?view=usage");
-  await expect(page.locator("#search-gaps")).toContainText(absent);
-  await expect(page.locator("#search-gaps")).not.toContainText("No search came back empty");
-  await expect(page.getByRole("alert").filter({ hasText: "Usage could not load" })).toBeVisible();
-  await expect(page.getByLabel("Activity in this period")).toHaveCount(0);
+  await open(page, server, "/activity/insights");
+  await expect(page.getByRole("alert").filter({ hasText: "The searches could not load" })).toContainText(absent);
+  await expect(page.getByRole("main")).not.toContainText("No searches");
 });
 
-// The Usage summary counts what happened in the window, so it names the proposals it counts by what akm counts: the
-// ones updated in the window, not the queue (the queue is the badge on Review and Needs attention).
-test("the Usage summary names the suggested changes updated in the period and does not call them the queue", {
+const week = (offset) => new Date(Date.UTC(2026, 8, 7 + offset * 7)).toISOString().slice(0, 10);
+
+test("Insights opens with an answer, draws no chart from a few weeks, and marks a week that is not whole", {
   timeout: 240000,
 }, async (t) => {
-  const server = await launchFixture({ metrics: true, proposals: true });
-  t.after(() => server.stop());
+  const server = await workspace({ metrics: true });
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await open(page, server, "/activity/overview?view=usage&window=7d");
-  const summary = page.getByLabel("Activity in this period");
-  await expect(summary).toContainText(/3\s+suggested\s+changes updated/);
-  await expect(summary).not.toContainText("waiting");
+  let weekly = [{ week: week(0), n: 4, x: 1, rate: 0.25, partial: true }];
+  await page.route("**/api/retrieval*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.weekly = weekly;
+    await route.fulfill({ response, json: body });
+  });
+  await page.route("**/api/search/misses*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const twice = route.request().url().includes("since=60d");
+    Object.assign(body.data, twice ? { searches: 60, foundNothing: 34 } : { searches: 40, foundNothing: 24 });
+    await route.fulfill({ response, json: body });
+  });
+  await open(page, server, "/activity/insights");
+  const answer = page.getByRole("region", { name: "Is search finding what you need?" });
+  await expect(answer).toContainText(/40%\s*of searches found something/);
+  await expect(answer).toContainText("16 of 40 searches in the last 30 days. Worse than in the 30 days before (50%).");
+  const chart = answer.getByRole("img", { name: /by week/ });
+  await expect(chart).toHaveCount(0);
+  await expect(answer).not.toContainText("Usual");
+
+  weekly = Array.from({ length: 6 }, (_, index) => ({
+    week: week(index),
+    n: index === 2 ? 0 : 10,
+    x: index === 2 ? 0 : 4,
+    rate: index === 2 ? null : 0.4,
+    partial: index === 5,
+  }));
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(chart).toBeVisible();
+  await answer.getByRole("button", { name: "Table" }).click();
+  const rows = answer.getByRole("table", { name: "Searches that found something, by week" }).getByRole("row");
+  await expect(rows).toHaveCount(7);
+  // A week with no searches has no share: it is not a week in which nothing was found.
+  await expect(rows.nth(3)).toContainText("No data");
+  await expect(rows.nth(6)).toContainText("(not a whole week)");
+  await expect(rows.nth(6)).toContainText("60%");
 });
 
-// The list under "Searches with no results" is the queries akm marks `repeated` (nothing on two or more days); a query
-// that came back empty once is counted in the sentence above it, not listed as a gap.
-test("Searches with no results lists only the queries akm marks as repeated", {
+test("Insights lists the searches with no results with how often, and leads to all of them", {
   timeout: 240000,
 }, async (t) => {
   const server = await launchFixture({
@@ -236,16 +322,14 @@ test("Searches with no results lists only the queries akm marks as repeated", {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await open(page, server, "/activity/overview?view=usage");
-  const gaps = page.locator("#search-gaps");
-  await expect(gaps).toContainText("1 of 1 search.");
-  await expect(gaps).not.toContainText("zzqx unmatched phrase");
-  await expect(gaps).toContainText("No search came back empty on more than one day.");
+  await open(page, server, "/activity/insights");
+  const answer = page.getByRole("region", { name: "Is search finding what you need?" });
+  await expect(answer).toContainText("0 of 1 search in the last 30 days.");
+  await expect(answer.getByRole("row", { name: /zzqx unmatched phrase/ })).toContainText("1");
 });
 
-// akm says where its usage figures start and which changes have a before side it did not keep: the table says "No
-// data" for that side, never a zero.
-test("Improve impact says where the usage figures start and shows an unkept before side as no data", {
+// akm says where its usage figures start: a change with no bad rating before that is not a change that did well.
+test("Insights says which accepted changes caused problems and where the ratings start", {
   timeout: 240000,
 }, async (t) => {
   const server = await workspace({ metrics: true });
@@ -255,50 +339,27 @@ test("Improve impact says where the usage figures start and shows an unkept befo
   await page.route("**/api/improve/impact*", async (route) => {
     const response = await route.fetch();
     const body = await response.json();
-    const data = body.data ?? body;
-    data.usageComplete = false;
-    data.usageSince = "2026-08-20T00:00:00.000Z";
-    data.changedAssets = [
-      {
-        ref: "stash//knowledge/old-change",
-        source: "reflect",
-        outcome: "judge",
-        decidedAt: "2026-08-25T00:00:00.000Z",
-        before: { hits: 0, negative: 0 },
-        after: { hits: 3, negative: 1 },
-        complete: true,
-        beforeComplete: false,
-        afterDays: 28,
-      },
-    ];
+    Object.assign(body.data, {
+      usageComplete: false,
+      usageSince: "2026-08-20T12:00:00.000Z",
+      summary: { ...body.data.summary, kept: 11, reverted: 1, checked: 12 },
+      harm: [
+        { kind: "reverted", ref: "stash//knowledge/old-change", proposalId: "p1", at: "2026-08-25T00:00:00.000Z" },
+        { kind: "flag-after-change", ref: "stash//skills/other", at: "2026-08-24T00:00:00.000Z" },
+      ],
+    });
     await route.fulfill({ response, json: body });
   });
-  await open(page, server, "/activity/improve?since=365d");
-  const row = page.getByRole("row", { name: /old-change/ });
-  await expect(row.getByRole("cell").filter({ hasText: /^No data$/ })).toHaveCount(2);
-  await expect(row.getByRole("cell").filter({ hasText: /^3$/ })).toHaveCount(1);
-  await expect(row.getByRole("cell").filter({ hasText: /^1$/ })).toHaveCount(1);
-  await expect(page.locator(".impact-summary")).toContainText("Feedback is recorded from");
-});
-
-// akm marks the weeks it has only part of and says whether it has enough whole weeks for a usual range: the chart
-// shows a partial week as partial and draws no range or verdict from a week or two of searches.
-test("the weekly retrieval chart marks partial weeks and claims no usual range without enough history", {
-  timeout: 240000,
-}, async (t) => {
-  const server = await workspace({ metrics: true });
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await open(page, server, "/activity/overview?view=usage&window=7d");
-  const rate = page.getByRole("region", { name: "Is search finding what you need?" });
-  await expect(rate.getByRole("list", { name: /legend$/ })).not.toContainText("Usual");
-  await rate.getByRole("button", { name: "Table" }).click();
-  const table = rate.getByRole("table", { name: "Searches with no results by week" });
-  await expect(table.getByRole("row").nth(1)).toContainText("(unfinished)");
-  await expect(table.getByRole("row").nth(1)).toContainText("Unfinished week");
-  await expect(table).not.toContainText("Within range");
-  await expect(table).not.toContainText("Unusual");
+  await open(page, server, "/activity/insights?window=90d");
+  const changes = page.getByRole("region", { name: "Are accepted changes holding up?" });
+  await expect(changes).toContainText("11 of 12 accepted changes in the last 90 days. 1 was reverted.");
+  await expect(changes).toContainText("Ratings are recorded from Aug 20");
+  await expect(changes.getByRole("row", { name: /other/ })).toContainText("Rated badly after the change");
+  const link = changes.getByRole("link", { name: "old-change" });
+  assert.match(
+    await link.getAttribute("href"),
+    /\/review\/p1\?status=recent&returnTo=%2Factivity%2Finsights%3Fwindow%3D90d$/,
+  );
 });
 
 // Replay plays the person's events unless asked for everyone's, and says which it shows: the figures change with the

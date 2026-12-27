@@ -6,12 +6,25 @@
 
 <script lang="ts">
   import { OUTCOME_LABEL, type Outcome } from "./run-model";
-  /** A run's outcome: a mark and a word, never colour alone. `detail` is the recorded status when it says more. */
-  let { outcome, detail = "" }: { outcome: Outcome; detail?: string } = $props();
-  const tone = { completed: "ok", failed: "fail", terminated: "warn", running: "neutral", unknown: "neutral" } as const;
-  const mark = { completed: "●", failed: "▲", terminated: "■", running: "▶", unknown: "◆" } as const;
+  /** How a run ended: a mark and a word, never colour alone. A badge only where it did not simply complete. */
+  let { outcome }: { outcome: Outcome } = $props();
+  const tone = { completed: "ok", failed: "fail", waiting: "warn", running: "info", unknown: "neutral" } as const;
+  const mark = { completed: "●", failed: "▲", waiting: "■", running: "▶", unknown: "◆" } as const;
 </script>
 
-<span class="badge" data-tone={tone[outcome]}
-  ><span aria-hidden="true">{mark[outcome]}</span>{OUTCOME_LABEL[outcome]}{detail ? ` (${detail})` : ""}</span
+<span class="outcome" class:badge={outcome !== "completed"} data-tone={tone[outcome]}
+  ><span aria-hidden="true">{mark[outcome]}</span>{OUTCOME_LABEL[outcome]}</span
 >
+
+<style>
+  .outcome[data-tone="ok"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+  .outcome[data-tone="ok"] [aria-hidden] {
+    color: var(--ok);
+  }
+</style>

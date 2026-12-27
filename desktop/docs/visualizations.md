@@ -1,68 +1,57 @@
 # Visualizations
 
-Desktop draws five pictures of what AKM records. None adds a metric: every mark is a recorded run, a
+Desktop draws a few pictures of what AKM records. None adds a metric: every mark is a recorded run, a
 recorded event, a recorded link or an indexed asset. Each reads `akm-cli/workspace` operations only,
 and each has the same information as text beside it (a table or a list). The design behind them is
 in [prototypes](prototypes/README.md).
 
-## Outcomes and the run views (Activity, Runs)
+## Runs (Activity, Runs)
 
-Above the timeline, one bar per kind of run (Improve, Tasks, Workflows) shows how its recorded runs of the window
-ended: completed, failed or unknown, with the counts as text. A run with no recorded end (a task or workflow run still
-active, blocked, or never finished) is unknown, never completed. "Terminated" is shown for an improve run whose record
-says it was stopped (a signal or an exception, `activity.improveRun`'s `terminated`); a workflow run records no such thing
-and an abandoned one is failed.
+One table of everything akm ran in a period, newest first: task runs, workflow runs and improve runs. A failed run has
+its reason under its name. The result, a part of the name, the kind and the period filter it, and all four are in the
+address: `/activity/runs?window=30d&kind=task&result=failed&q=digest`. A run with no recorded end is "Running" while
+its process is there, "Waiting" when a workflow is blocked, and "No result" when its process is gone; it never counts as
+completed.
 
-Each run opens in a view of its own, by its mark on the timeline, its row in a table, or an address:
+Each run opens on a page of its own (`src/lib/ActivityRun.svelte`), in one order for all three kinds: how it ended and
+when, what failed in words with the text akm recorded and where to go next, then its output, its timeline, the models it
+called and the raw record. The words are in `src/lib/run-model.ts`.
 
-| Run | Address | What it shows | Matched how |
-| --- | --- | --- | --- |
-| Workflow run | `?view=runs&run=<id>` | outcome, the failed attempts in the order they ended with their recorded reasons, tokens by execution target, then the trace | everything by run id |
-| Task run | `?view=runs&task=<id>&at=<start>` | outcome, how long, who started it, the recorded reason, error and exit code; a link to the workflow run it ran | the workflow run by run id (`detail.runId`); an improve run started within five minutes, by time |
-| Improve run | `?view=runs&improve=<id>` | outcome, times, usage by process, execution target and model (calls, failures, reported tokens), processes that made no call, whether it was terminated and why, the failed actions' recorded errors, sync and triage, and the error detail of the scheduled task run around it | the task run by time only (an `akm-improve*` or `improve` task within five minutes, the rule `akm doctor` uses); nothing carries an improve run's id |
+| Run | Address | Read by |
+| --- | --- | --- |
+| Task run | `/activity/run?task=<id>&at=<start>` | its task and start: `activity.taskHistory` rows carry no id. The workflow run it ran is linked by run id (`detail.runId`) |
+| Workflow run | `/activity/run?workflow=<id>` | run id |
+| Improve run | `/activity/run?improve=<id>` | run id, however old |
 
-| Limit | Why |
-| --- | --- |
-| An improve run is read by id when it is not among the latest 10 | `activity.overview` returns the latest 10; `activity.improveRun({ id })` returns any one. The "Improve run ID" field opens it. |
-| An improve run's usage is its persisted report only | a run recorded before the report existed, or terminated before it, shows no usage: akm does not rebuild it from events, which carry no run id. A call that reported no tokens is "Not reported", not zero. |
-| The error detail of the scheduled task run is matched by time | no record carries an improve run's id; the view says so, and a run started by hand has none. The run's own errors (failed actions, termination message) are read from its record. |
-| A task run is identified by its task and start time | `activity.taskHistory` rows carry no id. |
-| A workflow run shows the target of each unit, not its model | `activity.workflowRun` returns each unit's engine. |
-| A workflow that failed with no failed attempt is not called terminated | akm records an abandoned run as failed; the view says it cannot tell which happened. |
-
-## Run timeline (Activity, Runs)
-
-A row per scheduled task, a row per workflow, then Improve and Index builds, on one clock: the
-metrics window chosen on the page. A mark is where a run started. A green circle completed, a red triangle
-failed, a grey diamond is unknown (blocked, still active, or no outcome recorded); a key sits above the chart. A gap is a time
-with no recorded run; nothing says whether a run was expected then. A task run's tooltip says
-whether the schedule or a person started it. Selecting a task's mark opens its recorded runs;
-selecting a workflow run's mark opens its trace. Table gives each row's counts and latest run.
-
-It reads `activity.taskRuns` and `activity.workflowRuns` for the window, and `activity.overview` for
-improve runs and index builds.
+Addresses from before (`/activity/overview?view=…`, `/activity/improve`) lead to what they named:
+`movedActivity` in `src/lib/activity-address.ts`.
 
 | Limit | Why |
 | --- | --- |
-| At most 20,000 task runs in a window | `activity.taskRuns` stops there and says so. |
-| Improve shows its latest 10 runs, Index its latest 20 builds | `activity.overview` returns `improveRuns` (latest 10, all time) and `metrics.index.recent`. |
-| A mark has no width | The vendored chart (bar, line, scatter) has no interval mark. A run's duration is in its tooltip. |
-| A task run says schedule or by hand, not which workflow or script | akm records `trigger` (`schedule` or `manual`); a task started by a workflow step is `manual`. Runs recorded before this release say nothing. |
-| Child workflow runs have no row | They are part of their parent's trace, which links to them. |
+| At most 20,000 task runs in a period | `activity.taskRuns` stops there and says so. |
+| An improve run's model use is its persisted report only | A run recorded before the report existed, or stopped before it, has "No model details for this run". A call that reported no tokens is counted ("from 3 of 5 calls") and never read as zero. |
+| An improve run names no task run, and a task run no improve run | No record carries the link, so none is guessed from their times. |
+| A workflow run names the agent or connection of each unit, not its model | `activity.workflowRun` returns each unit's engine. |
+| A workflow that failed with no failed step does not say why | akm records an abandoned run as failed too. |
 
-## Workflow run trace (Activity, Runs, a workflow run)
+## Timeline (a run's page)
 
-One run: its steps in order, then every unit on one clock, with a bar per attempt. A failed attempt
-is hatched, a gate check by a judge has its own colour, and a running attempt ends at now. Selecting
-a unit lists its attempts and what it reported. The Runs page also lists the window's workflow runs
-as a table, each linking to its trace.
-
-It reads `activity.workflowRun`, which is `akm workflow status --units` with each unit's attempts.
+The steps of a run as a table: how each ended, how long it took, and a bar on the clock of the run, so the drawing and
+its figures are one thing. Each attempt of a step has its own bar; one still running ends now. A step made of
+several units has one bar for all of them, and the units follow it as rows of their own; a unit that judges another is
+a "Check". Below 64rem the bars are left out and the figures stay. It reads `activity.workflowRun`
+(`src/lib/run-timeline.ts`).
 
 | Limit | Why |
 | --- | --- |
-| A step's span is its units' | akm records no start time for a step. |
-| A run with no units shows its steps only | Units are journaled by the workflow engine as it dispatches them. |
+| A step's time is its units' | akm records no start time for a step. |
+| The steps of a task have no bars | Its history has how long each step took and no start. |
+
+## Searches by week (Activity, Insights)
+
+The share of each week's searches that found something, as columns, from `activity.retrievalTrend`. It is drawn from five
+weeks on: below that the sentence above it says all there is. A week that is not whole is lighter, a week with no
+searches has no column and says "No data" in the table.
 
 ## Link map (Library, an asset's Related tab)
 

@@ -47,12 +47,14 @@ Until there is a library, the app opens on Setup, and the sections that need a l
   never in retained drafts. Leaving unsaved edits asks before discarding them.
 - **Review:** inspect suggested changes and evidence; accept, reject, reopen,
   or revert when AKM supports it. Batch decisions retain individual outcomes.
-- **Activity:** separate Health, Runs, Usage & retrieval, Improve impact and
-  Source history views. Charts retain their data tables, periods and drilldowns;
-  observations are not quality or causality scores. Runs has an outcome bar per kind of run, a view of each improve, task and workflow run, and a timeline of recorded
-  runs and each workflow run's trace, Replay plays a period's activity over the
-  library map, Library has a map of every asset and link, and an asset's Related
-  tab a map of its own links: see [visualizations](docs/visualizations.md).
+- **Activity:** Health lists what needs attention, each with its next step, and
+  folds the checks that pass. Runs is one list of every task, workflow and
+  improve run, and each opens on its own page: what failed in words, its output,
+  timeline and model use. Insights says whether searches find something and
+  whether accepted changes were kept. Replay plays a period's activity over the
+  library map, and Source history lists the commits of a bundle. Library has a
+  map of every asset and link, and an asset's Related tab a map of its own
+  links: see [visualizations](docs/visualizations.md).
 - **Settings:** full bundle management and grouped, validated settings with
   scoped saves. Changing one settings group does not discard another's edits.
   Rename a bundle through **Manage → Rename bundle** without moving its folder.

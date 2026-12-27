@@ -7,6 +7,12 @@
 <script lang="ts">
   import { page } from "$app/state";
   import Activity from "../../../lib/Activity.svelte";
+  import ActivityRun from "../../../lib/ActivityRun.svelte";
+
+  const query = $derived(new URLSearchParams(page.url.search));
 </script>
 
-<Activity route={page.params.view} query={new URLSearchParams(page.url.search)} />
+{#if page.params.view === "run"}{#key page.url.search}<ActivityRun {query} />{/key}{:else}<Activity
+    view={page.params.view ?? "health"}
+    {query}
+  />{/if}

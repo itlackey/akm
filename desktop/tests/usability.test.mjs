@@ -62,9 +62,11 @@ async function sweep(browser, app, theme, output) {
     { id: "editor", route: `/library/edit?ref=${ref}`, ready: ".properties-form" },
     { id: "review-queue", route: "/review", ready: '[aria-label="Queue summary"]' },
     { id: "review-detail", route: `/review/${app.proposals.stale}`, ready: ".change-preview" },
-    { id: "activity", route: "/activity/overview", ready: "#attention-title" },
-    { id: "retrieval", route: "/activity/overview?view=retrieval", ready: "#activity-retrieval-rate svg" },
-    { id: "impact", route: "/activity/improve", ready: ".impact-links" },
+    { id: "activity", route: "/activity/health", ready: "#attention-title" },
+    { id: "runs", route: "/activity/runs", ready: "tbody tr" },
+    { id: "run", route: "/activity/run?improve=synthetic-improve", ready: "tbody tr" },
+    { id: "insights", route: "/activity/insights", ready: "#search-title" },
+    { id: "history", route: "/activity/history", ready: ".history h2" },
     { id: "bundles", route: "/settings/bundles", ready: "#configured-bundles" },
     { id: "projects", route: "/projects", ready: ".project-grid" },
     { id: "project", route: "/projects/docs", ready: "#applies" },
@@ -112,21 +114,6 @@ async function sweep(browser, app, theme, output) {
         }),
       );
       if (clipped.length) failures.push({ state: label, rule: "chart-text-clipped", clipped });
-      // The y-axis title is drawn at the top of the chart and is not read out: the chart's name says it too.
-      if (width === 1280) {
-        const untold = await page.evaluate(() =>
-          [...document.querySelectorAll("main .echarts-view")].flatMap((chart) => {
-            const drawn = [...chart.querySelectorAll("svg text")]
-              .filter((text) => text.textContent.trim() && text.getBoundingClientRect().width > 0)
-              .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
-            const title = drawn?.textContent.trim() ?? "";
-            return /[A-Za-z]{3}/.test(title) && !chart.getAttribute("aria-label").includes(title)
-              ? [`${chart.id}: ${title}`]
-              : [];
-          }),
-        );
-        if (untold.length) failures.push({ state: label, rule: "chart-axis-title-not-in-name", untold });
-      }
       // Wide screens: the title, the tabs and the content of every page start at one left edge, and prose keeps a measure.
       if (width === 1440) {
         const wide = await page.evaluate(() => {

@@ -39,12 +39,17 @@ export function viewTitle(url: Address): string {
   if (section === "review")
     return first ? "Suggested change" : query.get("status") === "recent" ? "Recent decisions" : "Waiting";
   if (section === "activity") {
-    // The names Activity gives its views.
-    if (first === "improve") return "Improve impact";
-    if (first === "history") return "Source history";
-    if (first === "replay") return "Replay";
-    const view = query.get("view") ?? "";
-    return view === "runs" ? "Runs" : ["retrieval", "usage", "misses"].includes(view) ? "Usage & retrieval" : "Health";
+    if (first === "run")
+      return (
+        query.get("task") || (query.has("workflow") ? "Workflow run" : query.has("improve") ? "Improve run" : "Run")
+      );
+    const names: Record<string, string> = {
+      runs: "Runs",
+      insights: "Insights",
+      replay: "Replay",
+      history: "Source history",
+    };
+    return names[first] ?? "Health";
   }
   if (section === "settings")
     return (

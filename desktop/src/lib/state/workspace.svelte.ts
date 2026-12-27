@@ -36,7 +36,7 @@ export const workspace = $state({
     Library: "/library/search",
     Projects: "/projects",
     Review: "/review",
-    Activity: "/activity/overview",
+    Activity: "/activity/health",
     Settings: "/settings/bundles",
   } as Record<string, string>,
 });

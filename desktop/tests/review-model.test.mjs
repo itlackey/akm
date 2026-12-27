@@ -51,12 +51,9 @@ test("review helpers preserve route filters and bound composed rejection reasons
     proposalReason({ id: "p", reason: "Own reason.", gateDecision: { outcome: "x", judgeReason: "Judge." } }),
     "Own reason.",
   );
-  assert.equal(
-    activityReturn("/activity/improve?since=365d&anchor=impact-drill"),
-    "/activity/improve?since=365d&anchor=impact-drill",
-  );
+  assert.equal(activityReturn("/activity/insights?window=90d"), "/activity/insights?window=90d");
   assert.equal(activityReturn("https://example.com"), null);
-  assert.equal(activityReturn("/activity/improve-not-a-route"), null);
+  assert.equal(activityReturn("/activity/insights-not-a-route"), null);
 });
 
 test("upstream diff retains alignment, changed-word marks, escaping and safety fallbacks", () => {

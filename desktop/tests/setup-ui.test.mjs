@@ -455,7 +455,7 @@ test("with no library, every section that needs one leads to Setup, and Settings
   await page.getByRole("link", { name: /^Library/ }).click();
   await expect(page.getByRole("status").filter({ hasText: "Set up your library first" })).toBeVisible();
   await expect(page).toHaveURL(/\/setup$/);
-  for (const address of ["/", "/library/search", "/projects", "/review", "/activity/overview"]) {
+  for (const address of ["/", "/library/search", "/projects", "/review", "/activity/health"]) {
     await page.goto(`${server.origin}${address}`);
     await expect(page, address).toHaveURL(/\/setup$/);
   }

@@ -36,7 +36,7 @@ export function proposalHref(id: string, query: URLSearchParams): string {
 }
 /** Only in-app analytics locations can be an analytics return destination. */
 export function activityReturn(value: string | null): string | null {
-  return value && /^\/activity\/(?:improve|overview)(?:\?|$)/.test(value) ? value : null;
+  return value && /^\/activity\/insights(?:\?|$)/.test(value) ? value : null;
 }
 export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};

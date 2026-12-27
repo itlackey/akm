@@ -73,7 +73,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
       .click();
     await expect(
       page.getByRole("heading", {
-        name: name === "Activity" ? "Health" : name === "Home" ? "Overview" : name,
+        name: name === "Home" ? "Overview" : name,
         exact: true,
       }),
     ).toBeVisible();
