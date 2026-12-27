@@ -64,17 +64,17 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(page.getByRole("columnheader", { name: "All bundles" })).toBeVisible();
   await page.getByRole("link", { name: "personal", exact: true }).click();
   await expect(page).toHaveURL(/\/library\/search\?project=notes&bundle=personal$/);
-  await expect(page.getByRole("link", { name: "restore laptop", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Restore laptop", exact: true })).toBeVisible();
   await page.goBack();
   await page.getByRole("link", { name: "Browse assets" }).click();
   await expect(page).toHaveURL(/\/library\/search\?project=notes$/);
-  await expect(page.getByRole("link", { name: "restore laptop", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Restore laptop", exact: true })).toBeVisible();
   // The addresses of the list this replaces, and the project's filters there.
   const searched = page.waitForRequest((request) => request.url().includes("/api/search?"));
   await page.goto(`${server.origin}/projects/docs/assets?bundle=personal&type=knowledge`);
   await expect(page).toHaveURL(/\/library\/search\?project=docs&bundle=personal&type=knowledge$/);
   assert.equal(new URL((await searched).url()).searchParams.get("project"), "docs");
-  await expect(page.getByRole("link", { name: "restore laptop", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Restore laptop", exact: true })).toHaveCount(0);
   await page.goto(`${server.origin}/projects/notes/asset?ref=${encodeURIComponent(server.refs.document)}`);
   await expect(page).toHaveURL(/\/library\/search\?project=notes&ref=/);
 

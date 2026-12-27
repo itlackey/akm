@@ -35,12 +35,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await response;
   };
   const openResult = (text) =>
-    page
-      .getByRole("region", { name: "Search results" })
-      .getByRole("link")
-      .filter({ hasText: text.replaceAll("-", " ") })
-      .first()
-      .click();
+    page.getByRole("region", { name: "Search results" }).getByRole("link").filter({ hasText: text }).first().click();
   /** Answer the next call to `pattern` with an error, as the server would. */
   const refuse = (pattern, status, code, error) =>
     page.route(pattern, (route) => route.fulfill({ status, json: { ok: false, code, error } }), { times: 1 });
@@ -107,10 +102,13 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     "Library: related assets list a stored-embedding match with its score (before any edit re-indexes it)",
     async () => {
       await go(page, `/library/asset?ref=${encodeURIComponent(server.refs.document)}`);
-      await page.getByRole("button", { name: "Related assets", exact: true }).click();
-      await page.getByRole("button", { name: "Similar", exact: true }).click();
-      await expect(page.locator(".related-list")).toContainText("Shared backup");
-      await expect(page.locator(".score")).toContainText("0.99");
+      await page.getByRole("link", { name: "Related", exact: true }).click();
+      await page.getByRole("button", { name: "Find similar", exact: true }).click();
+      const match = page
+        .getByRole("region", { name: "Similar assets" })
+        .getByRole("listitem")
+        .filter({ hasText: "Shared backup" });
+      await expect(match).toContainText("99% similar, knowledge in shared");
       await go(page, "/library/search");
     },
   );
@@ -119,7 +117,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await nav("Library").click();
     await expect(page).toHaveURL(/\/library\/search/);
     await search("backup");
-    await openResult("restore-laptop");
+    await openResult("Restore a laptop");
     await expect(page.locator(".markdown")).toContainText("Verify the checksum");
     await page.screenshot({ path: path.join(screenshots, "library-desktop.png"), fullPage: true });
     await page.getByRole("link", { name: "Edit", exact: true }).click();
@@ -175,7 +173,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   await t.test("Library: a read-only bundle's asset cannot be edited", async () => {
     await go(page, "/library/search");
     await search("vendor-backup");
-    await openResult("vendor-backup");
+    await openResult("Vendor backup");
     await expect(page.locator(".markdown")).toContainText("Use the vendor tool.");
     await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
   });
@@ -247,10 +245,10 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await page
       .getByRole("region", { name: "Suggested changes" })
       .getByRole("link")
-      .filter({ hasText: "review example" })
+      .filter({ hasText: "Review example" })
       .click();
     await page.getByRole("button", { name: "Reject change", exact: true }).click();
-    const reject = page.getByRole("dialog", { name: "Reject review example?" });
+    const reject = page.getByRole("dialog", { name: "Reject Review example?" });
     await reject.getByRole("textbox", { name: "Details" }).fill("Synthetic review: verify the evidence first.");
     await refuse("**/api/proposals/*/reject", 409, "PROPOSAL_NOT_PENDING", "This proposal is no longer pending.");
     await reject.getByRole("button", { name: "Reject change", exact: true }).click();
@@ -262,16 +260,16 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       reject.getByRole("button", { name: "Reject change", exact: true }).click(),
     ]);
     // The next change opens by itself, and a toast says what was rejected and takes it back.
-    await expect(page.getByRole("heading", { name: "review example", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Review example", exact: true })).toHaveCount(0);
     await expect(
       page.getByRole("region", { name: "Selected change" }).getByRole("heading", { level: 2 }),
     ).toBeFocused();
     const toast = (text) => page.locator("[data-toast]").filter({ hasText: text });
-    await expect(toast("review example rejected").getByRole("button", { name: "Undo" })).toBeVisible();
+    await expect(toast("Review example rejected").getByRole("button", { name: "Undo" })).toBeVisible();
     await page
       .getByRole("region", { name: "Suggested changes" })
       .getByRole("link")
-      .filter({ hasText: "recovery checklist" })
+      .filter({ hasText: "Recovery checklist" })
       .click();
     await page.screenshot({ path: path.join(screenshots, "review-desktop.png"), fullPage: true });
     // This one adds an asset, which has no Undo, so it is asked about.
@@ -280,7 +278,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       answered(page, /^\/api\/proposals\/[^/]+\/accept$/),
       page.getByRole("dialog").getByRole("button", { name: "Accept change", exact: true }).click(),
     ]);
-    await expect(toast("recovery checklist accepted")).toBeVisible();
+    await expect(toast("Recovery checklist accepted")).toBeVisible();
     assert.match(
       await readFile(path.join(server.root, "personal/knowledge/recovery-checklist.md"), "utf8"),
       /Preserve the original backup/,
@@ -492,8 +490,8 @@ test("Library: the link map draws an asset's recorded links, both ways, and foll
   page.on("pageerror", (error) => errors.push(error.message));
   const map = page.getByRole("group", { name: /^Links of / });
   const openMap = async () => {
-    await page.getByRole("button", { name: "Related assets", exact: true }).click();
-    await page.getByRole("button", { name: "Link map", exact: true }).click();
+    await page.getByRole("link", { name: "Related", exact: true }).click();
+    await page.getByRole("button", { name: "Map", exact: true }).click();
   };
   await open(page, server, `/library/asset?ref=${encodeURIComponent("personal//knowledge/recovery-index")}`);
   await openMap();
@@ -502,12 +500,12 @@ test("Library: the link map draws an asset's recorded links, both ways, and foll
   await expect(map).toContainText("Cross-reference (missing)");
   await expect(map).toContainText("knowledge/not-written-yet");
   await expect(map.getByRole("link")).toHaveCount(1);
-  await map.getByRole("link", { name: "Cross-reference: knowledge/restore-laptop", exact: true }).click();
+  await map.getByRole("link", { name: "Cross-reference: Restore laptop", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Restore a laptop", exact: true })).toBeVisible();
   // From the other end the same link is on the left.
   await openMap();
   await expect(map).toContainText("Linked from");
-  await expect(map.getByRole("link", { name: "Cross-reference: knowledge/recovery-index", exact: true })).toBeVisible();
+  await expect(map.getByRole("link", { name: "Cross-reference: Recovery index", exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
 });
 
@@ -556,8 +554,7 @@ test("an asset whose improvement read fails says why, not only that the context 
     }),
   );
   await open(page, server, `/library/search?ref=${encodeURIComponent(server.refs.document)}`);
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("link", { name: "Details", exact: true }).click();
   await expect(page.getByText("This history could not load. Synthetic improve read failure.")).toBeVisible();
 });
 

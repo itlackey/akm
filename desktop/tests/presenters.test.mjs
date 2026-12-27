@@ -159,11 +159,16 @@ test("every view has a document title of its own, most specific part first", () 
   assert.equal(title("/library/search?tab=misses"), "Searches with no results · Library · AKM Desktop");
   assert.equal(
     title("/library/search?ref=personal%2F%2Fknowledge%2Frestore-laptop"),
-    "restore laptop · Library · AKM Desktop",
+    "Restore laptop · Library · AKM Desktop",
   );
   assert.equal(
     title("/library/asset?ref=personal%2F%2Fknowledge%2Frestore-laptop"),
-    "restore laptop · Library · AKM Desktop",
+    "Restore laptop · Library · AKM Desktop",
+  );
+  // A view of an asset is another page to a screen reader, so it is named first.
+  assert.equal(
+    title("/library/search?ref=personal%2F%2Fknowledge%2Frestore-laptop&view=history"),
+    "History, Restore laptop · Library · AKM Desktop",
   );
   assert.equal(title("/library/files?bundle=personal&path=knowledge"), "Files · Library · AKM Desktop");
   assert.equal(
@@ -173,7 +178,7 @@ test("every view has a document title of its own, most specific part first", () 
   assert.equal(title("/library/search?compare=a%2F%2Fx&compare=b%2F%2Fy"), "Compare assets · Library · AKM Desktop");
   assert.equal(
     title("/library/edit?ref=personal%2F%2Fknowledge%2Frestore-laptop"),
-    "Edit restore laptop · Library · AKM Desktop",
+    "Edit Restore laptop · Library · AKM Desktop",
   );
   assert.equal(title("/library/new-sensitive?kind=secret"), "New secret · Library · AKM Desktop");
   assert.equal(title("/review"), "Waiting · Review · AKM Desktop");

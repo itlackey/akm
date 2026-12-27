@@ -97,6 +97,7 @@ export async function search(input: SearchInput) {
     prefer,
     include,
     readOnly: true,
+    countAll: true,
   });
   return view ? { ...result, project: view } : result;
 }

@@ -4,7 +4,18 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { age, agentLabel, bytes, duration, exactDate, number, percent, plural, shortDate } from "../src/lib/format.ts";
+import {
+  age,
+  agentLabel,
+  bytes,
+  duration,
+  exactDate,
+  nameTitle,
+  number,
+  percent,
+  plural,
+  shortDate,
+} from "../src/lib/format.ts";
 import { explain } from "../src/lib/messages.ts";
 
 const now = Date.parse("2026-11-10T12:00:00Z");
@@ -52,8 +63,22 @@ test("a date is relative for a week, then a day, with its year only when it is a
   assert.match(shortDate(ago(400 * DAY), now), /2025/);
   assert.doesNotMatch(shortDate(new Date(now + DAY).toISOString(), now), /ago/);
   assert.equal(shortDate("nonsense", now), "Not recorded");
+  // A date without a time is a day where the reader is, not a time of that day.
+  const noon = new Date(2026, 10, 10, 12).getTime();
+  assert.equal(shortDate("2026-11-10", noon), "today");
+  assert.equal(shortDate("2026-11-09", noon), "yesterday");
+  assert.equal(shortDate("2026-11-05", noon), "5 days ago");
+  assert.match(shortDate("2026-11-02", noon), /2/);
+  assert.doesNotMatch(shortDate("2026-11-02", noon), /ago/);
   assert.match(exactDate(ago(0)), /2026/);
   assert.equal(exactDate(null), "");
+});
+
+test("a name on disk reads as a title, and a file name keeps its spelling", () => {
+  assert.equal(nameTitle("personal//knowledge/postgres/restore-laptop"), "Restore laptop");
+  assert.equal(nameTitle("when_to_use"), "When to use");
+  assert.equal(nameTitle("scripts/hello-there.sh"), "hello-there.sh");
+  assert.equal(nameTitle(""), "");
 });
 
 test("an agent has its own name, and one Desktop does not know keeps akm's id", () => {

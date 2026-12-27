@@ -5,6 +5,8 @@
 // The document title of every page: "<view> · <section> · AKM Desktop". After a navigation the route announcer reads
 // the title out, so a view inside a section needs a title of its own for the change to be heard.
 
+import { nameTitle } from "./format.ts";
+
 const sections: Record<string, string> = {
   "": "Home",
   library: "Library",
@@ -18,8 +20,16 @@ const sections: Record<string, string> = {
 /** What a title is made from: the path and the query of an address (a URL, or the read-only one Kit hands out). */
 type Address = { pathname: string; searchParams: Pick<URLSearchParams, "get" | "getAll" | "has"> };
 
-/** The last part of a ref or a path, as a name: "personal//knowledge/restore-laptop" is "restore laptop". */
-const named = (ref: string) => ref.split("/").at(-1)?.replace(/[-_]/g, " ") ?? "";
+/** The views of an asset that are not its text. */
+const assetViews: Record<string, string> = {
+  related: "Related",
+  history: "History",
+  source: "Source",
+  details: "Details",
+  change: "Suggest a change",
+};
+const assetTitle = (ref: string, view: string) =>
+  assetViews[view] ? `${assetViews[view]}, ${nameTitle(ref)}` : nameTitle(ref);
 const fileName = (path: string) => path.split("/").at(-1) ?? "";
 
 /** The name of the view an address shows inside its section; "" where the section is the whole page. */
@@ -29,11 +39,12 @@ export function viewTitle(url: Address): string {
   const ref = query.get("ref") ?? "";
   if (section === "library") {
     if (query.getAll("compare").length === 2) return "Compare assets";
-    if (first === "edit") return `Edit ${ref ? named(ref) : fileName(query.get("file") ?? "")}`.trim();
+    if (first === "edit") return `Edit ${ref ? nameTitle(ref) : fileName(query.get("file") ?? "")}`.trim();
     if (first === "new-sensitive") return query.get("kind") === "secret" ? "New secret" : "New environment file";
-    if (first === "files") return ref ? named(ref) : fileName(query.get("file") ?? "") || "Files";
+    const view = query.get("view") ?? "";
+    if (first === "files") return ref ? assetTitle(ref, view) : fileName(query.get("file") ?? "") || "Files";
     if (first === "map") return "Map";
-    if (ref) return named(ref);
+    if (ref) return assetTitle(ref, view);
     return query.get("tab") === "misses" ? "Searches with no results" : "Search";
   }
   if (section === "review")

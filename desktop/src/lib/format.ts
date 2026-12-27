@@ -51,8 +51,12 @@ export function age(value: unknown, now = Date.now()): string {
 /** A time as a page shows it: "5 minutes ago" in the last week, else "Mar 5", with the year when it is another one. */
 export function shortDate(value: unknown, now = Date.now()): string {
   if (!known(value)) return "Not recorded";
-  const at = Date.parse(value);
-  if (at <= now && now - at < 7 * 86_400_000) return now - at < 60_000 ? "just now" : `${age(value, now)} ago`;
+  // A date without a time is that day where the reader is: "yesterday", never "5 hours ago".
+  const day = /^\d{4}-\d\d-\d\d$/.test(value);
+  const at = Date.parse(day ? `${value}T00:00:00` : value);
+  const days = Math.floor((now - at) / 86_400_000);
+  if (day && days >= 0 && days < 7) return ["today", "yesterday"][days] ?? `${days} days ago`;
+  if (at <= now && days < 7) return now - at < 60_000 ? "just now" : `${age(value, now)} ago`;
   const when = new Date(at);
   return when.toLocaleDateString(undefined, {
     month: "short",
@@ -67,3 +71,11 @@ export const exactDate = (value: unknown) =>
 const agents: Record<string, string> = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 /** An agent's own name for akm's id of it; an id Desktop does not know stays as it is. */
 export const agentLabel = (id: string) => agents[id] ?? id;
+
+/** A name on disk as a title: "postgres/restore-laptop" is "Restore laptop". A file name keeps its spelling: "hello.sh". */
+export function nameTitle(name: string): string {
+  const last = name.split("/").filter(Boolean).at(-1) ?? "";
+  if (/\.\w+$/.test(last)) return last;
+  const words = last.replace(/[-_]+/g, " ").trim();
+  return words && words[0].toUpperCase() + words.slice(1);
+}

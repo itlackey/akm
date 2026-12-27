@@ -21,6 +21,7 @@ import { akmSearch } from "../../../src/commands/read/search";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { loadConfig, resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
+import { akmIndex } from "../../../src/indexer/indexer";
 import type { Proposal } from "../../../src/proposals/proposal-types";
 import { getCachePaths, parseGitRepoUrl } from "../../../src/sources/providers/git";
 import { recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
@@ -905,6 +906,30 @@ describe("reads", () => {
     const named = await out(assets.search({ q: "deploy", bundle: "stash" }));
     expect(named.hits.length).toBeGreaterThan(0);
     await expectUsage(() => assets.search({ q: "deploy", bundle: "nope" }));
+  });
+
+  test("a hit carries the asset's own title, and total counts what the limit left out", async () => {
+    await seed();
+    const write = (name: string, text: string) =>
+      fs.writeFileSync(path.join(ctx.storage.stashDir, "knowledge", `${name}.md`), text);
+    write("titled", "---\ntitle: How we ship\n---\n# Another heading\n\nThe zebra step.\n");
+    write("headed", "# Zebra checklist\n\nThe zebra step.\n");
+    write("bare", "The zebra step and no heading.\n");
+    await akmIndex({ stashDir: ctx.storage.stashDir });
+
+    const found = await out(assets.search({ q: "zebra" }));
+    const titles = Object.fromEntries(found.hits.map((h: { name: string; title?: string }) => [h.name, h.title]));
+    expect(titles).toEqual({ titled: "How we ship", headed: "Zebra checklist", bare: undefined });
+    expect(found.total).toBe(3);
+    // A query and a listing both count past the limit.
+    const cut = await out(assets.search({ q: "zebra", limit: 1 }));
+    expect([cut.hits.length, cut.total]).toEqual([1, 3]);
+    const all = await out(assets.search({ q: "", limit: 200 }));
+    const page = await out(assets.search({ q: "", limit: 2 }));
+    expect([page.hits.length, page.total]).toEqual([2, all.hits.length]);
+    // The command has no use for the count.
+    const cli = await runCliCapture(["search", "zebra", "--limit", "1", "--format", "json"]);
+    expect(JSON.parse(cli.stdout)).not.toHaveProperty("total");
   });
 
   test("show returns what akm show returns, plus feedback counts and history", async () => {

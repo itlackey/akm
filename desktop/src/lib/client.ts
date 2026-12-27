@@ -12,6 +12,7 @@ export class ApiError extends Error {
   }
 }
 
+import { nameTitle } from "./format.ts";
 import type { JsonPayload } from "./server/http";
 import type { routes } from "./server/routes";
 import type { Asset } from "./types";
@@ -174,6 +175,7 @@ export async function apiState<Path extends keyof GetResponses>(
 export async function pickFolder(start = ""): Promise<string | null> {
   return (await apiPost("/desktop/pick-folder", start ? { start } : {})).path;
 }
+/** What an asset is called: the title it gives itself, else its name as words. */
 export function title(asset?: {
   title?: unknown;
   metadata?: Record<string, unknown> | null;
@@ -184,7 +186,7 @@ export function title(asset?: {
   const explicit = asset?.title ?? asset?.metadata?.title ?? asset?.frontmatter?.title;
   return typeof explicit === "string" && explicit
     ? explicit
-    : asset?.name?.replace(/[-_]/g, " ") || asset?.ref?.split("/").pop()?.replace(/[-_]/g, " ") || "Untitled asset";
+    : nameTitle(asset?.name || asset?.ref || "") || "Untitled asset";
 }
 /** Match a search hit to a durable URL without conflating identical paths in different bundles. */
 export function matchesAssetRef(

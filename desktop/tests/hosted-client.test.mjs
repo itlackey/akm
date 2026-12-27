@@ -119,7 +119,7 @@ test("the packaged hosted page uses only its frame's request function", { timeou
   await frame
     .getByRole("region", { name: "Search results" })
     .getByRole("link")
-    .filter({ hasText: "restore laptop" })
+    .filter({ hasText: "Restore a laptop" })
     .first()
     .click();
   await frame.getByRole("link", { name: "Edit", exact: true }).click();

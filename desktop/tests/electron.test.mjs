@@ -95,7 +95,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
   await page
     .getByRole("region", { name: "Search results" })
     .getByRole("link")
-    .filter({ hasText: "restore laptop" })
+    .filter({ hasText: "Restore a laptop" })
     .first()
     .click();
   await expect(page.locator(".markdown")).toContainText("Verify the checksum");

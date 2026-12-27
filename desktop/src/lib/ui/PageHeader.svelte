@@ -90,5 +90,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
+    /* The smallest target WCAG 2.2 allows. */
+    min-block-size: var(--space-5);
   }
 </style>

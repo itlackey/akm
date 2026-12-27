@@ -493,12 +493,35 @@ responsibilities.
 
 ## Related assets and file management
 
-Open **Related assets** while reading a file. **Connections** follows AKM's
-recorded asset links in both directions; it is not the retired LLM entity graph.
-**Similar content** compares existing, compatible stored embeddings across all
-enabled bundles or just the current one. Browsing makes no model request.
-Scores describe indexed content, not a verdict that something is a duplicate.
-Compare opens the existing inline comparison.
+### Searching
+
+A result shows the asset's title, its description, and its type, bundle and folder.
+The list shows 50 at a time and says how many match; **Show more** adds the next 50,
+up to the 200 AKM returns for one search. **Filters** has bundle, type and status, and
+under **More filters** who made the asset. A search opened from a project
+(`/library/search?project=<name>`) covers only what that project uses, says so, and
+has a link to search the whole library. **Searches with no results**
+(`/library/search?tab=misses`) lists the searches of the last 30 days that found
+nothing, each with **Create asset**. **Compare assets** asks for two results and shows
+their differences. The words, filters, length of the list and the chosen assets are in
+the address, so a link or the Back button returns to the same list.
+
+### An asset's page
+
+The header has the title, the description, the type and bundle, the date and tags of the
+frontmatter, **Edit**, and a **More** menu. Under it, each view has its own address:
+
+- **Read** shows the text with its outline. Properties that the header does not show are
+  folded above it. Below it, **Was this useful?** records feedback; **Suggest a change**
+  replaces one piece of text at once and offers Undo.
+- **Related** lists AKM's recorded links in both directions, as a list or a map; it is
+  not the retired LLM entity graph. **Find similar** compares existing, compatible stored
+  embeddings across all enabled bundles or just the current one, without a model request.
+  The percentage describes indexed content, not a verdict that something is a duplicate.
+- **History** lists the Git versions of the file. A bundle that is not in Git keeps none.
+- **Source** is the whole file.
+- **Details** has the ID, the file's place, use in the last 90 days, feedback and
+  suggested changes.
 
 ### Organising files
 
@@ -533,7 +556,7 @@ protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the cl
   files a commit would take (`akm sync`) above the files, with a **Commit** button;
   nothing commits by itself.
 
-Reading and editing show a file's **Properties**: the frontmatter under the title
+Reading and editing show a file's properties: in the header and folded under it
 for every kind, and in the editor as fields for the keys AKM knows for the type,
 a row for every other key, add and remove, with a **Text** switch for the whole
 file. Changes are applied by AKM (`documents.applyFrontmatter`), so unknown keys,
@@ -549,8 +572,9 @@ and indexing policy. Desktop keeps no backup copies of its own.
 accepted retirement, so it appears in Review and Activity and follows the same
 lifecycle as an agent-proposed one: the archive is purged after the grace
 period at the next improve run (git-backed bundles). There is no reason form or
-approval step. **Undo** reverts it, moving the exact files
-back without overwriting newer work; you can also revert it later from Review.
+approval step. You return to the results or the folder, where **Undo** reverts it,
+moving the exact files back without overwriting newer work; you can also revert it
+later from Review.
 Memory parents carry their derived twin. Existing links, waiting changes and
 installed schedules are not silently rewritten or approved. Agent-proposed
 retirements still require review. Part of a skill cannot be archived; a skill moves as its folder.

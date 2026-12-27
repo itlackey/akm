@@ -104,14 +104,15 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
 
     // An asset that is gone keeps its name and the way back.
     await page.goto(`${server.origin}/library/search?ref=personal%2F%2Fknowledge%2Fnot-there`);
-    await expect(page.getByRole("heading", { level: 1, name: "not-there" })).toBeVisible();
-    await expect(page.getByRole("alert")).toContainText("This asset no longer exists.");
+    await expect(page.getByRole("heading", { level: 1, name: "Not there" })).toBeVisible();
+    await expect(page.getByText("This asset no longer exists.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Search the library" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Search results" })).toBeVisible();
   });
 
   await t.test("a whole row opens what its link opens; selecting its text does not", async () => {
     await page.goto(`${server.origin}/library/search?q=backup`);
-    const row = page.locator(".search-result").filter({ hasText: "restore laptop" });
+    const row = page.locator(".search-result").filter({ hasText: "Restore a laptop" });
     const text = row.locator("p").first();
     const box = await text.boundingBox();
     await page.mouse.move(box.x + 2, box.y + box.height / 2);
