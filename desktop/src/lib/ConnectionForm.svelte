@@ -321,13 +321,6 @@
     .numbers {
       grid-template-columns: 1fr;
     }
-    .sticky-footer .btn-row {
-      width: 100%;
-    }
-    .sticky-footer .btn-row > :global(*) {
-      flex: 1;
-      justify-content: center;
-    }
   }
   .model-row {
     display: grid;
@@ -342,18 +335,6 @@
   textarea {
     width: 100%;
     box-sizing: border-box;
-  }
-  .sticky-footer {
-    position: sticky;
-    bottom: 0;
-    background: var(--bg);
-    box-shadow: var(--shadow-sticky);
-    padding-block: var(--space-3);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
   }
   @media (width < 48rem) {
     .model-row {

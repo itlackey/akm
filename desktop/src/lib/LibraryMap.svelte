@@ -1073,7 +1073,7 @@
   /* The map stays in view while a long list beside it is scrolled with the page: one scroller, not two. */
   .map-stage {
     position: sticky;
-    inset-block-start: var(--space-2);
+    inset-block-start: calc(var(--top-inset) + var(--space-2));
     border: 1px solid var(--border);
     background: var(--surface);
     padding: 0;
@@ -1320,7 +1320,7 @@
   /* It is as tall as the map at most, and scrolls inside that. */
   .map-side {
     position: sticky;
-    inset-block-start: var(--space-2);
+    inset-block-start: calc(var(--top-inset) + var(--space-2));
     max-block-size: calc(var(--stage-size) + 2px);
     overflow-y: auto;
     min-inline-size: 0;

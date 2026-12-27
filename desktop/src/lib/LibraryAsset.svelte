@@ -859,7 +859,7 @@
       grid-column: 2;
       align-self: start;
       position: sticky;
-      top: var(--space-5);
+      top: calc(var(--top-inset) + var(--space-5));
       margin: 0;
     }
     .heading-navigation > summary {

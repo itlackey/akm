@@ -276,6 +276,8 @@
 
   /* ---- tables ---- */
   .table-wrap {
+    /* Visually hidden text in a wide table stays inside it, and does not widen the page. */
+    position: relative;
     overflow-x: auto;
   }
 
@@ -411,6 +413,15 @@
     padding-block-end: var(--space-3);
     background: var(--bg);
     box-shadow: var(--shadow-sticky);
+  }
+
+  @media (width < 48rem) {
+    .sticky-footer .btn-row {
+      inline-size: 100%;
+      & > * {
+        flex: 1;
+      }
+    }
   }
 
   /* ---- charts ---- */

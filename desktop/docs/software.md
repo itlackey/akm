@@ -80,8 +80,8 @@ differ:
 
 ## First-run setup
 
-A computer with no library shows **Set up akm on this computer** on Home; **Settings → Bundles and index** and
-**Settings → Software** have **Run setup again**, and an error that says the library is missing links to `/setup`.
+On a computer with no library the app opens on `/setup`, and Library, Review and Activity lead there; Settings stays
+open. **Settings → Bundles and index** and **Settings → Software** have **Run setup again**, and an error that says the library is missing links to `/setup`.
 Setup keeps no "done" flag: every step shows what is true now, so running it again only offers what is still missing.
 Nothing runs until you press a button.
 

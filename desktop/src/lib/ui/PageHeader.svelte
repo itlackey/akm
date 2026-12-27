@@ -54,19 +54,21 @@
     min-inline-size: 0;
     margin-block-end: var(--space-5);
   }
-  /* The row keeps a button's height without one, so what is under it does not move between views. */
   .title {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-4);
-    min-block-size: var(--control-height);
   }
   h1,
   h2 {
+    /* As high as a button beside it, so the title keeps its place in a view without one. */
+    display: flex;
     flex: 0 1 auto;
+    align-items: center;
     min-inline-size: 0;
+    min-block-size: var(--control-height);
     margin: 0;
     overflow-wrap: anywhere;
   }

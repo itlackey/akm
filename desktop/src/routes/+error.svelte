@@ -13,5 +13,5 @@
 </script>
 
 <PageHeader title={missing ? "Page not found" : "This page could not open"} />
-<p>{missing ? "This page does not exist." : page.error?.message}</p>
+{#if !missing}<p>{page.error?.message}</p>{/if}
 <a class="btn" href={appHref("/")}>Go to Home</a>

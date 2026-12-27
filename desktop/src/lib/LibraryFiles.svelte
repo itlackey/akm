@@ -820,6 +820,8 @@
   .files-content {
     /* Visually hidden text inside a long page is placed within the pane that scrolls it, not the document. */
     position: relative;
+    /* The pane scrolls, so nothing covers its top. */
+    --top-inset: 0px;
     flex: 1;
     min-height: 0;
     overflow: auto;

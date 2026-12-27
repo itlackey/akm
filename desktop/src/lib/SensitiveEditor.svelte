@@ -161,7 +161,7 @@
           <label
             >Bundle<select bind:value={bundle} disabled={busy} onchange={changed}
               >{#each bundles as item}<option value={item.name} disabled={item.writeBlocker !== null}
-                  >{item.name}{item.writeBlocker === null ? "" : ": " + item.writeBlocker}</option
+                  >{item.name}{item.writeBlocker === null ? "" : " (read only)"}</option
                 >{/each}</select
             ></label
           ><label

@@ -66,7 +66,7 @@
   const choices = $derived([...new Set([...known, ...base.from, ...draft.from])]);
   const note = (name: string) => {
     const bundle = bundles.find((b) => b.name === name);
-    return !bundle ? " (not added)" : bundle.writeBlocker === null ? "" : ` (${bundle.writeBlocker})`;
+    return !bundle ? " (not added)" : bundle.writeBlocker === null ? "" : " (read only)";
   };
   const unusableForWrites = (name: string) => {
     const bundle = bundles.find((b) => b.name === name);
@@ -392,31 +392,10 @@
     justify-self: start;
     padding-inline: 0;
   }
-  .sticky-footer {
-    position: sticky;
-    bottom: 0;
-    background: var(--bg);
-    box-shadow: var(--shadow-sticky);
-    padding-block: var(--space-3);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
   @media (width < 48rem) {
     .scope-row,
     .scope-row.meta {
       grid-template-columns: 1fr;
-    }
-  }
-  @media (width < 48rem) {
-    .sticky-footer .btn-row {
-      width: 100%;
-    }
-    .sticky-footer .btn-row > :global(*) {
-      flex: 1;
-      justify-content: center;
     }
   }
 </style>

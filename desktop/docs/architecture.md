@@ -78,7 +78,7 @@ a plain recursive copy, indexed as a new file. Links to the old ref are listed b
 `documents.createFile`; a folder is made in a folder AKM's `place` allows. A file that is no
 asset or an empty folder is deleted; an asset is retired.
 
-Manual retirement is core's ordinary retire proposal, minted and accepted at
+Archiving an asset by hand is core's ordinary retire proposal, minted and accepted at
 once and guarded by the displayed source revision. It follows the same
 lifecycle as an agent-proposed retirement: the row appears in Review and
 Activity, the archive is grace-purged on the same schedule, and Undo is the

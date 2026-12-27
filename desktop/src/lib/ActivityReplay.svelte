@@ -327,7 +327,7 @@
             ]}
             bind:value={() => drawing, draw}
           />
-          <select class="period" aria-label="Period" bind:value={period}
+          <select aria-label="Period" bind:value={period}
             >{#each PERIODS as [value, name]}<option {value}>{name}</option>{/each}</select
           >
           <select class="whose" aria-label="Events by" bind:value={everyone}
@@ -574,7 +574,7 @@
             {#each KINDS.filter((k) => timeline.counts.some((bin) => bin[k.id])) as k}<li>
                 <span class="swatch" style={`background:var(${k.token})`}></span>{k.label}
               </li>{/each}
-            <li class="muted">Tallest bar = {timeline.max} events</li>
+            <li class="muted">Tallest bar = {plural(timeline.max, "event")}</li>
           </ul>
           <span>{axis[2]}</span>
         </div>
@@ -603,14 +603,8 @@
     padding-inline: var(--space-3);
     white-space: nowrap;
   }
-  .transport select {
-    inline-size: 96px;
-  }
   .stage-tools select {
     padding-inline-start: var(--space-2);
-  }
-  .period {
-    inline-size: 140px;
   }
   .whose {
     flex: 0 1 148px;
@@ -671,7 +665,7 @@
   /* The timeline stays at the foot of the window, so the playhead is in view with the map whatever is scrolled. */
   .timeline {
     position: sticky;
-    inset-block-end: 0;
+    inset-block-end: var(--bottom-inset);
     z-index: 4;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);

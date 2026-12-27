@@ -130,12 +130,6 @@
   .find-bar :global(.search-input) {
     box-shadow: none;
   }
-  /* The page scrolls under the top bar here, not the pane beside the folder tree. */
-  @media (width < 48rem) {
-    .find-bar {
-      inset-block-start: var(--top-inset);
-    }
-  }
   /* The accent dimmed, as the editor draws a code block's language, is too faint to read. */
   .markdown-editor :global(.md-marker.md-lang) {
     opacity: 1;
