@@ -50,7 +50,7 @@ const start = `<script type="module">
   const mount = frame?.src && new URL(frame.src);
   if (!mount || mount.origin !== location.origin || !mount.pathname.endsWith("/") ||
       !location.pathname.startsWith(mount.pathname) || typeof frame.akmRequest !== "function") {
-    document.body.textContent = "Open AKM Web from its host application.";
+    document.body.textContent = "Open akm from the app that hosts it.";
   } else {
     const base = mount.pathname.slice(0, -1);
     const kit = await import(new URL(${JSON.stringify(client.start)}, mount));

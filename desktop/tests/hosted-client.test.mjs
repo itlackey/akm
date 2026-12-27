@@ -103,7 +103,7 @@ test("the packaged hosted page uses only its frame's request function", { timeou
     element.src = src;
     document.body.append(element);
   }, prefix);
-  await expect(frame.locator("body")).toContainText("Open AKM Web from its host");
+  await expect(frame.locator("body")).toContainText("Open akm from the app that hosts it.");
   assert.equal(calls.length, 0);
   await page.locator("iframe").evaluate((element) => {
     element.akmRequest = async (target, { method, body, signal }) => {
@@ -122,7 +122,7 @@ test("the packaged hosted page uses only its frame's request function", { timeou
     .filter({ hasText: "restore laptop" })
     .first()
     .click();
-  await frame.getByRole("link", { name: "Edit page", exact: true }).click();
+  await frame.getByRole("link", { name: "Edit", exact: true }).click();
   const editor = documentEditor(frame);
   await editor.type("Edited through the host.");
   const draft = `${fixture.content}\nEdited through the host.\n`;
@@ -142,10 +142,10 @@ test("the packaged hosted page uses only its frame's request function", { timeou
     element.offline = false;
     element.contentWindow.location.reload();
   });
-  await expect(frame.getByRole("status").filter({ hasText: "Restored unsaved draft" })).toBeVisible();
+  await expect(frame.getByRole("status").filter({ hasText: "Unsaved draft restored" })).toBeVisible();
   assert.equal(await editor.text(), draft);
   await save.click();
-  await expect(frame.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+  await expect(frame.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   assert.match(await readFile(fixture.documentPath, "utf8"), /Edited through the host/);
   const conflict = await operations.postDesktopFileSave.run(saved);
   assert.equal(conflict.status, 409);

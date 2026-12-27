@@ -252,7 +252,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     const where = side(page).locator("section", { hasText: "By group" });
     await expect(where.locator("li")).toHaveText([/2 of 5$/]);
     // Problems opens on the outdated assets agents are still given; a filter akm has no figures for is not offered.
-    await page.getByRole("tab", { name: "Problems" }).click();
+    await page.getByRole("button", { name: "Problems", exact: true }).click();
     assert.deepEqual(await filters(page).locator("label").allTextContents(), [
       "Outdated, still read1",
       "Disliked0",
@@ -262,7 +262,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     await expect(side(page).locator(".read-row")).toHaveText(["knowledge/chain/n0superseded · 3 reads"]);
     await axe(page);
     // Use opens on what there is to act on: nothing is unread here, so the most read.
-    await page.getByRole("tab", { name: "Use" }).click();
+    await page.getByRole("button", { name: "Use", exact: true }).click();
     await expect(filters(page).locator("label:has(input:checked)")).toHaveText("Most read10");
     await expect(
       filters(page)
@@ -281,9 +281,9 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       nodes: { ...chain.nodes, belief: [0, ...new Array(N - 1).fill(-1)] },
     });
     await ready(page);
-    await page.getByRole("tab", { name: "Use" }).click();
+    await page.getByRole("button", { name: "Use", exact: true }).click();
     await expect(filters(page).locator("label")).toHaveCount(0);
-    await page.getByRole("tab", { name: "Problems" }).click();
+    await page.getByRole("button", { name: "Problems", exact: true }).click();
     assert.deepEqual(await filters(page).locator("label").allTextContents(), ["Outdated1"]);
     assert.deepEqual(errors, []);
     await page.close();
@@ -304,7 +304,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       await expect(scope).toHaveCount(0);
       await expect(filters(page).locator("label", { hasText: "Knowledge" })).toHaveText("Knowledge10");
       // An asset: choosing it leaves the filters' scope alone and replaces the list with the asset.
-      await page.getByRole("tab", { name: "Problems" }).click();
+      await page.getByRole("button", { name: "Problems", exact: true }).click();
       await page.locator(".stage-3d").focus();
       await page.keyboard.press("ArrowRight");
       await expect(page.locator(".stage-3d .pick-label .ref")).toHaveText("wiki//knowledge/chain/n0");
@@ -312,7 +312,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       await expect(scope).toHaveCount(0);
       await expect(side(page).getByRole("heading", { level: 2 })).toHaveText("knowledge/chain/n0");
       await expect(side(page).locator(".wrong")).toContainText(
-        "Outdated: superseded. Open it to retire it or fix the link.",
+        "Outdated: superseded. Open it to archive it or fix the link.",
       );
       await expect(side(page).getByRole("link", { name: "Open", exact: true })).toHaveAttribute(
         "href",
@@ -339,7 +339,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     await expect(sizeKey).toContainText("Size: links");
     await expect(sizeKey.locator("li")).toHaveText(["0", "1", "2"]);
     for (const name of ["Use", "Problems"]) {
-      await page.getByRole("tab", { name }).click();
+      await page.getByRole("button", { name, exact: true }).click();
       await expect(sizeKey).toContainText("Size: reads");
       await expect(sizeKey.locator("li")).toHaveText(["0", "1", "3"]);
     }
@@ -417,7 +417,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
   await t.test("opening an asset and coming back returns to the same question, filter and drawing", async () => {
     const { page, errors } = await fresh(used);
     await ready(page);
-    await page.getByRole("tab", { name: "Use" }).click();
+    await page.getByRole("button", { name: "Use", exact: true }).click();
     await drawing(page, "3D").click();
     await expect(filters(page).locator("label:has(input:checked)")).toHaveText("Most read10");
     assert.deepEqual(errors, []);
@@ -428,7 +428,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     // The asset is one of this test's own, which the fixture's library does not hold: its page answers 404 if it
     // loads before the return, and that is not the map's error. What is checked from here is the map on return.
     errors.length = 0;
-    await expect(page.getByRole("tab", { name: "Use" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "Use", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(drawing(page, "3D")).toHaveAttribute("aria-pressed", "true");
     await expect(filters(page).locator("label:has(input:checked)")).toHaveText("Most read10");
     assert.deepEqual(errors, []);
@@ -507,7 +507,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       const key = replay.getByRole("list", { name: "Key to the 3D map" });
       for (const name of ["Used, by type", "Not used yet", "Ring = current event", "Read", "Search result"])
         await expect(key).toContainText(name);
-      await expect(replay).toContainText("1 event so far touched assets with no place on this map");
+      await expect(replay).toContainText(/1 event so far\s+is for assets that are not on this map/);
       await expect(replay).toContainText("1 event so far touched assets the index no longer lists");
       // Play runs in 3D, with no errors, and pauses.
       await replay.getByRole("button", { name: /^Play/ }).click();

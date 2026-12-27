@@ -102,7 +102,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
   const screenshotRoot = process.env.AKM_DESKTOP_SCREENSHOTS || path.join(fixture.root, "screenshots");
   await mkdir(screenshotRoot, { recursive: true });
   await page.screenshot({ path: path.join(screenshotRoot, "electron-library.png") });
-  await page.getByRole("link", { name: "Edit page", exact: true }).click();
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
   const editor = documentEditor(page);
   await editor.type("An unsaved native-close check.");
   await app.evaluate(({ dialog, app }) => {

@@ -32,7 +32,10 @@
     disabled?: boolean;
     /** For a list or a diff inside. */
     wide?: boolean;
-    /** The dialog stays open and busy until this settles. A failure is shown inside; success closes it. */
+    /**
+     * The dialog stays open and busy until this settles. A failure is shown inside; success closes it. Focus goes back to
+     * the control that opened it: to put it elsewhere, set `open` to false and `await tick()` before focusing.
+     */
     onconfirm: () => unknown;
     oncancel?: () => void;
     /** What will happen, and any fields. */

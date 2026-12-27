@@ -215,9 +215,11 @@
         <h3 id="agent-{card.id}-name">
           <AgentMark agent={card.id} name={card.name} />
           <span class="muted small">{card.version ?? ""}</span>
-          <!-- The tick is akm's own "up to date" for this plugin; with no check yet, nothing is claimed. -->
+          <!-- "Up to date" is akm's own answer for this plugin; with no check yet, nothing is claimed. -->
           {#if card.state === "connected"}{#if needsUpdate}<span class="badge" data-tone="warn">Update available</span
-              >{:else}<span class="muted small">{card.plugin?.text}</span>{/if}{/if}
+              >{:else}<span class="muted small"
+                >{card.plugin?.text}{plan?.outcome === "current" ? ", up to date" : ""}</span
+              >{/if}{/if}
         </h3>
         {#if card.state === "stopped"}
           <p class="notice notice-warn">{card.name} is installed but did not start.</p>
@@ -239,7 +241,9 @@
               aria-describedby={card.needsBun ? `agent-${card.id}-bun` : undefined}
               onchange={(event) => (plugins[card.id] = event.currentTarget.checked)}
             />
-            Install the akm plugin{channel === "next" ? " (prerelease)" : ""}
+            Install the akm plugin<span class="sr-only">{" "}for {card.name}</span>{channel === "next"
+              ? " (prerelease)"
+              : ""}
           </label>
         {:else if plan && (needsUpdate || plan.reason)}
           <p class={needsUpdate ? "notice notice-warn" : "muted small"}>

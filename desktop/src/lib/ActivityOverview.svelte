@@ -14,12 +14,15 @@
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
+  import ShowMore from "./ui/ShowMore.svelte";
+  import { rowLinks } from "./ui/row-links";
   import Time from "./ui/Time.svelte";
   import BackupsPrune from "./BackupsPrune.svelte";
   import { checkLabel, healthCheckAnchor } from "./home-model";
   import { verticalBars, lines, pChartLine, eventStrip, runTimeline } from "./ui/chart-view.js";
   import { weekStart } from "./ui/lib.js";
   import { duration, exactDate, number, percent, plural, shortDate } from "./format";
+  import { explain } from "./messages";
   import {
     tokens,
     healthGroup,
@@ -163,6 +166,7 @@
   ];
   // What the last "Run all checks" came to, for the status line; empty until one has run.
   let probeSaid = $state("");
+  let workflowsShown = $state(50);
   const checks = $derived([...(data.health?.hardChecks ?? []), ...(data.health?.advisories ?? [])]);
   const classified = $derived(checks.map((check) => ({ check, group: healthGroup(check) })));
   const grouped = (key: string) => classified.filter((item) => item.group === key).length;
@@ -218,7 +222,7 @@
       label: "Improve",
       counts: outcomeCounts(kindOutcomes("improve")),
       note: "Of the latest 10 improve runs.",
-      unknown: data.errors?.state,
+      unknown: data.errors?.state && explain(data.errors.state).message,
     },
     {
       label: "Tasks",
@@ -290,7 +294,7 @@
 {#if data.errors && Object.keys(data.errors).length}<div class="notice notice-warn" role="status">
     <h2>Some of this page could not load</h2>
     <ul>
-      {#each Object.entries(data.errors) as [name, message]}<li>{name}: {message}</li>{/each}
+      {#each Object.entries(data.errors) as [name, message]}<li>{name}: {explain(message).message}</li>{/each}
     </ul>
   </div>{/if}
 {#if mode === "health"}
@@ -366,7 +370,7 @@
                 <p>{check.message}</p>
                 {#if check.name === "data-dir-usage" && check.status === "warn"}<BackupsPrune />{/if}
                 {#if check.evidence}<details class="check-evidence">
-                    <summary>Details<span class="sr-only"> of {checkLabel(check.name)}</span></summary>
+                    <summary>Details<span class="sr-only">{" "}of {checkLabel(check.name)}</span></summary>
                     <pre class="code">{JSON.stringify(check.evidence, null, 2)}</pre>
                   </details>{/if}
               </li>{/each}
@@ -374,7 +378,7 @@
         </section>{/if}{/each}{#if !data.health}<Empty text="The health checks could not load." />{/if}
   </section>
 {:else if mode === "usage"}
-  {#if metrics && !data.errors?.state}<div class="metric-summary" aria-label="Selected-window activity">
+  {#if metrics && !data.errors?.state}<div class="metric-summary" aria-label="Activity in this period">
       <span><strong>{number(metrics.usage.totals.searches)}</strong> searches</span><span
         ><strong>{number(metrics.usage.totals.shows)}</strong> assets opened</span
       ><span
@@ -705,11 +709,11 @@
   <section id="workflow-runs" class="activity-section">
     <h2>Workflow runs</h2>
     {#if workflowRuns.length}<div class="table-wrap">
-        <table>
+        <table {@attach rowLinks}>
           <caption>Workflow runs, newest first</caption><thead
             ><tr><th>Workflow</th><th>Status</th><th>Started</th><th class="num">Took</th><th>Agent</th></tr></thead
           ><tbody
-            >{#each workflowRuns.slice(0, 50) as run}<tr
+            >{#each workflowRuns.slice(0, workflowsShown) as run}<tr
                 ><th
                   ><a
                     href={appHref(
@@ -725,7 +729,9 @@
               >{/each}</tbody
           >
         </table>
-      </div>{:else if runsReading}<Loading label="Loading workflow runs…" />{:else if !runsFailure}<Empty
+      </div>
+      <ShowMore bind:shown={workflowsShown} total={workflowRuns.length} one="workflow run" />
+    {:else if runsReading}<Loading label="Loading workflow runs…" />{:else if !runsFailure}<Empty
         text="No workflow runs in this period."
       />{/if}
   </section>

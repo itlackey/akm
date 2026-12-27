@@ -43,7 +43,7 @@ test("protected file UI masks, shows, hides and clears values on navigation with
   ]) {
     await go(page, `/library/files?ref=${encodeURIComponent(ref)}&open=1`);
     await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
-    await expect(page.getByLabel("Values masked", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Values hidden", { exact: true })).toBeVisible();
     assert.ok(!(await page.content()).includes("synthetic-password"));
     await page.getByRole("button", { name: "Show", exact: true }).click();
     await expect(page.locator(".secret-content")).toContainText("synthetic-password");
@@ -58,7 +58,7 @@ test("protected file UI masks, shows, hides and clears values on navigation with
       .click();
     await expect(page.locator(".secret-content")).toHaveCount(0);
     await page.goBack();
-    await expect(page.getByLabel("Values masked", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Values hidden", { exact: true })).toBeVisible();
   }
   await fs.writeFile(path.join(app.root, "personal/env/new-file.env"), env);
   await go(
@@ -66,7 +66,7 @@ test("protected file UI masks, shows, hides and clears values on navigation with
     `/library/files?${new URLSearchParams({ bundle: "personal", path: "env", file: "env/new-file.env", open: "1" })}`,
   );
   await expect(page.getByRole("heading", { name: "new-file.env", exact: true })).toBeVisible();
-  await expect(page.getByLabel("Values masked", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Values hidden", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Show", exact: true }).click();
   await expect(page.locator(".secret-content")).toContainText("synthetic-password");
   await page.getByRole("button", { name: "Hide", exact: true }).click();
@@ -113,12 +113,12 @@ test("in a read-only bundle the protected view shows Edit and Delete disabled, w
     page,
     `/library/files?${new URLSearchParams({ bundle: "vendor", path: "env", file: "env/ro.env", open: "1" })}`,
   );
-  for (const name of ["Edit", "Delete…"]) {
+  for (const name of ["Edit", "Delete file…"]) {
     const control = page.getByRole("button", { name, exact: true });
     await expect(control).toHaveAttribute("aria-disabled", "true");
     await control.click({ force: true });
   }
   await expect(page.getByText(reason)).toBeVisible();
-  await expect(page.getByRole("region", { name: "Delete file" })).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "File contents", exact: true })).toHaveCount(0);
 });

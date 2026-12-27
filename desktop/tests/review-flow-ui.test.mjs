@@ -26,7 +26,7 @@ test("Review: focus stays on a control after a failed write, Undo, Reopen, batch
   await open(page, server, `/review/${server.proposals.stale}`);
   await expect(page.getByRole("heading", { name: "restore laptop", level: 2 })).toBeVisible();
 
-  // A refused write keeps the confirmation, the input and focus on Confirm.
+  // A refused write keeps the confirmation, the input and focus on the button that confirms.
   await button("Accept…").click();
   await page.route(
     "**/api/proposals/*/accept",
@@ -34,9 +34,9 @@ test("Review: focus stays on a control after a failed write, Undo, Reopen, batch
       route.fulfill({ status: 409, json: { ok: false, code: "PROPOSAL_NOT_PENDING", error: "No longer pending." } }),
     { times: 1 },
   );
-  await button("Confirm accept").click();
+  await button("Accept change").click();
   await expect(page.getByRole("alert").filter({ hasText: "The decision was not recorded." })).toBeVisible();
-  await expect(button("Confirm accept")).toBeFocused();
+  await expect(button("Accept change")).toBeFocused();
 
   // A warning is announced while the accepted decision remains available for Undo.
   await page.route(
@@ -50,30 +50,34 @@ test("Review: focus stays on a control after a failed write, Undo, Reopen, batch
     },
     { times: 1 },
   );
-  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/accept$/), button("Confirm accept").click()]);
-  const last = page.getByRole("region", { name: "Proposal detail" }).locator(".last");
+  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/accept$/), button("Accept change").click()]);
+  const last = page.getByRole("region", { name: "Selected change" }).locator(".last");
   await expect(last).toContainText("Last: Accepted “restore laptop”");
   await expect(page.locator('[data-toast="warning"]')).toContainText("Native scheduler cleanup is unverified.");
   await button("Dismiss notification").click();
   await last.getByRole("button", { name: "Undo…" }).click();
-  await expect(button("Confirm revert")).toBeFocused();
+  await expect(button("Revert change")).toBeFocused();
   await button("Cancel").click();
   await expect(button("Revert…")).toBeFocused();
 
   await button("Revert…").click();
-  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/revert$/), button("Confirm revert").click()]);
+  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/revert$/), button("Revert change").click()]);
   await expect(last).toContainText("Last: Reverted “restore laptop”");
   await expect(page.locator("[data-toast]")).toHaveCount(0);
 
-  // Reject, then Reopen… from the Last line; after Confirm reopen focus is on a shelf control.
-  await page.getByRole("region", { name: "Proposals" }).getByRole("link").filter({ hasText: "review example" }).click();
+  // Reject, then Reopen… from the Last line; after it is reopened focus is on a shelf control.
+  await page
+    .getByRole("region", { name: "Suggested changes" })
+    .getByRole("link")
+    .filter({ hasText: "review example" })
+    .click();
   await button("Reject…").click();
   await page.getByRole("radio", { name: "Wrong" }).check({ force: true });
-  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/reject$/), button("Confirm reject").click()]);
+  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/reject$/), button("Reject change").click()]);
   await expect(last).toContainText("Last: Rejected “review example”");
   await last.getByRole("button", { name: "Reopen…" }).click();
-  await expect(button("Confirm reopen")).toBeFocused();
-  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/reopen$/), button("Confirm reopen").click()]);
+  await expect(button("Reopen change")).toBeFocused();
+  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/reopen$/), button("Reopen change").click()]);
   await expect(last).toContainText("Last: Reopened “review example”");
   await expect.poll(active).not.toBe("BODY");
   assert.notEqual(await active(), "BODY");
@@ -104,7 +108,7 @@ test("Review: focus stays on a control after a failed write, Undo, Reopen, batch
     .first()
     .check();
   await button("Accept selected…").click();
-  await button("Confirm accept 1").click();
+  await button("Accept 1 change").click();
   const report = page.getByRole("heading", { name: /1 failed and remains selected/ });
   await expect(report).toBeFocused();
   await page.getByRole("button", { name: "Dismiss", exact: true }).click();
@@ -123,15 +127,14 @@ test("Review: Refresh confirms politely and keeps focus; a toast clears the deci
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const button = (name) => page.getByRole("button", { name, exact: true });
   await open(page, server, "/review");
-  const refresh = page.getByRole("button", { name: /Refresh queue/ });
+  const refresh = page.getByRole("button", { name: /Refresh/ });
   await refresh.click();
-  await expect(page.locator(".refresh-note")).toHaveText("Updated just now");
-  await expect(page.locator(".refresh-note")).toHaveAttribute("role", "status");
+  await expect(page.getByRole("status").filter({ hasText: "Updated just now" })).toBeAttached();
   await expect(refresh).toBeFocused();
 
   await open(page, server, `/review/${server.proposals.stale}`);
   await button("Accept…").click();
-  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/accept$/), button("Confirm accept").click()]);
+  await Promise.all([answered(page, /^\/api\/proposals\/[^/]+\/accept$/), button("Accept change").click()]);
   // A single decision is reported by the Last line alone.
   await expect(page.locator(".last")).toContainText("Last: Accepted");
   await expect(page.locator("[data-toast]")).toHaveCount(0);
@@ -176,8 +179,8 @@ test("Review: Refresh confirms politely and keeps focus; a toast clears the deci
     },
     { times: 1 },
   );
-  await Promise.all([answered(page, "/api/proposals/accept"), button("Confirm accept 1").click()]);
-  await expect(page.locator(".toast")).toContainText("Accepted 1 proposals");
+  await Promise.all([answered(page, "/api/proposals/accept"), button("Accept 1 change").click()]);
+  await expect(page.locator(".toast")).toContainText("Accepted 1 change");
   await expect(page.locator(".toast")).toContainText("Native scheduler cleanup is unverified.", { ignoreCase: true });
   await expect
     .poll(
@@ -199,7 +202,7 @@ test("Review: a missing state database is unavailable with its reason, never 'Al
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/review");
-  await expect(page.getByRole("alert").filter({ hasText: "AKM has no state database yet." })).toBeVisible();
-  await expect(page.getByText("All caught up")).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: "akm has not recorded anything yet." })).toBeVisible();
+  await expect(page.getByText("You are up to date")).toHaveCount(0);
   await expect(page.getByText("Nothing waiting for review")).toHaveCount(0);
 });

@@ -127,23 +127,17 @@ async function sweep(browser, app, theme, output) {
         );
         if (untold.length) failures.push({ state: label, rule: "chart-axis-title-not-in-name", untold });
       }
-      // Wide screens: a capped block is centred, section tabs line up with their column, prose keeps a measure.
+      // Wide screens: the title, the tabs and the content of every page start at one left edge, and prose keeps a measure.
       if (width === 1440) {
         const wide = await page.evaluate(() => {
-          const main = document.querySelector("main").getBoundingClientRect();
-          const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect();
-          const centred = (left, right) => Math.abs(left - main.left - (main.right - right)) <= 48;
+          const main = document.querySelector("main");
+          const edge = main.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(main).paddingLeft);
           const findings = [];
-          const [nav, content] = [rect(".configuration-navigation"), rect(".configuration-content")];
-          if (nav && content && !centred(nav.left, content.right))
-            findings.push("configuration workspace is pinned left");
-          const software = rect(".software");
-          if (software && !centred(software.left, software.right)) findings.push("software page is pinned left");
-          const [views, search] = [rect(".library-views"), rect(".search-page")];
-          if (views && search && Math.abs(views.left - search.left) > 1)
-            findings.push(
-              `library tabs start at ${Math.round(views.left)}px, the search column at ${Math.round(search.left)}px`,
-            );
+          for (const selector of ["main h1", "main .tabs", ".configuration-navigation", ".software", ".search-page"]) {
+            const left = document.querySelector(selector)?.getBoundingClientRect().left;
+            if (left !== undefined && Math.abs(left - edge) > 1)
+              findings.push(`${selector} starts at ${Math.round(left)}px, the page at ${Math.round(edge)}px`);
+          }
           for (const block of document.querySelectorAll("main p, main li")) {
             const w = block.getBoundingClientRect().width;
             if (!block.querySelector("p, div, ul, table, pre") && block.textContent.trim().length >= 150 && w > 1000)

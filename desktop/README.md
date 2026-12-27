@@ -7,7 +7,7 @@ operation. This app does not implement another asset store or proposal engine.
 
 Linux development build. The task-first v1 includes:
 website-like search and reading, a bundle-folder workspace for curation, a focused
-proposal review desk, and separate technical views for health and metrics.
+desk for reviewing suggested changes, and separate technical views for health and metrics.
 The Attention desk Home page provides a compact starting point for those workflows.
 The compact top bar and established AKM palette remain. This does not claim
 that the larger asset-manager design is complete.
@@ -23,12 +23,13 @@ run the installer. Alternatively launch `akm-desktop` from an unpacked applicati
 required at runtime.
 
 It uses your normal local AKM configuration and bundles. Existing `AKM_*`
-configuration overrides work as they do in the CLI. The hostname and bundled
-AKM version appear in the header. Nothing is copied from another machine.
+configuration overrides work as they do in the CLI. The computer's name is in the
+top bar and the version is at the foot of every page and in Settings → Software. Nothing is copied from another machine.
+Until there is a library, the app opens on Setup, and the sections that need a library lead there; Settings stays open.
 
 - **Home:** the default starting page, with failing checks and recorded run failures
   first, links to their details, common actions, weekly task outcomes, and the
-  pending proposal count. The snapshot refreshes when you return. **Check health**
+  number of suggested changes that wait for you. The snapshot refreshes when you return. **Check health**
   refreshes local diagnostics; explicit network probes remain in Activity → Health.
   Missing measurements are marked unavailable, not healthy or zero. The run bar
   uses exact seven-day task totals; it does not invent a daily series or treat
@@ -44,7 +45,7 @@ AKM version appear in the header. Nothing is copied from another machine.
   Environment files and secrets open masked; use **Show / Hide** to read them.
   Create, edit and delete them directly; values and edits stay in memory only,
   never in retained drafts. Leaving unsaved edits asks before discarding them.
-- **Review:** inspect proposed changes and evidence; accept, reject, reopen,
+- **Review:** inspect suggested changes and evidence; accept, reject, reopen,
   or revert when AKM supports it. Batch decisions retain individual outcomes.
 - **Activity:** separate Health, Runs, Usage & retrieval, Improve impact and
   Source history views. Charts retain their data tables, periods and drilldowns;
@@ -77,7 +78,7 @@ discard action that never changes the saved asset. Review's single-key shortcuts
 are off by default; enable them under Keyboard shortcuts for the current window.
 They work only while focus is inside Review, not while typing.
 
-Appearance (System / Light / Dark) is saved separately from AKM settings in
+Appearance (System, Light, Dark; the icon in the top bar) is saved separately from AKM settings in
 `$XDG_CONFIG_HOME/akm-desktop/preferences.json` (normally
 `~/.config/akm-desktop/preferences.json`). Other workspace state is session-local.
 
@@ -503,7 +504,7 @@ Compare opens the existing inline comparison.
 In **Files**, every file and folder has the same menu: right-click it, press the
 menu key (or Shift+F10) on it in the tree, or use the **Actions for …** button on
 its row. It offers New file and New folder (on a folder), Rename, Move to…, Copy
-to…, Retire, Delete and, in the desktop app, Reveal in file manager. A control is
+to…, Archive, Delete and, in the desktop app, Show in the file manager. A control is
 offered when AKM says the action is allowed for that file, and shown disabled with
 AKM's sentence when it is not (a read-only bundle, a bundle of another adapter, a
 protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the click.
@@ -519,14 +520,14 @@ protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the cl
   choose it. A read-only bundle is counted and not written, with AKM's reason.
 - **New** names what AKM says the folder holds (New lesson, New workflow, New
   file) and makes it in this folder of this bundle, started with the text its type
-  starts with, then opens the editor. New folder makes a folder. **Write this up**
-  (a search that found nothing) is the same create, for knowledge, in AKM's write
+  starts with, then opens the editor. New folder makes a folder. **Create asset**
+  (on a search with no results) is the same create, for knowledge, in AKM's write
   target.
 - **Copy to…** is one operation, from the tree and from an asset's More menu: AKM's
   `assets.copyEntry` copies a file or folder to the folder you choose, staged, indexed
   and committed by the bundle's policy, and records an asset's origin in `sources`.
 - **Delete** removes an empty folder or a file that is no asset after one
-  confirmation. An asset is retired, as below.
+  confirmation. An asset is archived, as below.
 - The list shows each entry's size and modified time. Git bundles show how many
   files a commit would take (`akm sync`) above the files, with a **Commit** button;
   nothing commits by itself.
@@ -540,18 +541,18 @@ quoting and the body stay as written. A script reads as code, a task as YAML, an
 listed beside the editor with their lines; text AKM could not read as the asset
 stops the save, with **Save anyway**, and the file is then shown as not indexed
 with AKM's reason. Installed schedules are not changed when a task moves or is
-retired: run `akm doctor scheduler sync`. Edits and copies follow AKM's write, Git
+archived: run `akm doctor scheduler sync`. Edits and copies follow AKM's write, Git
 and indexing policy. Desktop keeps no backup copies of its own.
 
-**More → Retire** immediately retires a single-file asset. It is recorded as an
+**More → Archive** archives a single-file asset at once. akm records it as an
 accepted retirement, so it appears in Review and Activity and follows the same
 lifecycle as an agent-proposed one: the archive is purged after the grace
 period at the next improve run (git-backed bundles). There is no reason form or
-approval step. **Undo retirement** reverts that proposal, moving the exact files
+approval step. **Undo** reverts it, moving the exact files
 back without overwriting newer work; you can also revert it later from Review.
-Memory parents carry their derived twin. Existing links, pending proposals and
+Memory parents carry their derived twin. Existing links, waiting changes and
 installed schedules are not silently rewritten or approved. Agent-proposed
-retirements still require review. Skills cannot be retired piecemeal; a skill moves as its folder.
+retirements still require review. Part of a skill cannot be archived; a skill moves as its folder.
 
 ### Environment files, secrets and bundle names
 
@@ -563,7 +564,7 @@ AKM's Git policy. Deletes confirm the exact path, remove its sensitive marker
 and leave the index to `akm index`, as the CLI does. They have no Undo; existing Git history is unchanged.
 Protected-file editing creates no recovery copies or browser-storage drafts.
 
-In **Settings → Bundles & index → Manage**, choose **Rename bundle**, enter
+In **Settings → Bundles and index → Manage**, choose **Rename bundle**, enter
 the new name and preview the impact. AKM updates its configuration, indexed
 references and operational state, and reconciles its task bindings. The folder
 stays in place. References inside authored files and frozen workflow plans are

@@ -661,7 +661,11 @@
   }}
 />
 <div class="map-head">
-  <Segmented label="Question" options={VIEWS.map((v) => ({ value: v.id, label: v.label }))} bind:value={view} />
+  <Segmented
+    label="Question"
+    options={VIEWS.map((v) => ({ value: v.id, label: v.label, title: v.question }))}
+    bind:value={view}
+  />
   {#if o && o.bundles.length > 1}<label class="bundle-pick"
       >Bundle <select
         bind:value={bundle}

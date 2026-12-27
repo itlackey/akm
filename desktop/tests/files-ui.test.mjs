@@ -36,7 +36,7 @@ test("Move to… on the open file asks for a folder in the tree, and the page fo
   });
   await go(page, opened(app.refs.document, "knowledge", "knowledge/restore-laptop.md"));
   // An opened page moves focus to its heading once it has loaded; a key pressed before then goes to the heading.
-  await expect(page.getByRole("heading", { level: 1, name: "Restore a laptop" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 2, name: "Restore a laptop" })).toBeFocused();
   const tree = page.getByRole("tree", { name: "Bundle files" });
   const item = tree.getByRole("treeitem", { name: "restore-laptop.md" });
   await item.focus();
@@ -51,7 +51,7 @@ test("Move to… on the open file asks for a folder in the tree, and the page fo
     dialog.getByRole("button", { name: "Move here" }).click(),
   ]);
   await expect(
-    page.getByRole("status").filter({ hasText: "Moved restore-laptop.md to knowledge/archive." }),
+    page.getByRole("status").filter({ hasText: "restore-laptop.md moved to knowledge/archive" }),
   ).toBeAttached();
   await expect(page).toHaveURL(/path=knowledge%2Farchive/);
   await expect(page.locator(".document-body")).toContainText("Verify the checksum");
@@ -98,9 +98,9 @@ test("the menu offers what akm allows and says why not: a read-only bundle, anot
   };
   const item = (menu, label) => menu.getByRole("menuitem", { name: new RegExp(`^${label}`) });
   for (const [bundle, folder, name, enabled, refused] of [
-    ["vendor", "knowledge", "vendor-backup.md", ["Copy to…"], ["Rename", "Move to…", "Retire", "Delete"]],
-    ["claude", "commands", "review.md", ["Rename", "Move to…", "Copy to…", "Delete"], ["Retire"]],
-    ["personal", "env", "prod.env", [], ["Rename", "Move to…", "Copy to…", "Retire", "Delete"]],
+    ["vendor", "knowledge", "vendor-backup.md", ["Copy to…"], ["Rename", "Move to…", "Archive", "Delete"]],
+    ["claude", "commands", "review.md", ["Rename", "Move to…", "Copy to…", "Delete"], ["Archive"]],
+    ["personal", "env", "prod.env", [], ["Rename", "Move to…", "Copy to…", "Archive", "Delete"]],
     ["personal", "skills/backup-check", "SKILL.md", ["Copy to…"], ["Rename", "Move to…"]],
   ]) {
     const menu = await menuFor(bundle, folder, name);
@@ -109,7 +109,7 @@ test("the menu offers what akm allows and says why not: a read-only bundle, anot
     for (const label of refused) {
       const control = item(menu, label);
       await expect(control, `${name}: ${label}`).toHaveAttribute("aria-disabled", "true");
-      const action = { Rename: "move", "Move to…": "move", "Copy to…": "copy", Retire: "retire", Delete: "delete" }[
+      const action = { Rename: "move", "Move to…": "move", "Copy to…": "copy", Archive: "retire", Delete: "delete" }[
         label
       ];
       // The sentence on the control is the one akm reports for it.
@@ -130,7 +130,7 @@ test("a rename in the tree is a rename on disk, announced, and the open page fol
   const { app, page } = await session(t);
   await go(page, opened(app.refs.document, "knowledge", "knowledge/restore-laptop.md"));
   // An opened page moves focus to its heading once it has loaded; a rename started before then would lose focus.
-  await expect(page.getByRole("heading", { level: 1, name: "Restore a laptop" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 2, name: "Restore a laptop" })).toBeFocused();
   const tree = page.getByRole("tree", { name: "Bundle files" });
   await tree.getByRole("treeitem", { name: "restore-laptop.md" }).focus();
   await page.keyboard.press("F2");
@@ -139,7 +139,7 @@ test("a rename in the tree is a rename on disk, announced, and the open page fol
   await input.fill("restore-desktop.md");
   await Promise.all([answered(page, "/api/desktop/files/move"), page.keyboard.press("Enter")]);
   await expect(
-    page.getByRole("status").filter({ hasText: "Renamed restore-laptop.md to restore-desktop.md." }),
+    page.getByRole("status").filter({ hasText: "restore-laptop.md renamed to restore-desktop.md" }),
   ).toBeAttached();
   await expect(page.locator(".document-body")).toContainText("Verify the checksum");
   await expect(page).toHaveURL(/restore-desktop/);
@@ -190,7 +190,8 @@ test("the list shows size and modified time from akm", async (t) => {
   await expect(row.getByRole("cell").nth(2)).toHaveText(/\d+ B/);
   // A compact time on one line, with the full timestamp in the cell's title.
   const modified = row.getByRole("cell").nth(3);
-  await expect(modified).toHaveAttribute("title", new Date(listed.modified).toLocaleString());
+  await expect(modified.locator("time")).toHaveAttribute("datetime", listed.modified);
+  await expect(modified.locator("time")).toHaveAttribute("title", /\d{4}/);
   const lines = await modified.evaluate((cell) => {
     const range = document.createRange();
     range.selectNodeContents(cell);
@@ -218,7 +219,7 @@ test("after a move the page counts the links that still name the old place; one 
   });
   await go(page, opened(app.refs.document, "knowledge", "knowledge/restore-laptop.md"));
   // An opened page moves focus to its heading once it has loaded; a key pressed before then goes to the heading.
-  await expect(page.getByRole("heading", { level: 1, name: "Restore a laptop" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 2, name: "Restore a laptop" })).toBeFocused();
   await expect(page.getByRole("button", { name: /^Update \d+ links?$/ })).toHaveCount(0);
   await page.getByRole("tree", { name: "Bundle files" }).getByRole("treeitem", { name: "restore-laptop.md" }).focus();
   await page.keyboard.press("ContextMenu");
@@ -229,12 +230,12 @@ test("after a move the page counts the links that still name the old place; one 
     page.getByRole("dialog").getByRole("button", { name: "Move here" }).click(),
   ]);
   const notice = page.getByRole("region", { name: "Links to the old place" });
-  await expect(notice).toContainText("2 links still point at the old place.");
+  await expect(notice).toContainText("2 links still point to the old place.");
   // The read-only bundle is counted and says why it is not updated: akm's sentence.
   const blocker = (await app.call("/api/bundles")).body.data.bundles.find(
     (entry) => entry.name === "vendor",
   ).writeBlocker;
-  await expect(notice).toContainText(`1 in vendor, not updated: ${blocker}`);
+  await expect(notice).toContainText(`1 link in vendor cannot be updated: ${blocker}`);
   const before = await fs.readFile(path.join(app.root, "personal/knowledge/linker.md"), "utf8");
   assert.match(before, /personal\/\/knowledge\/restore-laptop /, "nothing is rewritten before the click");
   await Promise.all([
@@ -253,25 +254,25 @@ test("after a move the page counts the links that still name the old place; one 
   );
 });
 
-test("the page has no move form: More offers no rename or move, and Edit and Retire come from akm's verdicts", async (t) => {
+test("the page has no move form: More offers no rename or move, and Edit and Archive come from akm's verdicts", async (t) => {
   const { app, page } = await session(t);
   await go(page, opened(app.refs.document, "knowledge", "knowledge/restore-laptop.md"));
   await page.getByRole("button", { name: "More", exact: true }).click();
   const menu = page.locator("#asset-actions");
   await expect(menu.getByRole("button", { name: /Rename or move/ })).toHaveCount(0);
-  await expect(menu.getByRole("button", { name: "Retire" })).not.toHaveAttribute("aria-disabled", "true");
+  await expect(menu.getByRole("button", { name: "Archive" })).not.toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape");
   await go(
     page,
     opened(app.refs.vendor, "knowledge", "knowledge/vendor-backup.md").replace("bundle=personal", "bundle=vendor"),
   );
-  const edit = page.getByRole("button", { name: "Edit page", exact: true });
+  const edit = page.getByRole("button", { name: "Edit", exact: true });
   await expect(edit).toHaveAttribute("aria-disabled", "true");
   const reason = (await folderOf(app, "knowledge", "vendor")).entries.find((entry) => entry.name === "vendor-backup.md")
     .actions.edit.reason;
-  await expect(page.locator(".asset-context")).toContainText(reason);
+  await expect(page.locator(".page-header .facts")).toContainText(reason);
   await page.getByRole("button", { name: "More", exact: true }).click();
-  const retire = page.locator("#asset-actions").getByRole("button", { name: "Retire" });
+  const retire = page.locator("#asset-actions").getByRole("button", { name: "Archive" });
   await expect(retire).toHaveAttribute("aria-disabled", "true");
   await expect(page.locator("#asset-actions")).toContainText(
     (await folderOf(app, "knowledge", "vendor")).entries.find((entry) => entry.name === "vendor-backup.md").actions
@@ -420,13 +421,13 @@ test("a file that is no asset and an empty folder are deleted after one confirma
   ]);
   await expect(row("todo.txt")).toHaveCount(0);
   assert.equal(await exists(path.join(app.root, "personal/notes/todo.txt")), false);
-  // An asset is retired, not deleted, and the archive is recoverable.
+  // An asset is archived, not deleted, and the archive is recoverable.
   await go(page, "/library/files?bundle=personal&path=knowledge");
   const asset = await choose("review-example.md", "Delete");
   await expect(asset).toHaveAttribute("aria-disabled", "true");
   await expect(asset).toContainText(await reasonOf(app, "personal", "knowledge", "review-example.md", "delete"));
-  await Promise.all([answered(page, "/api/asset/retire"), page.getByRole("menuitem", { name: /^Retire/ }).click()]);
-  await expect(page.getByRole("status").filter({ hasText: "Retired review-example.md." })).toBeAttached();
+  await Promise.all([answered(page, "/api/asset/retire"), page.getByRole("menuitem", { name: /^Archive/ }).click()]);
+  await expect(page.getByRole("status").filter({ hasText: "review-example.md archived" })).toBeAttached();
   await expect(row("review-example")).toHaveCount(0);
   assert.equal(await exists(path.join(app.root, "personal/knowledge/review-example.md")), false);
 });
@@ -441,7 +442,7 @@ test("the bundle header counts the files akm would commit and a Commit button co
   assert.equal(await uncommitted(app, "personal"), 2);
   await go(page, "/library/files?bundle=personal&path=knowledge");
   const header = page.getByRole("region", { name: "Git for personal" });
-  await expect(header).toContainText("2 files uncommitted");
+  await expect(header).toContainText("2 files not committed");
   assert.equal(
     (await fs.readdir(path.join(app.root, "personal/.git"))).includes("COMMIT_EDITMSG"),
     true,
@@ -452,7 +453,7 @@ test("the bundle header counts the files akm would commit and a Commit button co
   const before = await head();
   await Promise.all([answered(page, "/api/bundles/commit"), header.getByRole("button", { name: "Commit" }).click()]);
   await expect(header.getByRole("status")).toContainText("Committed");
-  await expect(header).toContainText("0 files uncommitted");
+  await expect(header).toContainText("0 files not committed");
   const after = await head();
   assert.notEqual(after, before, "one commit was made");
   assert.equal(await uncommitted(app, "personal"), 0);
@@ -471,7 +472,7 @@ test("when akm could not list the changes the count is unknown, never zero", asy
   });
   await page.goto(`${app.origin}/library/files?bundle=personal&path=knowledge`);
   const header = page.getByRole("region", { name: "Git for personal" });
-  await expect(header).toContainText("unknown");
+  await expect(header).toContainText("akm could not list the files to commit");
   await expect(header).not.toContainText("0 files");
 });
 
@@ -507,15 +508,15 @@ test("Settings counts a bundle's uncommitted files as the Files header does, fro
   await expect(
     page
       .getByRole("article", { name: "Bundle personal" })
-      .getByText("Uncommitted")
+      .getByText("To commit", { exact: true })
       .locator("xpath=following-sibling::dd[1]"),
   ).toHaveText(/2 files/);
 });
 
-test("Write this up makes a knowledge file in akm's write target through the same create as New, and opens the editor", async (t) => {
+test("Create asset, for a search with no results, makes a knowledge file in akm's write target through the same create as New, and opens the editor", async (t) => {
   const { app, page } = await session(t);
   await go(page, "/library/search?q=zzqqxx+nothing+matches");
-  await page.getByRole("button", { name: "Write this up" }).click();
+  await page.getByRole("button", { name: "Create asset" }).click();
   await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
   const writeTarget = (await app.call("/api/bundles")).body.data.writeTarget.name;
   const place = (await folderOf(app, "knowledge", writeTarget)).entries.find(
@@ -533,16 +534,16 @@ test("the editor's save line says what is true of Git from akm's count, not that
   const editUrl = (ref) =>
     `/library/edit?${new URLSearchParams({ ref, returnTo: "/library/files?bundle=personal&path=knowledge" })}`;
   await go(page, editUrl(app.refs.document));
-  const line = page.locator(".save-policy");
-  await expect(line).toContainText(`${count} file uncommitted`);
+  const line = page.locator(".editor-status");
+  await expect(line).toContainText(`${count} file not committed`);
   await expect(line).not.toContainText("Git is not changed");
   // A bundle that is not a Git repository says nothing about Git.
   await go(
     page,
     `/library/edit?${new URLSearchParams({ ref: app.refs.shared, returnTo: "/library/files?bundle=shared&path=knowledge" })}`,
   );
-  await expect(page.locator(".save-policy")).toContainText("Saves to the file.");
-  await expect(page.locator(".save-policy")).not.toContainText("uncommitted");
+  await expect(page.locator(".editor-status")).toContainText("Saves to shared");
+  await expect(page.locator(".editor-status")).not.toContainText("not committed");
 });
 
 test("a skill copies as its folder, from its page and from the tree, and the dialog says so first", async (t) => {

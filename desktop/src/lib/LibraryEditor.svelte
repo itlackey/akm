@@ -232,6 +232,8 @@
     setUnsaved(false);
     retained = false;
     recovered = false;
+    // The page behind an open dialog cannot take focus.
+    discarding = false;
     await tick();
     editorHeading?.focus();
   }

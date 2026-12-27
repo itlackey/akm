@@ -19,7 +19,7 @@
 
 {#if failure}<p class="muted small properties-note" role="status">Properties are not shown: {failure}</p>
 {:else if properties?.error}<p class="notice notice-warn properties-note" role="alert">
-    The frontmatter cannot be read: {properties.error.reason}{properties.error.line
+    The properties cannot be read: {properties.error.reason}{properties.error.line
       ? ` (line ${properties.error.line})`
       : ""}
   </p>

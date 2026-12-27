@@ -90,8 +90,8 @@
         <div class="home-section-title">
           <h2 id="home-attention-title">Needs attention</h2>
           {#if concerns.length}<span class="home-count"
-              >{concerns.length}<span class="sr-only">
-                {concerns.length === 1 ? "item needs" : "items need"} attention</span
+              >{concerns.length}<span class="sr-only"
+                >{" "}{concerns.length === 1 ? "item needs" : "items need"} attention</span
               ></span
             >{/if}
         </div>
@@ -131,7 +131,7 @@
             >{/if}
         {:else}<div class="home-empty">
             <Icon name={coverage.length ? "warning" : "check"} size={24} />
-            <h3>{coverage.length ? "Some checks are unavailable" : "Nothing needs attention"}</h3>
+            <h3>{coverage.length ? "Some checks could not load" : "Nothing needs attention"}</h3>
             {#if !coverage.length && unknown}<p>{plural(unknown, "check has", "checks have")} no result yet.</p>{/if}
             <a href={appHref("/activity/overview")}>View health details <Icon name="arrow-right" /></a>
           </div>{/if}

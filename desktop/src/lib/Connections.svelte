@@ -83,7 +83,7 @@
         result.saved === false
           ? { kind: "info", title: "No changes to save" }
           : {
-              title: `${creating ? "Added" : "Saved"} connection “${connection}”`,
+              title: `Connection “${connection}” ${creating ? "added" : "saved"}`,
             },
       );
       await navigate(detailHref(connection), true);
@@ -104,11 +104,11 @@
       result.references.length
         ? {
             kind: "warning",
-            title: `Deleted connection “${removed}”`,
+            title: `Connection “${removed}” deleted`,
             detail: `${plural(result.references.length, "setting still names it", "settings still name it")} and will fail until changed: ${result.references.join(", ")}.`,
             action: { label: "Open Advanced", run: () => navigate("/settings/config?section=advanced-settings") },
           }
-        : { title: `Deleted connection “${removed}”` },
+        : { title: `Connection “${removed}” deleted` },
     );
     await navigate(LIST, true);
   }

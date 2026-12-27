@@ -302,7 +302,7 @@
         folder: parentPath(node.path),
         name,
       });
-      moved(node, result, `Renamed ${node.name} to ${name}.`);
+      moved(node, result, `${node.name} renamed to ${name}`);
     } catch (cause) {
       failure = (cause as Error).message;
     }
@@ -383,7 +383,7 @@
       moved(
         done,
         result,
-        done.kind === "copy" ? `Copied ${done.name} to ${where}.` : `Moved ${done.name} to ${where}.`,
+        done.kind === "copy" ? `${done.name} copied to ${where}` : `${done.name} moved to ${where}`,
         done.kind !== "copy",
       );
     }

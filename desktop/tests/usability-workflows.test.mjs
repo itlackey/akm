@@ -30,13 +30,12 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     const result = page.locator(".library-hit-content").filter({ hasText: "restore laptop" });
     await result.focus();
     await page.keyboard.press("Enter");
-    const heading = workspace.locator(".asset-heading h1");
+    const heading = workspace.getByRole("heading", { level: 1 });
     await expect(heading).toBeFocused();
     await expect(workspace.locator(".document-body")).toContainText("Verify the checksum");
     assert.ok(
       await heading.evaluate(
-        (el) =>
-          el.getBoundingClientRect().top >= document.querySelector(".desktop-topbar").getBoundingClientRect().bottom,
+        (el) => el.getBoundingClientRect().top >= document.querySelector(".topbar").getBoundingClientRect().bottom,
       ),
       "Focused heading is not hidden by sticky navigation",
     );
@@ -70,7 +69,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     },
   );
   await t.test("unsaved drafts are explicit, survive reload and can be discarded without saving", async () => {
-    await workspace.getByRole("link", { name: "Edit page", exact: true }).click();
+    await workspace.getByRole("link", { name: "Edit", exact: true }).click();
     const draft = `${original}\nUnsaved review fixture.\n`;
     await editor.type("Unsaved review fixture.");
     const status = workspace.locator(".editor-status").getByRole("status");
@@ -78,10 +77,10 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     // Session-only draft survives a renderer reload; no live source writes.
     await page.reload();
     assert.equal(await editor.text(), draft);
-    await expect(status).toContainText("Restored unsaved draft");
+    await expect(status).toContainText("Unsaved draft restored");
     await workspace.getByRole("button", { name: "Discard draft…", exact: true }).click();
     await workspace.getByRole("button", { name: "Keep editing", exact: true }).click();
-    await expect(page.getByRole("tab", { name: "Write", exact: true })).toBeFocused();
+    await expect(workspace.getByRole("button", { name: "Discard draft…", exact: true })).toBeFocused();
     assert.equal(await editor.text(), draft);
     await workspace.getByRole("button", { name: "Discard draft…", exact: true }).click();
     await workspace.getByRole("button", { name: "Discard draft", exact: true }).click();
@@ -103,11 +102,11 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       const item = page.locator(".review-item").filter({ hasText: "recovery checklist" });
       await item.focus();
       await page.keyboard.press("Enter");
-      const detail = page.getByRole("region", { name: "Proposal detail", exact: true });
+      const detail = page.getByRole("region", { name: "Selected change", exact: true });
       await expect(detail.locator(".proposal-title h2")).toBeFocused();
       await expect(detail).toContainText("New asset");
       await expect(detail.getByRole("link", { name: "Open in Files", exact: true })).toHaveCount(0);
-      await detail.getByRole("link", { name: "Back to queue", exact: true }).click();
+      await detail.getByRole("link", { name: "All suggested changes", exact: true }).click();
       await expect(item).toBeFocused();
     },
   );
@@ -117,13 +116,13 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await expect(check).toBeVisible();
     // The count beside the heading is read with what it counts, and the item link says where it goes.
     await expect(page.locator(".home-count")).toHaveText(/^\d+ items? needs? attention$/);
-    await expect(page.getByRole("link", { name: /^Inspect: Task failure rate, in health details$/ })).toBeVisible();
-    await expect(page.getByRole("link", { name: /^View runs: 1 task run failed, in run history$/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^See check: Task failure rate, in health details$/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^See runs: 1 task run failed, in run history$/ })).toBeVisible();
     // Started from the keyboard, the refresh says so in a live region and leaves focus on its button.
-    const snapshot = page.getByRole("status").filter({ hasText: /Snapshot refreshed|Refreshing your snapshot/ });
+    const snapshot = page.getByRole("status").filter({ hasText: /^Check(ed|ing)/ });
     await check.focus();
     await page.keyboard.press("Enter");
-    await expect(snapshot).toHaveText(/Snapshot refreshed/);
+    await expect(snapshot).toHaveText(/^Checked /);
     await expect(check).toBeFocused();
     await expect(page.locator(".home-attention")).toBeVisible();
     // The refresh has ended: a busy page ignores the next press, and a slow machine can still show the last refresh.
@@ -132,7 +131,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     let failing = true;
     await page.route("**/api/overview?*", (route) => (failing ? route.abort() : route.continue()));
     await page.keyboard.press("Enter");
-    const retry = page.getByRole("button", { name: "Retry overview" });
+    const retry = page.getByRole("button", { name: "Try again" });
     await expect(retry).toBeVisible();
     failing = false;
     await retry.focus();
@@ -149,30 +148,28 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       const health = page.locator("#health");
       await expect(health).toBeVisible();
       // The header says what did not run as a sentence, in the words the status line uses.
-      await expect(page.locator(".health-overview p")).toHaveText(
-        "Observation window: last 24 hours. 2 turned off, 3 not checked.",
-      );
+      await expect(page.locator(".health-overview p")).toHaveText(/^Checked .*\. 2 turned off, 3 not checked\.$/);
       // A group's heading says its count in words; a check is a heading of its own, with the id as separate text and
       // its evidence named by the same label.
       await expect(page.getByRole("heading", { level: 3, name: "Warnings 1 check", exact: true })).toBeVisible();
       const check = page.locator("#health-check-task-fail-rate");
       await expect(check.getByRole("heading", { level: 4, name: "Task failure rate", exact: true })).toBeVisible();
       await expect(check.locator(".check-id")).toHaveText("Check id: task-fail-rate");
-      await expect(check.locator("summary")).toHaveText("Evidence for Task failure rate");
+      await expect(check.locator("summary")).toHaveText("Details of Task failure rate");
       // An attention link says its tone, and its text and action are separate phrases in a correct singular.
       await expect(
         page.getByRole("link", {
-          name: "Warning: 1 health warning: Task failure rate. Inspect checks",
+          name: "Warning: 1 health warning: Task failure rate. See checks",
           exact: true,
         }),
       ).toBeVisible();
       await expect(
-        page.getByRole("link", { name: "Failure: 1 failed task run this week. Inspect runs", exact: true }),
+        page.getByRole("link", { name: "Failure: 1 failed task run this week. See runs", exact: true }),
       ).toBeVisible();
       // Run all checks from the keyboard: its note is its description, the section is busy, one status line says the
       // start and the result, and focus stays on the button.
       const run = page.getByRole("button", { name: "Run all checks", exact: true });
-      await expect(run).toHaveAccessibleDescription(/May contact the network/);
+      await expect(run).toHaveAccessibleDescription(/uses the network/);
       const said = health.getByRole("status");
       await expect(said).toHaveText("");
       await page.route("**/api/health?*", async (route) => {
@@ -191,7 +188,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await health.evaluate((section) => {
         section.dataset.kept = "yes";
       });
-      const refresh = page.getByRole("button", { name: "Refresh activity", exact: true });
+      const refresh = page.getByRole("button", { name: "Refresh", exact: true });
       await refresh.focus();
       await page.keyboard.press("Enter");
       await expect(page.locator("#activity-status")).toHaveText("Health refreshed.");
@@ -200,7 +197,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       // Home's link arrives with the check in the address: it is revealed and focused once, on arrival. A refresh
       // after that reloads the same address and leaves focus on its button and the button on screen.
       await navigate("/");
-      await page.getByRole("link", { name: "Inspect: Task failure rate, in health details", exact: true }).focus();
+      await page.getByRole("link", { name: "See check: Task failure rate, in health details", exact: true }).focus();
       await page.keyboard.press("Enter");
       await expect(check).toBeFocused();
       await refresh.focus();
@@ -210,9 +207,9 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await expect(refresh).toBeInViewport();
     },
   );
-  await t.test("read-only bundles are not selectable write targets", async () => {
+  await t.test("new content cannot be sent to a read-only bundle", async () => {
     await navigate("/settings/config");
-    const target = page.getByRole("combobox", { name: "Default write target", exact: true });
+    const target = page.getByRole("combobox", { name: "Save new content in", exact: true });
     await expect(target.locator('option[value="vendor"]')).toBeDisabled();
     await expect(target.locator('option[value="shared"]')).toBeEnabled();
   });
@@ -235,44 +232,50 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     assert.ok(panel.sideways <= 0, `the search page must not scroll sideways (${panel.sideways}px)`);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
   });
-  await t.test("phone chrome: a one-row bar, tabs that wrap, and 44px targets", async () => {
+  await t.test("phone chrome: a one-row bar, one row of tabs with the open one in view, and 44px targets", async () => {
     const small = [];
     for (const [href, ready] of [
-      ["/library/search?q=backup", ".library-views"],
+      ["/library/search?q=backup", ".tabs"],
       ["/library/files?bundle=personal&path=knowledge", ".file-breadcrumbs"],
       ["/review", ".tabs"],
-      ["/settings/config", ".settings-tabs"],
-      ["/activity/overview", ".activity-tabs"],
+      ["/settings/config", ".tabs"],
+      ["/activity/overview", ".tabs"],
     ]) {
       await navigate(href);
       await expect(page.locator(ready).first()).toBeVisible();
       const facts = await page.evaluate(() => {
         const width = document.documentElement.clientWidth;
-        const tabs = document.querySelector(".activity-tabs");
-        const selector =
-          ".desktop-topbar nav a, .library-views a, .file-breadcrumbs button, .tabs button, .settings-tabs a, .activity-tabs a";
+        const tabs = document.querySelector(".tabs");
+        const selector = ".topbar nav a, .tabs a, .file-breadcrumbs button";
         return {
-          barHeight: Math.round(document.querySelector(".desktop-topbar").getBoundingClientRect().height),
-          tabsSideways: tabs ? tabs.scrollWidth - tabs.clientWidth : 0,
+          barHeight: Math.round(document.querySelector(".topbar").getBoundingClientRect().height),
+          tabRows: tabs ? new Set([...tabs.querySelectorAll("a")].map((a) => a.getBoundingClientRect().top)).size : 1,
+          openTab: tabs?.querySelector("[aria-current]")?.getBoundingClientRect().toJSON(),
           width,
           targets: [...document.querySelectorAll(selector)]
             .filter((e) => e.getClientRects().length)
             .map((e) => ({
               label: e.textContent.trim(),
+              scrolls: !!e.closest(".tabs"),
               height: Math.round(e.getBoundingClientRect().height),
               right: Math.round(e.getBoundingClientRect().right),
             })),
         };
       });
       assert.ok(facts.barHeight <= 64, `${href}: the bar must be one row on a phone (${facts.barHeight}px)`);
-      assert.ok(facts.tabsSideways <= 0, `${href}: tabs must wrap, not scroll sideways (${facts.tabsSideways}px)`);
+      assert.equal(facts.tabRows, 1, `${href}: the tabs are one row`);
+      if (facts.openTab)
+        assert.ok(
+          facts.openTab.left >= 0 && facts.openTab.right <= facts.width,
+          `${href}: the open tab is in view (${facts.openTab.left} to ${facts.openTab.right})`,
+        );
       small.push(
         ...facts.targets
-          .filter((target) => target.height < 44 || target.right > facts.width)
+          .filter((target) => target.height < 44 || (!target.scrolls && target.right > facts.width))
           .map((target) => `${href}: ${target.label} ${target.height}px, right ${target.right}`),
       );
     }
-    assert.deepEqual(small, [], "tabs and bar links meet the 44px floor and stay inside the viewport");
+    assert.deepEqual(small, [], "tabs and bar links meet the 44px floor, and bar links stay inside the viewport");
   });
   await t.test("phone keyboard: Files reads in focus order, the folder drawer hands focus back", async () => {
     await navigate("/library/files?bundle=personal&path=knowledge");
@@ -324,7 +327,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await route.continue();
     });
     await opened.click();
-    await expect(page.getByRole("status").filter({ hasText: "Loading folder…" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Loading the folder…" })).toBeVisible();
     assert.deepEqual(
       await page.evaluate(() => window.folderStates),
       [],
@@ -443,7 +446,7 @@ test("Files by keyboard: rename, move, new folder, properties and commit are rea
     await field.fill("review-note.md");
     await Promise.all([answered(page, "/api/desktop/files/move"), page.keyboard.press("Enter")]);
     await expect(
-      page.getByRole("status").filter({ hasText: "Renamed review-example.md to review-note.md." }),
+      page.getByRole("status").filter({ hasText: "review-example.md renamed to review-note.md" }),
     ).toBeAttached();
     // Move to… is the keyboard form of dragging: a dialog with the folder tree, Escape cancels and returns focus.
     await actions("review-note.md").focus();
@@ -461,7 +464,7 @@ test("Files by keyboard: rename, move, new folder, properties and commit are rea
     await dialog.getByRole("button", { name: "Move here" }).focus();
     await Promise.all([answered(page, "/api/desktop/files/move"), page.keyboard.press("Enter")]);
     await expect(
-      page.getByRole("status").filter({ hasText: "Moved review-note.md to knowledge/archive." }),
+      page.getByRole("status").filter({ hasText: "review-note.md moved to knowledge/archive" }),
     ).toBeAttached();
     // New folder: a button, a named field, Enter creates it.
     await page.getByRole("button", { name: "New folder", exact: true }).focus();
@@ -486,7 +489,7 @@ test("Files by keyboard: rename, move, new folder, properties and commit are rea
     await page.keyboard.press("Tab");
     await page.getByRole("button", { name: "Text", exact: true }).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("textbox", { name: /Markdown source/ })).toHaveValue(
+    await expect(page.getByRole("textbox", { name: "Markdown, with its properties" })).toHaveValue(
       /description: Edited from the keyboard/,
     );
     await accessible("properties editor");

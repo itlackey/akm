@@ -52,8 +52,8 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
     await expect(page).toHaveTitle("Files · Library · AKM Desktop");
     await expect(announcer).toHaveText("Files · Library · AKM Desktop");
     await nav("Review").click();
-    await expect(announcer).toHaveText("Pending · Review · AKM Desktop");
-    await tab("Proposal status", "Recent decisions").click();
+    await expect(announcer).toHaveText("Waiting · Review · AKM Desktop");
+    await tab("Review views", "Recent decisions").click();
     await expect(announcer).toHaveText("Recent decisions · Review · AKM Desktop");
     await nav("Activity").click();
     await expect(announcer).toHaveText("Health · Activity · AKM Desktop");
@@ -81,7 +81,7 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
     await nav("Library").click();
     assert.equal(await editor.text(), draft);
     await page.reload();
-    await expect(page.locator("main")).toContainText("Restored unsaved draft");
+    await expect(page.locator("main")).toContainText("Unsaved draft restored");
     assert.equal(await editor.text(), draft);
     // Back asks too; staying keeps the editor, leaving completes the same history step.
     await page.goBack();
@@ -92,6 +92,50 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
     await page.goBack();
     await leave.getByRole("button", { name: "Leave and keep draft", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  });
+
+  await t.test("an address that leads nowhere says so, belongs to no section and leads back to Home", async () => {
+    await page.goto(`${server.origin}/no-such-page`);
+    await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+    await expect(page).toHaveTitle("Page not found · AKM Desktop");
+    await expect(page.getByRole("navigation", { name: "Primary navigation" }).locator("[aria-current]")).toHaveCount(0);
+    await page.getByRole("link", { name: "Go to Home", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  });
+
+  await t.test("a whole row opens what its link opens; selecting its text does not", async () => {
+    await page.goto(`${server.origin}/library/search?q=backup`);
+    const row = page.locator(".search-result").filter({ hasText: "restore laptop" });
+    const text = row.locator("p").first();
+    const box = await text.boundingBox();
+    await page.mouse.move(box.x + 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 80, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    assert.notEqual(await page.evaluate(() => getSelection().toString()), "", "the text is selected");
+    await expect(page).toHaveURL(/q=backup$/);
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await text.click();
+    await expect(page.locator(".document-body")).toContainText("Verify the checksum");
+  });
+
+  await t.test("at 320 px the header is one row that reaches every section and every action", async () => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await open(page, server, "/");
+    const bar = await page.locator(".topbar").boundingBox();
+    assert.ok(bar.height <= 64, `one row, not ${bar.height}px`);
+    const controls = [
+      ...["Home", "Library", "Projects", "Review", "Activity", "Settings"].map(nav),
+      page.getByRole("combobox", { name: "Appearance" }),
+      page.getByRole("button", { name: "Log out" }),
+    ];
+    for (const control of controls) {
+      const box = await control.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= 320, `${control} is inside the window`);
+      assert.ok(box.height >= 44, `${control} is ${box.height}px high`);
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, "no sideways scroll");
+    await page.setViewportSize({ width: 1280, height: 720 });
   });
 
   await t.test("the chosen appearance is saved and applied again after a reload", async () => {

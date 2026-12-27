@@ -16,6 +16,13 @@ The document editor is bundled into the web app from these npm packages, unmodif
 - [highlight.js](https://github.com/highlightjs/highlight.js) (BSD-3-Clause)
 - [Mermaid](https://github.com/mermaid-js/mermaid) (MIT)
 
+## Agent marks
+
+The Claude Code and OpenCode marks in `src/lib/ui/AgentMark.svelte` are paths copied unchanged from
+[Simple Icons](https://github.com/simple-icons/simple-icons) 16.41.0 (CC0-1.0). The marks are trademarks of their owners
+and only name the program a row is about. Simple Icons has no mark for Codex, so Codex and any other agent show Desktop's
+own terminal icon.
+
 ## fhold menu integration
 
 `electron/menu-install.mjs` and its unit tests adapt the per-user AppImage menu

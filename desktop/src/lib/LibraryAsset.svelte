@@ -341,7 +341,7 @@
     destination: { bundle: string; path: string },
   ) {
     copyRequest = null;
-    showToast({ title: `Copied ${done.name} to ${destination.path || destination.bundle}` });
+    showToast({ title: `${done.name} copied to ${destination.path || destination.bundle}` });
     await tick();
     moreTrigger?.focus();
   }

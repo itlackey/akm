@@ -29,13 +29,16 @@
     error = "";
     try {
       let rewritten = 0;
-      let files = 0;
+      const files: string[] = [];
       for (const entry of fixable) {
         const result = await apiPost("/assets/update-moved-links", { bundle: entry.bundle });
         rewritten += result.rewritten;
-        files += result.files.length;
+        files.push(...result.files);
       }
-      showToast({ title: `Updated ${plural(rewritten, "link")} in ${plural(files, "file")}` });
+      showToast({
+        title: `Updated ${plural(rewritten, "link")} in ${plural(files.length, "file")}`,
+        detail: files.join(", "),
+      });
       onUpdated();
     } catch (cause) {
       error = (cause as Error).message;

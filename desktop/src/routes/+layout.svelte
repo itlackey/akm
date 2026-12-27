@@ -213,10 +213,11 @@
 </script>
 
 <svelte:head
-  ><title>{pageTitle({ pathname: path, searchParams: page.url.searchParams })}</title><meta
-    name="color-scheme"
-    content="light dark"
-  /></svelte:head
+  ><title
+    >{page.error
+      ? "Page not found · AKM Desktop"
+      : pageTitle({ pathname: path, searchParams: page.url.searchParams })}</title
+  ><meta name="color-scheme" content="light dark" /></svelte:head
 >
 <svelte:window onkeydown={shortcuts} onbeforeunload={unload} />
 <a

@@ -1,5 +1,41 @@
 # Svelte components in AKM
 
+## Shared parts
+
+Use these before writing a control, a state or a sentence of your own. Each file says what its props mean. Sizes and
+colours come from the tokens in [theming.md](theming.md).
+
+| Part | What for, and its props |
+| --- | --- |
+| [`PageHeader`](../src/lib/ui/PageHeader.svelte) | The top of every page: `title`, `crumbs` (the way back), `actions` (a snippet, at most one filled button), `children` (facts in one muted line), `tabs` with `tabsLabel` and `current`. `level={2}` for an item opened in a pane beside a list. |
+| [`Tabs`](../src/lib/ui/Tabs.svelte) | Links between the views of a section: `label`, `tabs` (`name`, `href`, `count`), `current`. `PageHeader` draws it from `tabs`; use it alone only under a level 2 header. |
+| [`Crumbs`](../src/lib/ui/Crumbs.svelte) | The way back, without the page itself: `crumbs`. `PageHeader` draws it. |
+| [`Segmented`](../src/lib/ui/Segmented.svelte) | A choice between a few views of the same thing: `label`, `options` (`value`, `label`), `bind:value`, `onchange`. |
+| [`Loading`](../src/lib/ui/Loading.svelte) | In place of content that is on its way: `label`, `rows`. Nothing shows for 300ms, and the space is kept. |
+| [`Empty`](../src/lib/ui/Empty.svelte) | In place of content that does not exist: `text` (one sentence), `children` (one action). |
+| [`ErrorBlock`](../src/lib/ui/ErrorBlock.svelte) | In place of content that could not load, or beside a form that could not save: `title`, `error` (the caught error), `retry`, `children` (another next step). Desktop's words first, akm's under Technical details. |
+| [`Notice`](../src/lib/ui/Notice.svelte) | A lasting remark in the page: `tone` (`info`, `ok`, `warn`), `title`, `children`. |
+| [`showToast`](../src/lib/state/toasts.svelte.ts) | A saved change or a finished action: `title`, `detail`, `action` (Undo), `kind`. No full stop, thing first: "Project saved". |
+| [`ConfirmDialog`](../src/lib/ui/ConfirmDialog.svelte) | Before something that cannot be undone, or that needs a field first: `bind:open`, `title`, `confirm`, `cancel`, `danger`, `disabled`, `wide`, `onconfirm`, `oncancel`, `children`. It stays open and busy until `onconfirm` settles, and shows its failure inside. Put it outside any `<form>`. |
+| [`ShowMore`](../src/lib/ui/ShowMore.svelte) | Under a list that is cut: `bind:shown`, `total`, `step`, `one`, `many`. |
+| [`TechnicalDetails`](../src/lib/ui/TechnicalDetails.svelte) | Folded ids, paths, commands and akm's own text: `text` or `children`, `label`. |
+| [`Time`](../src/lib/ui/Time.svelte) | A recorded time: `value`, `missing`. Relative for a week, then a date, with the whole time in its tooltip. |
+| [`AgentMark`](../src/lib/ui/AgentMark.svelte) | The mark of an agent: `agent` (akm's id), `name` (`""` where the name is beside it), `size`. |
+| [`Icon`](../src/lib/Icon.svelte) | Every other icon: `name`. 16px unless the control is an icon alone. |
+| [`Outcome`](../src/lib/Outcome.svelte) | How a run ended: `outcome` from `statusOutcome` or `improveOutcome` in `run-model.ts`, `detail`. |
+| [`rowLinks`](../src/lib/ui/row-links.ts) | `{@attach rowLinks}` on a table or list: the whole row opens what its first link opens. Rows highlight on hover only with it. |
+| [`format.ts`](../src/lib/format.ts) | `plural`, `number`, `percent`, `duration`, `bytes`, `age`, `shortDate`, `exactDate`, `agentLabel`. A missing number is "No data". |
+| [`messages.ts`](../src/lib/messages.ts) | `explain(error)`: Desktop's sentence for a failure akm reports, and where to go next. Add a message here, not in a page. |
+
+Classes, from `components.css` and `utilities.css`: buttons are filled by default, then `.btn-secondary`, `.btn-quiet`,
+`.btn-link`, `.btn-delete` (starts a deletion) and `.btn-danger` (confirms one); `.btn-row` and `.toolbar` line controls up;
+`.badge` is for exceptions; `.card`, `.kv` (names and values), `.field`, `.table-wrap`, `.num` (numbers in a table), `.muted`,
+`.small`, `.mono`, `.sr-only` and `.sr-only-phone` (words a phone has no room for).
+
+The page frame is in `base.css` and `+layout.svelte`: every page starts at `--page-inset`, the content of a
+reading page sets `max-inline-size: var(--reading-max)`, and `workspace-active` makes a page of panes fill the window. No page sets its own outer margin or centres
+itself.
+
 ## Rules for new controls
 
 Keep a feature's decisions in the page or feature that owns it. A control should be usable by a second page with different state, navigation and persistence.

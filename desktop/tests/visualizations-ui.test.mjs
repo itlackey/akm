@@ -171,7 +171,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
       .poll(async () => Number(await slider(page).getAttribute("max")) - Number(await slider(page).inputValue()))
       .toBeLessThan(60_000);
     const replay = page.getByRole("region", { name: "Activity replay", exact: true });
-    for (const list of ["Searches that found nothing", "Feedback", "Most used", "Latest events"])
+    for (const list of ["Searches with no results", "Feedback", "Most used", "Latest events"])
       await expect(replay.getByRole("heading", { name: new RegExp(`^${list}`) })).toBeVisible();
     await expect(replay.getByRole("button", { name: /^Play/ })).toHaveAttribute(
       "title",
@@ -248,7 +248,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
   };
   const withGraph = (page, payload = mapPayload) =>
     page.route("**/api/graph", (route) => route.fulfill({ json: { ok: true, data: payload } }));
-  const tab = (page, name) => page.getByRole("tab", { name, exact: true });
+  const tab = (page, name) => page.getByRole("button", { name, exact: true });
   const figures = (page) => page.getByRole("complementary", { name: "Details" });
   const mapButton = (page, name) => page.locator(".mind-map").getByRole("button", { name, exact: true });
   const consoleErrors = (page, errors) =>
@@ -275,7 +275,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
       const filters = page.locator(".show-menu");
       const offered = () => filters.locator("label").allTextContents();
       // Contents: the largest tags; a filter per asset type, the unlinked, and what two bundles repeat. None is on.
-      await expect(tab(page, "Contents")).toHaveAttribute("aria-selected", "true");
+      await expect(tab(page, "Contents")).toHaveAttribute("aria-pressed", "true");
       await expect(tab(page, "Contents")).toHaveAttribute("title", "What is in the library?");
       await expect(mapButton(page, "Knowledge: 3")).toBeVisible();
       await expect(mapButton(page, "Memories and facts: 4")).toBeVisible();
@@ -518,7 +518,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
     assert.ok((await page.locator(".editor-columns").boundingBox()).width > 800, "the editor fills the pane");
     // In Text the box takes the pane's height and scrolls its own text.
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    await page.getByRole("textbox", { name: "Markdown source, including optional frontmatter" }).fill(long);
+    await page.getByRole("textbox", { name: "Markdown, with its properties" }).fill(long);
     assert.deepEqual(
       (await innerScrollers(page, ".files-content")).map((s) => s.split(" ")[0]),
       ["textarea.source-editor"],
@@ -599,7 +599,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
         await open(page, server, "/library/map");
         await expect(page.getByRole("alert")).toContainText("Synthetic: the graph failed.");
         fail = false;
-        await page.getByRole("button", { name: "Retry" }).click();
+        await page.getByRole("button", { name: "Try again" }).click();
         await expect(mapButton(page, "Knowledge: 3")).toBeVisible();
         await expect(page.getByRole("alert")).toHaveCount(0);
         await page.close();

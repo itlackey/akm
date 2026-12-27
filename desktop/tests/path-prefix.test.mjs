@@ -185,7 +185,7 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
       answered(page, `${PREFIX}/api/desktop/file/save`),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
     assert.match(await readFile(server.documentPath, "utf8"), /Edited through the prefix\./);
     await page.reload();
     await expect(page.locator(".document-body, .markdown").first()).toContainText("Edited through the prefix.");

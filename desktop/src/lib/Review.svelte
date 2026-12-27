@@ -56,8 +56,8 @@
     detail = $state<ProposalDetail | null>(null),
     selected = $state<string[]>([]);
   let failure = $state(""),
-    queueError = $state(""),
-    detailError = $state(""),
+    queueError = $state<unknown>(null),
+    detailError = $state<unknown>(null),
     reasonError = $state(""),
     busy = $state(false),
     loading = $state(false),
@@ -180,7 +180,7 @@
       } else {
         ++detailGeneration;
         detail = null;
-        detailError = "";
+        detailError = null;
         opening = false;
       }
       if (!proposal && previousId && !changed && !finished) void restoreQueueFocus(previousId);
@@ -191,7 +191,7 @@
   }
   async function load() {
     const generation = ++queueGeneration;
-    queueError = "";
+    queueError = null;
     loading = true;
     try {
       const next = await fetchQueue();
@@ -204,14 +204,14 @@
         }
       }
     } catch (e) {
-      if (generation === queueGeneration) queueError = (e as Error).message;
+      if (generation === queueGeneration) queueError = e;
     } finally {
       if (generation === queueGeneration) loading = false;
     }
   }
   async function open(proposal: string) {
     const generation = ++detailGeneration;
-    detailError = "";
+    detailError = null;
     detail = null;
     opening = true;
     try {
@@ -225,7 +225,7 @@
         }
       }
     } catch (e) {
-      if (generation === detailGeneration) detailError = (e as Error).message;
+      if (generation === detailGeneration) detailError = e;
     } finally {
       if (generation === detailGeneration) {
         opening = false;
@@ -747,7 +747,7 @@
         </details>
       </div>
     </section>
-    <section class="review-pane inspector" aria-label="Suggested change">
+    <section class="review-pane inspector" aria-label="Selected change">
       <div class="review-scroll" class:rejecting={intent === "reject"} bind:this={scroller}>
         {#if opening}<Loading label="Loading the suggested change…" rows={8} />{:else if detailError}<ErrorBlock
             title="This change could not open"

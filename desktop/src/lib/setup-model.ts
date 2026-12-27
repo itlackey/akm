@@ -90,7 +90,7 @@ export function pluginPlan<T extends { harness: string }>(
 export const pluginNeedsUpdate = (plan: { outcome?: string } | undefined): boolean =>
   ["pending", "deferred", "failed"].includes(plan?.outcome ?? "");
 
-/** Nothing is configured: no bundle and no working library. Home shows setup instead of health failures then. */
+/** Nothing is configured: no bundle and no working library. The app opens on Setup then. */
 export const isUnconfigured = (listing: { bundles: unknown[]; workingStash: unknown | null }) =>
   listing.bundles.length === 0 && !listing.workingStash;
 

@@ -37,7 +37,7 @@ test("desktop chrome and action groups share one readable control language", { t
       const groups = [...document.querySelectorAll(".btn-row, .editor-tabs, .decision-row .btn-row")].filter(visible);
       const controls = [...document.querySelectorAll("button, a.btn")].filter(visible);
       return {
-        headerHeight: document.querySelector(".desktop-topbar").getBoundingClientRect().height,
+        headerHeight: document.querySelector(".topbar").getBoundingClientRect().height,
         groupedHeights: groups
           .map((group) =>
             [...group.querySelectorAll(":scope > button, :scope > a.btn")]
@@ -195,14 +195,13 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
     await open(`/library/edit?ref=${longRef}`, ".markdown-editor");
     const header = await page.evaluate(() => {
       const pane = document.querySelector(".files-content");
-      const link = document.querySelector(".editor-return a");
-      const r = link.getBoundingClientRect();
-      const style = getComputedStyle(link);
-      const inner = r.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const link = document.querySelector(".files-content .page-header .actions a");
+      const words = document.createRange();
+      words.selectNodeContents(link.lastChild);
       return {
         sideways: pane.scrollWidth - pane.clientWidth,
-        linkRight: Math.round(r.right),
-        linkLines: Math.round(inner / parseFloat(style.lineHeight)),
+        linkRight: Math.round(link.getBoundingClientRect().right),
+        linkLines: new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size,
         viewport: innerWidth,
       };
     });
@@ -281,7 +280,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(page.locator(".sbs")).toBeVisible();
   assert.equal(await diffRegions(), 1, "the side-by-side diff is in one named region");
   await open("/review", '[aria-label="Queue summary"]');
-  const heading = await tabStops(page, ".review-top");
+  const heading = await tabStops(page, ".page-header");
   assert.ok(heading.length >= 5, `the Review heading has its controls in the tab order (${heading.length})`);
   assert.deepEqual(out(heading, "moved"), [], "Review: focus order is reading order across the heading row");
   const queue = await tabStops(page, ".review-list");
@@ -342,7 +341,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
   await page.keyboard.press("Enter");
-  // Retire, the last button, is enabled by a request of its own. Enabled between the focus and the Tab, it would be the
+  // Archive, the last button, is enabled by a request of its own. Enabled between the focus and the Tab, it would be the
   // next stop and the menu would stay open, so the menu is settled before its last button is chosen.
   const lastAction = menu.locator("button").last();
   await expect(lastAction).toBeEnabled();
@@ -352,26 +351,26 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
 
   // A view change keeps focus on the tab that made it; a section link shows the section it moves focus to.
   await open("/activity/overview", "#attention-title");
-  const tabs = await tabStops(page, ".activity-tabs");
+  const tabs = await tabStops(page, ".tabs");
   assert.deepEqual(out(tabs, "clipped"), [], "Activity: no focus ring is cut on the view tabs");
-  const runs = page.locator(".activity-tabs a", { hasText: "Runs" });
+  const runs = page.locator(".tabs a", { hasText: "Runs" });
   await runs.focus();
   await page.keyboard.press("Enter");
   await expect(runs).toHaveAttribute("aria-current", "page");
   await expect(runs, "a view tab keeps focus when it is followed").toBeFocused();
   // Refresh is disabled while it loads, which drops focus: it has focus again when the page is back.
-  for (const [route, ready, name, request] of [
-    ["/activity/overview", "#attention-title", "Refresh activity", "/api/overview"],
-    ["/settings/bundles", "#configured-bundles", "Refresh settings", "/api/config"],
+  for (const [route, ready, request] of [
+    ["/activity/overview", "#attention-title", "/api/overview"],
+    ["/settings/bundles", "#configured-bundles", "/api/config"],
   ]) {
     await open(route, ready);
-    const refresh = page.getByRole("button", { name, exact: true });
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
     await refresh.focus();
     const reloaded = page.waitForResponse((response) => new URL(response.url()).pathname === request);
     await page.keyboard.press("Enter");
     await reloaded;
     await expect(refresh).toBeEnabled();
-    await expect(refresh, `${name} has focus again once the page is back`).toBeFocused();
+    await expect(refresh, `${route}: Refresh has focus again once the page is back`).toBeFocused();
   }
   await open("/activity/improve", ".impact-links");
   await page.locator(".impact-links a", { hasText: "Review flow" }).focus();
@@ -404,7 +403,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   // In Files: the folder filter has a label that is shown, and the icon-only button says what it is on hover too.
   await open(`${files}knowledge`, ".folder-table tbody tr");
   const filterLabelled = await page
-    .locator('.folder-tools input[type="search"]')
+    .getByRole("searchbox", { name: "Filter this folder", exact: true })
     .evaluate((input) => [...input.labels].some((label) => label.getClientRects().length && label.textContent.trim()));
   assert.ok(filterLabelled, "Filter this folder has a visible label");
   await expect(page.getByRole("searchbox", { name: "Filter this folder", exact: true })).toBeVisible();
@@ -431,7 +430,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     ["editor", `/library/edit?ref=${longRef}`, ".markdown-editor"],
     ["review queue", "/review", '[aria-label="Queue summary"]'],
     ["review proposal", `/review/${app.proposals.fresh}`, ".change-preview"],
-    ["activity runs", "/activity/overview?view=runs", ".activity-tabs"],
+    ["activity runs", "/activity/overview?view=runs", ".tabs"],
     ["activity improve", "/activity/improve", ".impact-links"],
     ["settings bundles", "/settings/bundles", "#configured-bundles"],
   ]) {

@@ -12,10 +12,12 @@
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
+  import { rowLinks } from "./ui/row-links";
   import Time from "./ui/Time.svelte";
   import { verticalBars, lines, stepLine } from "./ui/chart-view.js";
   import { outcomeClasses } from "./activity-presenter";
   import { exactDate, number, percent, plural } from "./format";
+  import { explain } from "./messages";
   import type { ActivityImpact, ActivityRetrieval } from "./activity-types";
   import type { Proposal } from "./types";
   let {
@@ -169,7 +171,7 @@
       <h2>Some of this page could not load</h2>
       <ul>
         {#each Object.entries(impact.errors) as [name, error]}<li>
-            {name}: {error}
+            {name}: {explain(error).message}
           </li>{/each}
       </ul>
     </div>{/if}
@@ -478,7 +480,7 @@
       <p class="muted">How often each asset was found and rated down in the 28 days before and after a change.</p>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (This horizontally scrolling table needs keyboard access.) -->
       <div class="table-wrap" role="region" aria-label="Changed assets, before and after" tabindex="0">
-        <table>
+        <table {@attach rowLinks}>
           <caption>Changed assets, before and after</caption><thead
             ><tr
               ><th>Asset</th><th>Process</th><th>Changed</th><th class="num">Found before</th><th class="num"

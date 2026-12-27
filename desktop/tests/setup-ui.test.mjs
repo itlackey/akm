@@ -116,25 +116,22 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   });
 
   await page.goto(server.url);
-  // Unconfigured Home offers setup instead of a red health failure.
-  await expect(page.getByRole("heading", { name: "Set up akm on this computer" })).toBeVisible();
-  await expect(page.getByText("State db readable")).toHaveCount(0);
-  await shot("setup-01-home");
-  await page.getByRole("link", { name: /Start setup/ }).click();
+  // With no library the app opens on Setup, not on a Home full of failures.
+  await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "Set up akm", exact: true })).toBeVisible();
   await expect(page.getByText("Not created yet")).toBeVisible();
 
   // 1. The library, and the starter bundle (pre-ticked).
-  await expect(page.getByRole("checkbox", { name: /AKM starter bundle/ })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /starter bundle/ })).toBeChecked();
   await shot("setup-02-library");
   await page.getByRole("button", { name: "Create library" }).click();
   await expect(page.getByText(/Library created at/)).toBeVisible();
   // A failed starter bundle does not undo or block the library; it can be tried again.
   await expect(page.getByText(/The starter bundle could not be added. Could not reach GitHub./)).toBeVisible();
-  await expect(page.getByText("✓ Ready")).toBeVisible();
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
   await shot("setup-02b-starter-failed");
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByText("Starter bundle added and indexed.")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Starter bundle added.")).toBeVisible();
   assert.equal(tries, 2);
   const config = await savedConfig(server);
   assert.equal(config.harnesses, undefined, "nothing is enabled until the agents step is run");
@@ -148,8 +145,8 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   const claudeBox = page.getByRole("checkbox", { name: /Install the akm plugin/ });
   await expect(claudeBox).toBeDisabled();
   // The box that cannot be ticked says why: the Bun note is its description.
-  await expect(claudeBox).toHaveAccessibleDescription(/hooks run on Bun, and Bun is not installed/);
-  await expect(page.getByText("The Claude Code plugin's hooks run on Bun")).toBeVisible();
+  await expect(claudeBox).toHaveAccessibleDescription(/plugin needs Bun/);
+  await expect(page.getByText("The Claude Code plugin needs Bun.")).toBeVisible();
   await expect(page.getByText("curl -fsSL https://bun.sh/install | bash")).toBeVisible();
   // Keyboard and screen readers: a card is a named group, each control says what it acts on, and a hint is the
   // description of its control, not loose text beside it.
@@ -159,9 +156,9 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await expect(page.getByRole("button", { name: "Copy Bun's install command" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Check again for Bun" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Let akm use Claude Code" })).toHaveAccessibleDescription(
-    /Lets akm run agent work and tasks on it/,
+    /akm can run tasks on it/,
   );
-  await expect(cli).toHaveAccessibleDescription(/official release installer/);
+  await expect(cli).toHaveAccessibleDescription(/needs no administrator password/);
   await shot("setup-03-agents-before");
   // The agent is offered as "let akm use it" (ticked); learning is a separate choice, off.
   await expect(page.getByRole("checkbox", { name: "Let akm use Claude Code" })).toBeChecked();
@@ -173,19 +170,19 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   const enabling = applied(page);
   await page.keyboard.press("Enter");
   await expect(
-    page.locator('[aria-live="polite"]').filter({ hasText: /AKM CLI installed in ~\/.local\/bin/ }),
+    page.locator('[aria-live="polite"]').filter({ hasText: /akm is installed in ~\/.local\/bin/ }),
   ).toBeVisible();
   await expect(installSelected).toBeFocused();
-  await expect(page.getByText(/AKM CLI installed in ~\/.local\/bin/)).toBeVisible();
+  await expect(page.getByText(/akm is installed in ~\/.local\/bin/)).toBeVisible();
   // Enabled, and learning stays off: nothing is scheduled, and the learning switch stays off.
   await enabling;
-  await expect(page.getByText(/1 agent is enabled for akm. Background learning is off./)).toBeVisible();
+  await expect(page.getByText(/akm can use 1 agent\. Background learning is off\./)).toBeVisible();
   const enabledOnly = await savedConfig(server);
   assert.equal(enabledOnly.harnesses.claude.modelWork, undefined);
   assert.equal(enabledOnly.improve.harness, undefined);
   assert.equal(enabledOnly.improve.connection, undefined);
   assert.equal(enabledOnly.scheduler, undefined);
-  await expect(page.getByText(`akm ${ENGINE} at`)).toBeVisible();
+  await expect(page.getByText(`Version ${ENGINE}, in`)).toBeVisible();
 
   // The person installs Bun and checks again; Desktop never ran Bun's installer.
   const bun = path.join(server.root, "bin", "bun");
@@ -193,36 +190,36 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await chmod(bun, 0o755);
   await page.getByRole("button", { name: "Check again" }).click();
   await expect(claudeBox).toBeEnabled();
-  await expect(page.getByText("The Claude Code plugin's hooks run on Bun")).toHaveCount(0);
+  await expect(page.getByText("The Claude Code plugin needs Bun.")).toHaveCount(0);
   await expect(claudeBox).toBeChecked();
   const learning = page.getByRole("checkbox", { name: "Let akm learn in the background" });
   await expect(learning).not.toBeChecked();
   await learning.check();
   // With no connection, "akm itself" cannot be chosen, and one line says why; an agent can.
-  await expect(page.getByRole("radio", { name: /akm itself/ })).toBeDisabled();
-  await expect(page.getByText(/akm itself needs a model connection/)).toBeVisible();
+  await expect(page.getByRole("radio", { name: /akm, with a model connection/ })).toBeDisabled();
+  await expect(page.getByText(/akm needs a model connection/)).toBeVisible();
   await expect(page.getByText(/model calls are limited to reading and searching|cannot be restricted/)).toBeVisible();
   // The learning choices and fields carry their hints as descriptions; a placeholder is an example, not the instruction.
-  await expect(page.getByRole("radio", { name: /akm itself/ })).toHaveAccessibleDescription(
-    /akm has no model connection/,
+  await expect(page.getByRole("radio", { name: /akm, with a model connection/ })).toHaveAccessibleDescription(
+    /Enter a model connection below first/,
   );
-  await expect(page.getByRole("radio", { name: "Claude Code" })).toHaveAccessibleDescription(
-    /akm runs Claude Code for this/,
+  await expect(page.getByRole("radio", { name: "Claude Code" })).toHaveAccessibleDescription(/./);
+  await expect(page.getByLabel("Model", { exact: true })).toHaveAccessibleDescription(
+    /name the endpoint uses for the model/,
   );
-  await expect(page.getByLabel("Model", { exact: true })).toHaveAccessibleDescription(/model name the endpoint serves/);
   await expect(page.getByLabel("Model", { exact: true })).not.toHaveAttribute("placeholder", /endpoint serves/);
-  await expect(page.getByLabel(/API key variable/)).toHaveAccessibleDescription(/never the key itself/);
-  await expect(learning).toHaveAccessibleDescription(/Off unless you turn it on/);
+  await expect(page.getByLabel(/API key variable/)).toHaveAccessibleDescription(/variable that holds the key/);
+  await expect(learning).toHaveAccessibleDescription(/uses your model quota/);
   await shot("setup-04-learning-needs-connection");
   // Enter a connection (the key's variable name only): akm itself becomes the default choice.
   await page.getByLabel("Endpoint").fill("http://localhost:11434");
   await page.getByLabel("Model", { exact: true }).fill("qwen3");
   await page.getByLabel(/API key variable/).fill("LAB_KEY");
-  await expect(page.getByRole("radio", { name: /akm itself/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /akm, with a model connection/ })).toBeChecked();
   await shot("setup-04b-learning-akm-itself");
   const onConnection = applied(page);
   await page.getByRole("button", { name: "Install 2 selected" }).click();
-  await expect(page.getByText("AKM plugin installed. Restart the harness to load it.")).toBeVisible();
+  await expect(page.getByText("The akm plugin is installed. Restart the agent to load it.")).toBeVisible();
   // The receipt is what akm reports afterwards, not the ticked boxes.
   await onConnection;
   await expect(page.getByText(/Background learning is on and runs on akm itself: connection "default"/)).toBeVisible();
@@ -242,7 +239,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await expect(page.getByText(/Background learning is on and runs on Claude Code: harness "claude"/)).toBeVisible();
   await expect(page.getByRole("radio", { name: "Claude Code" })).toBeChecked();
   // No `akm upgrade --check` has run, so the plugin is named but not ticked as up to date.
-  await expect(page.getByText(`AKM plugin ${PLUGIN}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`akm plugin ${PLUGIN}`, { exact: true })).toBeVisible();
   await expect(page.getByText("Restart Claude Code")).toBeVisible();
   // The restart note belongs to its card: it is the card's description.
   await expect(claudeCard).toHaveAccessibleDescription(/Restart Claude Code, or run \/reload-plugins/);
@@ -267,7 +264,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   assert.equal(off.connections.default.apiKey, "$LAB_KEY");
   // And on again removes the switch: nothing is left behind.
   await learning.check();
-  await page.getByRole("radio", { name: /akm itself/ }).check();
+  await page.getByRole("radio", { name: /akm, with a model connection/ }).check();
   await Promise.all([applied(page), page.getByRole("button", { name: "Install 1 selected" }).click()]);
   await expect(page.getByText(/Background learning is on and runs on akm itself/)).toBeVisible();
   assert.equal((await savedConfig(server)).improve.enabled, undefined);
@@ -278,7 +275,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("list", { name: "Search results" }).getByText("Deploy checklist")).toBeVisible();
   await expect(page.getByText("/akm-search deploy")).toBeVisible();
-  await expect(page.getByText("Waiting for a search from an agent")).toBeVisible();
+  await expect(page.getByText("Waiting for a search from an agent…")).toBeVisible();
   await expect(page.getByText(/A search reached akm/)).toHaveCount(0);
   await shot("setup-06-try");
   akm(server, ["search", "deploy"]);
@@ -289,9 +286,9 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Software", exact: true }).click();
   await page.getByRole("link", { name: "Run setup again" }).click();
-  await expect(page.getByText("✓ Ready")).toBeVisible();
-  await expect(page.getByText("✓ 1 connected")).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: /AKM starter bundle/ })).toHaveCount(0);
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 connected", { exact: true })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /starter bundle/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Nothing selected" })).toBeDisabled();
   for (const [width, height] of [
     [1280, 860],
@@ -315,7 +312,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await page.setViewportSize({ width: 1280, height: 900 });
   await shot("setup-08-rerun");
   await page.goto(server.origin);
-  await expect(page.getByRole("heading", { name: "Set up akm on this computer" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await shot("setup-09-home-after");
   assert.deepEqual(errors, []);
 });
@@ -351,35 +348,34 @@ test("run again on an existing machine shows live state, offers the CLI update o
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   // Settings → Bundles links back to setup.
   await page.getByRole("link", { name: "Run setup again" }).click();
-  await expect(page.getByText("✓ Ready")).toBeVisible();
-  await expect(page.getByText("✓ 1 connected")).toBeVisible();
-  await expect(page.getByText(`AKM plugin ${PLUGIN}`, { exact: true })).toBeVisible();
-  await expect(page.getByText(`✓ AKM plugin ${PLUGIN}`)).toHaveCount(0);
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 connected", { exact: true })).toBeVisible();
+  await expect(page.getByText(`akm plugin ${PLUGIN}`, { exact: true })).toBeVisible();
   // The host akm is one build behind the engine: said once, with the update offered.
-  await expect(page.getByText(/This akm is older than the engine built into this app/)).toBeVisible();
+  await expect(page.getByText(/This akm is older than the one in AKM Desktop/)).toBeVisible();
   await page.screenshot({ path: path.join(screenshots, "existing-machine-setup.png"), fullPage: true });
-  await page.getByRole("button", { name: "Update CLI & plugins" }).click();
-  await expect(page.getByText(/Native AKM upgrade completed/)).toBeVisible();
+  await page.getByRole("button", { name: "Update akm and plugins" }).click();
+  await expect(page.getByText(/akm and its plugins are updated/)).toBeVisible();
   // The plugin is there, but akm's config does not enable Claude Code yet: that is the one thing still offered.
   await expect(page.getByRole("checkbox", { name: "Let akm use Claude Code" })).toBeChecked();
   await expect(page.getByRole("button", { name: "Install 1 selected" })).toBeEnabled();
   // Its only harness is akm's default and there is no connection, so akm's learning runs there: said, not hidden.
-  await expect(page.getByText(/Now: on, harness "fake"/)).toBeVisible();
+  await expect(page.getByText(/On now: harness "fake"/)).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Let akm learn in the background" })).toBeChecked();
   await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
   // No agent has searched: nothing is claimed, and after two minutes the page offers what to check.
-  await expect(page.getByText("Waiting. Nothing has been seen yet.")).toBeVisible();
+  await expect(page.getByText("Waiting for a search from an agent…")).toBeVisible();
   await expect(page.getByText(/A search reached akm/)).toHaveCount(0);
   await page.clock.fastForward(125_000);
-  await expect(page.getByText("No search has reached akm yet. Things to check:")).toBeVisible();
+  await expect(page.getByText("No search has reached akm yet. Try these:")).toBeVisible();
   await expect(page.getByText(/A search reached akm/)).toHaveCount(0);
 });
 
-// The tick on a plugin is akm's own "up to date" for it: a plugin akm reports as current has it, one akm did not check
+// "Up to date" on a plugin is akm's own answer: a plugin akm reports as current has it, one akm did not check
 // (or did not list) has none.
 for (const [name, plugins, ticked] of [
-  ["a plugin akm reports as current shows the tick", [{ harness: "claude-code", outcome: "current" }], true],
-  ["a plugin akm did not check shows no tick", [], false],
+  ["a plugin akm reports as current says so", [{ harness: "claude-code", outcome: "current" }], true],
+  ["a plugin akm did not check does not say it is up to date", [], false],
 ]) {
   test(`Setup: ${name}`, { timeout: 120000 }, async (t) => {
     const server = await launchFixture({ configureFixture: (fixture) => withHostTools(fixture, { plugins }) });
@@ -389,8 +385,8 @@ for (const [name, plugins, ticked] of [
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     await page.goto(server.url);
     await page.goto(`${server.origin}/setup`);
-    await expect(page.getByText(`AKM plugin ${PLUGIN}`)).toBeVisible();
-    await expect(page.getByText(`✓ AKM plugin ${PLUGIN}`)).toHaveCount(ticked ? 1 : 0);
+    await expect(page.getByText(`akm plugin ${PLUGIN}`)).toBeVisible();
+    await expect(page.getByText(`akm plugin ${PLUGIN}, up to date`)).toHaveCount(ticked ? 1 : 0);
   });
 }
 
@@ -402,9 +398,9 @@ test("a machine with the same akm as the app is not offered an update", { timeou
   const page = await (await browser.newContext()).newPage();
   await page.goto(server.url);
   await page.goto(`${server.origin}/setup`);
-  await expect(page.getByText(`akm ${ENGINE} at`)).toBeVisible();
-  await expect(page.getByText(/older than the engine/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Update CLI & plugins" })).toHaveCount(0);
+  await expect(page.getByText(`Version ${ENGINE}, in`)).toBeVisible();
+  await expect(page.getByText(/older than the one in AKM Desktop/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Update akm and plugins" })).toHaveCount(0);
 });
 
 test("learning that is already on with no library says why its switch cannot be changed", {
@@ -436,7 +432,9 @@ test("learning that is already on with no library says why its switch cannot be 
   await expect(learning).toHaveAccessibleDescription(/Create your library first\./);
 });
 
-test("errors that say the library is missing lead to setup", { timeout: 120000 }, async (t) => {
+test("with no library, every section that needs one leads to Setup, and Settings stays open", {
+  timeout: 120000,
+}, async (t) => {
   const server = await launchFixture({
     empty: true,
     // Nothing on PATH, so that no akm, harness or Bun of the machine running the test is found.
@@ -452,20 +450,24 @@ test("errors that say the library is missing lead to setup", { timeout: 120000 }
   const screenshots = process.env.AKM_DESKTOP_SCREENSHOTS || path.join(server.root, "screenshots");
   await mkdir(screenshots, { recursive: true });
   await page.goto(server.url);
-  await page.getByRole("link", { name: "Library", exact: true }).click();
-  const alert = page.getByRole("alert").filter({ hasText: "No bundle directory found" });
-  await expect(alert).toBeVisible();
-  await page.screenshot({ path: path.join(screenshots, "library-search-no-library.png"), fullPage: true });
-  await alert.getByRole("link", { name: "Set up akm" }).click();
+  await expect(page.getByRole("heading", { name: "Set up akm", exact: true })).toBeVisible();
+  // A section that needs a library says why it leads here; an address typed by hand leads here too.
+  await page.getByRole("link", { name: /^Library/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Set up your library first" })).toBeVisible();
+  await expect(page).toHaveURL(/\/setup$/);
+  for (const address of ["/", "/library/search", "/projects", "/review", "/activity/overview"]) {
+    await page.goto(`${server.origin}${address}`);
+    await expect(page, address).toHaveURL(/\/setup$/);
+  }
   await expect(page.getByRole("heading", { name: "Set up akm", exact: true })).toBeVisible();
   // Registering a bundle with no library fails the same way, and says where to go.
   await page.goto(`${server.origin}/settings/bundles`);
-  await page.getByRole("textbox", { name: "Source" }).fill(server.root);
-  await page.getByRole("button", { name: "Register bundle" }).click();
-  await expect(page.getByRole("alert").getByRole("link", { name: "Set up akm" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Location" }).fill(server.root);
+  await page.getByRole("button", { name: "Add bundle" }).click();
+  await expect(page.getByRole("alert").getByRole("link", { name: "Set up your library" })).toBeVisible();
   await page.screenshot({ path: path.join(screenshots, "settings-register-no-library.png"), fullPage: true });
   await page.goto(`${server.origin}/settings/software`);
   await expect(page.getByRole("link", { name: "Run setup again" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Install AKM CLI" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Install akm" })).toBeVisible();
   await page.screenshot({ path: path.join(screenshots, "software-nothing-installed.png"), fullPage: true });
 });

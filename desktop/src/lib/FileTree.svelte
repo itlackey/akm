@@ -190,7 +190,7 @@
         <Icon name={node.kind === "directory" ? "folder" : "file"} />
         <span class="node-name">{node.name}</span>{#if node.unavailable}<span
             class="unavailable-dot"
-            aria-label="Unavailable"
+            aria-label="Not available"
           ></span>{/if}
       </button>
     {/if}

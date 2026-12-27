@@ -87,6 +87,6 @@
   .facts > :global(:is(a, button)) {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: var(--space-2);
   }
 </style>

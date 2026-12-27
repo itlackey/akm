@@ -196,7 +196,7 @@
           : ""}.{/if}
       {#if hits.length >= limit && limit < MAX && (searching || maybeMore(hits.length))}<button
           class="btn-secondary"
-          onclick={() => (limit = Math.min(MAX, limit + PAGE))}>Show {PAGE} more</button
+          onclick={() => (limit = Math.min(MAX, limit + PAGE))}>Show more</button
         >{:else if hits.length >= MAX && (searching || !counts || counts.eligible > MAX)}Showing the first {MAX}{counts
           ? ` of ${number(counts.eligible)}`
           : ""}. Narrow with a bundle, type or search.{/if}

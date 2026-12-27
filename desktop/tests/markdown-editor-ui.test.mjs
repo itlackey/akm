@@ -67,7 +67,7 @@ async function edit(t) {
   await expect(editor.body).toBeVisible();
   return { page, ...editor, status: page.locator(".editor-status").getByRole("status") };
 }
-const saved = (page) => expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+const saved = (page) => expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
 
 test("opening a document changes nothing; an edit changes only the line it is on, and Ctrl+S saves it", async (t) => {
   const { page, body, text, type, status } = await edit(t);

@@ -407,8 +407,8 @@ export function answered(page, pathname) {
  */
 export function documentEditor(page) {
   const body = page.getByRole("group", { name: "Markdown editor", exact: true });
-  const shown = page.getByRole("group", { name: "Frontmatter view" });
-  const box = page.getByRole("textbox", { name: "Markdown source, including optional frontmatter", exact: true });
+  const shown = page.getByRole("group", { name: "Properties as" });
+  const box = page.getByRole("textbox", { name: "Markdown, with its properties", exact: true });
   const last = () => body.getByRole("textbox").last();
   return {
     body,

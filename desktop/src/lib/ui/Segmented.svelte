@@ -13,7 +13,8 @@
   }: {
     /** What is being chosen, for a screen reader: "Diff layout". */
     label: string;
-    options: { value: Value; label: string }[];
+    /** `title` says more about an option than its label has room for. */
+    options: { value: Value; label: string; title?: string }[];
     value: Value;
     onchange?: (value: Value) => void;
   } = $props();
@@ -29,6 +30,7 @@
   {#each options as option (option.value)}<button
       type="button"
       aria-pressed={option.value === value}
+      title={option.title}
       onclick={() => choose(option.value)}>{option.label}</button
     >{/each}
 </div>

@@ -154,12 +154,12 @@ Outdated filter, since whether an outdated asset is still read is not known. "No
 window akm reports. What is ticked:
 
 - draws what it finds in full and fades the rest, which stay in place;
-- adds to each group's name how many of them it holds ("24 to retire", or "6 shown" for several filters);
+- adds to each group's name how many of them it holds ("24 to archive", or "6 shown" for several filters);
 - lists exactly those assets beside the map, each with the figure that decides it ("19 months" untouched,
   "superseded · 33 reads", "3 negative, 0 positive"), in the order the heading says, eight at a time with Show all;
 - lists under them where they are by group, the most first.
 
-Each listed asset opens its page, where it is edited or retired. Near-identical pairs are listed as pairs with how
+Each listed asset opens its page, where it is edited or archived. Near-identical pairs are listed as pairs with how
 alike they are and a Compare link to the search page's comparison.
 
 Find by name or tag narrows every filter to the assets whose name and tags hold each word typed, and says how many
@@ -208,7 +208,7 @@ the page, with each question's filters, is `src/lib/LibraryMap.svelte`.
 | Size is read roughly | Area is compared less exactly than position, and in 3D a nearer point also draws larger; the lists and labels give the figure. |
 | "Untouched" is the file's modification time | akm records no edit date; in a Git checkout the time is when the file was last written there. |
 | Use covers the retention window only | Usage events older than the window are deleted, so an asset last read before it reads as not read. |
-| Retiring is done on the asset's page | The map lists what to retire and opens it; the retire action, with its checks, lives there. |
+| Archiving is done on the asset's page | The map lists what to archive and opens it; the archive action, with its checks, lives there. |
 
 ## Activity replay (Activity, Replay)
 

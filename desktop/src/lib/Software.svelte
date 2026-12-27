@@ -66,7 +66,7 @@
   };
   // A saved choice is said in a live region beside its control; a failed save is the page's alert.
   let saved = $state({ updateChannel: "", pluginChannel: "" });
-  // The Desktop choice that is saved but has not reached the running updater; Retry sends it again.
+  // The Desktop choice that is saved but has not reached the running updater; Try again sends it again.
   let unapplied = $state("");
   async function choose(key: "updateChannel" | "pluginChannel", value: string) {
     saved[key] = "Saving…";
@@ -87,7 +87,7 @@
       return;
     }
     // The choice changes what Update does, so the plan for it is asked for at once.
-    saved[key] = `Saved. Update brings the CLI and plugins to the ${channelName(value)} channel.`;
+    saved[key] = `Saved. The next update uses the ${channelName(value)} channel.`;
     await run("check", {}, "host-cli");
   }
   /**
@@ -147,7 +147,7 @@
           <p class="field-hint">It runs its own akm {data.engine}.</p>
           {#if update && update.state !== "unsupported" && update.state !== "downloaded"}<button
               class="btn-quiet icon-label"
-              aria-label={update.state === "error" ? "Try the update check again" : "Check for updates"}
+              aria-label={update.state === "error" ? "Try the update check again" : "Check for updates of AKM Desktop"}
               aria-disabled={updateBusy || update.state === "checking" || update.state === "downloading"}
               onclick={() =>
                 !updateBusy &&
@@ -261,8 +261,11 @@
         </div>
         <!-- Busy buttons stay focusable (aria-disabled, not disabled): a disabled button drops keyboard focus to the page. -->
         <div class="btn-row">
-          <button class="btn-quiet icon-label" aria-disabled={hostBusy} onclick={() => run("check", {}, "host-cli")}
-            ><Icon name="refresh" />Check for updates</button
+          <button
+            class="btn-quiet icon-label"
+            aria-label="Check for updates of akm and its plugins"
+            aria-disabled={hostBusy}
+            onclick={() => run("check", {}, "host-cli")}><Icon name="refresh" />Check for updates</button
           >
           {#if data.host.cli && !data.host.cli.installed}<button
               aria-disabled={hostBusy}

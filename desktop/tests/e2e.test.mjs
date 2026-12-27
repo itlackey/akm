@@ -48,13 +48,13 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   await open(page, server);
 
   await t.test("Home: shows the workspace; a failed read is an error with a retry", async () => {
-    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
-    await expect(page.locator(".host")).toContainText("AKM");
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    await expect(page.locator(".host")).not.toBeEmpty();
     await page.screenshot({ path: path.join(screenshots, "home-desktop.png"), fullPage: true });
     await refuse("**/api/overview?*", 500, "INTERNAL_ERROR", "The overview failed.");
     await page.getByRole("button", { name: "Check health", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "The overview failed." })).toBeVisible();
-    await page.getByRole("button", { name: "Retry overview", exact: true }).click();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
@@ -63,9 +63,9 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     async () => {
       await go(page, `/library/asset?ref=${encodeURIComponent(server.refs.document)}`);
       await page.getByRole("button", { name: "Related assets", exact: true }).click();
-      await page.getByRole("button", { name: "Similar content", exact: true }).click();
+      await page.getByRole("button", { name: "Similar", exact: true }).click();
       await expect(page.locator(".related-list")).toContainText("Shared backup");
-      await expect(page.locator(".score")).toContainText("0.994");
+      await expect(page.locator(".score")).toContainText("0.99");
       await go(page, "/library/search");
     },
   );
@@ -77,7 +77,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await openResult("restore-laptop");
     await expect(page.locator(".markdown")).toContainText("Verify the checksum");
     await page.screenshot({ path: path.join(screenshots, "library-desktop.png"), fullPage: true });
-    await page.getByRole("link", { name: "Edit page", exact: true }).click();
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
     await editor.type("Human edit from the desktop.");
     const draft = `${server.content}\nHuman edit from the desktop.\n`;
     assert.equal(await editor.text(), draft);
@@ -86,7 +86,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("heading", { name: "A newer version exists" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "There is a newer version" })).toBeVisible();
     assert.equal(await editor.text(), draft);
     await expect(page.locator(".conflict")).toContainText("Concurrent edit from another client.");
     await editor.type("Concurrent edit from another client.");
@@ -104,21 +104,21 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     );
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
-      page.getByRole("button", { name: "Save reviewed version", exact: true }).click(),
+      page.getByRole("button", { name: "Save my version", exact: true }).click(),
     ]);
     await expect(page.getByRole("alert")).toContainText("The index could not be refreshed.");
-    await expect(page.getByRole("heading", { name: "A newer version exists" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "There is a newer version" })).toHaveCount(0);
     await editor.type("Second edit after the warning.");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("heading", { name: "A newer version exists" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "There is a newer version" })).toBeVisible();
     await expect(page.locator(".conflict")).toContainText("Later edit from another client.");
     await editor.type("Later edit from another client.");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
-      page.getByRole("button", { name: "Save reviewed version", exact: true }).click(),
+      page.getByRole("button", { name: "Save my version", exact: true }).click(),
     ]);
     await expect(page.locator(".document-body")).toContainText("Human edit from the desktop.");
     const saved = await readFile(server.documentPath, "utf8");
@@ -132,7 +132,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await search("vendor-backup");
     await openResult("vendor-backup");
     await expect(page.locator(".markdown")).toContainText("Use the vendor tool.");
-    await expect(page.getByRole("link", { name: "Edit page", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
   });
 
   await t.test("Library: create knowledge; copy a skill; a refused copy changes nothing", async () => {
@@ -149,7 +149,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
     assert.match(
       await readFile(path.join(server.root, "personal/knowledge/desktop-created.md"), "utf8"),
       /synthetic note written/,
@@ -167,7 +167,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     };
     await page.goto(`${server.origin}/library/asset?ref=${encodeURIComponent(server.refs.document)}`);
     await copyToShared();
-    await expect(page.getByRole("status").filter({ hasText: "Copied restore-laptop.md to shared." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "restore-laptop.md copied to shared" })).toBeVisible();
     assert.match(
       await readFile(path.join(server.root, "shared/restore-laptop.md"), "utf8"),
       /personal\/\/knowledge\/restore-laptop/,
@@ -200,14 +200,14 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await nav("Review").click();
     await expect(page.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
     await page
-      .getByRole("region", { name: "Proposals" })
+      .getByRole("region", { name: "Suggested changes" })
       .getByRole("link")
       .filter({ hasText: "review example" })
       .click();
     await page.getByRole("button", { name: "Reject…", exact: true }).click();
     await page.getByRole("textbox", { name: "Details" }).fill("Synthetic review: verify the evidence first.");
     await refuse("**/api/proposals/*/reject", 409, "PROPOSAL_NOT_PENDING", "This proposal is no longer pending.");
-    await page.getByRole("button", { name: "Confirm reject", exact: true }).click();
+    await page.getByRole("button", { name: "Reject change", exact: true }).click();
     // A refused write is not recorded, nothing advances, and the reviewer's input stays.
     await expect(page.getByRole("alert").filter({ hasText: "The decision was not recorded." })).toContainText(
       "no longer pending",
@@ -216,16 +216,16 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await expect(page.getByRole("heading", { name: "review example", exact: true })).toBeVisible();
     await Promise.all([
       answered(page, /^\/api\/proposals\/[^/]+\/reject$/),
-      page.getByRole("button", { name: "Confirm reject", exact: true }).click(),
+      page.getByRole("button", { name: "Reject change", exact: true }).click(),
     ]);
     // The next proposal opens by itself, and the Last line (no toast, no Dismiss step) says what was rejected, with Reopen….
     await expect(page.getByRole("heading", { name: "review example", exact: true })).toHaveCount(0);
     await expect(
-      page.getByRole("region", { name: "Proposal detail" }).getByRole("heading", { level: 2 }),
+      page.getByRole("region", { name: "Selected change" }).getByRole("heading", { level: 2 }),
     ).toBeFocused();
-    await expect(page.getByRole("region", { name: "Proposal detail" }).getByText(/^Last: Rejected/)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Selected change" }).getByText(/^Last: Rejected/)).toBeVisible();
     await page
-      .getByRole("region", { name: "Proposals" })
+      .getByRole("region", { name: "Suggested changes" })
       .getByRole("link")
       .filter({ hasText: "recovery checklist" })
       .click();
@@ -233,10 +233,10 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await page.getByRole("button", { name: "Accept…", exact: true }).click();
     await Promise.all([
       answered(page, /^\/api\/proposals\/[^/]+\/accept$/),
-      page.getByRole("button", { name: "Confirm accept", exact: true }).click(),
+      page.getByRole("button", { name: "Accept change", exact: true }).click(),
     ]);
     await expect(
-      page.getByRole("region", { name: "Proposal detail" }).getByText(/^Last: Accepted “recovery checklist”/),
+      page.getByRole("region", { name: "Selected change" }).getByText(/^Last: Accepted “recovery checklist”/),
     ).toBeVisible();
     assert.match(
       await readFile(path.join(server.root, "personal/knowledge/recovery-checklist.md"), "utf8"),
@@ -247,7 +247,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
 
   await t.test("Activity: opens its views from recorded measurements; a failed read is shown", async () => {
     await nav("Activity").click();
-    await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Health checks", exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(screenshots, "activity-desktop.png"), fullPage: true });
     await page.getByRole("link", { name: "Improve impact", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Is review keeping up?", exact: true })).toBeVisible();
@@ -261,7 +261,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await page.getByRole("button", { name: "synthetic-failure", exact: true }).click();
     const task = page.getByRole("region", { name: "Task run details", exact: true });
     await expect(task).toBeFocused();
-    await expect(task).toContainText("failed");
+    await expect(task).toContainText("Failed");
     await task.getByText("timeout", { exact: true }).click();
     await expect(task).toContainText("Synthetic timeout");
     // The chart of the latest improve runs opens first; its table lists each run with a button.
@@ -269,13 +269,13 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       .getByRole("region", { name: "Latest improve runs", exact: true })
       .getByRole("button", { name: "Table", exact: true })
       .click();
-    const inspect = page.getByRole("button", { name: "Inspect run synthetic-improve", exact: true });
+    const inspect = page.getByRole("button", { name: "Open run synthetic-improve", exact: true });
     await inspect.click();
     const run = page.getByRole("region", { name: "Improve run details", exact: true });
-    await expect(run.getByRole("table", { name: "Run usage by process, execution target and model" })).toContainText(
-      "reflect",
-    );
-    await run.getByRole("button", { name: "Back to run records", exact: true }).click();
+    await expect(
+      run.getByRole("table", { name: "Model calls by process, agent or connection, and model" }),
+    ).toContainText("reflect");
+    await run.getByRole("button", { name: "Back to runs", exact: true }).click();
     await expect(inspect).toBeFocused();
   });
 
@@ -311,22 +311,22 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     }
     // The page was already on Runs: Refresh reads the new run.
     await go(page, "/activity/overview?view=runs");
-    await page.getByRole("button", { name: "Refresh activity", exact: true }).click();
-    const runs = page.getByRole("table", { name: /Workflow runs started/ });
-    await expect(runs).toContainText("claude");
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    const runs = page.getByRole("table", { name: /^Workflow runs/ });
+    await expect(runs).toContainText("Claude Code");
     await runs.getByRole("link", { name: "Release check", exact: true }).click();
     const trace = page.getByRole("region", { name: "Workflow run trace", exact: true });
     await expect(trace).toBeFocused();
     await expect(trace.getByRole("heading", { name: "Release check" })).toBeVisible();
     await expect(trace).toContainText("Collect changes");
-    await expect(trace).toContainText("No units recorded for this run yet.");
+    await expect(trace).toContainText("No steps have started yet.");
   });
 
   await t.test(
     "Library: the mind map shows the library's types and tags, and a chosen one's assets link to their pages",
     async () => {
       await go(page, "/library/map");
-      await expect(page.getByRole("heading", { name: "Library map", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
       // The map keeps Library's tabs.
       await expect(page.getByRole("navigation", { name: "Library views" }).getByRole("link")).toHaveText([
         "Search",
@@ -344,7 +344,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       // Choosing a type fills the column beside the map, and what a filter finds links to its page.
       await map.getByRole("button", { name: /^Knowledge: / }).click();
       await expect(figures.getByRole("heading", { level: 2 })).toHaveText("Knowledge");
-      await page.getByRole("tab", { name: "Use", exact: true }).click();
+      await page.getByRole("button", { name: "Use", exact: true }).click();
       await pick(page, "Most read");
       await figures.locator(".read-row a").first().click();
       await expect(page).toHaveURL(/\/library\/search\?ref=/);
@@ -362,7 +362,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     // The fixture's four searches are counted beside the ones that found nothing, and its events are in the log.
-    await expect(replay.getByRole("heading", { name: /^Searches that found nothing/ })).toContainText("of 4");
+    await expect(replay.getByRole("heading", { name: /^Searches with no results/ })).toContainText("of 4");
     await replay
       .locator("section", { hasText: "Latest events" })
       .getByRole("button", { name: /^Show all/ })
@@ -395,7 +395,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       .getByRole("link", { name: "Manage shared", exact: true })
       .click();
     const management = page.getByRole("article", { name: "Manage bundle shared", exact: true });
-    await management.getByRole("switch", { name: "Enabled", exact: true }).uncheck();
+    await management.getByRole("checkbox", { name: "Enabled", exact: true }).uncheck();
     await refuse("**/api/bundles/settings", 409, "CONFIG_CONFLICT", "The configuration changed. Reload it.");
     await management.getByRole("button", { name: "Save shared settings", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "The configuration changed" })).toBeVisible();
@@ -409,7 +409,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     "Settings: Browse folders asks the app's folder dialog; outside the app it says so and typing still works",
     async () => {
       await go(page, "/settings/bundles");
-      const source = page.getByLabel("Source", { exact: true });
+      const source = page.getByLabel("Location", { exact: true });
       await source.fill("/tmp/typed-by-hand");
       const dialogRequest = page.waitForResponse((r) => r.url().endsWith("/api/desktop/pick-folder"));
       await page.getByRole("button", { name: "Browse folders…", exact: true }).click();
@@ -417,7 +417,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       assert.equal(response.status(), 400);
       assert.equal((await response.json()).code, "FOLDER_DIALOG_FAILED");
       await expect(
-        page.getByRole("alert").filter({ hasText: "folder dialog is available in the AKM Desktop app" }),
+        page.getByRole("alert").filter({ hasText: "The folder dialog is available in the AKM Desktop app" }),
       ).toBeVisible();
       await expect(source).toHaveValue("/tmp/typed-by-hand");
       await expect(source).toBeFocused();
@@ -475,7 +475,7 @@ test("a Git bundle whose repository cannot be read says so instead of showing a 
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/settings/bundles");
-  await expect(page.getByText(/Git could not be read: .*not a git repository/).first()).toBeVisible();
+  await expect(page.getByText(/not a git repository/).first()).toBeVisible();
   await expect(page.getByText("Clean", { exact: true })).toHaveCount(0);
   await expect(page.getByText("No commits", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Detached HEAD", { exact: true })).toHaveCount(0);
@@ -490,7 +490,7 @@ test("Source history shows each commit's own author, date and subject and offers
   await open(page, server, "/activity/history");
   const commit = page.locator(".commit").filter({ hasText: "Add verified recovery step" });
   await expect(commit).toContainText("by Synthetic UI test");
-  await expect(commit.locator(".commit-head span").first()).not.toBeEmpty();
+  await expect(commit.locator(".commit-head time")).not.toBeEmpty();
   await expect(page.getByText("Made by")).toHaveCount(0);
   await expect(page.locator(".commit .badge")).toHaveCount(0);
 });
@@ -510,7 +510,7 @@ test("an asset whose improvement read fails says why, not only that the context 
   await open(page, server, `/library/search?ref=${encodeURIComponent(server.refs.document)}`);
   await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Details", exact: true }).click();
-  await expect(page.getByText("Usage and proposal context unavailable. Synthetic improve read failure.")).toBeVisible();
+  await expect(page.getByText("This history could not load. Synthetic improve read failure.")).toBeVisible();
 });
 
 test("new content goes where akm says: the working stash when no write target is configured", async (t) => {

@@ -72,15 +72,15 @@ Both read the same data directory. Software shows both versions and says what to
 differ:
 
 - **Host older than Desktop:** if Desktop's engine changed the index layout, the host CLI asks
-  you to upgrade. Use **Update CLI & plugins**.
+  you to upgrade. Use **Update akm and plugins**.
 - **Host newer than Desktop:** Desktop refuses an index layout it does not know
-  (`INDEX_SCHEMA_INCOMPATIBLE`) and tells you to update AKM Desktop. Update CLI & plugins is
+  (`INDEX_SCHEMA_INCOMPATIBLE`) and tells you to update AKM Desktop. Update akm and plugins is
   held back while the latest release is newer than Desktop's engine, so a host upgrade never
   leaves Desktop behind.
 
 ## First-run setup
 
-A computer with no library shows **Set up akm on this computer** on Home; **Settings → Bundles & index** and
+A computer with no library shows **Set up akm on this computer** on Home; **Settings → Bundles and index** and
 **Settings → Software** have **Run setup again**, and an error that says the library is missing links to `/setup`.
 Setup keeps no "done" flag: every step shows what is true now, so running it again only offers what is still missing.
 Nothing runs until you press a button.
@@ -88,14 +88,14 @@ Nothing runs until you press a button.
 1. **Your library.** The folder where akm keeps what agents learn (`~/akm` unless you choose another) and the
    official starter bundle (`itlackey/akm-stash`), ticked, which downloads from GitHub. Creating the library is
    `akm bundle create` (`setup.apply`); the starter bundle is `bundles.add`. A failed download does not undo the library;
-   **Retry** repeats it.
+   **Try again** repeats it.
 2. **Connect your agents.**
    - **akm command-line tool**, ticked when it is missing: it installs akm of Desktop's own release to
      `~/.local/bin` (`%LOCALAPPDATA%\akm` on Windows), so that an agent without a plugin can use akm from a shell. When one is installed, setup shows its
-     version, and offers **Update CLI & plugins** only when it is older than the engine built into the app.
+     version, and offers **Update akm and plugins** only when it is older than the engine built into the app.
    - One card per harness found (Claude Code, Codex, and OpenCode or OpenCode 2: the same `opencode` program, told
      apart by its version), with the installed plugin's version. The plugin installs from the channel chosen on
-     Settings → Software (**New plugin channel**); until one is chosen, the channel Desktop is on: a stable Desktop
+     Settings → Software (**Release channel for akm and its plugins**); until one is chosen, the channel Desktop is on: a stable Desktop
      installs the stable plugin, and a prerelease Desktop the `next` one. Plugins share akm's major and minor version
      and number their builds on their own, so a plugin built for another minor is flagged. OpenCode resolves its
      plugin's exact version when it starts, so its card shows the package it configured. The restart note is shown
@@ -132,7 +132,7 @@ Nothing runs until you press a button.
    already searches it), and on Windows `install.ps1`, run as
    `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1`, to `%LOCALAPPDATA%\akm`,
    which it adds to your user PATH.
-2. Use **Check CLI & plugins**, then **Update CLI & plugins**. These run
+2. Use **Check for updates**, then **Update akm and plugins**. These run
    `akm upgrade --check` and `akm upgrade`, including AKM's migration and
    compatibility handling. Desktop does not switch an existing installation's
    channel, force downgrades or replace a package-local CLI.
@@ -140,10 +140,10 @@ Nothing runs until you press a button.
    harness using its native installer. Desktop asks akm (`plugins.state`, `plugins.installPlan`, in the engine built
    into the app) what each harness has and which commands install the plugin, then runs those commands through the
    harness's own program; it holds no plugin id, marketplace step or package name of its own. OpenCode 1 and 2 are one row, labelled by the
-   installed version. **New plugin channel** (Stable or Prerelease) is remembered with
+   installed version. **Release channel for akm and its plugins** (Stable or Prerelease) is remembered with
    Desktop's preferences and is what first-run setup installs too; until chosen it is
    Desktop's own stage. An existing marketplace's channel stays unchanged, and once
-   **Check CLI & plugins** has run each installed plugin's row says which channel it
+   **Check for updates** has run each installed plugin's row says which channel it
    follows (the stable channel, the prerelease channel, or pinned to one version), as
    `akm upgrade --check` read it. Claude/Codex
    hooks need Bun. Codex still requires native `/hooks` review: installation is not approval.

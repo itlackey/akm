@@ -125,10 +125,10 @@ test("another adapter's bundle shows its properties, and a frontmatter that does
     )
   ).body.data.error;
   assert.ok(broken.reason);
-  await expect(page.getByRole("alert").filter({ hasText: "The frontmatter cannot be read" })).toContainText(
+  await expect(page.getByRole("alert").filter({ hasText: "The properties cannot be read" })).toContainText(
     broken.reason,
   );
-  await expect(page.getByRole("alert").filter({ hasText: "The frontmatter cannot be read" })).toContainText(
+  await expect(page.getByRole("alert").filter({ hasText: "The properties cannot be read" })).toContainText(
     `line ${broken.line}`,
   );
 });
@@ -158,7 +158,7 @@ test("the editor's properties are fields: change, add and remove a key through a
   await form.getByRole("button", { name: "Remove custom_key" }).click();
   await expect(documentEditor(page).body).toContainText("Restore the disk first.");
   await expect(documentEditor(page).body).not.toContainText("description:");
-  const box = page.getByRole("textbox", { name: /^Markdown source/ });
+  const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await expect(box).toHaveValue(/description: Restore a laptop in order\n/);
   await expect(box).toHaveValue(/owner: ops\n---\n/);
@@ -167,7 +167,7 @@ test("the editor's properties are fields: change, add and remove a key through a
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save changes" }).click(),
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   assert.equal(
     await fs.readFile(lessonPath(app), "utf8"),
     "---\ndescription: Restore a laptop in order\nwhen_to_use: Before restoring a laptop\ntags: [backup, restore]\nupdated: 2026-11-01\nowner: ops\n---\n# Restore order\n\nRestore the disk first.\n",
@@ -196,9 +196,9 @@ test("a frontmatter the form cannot express opens as text with akm's reason, and
     `/library/edit?${new URLSearchParams({ bundle: "personal", file: "lessons/broken.md", returnTo: "/library/files?bundle=personal&path=lessons" })}`,
   );
   await expect(page.getByRole("group", { name: "Properties" })).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "cannot be read as fields" })).toContainText(broken.reason);
+  await expect(page.getByRole("status").filter({ hasText: "cannot be shown as fields" })).toContainText(broken.reason);
   await expect(page.getByRole("button", { name: "Fields", exact: true })).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByRole("textbox", { name: /^Markdown source/ })).toHaveValue(
+  await expect(page.getByRole("textbox", { name: "Markdown, with its properties" })).toHaveValue(
     /^---\ndescription: Broken\nwhen_to_use: \[unclosed/,
   );
 });
@@ -207,9 +207,9 @@ test("save checks: findings are listed with their lines and jump to them; one th
   const { app, page } = await session(t);
   await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
   await page.getByRole("button", { name: "Text", exact: true }).click();
-  const box = page.getByRole("textbox", { name: /^Markdown source/ });
+  const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
   const checks = page.getByRole("complementary", { name: "Checks" });
-  await expect(checks).toContainText("akm found no problems.");
+  await expect(checks).toContainText("No problems found.");
   // A finding that does not stop akm reading the asset is listed and does not block the save.
   const noUpdated = lesson.replace("updated: 2026-11-01\n", "");
   const finding = (
@@ -221,7 +221,7 @@ test("save checks: findings are listed with their lines and jump to them; one th
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save changes" }).click(),
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   const original = await fs.readFile(lessonPath(app), "utf8");
   assert.equal(original, noUpdated, "a finding that leaves the asset readable does not block the save");
   await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
@@ -256,10 +256,10 @@ test("save checks: findings are listed with their lines and jump to them; one th
     answered(page, "/api/desktop/file/save"),
     page.getByRole("alert").filter({ hasText: "Not saved." }).getByRole("button", { name: "Save anyway" }).click(),
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   assert.match(await fs.readFile(lessonPath(app), "utf8"), /tags: \[backup, restore\n/);
   // The page says why akm cannot read the frontmatter: akm's own reason.
-  await expect(page.getByRole("alert").filter({ hasText: "The frontmatter cannot be read" })).toContainText(
+  await expect(page.getByRole("alert").filter({ hasText: "The properties cannot be read" })).toContainText(
     unreadable.unreadable.reason,
   );
 });
@@ -273,7 +273,7 @@ test("a workflow that would not compile stops the save; saved anyway it drops ou
   assert.notEqual(broken, before);
   await edit(page, ref, "personal", "workflows", "release-check.md");
   await page.getByRole("button", { name: "Text", exact: true }).click();
-  await page.getByRole("textbox", { name: /^Markdown source/ }).fill(broken);
+  await page.getByRole("textbox", { name: "Markdown, with its properties" }).fill(broken);
   const verdict = (
     await app.call("/api/documents/check", { bundle: "personal", path: "workflows/release-check.md", content: broken })
   ).body.data;
@@ -285,7 +285,7 @@ test("a workflow that would not compile stops the save; saved anyway it drops ou
     .getByRole("button", { name: `Line ${lined.line}`, exact: true })
     .first()
     .click();
-  const box = page.getByRole("textbox", { name: /^Markdown source/ });
+  const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
   await expect(box).toBeFocused();
   assert.equal(await box.evaluate((area) => area.value.slice(0, area.selectionStart).split("\n").length), lined.line);
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -299,7 +299,9 @@ test("a workflow that would not compile stops the save; saved anyway it drops ou
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save anyway" }).click(),
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Not indexed" })).toContainText(reason.split("\n")[1]);
+  await expect(page.getByRole("status").filter({ hasText: "search does not find it" })).toContainText(
+    reason.split("\n")[1],
+  );
   assert.equal(await fs.readFile(file, "utf8"), broken);
 });
 
@@ -317,7 +319,7 @@ test("a text akm cannot check is saved, and the page says it could not check", a
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save changes" }).click(),
   ]);
-  await expect(page.getByRole("status").filter({ hasText: "Changes saved." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   assert.match(await fs.readFile(path.join(app.root, "claude/commands/review.md"), "utf8"), /Look closely/);
 });
 

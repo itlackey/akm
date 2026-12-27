@@ -54,9 +54,9 @@ const byText: Array<[RegExp, Said]> = [
   ],
   [/^No matching stash assets/, { message: "No assets match. Try other words." }],
   [/no search index for this library/i, noIndex],
-  [/^akm has no state database yet/, { message: "akm has not recorded anything yet." }],
+  [/^(akm has no state database yet|The state database is absent)/, { message: "akm has not recorded anything yet." }],
   [
-    /state database needs a migration/i,
+    /state database (needs a migration|is behind on migrations)/i,
     {
       message: "akm's records are from an older version and need an update first.",
       href: "/settings/software",
