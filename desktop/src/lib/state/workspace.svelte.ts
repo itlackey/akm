@@ -63,16 +63,6 @@ export async function refreshBundles(onlyIfChanged = false) {
   if (!onlyIfChanged || changed) workspace.bundleRevision++;
 }
 
-/** Pending count and bundle list together, for views that show both (Home). */
-export async function refreshContext() {
-  await Promise.all([
-    refreshPending(),
-    refreshBundles(true).catch(() => {
-      workspace.bundlesReady = false;
-    }),
-  ]);
-}
-
 export function applyTheme() {
   const root = document.documentElement;
   if (workspace.theme === "system") delete root.dataset.theme;

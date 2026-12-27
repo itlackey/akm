@@ -116,8 +116,11 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await expect(check).toBeVisible();
     // The count beside the heading is read with what it counts, and the item link says where it goes.
     await expect(page.locator(".home-count")).toHaveText(/^\d+ items? needs? attention$/);
-    await expect(page.getByRole("link", { name: /^See check: Task failure rate, in health details$/ })).toBeVisible();
-    await expect(page.getByRole("link", { name: /^See runs: 1 task run failed, in run history$/ })).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /^See failed runs: 1 of \d+ task runs? failed in the last 7 days$/ }),
+    ).toBeVisible();
+    // The runs say it, so the check about the same runs is not a second item.
+    await expect(page.getByText("Task failure rate")).toHaveCount(0);
     // Started from the keyboard, the refresh says so in a live region and leaves focus on its button.
     const snapshot = page.getByRole("status").filter({ hasText: /^Check(ed|ing)/ });
     await check.focus();
@@ -194,11 +197,9 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await expect(page.locator("#activity-status")).toHaveText("Health refreshed.");
       await expect(health).toHaveAttribute("data-kept", "yes");
       await expect(refresh).toBeFocused();
-      // Home's link arrives with the check in the address: it is revealed and focused once, on arrival. A refresh
+      // A link from Home arrives with the check in the address: it is revealed and focused once, on arrival. A refresh
       // after that reloads the same address and leaves focus on its button and the button on screen.
-      await navigate("/");
-      await page.getByRole("link", { name: "See check: Task failure rate, in health details", exact: true }).focus();
-      await page.keyboard.press("Enter");
+      await navigate("/activity/overview?view=health&anchor=health-check-task-fail-rate");
       await expect(check).toBeFocused();
       await refresh.focus();
       await page.keyboard.press("Enter");

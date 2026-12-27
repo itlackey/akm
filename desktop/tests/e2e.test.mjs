@@ -59,6 +59,51 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
   });
 
   await t.test(
+    "Home: changes to review come first with the page's one filled button; an empty queue and an all-clear are plain",
+    async () => {
+      const main = page.locator("main");
+      const heading = main.getByRole("heading", { level: 2 }).first();
+      await expect(heading).toHaveText(/^\d+ suggested changes? to review$/);
+      await expect(main.locator(".btn:not(.btn-secondary)")).toHaveText(["Review changes"]);
+      await expect(main.getByText("Quick actions")).toHaveCount(0);
+      // The whole row opens the change, not only its name.
+      const row = main.locator(".home-changes li").first();
+      await row.locator("time").click();
+      await expect(page).toHaveURL(/\/review\/[^/]+$/);
+      await go(page, "/");
+
+      const healthy = async (route) => {
+        const json = await (await route.fetch()).json();
+        const { data } = json;
+        const passing = (check) => ({ ...check, status: "pass", reason: undefined });
+        data.health.hardChecks = data.health.hardChecks.map(passing);
+        data.health.advisories = [{ name: "cli-version", status: "unknown", reason: "not-probed", message: "" }];
+        data.metrics.tasks.failed = 0;
+        data.improveRuns = [];
+        await route.fulfill({ json });
+      };
+      await page.route("**/api/overview?*", healthy);
+      await page.route("**/api/proposals?*", async (route) => {
+        const json = await (await route.fetch()).json();
+        await route.fulfill({ json: { ok: true, data: { ...json.data, totalCount: 0, fullCount: 0, proposals: [] } } });
+      });
+      await go(page, "/");
+      await expect(main.locator(".home-clear")).toHaveText(
+        /^Nothing needs attention\.\s+1 check has not run yet\.\s+Run all checks$/,
+      );
+      await expect(main.getByRole("heading", { level: 2 })).toHaveCount(0);
+      // A queue that could not be read is not an empty one.
+      await page.unroute("**/api/proposals?*");
+      await page.route("**/api/proposals?*", (route) => route.abort());
+      await main.getByRole("button", { name: "Check health", exact: true }).click();
+      await expect(main).toContainText("Missing: suggested changes.");
+      await expect(main.locator(".home-clear")).toHaveCount(0);
+      await page.unroute("**/api/proposals?*");
+      await page.unroute("**/api/overview?*", healthy);
+    },
+  );
+
+  await t.test(
     "Library: related assets list a stored-embedding match with its score (before any edit re-indexes it)",
     async () => {
       await go(page, `/library/asset?ref=${encodeURIComponent(server.refs.document)}`);
@@ -527,8 +572,9 @@ test("new content goes where akm says: the working stash when no write target is
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await open(page, server, "/");
+  await open(page, server, "/library/files");
   const akmAnswer = (await server.call("/api/bundles")).body.data.writeTarget.name;
   assert.equal(akmAnswer, "personal", "AKM_BUNDLE_DIR is the working stash, not the default bundle");
-  await expect(page.getByRole("link", { name: "Create in Files" })).toHaveAttribute("href", /bundle=personal(&|$)/);
+  // Files with no bundle in its address opens the bundle new content goes to.
+  await expect(page.getByRole("navigation", { name: "File location", exact: true })).toContainText("personal");
 });

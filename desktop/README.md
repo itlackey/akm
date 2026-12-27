@@ -8,7 +8,7 @@ operation. This app does not implement another asset store or proposal engine.
 Linux development build. The task-first v1 includes:
 website-like search and reading, a bundle-folder workspace for curation, a focused
 desk for reviewing suggested changes, and separate technical views for health and metrics.
-The Attention desk Home page provides a compact starting point for those workflows.
+Home says what waits for you first.
 The compact top bar and established AKM palette remain. This does not claim
 that the larger asset-manager design is complete.
 Desktop's version is the version of the AKM it embeds (one version, one release); the commit ID is shown separately.
@@ -27,13 +27,11 @@ configuration overrides work as they do in the CLI. The computer's name is in th
 top bar and the version is at the foot of every page and in Settings → Software. Nothing is copied from another machine.
 Until there is a library, the app opens on Setup, and the sections that need a library lead there; Settings stays open.
 
-- **Home:** the default starting page, with failing checks and recorded run failures
-  first, links to their details, common actions, weekly task outcomes, and the
-  number of suggested changes that wait for you. The snapshot refreshes when you return. **Check health**
-  refreshes local diagnostics; explicit network probes remain in Activity → Health.
-  Missing measurements are marked unavailable, not healthy or zero. The run bar
-  uses exact seven-day task totals; it does not invent a daily series or treat
-  unfinished/unknown outcomes as failures. Existing deep links keep their destination.
+- **Home:** the default starting page: the suggested changes that wait for you, each a link to its review, then
+  what failed or needs attention, each with the one place to go for it. A failed run is said once, as the run and
+  not also as the check about it. With nothing to say it is one sentence. The page refreshes when you return.
+  **Check health** reads akm's records again; the checks that test your connections are run in Activity → Health.
+  A figure or a list that could not be read is named as missing, never shown as zero or as all well.
 - **Library:** search and read like a website, or switch to Files to browse real
   bundle folders with a keyboard-operable tree and breadcrumbs. Edit
   Markdown as it reads, or with its marks showing, and other text as source.
