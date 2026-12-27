@@ -355,6 +355,12 @@
     .table-row:not(:has(~ .table-row)) .table-cell {
       border-block-end: 0;
     }
+    .table-cell:first-of-type {
+      padding-inline-start: 0;
+    }
+    .table-cell:last-of-type {
+      padding-inline-end: 0;
+    }
     .table-cell[role="columnheader"] {
       color: var(--muted);
       font-weight: var(--weight-medium);
