@@ -307,6 +307,7 @@ export const routes = [
   get("/api/asset/history", (query) =>
     assets.history({ ...refOf(query), revision: query.get("revision") ?? undefined, limit: count(query, "limit") }),
   ),
+  get("/api/asset/links", (query) => assets.links(refOf(query))),
   get("/api/asset/related", (query) =>
     assets.related({ ...refOf(query), scope: (text(query, "scope") as "all" | "bundle") || "all" }),
   ),
@@ -364,7 +365,7 @@ export const routes = [
   post("/api/config/connections/remove", body(config.removeConnection, ["name"], "connection remove")),
   post(
     "/api/documents/create-file",
-    body(documents.createFile, ["bundle", "folder", "type", "name", "content"], "file create"),
+    body(documents.createFile, ["bundle", "folder", "type", "name", "title", "content"], "file create"),
     {
       limit: "document",
     },

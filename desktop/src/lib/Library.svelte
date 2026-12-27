@@ -301,6 +301,7 @@
     await navigate(withReview("/library/files?" + params));
   }
   async function savedSensitive(saved: { bundle: string; file: string; ref: string; warnings: string[] }) {
+    showToast({ title: `${saved.file.split("/").at(-1)} created` });
     writeWarnings = saved.warnings;
     mutationRevision++;
     await navigate(
@@ -327,13 +328,15 @@
       >{/if}</ErrorBlock
   >{/if}
 {#if movedLinksError}<p class="notice notice-warn" role="alert">{movedLinksError}</p>{/if}
-{#if movedLinks}{#key movedChecks}<MovedLinks
-      report={movedLinks}
-      onUpdated={() => {
-        mutationRevision++;
-        void checkMovedLinks();
-      }}
-    />{/key}{/if}
+<div class="moved" aria-live="polite">
+  {#if movedLinks}{#key movedChecks}<MovedLinks
+        report={movedLinks}
+        onUpdated={() => {
+          mutationRevision++;
+          void checkMovedLinks();
+        }}
+      />{/key}{/if}
+</div>
 
 {#if inFiles}
   <LibraryFiles
@@ -487,10 +490,7 @@
 {#if missing !== null}<CreateAsset
     {bundles}
     bundle={defaultWriteTarget}
-    name={missing
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")}
+    topic={missing}
     onCreated={(created) => {
       missing = null;
       void openCreated(created);
@@ -499,9 +499,21 @@
   />{/if}
 
 <style>
+  /* On a phone the page has scrolled to the file that was renamed, so what can be updated comes along. */
+  @media (width < 48rem) {
+    .moved:has(:global(button)) {
+      position: sticky;
+      inset-block-start: var(--space-2);
+      z-index: 10;
+    }
+  }
   .inspector {
     min-width: 0;
     margin-block-start: 0;
+  }
+  /* The title, its buttons and the text are one column, as on every page that is read. */
+  .reading-inspector {
+    max-inline-size: var(--reading-max);
   }
   .files-inspector {
     padding: var(--space-5);

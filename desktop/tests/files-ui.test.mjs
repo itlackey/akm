@@ -262,6 +262,52 @@ test("after a move the page counts the links that still name the old place; one 
   );
 });
 
+test("a rename without an ending keeps it, a relative link to the file is followed, and focus stays on the file", async (t) => {
+  const { app, page } = await session(t, {
+    configureFixture: async (fixture) =>
+      fs.writeFile(
+        path.join(fixture.root, "personal/knowledge/linker.md"),
+        "# Linker\n\nRead [the guide](restore-laptop.md#steps) and [the old one](gone.md).\n",
+      ),
+  });
+  const linking = path.join(app.root, "personal/knowledge/linker.md");
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+  await page.getByRole("button", { name: "Actions for restore-laptop.md", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Rename/ }).click();
+  const input = page.getByRole("textbox", { name: "New name for restore-laptop.md" });
+  await input.fill("restore a desktop");
+  await Promise.all([answered(page, "/api/desktop/files/move"), input.press("Enter")]);
+  await expect(page.getByRole("status").filter({ hasText: "renamed to restore a desktop.md" })).toBeAttached();
+  await expect(page.locator(".file-link", { hasText: "restore a desktop.md" })).toBeFocused();
+  // On a phone the links that are left are in view beside the renamed file, however far the list has scrolled.
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.locator(".file-link", { hasText: "restore a desktop.md" }).scrollIntoViewIfNeeded();
+  await page.mouse.wheel(0, 400);
+  await expect(page.getByRole("button", { name: "Update 1 link" })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 860 });
+  // Until the link is updated, the reader sees that it is broken.
+  await go(page, opened("personal//knowledge/linker", "knowledge", "knowledge/linker.md"));
+  await expect(page.locator(".document-body")).toContainText("the guide (broken link: restore-laptop.md#steps)");
+  await expect(page.locator(".document-body")).toContainText("the old one (broken link: gone.md)");
+  await page.getByRole("tree", { name: "Bundle files" }).getByRole("treeitem", { name: "linker.md" }).focus();
+  await page.keyboard.press("F2");
+  await page.getByRole("textbox", { name: "New name for linker.md" }).fill("a/b");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("A name cannot contain “/”.");
+  await expect(page.getByRole("treeitem", { name: "linker.md" })).toBeFocused();
+  await page.keyboard.press("F2");
+  await page.getByRole("textbox", { name: "New name for linker.md" }).fill("linking");
+  await Promise.all([answered(page, "/api/desktop/files/move"), page.keyboard.press("Enter")]);
+  const notice = page.getByRole("region", { name: "Links to the old place" });
+  await expect(notice).toContainText("1 link still points to the old place.");
+  await Promise.all([
+    answered(page, "/api/assets/update-moved-links"),
+    notice.getByRole("button", { name: "Update 1 link" }).click(),
+  ]);
+  const text = await fs.readFile(path.join(path.dirname(linking), "linking.md"), "utf8");
+  assert.match(text, /\[the guide\]\(restore%20a%20desktop\.md#steps\) and \[the old one\]\(gone\.md\)/);
+});
+
 test("the page has no move form: More offers no rename or move, and Edit and Archive come from akm's verdicts", async (t) => {
   const { app, page } = await session(t);
   await go(page, opened(app.refs.document, "knowledge", "knowledge/restore-laptop.md"));
@@ -338,11 +384,22 @@ test("Create asset starts with the bundle and the type of the folder, and makes 
     (entry) => entry.name === "restore-order.md",
   );
   assert.deepEqual(found.assets, [{ ref: "personal//lessons/restore-order", type: "lesson" }]);
+  // A name with a folder in it is refused beside the field, in Desktop's words, before anything is asked of akm.
+  const nested = await createIn(page, "personal", "lessons");
+  await nested.getByLabel("Name").fill("a/b:c");
+  await nested.getByRole("button", { name: "Create asset" }).click();
+  await expect(nested.getByLabel("Name")).toHaveAccessibleDescription(
+    "A name cannot contain “/”. Open the folder in Files first, then create the asset there.",
+  );
+  await expect(nested.getByLabel("Name")).toBeFocused();
+  await nested.getByRole("button", { name: "Cancel" }).click();
   // A name that is taken is refused by akm, in the dialog, and the file is untouched.
   const again = await createIn(page, "personal", "lessons");
   await again.getByLabel("Name").fill("restore-order");
   await create(page, again);
-  await expect(again.getByRole("alert")).toBeVisible();
+  await expect(again.getByText("This name is already used in the folder.")).toBeVisible();
+  await expect(again.getByLabel("Name")).toBeFocused();
+  await expect(again.getByLabel("Name")).toHaveAccessibleDescription("This name is already used in the folder.");
   assert.equal(await fs.readFile(path.join(app.root, "personal/lessons/restore-order.md"), "utf8"), text);
 });
 
@@ -378,7 +435,6 @@ test("where akm refuses a new file the button is disabled with its sentence, sai
   for (const [bundle, folder] of [
     ["vendor", "knowledge"],
     ["claude", "commands"],
-    ["personal", "skills"],
   ]) {
     await go(page, `/library/files?${new URLSearchParams({ bundle, path: folder })}`);
     const listing = await folderOf(app, folder, bundle);
@@ -397,7 +453,16 @@ test("where akm refuses a new file the button is disabled with its sentence, sai
       await expect(bar.getByText(said(listing.place.reason))).toHaveCount(1);
     }
   }
-  // skills/ takes a folder, and the folder is made there.
+  // skills/ takes a folder, which the person makes, and a skill, whose folder akm makes with its SKILL.md.
+  const skill = await createIn(page, "personal", "skills");
+  await expect(skill.getByLabel("Type")).toHaveValue("skill");
+  await skill.getByLabel("Name").fill("tidy-notes");
+  await create(page, skill);
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
+  assert.match(
+    await fs.readFile(path.join(app.root, "personal/skills/tidy-notes/SKILL.md"), "utf8"),
+    /^---\nname: tidy-notes\n/,
+  );
   await go(page, "/library/files?bundle=personal&path=skills");
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New folder" });
@@ -453,6 +518,7 @@ test("a file that is no asset and an empty folder are deleted after one confirma
     page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click(),
   ]);
   await expect(row("todo.txt")).toHaveCount(0);
+  await expect(page.locator(".files-content")).toBeFocused();
   assert.equal(await exists(path.join(app.root, "personal/notes/todo.txt")), false);
   // An asset is archived, not deleted, and the archive is recoverable.
   await go(page, "/library/files?bundle=personal&path=knowledge");
@@ -463,6 +529,12 @@ test("a file that is no asset and an empty folder are deleted after one confirma
   await expect(page.getByRole("status").filter({ hasText: "review-example.md archived" })).toBeAttached();
   await expect(row("review-example")).toHaveCount(0);
   assert.equal(await exists(path.join(app.root, "personal/knowledge/review-example.md")), false);
+  await page
+    .getByRole("status")
+    .filter({ hasText: "review-example.md archived" })
+    .getByRole("button", { name: "Undo" })
+    .click();
+  await expect(row("review-example").locator(".file-link")).toBeFocused();
 });
 
 const uncommitted = async (app, bundle) =>
@@ -617,6 +689,8 @@ test("Create asset, for a search with no results, makes a knowledge file in akm'
     (entry) => entry.name === "zzqqxx-nothing-matches.md",
   );
   assert.ok(place, "the file is in the knowledge folder of the write target");
+  // The file has a file name; the title is what the person searched for.
+  await expect(page.getByRole("heading", { level: 2, name: "zzqqxx nothing matches", exact: true })).toBeVisible();
   assert.equal(place.assets[0].type, "knowledge");
 });
 

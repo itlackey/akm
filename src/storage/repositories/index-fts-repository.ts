@@ -17,13 +17,13 @@
  * answers correctly.
  */
 
-import type { IndexDocument } from "../../core/asset/index-document";
+import { entryTitle, type IndexDocument } from "../../core/asset/index-document";
 import { splitMarkdownFragments } from "../../core/asset/markdown-fragments";
 import { warn } from "../../core/warn";
 import { ftsOrMatch, ftsQueryTokens } from "../../indexer/search/fts-query";
 import { buildSearchFields } from "../../indexer/search/search-fields";
 import type { Database, RunResult, SqlValue } from "../database";
-import { isContentlessFtsDdl, readTableSql } from "./index-entry-schema";
+import { isContentlessFtsDdl, readTableSql, tableExists } from "./index-entry-schema";
 import type { CandidateFilter } from "./index-entry-types";
 import { deleteMeta, getMeta } from "./index-meta-repository";
 import { SQLITE_CHUNK_SIZE } from "./index-sql";
@@ -303,4 +303,17 @@ export function rebuildFtsIfTotalsStale(db: Database): boolean {
   }
   rebuildFts(db);
   return true;
+}
+
+/**
+ * What an asset calls itself: its frontmatter `title`, else the first top-level heading of its text. The entry keeps
+ * the headings of knowledge only; for every other Markdown asset the heading is in the indexed safe Markdown.
+ */
+export function indexedTitle(db: Database | undefined, itemRef: string, entry: IndexDocument): string | undefined {
+  const own = entryTitle(entry);
+  if (own || !db || !tableExists(db, "entry_fragments")) return own;
+  const row = db
+    .prepare("SELECT s.safe_markdown FROM entry_fragments s JOIN entries e ON e.id = s.entry_id WHERE e.item_ref = ?")
+    .get(itemRef) as { safe_markdown: string } | undefined | null;
+  return row?.safe_markdown.match(/^# +(\S.*)$/m)?.[1]?.trim();
 }

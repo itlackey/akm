@@ -73,6 +73,31 @@ test("protected file UI masks, shows, hides and clears values on navigation with
   assert.deepEqual(errors, []);
 });
 
+test("a new secret says that it was made, and deleting it goes back to its folder", async (t) => {
+  const app = await fixture();
+  t.after(() => app.stop());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  await page.goto(app.url);
+  const said = (text) => page.getByRole("status").filter({ hasText: text });
+  await go(page, `/library/new-sensitive?${new URLSearchParams({ kind: "secret", bundle: "personal" })}`);
+  await page.getByRole("button", { name: "Create secret" }).click();
+  await expect(page.getByLabel("File name")).toHaveAccessibleDescription("Enter a name.");
+  await expect(page.getByLabel("File name")).toBeFocused();
+  await page.getByLabel("File name").fill("one-key");
+  await page.getByLabel("File contents").fill("synthetic");
+  await page.getByRole("button", { name: "Create secret" }).click();
+  await expect(said("one-key created")).toBeAttached();
+  await expect(page.getByRole("heading", { name: "one-key", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Delete file…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete file" }).click();
+  await expect(said("one-key deleted")).toBeAttached();
+  await expect(page.getByRole("row", { name: /^example-key/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /^one-key/ })).toHaveCount(0);
+  await expect(page.locator(".files-content")).toBeFocused();
+});
+
 test("a file in a nested secrets folder is named a protected file akm manages only at the top level, with no value", async (t) => {
   const app = await fixture();
   t.after(() => app.stop());

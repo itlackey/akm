@@ -104,99 +104,101 @@
   {#if row.inherited}<span>From a config file this one extends</span>{/if}
 </PageHeader>
 
-{#if shutOut}<Notice tone="warn" title="No assets match the filters">
-    <p>
-      {filters.length === 1 ? `The filter “${filters[0]}” leaves` : "The filters leave"} out all {plural(
-        counts!.total,
-        "asset",
-      )} in the bundles below.
-      <a href={`${editHref}#filters`}>Change the {filters.length === 1 ? "filter" : "filters"}</a>
-    </p>
-  </Notice>{/if}
-{#if saves?.name && saves.writeBlocker !== null}<Notice tone="warn" title="Nothing new can be saved for this project">
-    <p>The bundle {saves.name} does not accept changes. <a href={editHref}>Choose another bundle</a></p>
-    <TechnicalDetails text={saves.writeBlocker} />
-  </Notice>{/if}
+<!-- The counts decide what stands at the top, so the page waits for them and nothing moves when they arrive. -->
+{#if !overview && !error}<Loading label="Loading the project…" rows={6} />{:else}
+  {#if shutOut}<Notice tone="warn" title="No assets match the filters">
+      <p>
+        {filters.length === 1 ? `The filter “${filters[0]}” leaves` : "The filters leave"} out all {plural(
+          counts!.total,
+          "asset",
+        )} in the bundles below.
+        <a href={`${editHref}#filters`}>Change the {filters.length === 1 ? "filter" : "filters"}</a>
+      </p>
+    </Notice>{/if}
+  {#if saves?.name && saves.writeBlocker !== null}<Notice tone="warn" title="Nothing new can be saved for this project">
+      <p>The bundle {saves.name} does not accept changes. <a href={editHref}>Choose another bundle</a></p>
+      <TechnicalDetails text={saves.writeBlocker} />
+    </Notice>{/if}
 
-<dl class="kv">
-  <dt>{entry.paths && entry.paths.length > 1 ? "Folders" : "Folder"}</dt>
-  <dd>
-    {#each entry.paths ?? [] as path}<div class="mono">{path}</div>{:else}None. Choose this project with --project in a
-      terminal.{/each}
-  </dd>
-  {#if filters.length}<dt>{filters.length > 1 ? "Filters" : "Filter"}</dt>
+  <dl class="kv">
+    <dt>{entry.paths && entry.paths.length > 1 ? "Folders" : "Folder"}</dt>
     <dd>
-      {#each filters as line}<div>{line}</div>{/each}
-    </dd>{/if}
-  {#if prefer.length}<dt>First in search</dt>
-    <dd>
-      {#each prefer as line}<div>{line}</div>{/each}
-    </dd>{/if}
-  {#if entry.rules?.length}<dt>Rules</dt>
-    <dd>
-      <ol class="plain">
-        {#each entry.rules as ref}
-          {@const item = rules?.listed.find((rule) => rule.ref === ref)}
-          <li>
-            <span class="mono">{ref}</span>
-            {#if item?.problem}<span class="badge" data-tone="fail">Not found</span>
-              <span class="muted">{item.problem}</span>
-            {:else if item && "description" in item && item.description}<span class="muted">{item.description}</span
-              >{/if}
-          </li>
-        {/each}
-      </ol>
-    </dd>{/if}
-  {#if saves}<dt>Saves to</dt>
-    <dd>{saves.name ? `${saves.name}${saves.implicit ? " (default)" : ""}` : "No bundle accepts changes."}</dd>{/if}
-  {#if added.length}<dt>Added to new assets</dt>
-    <dd>
-      {#each added as [key, value]}<div>{key}: {String(value)}</div>{/each}
-    </dd>{/if}
-</dl>
-
-<section aria-label="Bundles">
-  {#if error}<ErrorBlock title="The bundles of this project could not load" {error} retry={load} />
-  {:else if !overview}<Loading label="Loading the bundles…" rows={3} />
-  {:else if !overview.bundles.length}<Empty text="There is no bundle to read." />
-  {:else}<div class="table-wrap">
-      <table {@attach rowLinks}>
-        <caption>Bundles this project reads</caption>
-        <thead
-          ><tr
-            ><th scope="col">{overview.fromImplicit ? "All bundles" : "Bundles"}</th><th scope="col" class="num"
-              >{filters.length && !shutOut ? "Assets that match" : "Assets"}</th
-            ></tr
-          ></thead
-        >
-        <tbody>
-          {#each overview.bundles as bundle (bundle.name)}
-            <tr>
-              <th scope="row">
-                {#if !bundle.configured}{bundle.name} <span class="badge" data-tone="warn">Not added</span>
-                {:else if !bundle.enabled}{bundle.name} <span class="badge" data-tone="warn">Turned off</span>
-                {:else if bundle.eligible?.count === 0}{bundle.name}
-                {:else}<a href={appHref(projectAssetsHref(row.name, bundle.name))}>{bundle.name}</a>{/if}
-              </th>
-              <td class="num">
-                {#if !bundle.configured}<a href={appHref("/settings/bundles?add")}>Add {bundle.name}</a>
-                {:else if !bundle.enabled}<a
-                    href={appHref(`/settings/bundles?manage=${encodeURIComponent(bundle.name)}&edit`)}
-                    >Turn on {bundle.name}</a
-                  >
-                {:else}{assets(bundle)}{/if}
-              </td>
-            </tr>
+      {#each entry.paths ?? [] as path}<div class="mono">{path}</div>{:else}None. Choose this project with --project in
+        a terminal.{/each}
+    </dd>
+    {#if filters.length}<dt>{filters.length > 1 ? "Filters" : "Filter"}</dt>
+      <dd>
+        {#each filters as line}<div>{line}</div>{/each}
+      </dd>{/if}
+    {#if prefer.length}<dt>First in search</dt>
+      <dd>
+        {#each prefer as line}<div>{line}</div>{/each}
+      </dd>{/if}
+    {#if entry.rules?.length}<dt>Rules</dt>
+      <dd>
+        <ol class="plain">
+          {#each entry.rules as ref}
+            {@const item = rules?.listed.find((rule) => rule.ref === ref)}
+            <li>
+              <span class="mono">{ref}</span>
+              {#if item?.problem}<span class="badge" data-tone="fail">Not found</span>
+                <span class="muted">{item.problem}</span>
+              {:else if item && "description" in item && item.description}<span class="muted">{item.description}</span
+                >{/if}
+            </li>
           {/each}
-        </tbody>
-      </table>
-    </div>
-    {#if !counts && read.length}<p class="muted">
-        A bundle without a count cannot be read, or is not indexed yet. <a href={appHref("/settings/bundles")}
-          >Open Bundles</a
-        >
-      </p>{/if}{/if}
-</section>
+        </ol>
+      </dd>{/if}
+    {#if saves}<dt>Saves to</dt>
+      <dd>{saves.name ? `${saves.name}${saves.implicit ? " (default)" : ""}` : "No bundle accepts changes."}</dd>{/if}
+    {#if added.length}<dt>Added to new assets</dt>
+      <dd>
+        {#each added as [key, value]}<div>{key}: {String(value)}</div>{/each}
+      </dd>{/if}
+  </dl>
+
+  <section aria-label="Bundles">
+    {#if error}<ErrorBlock title="The bundles of this project could not load" {error} retry={load} />
+    {:else if !overview?.bundles.length}<Empty text="There is no bundle to read." />
+    {:else}<div class="table-wrap">
+        <table {@attach rowLinks}>
+          <caption>Bundles this project reads</caption>
+          <thead
+            ><tr
+              ><th scope="col">{overview.fromImplicit ? "All bundles" : "Bundles"}</th><th scope="col" class="num"
+                >{filters.length && !shutOut ? "Assets that match" : "Assets"}</th
+              ></tr
+            ></thead
+          >
+          <tbody>
+            {#each overview.bundles as bundle (bundle.name)}
+              <tr>
+                <th scope="row">
+                  {#if !bundle.configured}{bundle.name} <span class="badge" data-tone="warn">Not added</span>
+                  {:else if !bundle.enabled}{bundle.name} <span class="badge" data-tone="warn">Turned off</span>
+                  {:else if bundle.eligible?.count === 0}{bundle.name}
+                  {:else}<a href={appHref(projectAssetsHref(row.name, bundle.name))}>{bundle.name}</a>{/if}
+                </th>
+                <td class="num">
+                  {#if !bundle.configured}<a href={appHref("/settings/bundles?add")}>Add {bundle.name}</a>
+                  {:else if !bundle.enabled}<a
+                      href={appHref(`/settings/bundles?manage=${encodeURIComponent(bundle.name)}&edit`)}
+                      >Turn on {bundle.name}</a
+                    >
+                  {:else}{assets(bundle)}{/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      {#if !counts && read.length}<p class="muted">
+          A bundle without a count cannot be read, or is not indexed yet. <a href={appHref("/settings/bundles")}
+            >Open Bundles</a
+          >
+        </p>{/if}{/if}
+  </section>
+{/if}
 
 <ConfirmDialog
   bind:open={removing}

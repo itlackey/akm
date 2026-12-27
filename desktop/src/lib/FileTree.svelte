@@ -134,6 +134,7 @@
       event.preventDefault();
       event.stopPropagation();
       onCancelRename?.();
+      void focus(node.key);
     }
   }
 </script>

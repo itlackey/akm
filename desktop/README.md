@@ -510,7 +510,8 @@ under **More filters** who made the asset. A search opened from a project
 has a link to search the whole library. **Searches with no results**
 (`/library/search?tab=misses`) lists the searches of the last 30 days that found
 nothing, each with **Create asset**. **Compare assets** asks for two results and shows
-their differences. The words, filters, length of the list and the chosen assets are in
+their differences. **Create asset** stands at the end of the results of a search, and
+starts from its words. The words, filters, length of the list and the chosen assets are in
 the address, so a link or the Back button returns to the same list.
 
 ### An asset's page
@@ -518,10 +519,11 @@ the address, so a link or the Back button returns to the same list.
 The header has the title, the description, the type and bundle, the date and tags of the
 frontmatter, **Edit**, and a **More** menu. Under it, each view has its own address:
 
-- **Read** shows the text with its outline. Properties that the header does not show are
+- **Read** shows the text with its outline. A relative link whose file is gone is shown as a broken link. Properties that the header does not show are
   folded above it. Below it, **Was this useful?** records feedback; **Correct a mistake**
   replaces one piece of text at once and offers Undo.
-- **Related** lists AKM's recorded links in both directions, as a list or a map; it is
+- **Related** lists the links in both directions, as a list or a map: the ones an asset
+  declares, and the `[[links]]` and relative Markdown links in its text (`assets.links`). It is
   not the retired LLM entity graph. **Find similar** compares existing, compatible stored
   embeddings across all enabled bundles or just the current one, without a model request.
   The percentage describes indexed content, not a verdict that something is a duplicate.
@@ -540,17 +542,18 @@ offered when AKM says the action is allowed for that file, and shown disabled wi
 AKM's reason when it is not (a read-only bundle, a bundle of another adapter, a
 protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the click.
 
-- **Rename** is inline (F2 in the tree). **Move to…** and **Copy to…** open a
+- **Rename** is inline (F2 in the tree). A name typed without an ending keeps the old one. **Move to…** and **Copy to…** open a
   folder picker that is the same tree; dragging a file or folder onto a folder is
   the same move, and asks once, naming both. A move or rename is a plain rename on
   disk followed by AKM's index (`bundles.index`), which pairs the file with the
   asset it was: its usage, feedback and proposal history go with it, and the open
   page follows the file to its new place. A copy is a new file.
-- Links in other assets that still name the old place are reported by AKM; a
+- Links in other assets that still name the old place, by its ID or by a relative path, are reported by AKM; a
   notice counts them and **Update N links** rewrites exactly those, after you
   choose it. A read-only bundle is counted and not written, with AKM's reason.
 - **Create asset** asks for a name, a type and a bundle, makes the file with the text
-  its type starts with, and opens the editor. The open folder chooses the type AKM
+  its type starts with, and opens the editor. The name is the file's name and its title, as typed; from a
+  search the title is the search's words. A skill gets a folder of its own with its `SKILL.md`. The open folder chooses the type AKM
   says it holds and its bundle, and the file goes into that folder; with another type
   or bundle it goes where AKM keeps that type. An environment file or a secret goes on
   in the protected editor. New folder makes a folder.
@@ -595,7 +598,7 @@ then create it. Open an existing file to **Edit** or **Delete** it, including
 files not yet indexed. Env files use `.env`; secrets are files under `secrets/`.
 Saving preserves existing newlines, uses private file permissions and follows
 AKM's Git policy. Deletes confirm the exact path, remove its sensitive marker
-and leave the index to `akm index`, as the CLI does. They have no Undo; existing Git history is unchanged.
+and leave the index to `akm index`, as the CLI does; you return to the folder. They have no Undo; existing Git history is unchanged.
 Protected-file editing creates no recovery copies or browser-storage drafts.
 
 In **Settings → Bundles**, open the bundle, choose **Rename…**, enter

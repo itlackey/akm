@@ -243,3 +243,47 @@ describe("the workspace lists and rewrites the links to moved assets", () => {
     ]);
   });
 });
+
+describe("relative links in the text", () => {
+  const links = async () =>
+    (await assets.movedLinks({ bundle: "stash" })).bundles[0]!.links.map(({ file, from, to }) => [file, from, to]);
+
+  test("a renamed file is followed, with the heading the link names; a code fence and a link that never worked stay", async () => {
+    put(storage.stashDir, "knowledge/ops/handover.md", TARGET);
+    const text = (name: string) =>
+      `# Runbook\n\nRead the [handover](${name}.md) and [who is on call](${name}.md#on-call "Rota").\nSee [nothing](gone.md).\n\n\`\`\`\n[handover](handover.md)\n\`\`\`\n`;
+    const file = put(storage.stashDir, "knowledge/ops/runbook.md", text("handover"));
+    await akmIndex({ stashDir: storage.stashDir });
+    expect(await links()).toEqual([]);
+    rename(storage.stashDir, "knowledge/ops/handover.md", "knowledge/ops/shift notes.md");
+    await akmIndex({ stashDir: storage.stashDir });
+
+    const to = "stash//knowledge/ops/shift notes";
+    expect(await links()).toEqual([
+      ["knowledge/ops/runbook.md", "handover.md", to],
+      ["knowledge/ops/runbook.md", "handover.md#on-call", to],
+    ]);
+    expect(await assets.updateMovedLinks({ bundle: "stash" })).toMatchObject({
+      rewritten: 2,
+      files: ["knowledge/ops/runbook.md"],
+    });
+    expect(fs.readFileSync(file, "utf8")).toBe(
+      text("shift%20notes").replace("[handover](shift%20notes.md)\n`", "[handover](handover.md)\n`"),
+    );
+    expect(await links()).toEqual([]);
+  });
+
+  test("a document that moved to another folder keeps its own links", async () => {
+    put(storage.stashDir, "knowledge/ops/handover.md", TARGET);
+    put(storage.stashDir, "knowledge/ops/runbook.md", "# Runbook\n\nRead the [handover](handover.md).\n");
+    await akmIndex({ stashDir: storage.stashDir });
+    rename(storage.stashDir, "knowledge/ops/runbook.md", "knowledge/runbooks/release.md");
+    await akmIndex({ stashDir: storage.stashDir });
+
+    expect(await links()).toEqual([["knowledge/runbooks/release.md", "handover.md", "stash//knowledge/ops/handover"]]);
+    await assets.updateMovedLinks({ bundle: "stash" });
+    expect(fs.readFileSync(path.join(storage.stashDir, "knowledge/runbooks/release.md"), "utf8")).toContain(
+      "[handover](../ops/handover.md)",
+    );
+  });
+});

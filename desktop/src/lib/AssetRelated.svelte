@@ -6,10 +6,10 @@
 
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { appHref } from "./client";
+  import { appHref, title } from "./client";
   import type { GetResult } from "./client";
-  import { nameTitle } from "./format";
-  import { libraryRead, typedLinks } from "./library-model";
+  import { kindIn } from "./format";
+  import { libraryRead } from "./library-model";
   import AssetMap from "./AssetMap.svelte";
   import Icon from "./Icon.svelte";
   import Empty from "./ui/Empty.svelte";
@@ -20,7 +20,6 @@
   let {
     ref,
     name,
-    links,
     level,
     map,
     onMap,
@@ -30,7 +29,6 @@
     ref: string;
     /** The asset's title. */
     name: string;
-    links: unknown;
     level: 2 | 3;
     /** The links are drawn as a map, not listed. */
     map: boolean;
@@ -44,21 +42,30 @@
     error = $state<unknown>(null);
   let similar = $state<GetResult<"/asset/related"> | null>(null);
   let controller: AbortController | undefined;
-  const connections = $derived(typedLinks(links));
+  let connections = $state<GetResult<"/asset/links"> | null>(null),
+    linksError = $state<unknown>(null);
+  const reading = new AbortController();
+  async function readLinks() {
+    linksError = null;
+    try {
+      connections = await libraryRead("/asset/links", { ref }, reading.signal);
+    } catch (cause) {
+      if (!reading.signal.aborted) linksError = cause;
+    }
+  }
+  void readLinks();
   const groups = $derived(
     [
       { title: "Linked from", direction: "incoming" },
       { title: "Links to", direction: "outgoing" },
       { title: "Links to assets that do not exist", direction: "unresolved" },
     ]
-      .map((group) => ({ ...group, kinds: connections.filter((link) => link.direction === group.direction) }))
+      .map((group) => ({
+        ...group,
+        kinds: connections?.links.filter((link) => link.direction === group.direction) ?? [],
+      }))
       .filter((group) => group.kinds.length),
   );
-  /** "knowledge/postgres in personal": where an asset is, from its ref. */
-  function place(target: string) {
-    const [bundle, path] = target.includes("//") ? target.split("//") : ["", target];
-    return [path.split("/").slice(0, -1).join("/"), bundle].filter(Boolean).join(" in ");
-  }
   async function findSimilar() {
     controller?.abort();
     controller = new AbortController();
@@ -74,11 +81,14 @@
       if (!signal.aborted) loading = false;
     }
   }
-  onDestroy(() => controller?.abort());
+  onDestroy(() => {
+    controller?.abort();
+    reading.abort();
+  });
 </script>
 
 {#snippet row(target: string, name: string, about: string)}
-  <a href={appHref(href(target))}>{name}</a>
+  <a href={appHref(href(target))} title={target}>{name}</a>
   <span class="about">{about}</span>
   {#if onCompare}<button
       type="button"
@@ -88,7 +98,9 @@
     >{/if}
 {/snippet}
 
-{#if connections.length}
+{#if linksError}<ErrorBlock title="The links could not load" error={linksError} retry={readLinks} />
+{:else if !connections}<Loading label="Loading the links…" rows={3} />
+{:else if connections.links.length}
   <Segmented
     label="Show links as"
     options={[
@@ -98,26 +110,30 @@
     value={map ? "map" : "list"}
     onchange={(next) => onMap(next === "map")}
   />
-  {#if map}<AssetMap {ref} {name} {connections} similar={similar?.matches ?? []} {href} />
+  {#if map}<AssetMap {ref} {name} connections={connections.links} similar={similar?.matches ?? []} {href} />
   {:else}{#each groups as group (group.direction)}<section>
         <svelte:element this={`h${level}`}>{group.title}</svelte:element>
         {#each group.kinds as links (links.kind)}<ul class="row-list">
-            {#each links.refs as target (target)}<li>
-                {#if group.direction === "unresolved"}<span class="missing">{target.split("//").at(-1)}</span>
+            {#each links.assets as asset (asset.ref)}<li>
+                {#if group.direction === "unresolved"}<span class="missing">{asset.ref.split("//").at(-1)}</span>
                 {:else}{@render row(
-                    target,
-                    nameTitle(target),
+                    asset.ref,
+                    title(asset),
                     links.kind === "links_to"
-                      ? place(target)
-                      : `${place(target)}, ${linkLabel(links.kind).toLowerCase()}`,
+                      ? kindIn(asset.type, asset.ref)
+                      : `${kindIn(asset.type, asset.ref)}, ${linkLabel(links.kind).toLowerCase()}`,
                   )}{/if}
               </li>{/each}
           </ul>
-          {#if links.total > links.refs.length}<p class="muted">
-              Showing {links.refs.length} of {links.total.toLocaleString()}
+          {#if links.total > links.assets.length}<p class="muted">
+              Showing {links.assets.length} of {links.total.toLocaleString()}
             </p>{/if}{/each}
       </section>{/each}{/if}
-{:else}<Empty text="No links to or from this asset." />{/if}
+{:else}<Empty
+    text={connections.available
+      ? "No links to or from this asset."
+      : "This asset is not in the search index, so its links are not known."}
+  />{/if}
 
 <section aria-label="Similar assets" aria-busy={loading}>
   <svelte:element this={`h${level}`}>Similar assets</svelte:element>
@@ -136,7 +152,11 @@
     >
     {#if similar.matches.length}<ul class="row-list">
         {#each similar.matches as match (match.ref)}<li>
-            {@render row(match.ref, match.title, `${Math.round(match.cosine * 100)}% similar, ${place(match.ref)}`)}
+            {@render row(
+              match.ref,
+              title(match),
+              `${kindIn(match.type, match.ref)}, ${Math.round(match.cosine * 100)}% similar`,
+            )}
           </li>{/each}
       </ul>{:else}<Empty text="No similar assets found." />{/if}{/if}
 </section>

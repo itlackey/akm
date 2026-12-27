@@ -258,7 +258,9 @@
         : active.length
           ? "No assets match these filters."
           : "There are no assets yet."}
-      >{#if asked}<button type="button" class="btn-secondary" onclick={() => onCreate(asked)}>Create asset</button>{/if}
+      >{#if asked || !active.length}<button type="button" class="btn-secondary" onclick={() => onCreate(asked)}
+          >Create asset</button
+        >{/if}
       {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false">Clear filters</a
         >{/if}</Empty
     >
@@ -294,7 +296,10 @@
         total={search.total}
         step={SEARCH_STEP}
         one="asset"
-      />{/if}{/if}
+      />{/if}
+    {#if asked && !choosing}<p class="limit">
+        None of these? <button type="button" class="btn-secondary" onclick={() => onCreate(asked)}>Create asset</button>
+      </p>{/if}{/if}
 </section>
 
 <style>
@@ -393,7 +398,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 16rem) auto;
     column-gap: var(--space-5);
-    align-items: center;
+    align-items: start;
   }
   .search-result p {
     grid-column: 1;
@@ -416,6 +421,7 @@
     --control-height: var(--control-height-small);
     grid-row: 1 / span 2;
     grid-column: 3;
+    align-self: center;
     min-inline-size: 6rem;
     text-align: end;
   }
@@ -467,9 +473,10 @@
     }
     .where {
       display: flex;
+      flex-wrap: wrap;
       grid-row: auto;
       grid-column: 1;
-      gap: var(--space-4);
+      column-gap: var(--space-4);
       font-size: var(--text-xs);
     }
     .choose {

@@ -11,6 +11,7 @@
     content = "",
     omitHeading = "",
     links = {},
+    brokenLinks = [],
     ref = "",
     bundle = "",
     headings = [],
@@ -20,6 +21,8 @@
     // Reuse AKM's title suppression only when the body opens with the displayed title.
     omitHeading?: string;
     links?: Record<string, string>;
+    /** The relative links in the text that have no file. */
+    brokenLinks?: string[];
     ref?: string;
     bundle?: string;
     headings?: Array<{ line: number; slug: string; text?: string }>;
@@ -34,8 +37,23 @@
     source.body.match(/^#[ \t]+([^\n]+)(?:\n|$)/)?.[1]?.trim() === omitHeading ? omitHeading : undefined,
   );
   const rendered = $derived(
-    markdown(source.body, { ref, bundle, links, headings, startLine: source.startLine, skipTitle, href: appHref }),
+    markdown(source.body, {
+      ref,
+      bundle,
+      links,
+      brokenLinks,
+      headings,
+      startLine: source.startLine,
+      skipTitle,
+      href: appHref,
+    }),
   );
 </script>
 
 <div class="markdown">{@html rendered.text}</div>
+
+<style>
+  .markdown :global(.broken-link small) {
+    color: var(--muted);
+  }
+</style>

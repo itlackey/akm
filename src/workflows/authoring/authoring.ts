@@ -23,7 +23,7 @@ export function getWorkflowTemplate(): string {
   return DEFAULT_WORKFLOW_TEMPLATE;
 }
 
-export function buildWorkflowTemplate(name?: string): string {
+export function buildWorkflowTemplate(name?: string, title?: string): string {
   if (!name) return DEFAULT_WORKFLOW_TEMPLATE;
 
   // Only the H1 is customized. Step ids are STRUCTURAL in the Markdown authoring form
@@ -31,7 +31,7 @@ export function buildWorkflowTemplate(name?: string): string {
   // another step's `inputs:` — so rewriting them from a name would have to patch
   // three places consistently to stay parseable. Generic `first-step`/
   // `second-step` are the author's to rename.
-  const customized = renderWorkflowTemplate(humanizeWorkflowName(name));
+  const customized = renderWorkflowTemplate(title ?? humanizeWorkflowName(name));
   validateWorkflowContent(customized, `<template:${name}>.md`);
   return customized;
 }

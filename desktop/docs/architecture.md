@@ -40,7 +40,8 @@ dispatcher. The v1 folder workspace also uses read-only operations in AKM itself
 bundle, resolves canonical indexed refs, and reports unindexed files honestly
 (it reuses AKM's source roots, containment rules and read-only index connection;
 it does not recursively scan, read file bodies, create an index or mutate files),
-and `assets.related` lists the nearest stored embeddings of an asset.
+`assets.links` lists what an asset links to and what links to it, reading the Markdown
+files for the links in the text, which akm's index does not keep, and `assets.related` lists the nearest stored embeddings of an asset.
 Asset reads carry their physical bundle location for breadcrumbs. These operations
 live in AKM core in this repository, not a second Desktop engine. Copy is
 `documents.copy`, with overwrite disabled. No raw
@@ -73,7 +74,7 @@ file. A move or rename is a `rename` on disk, then `bundles.index`: the index pa
 entry with the file at its new place and carries its history (usage, feedback, proposals,
 events) to the new ref, so the result's `moves` and the entries' `assets` are what the page
 follows. If the index fails the rename stands and the failure is returned with it. A copy is
-a plain recursive copy, indexed as a new file. Links to the old ref are listed by
+a plain recursive copy, indexed as a new file. Links to the old place, refs and relative links in the text, are listed by
 `assets.movedLinks` and rewritten, on request, by `assets.updateMovedLinks`. A new file is
 `documents.createFile`; a folder is made in a folder AKM's `place` allows. A file that is no
 asset or an empty folder is deleted; an asset is retired.

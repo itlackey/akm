@@ -140,7 +140,7 @@ export function configurationGroups(config: SettingsConfig, listing: SettingsBun
         },
         {
           key: "feedback.requireReason",
-          label: "Require a reason for negative feedback",
+          label: "Require a reason for Not right",
           kind: "boolean",
           unset: "true",
         },

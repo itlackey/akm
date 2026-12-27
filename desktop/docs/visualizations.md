@@ -63,12 +63,12 @@ the nearest stored embeddings, dashed, because similarity is not a recorded link
 holds only similar content is headed "Similar, not linked", and an asset already shown as a link is
 not repeated (the page says how many were left out). Each asset shown is a link to its own page.
 
-It reads the `links` of `assets.show`, which the page already has, and `assets.related` when asked.
+It reads `assets.links`, which has the declared links and the ones in the text, and `assets.related` when asked.
 
 | Limit | Why |
 | --- | --- |
 | One step only | This view stays on one asset; the library map shows how the library's types and tags link. |
-| At most 10 assets per kind and direction | `assets.show` returns ten refs per group and a total; the rest are counted ("and N more"). |
+| At most 100 assets per kind and direction | `assets.links` returns 100 per group and a total; the rest are counted ("and N more"). |
 | At most 20 similar assets | `assets.related` returns the 20 nearest. |
 
 ## Library map (Library, Map)
