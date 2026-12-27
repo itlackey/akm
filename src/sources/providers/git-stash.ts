@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { NotFoundError, UsageError } from "../../core/errors";
 import { sanitizeCommitMessage } from "../../core/git-message";
-import { type GitPathQueryResult, tryListGitChangedPaths } from "../../core/git-path-safety";
+import { type GitChangedPaths, type GitPathQueryResult, tryListGitChangedPaths } from "../../core/git-path-safety";
 import { readOptionalHead, runGit } from "../../core/git-run";
 import { warn } from "../../core/warn";
 import { parseGitRepoUrl } from "../git-url";
@@ -88,12 +88,9 @@ export function commitBundle(
     ...(bodyLines.length > 0 ? ["", ...bodyLines] : []),
   ].join("\n");
 
-  const managedRelativeRoot = target.contentRoot
-    ? path.relative(repoDir, target.contentRoot).replaceAll(path.sep, "/")
-    : "";
   const selection: GitPathQueryResult = options.paths
     ? { paths: options.paths, ok: true }
-    : pathsSyncWouldCommit(repoDir, managedRelativeRoot);
+    : pathsSyncWouldCommit(target);
   if (!selection.ok)
     throw new NotFoundError(`git status failed: ${selection.error || "unknown error"}`, "BUNDLE_SYNC_FAILED");
   const requestedPaths = normalizeExactPaths(repoDir, selection.paths);
@@ -114,11 +111,11 @@ export function commitBundle(
 }
 
 /**
- * The paths an explicit sync of the bundle at `managedRelativeRoot` of the repository would commit: every changed path inside
- * the bundle that is not a directory (a nested repository) or ignored. `ok` is false when git could not list the changes, and
- * the paths are then not to be trusted.
+ * The paths an explicit sync of the target would commit: every changed path inside its content root that is not a directory
+ * (a nested repository) or ignored. `ok` is false when git could not list the changes, and the paths are then not to be trusted.
  */
-export function pathsSyncWouldCommit(repoDir: string, managedRelativeRoot = ""): GitPathQueryResult {
+export function pathsSyncWouldCommit({ repoDir, contentRoot }: GitTarget): GitChangedPaths {
+  const managedRelativeRoot = contentRoot ? path.relative(repoDir, contentRoot).replaceAll(path.sep, "/") : "";
   const changed = tryListGitChangedPaths(repoDir);
   if (!changed.ok) return changed;
   const inside =
@@ -127,7 +124,7 @@ export function pathsSyncWouldCommit(repoDir: string, managedRelativeRoot = ""):
           (changedPath) => changedPath === managedRelativeRoot || changedPath.startsWith(`${managedRelativeRoot}/`),
         )
       : changed.paths;
-  return { paths: withoutIgnoredPaths(repoDir, withoutDirectories(repoDir, inside)), ok: changed.ok };
+  return { ...changed, paths: withoutIgnoredPaths(repoDir, withoutDirectories(repoDir, inside)) };
 }
 
 /** Git lists a nested repository as a bare directory; it is not a file sync can publish, so it is left out. */
