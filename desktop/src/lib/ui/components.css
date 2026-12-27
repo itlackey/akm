@@ -367,7 +367,7 @@
 
   /* What belongs to a checkbox or a radio, under it: it lines up with the label's text, past the box and its margin. */
   .check-hint {
-    margin-inline-start: calc(1rem + 3 * var(--space-1));
+    margin-inline-start: calc(var(--space-5) + var(--space-1));
   }
 
   .form-grid {
