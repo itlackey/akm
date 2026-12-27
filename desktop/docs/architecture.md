@@ -180,7 +180,8 @@ the app stops the child server. Navigation never resizes its window.
   whether to stay or leave and retain the draft. Closing a window with drafts prompts; drafts
   are not durable backups. Inputs are disabled during a save.
 - Settings saves preserve edits in other groups and refresh the Library's
-  current results and non-editing asset inspector.
+  current results and non-editing asset inspector. What was typed in Configuration stays while any part of Settings is
+  open; leaving Settings asks first. A changed bundle, connection or project form asks when it is left.
 - Source saves use the existing revision token. A stale revision cannot silently
   overwrite concurrent changes; the user must review and merge the latest text.
 - Proposal decisions use the existing validation and recovery rules. A failed

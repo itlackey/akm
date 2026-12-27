@@ -14,7 +14,14 @@
     bundle,
     rename,
     disabled = false,
-  }: { bundle: string; rename: (name: string) => Promise<void>; disabled?: boolean } = $props();
+    unsaved = false,
+  }: {
+    bundle: string;
+    rename: (name: string) => Promise<void>;
+    disabled?: boolean;
+    /** The bundle's settings have unsaved changes, which a rename would drop. */
+    unsaved?: boolean;
+  } = $props();
   let open = $state(false),
     name = $state(""),
     busy = $state(false),
@@ -38,7 +45,7 @@
   }
   /** The first press shows what the rename changes; the second one renames. */
   async function submit() {
-    if (busy || !name.trim() || name.trim() === bundle) return;
+    if (busy || unsaved || !name.trim() || name.trim() === bundle) return;
     busy = true;
     error = null;
     try {
@@ -55,13 +62,16 @@
 <section class="row" aria-labelledby="bundle-rename">
   <div>
     <h3 id="bundle-rename">Rename</h3>
-    <p class="field-hint" id="bundle-rename-hint">The folder keeps its name.</p>
+    <p class="field-hint" id="bundle-rename-hint">
+      {unsaved ? "Save your changes above first." : "The folder keeps its name."}
+    </p>
   </div>
   {#if !open}<button
       class="btn-secondary"
       bind:this={opener}
-      aria-disabled={disabled}
-      onclick={() => !disabled && start()}>Rename…</button
+      aria-disabled={disabled || unsaved}
+      aria-describedby="bundle-rename-hint"
+      onclick={() => !disabled && !unsaved && start()}>Rename…</button
     >
   {:else}<form
       onsubmit={(event) => {
@@ -107,7 +117,7 @@
       </div>
       <div class="btn-row">
         <button type="button" class="btn-secondary" onclick={stop}>Cancel</button>
-        <button aria-disabled={disabled || busy || !name.trim() || name.trim() === bundle}
+        <button aria-disabled={disabled || unsaved || busy || !name.trim() || name.trim() === bundle}
           >{plan ? (busy ? "Renaming…" : "Rename bundle") : busy ? "Checking…" : "Preview rename"}</button
         >
       </div>

@@ -5,13 +5,14 @@
 -->
 
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { apiPost, appHref, type PostResponses } from "./client";
   import { number, plural } from "./format";
   import BundleRename from "./BundleRename.svelte";
   import { navigate } from "./navigation";
   import type { SettingsBundle } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
+  import { workspace } from "./state/workspace.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Notice from "./ui/Notice.svelte";
@@ -41,6 +42,13 @@
   /** akm writes only to a folder or a Git bundle; the others are copies it downloads. */
   const canWrite = $derived(["filesystem", "git"].includes(bundle.kind));
   const dirty = $derived(enabled !== saved.enabled || (canWrite && writable !== saved.writable));
+  $effect(() => {
+    workspace.guard.dirty = dirty && busy !== "settings";
+    workspace.guard.what = `Your changes to “${bundle.name}” have not been saved.`;
+  });
+  onDestroy(() => {
+    workspace.guard.dirty = false;
+  });
   const counts = $derived(
     Object.entries(bundle.byType ?? {})
       .filter(([, count]) => count > 0)
@@ -80,6 +88,8 @@
   async function remove() {
     const { name } = bundle;
     await apiPost("/bundles/remove", { bundle: name, confirm: true });
+    // Its settings went with it.
+    workspace.guard.dirty = false;
     await navigate(LIST, true);
     showToast({ title: `Bundle “${name}” removed` });
     await reload();
@@ -180,7 +190,7 @@
 </form>
 
 <div class="rows">
-  <BundleRename bundle={bundle.name} {rename} disabled={!!busy} />
+  <BundleRename bundle={bundle.name} {rename} disabled={!!busy} unsaved={dirty} />
   <section class="row" aria-labelledby="bundle-update">
     <div>
       <h3 id="bundle-update">Update</h3>

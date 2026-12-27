@@ -174,6 +174,130 @@ test("Configuration: a group is saved alone, the edits of the others stay, and t
   assert.deepEqual(errors, []);
 });
 
+test("Settings: leaving unsaved changes asks first, and moving inside Settings keeps them", {
+  timeout: 180000,
+}, async (t) => {
+  const { server, page, errors } = await session(t);
+  const sections = page.getByRole("navigation", { name: "Configuration sections" });
+  const tab = (name) =>
+    page.getByRole("navigation", { name: "Settings views" }).getByRole("link", { name, exact: true });
+  const main = page.getByRole("navigation", { name: "Primary navigation" });
+  const question = page.getByRole("dialog", { name: "Discard unsaved changes?" });
+  const days = page.getByLabel("Archive undecided changes after (days)");
+  const before = await configOf(server);
+  await open(page, server, "/library/search");
+  await main.getByRole("link", { name: "Settings" }).click();
+  await tab("Configuration").click();
+  await days.fill("30");
+  await sections.getByRole("link", { name: "Search model" }).click();
+  await page.getByLabel("Where the model runs").selectOption({ label: "Another endpoint" });
+  await page.getByLabel("Model", { exact: true }).fill("synthetic-model");
+  await sections.getByRole("link", { name: "Advanced" }).click();
+  await page.getByLabel("Key", { exact: true }).fill("improve.enabled");
+
+  // Another group and another part of Settings lose nothing, so nothing is asked, and each group says it has changes.
+  await tab("Software").click();
+  await expect(page.locator(".software")).toBeVisible();
+  await tab("Configuration").click();
+  await expect(question).toHaveCount(0);
+  await expect(days).toHaveValue("30");
+  for (const name of ["Library defaults", "Search model", "Advanced"])
+    await expect(sections.getByRole("link", { name: new RegExp(`^${name}.*unsaved change`) })).toBeVisible();
+  await expect(sections.getByRole("link", { name: "Usage reports", exact: true })).toBeVisible();
+  await sections.getByRole("link", { name: /^Search model/ }).click();
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("synthetic-model");
+  await sections.getByRole("link", { name: /^Advanced/ }).click();
+  await expect(page.getByLabel("Key", { exact: true })).toHaveValue("improve.enabled");
+  await sections.getByRole("link", { name: /^Library defaults/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("combobox", { name: "Section", exact: true }).locator("option")).toHaveText([
+    "Library defaults (unsaved)",
+    "Search",
+    "Search model (unsaved)",
+    "Command output",
+    "Usage reports",
+    "Advanced (unsaved)",
+  ]);
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Leaving Settings asks, by a link and by closing the window; Keep editing changes nothing.
+  await main.getByRole("link", { name: "Library" }).click();
+  await expect(question).toContainText("Your changes in Configuration have not been saved.");
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page).toHaveURL(/\/settings\/config/);
+  await expect(days).toHaveValue("30");
+  const [closing] = await Promise.all([page.waitForEvent("dialog"), page.close({ runBeforeUnload: true })]);
+  assert.equal(closing.type(), "beforeunload");
+  await closing.dismiss();
+  await expect(days).toHaveValue("30");
+  await main.getByRole("link", { name: "Library" }).click();
+  await question.getByRole("button", { name: "Discard changes" }).click();
+  await expect(page).toHaveURL(/\/library\//);
+  await main.getByRole("link", { name: "Settings" }).click();
+  await expect(days).toHaveValue("");
+  assert.deepEqual(await configOf(server), before, "nothing was saved on the way");
+
+  // Saved changes are not asked about.
+  await days.fill("45");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(said(page, "Settings saved")).toBeVisible();
+  await main.getByRole("link", { name: "Library" }).click();
+  await expect(page).toHaveURL(/\/library\//);
+  await expect(question).toHaveCount(0);
+
+  // A bundle's form ends with its page: every way out asks, Back included, and a rename waits for the save.
+  await page.goto(`${server.origin}/settings/bundles`);
+  await page.getByRole("link", { name: "shared", exact: true }).click();
+  const files = page.getByRole("checkbox", { name: "akm can change files in this bundle" });
+  await files.uncheck();
+  const rename = page.getByRole("button", { name: "Rename…" });
+  await expect(rename).toBeDisabled();
+  await expect(rename).toHaveAccessibleDescription("Save your changes above first.");
+  await tab("Configuration").click();
+  await expect(question).toContainText("Your changes to “shared” have not been saved.");
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await page.goBack();
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page).toHaveURL(/manage=shared$/);
+  await expect(files).not.toBeChecked();
+  await page.goBack();
+  await question.getByRole("button", { name: "Discard changes" }).click();
+  await expect(page).toHaveURL(/\/settings\/bundles$/);
+  assert.equal((await configOf(server)).bundles.shared.writable, true);
+  await page.getByRole("link", { name: "shared", exact: true }).click();
+  await files.uncheck();
+  await page.getByRole("button", { name: "Remove…" }).click();
+  await page.getByRole("dialog", { name: "Remove shared?" }).getByRole("button", { name: "Remove bundle" }).click();
+  await expect(said(page, "Bundle “shared” removed")).toBeVisible();
+  await expect(question, "what was removed has no changes to lose").toHaveCount(0);
+
+  // The form for a new bundle, too.
+  await page.getByRole("link", { name: "Add bundle" }).click();
+  await page.getByLabel("Name (optional)").fill("notes");
+  await page.getByRole("link", { name: "Cancel" }).click();
+  await expect(question).toContainText("This bundle has not been added.");
+  await question.getByRole("button", { name: "Discard changes" }).click();
+  await expect(page.locator("#configured-bundles")).toBeVisible();
+  assert.deepEqual(errors, []);
+});
+
+test("Configuration: the address of every section opens it", { timeout: 60000 }, async (t) => {
+  const { server, page } = await session(t);
+  await open(page, server, "/settings/config");
+  for (const [id, name] of [
+    ["library-settings", "Library defaults"],
+    ["search-settings", "Search"],
+    ["embedding-settings", "Search model"],
+    ["output-settings", "Command output"],
+    ["usage-report-settings", "Usage reports"],
+    ["advanced-settings", "Advanced"],
+  ]) {
+    await page.goto(`${server.origin}/settings/config?section=${id}`);
+    await expect(page.getByRole("heading", { name, exact: true, level: 2 })).toBeFocused();
+  }
+});
+
 test("Settings: the tabs keep their place from section to section, and each section keeps one width", {
   timeout: 120000,
 }, async (t) => {

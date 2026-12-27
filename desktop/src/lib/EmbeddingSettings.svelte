@@ -22,7 +22,11 @@
   import { showToast } from "./state/toasts.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
 
-  let { config, reload }: { config: SettingsConfig; reload: () => Promise<void> } = $props();
+  let {
+    config,
+    reload,
+    unsaved = $bindable(0),
+  }: { config: SettingsConfig; reload: () => Promise<void>; unsaved?: number } = $props();
 
   const original = $derived(embeddingBlock(config.config.embedding));
   const base = $derived(embeddingDraft(original));
@@ -42,6 +46,9 @@
   });
   const errors = $derived(embeddingErrors(draft, { hasConnection }));
   const changes = $derived(embeddingChanges(draft, base));
+  $effect(() => {
+    unsaved = changes;
+  });
   const sources: Array<[EmbeddingSource, string]> = [
     ["local", "Built in, on this computer"],
     ["connection", "On the default connection"],

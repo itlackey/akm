@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { apiPost, appHref, pickFolder } from "./client";
   import { navigate } from "./navigation";
   import type { SettingsBundleResponse } from "./settings-presenter";
@@ -25,6 +25,13 @@
     failure = $state<{ title: string; error: unknown } | null>(null),
     sourceInput = $state<HTMLInputElement>();
 
+  $effect(() => {
+    workspace.guard.dirty = !busy && (source !== given || name !== "" || writable);
+    workspace.guard.what = "This bundle has not been added.";
+  });
+  onDestroy(() => {
+    workspace.guard.dirty = false;
+  });
   async function add() {
     if (busy) return;
     busy = true;

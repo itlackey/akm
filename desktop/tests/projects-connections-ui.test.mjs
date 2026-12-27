@@ -185,8 +185,9 @@ test("Projects: list, overview with counts, assets, add, edit, rename, remove; u
   await page.getByLabel("Value", { exact: true }).fill("true");
   await apply.click();
   await expect.poll(async () => (await configOf(server)).plugins?.redact).toEqual({ pii: true });
-  await page.getByLabel("Value", { exact: true }).fill("");
-  await expect(apply, "an emptied value never removes the key by itself").toBeDisabled();
+  await expect(page.getByLabel("Key", { exact: true }), "a saved form starts over").toHaveValue("");
+  await page.getByLabel("Key", { exact: true }).fill("plugins.redact.pii");
+  await expect(apply, "an empty value never removes the key by itself").toBeDisabled();
   await page.getByRole("checkbox", { name: "Remove the saved value instead" }).check();
   await apply.click();
   await expect.poll(async () => (await configOf(server)).plugins?.redact).toEqual({});

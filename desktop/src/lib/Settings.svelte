@@ -27,8 +27,7 @@
   ];
   let config = $state<SettingsConfig | null>(null),
     listing = $state<SettingsBundleResponse | null>(null),
-    /** Configuration values typed and not saved, by key: they outlive a look at another section. */
-    edits = $state<Record<string, string>>({}),
+    configured = $state(false),
     error = $state<unknown>(null),
     generation = 0;
 
@@ -53,6 +52,10 @@
   $effect(() => {
     if (route === "bundles" || route === "config") untrack(() => void load());
   });
+  // Once opened, Configuration stays while another section is open, so what was typed in it is still there.
+  $effect.pre(() => {
+    if (route === "config") configured = true;
+  });
   onDestroy(() => {
     generation++;
   });
@@ -67,9 +70,11 @@
   {#if route === "software"}<Software />{:else if route === "connections"}<Connections {query} />{:else}
     {#if error}<ErrorBlock title="Settings could not load" {error} retry={load} />{/if}
     {#if !config || !listing}{#if !error}<Loading label="Loading settings…" rows={8} />{/if}
-    {:else if route === "config"}<SettingsConfiguration {config} {listing} {query} bind:edits {reload} />
-    {:else}<SettingsBundles {listing} {query} {reload} />{/if}
+    {:else if route === "bundles"}<SettingsBundles {listing} {query} {reload} />{/if}
   {/if}
+  {#if config && listing && configured}<div hidden={route !== "config"}>
+      <SettingsConfiguration {config} {listing} {query} {reload} />
+    </div>{/if}
 </div>
 
 <style>

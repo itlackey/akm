@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { apiPost, appHref } from "./client";
   import EmbeddingSettings from "./EmbeddingSettings.svelte";
   import { plural } from "./format";
@@ -21,6 +21,7 @@
     type SettingsGroup,
   } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
+  import { workspace } from "./state/workspace.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
 
@@ -28,19 +29,20 @@
     config,
     listing,
     query,
-    edits = $bindable(),
     reload,
   }: {
     config: SettingsConfig;
     listing: SettingsBundleResponse;
     query: URLSearchParams;
-    edits: Record<string, string>;
     reload: () => Promise<void>;
   } = $props();
   const SEARCH_MODEL = "embedding-settings",
     ADVANCED = "advanced-settings";
   let busy = $state(false),
-    failure = $state<unknown>(null),
+    /** Values typed and not saved, by key. */
+    edits = $state<Record<string, string>>({}),
+    modelChanges = $state(0),
+    failure = $state<{ at: string; error: unknown } | null>(null),
     key = $state(""),
     value = $state(""),
     unset = $state(false);
@@ -60,6 +62,26 @@
     return Object.keys(changes.set).length + changes.unset.length;
   };
   const sourceMap = $derived(new Map(config.entries.map((entry) => [entry.path, entry.source])));
+  const typedInAdvanced = $derived(key.trim() !== "" || value !== "" || unset);
+  /** The number of unsaved changes in a section of the list. */
+  const unsaved = $derived(
+    Object.fromEntries(
+      sections.map(({ id }) => [
+        id,
+        id === SEARCH_MODEL
+          ? modelChanges
+          : id === ADVANCED
+            ? Number(typedInAdvanced)
+            : editCount(groups.find((entry) => entry.id === id)),
+      ]),
+    ),
+  );
+  $effect(() => {
+    workspace.guard.configuration = Object.values(unsaved).some(Boolean);
+  });
+  onDestroy(() => {
+    workspace.guard.configuration = false;
+  });
   const advancedReady = $derived(key.trim() !== "" && (unset || value.trim() !== ""));
 
   // The section the address names is opened, with the keyboard on its heading.
@@ -69,7 +91,7 @@
   });
 
   async function save(change: { set?: Record<string, string>; unset?: string[] }) {
-    if (busy) return;
+    if (busy) return false;
     busy = true;
     failure = null;
     try {
@@ -80,10 +102,19 @@
         Object.entries(edits).filter(([name]) => !written.some((path) => name === path || name.startsWith(`${path}.`))),
       );
       showToast({ title: result.saved === false ? "No setting needed to change" : "Settings saved" });
+      return true;
     } catch (error) {
-      failure = error;
+      failure = { at: selected, error };
+      return false;
     } finally {
       busy = false;
+    }
+  }
+  async function saveAdvanced() {
+    if (!advancedReady) return;
+    if (await save(unset ? { unset: [key.trim()] } : { set: { [key.trim()]: value } })) {
+      key = value = "";
+      unset = false;
     }
   }
   const reset = (entry: SettingsGroup) =>
@@ -96,7 +127,7 @@
   <div class="configuration-navigation">
     <nav aria-label="Configuration sections">
       {#each sections as section (section.id)}
-        {@const count = editCount(groups.find((entry) => entry.id === section.id))}
+        {@const count = unsaved[section.id]}
         <a
           href={appHref(`/settings/config?section=${section.id}`)}
           aria-current={selected === section.id ? "page" : undefined}
@@ -109,7 +140,9 @@
       ><span class="field-label">Section</span><select
         value={selected}
         onchange={(event) => navigate(`/settings/config?section=${event.currentTarget.value}`)}
-        >{#each sections as section (section.id)}<option value={section.id}>{section.title}</option>{/each}</select
+        >{#each sections as section (section.id)}<option value={section.id}
+            >{section.title}{unsaved[section.id] ? " (unsaved)" : ""}</option
+          >{/each}</select
       ></label
     >
   </div>
@@ -137,7 +170,7 @@
                 disabled={busy}
               />{/each}
           </div>
-          {#if failure}<ErrorBlock title="The change was not saved" error={failure} />{/if}
+          {#if failure?.at === selected}<ErrorBlock title="The change was not saved" error={failure.error} />{/if}
           <div class="settings-footer">
             <span class="muted small">{count ? plural(count, "unsaved change") : ""}</span>
             <div class="btn-row">
@@ -153,7 +186,7 @@
     <section aria-labelledby={SEARCH_MODEL} hidden={selected !== SEARCH_MODEL}>
       <h2 id={SEARCH_MODEL} tabindex="-1">Search model</h2>
       <p class="muted">The model used for semantic search.</p>
-      <EmbeddingSettings {config} {reload} />
+      <EmbeddingSettings {config} {reload} bind:unsaved={modelChanges} />
     </section>
     {#if selected === ADVANCED}
       <section aria-labelledby={ADVANCED}>
@@ -162,7 +195,7 @@
         <form
           onsubmit={(event) => {
             event.preventDefault();
-            if (advancedReady) void save(unset ? { unset: [key.trim()] } : { set: { [key.trim()]: value } });
+            void saveAdvanced();
           }}
         >
           <div class="settings-fields">
@@ -200,7 +233,7 @@
               ><input type="checkbox" bind:checked={unset} /> Remove the saved value instead</label
             >
           </div>
-          {#if failure}<ErrorBlock title="The change was not saved" error={failure} />{/if}
+          {#if failure?.at === selected}<ErrorBlock title="The change was not saved" error={failure.error} />{/if}
           <div class="settings-footer">
             <div class="btn-row">
               <button aria-disabled={busy || !advancedReady}>{busy ? "Saving…" : "Save setting"}</button>
