@@ -788,7 +788,7 @@
   /* The bar other forms keep above the sections on a phone. */
   @media (width < 48rem) {
     .document-editor {
-      padding-block-end: 4.5rem;
+      padding-block-end: calc(var(--control-height) + 2 * var(--space-3));
     }
     .editor-actions {
       position: fixed;
