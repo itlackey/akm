@@ -43,6 +43,8 @@ export interface ConnectionDraft {
   name: string;
   endpoint: string;
   apiKey: string;
+  /** The model asked for when adding: it answers every name below that has no model of its own. */
+  model: string;
   models: ModelRowDraft[];
   contextLength: string;
   timeoutMs: string;
@@ -76,9 +78,10 @@ export function connectionDraft(name: string, entry: ConnectionEntry = {}): Conn
     name,
     endpoint: entry.endpoint ?? "",
     apiKey: entry.apiKey ?? "",
+    model: "",
     models: Object.entries(entry.models ?? {}).map(([alias, value]) => ({
       alias,
-      model: typeof value === "string" ? value : String(value.model ?? ""),
+      model: modelName(value),
       options: pretty(modelOptions(value)),
     })),
     contextLength: entry.contextLength === undefined ? "" : String(entry.contextLength),
@@ -88,7 +91,7 @@ export function connectionDraft(name: string, entry: ConnectionEntry = {}): Conn
     options: pretty(requestOptions(entry)),
   };
 }
-/** A new connection starts with the three aliases akm's own consumers look for. */
+/** A new connection starts with akm's three standard aliases, which `akm setup` also gives the one model it asks for. */
 export function newConnectionDraft(): ConnectionDraft {
   return {
     ...connectionDraft(""),
@@ -109,7 +112,7 @@ function parseObject(text: string): Record<string, unknown> | undefined {
 const blank = (row: ModelRowDraft) => !row.model.trim() && !row.options.trim();
 const whole = (text: string) => /^[0-9]+$/.test(text.trim()) && Number(text) > 0;
 
-/** What stops a draft being sent, by field: `name`, `endpoint`, `apiKey`, `models`, `model-{n}`, `modelOptions-{n}`, `contextLength`, `timeoutMs`, `concurrency`, `options`. */
+/** What stops a draft being sent, by field: `name`, `endpoint`, `apiKey`, `model`, `model-{n}`, `modelOptions-{n}`, `contextLength`, `timeoutMs`, `concurrency`, `options`. */
 export function connectionErrors(
   draft: ConnectionDraft,
   { existing, creating }: { existing: string[]; creating: boolean },
@@ -121,6 +124,7 @@ export function connectionErrors(
     else if (!NAME_PATTERN.test(name))
       errors.name = "Use lowercase letters, digits and hyphens, and don't start with “akm-”.";
     else if (existing.includes(name)) errors.name = `A connection named “${name}” already exists.`;
+    if (!draft.model.trim()) errors.model = "Enter the model name.";
   }
   try {
     const url = new URL(draft.endpoint.trim());
@@ -129,15 +133,16 @@ export function connectionErrors(
     errors.endpoint = "Enter a complete http or https URL.";
   }
   if (draft.apiKey.trim() && !draft.apiKey.trim().startsWith("$"))
-    errors.apiKey = "Enter a reference such as $OPENAI_API_KEY, not the key itself.";
+    errors.apiKey = "Enter the name of a variable, such as $OPENAI_API_KEY. The key itself is not saved here.";
   const seen = new Set<string>();
   draft.models.forEach((row, index) => {
-    if (blank(row)) return;
     const alias = row.alias.trim();
-    if (!alias) errors[`alias-${index}`] = "Enter an alias.";
+    // When adding, a name without a model is written with the one model asked for.
+    if (blank(row) && !(creating && alias)) return;
+    if (!alias) errors[`alias-${index}`] = "Enter a name.";
     else if (seen.has(alias)) errors[`alias-${index}`] = `“${alias}” is listed twice.`;
     seen.add(alias);
-    if (!row.model.trim()) errors[`model-${index}`] = "Enter the model name.";
+    if (!row.model.trim() && !creating) errors[`model-${index}`] = "Enter the model name.";
     if (parseObject(row.options) === undefined)
       errors[`modelOptions-${index}`] = "Request options must be a JSON object.";
   });
@@ -161,7 +166,16 @@ export function connectionErrors(
 /** How many things differ from the loaded draft, for "n unsaved changes". */
 export function connectionChanges(draft: ConnectionDraft, base: ConnectionDraft): number {
   let count = 0;
-  for (const key of ["name", "endpoint", "apiKey", "contextLength", "timeoutMs", "concurrency", "options"] as const)
+  for (const key of [
+    "name",
+    "endpoint",
+    "apiKey",
+    "model",
+    "contextLength",
+    "timeoutMs",
+    "concurrency",
+    "options",
+  ] as const)
     if (draft[key] !== base[key]) count++;
   if (draft.noTimeout !== base.noTimeout) count++;
   const rows = Math.max(draft.models.length, base.models.length);
@@ -182,11 +196,12 @@ export function connectionEntry(draft: ConnectionDraft, original: ConnectionEntr
   };
   if (draft.endpoint !== base.endpoint) set("endpoint", draft.endpoint.trim());
   if (draft.apiKey !== base.apiKey) set("apiKey", draft.apiKey.trim() || undefined);
-  if (!same(draft.models, base.models)) {
+  const model = draft.model.trim();
+  if (model || !same(draft.models, base.models)) {
     const models: Record<string, ModelEntry> = {};
     for (const row of draft.models) {
-      if (blank(row)) continue;
       const alias = row.alias.trim();
+      if (blank(row) && !(model && alias)) continue;
       const before = original.models?.[alias];
       const baseRow = base.models.find((r) => r.alias === alias);
       if (before !== undefined && baseRow && same(baseRow, { ...row, alias })) {
@@ -194,9 +209,12 @@ export function connectionEntry(draft: ConnectionDraft, original: ConnectionEntr
         continue;
       }
       const options = parseObject(row.options) ?? {};
+      const own = row.model.trim() || model;
       // Options added make a string model an object; options all cleared make it a plain string again.
-      models[alias] = Object.keys(options).length ? { model: row.model.trim(), ...options } : row.model.trim();
+      models[alias] = Object.keys(options).length ? { model: own, ...options } : own;
     }
+    // akm answers a name it does not find with the first model, so one name is enough.
+    if (model && !Object.keys(models).length) models.fast = model;
     set("models", Object.keys(models).length ? models : undefined);
   }
   if (draft.contextLength !== base.contextLength)
@@ -220,13 +238,20 @@ export function connectionChange(name: string, entry: ConnectionEntry) {
   return { name: name.trim(), entry };
 }
 
-/** "fast, balanced, reasoning and 2 more. Key from $OPENAI_API_KEY" for a list row. */
-export function connectionSummary(row: ConnectionEntry): string {
-  const aliases = Object.keys(row.models ?? {});
-  const models = aliases.length
-    ? `${aliases.slice(0, 3).join(", ")}${aliases.length > 3 ? ` and ${aliases.length - 3} more` : ""}`
-    : "No models";
-  return `${models}. ${row.apiKey ? `Key from ${row.apiKey}` : "No key"}`;
+const modelName = (value: ModelEntry) => (typeof value === "string" ? value : String(value.model ?? ""));
+
+/** The connection's models by name, each once, for its row in the list: "gpt-lab-mini and 2 more". */
+export function modelsSummary({ models }: ConnectionEntry): string {
+  const [first, ...more] = new Set(Object.values(models ?? {}).map(modelName));
+  return first ? `${first}${more.length ? ` and ${more.length} more` : ""}` : "None";
+}
+/** The connection's models as a table: the name akm asks for, the model, and its request options. */
+export function modelRows({ models }: ConnectionEntry): Array<{ alias: string; model: string; options: string }> {
+  return Object.entries(models ?? {}).map(([alias, value]) => ({
+    alias,
+    model: modelName(value),
+    options: optionsText(modelOptions(value)),
+  }));
 }
 
 /** The sentence under the intro, or a warning, for akm's default rule: the one named `default`, else the only one. */

@@ -163,8 +163,9 @@
       : "",
   );
   const active = $derived(
-    ["type", "bundle", "scope_user", "scope_agent", "scope_run", "scope_channel"].filter((key) => searchParams.get(key))
-      .length +
+    ["type", "bundle", "project", "scope_user", "scope_agent", "scope_run", "scope_channel"].filter((key) =>
+      searchParams.get(key),
+    ).length +
       (searchParams.get("belief") && searchParams.get("belief") !== "current" ? 1 : 0) +
       (searchParams.get("limit") && searchParams.get("limit") !== "50" ? 1 : 0),
   );
@@ -317,6 +318,7 @@
       type,
       belief,
       limit,
+      project: searchParams.get("project"),
       ...Object.fromEntries(Object.entries(scope).map(([key, value]) => ["scope_" + key, value])),
     }))
       if (value) next.set(key, value);
@@ -386,6 +388,7 @@
           type,
           belief,
           limit,
+          project: searchParams.get("project") ?? "",
           ...Object.fromEntries(Object.entries(scope).map(([key, value]) => ["scope_" + key, value])),
         },
         signal,
@@ -627,7 +630,6 @@
         after={assetSource(compared[1].asset)}
         beforeLabel={documentTitle(compared[0].asset)}
         afterLabel={documentTitle(compared[1].asset)}
-        comparing
       />{/if}
   {/if}
 {/snippet}
@@ -878,7 +880,7 @@
             result.hits.length,
             q ? "match" : "asset",
             q ? "matches" : "assets",
-          )}{/if}</span
+          )}{searchParams.get("project") ? ` in project ${searchParams.get("project")}` : ""}{/if}</span
       >
       <div>
         <a href={appHref(tabHref("misses"))}>Searches with no results</a>{#if !comparisonMode}<button

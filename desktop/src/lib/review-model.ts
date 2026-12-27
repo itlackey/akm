@@ -14,11 +14,23 @@ export const ageBands = {
   unknown: "Not recorded",
 };
 export const rejectionChoices = ["Wrong", "Stale", "Duplicate", "Style", "Other"];
-/** A concept's canonical parent, not a claim about its physical filesystem path. */
+/** The outcome classes a chart in Activity links to. */
+export const outcomeClasses: Record<string, string> = {
+  judge: "Accepted by the judge",
+  you: "Accepted by you",
+  unknown: "Accepted, decider not recorded",
+  rejected: "Rejected",
+  reverted: "Reverted",
+};
+/** The two parts of a ref: "personal//knowledge/laptops/recovery" is that asset in the bundle `personal`. */
+export function refParts(ref: string): { asset: string; bundle: string } {
+  const at = ref.indexOf("//");
+  return at < 0 ? { asset: ref, bundle: "" } : { asset: ref.slice(at + 2), bundle: ref.slice(0, at) };
+}
+/** Where an asset is kept, without its name: "knowledge/laptops in personal". */
 export function conceptLocation(ref: string): string {
-  const bundle = ref.indexOf("//"),
-    last = ref.lastIndexOf("/");
-  return last > bundle + 1 ? ref.slice(0, last) : bundle >= 0 ? ref.slice(0, bundle + 2) : ref;
+  const { asset, bundle } = refParts(ref);
+  return [asset.slice(0, Math.max(0, asset.lastIndexOf("/"))), bundle].filter(Boolean).join(" in ");
 }
 export function rejectionReason(choice: string, details: string): string {
   return [choice, details.trim()].filter(Boolean).join(": ");
@@ -34,7 +46,7 @@ export function proposalHref(id: string, query: URLSearchParams): string {
   params.delete("id");
   return `/review${id ? `/${encodeURIComponent(id)}` : ""}${params.size ? `?${params}` : ""}`;
 }
-/** Only in-app analytics locations can be an analytics return destination. */
+/** The page in Activity that a chart's link came from, when the address names one. */
 export function activityReturn(value: string | null): string | null {
   return value && /^\/activity\/insights(?:\?|$)/.test(value) ? value : null;
 }
@@ -56,26 +68,20 @@ export function proposalReason(p: ReviewProposal): string {
     (p.gateDecision?.judgeReason ?? "")
   );
 }
-const noCommitSaid: Record<string, string> = {
-  "not-git": "This bundle has no Git history.",
-  ignored: "Not saved to Git history, because .gitignore leaves these files out.",
-  "nothing-to-commit": "There was nothing new to save to Git history.",
-};
-/** What to tell a reviewer about the Git commit an accept made, as akm reports it; empty when akm reported none. */
-export function commitOutcome(value: unknown): string {
+/** What to say when an accept was not saved to Git history although it should have been; "" otherwise. */
+export function commitFailure(value: unknown): string {
   const commit = record(value);
-  if (commit.committed === true && typeof commit.sha === "string")
-    return `Saved to Git history as ${commit.sha.slice(0, 8)}.`;
-  if (commit.committed !== false) return "";
-  if (commit.reason === "failed")
-    return `Not saved to Git history: the commit failed (${text(commit.error, "no error given")}).`;
-  return noCommitSaid[String(commit.reason)] ?? `Not saved to Git history (${text(commit.reason, "no reason given")}).`;
+  return commit.committed === false && commit.reason === "failed"
+    ? `Not saved to Git history: ${text(commit.error, "the commit failed")}.`
+    : "";
 }
-/** The distinct commit outcomes of a batch accept, one sentence each. */
-export function batchCommitOutcome(result: { results?: Array<{ ok: boolean; commit?: unknown }> }): string {
-  return [...new Set((result.results ?? []).filter((r) => r.ok).map((r) => commitOutcome(r.commit)))]
-    .filter(Boolean)
-    .join(" ");
+/** What a reviewer has to know about accepted changes beyond that they were accepted, each said once. */
+export function acceptWarnings(receipts: unknown[]): string[] {
+  const said = receipts.map(record).flatMap((receipt) => {
+    const warnings = Array.isArray(receipt.warnings) ? receipt.warnings.map((warning) => text(warning, "")) : [];
+    return [...warnings, commitFailure(receipt.commit)];
+  });
+  return [...new Set(said.filter(Boolean))];
 }
 /** What each status is called. */
 export const changeStatus = (status: string): string =>
@@ -89,7 +95,7 @@ export function clip(value: string, max: number): string {
 
 /** What a decision attempt came to: nothing written, or written (with the refresh that followed, which may have failed). */
 export type DecisionOutcome<T> =
-  | { status: "failed"; error: string }
+  | { status: "failed"; error: unknown }
   | { status: "decided"; result: T; refreshError?: string };
 
 /**
@@ -104,8 +110,8 @@ export async function settleDecision<T>(
   let result: T;
   try {
     result = await write();
-  } catch (e) {
-    return { status: "failed", error: errorMessage(e) };
+  } catch (error) {
+    return { status: "failed", error };
   }
   try {
     await refresh(result);
@@ -200,18 +206,6 @@ export function batchOutcome(
   return { done, failed, selected: failed.map((f) => f.id) };
 }
 
-/** The one-line toast and last-decision text for a decision. */
-export function decisionVerb(action: string): string {
-  return { accept: "Accepted", reject: "Rejected", revert: "Reverted", reopen: "Reopened" }[action] ?? "Decided";
-}
-
-/** What the reviewer decided last in this session, kept so Undo… and Reopen… stay reachable after the queue moves on. */
-export interface LastDecision {
-  action: string;
-  id: string;
-  ref: string;
-  title: string;
-  revertable: boolean;
-  /** What an accept saved to Git history, when it did. */
-  commit?: string;
-}
+/** How a toast names what was done: "restore laptop accepted". */
+export const decided = { accept: "accepted", reject: "rejected", revert: "reverted", reopen: "waiting again" };
+export type Decision = keyof typeof decided;

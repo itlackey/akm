@@ -204,6 +204,31 @@ describe("proposal writes", () => {
     await expectUsage(() => proposals.reopen({ id: other }));
   });
 
+  test("an accepted change still shows what it changed, from the texts recorded at its accept", async () => {
+    await seed();
+    const notes = path.join(ctx.storage.stashDir, "knowledge", "notes.md");
+    const original = fs.readFileSync(notes, "utf8");
+    const edit = propose("knowledge/notes", NOTES_REWRITE);
+    const added = propose("lessons/rg");
+    await proposals.accept({ id: edit });
+    await proposals.accept({ id: added });
+
+    const written = fs.readFileSync(notes, "utf8");
+    expect(written).not.toBe(original);
+    const accepted = await out(proposals.get({ id: edit }));
+    expect(accepted.diff).toMatchObject({ isNew: false, before: original, after: written, redacted: false });
+    expect(accepted.diff.unified).toContain("-# Notes");
+    expect(accepted.diff.unified).toContain("+Rewritten by a proposal.");
+    expect(accepted.proposal.backupContent).toBeUndefined();
+    const created = (await out(proposals.get({ id: added }))).diff;
+    expect(created).toMatchObject({ isNew: true, before: null });
+    expect(created.after).toContain("Prefer rg over grep.");
+
+    // A later edit or the revert changes the file, never what the accept is shown to have done.
+    await proposals.revert({ id: edit });
+    expect((await out(proposals.get({ id: edit }))).diff).toMatchObject({ before: original, after: written });
+  });
+
   test("batch reject records one reason for each proposal and reports each outcome", async () => {
     await seed();
     const first = propose("lessons/one");

@@ -52,6 +52,10 @@ const byText: Array<[RegExp, Said]> = [
       action: "Search the library",
     },
   ],
+  [
+    /^asset content changed after proposal \S+ was accepted/,
+    { message: "The asset was changed again after this change was accepted. Reverting would lose the newer text." },
+  ],
   [/^No matching stash assets/, { message: "No assets match. Try other words." }],
   [/no search index for this library/i, noIndex],
   [/^(akm has no state database yet|The state database is absent)/, { message: "akm has not recorded anything yet." }],

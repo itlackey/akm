@@ -318,7 +318,7 @@ export interface Proposal {
   gateDecision?: ProposalGateDecision;
   /** The negative feedback that supplied this proposal's exact fix (`akm feedback --replace`), for the reviewer. */
   feedback?: ProposalFeedbackFix;
-  /** The target's content before promotion (absent for new assets), for revert. Never shown. */
+  /** The target's content before promotion (absent for new assets), for revert and for the diff of what was accepted. */
   backupContent?: string;
   /** Exactly where the accepted content went (the bundle and the asset's ref), and its hash; prevents cross-target revert. */
   acceptedTarget?: { bundle: string; ref: string; contentHash: string };

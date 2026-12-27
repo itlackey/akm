@@ -6,14 +6,11 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { api, apiPost, type GetResult, type ApiError, appHref } from "./client";
+  import { api, apiPost, type GetResult, appHref } from "./client";
   import { navigate } from "./navigation";
-  import LibraryAsset from "./LibraryAsset.svelte";
-  import ProjectAssets from "./ProjectAssets.svelte";
   import ProjectForm from "./ProjectForm.svelte";
   import ProjectList from "./ProjectList.svelte";
   import ProjectOverview from "./ProjectOverview.svelte";
-  import Crumbs from "./ui/Crumbs.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -25,10 +22,10 @@
   let { name = "", sub = "", query }: { name?: string; sub?: string; query: URLSearchParams } = $props();
 
   let config = $state<GetResult<"/config"> | null>(null);
-  let loadError = $state(""),
+  let loadError = $state<unknown>(null),
     loading = $state(true),
     busy = $state(false),
-    failure = $state(""),
+    failure = $state<unknown>(null),
     root = $state<HTMLElement>();
 
   const rows = $derived(projectRows(config?.config.projects, config?.localProjects ?? []));
@@ -39,14 +36,19 @@
   const enc = encodeURIComponent;
   const all = { label: "Projects", href: appHref("/projects") };
   const own = $derived({ label: name, href: appHref(`/projects/${enc(name)}`) });
+  // The title and the way back do not wait for the config, so they keep their place when it arrives.
+  const heading = $derived({
+    title: adding ? "Add a project" : !name ? "Projects" : sub ? `Edit ${name}` : name,
+    crumbs: adding ? [all] : !name ? [] : sub ? [all, own] : [all],
+  });
 
   async function load() {
     loading = true;
-    loadError = "";
+    loadError = null;
     try {
       config = await api("/config");
     } catch (cause) {
-      loadError = (cause as Error).message;
+      loadError = cause;
     } finally {
       loading = false;
     }
@@ -55,22 +57,26 @@
     void load();
     void refreshBundles(true).catch(() => {});
   });
-  // Moving between list, overview, assets and form puts keyboard focus on the new heading.
+  // Moving between list, overview and form puts keyboard focus on the new heading, or on the filters a link asked for.
   $effect(() => {
     void view;
     void name;
-    if (!loading) void tick().then(() => root?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true }));
+    const filters = location.hash === "#filters";
+    if (!loading)
+      void tick().then(() =>
+        root?.querySelector<HTMLElement>(filters ? "#filters input" : "h1")?.focus({ preventScroll: !filters }),
+      );
   });
 
   async function write(body: ReturnType<typeof projectChange>) {
     busy = true;
-    failure = "";
+    failure = null;
     try {
       const result = await apiPost("/config/projects", body);
       await load();
       return result.saved !== false ? "saved" : "unchanged";
     } catch (cause) {
-      failure = (cause as ApiError).message;
+      failure = cause;
       return "failed";
     } finally {
       busy = false;
@@ -108,31 +114,21 @@
   // A page of a project that was renamed in this session opens the new name instead.
   $effect(() => {
     const renamed = name && !loading && !row ? workspace.renamedProjects[name] : "";
-    if (renamed)
-      void navigate(
-        sub === "assets" || sub === "asset"
-          ? `/projects/${enc(renamed)}/${sub}${query.size ? `?${query}` : ""}`
-          : `/projects/${enc(renamed)}`,
-        true,
-      );
+    if (renamed) void navigate(`/projects/${enc(renamed)}`, true);
   });
-  const returnTo = $derived(query.get("returnTo") || `/projects/${enc(name)}/assets`);
-  const assetRef = $derived(query.get("ref") ?? "");
-  // The way the reader was reached, so the crumbs are the same for every asset: the bundle only when the list was one.
-  const assetBundle = $derived(new URLSearchParams(returnTo.split("?")[1] ?? "").get("bundle") ?? "");
 </script>
 
 <div class="projects" bind:this={root}>
   {#if loading && !config}
-    <PageHeader title={name || "Projects"} />
+    <PageHeader {...heading} />
     <Loading label="Loading projects…" />
   {:else if loadError && !config}
-    <PageHeader title={name || "Projects"} />
+    <PageHeader {...heading} />
     <ErrorBlock title="Projects could not load" error={loadError} retry={load} />
   {:else if view === "list"}
-    <ProjectList projects={rows} warnings={config?.projectWarnings ?? []} configPath={config?.path ?? ""} />
+    <ProjectList projects={rows} warnings={config?.projectWarnings ?? []} />
   {:else if view === "add"}
-    <PageHeader title="Add a project" crumbs={[all]} />
+    <PageHeader {...heading} />
     <ProjectForm
       original={null}
       bundles={bundleInfo}
@@ -148,7 +144,7 @@
     <PageHeader title="Project not found" crumbs={[all]} />
     <Empty text={`There is no project named “${name}”. It may have been renamed or removed.`} />
   {:else if row && view === "edit"}
-    <PageHeader title={`Edit ${row.name}`} crumbs={[all, own]} />
+    <PageHeader {...heading} />
     {#key row.name}<ProjectForm
         original={row}
         bundles={bundleInfo}
@@ -160,19 +156,13 @@
         save={(body, saved) => save(body, saved)}
         {remove}
       />{/key}
-  {:else if row && view === "assets"}
-    {#key row.name + "|" + query}<ProjectAssets {row} {query} />{/key}
-  {:else if row && view === "asset"}
-    <Crumbs crumbs={[all, own, { label: assetBundle || "Assets", href: appHref(returnTo) }]} />
-    {#key assetRef}<LibraryAsset
-        ref={assetRef}
-        query={new URLSearchParams()}
-        {returnTo}
-        bundles={workspace.bundles}
-        mode="search"
-        hideBack
-      />{/key}
   {:else if row}
-    <ProjectOverview {row} bundles={workspace.bundles} />
+    <ProjectOverview {row} />
   {/if}
 </div>
+
+<style>
+  .projects {
+    max-inline-size: var(--reading-max);
+  }
+</style>

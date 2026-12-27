@@ -43,8 +43,9 @@ Until there is a library, the app opens on Setup, and the sections that need a l
   Environment files and secrets open masked; use **Show / Hide** to read them.
   Create, edit and delete them directly; values and edits stay in memory only,
   never in retained drafts. Leaving unsaved edits asks before discarding them.
-- **Review:** inspect suggested changes and evidence; accept, reject, reopen,
-  or revert when AKM supports it. Batch decisions retain individual outcomes.
+- **Review:** read a suggested change and why akm suggested it, then accept or reject it; the next one opens by
+  itself. Replacing an asset and rejecting can be undone from the message that follows. Recent decisions shows who
+  decided and what each change did, and can revert or reopen it. Batch decisions keep each outcome.
 - **Activity:** Health lists what needs attention, each with its next step, and
   folds the checks that pass. Runs is one list of every task, workflow and
   improve run, and each opens on its own page: what failed in words, its output,

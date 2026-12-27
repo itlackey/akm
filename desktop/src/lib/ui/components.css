@@ -317,6 +317,7 @@
   }
 
   .field-label {
+    padding: 0;
     font-size: var(--text-s);
     font-weight: var(--weight-medium);
   }
@@ -467,33 +468,42 @@
     list-style: none;
   }
 
-  /* ---- diff: side by side (two scrolling panes) or inline (one). Rows are one line high so the panes stay in step. ---- */
+  /* ---- diff: inline, or two versions side by side. Long lines wrap in both. ---- */
   .diff-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
-    margin: 0 0 var(--space-3);
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    min-block-size: var(--control-height-small);
+    margin-block-end: var(--space-2);
   }
 
+  /* Both panes lie on the rows of one grid, so a line that wraps in one keeps the other in step. */
   .sbs {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--space-3);
-    @media (width < 48rem) {
-      grid-template-columns: minmax(0, 1fr);
-    }
+    column-gap: var(--space-3);
+  }
+
+  .sbs-pane {
+    display: grid;
+    grid-row: span var(--rows);
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sbs-head {
-    padding: var(--space-1) var(--space-4);
+    padding: var(--space-1) var(--space-3);
+    border-block-end: 1px solid var(--border);
     color: var(--muted);
-    font-weight: var(--weight-medium);
+    font: var(--weight-medium) var(--text-s) / var(--leading) var(--font);
   }
 
   .dcol,
+  .sbs-pane,
   pre.diff {
-    overflow-x: auto;
+    overflow: hidden;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
@@ -501,22 +511,18 @@
   }
 
   pre.diff {
+    margin: 0;
     padding: var(--space-2) 0;
-  }
-
-  .dcol-body {
-    min-inline-size: max-content;
-    padding: var(--space-1) 0;
   }
 
   .drow {
     display: flex;
     min-block-size: 1.5em;
-    white-space: pre;
+    white-space: pre-wrap;
     tab-size: 4;
     & .ln {
       flex: none;
-      inline-size: calc(5ch + var(--space-3));
+      inline-size: calc(4ch + var(--space-3));
       padding: 0 var(--space-2) 0 var(--space-1);
       color: var(--muted);
       text-align: end;
@@ -530,7 +536,9 @@
     }
     & .code {
       flex: 1;
+      min-inline-size: 0;
       padding-inline-end: var(--space-4);
+      overflow-wrap: anywhere;
     }
     & .w {
       border-radius: var(--radius-xs);
@@ -562,27 +570,21 @@
     }
     &.gap {
       align-items: center;
-      padding: 0 var(--space-4);
-      background: var(--hunk-bg);
+      padding: var(--space-1) var(--space-3);
+      background: var(--surface-2);
     }
   }
 
-  /* Inline has one pane, so prose wraps in place; side by side keeps `pre` so its two panes stay in step. */
-  .dcol.inline {
-    & .dcol-body {
-      min-inline-size: 0;
-    }
-    & .drow {
-      white-space: pre-wrap;
-    }
-    & .drow .code {
-      min-inline-size: 0;
-      overflow-wrap: anywhere;
+  /* A phone has no room for both numbers of a line: the new one stays. */
+  @media (width < 48rem) {
+    .dcol .ln:has(+ .ln) {
+      display: none;
     }
   }
 
   .gap-label {
     color: var(--muted);
+    font: var(--text-s) / var(--leading) var(--font);
   }
 
   .gap-btn {
@@ -591,17 +593,18 @@
     border: 0;
     background: transparent;
     color: var(--link);
-    text-decoration: underline;
+    font: var(--text-s) / var(--leading) var(--font);
     &:hover:not(:disabled) {
       background: transparent;
+      text-decoration: underline;
     }
   }
 
   .dl {
     display: block;
-    min-inline-size: max-content;
     padding: 0 var(--space-4);
-    white-space: pre;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
     &.add {
       background: var(--ok-bg);
       color: var(--ok);
@@ -620,7 +623,7 @@
   }
 
   /* A scroller clips a ring outside it, so its own is drawn inside. */
-  :is(.dcol, .table-wrap, pre.code, pre.diff):focus-visible {
+  :is(.table-wrap, pre.code):focus-visible {
     outline-offset: -2px;
   }
 }
