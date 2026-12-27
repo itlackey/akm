@@ -11,8 +11,9 @@ import { getCacheDir } from "../core/paths";
 import { resolveWritable } from "../core/write-source";
 import { gitBundleCheckout } from "../sources/providers/entry-content";
 import { pullTargetOf } from "../sources/providers/git-checkout";
+import { publishesCommits } from "../sources/providers/git-policy";
 import { fetchBundle, GitStashPushError, pushBundle } from "../sources/providers/git-pull";
-import { readBundleGitStatus } from "../sources/providers/git-read";
+import { readBundleGitStatus, readUncommittedFiles } from "../sources/providers/git-read";
 
 function selectedBundle(selector?: string) {
   const config = loadConfig();
@@ -35,7 +36,10 @@ function checkout(selector?: string) {
     root && (type === "filesystem" ? isGitBackedStash(root) && root : findGitRepoRoot(root, getCacheDir()));
   if (!repoDir) throw new UsageError(`Bundle "${name}" has no Git checkout.`);
   const writable = resolveWritable(source);
-  return { target: { name, repoDir, writable }, remote: () => pullTargetOf(repoDir, writable, source) };
+  return {
+    target: { name, repoDir, contentRoot: root, writable },
+    remote: () => pullTargetOf(repoDir, writable, source),
+  };
 }
 
 export async function status(input: { bundle?: string; fetch?: boolean } = {}) {
@@ -46,7 +50,15 @@ export async function status(input: { bundle?: string; fetch?: boolean } = {}) {
   }
   const git = await readBundleGitStatus(target.repoDir);
   if (!git) throw new UsageError(`Cannot read Git checkout for "${target.name}".`);
-  return { name: target.name, path: target.repoDir, ...git, changes: listGitChangedPaths(target.repoDir) };
+  return {
+    name: target.name,
+    path: target.repoDir,
+    ...git,
+    ...readUncommittedFiles(target),
+    // Whether `commit` also pushes what it records.
+    publishes: publishesCommits(target.repoDir, target.writable),
+    changes: listGitChangedPaths(target.repoDir),
+  };
 }
 
 export async function pull(input: { bundle?: string; merge?: boolean } = {}) {

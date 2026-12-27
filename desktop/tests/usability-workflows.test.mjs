@@ -57,10 +57,13 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await workspace.getByRole("button", { name: "Copy to…", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Copy restore-laptop.md" });
       await expect(dialog.getByRole("tree", { name: "Folders" })).toBeVisible();
-      await Promise.all([
-        answered(page, "/api/desktop/files/copy"),
-        dialog.getByRole("button", { name: "Copy here", exact: true }).click(),
-      ]);
+      // Nothing is left to try where the original is, under its own name.
+      const copy = dialog.getByRole("button", { name: "Copy here", exact: true });
+      await expect(copy).toHaveAttribute("aria-disabled", "true");
+      await expect(dialog.getByRole("status")).toHaveText("It is in personal/knowledge now.");
+      // A name that is taken is akm's to refuse, and the refusal stays in the dialog.
+      await dialog.getByLabel("Name of the copy").fill("review-example.md");
+      await Promise.all([answered(page, "/api/desktop/files/copy"), copy.click()]);
       await expect(dialog.getByRole("alert")).toBeVisible();
       assert.equal(await readFile(app.documentPath, "utf8"), original);
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -72,7 +75,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await workspace.getByRole("link", { name: "Edit", exact: true }).click();
     const draft = `${original}\nUnsaved review fixture.\n`;
     await editor.type("Unsaved review fixture.");
-    const status = workspace.locator(".editor-status").getByRole("status");
+    const status = workspace.locator(".editor-status");
     await expect(status).toContainText("Unsaved changes");
     // Session-only draft survives a renderer reload; no live source writes.
     await page.reload();
@@ -88,7 +91,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await expect(workspace.getByRole("heading", { name: "Restore a laptop" })).toBeFocused();
     await expect(workspace.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();
     assert.equal(await readFile(app.documentPath, "utf8"), original);
-    await workspace.getByRole("link", { name: "Back to file", exact: true }).click();
+    await workspace.getByRole("link", { name: "Cancel", exact: true }).click();
     await expect(workspace.locator(".document-body")).toContainText("Verify the checksum");
     await expect(page).toHaveURL(/\/library\/files\?/);
     await page.getByRole("link", { name: "Back to the asset", exact: true }).click();
@@ -274,13 +277,19 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
   await t.test("phone keyboard: Files reads in focus order, the folder drawer hands focus back", async () => {
     await navigate("/library/files?bundle=personal&path=knowledge");
     await expect(page.locator(".file-breadcrumbs")).toBeVisible();
-    const bar = await tabStops(page, ".files-location");
-    assert.ok(bar.length >= 3, `the location bar has its controls in the tab order (${bar.length})`);
-    assert.deepEqual(
-      bar.filter((stop) => stop.moved).map((stop) => `${stop.name}: ${stop.moved}`),
-      [],
-      "Files on a phone: focus order is reading order across the location bar",
-    );
+    // Folders and the way back; then Create asset, New folder, the filter and Search this bundle.
+    for (const [name, controls] of [
+      [".files-location", 2],
+      [".folder-bar", 4],
+    ]) {
+      const bar = await tabStops(page, name);
+      assert.ok(bar.length >= controls, `${name} has its controls in the tab order (${bar.length})`);
+      assert.deepEqual(
+        bar.filter((stop) => stop.moved).map((stop) => `${stop.name}: ${stop.moved}`),
+        [],
+        `Files on a phone: focus order is reading order across ${name}`,
+      );
+    }
     const folders = page.getByRole("button", { name: "Folders", exact: true });
     const drawer = page.locator(".files-workspace");
     await folders.focus();
@@ -308,7 +317,10 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       window.folderStates = [];
       new MutationObserver(() => {
         const section = document.querySelector(".folder-content");
-        if (section?.querySelector("h1")?.textContent === "empty-folder" && section.querySelector(".folder-table"))
+        if (
+          section?.querySelector(".folder-title")?.textContent === "empty-folder" &&
+          section.querySelector(".folder-table")
+        )
           window.folderStates.push(section.textContent.replace(/\s+/g, " ").trim());
       }).observe(document.body, { childList: true, subtree: true, characterData: true });
     });
@@ -437,25 +449,29 @@ test("Files by keyboard: rename, move, new folder, properties and commit are rea
     // New folder: a button, a named field, Enter creates it.
     await page.getByRole("button", { name: "New folder", exact: true }).focus();
     await page.keyboard.press("Enter");
-    const folder = page.getByRole("textbox", { name: "Name of the new folder" });
+    const folder = page.getByRole("dialog", { name: "New folder" }).getByRole("textbox", { name: "Name" });
     await expect(folder).toBeFocused();
     await folder.fill("drafts");
     await Promise.all([answered(page, "/api/desktop/files/folder"), page.keyboard.press("Enter")]);
     await expect(page.getByRole("row", { name: /^drafts/ })).toBeVisible();
-    // Commit announces what it did.
-    const header = page.getByRole("region", { name: "Git for personal" });
-    await header.getByRole("button", { name: "Commit" }).focus();
+    // Commit opens its list, Enter in the message commits, and the result is announced.
+    await page.getByRole("button", { name: /^Commit \d+ files?…$/ }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: /^Commit changes/ }).getByLabel("Message")).toBeFocused();
     await Promise.all([answered(page, "/api/bundles/commit"), page.keyboard.press("Enter")]);
-    await expect(header.getByRole("status")).toContainText("Committed");
+    await expect(page.getByRole("status").filter({ hasText: /files? committed/ })).toBeVisible();
     await accessible("files after the operations");
-    // Properties: the fields and the Text switch are reachable by keyboard; a change is applied through akm.
+    // Properties: the line above the document, its fields and the text of the file are reachable by keyboard; a change is applied through akm.
     await go(page, `/library/edit?${new URLSearchParams({ ref: app.refs.memory })}`);
-    const description = page.getByLabel(/^description/);
+    await page.getByRole("button", { name: /^Properties, / }).focus();
+    await page.keyboard.press("Enter");
+    await accessible("properties fields");
+    const description = page.getByRole("textbox", { name: "Description" });
     await description.focus();
     await page.keyboard.press("Control+a");
     await page.keyboard.type("Edited from the keyboard");
     await page.keyboard.press("Tab");
-    await page.getByRole("button", { name: "Text", exact: true }).focus();
+    await page.getByRole("button", { name: "Edit as text", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("textbox", { name: "Markdown, with its properties" })).toHaveValue(
       /description: Edited from the keyboard/,

@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { onMount, onDestroy, tick } from "svelte";
+  import { onMount, onDestroy, tick, untrack } from "svelte";
   import { beforeNavigate } from "$app/navigation";
   import { apiPost, saveContent } from "./client";
   import { navigate } from "./navigation";
@@ -20,6 +20,7 @@
     file = "",
     type = "env",
     creating = false,
+    named = "",
     bundles = [],
     onSaved,
     onCancel,
@@ -28,11 +29,13 @@
     file?: string;
     type?: "env" | "secret";
     creating?: boolean;
+    /** The name the person already gave the new file. */
+    named?: string;
     bundles?: Bundle[];
     onSaved?: (result: SensitiveWriteResult) => void | Promise<void>;
     onCancel?: () => void;
   } = $props();
-  let name = $state(""),
+  let name = $state(untrack(() => named)),
     content = $state(""),
     original = "",
     revision = "",
@@ -148,7 +151,7 @@
 
 <section class="sensitive-editor" aria-label={creating ? `Create ${noun}` : `Edit ${noun}`}>
   <PageHeader level={2} title={creating ? `New ${noun}` : `Edit ${file.split("/").at(-1)}`}
-    >Nothing is kept until you save.</PageHeader
+    >Unsaved text is lost if you leave this page.</PageHeader
   >
   {#if error}<ErrorBlock title={loaded ? "The file was not saved" : "The file could not open"} {error} />{/if}
   {#if loaded}<form
@@ -186,11 +189,11 @@
           autocapitalize="off"></textarea></label
       >
       <footer>
-        <span class="muted small" role="status">{dirty ? "Unsaved changes" : "No unsaved changes"}</span>
+        <span class="muted" role="status">{dirty ? "Unsaved changes" : ""}</span>
         <div class="btn-row">
           <button type="button" class="btn-secondary" disabled={busy} onclick={cancel}>Cancel</button><button
             disabled={busy || !bundle || (creating ? !name.trim() : !dirty)}
-            >{busy ? "Saving…" : creating ? "Create file" : "Save changes"}</button
+            >{busy ? "Saving…" : creating ? `Create ${noun}` : "Save changes"}</button
           >
         </div>
       </footer>
@@ -222,7 +225,7 @@
   }
   .sensitive-editor textarea {
     font-family: var(--mono);
-    min-height: 320px;
+    min-height: 25vh;
     resize: vertical;
     line-height: var(--leading);
   }

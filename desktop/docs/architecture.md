@@ -165,9 +165,13 @@ the app stops the child server. Navigation never resizes its window.
   AKM (one directory per request); `FileTree` draws them for the Files view and for the folder
   picker; `FileMenu` is the one menu (right-click, the menu key, the row's button), built from
   AKM's verdicts; `FileDialog` asks once for a move, a copy, a drop or a delete. Drag has a
-  keyboard form in Move to…. A rename is inline. The properties block reads the file's frontmatter
-  through `documents.frontmatter`, the editor's fields apply changes through
-  `documents.applyFrontmatter`, and Save runs `documents.check` on the text it will write.
+  keyboard form in Move to…. A rename is inline. `CreateAsset` is the one form that makes an asset.
+  `CommitDialog` lists what `bundles.status` says a commit would take, read as it opens.
+- The properties block reads the file's frontmatter through `documents.frontmatter`, and the editor's
+  fields apply changes through `documents.applyFrontmatter`. A field makes the draft unsaved on its first
+  keystroke; the change is sent a moment later, one request at a time, and only the frontmatter is taken
+  from the answer, so text typed meanwhile stays. Save waits for them, is stopped by one AKM refuses, and
+  runs `documents.check` on the text it will write.
 
 - The compact top bar holds Home, Library, Review, Activity and Settings. Each is a page
   route, so a view is addressable and reloads where it was; the bar returns to where a

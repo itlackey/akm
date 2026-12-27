@@ -56,7 +56,15 @@
   function sourceBox(event: Event) {
     if (event.target instanceof HTMLTextAreaElement && editor) onChange(editor.doc.text);
   }
+  let arrow = false;
+  /** aragonite does not scroll to a list item, or on a phone to any block, that an arrow key takes the caret to. */
+  function keepInView({ target }: FocusEvent) {
+    // A block taller than that is scrolled line by line as the caret moves in it.
+    if (arrow && target instanceof HTMLElement && target.offsetHeight < innerHeight / 2)
+      target.scrollIntoView({ block: "nearest" });
+  }
   async function key(event: KeyboardEvent) {
+    arrow = event.key.startsWith("Arrow");
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
     event.preventDefault();
     // Losing the focus is what writes a diagram's source to the document.
@@ -67,7 +75,14 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -- the editor inside takes the focus; this only hears its keys. -->
-<div class="markdown-editor" inert={disabled} onkeydowncapture={key} oninput={sourceBox}>
+<div
+  class="markdown-editor"
+  inert={disabled}
+  onkeydowncapture={key}
+  onpointerdowncapture={() => (arrow = false)}
+  onfocusin={keepInView}
+  oninput={sourceBox}
+>
   <div class="find-bar" bind:this={findBar}></div>
   <Editor
     bind:this={editor}

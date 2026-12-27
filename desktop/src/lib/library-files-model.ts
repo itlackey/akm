@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { GetResult, PostResult } from "./client";
+import { plural } from "./format.ts";
 
 export type FileListing = GetResult<"/bundles/files">;
 export type FileEntry = FileListing["entries"][number];
@@ -94,10 +95,36 @@ export function treeNodes(bundles: string[], listings: Map<string, FileListing>,
   return result;
 }
 
-/** What akm's verdict for a new file here names on the button: the type akm gives the folder, or a plain file. */
-export function newFileLabel(newFile: FileListing["newFile"] | undefined): string {
-  if (newFile?.through === "protected-editor") return newFile.type === "secret" ? "New secret" : "New environment file";
-  return newFile?.type ? `New ${newFile.type}` : "New file";
+/** The types "Create asset" offers, in the order of the list: the ones a person writes. akm makes the others itself, and a skill is a folder. */
+export const assetTypes: { type: string; label: string }[] = [
+  { type: "knowledge", label: "Knowledge" },
+  { type: "memory", label: "Memory" },
+  { type: "lesson", label: "Lesson" },
+  { type: "fact", label: "Fact" },
+  { type: "rule", label: "Rule" },
+  { type: "instruction", label: "Instruction" },
+  { type: "command", label: "Command" },
+  { type: "agent", label: "Agent" },
+  { type: "workflow", label: "Workflow" },
+  { type: "task", label: "Task" },
+  { type: "script", label: "Script" },
+  { type: "env", label: "Environment file" },
+  { type: "secret", label: "Secret" },
+];
+
+/** What a commit of the bundle would take now, as akm lists it. */
+export type Uncommitted = GetResult<"/bundles/status">;
+
+/** The message a commit starts with: "Add knowledge/note.md", "Delete 3 files", "Update 39 files". */
+export function commitMessage({
+  uncommitted,
+  uncommittedFiles,
+}: Pick<Uncommitted, "uncommitted" | "uncommittedFiles">) {
+  const kinds = new Set(uncommittedFiles.map((file) => file.change));
+  const verb = kinds.size > 1 ? "Update" : kinds.has("added") ? "Add" : kinds.has("deleted") ? "Delete" : "Update";
+  return uncommitted === 1
+    ? `${verb} ${uncommittedFiles[0].path}`
+    : `${verb} ${plural(uncommitted ?? uncommittedFiles.length, "file")}`;
 }
 
 /** Where a path goes when the folder `from` is renamed or moved to `to`; null when the path is not inside `from`. */
@@ -106,8 +133,10 @@ export function followMove(path: string, from: string, to: string): string | nul
   return path.startsWith(`${from}/`) ? to + path.slice(from.length) : null;
 }
 
-export function createSensitiveHref(kind: string, bundle: string, path: string): string {
-  return `/library/new-sensitive?${new URLSearchParams({ kind, bundle, returnTo: filesHref({ bundle, path }) })}`;
+export function createSensitiveHref(kind: string, bundle: string, path: string, name = ""): string {
+  const query = new URLSearchParams({ kind, bundle, returnTo: filesHref({ bundle, path }) });
+  if (name) query.set("name", name);
+  return `/library/new-sensitive?${query}`;
 }
 
 /** A file operation that asks first: a move or copy to a folder, a drop onto a folder, or a delete. */

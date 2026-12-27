@@ -58,6 +58,8 @@
   function dismiss() {
     if (busy) return;
     open = false;
+    // Closed here and not by the effect: a caller may remove the dialog now, and a removed one gives no focus back.
+    dialog.close();
     oncancel?.();
   }
   async function submit(event: SubmitEvent) {

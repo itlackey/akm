@@ -12,14 +12,19 @@
  * a slow repository stalls only its own request, not the server.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { execFileChild } from "../../core/children";
 import { isGitBackedStash } from "../../core/git-path-safety";
 import { gitEnvironment } from "../../core/git-run";
+import type { GitTarget } from "./git-policy";
 import { pathsSyncWouldCommit } from "./git-stash";
 
 const GIT_TIMEOUT_MS = 10_000;
 /** Paths listed per commit; `pathCount` still counts them all. */
 const PATHS_PER_COMMIT = 50;
+/** Files listed by {@link readUncommittedFiles}; `uncommitted` still counts them all. */
+const UNCOMMITTED_LISTED = 500;
 
 /**
  * A failed command keeps why: the first line of git's message, "timed out" or "git not found". `quiet` is a failure
@@ -92,7 +97,7 @@ export async function readBundleGitStatus(repoDir: string): Promise<BundleGitSta
   const name = branch.ok ? branch.out.trim() : "";
   const tracked = name ? await git(repoDir, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${name}`]) : undefined;
   const upstream = tracked?.ok ? `origin/${name}` : null;
-  const syncing = pathsSyncWouldCommit(repoDir);
+  const syncing = pathsSyncWouldCommit({ repoDir });
   // `git status` runs again only when listing the changes failed, for git's own message.
   const status = syncing.ok ? undefined : await git(repoDir, ["status", "--porcelain"]);
   let error: string | null = status && !status.ok ? status.error : !branch.ok && !branch.quiet ? branch.error : null;
@@ -117,6 +122,34 @@ export async function readBundleGitStatus(repoDir: string): Promise<BundleGitSta
     uncommitted: syncing.ok ? syncing.paths.length : null,
     lastCommit: sha && time ? { sha, time, subject: subject ?? "" } : null,
   };
+}
+
+/** What committing a file now would record: a new one, a change to one, or its removal. A moved file is one of each. */
+export interface UncommittedFile {
+  path: string;
+  change: "added" | "modified" | "deleted";
+}
+
+/** The files `akm sync` of this target would commit now, by path, with how many there are (`null`: git could not list them). */
+export function readUncommittedFiles(target: GitTarget): {
+  uncommitted: number | null;
+  uncommittedFiles: UncommittedFile[];
+} {
+  const { paths, added, ok } = pathsSyncWouldCommit(target);
+  const listed = [...paths].sort().slice(0, UNCOMMITTED_LISTED);
+  return {
+    uncommitted: ok ? paths.length : null,
+    uncommittedFiles: listed.map((file) => ({ path: file, change: changeOf(target.repoDir, file, added) })),
+  };
+}
+
+function changeOf(repoDir: string, file: string, added: ReadonlySet<string>): UncommittedFile["change"] {
+  try {
+    fs.lstatSync(path.join(repoDir, file));
+  } catch {
+    return "deleted"; // also when a parent folder became a file
+  }
+  return added.has(file) ? "added" : "modified";
 }
 
 export interface StashCommit extends GitCommitSummary {

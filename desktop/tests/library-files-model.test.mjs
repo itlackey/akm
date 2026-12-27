@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ancestorPaths,
+  commitMessage,
   directoryKey,
   filesHref,
   followMove,
-  newFileLabel,
   parentPath,
   parseFilesHref,
   treeNodes,
@@ -108,8 +108,16 @@ test("a moved path is followed inside the moved folder and nowhere else", () => 
   assert.equal(followMove("notes/x.md", "skills/a", "archive/a"), null);
 });
 
-test("the button names the type akm gives the folder, and a plain file when it gives none", () => {
-  assert.equal(newFileLabel({ allowed: true, type: "lesson" }), "New lesson");
-  assert.equal(newFileLabel({ allowed: true, type: null }), "New file");
-  assert.equal(newFileLabel(undefined), "New file");
+test("a commit starts with a message that says what it records", () => {
+  const message = (...files) =>
+    commitMessage({ uncommitted: files.length, uncommittedFiles: files.map(([path, change]) => ({ path, change })) });
+  assert.equal(message(["knowledge/note.md", "added"]), "Add knowledge/note.md");
+  assert.equal(message(["knowledge/note.md", "modified"]), "Update knowledge/note.md");
+  assert.equal(message(["a.md", "deleted"], ["b.md", "deleted"]), "Delete 2 files");
+  assert.equal(message(["a.md", "added"], ["b.md", "deleted"]), "Update 2 files");
+  // akm lists the first 500 and counts them all.
+  assert.equal(
+    commitMessage({ uncommitted: 501, uncommittedFiles: [{ path: "a.md", change: "added" }] }),
+    "Add 501 files",
+  );
 });

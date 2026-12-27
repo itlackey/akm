@@ -18,6 +18,7 @@ colours come from the tokens in [theming.md](theming.md).
 | [`Notice`](../src/lib/ui/Notice.svelte) | A lasting remark in the page: `tone` (`info`, `ok`, `warn`), `title`, `children`. |
 | [`showToast`](../src/lib/state/toasts.svelte.ts) | A saved change or a finished action: `title`, `detail`, `action` (Undo), `kind`. No full stop, thing first: "Project saved". |
 | [`ConfirmDialog`](../src/lib/ui/ConfirmDialog.svelte) | Before something that cannot be undone, or that needs a field first: `bind:open`, `title`, `confirm`, `cancel`, `danger`, `disabled`, `wide`, `onconfirm`, `oncancel`, `children`. It stays open and busy until `onconfirm` settles, and shows its failure inside. Put it outside any `<form>`. |
+| [`CreateAsset`](../src/lib/CreateAsset.svelte) | The one form that makes an asset, wherever it is asked for: `bundles`, `bundle`, `name`, `folder` and `type` (what akm keeps in the open folder), `onCreated`, `onCancel`. Shown while it is mounted. |
 | [`ShowMore`](../src/lib/ui/ShowMore.svelte) | Under a list that is cut: `bind:shown`, `total`, `step`, `one`, `many`. |
 | [`TechnicalDetails`](../src/lib/ui/TechnicalDetails.svelte) | Folded ids, paths, commands and akm's own text: `text` or `children`, `label`. |
 | [`Time`](../src/lib/ui/Time.svelte) | A recorded time: `value`, `missing`. Relative for a week, then a date, with the whole time in its tooltip. |

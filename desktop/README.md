@@ -68,7 +68,8 @@ Read the confirmation and operation receipt. Copy preserves the original and
 refuses an existing destination. Removing a registration is an explicit AKM
 operation, not a generic file deletion tool.
 
-Document edits detect concurrent source changes and keep your draft for manual review.
+Document edits detect concurrent source changes and keep your draft: **Compare and save**
+shows the file as it is now against your draft before anything is written over it.
 Unsaved drafts survive section changes and reloads in the same window, but are
 not durable backups: save before closing the application.
 Leaving an edited document asks whether to stay or leave and keep the draft;
@@ -527,10 +528,10 @@ frontmatter, **Edit**, and a **More** menu. Under it, each view has its own addr
 
 In **Files**, every file and folder has the same menu: right-click it, press the
 menu key (or Shift+F10) on it in the tree, or use the **Actions for …** button on
-its row. It offers New file and New folder (on a folder), Rename, Move to…, Copy
+its row. It offers Create asset and New folder (on a folder), Rename, Move to…, Copy
 to…, Archive, Delete and, in the desktop app, Show in the file manager. A control is
 offered when AKM says the action is allowed for that file, and shown disabled with
-AKM's sentence when it is not (a read-only bundle, a bundle of another adapter, a
+AKM's reason when it is not (a read-only bundle, a bundle of another adapter, a
 protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the click.
 
 - **Rename** is inline (F2 in the tree). **Move to…** and **Copy to…** open a
@@ -542,28 +543,30 @@ protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the cl
 - Links in other assets that still name the old place are reported by AKM; a
   notice counts them and **Update N links** rewrites exactly those, after you
   choose it. A read-only bundle is counted and not written, with AKM's reason.
-- **New** names what AKM says the folder holds (New lesson, New workflow, New
-  file) and makes it in this folder of this bundle, started with the text its type
-  starts with, then opens the editor. New folder makes a folder. **Create asset**
-  (on a search with no results) is the same create, for knowledge, in AKM's write
-  target.
+- **Create asset** asks for a name, a type and a bundle, makes the file with the text
+  its type starts with, and opens the editor. The open folder chooses the type AKM
+  says it holds and its bundle, and the file goes into that folder; with another type
+  or bundle it goes where AKM keeps that type. An environment file or a secret goes on
+  in the protected editor. New folder makes a folder.
 - **Copy to…** is one operation, from the tree and from an asset's More menu: AKM's
   `assets.copyEntry` copies a file or folder to the folder you choose, staged, indexed
   and committed by the bundle's policy, and records an asset's origin in `sources`.
 - **Delete** removes an empty folder or a file that is no asset after one
   confirmation. An asset is archived, as below.
-- The list shows each entry's size and modified time. Git bundles show how many
-  files a commit would take (`akm sync`) above the files, with a **Commit** button;
-  nothing commits by itself.
+- The list shows each entry's size and modified time. A Git bundle with uncommitted
+  files has a **Commit** button that counts them. It opens every file the commit would
+  take (`akm sync`), whether each was added, modified or deleted, and a message to edit,
+  and says when the commit is also pushed. Nothing commits by itself.
 
-Reading and editing show a file's properties: in the header and folded under it
-for every kind, and in the editor as fields for the keys AKM knows for the type,
-a row for every other key, add and remove, with a **Text** switch for the whole
-file. Changes are applied by AKM (`documents.applyFrontmatter`), so unknown keys,
-quoting and the body stay as written. A script reads as code, a task as YAML, and
-**Source** is the whole file. Save asks AKM to check the text first: findings are
-listed beside the editor with their lines; text AKM could not read as the asset
-stops the save, with **Save anyway**, and the file is then shown as not indexed
+Reading and editing show a file's **Properties**: in the header and folded under it
+for every kind, and in the editor as one line above the document. The line opens to
+a field for each property in use and each one AKM requires; **Add property** offers
+the others AKM knows for the type and takes any name of your own, and **Edit as text**
+shows the whole file in one box. Changes are applied by AKM
+(`documents.applyFrontmatter`), so unknown keys, quoting and the body stay as written.
+A script reads as code, a task as YAML, and **Source** is the whole file. AKM checks the
+text as you write: **N problems** lists its findings with their lines. Text AKM could
+not read as the asset stops the save, with **Save anyway**, and the file is then shown as not indexed
 with AKM's reason. Installed schedules are not changed when a task moves or is
 archived: run `akm doctor scheduler sync`. Edits and copies follow AKM's write, Git
 and indexing policy. Desktop keeps no backup copies of its own.
@@ -581,7 +584,7 @@ retirements still require review. Part of a skill cannot be archived; a skill mo
 
 ### Environment files, secrets and bundle names
 
-In **Files**, open the top-level `env/` or `secrets/` folder and choose **New environment file** or **New secret** (AKM says those folders take them). Choose a writable bundle, enter a filename and its text,
+In **Files**, choose **Create asset** with the type **Environment file** or **Secret**, which the `env/` and `secrets/` folders choose for you, and **Continue**. Enter the file's text,
 then create it. Open an existing file to **Edit** or **Delete** it, including
 files not yet indexed. Env files use `.env`; secrets are files under `secrets/`.
 Saving preserves existing newlines, uses private file permissions and follows

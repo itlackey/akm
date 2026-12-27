@@ -61,7 +61,7 @@ async function sweep(browser, app, theme, output) {
       route: `/library/files?${new URLSearchParams({ bundle: "personal", path: "knowledge", file: "knowledge/restore-laptop.md", ref: app.refs.document, open: "1" })}`,
       ready: ".document-body",
     },
-    { id: "editor", route: `/library/edit?ref=${ref}`, ready: ".properties-form" },
+    { id: "editor", route: `/library/edit?ref=${ref}`, ready: ".markdown-editor" },
     { id: "review-queue", route: "/review", ready: ".review-item" },
     { id: "review-detail", route: `/review/${app.proposals.stale}`, ready: ".change-preview" },
     { id: "activity", route: "/activity/health", ready: "#attention-title" },

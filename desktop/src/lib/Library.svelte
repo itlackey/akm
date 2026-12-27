@@ -13,6 +13,7 @@
   import type { AssetRead } from "./library-model";
   import { SearchState } from "./library-search-state.svelte";
   import type { Bundle } from "./types";
+  import CreateAsset from "./CreateAsset.svelte";
   import LibraryAsset from "./LibraryAsset.svelte";
   import LibraryEditor from "./LibraryEditor.svelte";
   import LibraryFile from "./LibraryFile.svelte";
@@ -60,6 +61,8 @@
     movedLinksError = $state(""),
     movedChecks = $state(0);
   let writeWarnings = $state<string[]>([]);
+  /** What a search did not find, while the form that creates it is open. */
+  let missing = $state<string | null>(null);
   const defaultBundle = $derived(bundles.find((b) => b.default)?.name ?? "");
   const normalizedRoute = $derived(route.replace(/^#?\//, ""));
   const editing = $derived(normalizedRoute === "edit");
@@ -266,23 +269,6 @@
         }),
     );
   }
-  /** The same create as the Files New button: a knowledge file in the folder akm keeps knowledge in, in akm's write target. */
-  async function createAsset(topic: string) {
-    error = null;
-    try {
-      const created = await apiPost("/documents/create-file", {
-        bundle: defaultWriteTarget,
-        type: "knowledge",
-        name: topic
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, ""),
-      });
-      await openCreated({ ...created, folder: parentPath(created.file) });
-    } catch (cause) {
-      error = cause;
-    }
-  }
   async function savedAsset(savedRef: string, unchanged: boolean, saved?: { bundle: string; file: string }) {
     showToast(unchanged ? { kind: "info", title: "No changes to save" } : { title: "Changes saved" });
     if (query.get("file")) {
@@ -314,9 +300,6 @@
     params.set("saved", unchanged ? "unchanged" : "1");
     await navigate(withReview("/library/files?" + params));
   }
-  function createSensitiveHref(kind: string, bundle: string, path: string) {
-    return "/library/new-sensitive?" + new URLSearchParams({ kind, bundle, returnTo: filesHref({ bundle, path }) });
-  }
   async function savedSensitive(saved: { bundle: string; file: string; ref: string; warnings: string[] }) {
     writeWarnings = saved.warnings;
     mutationRevision++;
@@ -337,7 +320,7 @@
 
 <svelte:window onkeydown={searchShortcut} />
 {#each writeWarnings as warning}<p class="notice notice-warn">{warning}</p>{/each}
-{#if error}<ErrorBlock title={ref || inFiles ? "This asset could not open" : "The asset was not created"} {error}
+{#if error}<ErrorBlock title="This asset could not open" {error}
     >{#if query.get("view") === "files" && !resolvingLocation}<a
         class="btn btn-secondary"
         href={appHref("/library/asset?ref=" + encodeURIComponent(ref))}>Read it in Search</a
@@ -359,11 +342,11 @@
     bundleName={fileBundle}
     path={filePath}
     file={selectedFilePath}
+    writing={editing || newSensitive}
     documentOpen={editing || newSensitive || !!ref || fileQuery.get("open") === "1"}
     revision={bundleRevision + localFileRevision + mutationRevision}
     onNavigate={navigateFiles}
     onSearch={(name) => navigate(searchHref(new URLSearchParams({ bundle: name })))}
-    onCreateProtected={(kind, bundle, folder) => navigate(createSensitiveHref(kind, bundle, folder))}
     onCreated={openCreated}
     onChanged={(change) => {
       mutationRevision++;
@@ -387,6 +370,7 @@
           {#key query.get("kind")}<SensitiveEditor
               creating
               type={query.get("kind") === "secret" ? "secret" : "env"}
+              named={query.get("name") ?? ""}
               bundle={fileBundle}
               {bundles}
               onSaved={savedSensitive}
@@ -399,7 +383,6 @@
                 ? { bundle: fileBundle, path: query.get("file")! }
                 : undefined}
               {query}
-              {bundles}
               returnTo={withReview(returnTo)}
               cancelHref={query.get("file") ? query.get("returnTo")! : withReview(returnTo)}
               {readingHref}
@@ -491,12 +474,25 @@
       href={(chosen) => searchHref(resultContext(query), chosen)}
     />
   </section>
-{:else if inGaps}<LibraryGaps onCreate={createAsset} />
+{:else if inGaps}<LibraryGaps onCreate={(topic) => (missing = topic)} />
 {:else}<LibrarySearch
     {search}
     {bundles}
     choosing={query.has("compare") ? compareRefs : null}
-    onCreate={createAsset}
+    onCreate={(topic) => (missing = topic)}
+  />{/if}
+{#if missing !== null}<CreateAsset
+    {bundles}
+    bundle={defaultWriteTarget}
+    name={missing
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")}
+    onCreated={(created) => {
+      missing = null;
+      void openCreated(created);
+    }}
+    onCancel={() => (missing = null)}
   />{/if}
 
 <style>

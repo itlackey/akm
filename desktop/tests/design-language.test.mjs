@@ -214,12 +214,9 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
     );
     assert.ok(
       header.linkRight <= header.viewport,
-      `${viewport.width}: Back to file must be on screen: ${JSON.stringify(header)}`,
+      `${viewport.width}: Cancel must be on screen: ${JSON.stringify(header)}`,
     );
-    assert.ok(
-      header.linkLines <= 1,
-      `${viewport.width}: Back to file must stay on one line: ${JSON.stringify(header)}`,
-    );
+    assert.ok(header.linkLines <= 1, `${viewport.width}: Cancel must stay on one line: ${JSON.stringify(header)}`);
   }
   await page.setViewportSize({ width: 900, height: 593 });
 
