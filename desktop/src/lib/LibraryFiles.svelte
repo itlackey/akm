@@ -342,9 +342,9 @@
     message: string,
     follow = true,
   ) {
-    showToast({ title: message });
+    const [remark] = "warnings" in result ? (result.warnings ?? []) : [];
+    showToast({ title: message, ...(remark ? { kind: "warning", detail: explain(remark).message } : {}) });
     if (result.indexError) failure = `The change was made, but akm could not index it: ${result.indexError}`;
-    else if ("warnings" in result && result.warnings?.length) failure = result.warnings.join(" ");
     const { to, toBundle } = result;
     const next = follow && bundleName === node.bundle ? followMove(file, node.path, to) : null;
     onChanged?.({ moved: result });
@@ -423,7 +423,9 @@
       );
     }
     await tick();
-    if (requestOrigin?.isConnected) requestOrigin.focus();
+    // The row a move started from is about to go; the one a copy was made of stays.
+    if (done.kind === "copy" && requestOrigin?.isConnected) requestOrigin.focus();
+    else contentPane?.focus({ preventScroll: true });
   }
   async function cancelRequest() {
     request = null;

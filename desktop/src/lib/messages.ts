@@ -116,6 +116,11 @@ const byText: Array<[RegExp, Said | ((found: RegExpExecArray) => Said)]> = [
   ],
   [/^Failed to clone .*branch\/tag does not exist/, { message: "The repository does not have this branch or tag." }],
   [/^Failed to clone /, { message: "The repository could not be downloaded. Check the address and your network." }],
+  // Said after a move or a rename, whose file akm could not pair with the asset it was.
+  [
+    /^\[index\] (could not carry over the history|\d+ moved file\(s\) not paired)/,
+    { message: "Its history stays with the old name." },
+  ],
   // Why commits stay here, from `akm sync` ("not pushed: …") and from a push alone ("git push failed: …").
   [
     /^not pushed: (.+) is not on origin/,

@@ -183,6 +183,7 @@ test("dropping a file on a folder names both and asks once; protected files cann
     page.getByRole("dialog").getByRole("button", { name: "Move here" }).click(),
   ]);
   await expect(page.getByRole("row", { name: /restore-laptop\.md/ })).toHaveCount(0);
+  await expect(page.locator(".files-content")).toBeFocused();
   assert.equal(await exists(path.join(app.root, "personal/knowledge/archive/restore-laptop.md")), true);
   await go(page, "/library/files?bundle=personal&path=env");
   await expect(page.getByRole("row", { name: /prod\.env/ })).not.toHaveAttribute("draggable", "true");
@@ -251,6 +252,7 @@ test("after a move the page counts the links that still name the old place; one 
     notice.getByRole("button", { name: "Update 1 link" }).click(),
   ]);
   await expect(page.getByRole("status").filter({ hasText: "Updated 1 link in 1 file" })).toContainText("linker.md");
+  await expect(page.locator(".files-content")).toBeFocused();
   assert.match(
     await fs.readFile(path.join(app.root, "personal/knowledge/linker.md"), "utf8"),
     /personal\/\/knowledge\/archive\/restore-laptop for details/,
@@ -306,6 +308,39 @@ test("a rename without an ending keeps it, a relative link to the file is follow
   ]);
   const text = await fs.readFile(path.join(path.dirname(linking), "linking.md"), "utf8");
   assert.match(text, /\[the guide\]\(restore%20a%20desktop\.md#steps\) and \[the old one\]\(gone\.md\)/);
+});
+
+test("a rename that worked is no failure: a fault in another file is not told, a history that stays behind is", async (t) => {
+  const { app, page } = await session(t);
+  const personal = (file) => path.join(app.root, "personal", file);
+  const rename = async (from, to) => {
+    await page.getByRole("button", { name: `Actions for ${from}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Rename/ }).click();
+    const input = page.getByRole("textbox", { name: `New name for ${from}` });
+    await input.fill(to);
+    const [answer] = await Promise.all([answered(page, "/api/desktop/files/move"), input.press("Enter")]);
+    await expect(page.locator(".file-link", { hasText: to })).toBeFocused();
+    return answer;
+  };
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+  // akm says of this file, whenever it indexes, that it skips it.
+  await fs.mkdir(personal("workflows"), { recursive: true });
+  await fs.writeFile(personal("workflows/release.md"), "---\ntitle: Release\n---\n# Release\n\n## Steps\n\n1. Go\n");
+  await rename("review-example.md", "reviewed.md");
+  const said = page.locator(".toasts").getByRole("group", { name: "Notification" });
+  await expect(said.filter({ hasText: "review-example.md renamed to reviewed.md" })).toHaveAttribute(
+    "data-toast",
+    "success",
+  );
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("release.md");
+  // A second new file with the same text: akm cannot tell which of the two the asset became.
+  await fs.copyFile(personal("knowledge/reviewed.md"), personal("knowledge/twin.md"));
+  await rename("reviewed.md", "once-more.md");
+  await expect(said.filter({ hasText: "renamed to once-more.md" })).toContainText(
+    "Its history stays with the old name.",
+  );
+  await expect(page.locator("main")).not.toContainText("That did not work");
 });
 
 test("the page has no move form: More offers no rename or move, and Edit and Archive come from akm's verdicts", async (t) => {
