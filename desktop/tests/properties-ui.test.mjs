@@ -324,6 +324,22 @@ test("Discard draft takes back a property that akm was still writing", async (t)
   assert.equal(await fs.readFile(lessonPath(app), "utf8"), lesson);
 });
 
+test("the title is the first property, and akm's record of an accepted change reads as who and when", async (t) => {
+  const { app, page } = await session(t);
+  await fs.writeFile(
+    lessonPath(app),
+    lesson.replace(
+      "updated:",
+      "generated:\n  by: akm/0.9.19\n  at: 2020-03-05T10:00:00Z\nverified:\n  - by: human:sam\ntitle: In order\nupdated:",
+    ),
+  );
+  await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
+  const form = await documentEditor(page).fields();
+  await expect(form.locator("label").first()).toHaveText("Title");
+  await expect(form).toContainText(/Written by\s*akm\/0\.9\.19, Mar 5, 2020/);
+  await expect(form).toContainText(/Checked by\s*sam/);
+});
+
 test("a value one field cannot hold is edited as text, where it stays as written", async (t) => {
   const { app, page } = await session(t);
   const ref = (await app.call("/api/search?q=release&type=workflow&belief=all")).body.data.hits[0].ref;

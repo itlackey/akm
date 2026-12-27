@@ -7,8 +7,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Icon from "./Icon.svelte";
-  import { plural } from "./format";
-  import { propertyName } from "./property-names";
+  import { propertyName, propertySummary } from "./property-names";
   import type { FrontmatterRead, Json, PropertyChange } from "./types";
   let {
     properties,
@@ -36,14 +35,16 @@
     kept = $state<string[]>([]);
   const present = $derived(new Map(properties.entries.map((entry) => [entry.key, entry.value])));
   // The keys in use and the ones akm requires. What akm writes itself is not asked for.
-  const fields = $derived<Field[]>([
-    ...properties.keys.filter(
-      (known) => kept.includes(known.key) || (!known.stamped && (known.required || present.has(known.key))),
-    ),
-    ...[...new Set([...present.keys(), ...kept])]
-      .filter((key) => !properties.keys.some((known) => known.key === key))
-      .map((key) => ({ key, kind: Array.isArray(present.get(key)) ? "list" : "text", required: false })),
-  ]);
+  const fields = $derived<Field[]>(
+    [
+      ...properties.keys.filter(
+        (known) => kept.includes(known.key) || (!known.stamped && (known.required || present.has(known.key))),
+      ),
+      ...[...new Set([...present.keys(), ...kept])]
+        .filter((key) => !properties.keys.some((known) => known.key === key))
+        .map((key) => ({ key, kind: Array.isArray(present.get(key)) ? "list" : "text", required: false })),
+    ].sort((a, b) => Number(b.key === "title") - Number(a.key === "title")),
+  );
   const offered = $derived(
     properties.keys.filter((known) => !known.stamped && !fields.some((field) => field.key === known.key)),
   );
@@ -118,7 +119,7 @@
       <label class="field-label" for={id}>{name}</label>
       <div class="value">
         {#if !expressible(field.kind, value)}<span class="structured" {id} tabindex="-1"
-            >{Array.isArray(value) ? plural(value.length, "item") : "Set"}<button
+            >{propertySummary(value)}<button
               type="button"
               class="btn-link"
               aria-label="Edit as text: {name}"
