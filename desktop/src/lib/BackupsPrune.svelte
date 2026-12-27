@@ -40,10 +40,12 @@
     <p role="status">
       Deletes {pruneSummary(preview)} older than {preview.olderThan}. The newest backup in each folder stays.
     </p>
-    <div class="btn-row">
-      <button class="btn-danger" disabled={busy} onclick={() => run(false)}
-        >Delete {plural(preview.count, "backup")}</button
-      ><button class="btn-secondary" disabled={busy} onclick={() => (preview = null)}>Cancel</button>
+    <div class="btn-row at-end">
+      <button class="btn-secondary" disabled={busy} onclick={() => (preview = null)}>Cancel</button><button
+        class="btn-danger"
+        disabled={busy}
+        onclick={() => run(false)}>Delete {plural(preview.count, "backup")}</button
+      >
     </div>
   {:else}
     {#if preview}<p role="status">No backup is older than {preview.olderThan}.</p>{/if}
@@ -60,6 +62,9 @@
     gap: var(--space-2);
     justify-items: start;
     margin-top: var(--space-3);
+  }
+  .btn-row {
+    justify-self: stretch;
   }
   .prune p {
     margin: 0;

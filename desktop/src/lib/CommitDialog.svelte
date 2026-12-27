@@ -11,6 +11,7 @@
   import { commitMessage, type Uncommitted } from "./library-files-model";
   import { showToast } from "./state/toasts.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import Field from "./ui/Field.svelte";
   let {
     changes,
     onDone,
@@ -22,12 +23,15 @@
     onCancel: () => void;
   } = $props();
   let open = $state(true),
-    message = $state(untrack(() => commitMessage(changes)));
+    message = $state(untrack(() => commitMessage(changes))),
+    asked = $state(false);
   const files = $derived(changes.uncommittedFiles);
   const total = $derived(changes.uncommitted ?? files.length);
   const words = { added: "Added", modified: "Modified", deleted: "Deleted" };
 
   async function commit() {
+    asked = true;
+    if (!message.trim()) return false;
     const result = await apiPost("/bundles/commit", { bundle: changes.name, message });
     const left = result.partiallyStaged ?? [];
     if (!result.committed)
@@ -48,13 +52,18 @@
   wide
   title={`Commit changes in ${changes.name}`}
   confirm={`Commit ${plural(total, "file")}`}
-  disabled={!message.trim()}
   onconfirm={commit}
   oncancel={onCancel}
 >
-  <label class="field"
-    ><span class="field-label">Message</span><input bind:value={message} autocomplete="off" maxlength="200" /></label
-  >
+  <Field label="Message" error={asked && !message.trim() ? "Enter a message." : ""}>
+    {#snippet children(field)}<input
+        {...field}
+        bind:value={message}
+        required
+        autocomplete="off"
+        maxlength="200"
+      />{/snippet}
+  </Field>
   <!-- A long list scrolls inside the dialog, so it takes focus: the arrow keys then scroll it. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="files" role="region" aria-label="Files to commit" tabindex="0">

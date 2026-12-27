@@ -165,7 +165,4 @@
   form {
     margin-block-start: var(--space-4);
   }
-  .btn-row {
-    margin: 0 0 0 auto;
-  }
 </style>
