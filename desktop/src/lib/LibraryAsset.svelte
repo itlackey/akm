@@ -36,6 +36,7 @@
   let {
     ref,
     returnTo = "/library/search",
+    crumbs = [],
     bundles = [],
     match = null,
     mode = "search",
@@ -49,6 +50,8 @@
   }: {
     ref: string;
     returnTo?: string;
+    /** The way back, where the asset is a page of its own. */
+    crumbs?: { label: string; href: string }[];
     bundles?: Bundle[];
     match?: SearchHit | null;
     mode?: "search" | "files";
@@ -103,7 +106,6 @@
   /** What akm accepts doing to the asset's file. */
   const allowed = $derived(data?.redacted ? null : data?.actions);
   const pending = $derived(improve?.proposals.filter((p) => p.status === "pending") ?? []);
-  const wayBack = $derived(mode === "search" ? [{ label: "Search results", href: appHref(returnTo) }] : []);
   const editorHref = $derived(
     editHref ||
       `/library/edit?ref=${encodeURIComponent(canonical)}&returnTo=${encodeURIComponent(filesHref || returnTo)}&readingFrom=${encodeURIComponent(readingHref || `/library/asset?ref=${encodeURIComponent(canonical)}&returnTo=${encodeURIComponent(returnTo)}`)}`,
@@ -322,7 +324,7 @@
     description={data ? facts.description || data.asset.description : match?.description}
     {level}
     id={titleHeading && headingId(titleHeading.slug)}
-    crumbs={wayBack}
+    {crumbs}
     edit={data?.actions
       ? {
           href: appHref(editorHref),
@@ -410,6 +412,7 @@
               links={data.links ?? {}}
               brokenLinks={data.brokenLinks}
               {headings}
+              {returnTo}
             />
           {:else if !source.trim()}<Empty text="This file is empty." />{/if}
           <AssetFeedback

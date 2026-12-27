@@ -153,10 +153,6 @@
     }
   }
 
-  .page-header + .notice {
-    margin-block-start: 0;
-  }
-
   /* ---- badges: an exception or a state that needs attention ---- */
   .badge {
     display: inline-flex;
@@ -218,6 +214,9 @@
       margin: var(--space-2) 0 0;
       padding-inline-start: var(--space-4);
     }
+  }
+  .page-header + .notice {
+    margin-block-start: 0;
   }
 
   .notice-ok {

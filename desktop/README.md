@@ -522,7 +522,11 @@ the address, so a link or the Back button returns to the same list.
 ### An asset's page
 
 The header has the title, the description, the type and bundle, the date and tags of the
-frontmatter, **Edit**, and a **More** menu. Under it, each view has its own address:
+frontmatter, **Edit**, and a **More** menu. Above it stands the way back: the page the asset
+was opened from, by its name (**Review**, **Map**, **Replay**, **Runs**), or the **Search
+results**. Archiving the asset goes there too. The address holds that page as `returnTo`,
+which is ignored unless it is a page of this application. Under the header, each view has
+its own address:
 
 - **Read** shows the text with its outline. A relative link whose file is gone is shown as a broken link. Properties that the header does not show are
   folded above it. Below it, **Was this useful?** records feedback; **Correct a mistake**

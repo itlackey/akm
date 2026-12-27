@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { movedActivity, runsHref } from "../src/lib/activity-address.ts";
 import { changesVerdict, searchVerdict } from "../src/lib/insights-model.ts";
-import { pageHead, pageTitle } from "../src/lib/page-title.ts";
+import { ownPage, pageHead, pageTitle, wayBack } from "../src/lib/page-title.ts";
 import { configurationChanges } from "../src/lib/settings-presenter.ts";
 
 test("a configuration change says what to set and what to go back to the default", () => {
@@ -167,4 +167,41 @@ test("the header that stands before a page is there names its section and open t
     head("/projects/docs/edit").crumbs.map((crumb) => crumb.href),
     ["/projects", "/projects/docs"],
   );
+});
+
+test("the way back from an asset has the name and the address of the page it was opened from", () => {
+  const asset = (returnTo) =>
+    `/library/asset?${new URLSearchParams({ ref: "a//notes/x", ...(returnTo && { returnTo }) })}`;
+  const back = (address) => Object.values(wayBack(new URL(address, "http://desktop.test")));
+  for (const [from, label] of [
+    ["/review/759db4e6", "Review"],
+    ["/review/759db4e6?status=recent", "Review"],
+    ["/library/map?view=use&asset=a%2F%2Fnotes%2Fx", "Map"],
+    ["/library/files?bundle=a&path=notes", "Files"],
+    ["/activity/replay?at=5", "Replay"],
+    ["/activity/run?task=sync&at=5", "Runs"],
+    ["/activity/insights?window=90d", "Insights"],
+    ["/setup", "Set up"],
+  ]) {
+    assert.deepEqual(back(asset(from)), [label, from]);
+    // The header has the same way back before the page is there.
+    assert.deepEqual(pageHead(new URL(asset(from), "http://desktop.test")).crumbs, [{ label, href: from }]);
+  }
+  // Results are named only after a search. The search itself reads its words and filters from the address.
+  assert.deepEqual(back("/library/search?q=restore&ref=a%2F%2Fnotes%2Fx"), ["Search results", ""]);
+  assert.deepEqual(back(asset("/library/search?q=restore")), ["Search results", ""]);
+  assert.deepEqual(back(asset()), ["Search", ""]);
+  for (const elsewhere of [
+    "https://evil.example/library/map",
+    "//evil.example/library/map",
+    "/\\evil.example/library/map",
+    "/.//evil.example/library/map",
+    "/library/..//evil.example",
+    "javascript:alert(1)",
+    "/no-such-page",
+    "library/map",
+  ]) {
+    assert.equal(ownPage(elsewhere), "", elsewhere);
+    assert.deepEqual(back(asset(elsewhere)), ["Search", ""], elsewhere);
+  }
 });

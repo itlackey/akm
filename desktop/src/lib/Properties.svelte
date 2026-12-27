@@ -7,6 +7,7 @@
 <script lang="ts">
   import { nameTitle, plural } from "./format";
   import { headerFacts } from "./library-model";
+  import { propertyName } from "./property-names";
   import type { FrontmatterRead } from "./types";
   import PropertyValue from "./PropertyValue.svelte";
   let { properties, failure = "" }: { properties: FrontmatterRead | null; failure?: string } = $props();
@@ -24,7 +25,7 @@
     <details>
       <summary>{plural(rest.length, "more property", "more properties")}</summary>
       <dl class="kv">
-        {#each rest as entry (entry.key)}<dt>{nameTitle(entry.key)}</dt>
+        {#each rest as entry (entry.key)}<dt>{nameTitle(propertyName(entry.key))}</dt>
           <dd><PropertyValue value={entry.value} /></dd>{/each}
       </dl>
     </details>

@@ -16,6 +16,7 @@
     bundle = "",
     headings = [],
     bodyStart,
+    returnTo = "",
   }: {
     content?: string;
     // Reuse AKM's title suppression only when the body opens with the displayed title.
@@ -28,6 +29,8 @@
     headings?: Array<{ line: number; slug: string; text?: string }>;
     /** Where the body starts in `content`, as akm reports it. */
     bodyStart: number;
+    /** Where the asset a link opens leads back to. */
+    returnTo?: string;
   } = $props();
   const source = $derived({
     body: content.slice(bodyStart).replace(/\r\n?/g, "\n"),
@@ -45,7 +48,7 @@
       headings,
       startLine: source.startLine,
       skipTitle,
-      href: appHref,
+      href: (path: string) => appHref(returnTo ? `${path}&returnTo=${encodeURIComponent(returnTo)}` : path),
     }),
   );
 </script>

@@ -288,6 +288,22 @@ test("an asset's page", async (t) => {
     assert.match(await readFile(server.documentPath, "utf8"), /Verify the checksum/);
   });
 
+  await t.test("the way back is kept by a link in the text, and Archive goes there", async () => {
+    const from = { ref: "personal//knowledge/services", returnTo: "/library/map?view=use" };
+    await visit(`/library/asset?${new URLSearchParams(from)}`);
+    await page.locator(".document-body").getByRole("link", { name: "Database" }).click();
+    await expect(heading(page, "Restore a laptop")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Search results" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link")).toHaveText(["Map"]);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await Promise.all([answered(page, "/api/asset/retire"), page.getByRole("button", { name: "Archive" }).click()]);
+    await expect(page).toHaveURL(/\/library\/map\?view=use$/);
+    await Promise.all([
+      answered(page, /\/api\/proposals\/.+\/revert/),
+      toast("Restore a laptop archived").getByRole("button", { name: "Undo" }).click(),
+    ]);
+  });
+
   await t.test("a wide table scrolls inside the document, not the page", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await visit(asset("personal//knowledge/services"));

@@ -316,7 +316,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       );
       await expect(side(page).getByRole("link", { name: "Open", exact: true })).toHaveAttribute(
         "href",
-        /\/library\/search\?ref=/,
+        /\/library\/asset\?ref=.*&returnTo=%2Flibrary%2Fmap%3F/,
       );
       await expect(side(page).locator(".figures")).toContainText("3, last 2 days ago");
       // The day the file was changed, with the exact time behind it.
@@ -500,7 +500,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     await expect(filters(page).locator("label:has(input:checked)")).toHaveText("Outdated, still read1");
     assert.deepEqual(errors, []);
     await side(page).locator(".rows a").first().click();
-    await expect(page).toHaveURL(/\/library\/search\?ref=/);
+    await expect(page).toHaveURL(/\/library\/asset\?ref=.*&returnTo=%2Flibrary%2Fmap%3F/);
     await page.goBack();
     await expect(page.locator(".stage-3d canvas")).toBeVisible();
     // The asset is one of this test's own, which the fixture's library does not hold: its page answers 404 if it

@@ -102,6 +102,26 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await workspace.getByRole("link", { name: /Search results/ }).click();
     await expect(page.locator(".library-hit-content").filter({ hasText: "Restore a laptop" })).toBeFocused();
   });
+  await t.test("an asset leads back to the page it was opened from", async () => {
+    const crumbs = workspace.getByRole("navigation", { name: "Breadcrumb" });
+    const main = page.locator("main");
+    const review = `/review/${app.proposals.stale}`;
+    for (const [from, label, link] of [
+      [review, "Review", main.getByRole("link", { name: "the asset", exact: true })],
+      [
+        `/library/map?asset=${encodeURIComponent(app.refs.document)}`,
+        "Map",
+        main.getByRole("link", { name: "Open", exact: true }),
+      ],
+      ["/activity/replay", "Replay", main.locator('a[href*="/library/asset?"]').first()],
+    ]) {
+      await navigate(from);
+      await link.click();
+      await expect(crumbs.getByRole("link"), from).toHaveText([label]);
+      await crumbs.getByRole("link", { name: label, exact: true }).click();
+      await expect(page).toHaveURL(app.origin + from);
+    }
+  });
   await t.test(
     "narrow review focuses selected detail and returns to queue; new files have no broken link",
     async () => {
@@ -172,7 +192,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       // The checks that need nothing are closed, under a line that says how many and why.
       const health = page.getByRole("region", { name: "Other checks", exact: true });
       await expect(health.getByText(/^\d+ passing$/)).toBeVisible();
-      await expect(health.getByText("2 turned off", { exact: true })).toBeVisible();
+      await expect(health.getByText("3 turned off", { exact: true })).toBeVisible();
       await expect(health.getByText("2 not checked", { exact: true })).toBeVisible();
       await expect(health.getByText("1 checked only in a terminal", { exact: true })).toBeVisible();
       // akm's own text is offered once, for all of them.

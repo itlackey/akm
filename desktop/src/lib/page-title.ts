@@ -61,7 +61,29 @@ export const sectionHead = (section: string, path: string) => ({
 function tabPath({ pathname, searchParams }: Address): string {
   const [section = "", first = ""] = pathname.split("/").slice(1);
   if (section === "review") return `/review?status=${searchParams.get("status")}`;
+  if (section === "activity" && first === "run") return "/activity/runs";
   return `/${section}/${["edit", "new-sensitive"].includes(first) ? "files" : first}`;
+}
+
+/** `address` when it is a page of this application, else "": what an address says to go back to can be written by anyone. */
+export function ownPage(address: string | null): string {
+  if (!address?.startsWith("/") || !URL.canParse(address, "http://akm")) return "";
+  const { host, pathname, search } = new URL(address, "http://akm");
+  // "/.//elsewhere" is on this host, but its path "//elsewhere" is another one.
+  const own = host === "akm" && !pathname.startsWith("//") && Object.hasOwn(sections, pathname.split("/")[1]);
+  return own ? pathname + search : "";
+}
+/**
+ * The way back from an asset or a comparison: the page it was opened from (`returnTo`), by the name of its tab, or the
+ * search. `href` is "" for the search, whose words and filters are in the address with the asset.
+ */
+export function wayBack({ pathname, searchParams }: Address): { label: string; href: string } {
+  const href = ownPage(searchParams.get("returnTo"));
+  const from = new URL(href || pathname, "http://akm");
+  const section = from.pathname.split("/")[1];
+  const tab = openView(section, tabPath(from))?.name;
+  if (tab !== "Search") return { label: (section !== "review" && tab) || sections[section], href };
+  return { label: from.pathname === "/library/search" ? "Search results" : "Search", href: "" };
 }
 
 /** The views of an asset that are not its text. */
@@ -127,7 +149,7 @@ export function pageHead(url: Address): { title: string; crumbs?: { label: strin
   if (section === "setup") return { title: "Set up akm" };
   const head = sectionHead(section, tabPath(url));
   if (section === "library" && head.current === "Search" && viewTitle(url) !== "Search")
-    return back(url.searchParams.has("tab") ? "Search" : "Search results", "/library/search");
+    return back(url.searchParams.has("tab") ? "Search" : wayBack(url).label, wayBack(url).href || "/library/search");
   if (section === "activity" && first === "run") return back("Runs", "/activity/runs");
   if (section === "projects" && (first || url.searchParams.has("add"))) {
     const opened = back("Projects", "/projects");

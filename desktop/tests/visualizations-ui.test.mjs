@@ -290,7 +290,10 @@ test("visualizations survive late responses, a changed library and a narrow wind
     await expect(replay.getByRole("heading", { level: 2 }).first()).toHaveText(/^(Today|Yesterday)$/);
     const search = replay.locator(".rows li", { hasText: "“missing restore steps”" }).first();
     await expect(search).toContainText(/Searched, (no|\d+) results?/);
-    await expect(replay.locator(".rows a").first()).toHaveAttribute("href", /\/library\/search\?ref=/);
+    await expect(replay.locator(".rows a").first()).toHaveAttribute(
+      "href",
+      /\/library\/asset\?ref=.*&returnTo=%2Factivity%2Freplay$/,
+    );
     await expect(slider(page)).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^Play/ })).toHaveCount(0);
     await expect(page.locator(".mind-map, .stage-3d")).toHaveCount(0);
@@ -421,7 +424,10 @@ test("visualizations survive late responses, a changed library and a narrow wind
       await expect(sideHeading(page)).toHaveText("Not linked to anything");
       await expect(figures(page)).toContainText("3 assets");
       await expect(listed(page)).toHaveText(["FMemory in notes1 read", "EMemory in notes", "GMemory in notes"]);
-      await expect(listed(page).locator("a").first()).toHaveAttribute("href", /\/library\/search\?ref=/);
+      await expect(listed(page).locator("a").first()).toHaveAttribute(
+        "href",
+        /\/library\/asset\?ref=.*&returnTo=%2Flibrary%2Fmap%3Fshow%3Dunlinked$/,
+      );
       // The drawing shows those assets too, and nothing of the rest.
       await expect(page.locator(".mind-map .root")).toContainText("3 assets");
       await expect(mapButton(page, "Memories and facts 3 assets")).toBeVisible();

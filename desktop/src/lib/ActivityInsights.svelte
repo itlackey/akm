@@ -13,7 +13,7 @@
   import { api, apiState, appHref, type StateResult } from "./client";
   import { nameTitle, number, plural, shortDate } from "./format";
   import { changesVerdict, HARM, searchVerdict, whole } from "./insights-model";
-  import { navigate } from "./navigation";
+  import { navigate, openAsset } from "./navigation";
   import { conceptLocation } from "./review-model";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -227,12 +227,8 @@
                 <tbody
                   >{#each harm.slice(0, shown) as item, index (index)}<tr
                       ><th scope="row" class="wrap"
-                        ><a
-                          href={appHref(
-                            item.proposalId
-                              ? changeHref(item.proposalId)
-                              : `/library/asset?ref=${encodeURIComponent(item.ref)}`,
-                          )}>{item.title || nameTitle(item.ref)}</a
+                        ><a href={item.proposalId ? appHref(changeHref(item.proposalId)) : openAsset(item.ref)}
+                          >{item.title || nameTitle(item.ref)}</a
                         ><span class="row-more">{conceptLocation(item.ref)}</span></th
                       ><td
                         >{HARM[item.kind] ?? item.detail}<span class="row-more when"><Time value={item.at} /></span></td

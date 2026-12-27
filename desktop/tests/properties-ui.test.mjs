@@ -338,6 +338,12 @@ test("the title is the first property, and akm's record of an accepted change re
   await expect(form.locator("label").first()).toHaveText("Title");
   await expect(form).toContainText(/Written by\s*akm\/0\.9\.19, Mar 5, 2020/);
   await expect(form).toContainText(/Checked by\s*sam/);
+  // The asset's page says the same in the same words.
+  await go(page, `/library/asset?ref=${encodeURIComponent("personal//lessons/restore-order")}`);
+  const properties = page.getByRole("region", { name: "Properties" });
+  await properties.getByText(/more propert/).click();
+  await expect(properties).toContainText(/Written by\s*akm\/0\.9\.19, Mar 5, 2020/);
+  await expect(properties).toContainText(/Checked by\s*sam/);
 });
 
 test("a value one field cannot hold is edited as text, where it stays as written", async (t) => {
