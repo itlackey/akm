@@ -5,9 +5,10 @@
 import fs from "node:fs";
 import { isValueBearingType } from "../../core/asset/asset-placement";
 import { parseBundleRef } from "../../core/asset/asset-ref";
+import { entryTitle } from "../../core/asset/index-document";
 import { loadConfig } from "../../core/config/config";
 import { readUsableIndex } from "../../indexer/index-readiness";
-import { applyEntryFilters, entryTitle } from "../../indexer/search/db-search";
+import { applyEntryFilters } from "../../indexer/search/db-search";
 import { resolveSourceEntries } from "../../indexer/search/search-source";
 import {
   getEntriesByIds,

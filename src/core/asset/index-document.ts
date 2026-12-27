@@ -283,3 +283,8 @@ export interface StashFile {
   entries: IndexDocument[];
   warnings?: string[];
 }
+
+/** What the asset calls itself: its frontmatter `title`, else its first top-level heading. */
+export function entryTitle(entry: IndexDocument): string | undefined {
+  return entry.frontmatter?.title?.[0] ?? entry.toc?.find((heading) => heading.level === 1)?.text;
+}

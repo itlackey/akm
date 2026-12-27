@@ -13,6 +13,7 @@
  */
 
 import path from "node:path";
+import { entryTitle } from "../../core/asset/index-document";
 import { displayRef } from "../../core/asset/resolve-ref";
 import type { AkmConfig } from "../../core/config/config";
 import { defaultExcludedTypes } from "../../core/config/schema/search";
@@ -180,13 +181,13 @@ export interface SearchLocalInput {
   project?: ProjectContext;
   /** Browse only: the eligible assets shown in the project, most shown first; assets never shown are left out. */
   byUsage?: boolean;
-  /** Also report `total`, how many matched before `limit`. */
+  /** Report `total` for a query too; a listing always has it. */
   countAll?: boolean;
 }
 
 export async function searchLocal(input: SearchLocalInput): Promise<{
   hits: SourceSearchHit[];
-  /** How many matched before `limit`; only with `countAll`. */
+  /** How many matched before `limit`; for a query, only with `countAll`. */
   total?: number;
   tip?: string;
   warnings?: string[];
@@ -222,19 +223,13 @@ export async function searchLocal(input: SearchLocalInput): Promise<{
     const staleHint = buildStaleIndexHint(db);
     if (staleHint) warnings.push(staleHint);
 
-    const { hits, total, embedMs, rankMs, mode, semanticWarning, feedbackWarning } = await searchDatabase(db, input);
+    const { semanticWarning, feedbackWarning, ...found } = await searchDatabase(db, input);
     if (semanticWarning) warnings.push(semanticWarning);
     if (feedbackWarning) warnings.push(feedbackWarning);
     return {
-      hits,
-      ...(input.countAll ? { total } : {}),
-      tip: hits.length === 0 ? EMPTY_RESULT_TIP : undefined,
+      ...found,
+      tip: found.hits.length === 0 ? EMPTY_RESULT_TIP : undefined,
       warnings: warnings.length > 0 ? warnings : undefined,
-      embedMs,
-      rankMs,
-      // Report the mode the search ACTUALLY used, carried explicitly from the
-      // vector channel — not inferred from elapsed embedding milliseconds.
-      mode,
     };
   } catch (error) {
     // A damaged page is an index that cannot serve; `akm index` rebuilds it.
@@ -290,38 +285,31 @@ async function searchDatabase(
   // exactly like `--type session` does, and `bundle//` means the whole bundle.
   const refPrefix = searchType === "any" ? parseRefPrefixQuery(query) : null;
   if (refPrefix) {
-    return {
-      ...(await enumerateEntries({
-        ...filterOptions,
-        limit,
-        prefer,
-        stashDir,
-        config,
-        excludeTypes: [],
-        conceptIdPrefix: refPrefix.conceptIdPrefix,
-        ...(refPrefix.bundle !== undefined ? { bundle: refPrefix.bundle } : {}),
-      })),
-      mode: "keyword",
-    };
+    return enumerateEntries({
+      ...filterOptions,
+      limit,
+      prefer,
+      stashDir,
+      config,
+      excludeTypes: [],
+      ...refPrefix,
+    });
   }
 
   // Empty queries — including ones with no searchable token such as "." —
   // enumerate matching entries instead of returning nothing.
   if (ftsQueryTokens(query).length === 0) {
-    return {
-      ...(await enumerateEntries({
-        ...filterOptions,
-        limit,
-        prefer,
-        stashDir,
-        config,
-        typeFilter: searchType === "any" ? undefined : searchType,
-        // Rules are standing context, listed on their own; they are not "used" assets.
-        excludeTypes: input.byUsage ? [...defaultExcludes, "rule"] : defaultExcludes,
-        ...(input.byUsage ? { usage: input.project ?? {} } : {}),
-      })),
-      mode: "keyword",
-    };
+    return enumerateEntries({
+      ...filterOptions,
+      limit,
+      prefer,
+      stashDir,
+      config,
+      typeFilter: searchType === "any" ? undefined : searchType,
+      // Rules are standing context, listed on their own; they are not "used" assets.
+      excludeTypes: input.byUsage ? [...defaultExcludes, "rule"] : defaultExcludes,
+      ...(input.byUsage ? { usage: input.project ?? {} } : {}),
+    });
   }
 
   const typeFilter = searchType === "any" ? undefined : searchType;
@@ -360,10 +348,7 @@ async function searchDatabase(
   );
   const selected = selectFusedEntries(db, fused, limit, filterOptions);
   // The walk above stops at `limit`; the count walks every candidate.
-  const total =
-    input.countAll && selected.length === limit
-      ? selectFusedEntries(db, fused, fused.length, filterOptions).length
-      : selected.length;
+  const total = input.countAll ? selectFusedEntries(db, fused, fused.length, filterOptions).length : undefined;
   const rankMs = Date.now() - tRank0;
 
   const hits = await Promise.all(
@@ -387,6 +372,7 @@ async function searchDatabase(
 
   const semanticWarning =
     "vectorError" in candidates ? buildVectorFallbackWarning(config, candidates.vectorError) : undefined;
+  // The mode the search actually used, not one inferred from the time embedding took.
   const mode: SearchExecutionMode = semanticWarning ? "fts-fallback" : candidates.vector ? "semantic" : "keyword";
   return { embedMs, rankMs, hits, total, mode, semanticWarning, feedbackWarning: feedback.warning };
 }
@@ -556,7 +542,7 @@ async function enumerateEntries(
     stashDir: IndexLibrary;
     config: AkmConfig;
   },
-): Promise<{ hits: SourceSearchHit[]; total: number }> {
+): Promise<{ hits: SourceSearchHit[]; total: number; mode: "keyword" }> {
   const { db, sources, config } = opts;
   const allEntries = getAllEntries(db, opts.typeFilter, opts.excludeTypes).filter(hasIndexedProvenance);
   // Explicit listing order: type, then name, then filePath. The underlying
@@ -613,7 +599,7 @@ async function enumerateEntries(
       }),
     ),
   );
-  return { hits, total: ordered.length };
+  return { hits, total: ordered.length, mode: "keyword" };
 }
 
 /**
@@ -867,11 +853,6 @@ function classifyVectorFailure(error: unknown): string {
 
 // ── Hit building ────────────────────────────────────────────────────────────
 
-/** What the asset calls itself: its frontmatter `title`, else its first top-level heading. */
-export function entryTitle(entry: IndexDocument): string | undefined {
-  return entry.frontmatter?.title?.[0] ?? entry.toc?.find((heading) => heading.level === 1)?.text;
-}
-
 export async function buildDbHit(input: {
   entry: IndexDocument;
   path: string;
@@ -905,13 +886,12 @@ export async function buildDbHit(input: {
   const ref = resolveSearchHitRef(input, defaultBundleId);
   const editable =
     absolutePath === "" ? source?.writable === true : isEditable(absolutePath, input.config, input.sources);
-  const title = entryTitle(input.entry);
   const estimatedTokens = typeof input.entry.fileSize === "number" ? Math.round(input.entry.fileSize / 4) : undefined;
 
   const hit: SourceSearchHit = {
     type: input.entry.type,
     name: input.entry.name,
-    ...(title ? { title } : {}),
+    title: entryTitle(input.entry),
     ...(absolutePath === "" ? {} : { path: absolutePath }),
     ref,
     itemRef: input.itemRef,

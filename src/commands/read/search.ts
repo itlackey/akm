@@ -275,7 +275,7 @@ export async function akmSearch(input: {
       source,
       ...bundlesField(namedSourceNames),
       hits: localHits,
-      ...(localResult?.total === undefined ? {} : { total: localResult.total }),
+      ...(input.countAll ? { total: localResult?.total ?? 0 } : {}),
       tip: hasResults ? undefined : localResult?.tip,
       warnings: warnings.length ? warnings : undefined,
       searchMode: localResult?.mode ?? "keyword",
