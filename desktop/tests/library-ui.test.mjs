@@ -188,7 +188,7 @@ test("an asset's page", async (t) => {
       await view(name).click();
       await expect(view(name)).toHaveAttribute("aria-current", "page");
       assert.deepEqual(inAddress(page, "view"), [name.toLowerCase()]);
-      await expect(page).toHaveTitle(`${name}, Restore laptop · Library · AKM Desktop`);
+      await expect(page).toHaveTitle(`${name}, Restore a laptop · Library · AKM Desktop`);
       await expect(heading(page, "Restore a laptop")).toBeVisible();
     }
     await page.reload();

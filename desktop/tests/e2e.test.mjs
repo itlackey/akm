@@ -542,11 +542,11 @@ test("Source history shows each commit's own author, date and subject and offers
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/activity/history");
-  const commit = page.locator(".commit").filter({ hasText: "Add verified recovery step" });
+  const commit = page.locator(".row-list > li").filter({ hasText: "Add verified recovery step" });
   await expect(commit).toContainText("by Synthetic UI test");
   await expect(commit.locator(".commit-head time")).not.toBeEmpty();
   await expect(page.getByText("Made by")).toHaveCount(0);
-  await expect(page.locator(".commit .badge")).toHaveCount(0);
+  await expect(page.locator(".row-list .badge")).toHaveCount(0);
 });
 
 test("an asset whose improvement read fails says why, not only that the context is unavailable", async (t) => {
