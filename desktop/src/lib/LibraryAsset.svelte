@@ -394,7 +394,6 @@
   {:else if tab === "Related"}{#key canonical}<AssetRelated
         ref={canonical}
         {name}
-        links={data.asset.links}
         level={below}
         map={query.get("show") === "map"}
         onMap={(map) => navigate(viewHref("related", { show: map ? "map" : "" }), true)}

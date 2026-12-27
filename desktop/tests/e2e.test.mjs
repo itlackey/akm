@@ -508,7 +508,7 @@ test("Library: the link map draws an asset's recorded links, both ways, and foll
   await expect(map).toContainText("Cross-reference (missing)");
   await expect(map).toContainText("knowledge/not-written-yet");
   await expect(map.getByRole("link")).toHaveCount(1);
-  await map.getByRole("link", { name: "Cross-reference: Restore laptop", exact: true }).click();
+  await map.getByRole("link", { name: "Cross-reference: Restore a laptop", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Restore a laptop", exact: true })).toBeVisible();
   // From the other end the same link is on the left.
   await openMap();

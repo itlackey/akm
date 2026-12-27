@@ -2,11 +2,18 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { nameTitle } from "./format.ts";
+import { kindIn, nameTitle } from "./format.ts";
 import { linkLabel } from "./link-kinds.ts";
 
 /** One asset in the middle, what links to it on the left, what it links to on the right: rows for the link map to draw. */
 
+/** One kind of link in one direction, as `assets.links` returns it. */
+export type LinkGroup = {
+  direction: "incoming" | "outgoing" | "unresolved";
+  kind: string;
+  total: number;
+  assets: Array<{ ref: string; title?: string | undefined; type?: string | undefined }>;
+};
 export type MapLink = { ref: string; label: string; note: string; y: number };
 /** `inferred` is similarity, not a recorded link; `missing` is a link whose target akm could not find. */
 export type MapGroup = {
@@ -34,7 +41,6 @@ export interface AssetMap {
 const HEAD = 24;
 const ROW = 26;
 const GAP = 14;
-const bundle = (ref: string) => (ref.includes("//") ? (ref.split("//")[0] ?? "") : "");
 
 /** Give each group and link its vertical place, and return the column's height. */
 function stack(groups: MapGroup[]): number {
@@ -63,40 +69,34 @@ export function columnHeading(groups: MapGroup[], side: "left" | "right"): strin
 }
 
 /**
- * The map of one asset's links. `connections` is `typedLinks(asset.links)`; `similar` is what `assets.related` returned,
+ * The map of one asset's links. `connections` is what `assets.links` returned; `similar` is what `assets.related` returned,
  * when the reader asked for it. Similar content goes under the shorter column,
  * without the assets already shown as links (matched by ref).
  */
 export function assetMap(
-  connections: Array<{ direction: string; kind: string; refs: string[]; total: number }>,
-  similar: Array<{ ref: string; title: string; cosine: number }>,
-  self: string,
+  connections: LinkGroup[],
+  similar: Array<{ ref: string; title: string; type: string; cosine: number }>,
 ): AssetMap {
   const left: MapGroup[] = [];
   const right: MapGroup[] = [];
   for (const group of connections) {
-    if (!group.refs.length && !group.total) continue;
     const missing = group.direction === "unresolved";
     (group.direction === "incoming" ? left : right).push({
       title: missing ? `${linkLabel(group.kind)} (missing)` : linkLabel(group.kind),
       y: 0,
       inferred: false,
       missing,
-      links: group.refs.map((ref) => ({
+      links: group.assets.map(({ ref, title, type }) => ({
         ref,
-        label: missing ? (ref.split("//").at(-1) ?? ref) : nameTitle(ref),
-        note: bundle(ref),
+        label: missing ? (ref.split("//").at(-1) ?? ref) : title || nameTitle(ref),
+        note: missing ? "" : kindIn(type, ref),
         y: 0,
       })),
-      more: Math.max(0, group.total - group.refs.length),
+      more: group.total - group.assets.length,
       moreY: 0,
     });
   }
-  // A recorded link may name no bundle (it is in this asset's bundle); similar content always does.
-  const home = bundle(self);
-  const linked = new Set(
-    connections.flatMap((group) => group.refs.map((ref) => (ref.includes("//") || !home ? ref : `${home}//${ref}`))),
-  );
+  const linked = new Set(connections.flatMap((group) => group.assets.map((asset) => asset.ref)));
   const fresh = similar.filter((match) => !linked.has(match.ref));
   if (fresh.length)
     (stack(left) <= stack(right) ? left : right).push({
@@ -107,7 +107,7 @@ export function assetMap(
       links: fresh.map((match) => ({
         ref: match.ref,
         label: match.title || nameTitle(match.ref),
-        note: `${Math.round(match.cosine * 100)}% similar`,
+        note: `${Math.round(match.cosine * 100)}% similar, ${kindIn(match.type, match.ref)}`,
         y: 0,
       })),
       more: 0,

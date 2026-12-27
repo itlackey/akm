@@ -7,7 +7,7 @@
 <script lang="ts">
   import { appHref } from "./client";
   import { plural } from "./format";
-  import { assetMap, fit, type MapGroup } from "./asset-map-model";
+  import { assetMap, fit, type LinkGroup, type MapGroup } from "./asset-map-model";
   let {
     ref,
     name,
@@ -18,12 +18,12 @@
     ref: string;
     /** The asset's title. */
     name: string;
-    connections: Array<{ direction: string; kind: string; refs: string[]; total: number }>;
-    similar?: Array<{ ref: string; title: string; cosine: number }>;
+    connections: LinkGroup[];
+    similar?: Array<{ ref: string; title: string; type: string; cosine: number }>;
     href: (ref: string) => string;
   } = $props();
   let available = $state(720);
-  const map = $derived(assetMap(connections, similar, ref));
+  const map = $derived(assetMap(connections, similar));
   // The drawing never gets narrower than it can be read at; a narrow panel scrolls it sideways.
   const width = $derived(Math.max(available, 640));
   // Room above the rows for the two column headings.
