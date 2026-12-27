@@ -439,17 +439,45 @@
     font-size: var(--text-s);
   }
 
+  /* A document has one look where it is read, previewed and written. MarkdownEditor.svelte gives the editor the numbers
+     below, and tests/markdown-editor-ui.test.mjs compares the two. A block's space is under it, and a heading has more
+     above it, as padding: nothing collapses, so the spaces add up the same in both. */
+  .markdown {
+    max-inline-size: 76ch;
+  }
+
   .md {
     overflow-wrap: anywhere;
     font-size: var(--text-m);
-    & > :first-child {
-      margin-block-start: 0;
-    }
-    & > :last-child {
-      margin-block-end: 0;
-    }
     & :is(h1, h2, h3, h4, h5, h6) {
-      margin: var(--space-5) 0 var(--space-2);
+      margin: 0;
+      padding-block: var(--space-3) var(--space-2);
+      font-size: var(--text-s);
+      line-height: var(--leading-tight);
+      font-weight: var(--weight-strong);
+    }
+    /* The size says the heading's level in the document. The element says its level on the page. */
+    & h2 {
+      font-size: var(--text-l);
+    }
+    & h3 {
+      font-size: var(--text-m);
+    }
+    & [data-level="1"] {
+      font-size: var(--text-title);
+      letter-spacing: var(--tracking-snug);
+    }
+    & [data-level="2"] {
+      font-size: var(--text-l);
+    }
+    & [data-level="3"] {
+      font-size: var(--text-m);
+    }
+    & :is([data-level="4"], [data-level="5"], [data-level="6"]) {
+      font-size: var(--text-s);
+    }
+    & strong {
+      font-weight: var(--weight-strong);
     }
     & [id] {
       scroll-margin-block-start: var(--space-5);
@@ -457,33 +485,69 @@
     & :is(code, pre.code) {
       font-size: var(--text-s);
     }
+    & :is(h1, h2, h3, h4, h5, h6) code {
+      font-size: inherit;
+    }
     & :not(pre) > code {
       padding: 1px var(--space-1);
       border-radius: var(--radius-xs);
       background: var(--surface-2);
     }
-    & :is(.table-wrap, pre.code) {
-      margin-block: 0 var(--space-4);
+    & pre.code {
+      margin-block-end: var(--space-3);
+    }
+    & ul,
+    & ol {
+      margin: 0;
+      padding: 0 0 calc(var(--space-3) - 2px) 2ch;
+    }
+    & ol {
+      padding-inline-start: 3ch;
+    }
+    & li {
+      padding-block: 2px;
+    }
+    /* The editor keeps the space under a table for its Add row button. */
+    & .table-wrap {
+      margin-block-end: var(--space-5);
     }
     /* A table keeps its words whole and scrolls sideways where it does not fit. */
     & table {
       inline-size: auto;
-      min-inline-size: 60%;
       overflow-wrap: break-word;
     }
     & :is(th, td) {
       min-inline-size: 5rem;
     }
     & blockquote {
-      margin: 0 0 var(--space-4);
+      margin: 0 0 var(--space-3);
       padding-inline-start: var(--space-4);
       border-inline-start: 2px solid var(--border-strong);
       color: var(--muted);
     }
+    &,
+    & blockquote {
+      & > :first-child {
+        padding-block-start: 0;
+      }
+      & > :last-child {
+        margin-block-end: 0;
+      }
+    }
   }
 
   .task-item {
+    margin-inline-start: -2ch;
     list-style: none;
+    &:has(:checked) {
+      color: var(--muted);
+    }
+    & > input {
+      inline-size: 1.2rem;
+      block-size: 1.2rem;
+      margin: 0 0.9rem 0 0;
+      vertical-align: text-bottom;
+    }
   }
 
   /* ---- diff: inline, or two versions side by side. Long lines wrap in both. ---- */

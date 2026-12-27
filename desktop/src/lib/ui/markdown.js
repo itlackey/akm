@@ -184,9 +184,10 @@ export function markdown(source, context = {}) {
       }
       // The page's h1 is the title, so the body's first heading level becomes h2 and no level is skipped.
       topDepth ??= heading[1].length;
-      const level = Math.min(Math.max(heading[1].length - topDepth + 2, 2), 6);
+      const depth = heading[1].length;
+      const level = Math.min(Math.max(depth - topDepth + 2, 2), 6);
       blocks.push(
-        html`<h${level}${slug ? html` id="${headingId(slug)}"` : ""}>${inline(heading[2].replace(/\s+#+\s*$/, ""), context)}</h${level}>`,
+        html`<h${level}${slug ? html` id="${headingId(slug)}"` : ""}${level === depth ? "" : html` data-level="${depth}"`}>${inline(heading[2].replace(/\s+#+\s*$/, ""), context)}</h${level}>`,
       );
       continue;
     }
