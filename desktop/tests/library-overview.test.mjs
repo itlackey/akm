@@ -77,6 +77,28 @@ test("use: read lately, read only earlier, unread but recently edited, unread an
   assert.equal(buildOverview({ ...payload, note: "No usage history was lost." }, now).useKnown, true);
 });
 
+test("an asset goes by its own title, else by its name as words, with its type and bundle", () => {
+  const title = ["Deploy the service", null, "", null, null, null, null];
+  const o = buildOverview({ ...payload, nodes: { ...payload.nodes, title } }, now);
+  assert.deepEqual(o.title.slice(0, 3), ["Deploy the service", "B", "C"]);
+  assert.deepEqual(o.kind.slice(1, 3), ["Knowledge in wiki", "Memory in notes"]);
+});
+
+test("the classes of use say their days, and how far back akm keeps use", () => {
+  const o = buildOverview(payload, now);
+  assert.equal(o.useDays, 90);
+  assert.deepEqual(
+    o.useClasses.map((u) => u.label),
+    [
+      "Read in the last 30 days",
+      "Last read 31 to 90 days ago",
+      "Not read, edited in the last 180 days",
+      "Not read, last edited over 180 days ago",
+    ],
+  );
+  assert.equal(buildOverview({ ...payload, use: null }, now).useDays, null);
+});
+
 test("problems: outdated by belief or by the link it declares, more negative than positive feedback, near-duplicates", () => {
   const o = buildOverview(payload, now);
   assert.deepEqual(o.problems, [[], ["outdated"], [], ["negative", "duplicate"], ["outdated"], ["duplicate"], []]);

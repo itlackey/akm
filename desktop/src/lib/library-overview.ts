@@ -10,6 +10,7 @@
  */
 
 import type { GetResult } from "./client";
+import { nameTitle } from "./format.ts";
 import { FAMILIES, familyOf } from "./graph-model.ts";
 
 type OverviewPayload = GetResult<"/graph">;
@@ -24,16 +25,17 @@ export const VIEWS: Array<{ id: View; label: string; question: string }> = [
 export const DAY = 86_400_000;
 export type UseClass = NonNullable<OverviewPayload["nodes"]["useClass"][number]>;
 const USE_CLASSES = [
-  { id: "recent", token: "--use-4" },
-  { id: "earlier", token: "--use-2" },
+  { id: "recent", token: "--use-2" },
+  { id: "earlier", token: "--use-1" },
   { id: "new", token: "--use-0" },
   { id: "unread", token: "--warn" },
 ] as const;
 
-function useClasses(policy: OverviewPayload["usePolicy"]) {
+/** `windowDays` is how far back akm keeps reads, when it reported any. */
+function useClasses(policy: OverviewPayload["usePolicy"], windowDays: number | null) {
   const labels: Record<UseClass, string> = {
     recent: policy ? `Read in the last ${policy.recentDays} days` : "Read recently",
-    earlier: "Read earlier in the window, not since",
+    earlier: policy && windowDays ? `Last read ${policy.recentDays + 1} to ${windowDays} days ago` : "Read earlier",
     new: policy ? `Not read, edited in the last ${policy.oldDays} days` : "Not read, edited recently",
     unread: policy ? `Not read, last edited over ${policy.oldDays} days ago` : "Not read, last edited earlier",
   };
@@ -44,7 +46,7 @@ function useClasses(policy: OverviewPayload["usePolicy"]) {
 export type Problem = "outdated" | "negative" | "duplicate";
 export const PROBLEMS: Array<{ id: Problem; label: string; token: string }> = [
   { id: "outdated", label: "Superseded, contradicted or deprecated", token: "--map-highlight" },
-  { id: "negative", label: "More negative feedback than positive", token: "--fail" },
+  { id: "negative", label: "Marked Not right more often than Helpful", token: "--fail" },
   { id: "duplicate", label: "Nearly the same as another asset", token: "--warn" },
 ];
 const OUTDATED_BELIEFS = ["superseded", "contradicted", "deprecated"];
@@ -53,7 +55,10 @@ export const OUTDATED_LINKS = ["superseded_by", "contradicted_by"];
 export interface Overview {
   count: number;
   ref: string[];
-  path: (i: number) => string;
+  /** What each asset is called: the title it gives itself, else its name as words. */
+  title: string[];
+  /** What each asset is, and its bundle: "Knowledge in personal". */
+  kind: string[];
   types: string[];
   type: number[];
   family: Uint8Array;
@@ -96,7 +101,8 @@ export interface Overview {
   feedbackKnown: boolean;
   /** Whether akm stored the layout that holds near-duplicates; when not, `duplicates` is empty, not "none". */
   duplicatesKnown: boolean;
-  useSince: string | null;
+  /** How many days of use akm keeps, or null when it reported none. */
+  useDays: number | null;
   note: string;
 }
 
@@ -237,11 +243,7 @@ export function clusterPlace(o: Overview, dims: 2 | 3): Float32Array {
 }
 export function buildOverview(payload: OverviewPayload, now = Date.now()): Overview {
   const n = payload.nodes.ref.length;
-  const path = (i: number) => {
-    const ref = payload.nodes.ref[i] ?? "";
-    return ref.includes("//") ? ref.slice(ref.indexOf("//") + 2) : ref;
-  };
-
+  const useDays = payload.use ? Math.round((now - Date.parse(payload.use.since)) / DAY) : null;
   const useKnown = payload.use !== null;
   const feedbackKnown = payload.feedback !== null;
   const use = Array.from({ length: n }, (_, i) => (useKnown ? (payload.nodes.useClass?.[i] ?? null) : null));
@@ -284,7 +286,10 @@ export function buildOverview(payload: OverviewPayload, now = Date.now()): Overv
   return {
     count: n,
     ref: payload.nodes.ref,
-    path,
+    title: payload.nodes.ref.map((ref, i) => payload.nodes.title?.[i] || nameTitle(ref)),
+    kind: payload.nodes.type.map(
+      (type, i) => `${nameTitle(payload.types[type] ?? "")} in ${payload.bundles[payload.nodes.bundle[i]!]}`,
+    ),
     types: payload.types,
     type: payload.nodes.type,
     family: Uint8Array.from(payload.nodes.type, (t) => familyOf(payload.types[t] ?? "")),
@@ -300,7 +305,7 @@ export function buildOverview(payload: OverviewPayload, now = Date.now()): Overv
     tagNames: payload.tags ?? [],
     tags: payload.nodes.tags ?? payload.nodes.ref.map(() => []),
     use,
-    useClasses: useClasses(payload.usePolicy),
+    useClasses: useClasses(payload.usePolicy, useDays),
     problems,
     outdatedWhy,
     links: payload.links.from.map((from, e) => ({
@@ -320,7 +325,7 @@ export function buildOverview(payload: OverviewPayload, now = Date.now()): Overv
     useKnown,
     feedbackKnown,
     duplicatesKnown: payload.duplicates != null,
-    useSince: payload.use?.since ?? null,
+    useDays,
     note: payload.note,
   };
 }
@@ -504,7 +509,7 @@ export interface Branch {
  * The library as a mind map: one branch per asset type that has assets, largest first, and under each the tags its
  * assets carry most, up to `leaves` across the whole map (shared by the square root of each type's size, at least one
  * and at most ten each). An asset with several drawn tags is under each of them, as tags are. `only` maps just those
- * assets (the ones a replay's events touched). `rank` orders the tags (by default, how many assets carry them); a tag
+ * assets (those a filter finds, or a replay's events touched). `rank` orders the tags (by default, how many assets carry them); a tag
  * it ranks at zero is not drawn.
  */
 export function mindMap(

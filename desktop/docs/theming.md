@@ -113,24 +113,25 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--link` | Links, focus ring | `#5936ad` | `#c9b4f6` |
 | `--s1` | The columns of a chart | `#2f64d0` | `#c4b5fd` |
 | `--s4` | An Important callout in the editor | `#be185d` | `#f472b6` |
-| `--map-1` | Map: category 1 | `#cc7b01` | `#d55f00` |
-| `--map-2` | Map: category 2 | `#8a7cff` | `#0174b2` |
-| `--map-3` | Map: category 3 | `#059783` | `#0ddd60` |
-| `--map-4` | Map: category 4 | `#8d9258` | `#f1ea3d` |
-| `--map-5` | Map: category 5 | `#0245a0` | `#8b55f6` |
-| `--map-6` | Map: category 6 | `#a13500` | `#b16d56` |
-| `--map-7` | Map: category 7 | `#bc74c5` | `#795a69` |
-| `--map-8` | Map: category 8, "Other" | `#383838` | `#a6a6a6` |
-| `--map-highlight` | Map: highlighted assets | `#8c00ff` | `#cdffcd` |
-| `--pulse-read` | Replay: a read | `#00000f` | `#00a5c3` |
-| `--pulse-hit` | Replay: a search hit | `#e100e1` | `#f05aff` |
-| `--pulse-up` | Replay: positive feedback | `#00782d` | `#e1ff69` |
-| `--pulse-down` | Replay: negative feedback | `#f01e3c` | `#c60d29` |
-| `--use-0` | Use colouring: never shown | `#cbcfd6` | `#3b404b` |
-| `--use-1` | Use colouring, step 1 (least) | `#4588e4` | `#1c60c1` |
-| `--use-2` | Use colouring, step 2 | `#1d65c9` | `#3d82e3` |
-| `--use-3` | Use colouring, step 3 | `#154a93` | `#76a7eb` |
-| `--use-4` | Use colouring, step 4 (most) | `#0e3161` | `#afccf4` |
+| `--map-1` | Map: category 1 | `#cc7b01` | `#ffae02` |
+| `--map-2` | Map: category 2 | `#8a7cff` | `#7c3cf2` |
+| `--map-3` | Map: category 3 | `#059783` | `#3fcca8` |
+| `--map-4` | Map: category 4 | `#8d9258` | `#818456` |
+| `--map-5` | Map: category 5 | `#0245a0` | `#4970ce` |
+| `--map-6` | Map: category 6 | `#a13500` | `#ce6416` |
+| `--map-7` | Map: category 7 | `#bc74c5` | `#925288` |
+| `--map-8` | Map: category 8, "Other" | `#383838` | `#f8f8ff` |
+| `--map-highlight` | Map: highlighted assets | `#8c00ff` | `#dfacfe` |
+| `--event-read` | Replay: a read | `#2371cc` | `#4ba0fd` |
+| `--event-search` | Replay: a search, and an asset it returned | `#99398b` | `#c86bb9` |
+| `--event-miss` | Replay: a search with no results | `#560040` | `#ffbbfb` |
+| `--event-curate` | Replay: a curate | `#433925` | `#bca508` |
+| `--event-helpful` | Replay: marked Helpful | `#01751e` | `#8fdf92` |
+| `--event-not-right` | Replay: marked Not right | `#ef303b` | `#e62142` |
+| `--event-other` | Replay: any other event | `#696969` | `#9c9c9c` |
+| `--use-0` | Use colouring: not read | `#cbcfd6` | `#3b404b` |
+| `--use-1` | Use colouring: read earlier | `#4588e4` | `#1c60c1` |
+| `--use-2` | Use colouring: read lately | `#0e3161` | `#afccf4` |
 | `--backdrop` | Behind a dialog | `rgb(0 0 0 / 0.4)` | same |
 | `--target-min` | Smallest click target | `24px` | same |
 | `--topbar-h` | Top bar height | `3.5rem`; `3rem` below 48rem | same |

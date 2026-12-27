@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { LEVEL_STYLES } from "../src/lib/link-levels.ts";
+import { KINDS } from "../src/lib/replay-model.ts";
 
 // The map's colours, measured from tokens.css: the eight categorical slots and the highlight stay apart for normal
 // vision and under protan, deutan and tritan simulation, and every mark can be seen against the map background.
@@ -80,12 +81,28 @@ function closestPair(colours) {
   return worst;
 }
 
-/** The floor the palette meets (CIE76). The measured minimum is 25.6 (light) and 26.0 (dark). */
+/** The hue of a colour in degrees, and how strong it is, in CIELAB. */
+function hueOf(rgb) {
+  const [, a, b] = lab(rgb.map(linear));
+  return { hue: (Math.atan2(b, a) * 180) / Math.PI, strength: Math.hypot(a, b) };
+}
+/** A colour whose light and dark forms are the same hue, so what is learnt in one scheme holds in the other. */
+function sameHue(name, colour) {
+  const [light, dark] = [hueOf(colour.light), hueOf(colour.dark)];
+  if (light.strength < 5 && dark.strength < 5) return; // both neutral
+  const apart = Math.abs(((light.hue - dark.hue + 540) % 360) - 180);
+  assert.ok(apart <= MAX_HUE_SHIFT, `${name} turns ${apart.toFixed(0)}° from light to dark`);
+}
+const MAX_HUE_SHIFT = 35;
+
+/** The floor the palette meets (CIE76). */
 const MIN_DELTA_E = 25;
 const slots = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => token(`--map-${n}`));
 const highlight = token("--map-highlight");
-const use = [0, 1, 2, 3, 4].map((n) => token(`--use-${n}`));
+const use = [0, 1, 2].map((n) => token(`--use-${n}`));
 const bg = token("--bg");
+/** The mind map is drawn on the surface, the points on the background: a mark is on either. */
+const grounds = [bg, token("--surface")];
 
 for (const scheme of ["light", "dark"]) {
   test(`${scheme}: the eight map colours (28 pairs) stay at least ${MIN_DELTA_E} apart, for all four kinds of vision`, () => {
@@ -99,12 +116,13 @@ for (const scheme of ["light", "dark"]) {
     const worst = closestPair([...slots.map((s) => s[scheme]), highlight[scheme]]);
     assert.ok(worst.de >= MIN_DELTA_E, `${worst.pair} are ${worst.de.toFixed(1)} apart (${worst.vision})`);
   });
-  test(`${scheme}: each map colour and the highlight is at least 3:1 against the map background`, () => {
+  test(`${scheme}: each map colour and the highlight is at least 3:1 against what the map is drawn on`, () => {
     for (const [n, colour] of [...slots, highlight].entries())
-      assert.ok(
-        contrast(colour[scheme], bg[scheme]) >= 3,
-        `colour ${n + 1}: ${contrast(colour[scheme], bg[scheme]).toFixed(2)}`,
-      );
+      for (const ground of grounds)
+        assert.ok(
+          contrast(colour[scheme], ground[scheme]) >= 3,
+          `colour ${n + 1}: ${contrast(colour[scheme], ground[scheme]).toFixed(2)}`,
+        );
   });
   test(`${scheme}: "use" steps rise in contrast with the background; never shown is visible but below the first step`, () => {
     const ratios = use.map((colour) => contrast(colour[scheme], bg[scheme]));
@@ -124,31 +142,43 @@ test("the simulation and ΔE are right: a colour is zero from itself, and red an
   assert.ok(apart(SIMULATIONS.protan) < apart(SIMULATIONS.normal) / 2);
 });
 
-// Replay's four pulse colours (read, search hit, positive and negative feedback): apart from each other and from the
-// map's eight colours, and visible against the background. They also differ in size and are named in Replay's key.
-const pulses = ["read", "hit", "up", "down"].map((name) => token(`--pulse-${name}`));
-/** The floors the pulses meet (CIE76; the measured minimums are 19.0 and 21.8 among themselves, 13.6 and 14.1 from the types). */
-const MIN_PULSE_APART = 18;
-const MIN_PULSE_FROM_TYPES = 13;
+test("a type, the highlight and a kind of event keep their hue from light to dark", () => {
+  for (const [n, slot] of slots.entries()) sameHue(`map ${n + 1}`, slot);
+  sameHue("the highlight", highlight);
+  for (const kind of KINDS) sameHue(kind.id, token(kind.token));
+});
+
+// Replay's kinds of event: apart from each other, visible against what they are drawn on and, for a kind that rings an
+// asset on the points, apart from the eight type colours. Each is named in Replay's key.
+const kinds = KINDS.map((kind) => ({ ...token(kind.token), id: kind.id }));
+const ringed = kinds.filter((kind) => ["read", "search", "helpful", "notRight"].includes(kind.id));
+/** The floors the kinds meet (CIE76). */
+const MIN_KIND_APART = 18;
+const MIN_RING_FROM_TYPES = 13;
 for (const scheme of ["light", "dark"]) {
-  test(`${scheme}: the four pulse colours stay at least ${MIN_PULSE_APART} apart, for all four kinds of vision`, () => {
-    const worst = closestPair(pulses.map((p) => p[scheme]));
-    assert.ok(worst.de >= MIN_PULSE_APART, `pulses ${worst.pair} are ${worst.de.toFixed(1)} apart (${worst.vision})`);
+  test(`${scheme}: the kinds of event stay at least ${MIN_KIND_APART} apart, for all four kinds of vision`, () => {
+    const worst = closestPair(kinds.map((kind) => kind[scheme]));
+    assert.ok(
+      worst.de >= MIN_KIND_APART,
+      `${worst.pair.map((n) => kinds[n].id)} are ${worst.de.toFixed(1)} apart (${worst.vision})`,
+    );
   });
-  test(`${scheme}: each pulse colour is at least ${MIN_PULSE_FROM_TYPES} from every map colour, and 3:1 against the background`, () => {
-    for (const [n, pulse] of pulses.entries()) {
+  test(`${scheme}: each kind is 3:1 against what it is drawn on, and one that rings an asset is at least ${MIN_RING_FROM_TYPES} from every type`, () => {
+    assert.equal(ringed.length, 4);
+    for (const kind of ringed)
       for (const [m, slot] of slots.entries()) {
-        const worst = closestPair([pulse[scheme], slot[scheme]]);
+        const worst = closestPair([kind[scheme], slot[scheme]]);
         assert.ok(
-          worst.de >= MIN_PULSE_FROM_TYPES,
-          `pulse ${n} and map ${m + 1}: ${worst.de.toFixed(1)} (${worst.vision})`,
+          worst.de >= MIN_RING_FROM_TYPES,
+          `${kind.id} and map ${m + 1}: ${worst.de.toFixed(1)} (${worst.vision})`,
         );
       }
-      assert.ok(
-        contrast(pulse[scheme], bg[scheme]) >= 3,
-        `pulse ${n}: ${contrast(pulse[scheme], bg[scheme]).toFixed(2)}`,
-      );
-    }
+    for (const kind of kinds)
+      for (const ground of grounds)
+        assert.ok(
+          contrast(kind[scheme], ground[scheme]) >= 3,
+          `${kind.id}: ${contrast(kind[scheme], ground[scheme]).toFixed(2)}`,
+        );
   });
 }
 

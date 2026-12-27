@@ -12,15 +12,16 @@
 <script lang="ts">
   // The library, or one bundle of it, as a map with three questions (Contents, Use, Problems). The map is every asset
   // as a point by meaning, in one plane or in 3D, or the mind map of asset types and the tags their assets carry. Each
-  // question has its own filters, drawn on the map with how many assets each finds; the one chosen lights those assets,
-  // counts them on each group's name, and lists exactly those beside the map with the figure that decides each one.
+  // question has its own filters, each with how many assets it finds: what is ticked narrows the mind map to those
+  // assets, or lights them among the points, and lists exactly those beside the map with the figure that decides each.
   // Choosing a group scopes the filters to it; choosing an asset shows what is wrong with it, what it is joined to and
   // the content closest to it in meaning. All of that is in the address, so a reload, a shared link and Back return to
-  // the same map. A phone has no room for the drawing: it lists the same types and tags.
+  // the same map. Where there is no room for the mind map, the same types and tags are a list.
   import { onDestroy, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { api, type GetResult, appHref } from "./client";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
@@ -147,8 +148,6 @@
       ["compare", b],
     ])}`;
 
-  const short = (ref: string) => ref.split("//").at(-1) ?? ref;
-
   async function load() {
     error = null;
     try {
@@ -164,78 +163,80 @@
   /** The assets in the bundle chosen, or in all of them. */
   const bundleScope = $derived(o ? o.ref.map((_, i) => i).filter((i) => bundle < 0 || o!.bundle[i] === bundle) : []);
   const words = $derived(filter.toLowerCase().split(/\s+/).filter(Boolean));
-  /** The assets of the bundle whose name or tags hold every word typed. */
+  /** The assets of the bundle whose title, name or tags hold every word typed. */
   const found = $derived(
     o && words.length
       ? bundleScope.filter((i) => {
-          const text = `${o!.ref[i]} ${(o!.tags[i] ?? []).map((t) => o!.tagNames[t]).join(" ")}`.toLowerCase();
+          const text =
+            `${o!.title[i]} ${o!.ref[i]} ${(o!.tags[i] ?? []).map((t) => o!.tagNames[t]).join(" ")}`.toLowerCase();
           return words.every((w) => text.includes(w));
         })
       : bundleScope,
   );
-  /** The assets whose name or tags hold every word typed, or null when nothing is typed. */
+  /** The same as a set, or null when nothing is typed. */
   const matching = $derived(o && words.length ? new Set(found) : null);
   /** The assets in scope: those of the bundle that match what is typed. */
   const scope = $derived(matching ? bundleScope.filter((i) => matching.has(i)) : bundleScope);
+  const top = (list: readonly number[], by: (i: number) => number) =>
+    list.filter((i) => by(i) > 0).sort((a, b) => by(b) - by(a) || a - b);
   const readsOf = (members: readonly number[]) => members.reduce((sum, i) => sum + o!.shows[i]!, 0);
-  // Each view draws the tags its question is about: the largest, the most read, or the ones with most problems.
+  /** What the filters find in the whole of what is on the map, whatever is chosen on it; null with no filter. */
+  const all = $derived(findIn(scope));
+  // Without a filter each view draws the tags its question is about: the largest, or in Use the most read.
   const branches = $derived(
-    o ? mindMap(o, 44, scope, view === "use" ? readsOf : view === "problems" ? (m) => problemsOf(m) : undefined) : [],
+    o ? mindMap(o, 44, all?.assets ?? scope, view === "use" && !all && o.useKnown ? readsOf : undefined) : [],
   );
   /** The groups the points are gathered in, named by their tags (by meaning) or by the property's value. */
   const groups = $derived(
     og ? groupsOf(og, bundleScope).map((g) => (regrouped!.names ? { ...g, label: regrouped!.names[g.id]! } : g)) : [],
   );
-  const parts = $derived(
-    new Map<string, { name: string; type: string; tag: string; group: boolean; members: number[] }>([
-      ...branches.flatMap((b) => [
-        [b.key, { name: b.label, type: "", tag: "", group: false, members: b.members }] as const,
-        ...b.leaves.map(
-          (l) => [l.key, { name: l.label, type: b.label, tag: l.label, group: false, members: l.members }] as const,
-        ),
-      ]),
-      ...groups.map((g) => [g.key, { name: g.label, type: "", tag: "", group: true, members: g.members }] as const),
-    ]),
-  );
-  const largestTag = $derived(Math.max(1, ...branches.flatMap((b) => b.leaves.map((l) => l.members.length))));
+  /** A key on the map taken apart: a type (`f2`), a tag under one (`f2:deploy`) or a group of points (`g:4`). */
+  function partOf(key: string) {
+    const [, kind, id, tag = ""] = key.match(/^([fg]):?(\d+)(?::(.+))?$/) ?? [];
+    if (!kind) return null;
+    const family = FAMILIES[Number(id)]?.label ?? "";
+    return kind === "g"
+      ? { name: groups.find((g) => g.key === key)?.label ?? "", type: "", group: true, id: Number(id) }
+      : { name: tag || family, type: tag && family, group: false, id: Number(id) };
+  }
+  /** The assets of `pool` under a key, whether or not the drawing has it now. */
+  function within(key: string, pool: readonly number[]): number[] {
+    const p = partOf(key);
+    if (!p) return [];
+    const tag = p.type ? o!.tagNames.indexOf(p.name) : -1;
+    return pool.filter((i) =>
+      p.group ? og!.group[i] === p.id : o!.family[i] === p.id && (!p.type || (o!.tags[i] ?? []).includes(tag)),
+    );
+  }
   /** The type, tag or group chosen, as far as this drawing has it. */
   const selected = $derived.by(() => {
     const key = query.get("in") ?? "";
-    if (parts.has(key) && key.startsWith("g:") === points) return key;
+    if (o && key.startsWith("g:") === points && within(key, bundleScope).length) return key;
     if (points || wantedAt < 0) return "";
     const b = branches.find((x) => x.members.includes(wantedAt));
     return b?.leaves.find((l) => l.members.includes(wantedAt))?.key ?? b?.key ?? "";
   });
 
-  const useOf = (members: readonly number[]) =>
-    tally(members, (i) => o!.use[i] ?? null, o?.useClasses.map((u) => u.id) ?? []);
-  function problemsOf(members: readonly number[]) {
-    return members.filter((i) => o!.problems[i]!.length > 0).length;
+  /** What a type's or tag's label says and its bar is as long as: its reads in Use, else its assets; of what a filter
+   * finds, its assets. */
+  const byReads = $derived(view === "use" && !all && !!o?.useKnown);
+  const measure = (members: readonly number[]) => (byReads ? readsOf(members) : members.length);
+  function figure(members: readonly number[]): string {
+    const n = measure(members);
+    if (byReads) return n ? plural(n, "read") : "No reads";
+    return all ? plural(n, "asset") : n.toLocaleString();
   }
-
-  /** What a type's or tag's label says in each view. */
-  function figure(members: number[]): string {
-    if (view === "use" && o!.useKnown) return `${plural(readsOf(members), "read")}`;
-    if (view === "problems") return plural(problemsOf(members), "problem");
-    return members.length.toLocaleString();
-  }
-  /** The bar under a tag: its assets, split by what the view shows. */
+  /** The bar under a tag, in its type's colour; in Problems split by what is wrong, each asset by the worst. */
   function bar(members: number[]): Segment[] {
-    if (view === "use" && o!.useKnown) {
-      const u = useOf(members);
-      return o?.useClasses.map((c) => ({ n: u[c.id], token: c.token })) ?? [];
-    }
-    if (view === "problems") {
-      const p = tally(
-        members,
-        (i) => firstProblem(o!, i),
-        PROBLEMS.map((x) => x.id),
-      );
-      const none = members.length - PROBLEMS.reduce((sum, x) => sum + p[x.id], 0);
-      return [...PROBLEMS.map((x) => ({ n: p[x.id], token: x.token })), { n: none, token: "--use-0" }];
-    }
-    return [{ n: members.length, token: `--map-${o!.family[members[0] ?? 0]! + 1}` }];
+    if (view !== "problems") return [{ n: measure(members), token: `--map-${o!.family[members[0] ?? 0]! + 1}` }];
+    const p = tally(
+      members,
+      (i) => firstProblem(o!, i),
+      PROBLEMS.map((x) => x.id),
+    );
+    return PROBLEMS.map((x) => ({ n: p[x.id], token: x.token }));
   }
+  const longest = $derived(Math.max(1, ...branches.flatMap((b) => b.leaves.map((l) => measure(l.members)))));
 
   const choose = (key: string) => set({ in: selected === key ? null : key, asset: null });
   /** A point chosen on the map, or let go. */
@@ -249,6 +250,8 @@
     const next = at < 0 ? order[0] : order[(at + direction + order.length) % order.length];
     if (next !== undefined && next !== picked) set({ asset: o!.ref[next]! }, true);
   }
+  /** The assets read in the window, the most read first: what Use lists before anything is chosen. */
+  const readIn = $derived(byReads ? top(scope, (i) => o!.shows[i]!) : []);
   /** How many of each list is drawn, by the list's name, once more of it was asked for. */
   let shown = $state<Record<string, number>>({});
   /** The panel beside the map: it shows its top again whenever what is chosen changes. */
@@ -272,8 +275,8 @@
   }
 
   // ---- The side column ----
-  const part = $derived(parts.get(selected) ?? null);
-  const members = $derived(part?.members ?? scope);
+  const part = $derived(selected ? partOf(selected) : null);
+  const members = $derived(selected ? within(selected, scope) : scope);
   const facts = $derived(o ? groupFacts(o, members) : null);
   // Problems draws only what makes a problem: replacement and contradiction links, and near-duplicates.
   const joined = $derived(
@@ -281,14 +284,20 @@
       ? []
       : selected.startsWith("g:")
         ? groupJoins(og!, Number(selected.slice(2)), view === "problems" ? OUTDATED_LINKS : null)
-        : relations(o, branches, selected, view === "problems" ? OUTDATED_LINKS : null),
+        : relations(
+            o,
+            // Every asset of what is drawn counts, not only those a filter finds.
+            branches.map((b) => ({
+              ...b,
+              members: within(b.key, scope),
+              leaves: b.leaves.map((l) => ({ ...l, members: within(l.key, scope) })),
+            })),
+            selected,
+            view === "problems" ? OUTDATED_LINKS : null,
+          ),
   );
-  const top = (list: readonly number[], by: (i: number) => number) =>
-    list.filter((i) => by(i) > 0).sort((a, b) => by(b) - by(a) || a - b);
   /** The usage window in words: "the last 90 days". */
-  const windowText = $derived(
-    o?.useSince ? `the last ${Math.round((o.at - Date.parse(o.useSince)) / DAY)} days` : "the usage window",
-  );
+  const windowText = $derived(`the last ${o?.useDays ?? 0} days`);
   /** One of a view's filters: the assets (or pairs of assets) its question is asked to find, and what to say of each. */
   type Finding = {
     id: string;
@@ -299,9 +308,9 @@
     note: (i: number) => string;
     pairs?: Pair[];
   };
-  /** The feedback given on an asset: "2 negative, 1 positive", without a zero. */
+  /** The feedback given on an asset: "2 Not right, 1 Helpful", without a zero. */
   const feedbackOf = (i: number) =>
-    [o!.negative[i] ? `${o!.negative[i]} negative` : "", o!.positive[i] ? `${o!.positive[i]} positive` : ""]
+    [o!.negative[i] ? `${o!.negative[i]} Not right` : "", o!.positive[i] ? `${o!.positive[i]} Helpful` : ""]
       .filter(Boolean)
       .join(", ");
   /** The view's filters over `pool`: the bundle, or the group chosen. */
@@ -310,7 +319,7 @@
     const f = groupFacts(o, pool);
     const readsOf = (i: number) => (o!.shows[i] ? plural(o!.shows[i]!, "read") : "");
     const mostReadFirst = (list: readonly number[]) => [...list].sort((a, b) => o!.shows[b]! - o!.shows[a]! || a - b);
-    const byReads = o.useKnown ? "Most read first. " : "";
+    const readFirst = o.useKnown ? "Most read first. " : "";
     const ofPairs = (pairs: Pair[]) => [...new Set(pairs.flatMap((d) => [d.a, d.b]))];
     if (view === "use") {
       if (!o.useKnown) return [];
@@ -329,20 +338,13 @@
           ? [
               {
                 id: "disliked",
-                label: "Read but disliked",
+                label: "Read, marked Not right",
                 hint: "Most read first. Open one to fix what readers found wrong.",
                 assets: top(f.disliked, (i) => o!.shows[i]!),
                 note: feedbackOf,
               },
             ]
           : []),
-        {
-          id: "most",
-          label: "Most read",
-          hint: "What agents are given most. Open one to check it is still right.",
-          assets: top(pool, (i) => o!.shows[i]!).slice(0, 30),
-          note: readsOf,
-        },
       ];
     }
     if (view === "problems") {
@@ -385,8 +387,8 @@
           ? [
               {
                 id: "disliked",
-                label: "Disliked",
-                hint: `More negative feedback than positive${o.useKnown ? ", most read first" : ""}. Open one to fix it.`,
+                label: "Marked Not right",
+                hint: `Marked Not right more often than Helpful${o.useKnown ? ", most read first" : ""}. Open one to fix it.`,
                 assets: mostReadFirst(f.disliked),
                 note: feedbackOf,
               },
@@ -410,14 +412,14 @@
       ...FAMILIES.map((family, k) => ({
         id: `type:${k}`,
         label: family.label,
-        hint: byReads.trim(),
+        hint: readFirst.trim(),
         assets: mostReadFirst(pool.filter((i) => o!.family[i] === k)),
         note: readsOf,
       })).filter((x) => x.assets.length),
       {
         id: "unlinked",
         label: "Not linked to anything",
-        hint: `${byReads}Open one to link it to what it belongs with.`,
+        hint: `${readFirst}Open one to link it to what it belongs with.`,
         assets: mostReadFirst(pool.filter((i) => !o!.degree[i])),
         note: readsOf,
       },
@@ -437,14 +439,8 @@
   }
   /** The filters as the buttons show them: over the group chosen, or the bundle. */
   const findings = $derived(findingsOf(members));
-  /** The filters chosen. Use and Problems open on their first filter that finds anything: the work their question is
-   * asked for. Contents opens with none: the whole library, by group. */
-  const asked = $derived(query.get("show"));
-  const chosenIds = $derived(
-    asked !== null
-      ? asked.split(",").filter(Boolean)
-      : (view === "contents" ? [] : findings.filter((x) => x.assets.length).slice(0, 1)).map((f) => f.id),
-  );
+  /** The filters ticked. */
+  const chosenIds = $derived((query.get("show") ?? "").split(",").filter(Boolean));
   /** Several filters as one: an asset of any chosen type that also meets any chosen condition. Types alone, or
    * conditions alone, show whatever any of them finds. */
   function combine(all: Finding[], ids: readonly string[]): Finding | null {
@@ -464,28 +460,50 @@
       note: (i) => noted.find((f) => f.assets.includes(i))?.note(i) ?? "",
     };
   }
-  const finding = $derived(combine(findings, chosenIds));
-  const show = (ids: string[]) => set({ show: ids.length || view !== "contents" ? ids.join(",") : null });
+  /** What the filters ticked find in `pool`. With none, Problems shows every asset that has one, for there is nothing
+   * else to say of the rest; the other questions show every asset. */
+  function findIn(pool: readonly number[]): Finding | null {
+    if (!o) return null;
+    const found = combine(findingsOf(pool), chosenIds);
+    if (found || view !== "problems") return found;
+    const worst = (i: number) => PROBLEMS.findIndex((p) => p.id === firstProblem(o!, i));
+    return {
+      id: "all",
+      label: "All problems",
+      hint: "The worst first. Open one to fix it.",
+      assets: pool
+        .filter((i) => o!.problems[i]!.length)
+        .sort((a, b) => worst(a) - worst(b) || o!.shows[b]! - o!.shows[a]! || a - b),
+      note: (i) =>
+        o!.problems[i]!.includes("outdated")
+          ? outdatedNote(i)
+          : o!.problems[i]!.includes("negative")
+            ? feedbackOf(i)
+            : `${Math.round(pairsOf(i)[0]!.cosine * 100)}% alike`,
+    };
+  }
+  const finding = $derived(selected ? findIn(members) : all);
+  /** What the map shows, in a few words. */
+  const showing = $derived(chosenIds.length > 1 && all ? `${chosenIds.length} selected` : (all?.label ?? "All assets"));
+  const show = (ids: string[]) => set({ show: ids.length ? ids.join(",") : null });
   let showMenu = $state<HTMLDetailsElement>();
   /** How many of what the filter finds each group holds, over the whole bundle: where to start. */
   const perGroup = $derived.by(() => {
-    const found = new Set(combine(findingsOf(scope), chosenIds)?.assets ?? []);
+    const found = new Set(all?.assets ?? []);
     return new Map(groups.map((g) => [g.key, g.members.filter((i) => found.has(i)).length]));
   });
-  /** The figure after a group's name on the map: its size, or how many of its assets the filter finds. */
+  /** The figure after a group's name on the map: how many of its assets the filter finds, its reads in Use, or its size. */
   const groupFigure = (g: { key: string; members: readonly number[] }) =>
-    !finding
-      ? g.members.length.toLocaleString()
-      : perGroup.get(g.key)
-        ? `${perGroup.get(g.key)} of ${g.members.length}`
-        : "";
+    !all ? figure(g.members) : perGroup.get(g.key) ? `${perGroup.get(g.key)} of ${g.members.length}` : "";
   /** Assets in the bundle that are not points on the 3D map: akm's stored layout has no group for them. */
   const offMap = $derived(og ? unplaced(og, bundleScope) : 0);
   const scopeName = $derived(bundle < 0 ? "All bundles" : (o?.bundles[bundle] ?? ""));
   /** Whether there is anything to say beside the map. */
-  const beside = $derived(picked >= 0 || !!part || !!finding || (points && groups.length > 0));
+  const beside = $derived(picked >= 0 || !!part || !!finding || byReads || (points && groups.length > 0));
+  /** Whether something is chosen, so a phone shows it in the place of the types and tags. */
+  const narrowed = $derived(picked >= 0 || !!part || (!!all && all.id !== "all"));
   const nameOf = (key: string) => {
-    const p = parts.get(key);
+    const p = partOf(key);
     if (!p) return key;
     return p.group || p.type ? (p.type ? `${p.name} · ${p.type}` : p.name) : `${p.name}, under no tag on the map`;
   };
@@ -505,12 +523,14 @@
   }
 
   // ---- The 3D map ----
-  /** Contents colours a point by its group (hues spaced by the golden angle), Use by its use, Problems by its problem. */
+  /** Contents colours a point by its type, Use by its use, Problems by its problem. */
   const colourOf = (i: number) => {
     if (view === "use" && o!.useKnown) return o!.useClasses.find((u) => u.id === o!.use[i])?.token ?? "--border";
     if (view === "problems") return PROBLEMS.find((p) => p.id === firstProblem(o!, i))?.token ?? "--border";
     return `--map-${o!.family[i]! + 1}`;
   };
+  /** Whether each group is of one colour, so its name on the map says what the colour is and no key has to. */
+  const named = $derived(groupBy === (view === "use" ? "use" : view === "problems" ? "problem" : "type"));
   /** Every join akm reports for this view: declared links (Problems: replacement and contradiction only) and
    * near-duplicates. */
   const allJoins = $derived(o ? joinsOf(o, view === "problems" ? OUTDATED_LINKS : null) : []);
@@ -600,7 +620,7 @@
         ? reads(i)
         : view === "problems"
           ? (problem(i) ?? "no problem recorded")
-          : (parts.get(`g:${o!.group[i]}`)?.name ?? "");
+          : (partOf(`g:${og!.group[i]}`)?.name ?? "");
     const bySize = view !== "contents" ? reads(i) : o!.degree[i] ? plural(o!.degree[i]!, "link") : "";
     return [...new Set([colour, bySize])].filter(Boolean).join(", ");
   }
@@ -623,9 +643,12 @@
       };
     return null;
   });
+  /** The room the mind map has beside the open panel, in pixels: it does not change with what is chosen. */
+  let width = $state(0);
+  const room = $derived(phone.current ? 0 : width - 360);
   const mapLabel = $derived(
     o
-      ? `${question} A mind map of ${plural(scope.length, "asset")} in ${scopeName}: asset types and the tags their assets carry most. Choosing one draws what it is linked to and lists its assets beside the map.`
+      ? `${question} ${showing} in ${scopeName}, ${plural((all?.assets ?? scope).length, "asset")}: asset types and the tags their assets carry most. Choosing one draws what it is linked to and lists its assets.`
       : "",
   );
 </script>
@@ -634,20 +657,24 @@
   {#if total > limit}<ShowMore bind:shown={() => shown[id] ?? limit, (n) => (shown[id] = n)} {total} {one} />{/if}
 {/snippet}
 
-{#snippet name(ref: string)}{#each short(ref).split("/") as part, k}{#if k}/<wbr />{/if}{part}{/each}{/snippet}
+{#snippet asset(i: number, choice?: () => void)}{#if choice}<button
+      class="btn-link name"
+      onclick={choice}
+      title={o!.ref[i]}>{o!.title[i]}</button
+    >{:else}<a class="name" href={appHref(open(o!.ref[i]!))} title={o!.ref[i]}>{o!.title[i]}</a>{/if}<span class="kind"
+    >{o!.kind[i]}</span
+  >{/snippet}
 
 {#snippet assetList(list: number[], note: (i: number) => string, limit: number, id: string)}
-  <ul class="rows">
+  <ul class="rows assets">
     {#each list.slice(0, shown[id] ?? limit) as i (i)}<li>
-        <a href={appHref(open(o!.ref[i]!))} title={o!.ref[i]}>{@render name(o!.ref[i]!)}</a>{#if note(i)}<span
-            class="count">{note(i)}</span
-          >{/if}
-      </li>{/each}
+        {@render asset(i)}{#if note(i)}<span class="count">{note(i)}</span>{/if}
+      </li>{:else}<li class="muted">None</li>{/each}
   </ul>
   {@render more(id, list.length, limit)}
 {/snippet}
 
-{#snippet colourKey(none: string)}
+{#snippet colourKey(rest: string)}
   {#if view !== "contents"}<ul class="colour-key">
       {#if view === "use"}{#each o?.useClasses ?? [] as u}<li>
             <span class="swatch" style={`background:var(${u.token})`}></span>{u.label}
@@ -655,15 +682,23 @@
       {:else}{#each PROBLEMS as p}<li>
             <span class="swatch" style={`background:var(${p.token})`}></span>{p.label}
           </li>{/each}
-        <li><span class="swatch" style={`background:var(${none})`}></span>No problem recorded</li>{/if}
+        {#if rest}<li><span class="swatch" style={`background:var(${rest})`}></span>No problem recorded</li>{/if}{/if}
     </ul>{/if}
+{/snippet}
+
+{#snippet key()}
+  {#if view === "contents"}<ul class="colour-key">
+      {#each FAMILIES as family, k}{#if bundleScope.some((i) => o!.family[i] === k)}<li>
+            <span class="swatch round" style={`background:var(--map-${k + 1})`}></span>{family.label}
+          </li>{/if}{/each}
+    </ul>{:else}{@render colourKey("--border")}{/if}
 {/snippet}
 
 {#snippet pairList(list: Pair[], id: string)}
   <ul class="pairs">
     {#each list.slice(0, shown[id] ?? 8) as d (`${d.a} ${d.b}`)}<li>
-        <a href={appHref(open(o!.ref[d.a]!))} title={o!.ref[d.a]}>{@render name(o!.ref[d.a]!)}</a>
-        <a href={appHref(open(o!.ref[d.b]!))} title={o!.ref[d.b]}>{@render name(o!.ref[d.b]!)}</a>
+        {@render asset(d.a)}
+        {@render asset(d.b)}
         <span class="pair-foot"
           ><span class="count">{Math.round(d.cosine * 100)}% alike</span><a
             href={appHref(compare(o!.ref[d.a]!, o!.ref[d.b]!))}>Compare</a
@@ -700,12 +735,10 @@
               >{/each}</select
           >{/if}
         <details class="show" bind:this={showMenu}>
-          <summary title={finding?.label ?? "Every asset is shown"} aria-haspopup="true"
+          <summary title={finding?.label ?? showing} aria-haspopup="true"
             ><span class="sr-only">Show:</span>
             <span class="shown"
-              >{finding
-                ? `${chosenIds.length > 1 ? `${chosenIds.length} selected` : finding.label} (${(finding.pairs ?? finding.assets).length.toLocaleString()})`
-                : "All assets"}</span
+              >{finding ? `${showing} (${(finding.pairs ?? finding.assets).length.toLocaleString()})` : showing}</span
             ><Icon name="chevron-down" /></summary
           >
           <div class="show-menu" role="group" aria-label="Show on the map">
@@ -719,7 +752,9 @@
                     show(chosenIds.includes(f.id) ? chosenIds.filter((x) => x !== f.id) : [...chosenIds, f.id])}
                 />{f.label}<span class="count">{(f.pairs ?? f.assets).length.toLocaleString()}</span></label
               >{/each}
-            <button class="btn-quiet" disabled={!chosenIds.length} onclick={() => show([])}>Show all assets</button>
+            <button class="btn-quiet" disabled={!chosenIds.length} onclick={() => show([])}
+              >Show all {view === "problems" ? "problems" : "assets"}</button
+            >
           </div>
         </details>
         <label class="map-filter"
@@ -766,28 +801,29 @@
     {#if wanted && wantedAt < 0}<p class="notice" role="status">No asset “{wanted}” is in the library.</p>{/if}
     {#if points}<p class="sr-only" role="status">
         {picked >= 0 && levelFigures
-          ? `Selected ${o.ref[picked]}. ${levelFigures.map((l, k) => `${LEVEL_STYLES[k]!.label}: ${plural(l.shown.length, "asset")}`).join(". ")}.`
+          ? `Selected ${o.title[picked]}. ${levelFigures.map((l, k) => `${LEVEL_STYLES[k]!.label}: ${plural(l.shown.length, "asset")}`).join(". ")}.`
           : ""}
       </p>{/if}
     {#if !bundleScope.length}<p class="notice" role="status">No assets in {scopeName}.</p>{/if}
-    <div class="map-body" class:alone={phone.current || !panel.open || !beside}>
+    {#snippet tags()}{#if branches.length}<MindMap
+          {room}
+          {branches}
+          rootLabel={scopeName}
+          rootFigure={figure(all?.assets ?? scope)}
+          {figure}
+          {bar}
+          scale={longest}
+          {selected}
+          related={joined.slice(0, 12)}
+          onSelect={choose}
+          label={mapLabel}
+        />{:else}<Empty
+          text={view === "problems" && !chosenIds.length ? "No problems recorded." : "No assets match."}
+        />{/if}
+    {/snippet}
+    <div class="map-body" class:alone={phone.current || !panel.open || !beside} bind:clientWidth={width}>
       {#if phone.current}
-        {#if !beside}<div class="types" role="group" aria-label={question}>
-            {#each branches as b (b.key)}<section>
-                <button class="btn-quiet type" onclick={() => choose(b.key)}
-                  ><span class="swatch round" style={`background:var(--map-${b.family + 1})`}></span>{b.label}<span
-                    class="count">{figure(b.members)}</span
-                  ></button
-                >
-                <ul>
-                  {#each b.leaves as leaf (leaf.key)}<li>
-                      <button class="btn-secondary" onclick={() => choose(leaf.key)}
-                        >{leaf.label}<span class="count">{figure(leaf.members)}</span></button
-                      >
-                    </li>{/each}
-                </ul>
-              </section>{/each}
-          </div>{/if}
+        {#if !narrowed}{@render tags()}{/if}
       {:else}<div class="map-stage">
           {#if points}{#if groups.length}<SimilarityMap
                 o={og!}
@@ -811,33 +847,11 @@
                 onGroup={choose}
                 onStep={step}
                 label={`${question} The ${plural(bundleScope.length - offMap, "asset")} of ${scopeName} that have a group by ${groupWord}, as points, in ${plural(groups.length, "group")}.${offMap ? ` ${plural(offMap, "asset")} not shown.` : ""}`}
-              >
-                {#snippet legend()}
-                  {#if view === "contents"}<ul class="colour-key">
-                      {#each FAMILIES.map( (family, k) => ({ ...family, k }), ).filter( (f) => bundleScope.some((i) => o!.family[i] === f.k), ) as family}<li
-                        >
-                          <span class="swatch round" style={`background:var(--map-${family.k + 1})`}
-                          ></span>{family.label}
-                        </li>{/each}
-                    </ul>{/if}
-                  {@render colourKey("--border")}
-                {/snippet}
-              </SimilarityMap>{/if}
-          {:else}<div class="tags">
-              <MindMap
-                {branches}
-                rootLabel={scopeName}
-                rootFigure={view === "contents" ? scope.length.toLocaleString() : figure(scope)}
-                {figure}
-                {bar}
-                scale={largestTag}
-                {selected}
-                related={joined.slice(0, 12)}
-                onSelect={choose}
-                label={mapLabel}
-              />
-            </div>
-            {@render colourKey("--use-0")}{/if}
+                legend={named ? undefined : key}
+              />{/if}
+          {:else}<div class="tags">{@render tags()}</div>
+            {#if byReads}<p class="colour-key">Reads by people and their agents in {windowText}</p>
+            {:else if view === "problems"}{@render colourKey("")}{/if}{/if}
         </div>{/if}
 
       {#if beside && (panel.open || phone.current)}<aside
@@ -850,8 +864,8 @@
             {@const i = picked}
             <header class="side-head">
               <div>
-                <h2>{short(o.ref[i]!)}</h2>
-                <p class="muted">{o.types[o.type[i]!]} · {o.bundles[o.bundle[i]!]}</p>
+                <h2 title={o.ref[i]}>{o.title[i]}</h2>
+                <p class="muted">{o.kind[i]}</p>
               </div>
               <button class="btn-quiet close" onclick={() => set({ asset: null })} aria-label="Close"
                 ><Icon name="close" /></button
@@ -872,18 +886,17 @@
                       <strong>Outdated:</strong>
                       {#each o.outdatedWhy[i]! as x, n}{n ? ", " : ""}{x.why}{#if x.by >= 0}{" by "}<a
                             href={appHref(open(o.ref[x.by]!))}
-                            title={o.ref[x.by]}>{@render name(o.ref[x.by]!)}</a
+                            title={o.ref[x.by]}>{o.title[x.by]}</a
                           >{/if}{/each}. Open it to archive it or fix the link.
                     </li>{/if}
                   {#if o.problems[i]!.includes("negative")}<li>
-                      <strong>Disliked:</strong>
-                      {feedbackOf(i)}. Open it to fix what readers found wrong.
+                      <strong>Marked Not right</strong>
+                      {plural(o.negative[i]!, "time")}. Open it to fix what readers found wrong.
                     </li>{/if}
                   {#each pairsOf(i) as d}{@const other = d.a === i ? d.b : d.a}
                     <li>
                       <strong>Nearly the same as</strong>
-                      <button class="btn-link" onclick={() => pick(other)} title={o.ref[other]}
-                        >{@render name(o.ref[other]!)}</button
+                      <button class="btn-link" onclick={() => pick(other)} title={o.ref[other]}>{o.title[other]}</button
                       >
                       ({Math.round(d.cosine * 100)}% alike).
                       <a href={appHref(compare(o.ref[i]!, o.ref[other]!))}>Compare</a> and keep one.
@@ -909,7 +922,7 @@
                   {:else if !near.matches.length}<p class="muted">Nothing similar was found.</p>
                   {:else}<ul class="rows">
                       {#each near.matches as m}<li>
-                          <a href={appHref(open(m.ref))} title={m.ref}>{@render name(m.ref)}</a><span class="count"
+                          <a class="name" href={appHref(open(m.ref))} title={m.ref}>{m.title}</a><span class="count"
                             >{Math.round(m.cosine * 100)}% alike</span
                           ><a class="compare" href={appHref(compare(o.ref[i]!, m.ref))}>Compare</a>
                         </li>{/each}
@@ -953,11 +966,9 @@
                         </li>{/if}
                     {/each}
                   </ul>{/if}
-                <ul class="rows">
+                <ul class="rows assets">
                   {#each pickedJoins.slice(0, shown[`links:${i}`] ?? 12) as j}<li>
-                      <button class="btn-link" onclick={() => pick(j.i)} title={o.ref[j.i]}
-                        >{@render name(o.ref[j.i]!)}</button
-                      ><span class="count">{j.what}</span>
+                      {@render asset(j.i, () => pick(j.i))}<span class="count">{j.what}</span>
                     </li>{/each}
                 </ul>
                 {@render more(`links:${i}`, pickedJoins.length, 12, "link")}
@@ -974,9 +985,12 @@
                   {:else if finding}{finding.pairs
                       ? plural(finding.pairs.length, "pair")
                       : plural(finding.assets.length, "asset")}
+                  {:else if byReads}{readIn.length.toLocaleString()} of {plural(scope.length, "asset")} read in {windowText}
                   {:else}{plural(bundleScope.length, "asset")} in {plural(groups.length, "group")}{/if}
                 </p>
-                {#if !part && finding?.hint}<p class="muted">{finding.hint}</p>{/if}
+                {#if !part && (finding?.hint || byReads)}<p class="muted">
+                    {finding?.hint || "Most read first. Open one to check that it is still right."}
+                  </p>{/if}
               </div>
               {#if part}<button class="btn-quiet close" onclick={() => choose(selected)} aria-label="Close"
                   ><Icon name="close" /></button
@@ -995,6 +1009,9 @@
                   14,
                   `${view}:${selected}`,
                 )}
+              </section>
+            {:else if byReads}<section>
+                {@render assetList(readIn, (i) => plural(o!.shows[i]!, "read"), 8, "read")}
               </section>{/if}
             {#if selected && joined.length}<section>
                 <h3>Linked {selected.startsWith("g:") ? "groups" : "types and tags"}</h3>
@@ -1018,10 +1035,9 @@
                   {#each [...groups]
                     .filter((g) => !finding || perGroup.get(g.key))
                     .sort((a, b) => (finding ? perGroup.get(b.key)! - perGroup.get(a.key)! : 0)) as g (g.key)}<li>
-                      <button class="btn-link" onclick={() => choose(g.key)}>{g.label}</button><span class="count"
-                        >{finding
-                          ? `${perGroup.get(g.key)!.toLocaleString()} of ${g.members.length.toLocaleString()}`
-                          : g.members.length.toLocaleString()}</span
+                      {#if named}<span class="swatch round" style={`background:var(${colourOf(g.members[0]!)})`}
+                        ></span>{/if}<button class="btn-link name" onclick={() => choose(g.key)}>{g.label}</button><span
+                        class="count">{groupFigure(g)}</span
                       >
                     </li>{/each}
                 </ul>
@@ -1115,7 +1131,16 @@
     align-items: center;
     padding: var(--space-3);
   }
+  /* The list in the drawing's place is as tall as it is. */
+  .map-stage:has(:global(.types)) {
+    min-block-size: 0;
+  }
+  /* It has no bars for a key to explain. */
+  .map-stage:has(:global(.types)) ul.colour-key {
+    display: none;
+  }
   .tags ~ .colour-key {
+    margin: 0;
     padding: var(--space-2) var(--space-3);
     border-block-start: 1px solid var(--border);
     color: var(--muted);
@@ -1310,8 +1335,7 @@
     align-items: baseline;
     padding-block: var(--space-1);
   }
-  .rows li > :first-child,
-  .pairs li > a {
+  .name {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -1323,12 +1347,30 @@
     text-decoration: none;
     white-space: normal;
   }
-  .rows li > :first-child:hover,
-  .pairs li > a:hover {
+  .name:hover {
     text-decoration: underline;
+  }
+  /* An asset is its title, then what it is and what there is to say of it on a line under that. */
+  .assets li:not(.muted),
+  .pairs li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--space-3);
+    & .name {
+      grid-column: 1 / -1;
+      justify-self: start;
+      font-weight: var(--weight-medium);
+    }
+    & :is(.kind, .count) {
+      color: var(--muted);
+      font-size: var(--text-xs);
+    }
   }
   .pairs li {
     padding-block: var(--space-2);
+    & :is(.kind, .pair-foot) {
+      grid-column: 1 / -1;
+    }
   }
   .pairs li + li {
     border-block-start: 1px solid var(--border);
@@ -1371,7 +1413,7 @@
     padding-inline-start: var(--space-3);
     border-inline-start: 2px solid var(--accent);
   }
-  /* The map needs about 1,000 px to be read at full size; below that the figures go under it. */
+  /* Below this the panel goes under the map. */
   @media (width < 64rem) {
     .map-body {
       grid-template-columns: minmax(0, 1fr);
@@ -1380,10 +1422,9 @@
       position: static;
     }
   }
-  /* A phone has the same types and tags as buttons, then what is chosen as a list. */
   @media (width < 80rem) {
     .show {
-      max-inline-size: 9rem;
+      max-inline-size: 10rem;
     }
   }
   @media (width < 48rem) {
@@ -1405,33 +1446,6 @@
     .show-menu {
       inset-inline: auto 0;
       max-inline-size: calc(100vw - 2 * var(--space-4));
-    }
-    .types section {
-      margin: 0;
-      padding-block: var(--space-2) var(--space-3);
-      border-block-start: 1px solid var(--border);
-    }
-    .type {
-      display: flex;
-      inline-size: 100%;
-      justify-content: start;
-      padding-inline: 0;
-      color: var(--text);
-      font-weight: var(--weight-medium);
-    }
-    .types ul {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-    }
-    .types li button {
-      padding-inline: var(--space-3);
-      font-weight: normal;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .types li .count {
-      margin: 0;
     }
     .rows li {
       align-items: center;

@@ -6,7 +6,7 @@
 
 <script lang="ts">
   // Every asset in scope as a point in 3D (three.js), placed by akm with groups alike in meaning near each other,
-  // each group named over its middle by a label that stays the same size on screen. Drag turns it, right-drag or
+  // each group named beside its points by a label that stays the same size on screen. Drag turns it, right-drag or
   // Shift-drag moves it, the wheel zooms toward the pointer (the page never scrolls over the map), and the point nearest
   // the pointer, within a fixed reach on screen, names its asset on hover. Choosing a point or a group's name picks it:
   // the pick is ringed and haloed, named by a label that stays over everything, what it is joined to is ringed and lined,
@@ -100,6 +100,8 @@
   /** How many times its plain width a point is drawn for a share (0 to 1) of the largest figure: area grows with it. */
   const grown = (share: number) => 1 + 1.5 * Math.sqrt(share);
   const growOf = (i: number) => (size?.largest ? grown(size.values[i]! / size.largest) : 1);
+  /** The width a point is drawn at, in world units. */
+  const drawn = (i: number) => (lit && !lit.has(i) ? SIZE.faded : SIZE.lit * growOf(i));
   /** The figures the size key shows: none, a quarter of the largest, and the largest. */
   const sizeSteps = $derived(size?.largest ? [...new Set([0, Math.round(size.largest / 4), size.largest])] : []);
 
@@ -107,9 +109,13 @@
   let tip = $state<{ x: number; y: number; i: number } | null>(null);
   /** The label over the pick, which stays whatever is in front of it. */
   let pickEl = $state<HTMLDivElement>();
+  /** The zoom buttons, which no group's name lies under. */
+  let buttonsEl = $state<HTMLDivElement>();
   let failed = $state("");
   /** Set once three.js has loaded and the scene is up; the effects below draw into it. */
   let ready = $state(false);
+  /** Where each group's name was last put, so it changes sides only when something is in its way. */
+  const sides = new Map<string, number>();
   /** The group name labels, by group key. */
   const nameEls: Record<string, HTMLElement> = $state({});
   /** The groups with no lit asset: their names fade like the points. */
@@ -118,34 +124,108 @@
   );
   const largest = $derived(Math.max(1, ...groups.map((g) => g.members.length)));
 
-  /** The camera where every point drawn fits the frame with a margin, whatever is chosen. */
-  export function reset() {
-    if (!world) return;
-    world.flight = null;
-    const low = [Infinity, Infinity, Infinity];
-    const high = [-Infinity, -Infinity, -Infinity];
-    // Every asset with a place counts, drawn yet or not, so the frame holds as a replay adds points.
-    for (let i = 0; i < o.count; i++)
-      if (o.group[i]! >= 0)
-        for (let d = 0; d < 3; d++) {
-          low[d] = Math.min(low[d]!, place[i * 3 + d]!);
-          high[d] = Math.max(high[d]!, place[i * 3 + d]!);
-        }
-    if (low[0] === Infinity) {
-      world.camera.position.set(...HOME.position);
-      world.controls.target.set(...HOME.target);
-    } else {
-      const { camera, controls } = world;
-      const reach = Math.tan((camera.fov * Math.PI) / 360);
-      const away =
-        // The frame leaves room for the names above the points, and in space for the nearest ones, which look larger.
-        1.28 * Math.max((high[1]! - low[1]!) / 2 / reach, (high[0]! - low[0]!) / 2 / (reach * camera.aspect)) +
-        (high[2]! - low[2]!) / 2;
-      controls.target.set((low[0]! + high[0]!) / 2, (low[1]! + high[1]!) / 2, (low[2]! + high[2]!) / 2);
-      camera.position.copy(controls.target).add(new THREE.Vector3(0, flat ? 0 : away * 0.18, away));
-      world.whole = away;
+  /** The room kept free round what the view opens on, in pixels; under it, over the zoom buttons, and over a group for its
+   * name. */
+  const EDGE = 12;
+  const FOOT = 48;
+  const NAME = 28;
+  /**
+   * What the camera looks at and how far away it is when, seen from `towards`, every group and the name over it fills the
+   * frame; and how far groups lie over each other from there, as a sum of parts of the smaller one's radius.
+   */
+  // biome-ignore lint/suspicious/noExplicitAny: see `world`.
+  function fit(towards: any, passes: number) {
+    const { camera, controls } = world;
+    const all = [...ballsOf(place)];
+    const target = new THREE.Vector3(...HOME.target);
+    if (!all.length) return { target, away: HOME.position[2] as number, over: 0 };
+    for (const d of [0, 1, 2] as const) {
+      const low = Math.min(...all.map(([, b]) => b.at[d] - b.r));
+      const high = Math.max(...all.map(([, b]) => b.at[d] + b.r));
+      target.setComponent(d, (low + high) / 2);
     }
-    world.controls.update();
+    const w = host!.clientWidth;
+    const h = host!.clientHeight;
+    const eye = camera.clone();
+    const lens = Math.tan((camera.fov * Math.PI) / 360);
+    /** The box the groups and their names fill, in pixels, seen from `distance`; null from inside one. */
+    const seen = (distance: number) => {
+      eye.position.copy(target).addScaledVector(towards, distance);
+      eye.lookAt(target);
+      eye.updateMatrixWorld();
+      const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity, over: 0 };
+      const discs: { x: number; y: number; r: number }[] = [];
+      for (const [key, ball] of all) {
+        const c = new THREE.Vector3(...ball.at).applyMatrix4(eye.matrixWorldInverse);
+        if (-c.z <= ball.r + camera.near) return null;
+        const scale = h / 2 / lens / -c.z;
+        const disc = { x: c.x * scale, y: -c.y * scale, r: ball.r * scale };
+        const side = Math.max(disc.r, (nameEls[key]?.offsetWidth ?? 0) / 2);
+        box.left = Math.min(box.left, disc.x - side);
+        box.right = Math.max(box.right, disc.x + side);
+        box.top = Math.min(box.top, disc.y - disc.r - NAME);
+        box.bottom = Math.max(box.bottom, disc.y + disc.r);
+        for (const other of discs) {
+          const apart = Math.hypot(other.x - disc.x, other.y - disc.y);
+          box.over += Math.max(0, other.r + disc.r - apart) / Math.min(other.r, disc.r);
+        }
+        discs.push(disc);
+      }
+      return box;
+    };
+    // The nearest distance it all fits from, found by halving; then the view is moved so what is left over is even,
+    // which changes what is near a little, so both are done again.
+    let away: number = controls.maxDistance;
+    let over = 0;
+    for (let pass = 0; pass < passes; pass++) {
+      let near = 1;
+      away = controls.maxDistance;
+      for (let k = 0; k < 20; k++) {
+        const middle = (near + away) / 2;
+        const box = seen(middle);
+        if (box && box.right - box.left <= w - 2 * EDGE && box.bottom - box.top <= h - EDGE - FOOT) away = middle;
+        else near = middle;
+      }
+      const box = seen(away)!;
+      over = box.over;
+      const unit = (away * lens) / (h / 2);
+      const [right, up] = [new THREE.Vector3(), new THREE.Vector3()];
+      eye.matrixWorld.extractBasis(right, up, new THREE.Vector3());
+      target.addScaledVector(right, ((box.left + box.right) / 2) * unit);
+      target.addScaledVector(up, ((EDGE - FOOT - box.top - box.bottom) / 2) * unit);
+    }
+    return { target, away, over };
+  }
+  /**
+   * The camera where every group, and the name over it, is inside the frame, whatever is chosen. In 3D it stands on the
+   * side the groups lie least over each other from.
+   */
+  export function reset(glide = false) {
+    if (!world || !host) return;
+    world.flight = null;
+    world.own = false;
+    sides.clear();
+    const { camera, controls } = world;
+    let towards = new THREE.Vector3(0, 0, 1);
+    if (!flat) {
+      let least = Infinity;
+      for (const up of [0.18, 0.45])
+        for (let k = 0; k < 24; k++) {
+          const angle = (k * Math.PI) / 12;
+          const from = new THREE.Vector3(Math.sin(angle), up, Math.cos(angle)).normalize();
+          const { away, over } = fit(from, 1);
+          if (away * (1 + over) < least) {
+            least = away * (1 + over);
+            towards = from;
+          }
+        }
+    }
+    const { target, away } = fit(towards, 4);
+    world.whole = away;
+    if (glide) return fly(target, towards.multiplyScalar(away));
+    controls.target.copy(target);
+    camera.position.copy(target).addScaledVector(towards, away);
+    controls.update();
   }
 
   /** The camera in front of what it looks at, as far away as it is: the selection and the zoom stay. */
@@ -164,21 +244,24 @@
   let now = new Float32Array(0);
   /** Counts each change of `now`, for what is worked out from it. */
   let moved = $state(0);
-  /** The middle of each group's assets as drawn, by group key. */
-  const centres = $derived.by(() => {
+  type Ball = { at: [number, number, number]; r: number };
+  /** Each group, by its key, as the ball that holds its points: their middle, and how far out the farthest one's edge is. */
+  function ballsOf(where: Float32Array) {
+    // A point's drawn size is in pixels at one unit's distance, so its radius in the map's units goes by the lens.
+    const radius = (i: number) => 0.233 * SIZE.lit * growOf(i);
+    return new Map(
+      groups.map((g): [string, Ball] => {
+        const at: Ball["at"] = [0, 0, 0];
+        for (const i of g.members) for (let d = 0; d < 3; d++) at[d]! += where[i * 3 + d]! / g.members.length;
+        const out = (i: number) =>
+          Math.hypot(where[i * 3]! - at[0], where[i * 3 + 1]! - at[1], where[i * 3 + 2]! - at[2]);
+        return [g.key, { at, r: g.members.reduce((most, i) => Math.max(most, out(i) + radius(i)), 0) }];
+      }),
+    );
+  }
+  const balls = $derived.by(() => {
     void moved;
-    const found = new Map<string, [number, number, number]>();
-    for (const g of groups) {
-      const centre: [number, number, number] = [0, 0, 0];
-      for (const i of g.members) for (let d = 0; d < 3; d++) centre[d]! += now[i * 3 + d]! / g.members.length;
-      found.set(g.key, centre);
-    }
-    return found;
-  });
-  /** How high each group reaches as drawn: in the plane its name stands there, over its points and not on them. */
-  const crests = $derived.by(() => {
-    void moved;
-    return new Map(groups.map((g) => [g.key, g.members.reduce((top, i) => Math.max(top, now[i * 3 + 1]!), -Infinity)]));
+    return ballsOf(now);
   });
 
   /** A geometry holding the places of these assets; it keeps the list, so a move can rewrite it in place. */
@@ -267,6 +350,7 @@
   function orbit(left: number, up: number, scale: number) {
     const { camera, controls } = world;
     world.flight = null;
+    world.own = true;
     const s = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
     s.theta -= left * TURN;
     s.phi = Math.min(Math.PI - 0.01, Math.max(0.01, s.phi - up * TURN));
@@ -353,6 +437,8 @@
         controls.zoomToCursor = true;
         controls.minDistance = 15;
         controls.maxDistance = 8000;
+        // Once the person has moved the view, a change of the window's size leaves it as it is.
+        controls.addEventListener("start", () => (world.own = true));
         // A round dot for each point, and a ring for the marks drawn over it.
         const sprite = (draw: (ctx: CanvasRenderingContext2D) => void) => {
           const canvas = document.createElement("canvas");
@@ -464,7 +550,8 @@
         const rings = LEVEL_STYLES.map((style) => mark(style.ring, muted(style.mute)));
         const under = mark(28, "--text");
         // Rings in a colour per point, over every other mark: what an event has just touched.
-        const pulses = mark(28, "--text");
+        // White, for the material's colour tints each ring's own.
+        const pulses = mark(28, [1, 1, 1]);
         pulses.material.vertexColors = true;
         pulses.renderOrder = 3;
         // The lines of each level, strongest drawn last so it stays on top: its own width, colour and dash.
@@ -538,8 +625,7 @@
             const sx = ((probe.x * p[0]!) / depth + 1) * (box.width / 2);
             const sy = (1 - (probe.y * p[5]!) / depth) * (box.height / 2);
             const faded = lit && !lit.has(world.order[k]);
-            const grow = faded ? 1 : growOf(world.order[k]);
-            const radius = ((faded ? SIZE.faded : SIZE.lit) * grow * box.height) / 2 / depth / 2;
+            const radius = (drawn(world.order[k]) * box.height) / 4 / depth;
             const d = Math.hypot(sx - x, sy - y);
             if (d > Math.max(LEAST_REACH, radius + SLACK)) continue;
             const score = d - radius + (faded ? LEAST_REACH / 2 : 0);
@@ -608,6 +694,7 @@
           renderer.setSize(host.clientWidth, host.clientHeight);
           camera.aspect = host.clientWidth / host.clientHeight;
           camera.updateProjectionMatrix();
+          if (world.framed && !world.own) reset();
         });
         resize.observe(host);
         const at = new THREE.Vector3();
@@ -615,13 +702,16 @@
           controls.update();
           clock.value = performance.now() / 1000;
           renderer.render(scene, camera);
-          // Each group's name stays the same size on screen: above its points in the plane, over its middle in space. The
-          // chosen group and those joined to it
-          // are placed first, then the largest; a name that would overlap one already placed, or is behind the
-          // camera, is hidden, and names unrelated to a choice are dimmed.
+          // Each group's name stays the same size on screen and stands clear of the points: over its group or, where
+          // another is in the way, under or beside it. The chosen group and those joined to it are placed first, then
+          // the largest; a name that would lie over one already placed, or be cut by the map's edge, is hidden, and
+          // names unrelated to a choice are dimmed.
           const w = host!.clientWidth;
           const h = host!.clientHeight;
-          const placed: Array<[number, number, number, number]> = [];
+          type Box = [left: number, top: number, right: number, bottom: number];
+          const placed: Box[] = [];
+          const apart = (a: Box, b: Box) => a[0] >= b[2] || a[2] <= b[0] || a[1] >= b[3] || a[3] <= b[1];
+          if (buttonsEl) placed.push([w - buttonsEl.offsetWidth - 12, h - buttonsEl.offsetHeight - 12, w, h]);
           // The pick's label goes first, so no group name lies over it; it is held inside the view, and hidden only
           // while the pick is behind the camera.
           if (pickEl) {
@@ -634,55 +724,71 @@
               );
               const above = ((1 - at.y) / 2) * h - 30;
               const y = Math.min(h - pickEl.offsetHeight - 4, Math.max(4, above));
-              const box: [number, number, number, number] = [
-                x - pickEl.offsetWidth / 2,
-                y,
-                x + pickEl.offsetWidth / 2,
-                y + pickEl.offsetHeight,
-              ];
+              const box: Box = [x - pickEl.offsetWidth / 2, y, x + pickEl.offsetWidth / 2, y + pickEl.offsetHeight];
               pickEl.style.visibility = at.z >= 1 ? "hidden" : "visible";
               pickEl.style.transform = `translate(${box[0]}px, ${box[1]}px)`;
               if (at.z < 1) placed.push(box);
             }
           }
+          /** Every grouped point as drawn, in pixels, and the box each group fills; none of what is behind the camera. */
+          const dots: { x: number; y: number; r: number }[] = [];
+          const extents = new Map<string, Box>();
+          const lens = Math.tan((camera.fov * Math.PI) / 360);
+          camera.updateMatrixWorld();
+          for (const g of groups) {
+            const extent: Box = [w, h, 0, 0];
+            for (const i of g.members) {
+              at.set(now[i * 3]!, now[i * 3 + 1]!, now[i * 3 + 2]!).applyMatrix4(camera.matrixWorldInverse);
+              if (-at.z <= camera.near) continue;
+              const scale = h / 2 / lens / -at.z;
+              const dot = { x: w / 2 + at.x * scale, y: h / 2 - at.y * scale, r: (drawn(i) * h) / 4 / -at.z };
+              dots.push(dot);
+              extent[0] = Math.max(0, Math.min(extent[0], dot.x - dot.r));
+              extent[1] = Math.max(0, Math.min(extent[1], dot.y - dot.r));
+              extent[2] = Math.min(w, Math.max(extent[2], dot.x + dot.r));
+              extent[3] = Math.min(h, Math.max(extent[3], dot.y + dot.r));
+            }
+            if (extent[0] < extent[2] && extent[1] < extent[3]) extents.set(g.key, extent);
+          }
+          const clear = (box: Box) =>
+            dots.every((d) => d.x + d.r <= box[0] || d.x - d.r >= box[2] || d.y + d.r <= box[1] || d.y - d.r >= box[3]);
           const first = (g: Group) => (g.key === selected ? 0 : related.includes(g.key) ? 1 : 2);
           for (const g of [...groups].sort((a, b) => first(a) - first(b))) {
             const el = nameEls[g.key];
             if (!el) continue;
-            at.set(...(centres.get(g.key) ?? [0, 0, 0]));
-            if (flat) at.y = crests.get(g.key)!;
-            at.project(camera);
-            const middle = ((at.x + 1) / 2) * w;
-            const over = ((1 - at.y) / 2) * h - (flat ? el.offsetHeight / 2 + 6 : 0);
-            const y = over < 0 || over > h ? over : Math.max(over, el.offsetHeight / 2 + 4);
-            // A name whose group is in view is kept whole inside the map's edges.
-            const half = el.offsetWidth / 2 + 8;
-            const x = middle >= 0 && middle <= w ? Math.min(Math.max(middle, half), Math.max(half, w - half)) : middle;
-            // A name that would lie over one already placed, or be cut by the map's edge, is tried just above and below
-            // its group's middle before it is hidden, so a group goes unnamed only where there is no room at all.
-            const height = el.offsetHeight + 4;
-            let box: [number, number, number, number] = [0, 0, 0, 0];
-            let hidden = true;
-            for (const shift of [0, -1, 1, -2, 2]) {
-              box = [
-                x - el.offsetWidth / 2,
-                y - el.offsetHeight / 2 + shift * height,
-                x + el.offsetWidth / 2,
-                y + el.offsetHeight / 2 + shift * height,
-              ];
-              const free = box;
-              hidden =
-                at.z >= 1 ||
-                ((first(g) > 0 || !!(pickEl && picked >= 0)) &&
-                  (free[1] < 0 ||
-                    free[3] > h ||
-                    placed.some((p) => free[0] < p[2] && free[2] > p[0] && free[1] < p[3] && free[3] > p[1])));
-              if (!hidden || at.z >= 1) break;
+            const extent = extents.get(g.key);
+            const wide = el.offsetWidth;
+            const tall = el.offsetHeight;
+            let box: Box | undefined;
+            if (extent) {
+              // Over it, under it, right and left of it, and on its middle, which is all there is close up.
+              const middle = (extent[1] + extent[3] - tall) / 2;
+              const x = Math.min(Math.max((extent[0] + extent[2] - wide) / 2, 4), Math.max(4, w - wide - 4));
+              const spots: Box[] = (
+                [
+                  [x, Math.max(4, extent[1] - tall - 4)],
+                  [x, extent[3] + 4],
+                  [extent[2] + 6, middle],
+                  [extent[0] - wide - 6, middle],
+                  [x, middle],
+                ] as const
+              ).map(([left, top]) => [left, top, left + wide, top + tall]);
+              const free = (b: Box) =>
+                b[0] >= 0 && b[1] >= 0 && b[2] <= w && b[3] <= h && placed.every((other) => apart(b, other));
+              const last = sides.get(g.key) ?? 0;
+              const order = [last, ...spots.keys()];
+              const side =
+                order.find((k) => free(spots[k]!) && clear(spots[k]!)) ??
+                [...spots.keys()].find((k) => free(spots[k]!)) ??
+                (first(g) === 0 ? 0 : -1);
+              if (side >= 0) sides.set(g.key, side);
+              box = spots[side];
             }
-            el.style.visibility = hidden ? "hidden" : "visible";
+            el.style.visibility = box ? "visible" : "hidden";
             el.style.opacity = dimmed.has(g.key) ? "0.3" : selected && first(g) === 2 ? "0.45" : "1";
+            if (!box) continue;
             el.style.transform = `translate(${box[0]}px, ${box[1]}px)`;
-            if (!hidden) placed.push(box);
+            placed.push(box);
           }
           frame = requestAnimationFrame(loop);
         };
@@ -757,11 +863,17 @@
     world.points.geometry.dispose();
     world.points.geometry = geometry;
     world.order = order;
-    // The map opens with its points filling the frame.
-    if (!world.framed) {
+  });
+
+  // The map opens with all of it in view, and goes back to that when it is drawn, gathered or scoped another way.
+  $effect(() => {
+    if (!ready || !world) return;
+    void place;
+    void groups;
+    untrack(() => {
+      if (!world.framed || (picked < 0 && !selected)) reset(!!world.framed);
       world.framed = true;
-      untrack(reset);
-    }
+    });
   });
 
   // The lines between groups, in the highlight colour, fainter for lighter weights; and, from a pick, the lines of
@@ -769,7 +881,8 @@
   $effect(() => {
     if (!ready || !world) return;
     void moved;
-    const end = (at: number | string) => (typeof at === "number" ? now.subarray(at * 3, at * 3 + 3) : centres.get(at));
+    const end = (at: number | string) =>
+      typeof at === "number" ? now.subarray(at * 3, at * 3 + 3) : balls.get(at)?.at;
     const highlight = rgb("--map-highlight");
     const bg = rgb("--bg");
     const draw = (
@@ -842,7 +955,6 @@
     world.controls.enableRotate = !flat;
     world.controls.mouseButtons.LEFT = flat ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
     world.controls.enableDamping = !prefersReducedMotion.current;
-    if (flat) untrack(faceFront);
   });
 
   // A pick turns the view to it: an asset close up, a group so it fills the view. A change of depth follows it.
@@ -866,6 +978,7 @@
           )
         : Math.max(170, 40 * Math.cbrt(group!.members.length)),
     );
+    world.own = true;
     untrack(() => fly(target, away));
   });
 </script>
@@ -892,17 +1005,17 @@
         onclick={() => onGroup(g.key)}>{@render name(g)}</button
       >{:else}<span class="group-name" bind:this={nameEls[g.key]}>{@render name(g)}</span>{/if}
   {/each}
-  {#if !failed}<div class="view-buttons">
+  {#if !failed}<div class="view-buttons" bind:this={buttonsEl}>
       <button title="Zoom out (−)" aria-label="Zoom out" onclick={() => world && orbit(0, 0, 1 / ZOOM)}
         ><Icon name="minus" /></button
       >
       <button title="Zoom in (+)" aria-label="Zoom in" onclick={() => world && orbit(0, 0, ZOOM)}
         ><Icon name="plus" /></button
       >
-      <button class="reset" title="The view back to where the map opens" onclick={reset}>Reset view</button>
+      <button class="reset" title="The view back to where the map opens" onclick={() => reset()}>Reset view</button>
     </div>{/if}
-  {#snippet named(i: number)}<span class="ref">{o.ref[i]}</span>{#if describe?.(i)}<span class="value"
-        >{` · ${describe(i)}`}</span
+  {#snippet named(i: number)}<span class="ref" title={o.ref[i]}>{o.title[i]}</span>{#if describe?.(i)}<span
+        class="value">{` · ${describe(i)}`}</span
       >{/if}{/snippet}
   {#if picked >= 0}<div class="pick-label" bind:this={pickEl}>{@render named(picked)}</div>{/if}
   {#if tip}<div
@@ -1037,6 +1150,14 @@
     pointer-events: none;
     will-change: transform;
   }
+  /* A long title is cut, so its label hides no more of the map than it has to; the panel has the whole of it. */
+  .ref {
+    display: inline-block;
+    max-inline-size: 20rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
   .value {
     font-weight: normal;
     color: var(--muted);
@@ -1049,7 +1170,8 @@
     inset-inline-start: 0;
     display: flex;
     gap: var(--space-1);
-    align-items: baseline;
+    align-items: center;
+    min-block-size: var(--space-5);
     padding: 0 2px;
     font: inherit;
     font-size: var(--text-xs);

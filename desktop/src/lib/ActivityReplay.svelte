@@ -15,8 +15,9 @@
   // A period of searches, reads and feedback, played back: the library mind map lighting up the tags each event touches
   // (or, in 3D, the library's assets as points on the same 3D map the Library uses, ringed as events touch them), a
   // timeline of the events by kind under it with the playhead, and the events as lists beside it. It opens at the end
-  // of the period with every figure full. The view is in the address. A phone has no room to play it on: it lists the
-  // same events by day.
+  // of the period with every figure full. Each kind of event has one name and one colour, on the map, the timeline and in
+  // the lists; what counts several kinds together is neutral. The view is in the address. A phone has no room to play it
+  // on: it lists the same events by day.
   import { onDestroy, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { page } from "$app/state";
@@ -26,7 +27,7 @@
   import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
-  import { exactDate, plural } from "./format";
+  import { exactDate, nameTitle, plural } from "./format";
   import { api, appHref, appPath } from "./client";
   import { FAMILIES } from "./graph-model";
   import { buildOverview, clusterPlace, groupsOf, mindMap, type Overview, regroup } from "./library-overview";
@@ -38,15 +39,13 @@
     advance,
     axisLabels,
     byDay,
-    DAY,
-    dayText,
     describe,
     KINDS,
     kindBins,
-    kindOf,
+    type KindId,
+    listedKind,
     NO_QUERY,
     playText,
-    PULSES,
     pulsesAt,
     REPLAY_SECONDS,
     replaySteps,
@@ -61,7 +60,10 @@
     truncationNote,
     unplacedEvents,
     usedList,
+    whenText,
   } from "./replay-model";
+
+  let { onload }: { onload: () => void } = $props();
 
   /** The periods offered, each a duration `activity.events` takes as `since`. */
   const PERIODS = [
@@ -250,19 +252,18 @@
   });
   /** A pulse stays on an asset for 0.75 seconds of playing, at the speed chosen. */
   const pulseWindow = $derived((750 * speed * span) / (REPLAY_SECONDS * 1000));
+  const tokenOf = (kind: KindId) => KINDS.find((k) => k.id === kind)!.token;
+  /** What is playing at the playhead: nothing at the period's end, where every figure is in. */
   const pulses = $derived(
-    points
-      ? pulsesAt(steps, clock, pulseWindow).map((p) => ({
-          i: p.node,
-          token: PULSES.find((k) => k.id === p.pulse)!.token,
-        }))
+    points && clock < end
+      ? pulsesAt(steps, clock, pulseWindow).map((p) => ({ i: p.node, token: tokenOf(p.kind) }))
       : [],
   );
   /** The events so far on assets the map does not draw, or that are no longer in the library. */
   const offMap = $derived(unplacedEvents(steps, clock, (node) => (points ? og!.group[node]! >= 0 : keysOf.has(node))));
-  /** The families of the assets on the map, for its key. */
+  /** The types of the assets on the points, for the key; grouped by type, their names on the map say it. */
   const familiesShown = $derived(
-    o
+    o && grouping === "meaning"
       ? FAMILIES.map((family, k) => ({ ...family, k })).filter((f) =>
           groups.some((g) => g.members.some((i) => o!.family[i] === f.k)),
         )
@@ -285,7 +286,12 @@
     const at = Date.parse(query.get("at") ?? "");
     return at > start && at < end ? at : end;
   }
-  async function load(since: Period) {
+  /** Everything read again, for Refresh and after an error. */
+  export async function load() {
+    overviewOnce = null;
+    await read(period);
+  }
+  async function read(since: Period) {
     const mine = ++generation;
     loading = true;
     error = null;
@@ -301,6 +307,7 @@
       range = events.window;
       truncated = events.truncated;
       clock = opensAt();
+      onload();
     } catch (cause) {
       overviewOnce = null;
       if (mine === generation) error = cause;
@@ -310,7 +317,7 @@
   }
   $effect(() => {
     const since = period;
-    untrack(() => void load(since));
+    untrack(() => void read(since));
   });
 
   let ticking = 0;
@@ -345,13 +352,14 @@
   // The timeline's own units, stretched over whatever room it has.
   const W = 960;
   const H = 120;
-  /** The rings in the key, in a word each: a ring marks the asset of the event the playhead is on. */
-  const RING_NAMES = { read: "Read", hit: "Search result", up: "Liked", down: "Disliked" } as const;
   /** Each list beside the map shows its first few rows, so all four are in view; how many more is kept by list. */
   const SHORT = 4;
   let shown = $state<Record<string, number>>({});
-  /** An asset by its path in its bundle, or by its whole ref when that is all there is. */
-  const short = (ref: string) => ref.split("//").at(-1) ?? ref;
+  /** The room the mind map has beside the open panel, in pixels: it does not change when the panel is hidden. */
+  let width = $state(0);
+  /** An asset an event was on: its title, and what it is. One the index does not list goes by its name. */
+  const titleOf = (step: ReplayStep) => (step.node >= 0 ? o!.title[step.node]! : nameTitle(step.ref ?? ""));
+  const kindText = (step: ReplayStep) => (step.node >= 0 ? o!.kind[step.node]! : `In ${step.ref?.split("//")[0]}`);
   const assetHref = (ref: string) => appHref(searchHref(new URLSearchParams(), ref));
 </script>
 
@@ -363,17 +371,26 @@
       {many}
     />{/if}
 {/snippet}
-{#snippet asset(ref: string)}<a href={assetHref(ref)} title={ref}
-    >{#each short(ref).split("/") as part, k}{#if k}/<wbr />{/if}{part}{/each}</a
-  >{/snippet}
-{#snippet when(t: number)}<time
-    class="fig"
-    datetime={new Date(t).toISOString()}
-    title={exactDate(new Date(t).toISOString())}>{span > DAY && !phone.current ? dayText(t) : timeText(t)}</time
-  >{/snippet}
-{#snippet said(step: ReplayStep)}{@const event = describe(step)}{event.text}{#if event.ref}{" "}{@render asset(
-      event.ref,
-    )}{/if}{/snippet}
+<!-- An event: the asset it was on or the query, then what it was. `known` when the asset is said above the list. -->
+{#snippet event(step: ReplayStep, time: string, known = false)}
+  <li class="event">
+    <span class="dot" style={`background:var(${tokenOf(listedKind(step))})`}></span>
+    {#if step.ref && !known}<a class="name" href={assetHref(step.ref)} title={step.ref}>{titleOf(step)}</a>
+    {:else}<span class="name">{step.query ? `“${step.query}”` : describe(step)}</span>{/if}
+    <time datetime={new Date(step.t).toISOString()} title={exactDate(new Date(step.t).toISOString())}>{time}</time>
+    {#if step.query || (step.ref && !known)}<span class="about"
+        >{describe(step)}{#if step.ref && !known}{` · ${kindText(step)}`}{/if}</span
+      >{/if}
+  </li>
+{/snippet}
+{#snippet days(steps: ReplayStep[], heading: "h2" | "h3" | "h4", known = false)}
+  {#each byDay(steps) as day (day.name)}<div class="day">
+      <svelte:element this={heading}>{day.name}</svelte:element>
+      <ol class="rows">
+        {#each day.steps as step}{@render event(step, timeText(step.t), known)}{/each}
+      </ol>
+    </div>{/each}
+{/snippet}
 <section class="replay" aria-label="Activity replay" aria-busy={loading}>
   <div class="toolbar replay-tools">
     <select
@@ -388,10 +405,10 @@
         <Segmented
           label="Map drawing"
           options={[
-            { value: "2d", label: "2D", title: "The asset types and the tags their assets carry most" },
+            { value: "tags", label: "Tags", title: "The asset types and the tags their assets carry most" },
             { value: "3d", label: "3D", title: "Every asset as a point, in 3D" },
           ]}
-          bind:value={() => (points ? "3d" : "2d"), (value) => set({ drawing: value === "3d" ? value : null })}
+          bind:value={() => (points ? "3d" : "tags"), (value) => set({ drawing: value === "3d" ? value : null })}
         />
         <button
           class="btn-secondary panel-toggle"
@@ -402,14 +419,7 @@
         >
       </div>{/if}
   </div>
-  {#if error}<ErrorBlock
-      title="The replay could not load"
-      {error}
-      retry={() => {
-        overviewOnce = null;
-        void load(period);
-      }}
-    />
+  {#if error}<ErrorBlock title="The replay could not load" {error} retry={load} />
   {:else if unavailable}<p class="notice" role="status">{unavailable}</p>
   {:else if !o || !range}<Loading label="Loading activity…" rows={8} />
   {:else if !log.length}{#if !loading}<Empty
@@ -421,18 +431,11 @@
           >{/if}</Empty
       >{/if}
   {:else if phone.current}
-    {#each byDay(latest(log.length, shown.log ?? 30)) as day (day.name)}<section class="day">
-        <h2>{day.name}</h2>
-        <ol class="rows">
-          {#each day.steps as step}<li>
-              <span class="what">{@render said(step)}</span>{@render when(step.t)}
-            </li>{/each}
-        </ol>
-      </section>{/each}
+    {@render days(latest(log.length, shown.log ?? 30), "h2")}
     {@render more("log", log.length, 30, "event")}
     {#if cutNote}<p class="muted small">{cutNote}</p>{/if}
   {:else}
-    <div class="replay-body" class:alone={!panel.open} class:stale={loading}>
+    <div class="replay-body" class:alone={!panel.open} class:stale={loading} bind:clientWidth={width}>
       <div class="stage">
         <div class="player">
           <div class="picture">
@@ -455,7 +458,7 @@
                 }}
                 onGroup={choose}
                 emphasis={pulses}
-                label={`The library's assets as points, in groups by ${grouping}. An asset used so far is in its type's colour, the rest are faint, and an asset an event has just touched is ringed. The lists beside it have the same events.`}
+                label={`The library's assets as points, in groups by ${grouping}. An asset used so far is in its type's colour, the rest are faint, and an asset is ringed in the colour of the event playing. The lists beside it have the same events.`}
               >
                 {#snippet legend()}
                   <ul class="key" aria-label="Key to the 3D map">
@@ -463,22 +466,18 @@
                         <span class="dot" style={`background:var(--map-${family.k + 1})`}></span>{family.label}
                       </li>{/each}
                     <li><span class="dot faint"></span>Not used yet</li>
-                  </ul>
-                  <ul class="key" aria-label="Key to the rings">
-                    <li>Ring: the event playing</li>
-                    {#each PULSES as pulse}<li>
-                        <span class="ring" style={`border-color:var(${pulse.token})`}></span>{RING_NAMES[pulse.id]}
-                      </li>{/each}
+                    <li><span class="ring"></span>The event playing, in its colour on the timeline</li>
                   </ul>
                 {/snippet}
               </SimilarityMap>
             {:else}
               <MindMap
+                room={width - 360}
                 {branches}
                 rootLabel="Library"
                 rootFigure={eventsText(branches.reduce((sum, b) => sum + (counts.get(b.key) ?? 0), 0))}
                 figure={(_, key) => eventsText(counts.get(key) ?? 0)}
-                bar={(_, key) => [{ n: counts.get(key) ?? 0, token: "--accent" }]}
+                bar={(_, key) => [{ n: counts.get(key) ?? 0, token: "--muted" }]}
                 scale={most}
                 {selected}
                 appeared={(key) => (counts.get(key) ?? 0) > 0}
@@ -490,22 +489,20 @@
           </div>
           <div class="timeline">
             <div class="toolbar transport">
-              {#if playing}<button
-                  class="btn-primary"
-                  onclick={() => {
-                    pause();
-                    keep();
-                  }}>Pause</button
-                >{:else}<button
-                  class="btn-primary"
-                  title={`${playText(speed)}. Click or drag the timeline to move the playhead.`}
-                  onclick={play}
-                  disabled={loading}>{clock >= end ? "Play from start" : "Play"}</button
-                >{/if}
+              <button
+                class="btn-primary"
+                title={playing ? undefined : `${playText(speed)}. Click or drag the timeline to move the playhead.`}
+                disabled={loading}
+                onclick={() => {
+                  if (!playing) return play();
+                  pause();
+                  keep();
+                }}>{playing ? "Pause" : clock >= end ? "Play from start" : "Play"}</button
+              >
               <select aria-label="Speed" bind:value={speed}
                 >{#each SPEEDS as option}<option value={option.value}>{option.label}</option>{/each}</select
               >
-              <strong class="num">{stampText(clock, span)}</strong>
+              <strong class="num">{stampText(clock)}</strong>
               <ul class="key" aria-label="Timeline key">
                 {#each KINDS.filter((k) => timeline.counts.some((bin) => bin[k.id])) as k}<li>
                     <span class="swatch" style={`background:var(${k.token})`}></span>{k.label}
@@ -539,7 +536,7 @@
                 step={SCRUB_STEP}
                 value={clock}
                 aria-label="Playhead"
-                aria-valuetext={stampText(clock, span)}
+                aria-valuetext={stampText(clock)}
                 oninput={(event) => {
                   pause();
                   clock = scrubTime(Number(event.currentTarget.value), end);
@@ -564,11 +561,9 @@
           {#if picked >= 0 || chosen}
             <header>
               <div>
-                <h2>{picked >= 0 ? o.path(picked) : chosen!.name}</h2>
+                <h2 title={o.ref[picked]}>{o.title[picked] ?? chosen!.name}</h2>
                 <p class="muted">
-                  {picked >= 0
-                    ? FAMILIES[o.family[picked]!]!.label
-                    : `${chosen!.kind} · ${plural(chosen!.members.length, "asset")}`}
+                  {o.kind[picked] ?? `${chosen!.kind} · ${plural(chosen!.members.length, "asset")}`}
                 </p>
               </div>
               <button
@@ -584,13 +579,8 @@
             <section>
               {#if picked >= 0}<p><a class="btn btn-secondary" href={assetHref(o.ref[picked]!)}>Open</a></p>{/if}
               <h3>Events <span>{eventsText(chosenEvents.filter((s) => s.kind !== "hit").length)}</span></h3>
-              <ol class="rows">
-                {#each chosenEvents.slice(0, shown.chosen ?? 14) as step}<li>
-                    <span class="what"
-                      >{#if picked >= 0}{describe(step).text.replace(/ on$/, "")}{:else}{@render said(step)}{/if}</span
-                    >{@render when(step.t)}
-                  </li>{:else}<li class="muted">None yet</li>{/each}
-              </ol>
+              {@render days(chosenEvents.slice(0, shown.chosen ?? 14), "h4", picked >= 0)}
+              {#if !chosenEvents.length}<p class="muted">None yet</p>{/if}
               {@render more("chosen", chosenEvents.length, 14, "event")}
             </section>
           {:else}
@@ -615,41 +605,34 @@
                 Feedback
                 <span
                   >{[
-                    totals.negative ? `${totals.negative.toLocaleString()} negative` : "",
-                    totals.positive ? `${totals.positive.toLocaleString()} positive` : "",
+                    totals.negative ? `${totals.negative.toLocaleString()} Not right` : "",
+                    totals.positive ? `${totals.positive.toLocaleString()} Helpful` : "",
                   ]
                     .filter(Boolean)
                     .join(", ")}</span
                 >
               </h2>
               <ol class="rows">
-                {#each feedback.slice(0, shown.feedback ?? SHORT) as step}<li>
-                    <span class="sign" data-signal={step.signal} aria-hidden="true"
-                      >{step.signal === "negative" ? "−" : "+"}</span
-                    ><span class="what"
-                      ><span class="sr-only">{step.signal === "negative" ? "Negative: " : "Positive: "}</span
-                      >{#if step.ref}{@render asset(step.ref)}{:else}an asset{/if}</span
-                    >{@render when(step.t)}
-                  </li>{:else}<li class="muted">None</li>{/each}
+                {#each feedback.slice(0, shown.feedback ?? SHORT) as step}{@render event(
+                    step,
+                    whenText(step.t),
+                  )}{:else}<li class="muted">None</li>{/each}
               </ol>
               {@render more("feedback", feedback.length, SHORT, "rating")}
             </section>
             <section>
               <h2>Most used</h2>
               <ol class="rows">
-                {#each mostUsed as row}<li>
-                    <span class="what">{@render asset(row.ref)}</span><span class="fig">{eventsText(row.count)}</span>
+                {#each mostUsed as row}<li class="event used">
+                    <a class="name" href={assetHref(row.ref)} title={row.ref}>{o.title[row.node]}</a>
+                    <span class="about">{o.kind[row.node]}</span><span class="fig">{eventsText(row.count)}</span>
                   </li>{:else}<li class="muted">None</li>{/each}
               </ol>
             </section>
             <section>
               <h2>Latest events</h2>
-              <ol class="rows">
-                {#each latest(soFar, shown.recent ?? SHORT) as step}<li>
-                    <span class="dot kind" style={`background:var(${KINDS.find((k) => k.id === kindOf(step))!.token})`}
-                    ></span><span class="what">{@render said(step)}</span>{@render when(step.t)}
-                  </li>{:else}<li class="muted">None</li>{/each}
-              </ol>
+              {@render days(latest(soFar, shown.recent ?? SHORT), "h3")}
+              {#if !soFar}<p class="muted">None</p>{/if}
               {@render more("recent", soFar, SHORT, "event")}
             </section>
           {/if}
@@ -717,6 +700,13 @@
     justify-content: center;
     min-inline-size: 0;
     --stage-size: calc(var(--player-size) - 8rem);
+  }
+  /* The list in the drawing's place is as tall as it is. */
+  .player:has(:global(.types)) {
+    min-block-size: 0;
+  }
+  .picture > :global(.types) {
+    padding: var(--space-3);
   }
   .picture > :global(.mind-map) {
     margin-block: var(--space-3);
@@ -862,6 +852,17 @@
     flex: 1;
     min-inline-size: 0;
   }
+  /* The days of a list of events. */
+  .replay-side .day {
+    display: grid;
+    gap: var(--space-2);
+    & :is(h3, h4) {
+      margin: 0;
+      color: var(--muted);
+      font-size: var(--text-xs);
+      font-weight: normal;
+    }
+  }
   .replay-side header h2 {
     font-size: var(--text-m);
     overflow-wrap: anywhere;
@@ -899,7 +900,7 @@
   }
   .rows {
     display: grid;
-    gap: var(--space-1);
+    gap: var(--space-2);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -910,6 +911,41 @@
     align-items: baseline;
     min-inline-size: 0;
   }
+  /* A dot in the colour of its kind, the asset or the query, and when; under them what it was. */
+  .rows .event {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 var(--space-2);
+    & .dot {
+      inline-size: 8px;
+      block-size: 8px;
+    }
+    & .about {
+      grid-column: 2 / -1;
+    }
+  }
+  .rows .used {
+    grid-template-columns: minmax(0, 1fr) auto;
+    & .name {
+      grid-column: 1 / -1;
+    }
+    & .about {
+      grid-column: 1;
+    }
+  }
+  a.name {
+    font-weight: var(--weight-medium);
+  }
+  .about,
+  .event :is(time, .fig) {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+  .about {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .rows a {
     color: var(--link);
     text-decoration: none;
@@ -919,7 +955,8 @@
     text-decoration: underline;
   }
   /* A name or a query takes a second line before it is cut. */
-  .what {
+  .what,
+  .name {
     display: -webkit-box;
     flex: 1;
     min-inline-size: 0;
@@ -934,20 +971,6 @@
     color: var(--muted);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-  }
-  .kind {
-    inline-size: 8px;
-    block-size: 8px;
-  }
-  .sign {
-    flex: none;
-    inline-size: 8px;
-    font-weight: var(--weight-strong);
-    text-align: center;
-    color: var(--ok);
-  }
-  .sign[data-signal="negative"] {
-    color: var(--fail);
   }
   .caveat {
     margin: var(--space-2) 0 0;
@@ -966,26 +989,24 @@
       --control-height: 44px;
       flex-wrap: nowrap;
       & > select {
-        flex: 1;
+        flex: 1 1 auto;
         min-inline-size: 0;
         font-size: var(--text-m);
       }
     }
-    .day {
+    .replay > .day {
       margin: 0 0 var(--space-5);
-    }
-    .day h2 {
-      margin: 0 0 var(--space-1);
-      font-size: var(--text-m);
-    }
-    .day .rows {
-      gap: 0;
-    }
-    .day li {
-      align-items: center;
-      min-block-size: 44px;
-      padding-block: var(--space-1);
-      border-block-start: 1px solid var(--border);
+      & h2 {
+        margin: 0 0 var(--space-1);
+        font-size: var(--text-m);
+      }
+      & .rows {
+        gap: 0;
+      }
+      & .event {
+        padding-block: var(--space-2);
+        border-block-start: 1px solid var(--border);
+      }
     }
   }
 </style>

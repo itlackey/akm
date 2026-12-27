@@ -240,7 +240,7 @@ them, in column form, so 30,000 assets stay a few megabytes:
   "feedback": { "since": "2026-08-15T08:00:00.000Z", "source": "user" },
   "kinds": ["xref", "links_to"],
   "tags": ["deploy"],
-  "nodes": { "ref": ["team-wiki//knowledge/a"], "type": [0], "bundle": [0], "belief": [-1], "shows": [12],
+  "nodes": { "ref": ["team-wiki//knowledge/a"], "title": ["Deploy the wiki"], "type": [0], "bundle": [0], "belief": [-1], "shows": [12],
              "lastShownAt": ["2026-11-02T09:14:03Z"], "useClass": ["recent"], "modifiedAt": ["2026-03-30T17:02:11.000Z"],
              "positive": [2], "negative": [0], "tags": [[0]] },
   "links": { "from": [0], "to": [3], "kind": [1] },
@@ -251,6 +251,7 @@ them, in column form, so 30,000 assets stay a few megabytes:
 
 Node `i` is index `i` of every `nodes` array; `type`, `bundle`, `belief` and `kind` index `types`, `bundles`, `beliefs`
 and `kinds`, and each entry of `nodes.tags[i]` indexes `tags`, the asset's own frontmatter tags (lower case, once each).
+`title` is the title the asset gives itself, its frontmatter title or else its first heading, and `null` without one.
 `bundles` runs from the bundle with the most assets to the one with the fewest. `belief` is the asset's recorded belief
 state, `-1` when it has none. A link runs from the asset that declares it to its target; links whose target is missing,
 of a type that is not returned, or in a bundle that is not enabled are left out. `shows` is counted from the usage

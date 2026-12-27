@@ -8,7 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, answered, documentEditor, go, launchFixture, open, pick } from "./support.mjs";
+import { akm, answered, documentEditor, go, launchFixture, open } from "./support.mjs";
 
 // Wiring only: each section shows what its operations return, reaches them, and shows a refusal. What the operations
 // decide (revisions, leases, staleness, write targets) is akm's and is tested there.
@@ -376,10 +376,9 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       await expect(map.getByRole("button", { name: /^(env|secrets?)\b/i })).toHaveCount(0);
       await expect(filters).not.toContainText(/\b(env|secrets?)\b/i);
       // Choosing a type fills the column beside the map, and what a filter finds links to its page.
-      await map.getByRole("button", { name: /^Knowledge: / }).click();
+      await map.getByRole("button", { name: /^Knowledge \d/ }).click();
       await expect(figures.getByRole("heading", { level: 2 })).toHaveText("Knowledge");
       await page.getByRole("button", { name: "Use", exact: true }).click();
-      await pick(page, "Most read");
       await figures.locator(".rows a").first().click();
       await expect(page).toHaveURL(/\/library\/search\?ref=/);
       await expect(page.locator(".markdown")).toBeVisible();

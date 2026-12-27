@@ -85,7 +85,7 @@ left.
 | `bundle` | the bundle's name | every bundle |
 | `drawing` | `tags`, `2d` or `3d` | 2D with groups by meaning, Tags without |
 | `by` | what 2D and 3D gather the points by | meaning, or type without groups by meaning |
-| `show` | the filters ticked, joined by commas; empty for none | the question's own first filter |
+| `show` | the filters ticked, joined by commas | none: every asset, or in Problems every asset with one |
 | `in` | the type, tag or group chosen | none |
 | `asset` | the ref of the asset chosen | none |
 | `q` | what is typed in the find field | nothing |
@@ -102,14 +102,17 @@ Three drawings of the same assets, switched in the row of controls (Tags, 2D, 3D
   the assets nearest the group's middle are at the disc's middle; a point's place there means nothing more.
 - **3D**: the same, with each group a ball of its points; drag turns it. A ball in front hides one behind it until
   the view is turned. It needs WebGL (three.js, `src/lib/SimilarityMap.svelte`, which draws 2D too).
-- **Tags**: the mind map of asset types and the tags their assets carry most, each tag with a bar for the question's
-  figure (`src/lib/MindMap.svelte`). It is the default when the index has no groups by meaning.
+- **Tags**: the mind map of asset types and the tags their assets carry most (`src/lib/MindMap.svelte`). It is the
+  default when the index has no groups by meaning. The bar under a tag is as long as the figure beside it: the reads in
+  Use, else the assets. The bar has its type's colour; in Problems it is split by what is wrong. With filters ticked, and
+  always in Problems, only the types and tags of the assets they find are drawn, with how many they are.
 
 An index without embeddings has no groups by meaning. 2D and 3D then group the assets by type, Meaning cannot be
 chosen, and a line under the map says so with a link to where embeddings are set up.
 
-A window narrower than 48rem has no room for a drawing: it lists the types with their tags as buttons and, for the one
-chosen or for the filters ticked, the same list the panel has. The controls that only change a drawing are not there.
+No text of the mind map is smaller than 12 px. Where it would be, beside the panel, the types and their tags are buttons
+in a list with the same figures. A window narrower than 48rem always has that list, and in its place the assets of the
+one chosen or of the filters ticked; the controls that only change a drawing are not there.
 
 **Group by**, in the row of controls in 2D and 3D, chooses what the points are gathered by:
 
@@ -129,25 +132,29 @@ between groups all follow the grouping chosen. The layout is `clusterPlace`, and
 `src/lib/library-overview.ts`.
 
 A change of drawing or grouping moves every mark to its new place over 0.6 seconds, and choosing a point or a group
-moves the view to it over 0.7; with reduced motion both happen at once. The map opens with its points filling the
-frame. Zoom out, zoom in and Reset view are one group of buttons in the map's corner. With the map focused, the left
+moves the view to it over 0.7; with reduced motion both happen at once. The map opens with every group and its name in
+view; in 3D from the side the groups cover each other least from. A group's name stands over its points or, where
+another point or name is in the way, under or beside them; on the points only when there is no other place. Zoom out,
+zoom in and Reset view are one group of buttons in the map's corner. With the map focused, the left
 and right arrow keys step through the assets of the chosen point's group, and in 3D the up and down keys and Shift
 with left and right turn the view; + and − zoom, and 0 faces the front.
 
 | Question | Point colour | Point size | Filters |
 | --- | --- | --- | --- |
 | Contents: what is in the library? | its asset type | declared links | one per asset type; Not linked to anything; Repeated across bundles (with more than one bundle) |
-| Use: what is used, and what is dead weight? | when it was last read | reads | Not read, untouched 6+ months; Read but disliked; Most read |
-| Problems: what is wrong or duplicated? | its worst problem | reads | Outdated, still read; Near-identical pairs; Disliked; Outdated, unread |
+| Use: what is used, and what is dead weight? | when it was last read | reads | Not read, untouched 6+ months; Read, marked Not right |
+| Problems: what is wrong or duplicated? | its worst problem | reads | Outdated, still read; Near-identical pairs; Marked Not right; Outdated, unread |
 
-A key under the drawing names the colours and the sizes. Only what the filters find is drawn to size; the rest is faint
+A key under the drawing names the colours and the sizes. When the points are gathered by what colours them (Contents by
+type, Use by use, Problems by problem) each group's name says what its colour is, so there is no key of colours and the
+list of groups has them. Only what the filters find is drawn to size; the rest is faint
 and at one size.
 
 The controls are one row over the map: the question, the bundle, the filters, the find field, then Group by, the
 drawing and a button that hides the panel beside the map, so the map takes the window's width, and shows it again. The
-panel has a heading (All assets, the filters ticked, or the group or asset chosen), then sections of rows: a name,
-which takes a second line before it is cut and has its whole ref in its title, and its figure at the end of the row. A
-figure of zero is left out. A long list scrolls with the page, and the map stays in view beside it.
+panel has a heading (All assets, the filters ticked, or the group or asset chosen), then sections of rows. An asset goes
+by its title (`nodes.title` of `assets.graph`, or its name as words), with its type and bundle under it ("Knowledge in
+personal"), its figure at the end of the row and its ref in the tooltip. A figure of zero is left out. A long list scrolls with the page, and the map stays in view beside it.
 
 ### Filters
 
@@ -156,22 +163,23 @@ assets (or pairs) it finds. The menu says "All assets", the one filter ticked wi
 ticked with the count of what they find together; the panel's heading spells those out. Any number can be ticked:
 ticked types show the assets of any of them, ticked conditions show what any of them finds, and types ticked with
 conditions show the assets of those types that meet one of the conditions ("Skills, Commands and scripts: Not linked
-to anything"). Show all assets clears them. Use and Problems open on their first filter that finds anything, which
-is the work the question is asked for; Contents opens with none. A filter akm has no figures for (use without usage
+to anything"). Show all assets clears them. Each question opens with none ticked: Use lists what was read, the most read
+first, and Problems every asset with a problem, the worst first. A filter akm has no figures for (use without usage
 history, feedback or near-duplicates when unavailable) is not offered. Without usage history Problems offers one
 Outdated filter, since whether an outdated asset is still read is not known. "Not read" means not read in the usage
 window akm reports. What is ticked:
 
-- draws what it finds in full and fades the rest, which stay in place;
+- narrows the mind map to the types and tags of what it finds; on the points, draws what it finds in full and fades
+  the rest, which stay in place;
 - puts how many of them a group holds after its name ("24 of 60");
 - lists exactly those assets beside the map, each with the figure that decides it ("19 months" untouched,
-  "superseded, 33 reads", "3 negative"), in the order the heading says, eight to begin with and then Show more;
+  "superseded, 33 reads", "3 Not right"), in the order the heading says, eight to begin with and then Show more;
 - lists under them where they are by group, the most first.
 
 Each listed asset opens its page, where it is edited or archived. Near-identical pairs are listed as pairs with how
 alike they are and a Compare link to the search page's comparison.
 
-The find field narrows every filter to the assets whose name and tags hold each word typed, and says how many
+The find field narrows every filter to the assets whose title, name and tags hold each word typed, and says how many
 match. Choosing a group (its name on the map, or in the list) narrows the filters to that group, flies to it, draws
 lines to the groups it is joined to and lists them; the filter menu says which group it counts in ("In deploy"). Close
 in the panel, Escape, or the name again leaves it.
@@ -184,7 +192,7 @@ the group. The keyboard reaches each name as a button.
 Choosing a point (from anywhere over its disc, the one in front where several overlap; the point under the pointer is
 ringed and named with its figures) replaces the list with that asset: its type and bundle, Open, Most similar (the
 nearest content by embedding from `assets.related`, each with how alike and a Compare link), what is wrong with it
-(outdated, with a link to the asset that replaced or contradicts it; disliked, with its feedback; nearly the same as
+(outdated, with a link to the asset that replaced or contradicts it; marked Not right, with how often; nearly the same as
 another, with Compare), its reads, when it was last edited, and what it is joined to. On the map it is ringed with a
 halo and named by a label that stays over every other mark, the rest fades, and what it is joined to is drawn up to
 three steps out, each level in its own width and colour with its assets ringed to match:
@@ -234,36 +242,39 @@ returns to it as it was left:
 | --- | --- | --- |
 | `period` | `1h`, `6h`, `24h`, `3d`, `7d` or `30d` | the last 24 hours |
 | `by` | `all`: the events of every source, including agents, scheduled tasks and Improve | the person's own events |
-| `drawing` | `3d` | 2D |
+| `drawing` | `3d` | Tags |
 | `at` | the playhead's time, once it rests anywhere but at the period's end | the end |
 
-The map is drawn in 2D, the default, or in 3D:
+Two drawings, as on the library map:
 
-- **2D**: the library mind map, with the number of events on each type and tag so far. A type or tag is drawn, in
-  its own place, once it has had an event, and it and its line grow in over 0.45 seconds when it arrives.
+- **Tags**, the default: the library mind map, or its list where there is no room for it, with the number of events on
+  each type and tag so far. A type or tag is drawn, in its own place, once it has had an event, and it and its line grow
+  in over 0.45 seconds when it arrives. The bars count events of every kind together, so their colour is neutral.
 - **3D**: every asset is a point, laid out as on the library map: in its group by meaning or, in an index without
   embeddings, by its type, which a line under the map says with a link to where embeddings are set up. An asset used
   so far is in its type's colour and the rest are faint.
 
-One row of controls stands over the map: the period, whose events, the drawing and a button that hides the panel. The
+Refresh in the page's header reads the library and the events again. One row of controls stands over the map: the period, whose events, the drawing and a button that hides the panel. The
 map and the timeline under it are one card that fits the window. The timeline has Play, the speed and the playhead's
 time, with a key of the kinds of event in the period; then the bars of events by kind (reads, searches, searches with
-no results, curates, feedback). A click or a drag anywhere on the bars moves the playhead, and with the keyboard they
+no results, curates, Helpful, Not right). Each kind has one name and one colour, on the timeline, on the points and in
+the lists: `KINDS` in `src/lib/replay-model.ts` and the `--event-*` tokens, held apart from each other, and those that
+ring a point from the type colours too, by `tests/map-palette.test.mjs`. A click or a drag anywhere on the bars moves the playhead, and with the keyboard they
 are a slider. With no events in the period, before they are read, or after an error, there is no map and no player.
 
 On the points (`src/lib/SimilarityMap.svelte`, the renderer the library map uses) an asset is ringed, for the next 0.75
 seconds of playing at the speed chosen, when an event reads it, a search returns it (a hit, which does not count as
-use) or gives it feedback, each in its own colour (the `--pulse-*` tokens, held apart from each other and from the
-type colours by `tests/map-palette.test.mjs`); an asset the latest of several events touched in that moment takes the
-colour of the latest. A curate's results and other kinds of event light the asset as used without a ring. A point's
+use) or gives it feedback, in the colour that kind has on the timeline; an asset several events touched in that moment
+takes the colour of the latest. At the end of the period, where the replay rests, nothing is ringed. A curate's results and other kinds of event light the asset as used without a ring. A point's
 size is the number of events on its asset over the whole period, so it does not change as the replay plays. The key
-under the drawing says what a size is, the colour of each type, the faint dot of an asset not used yet, and the colour
-of each kind of ring. Events on an asset the map does not draw, or that the index no longer lists, are counted under
+under the drawing says what a size is, the colour of each type when the groups are not the types, the faint dot of an
+asset not used yet, and what a ring is. Events on an asset the map does not draw, or that the index no longer lists, are counted under
 the map ("2 events are not on this map.").
 
 The lists beside the map have what to act on first: the searches with no results (and how many of the period's
-searches that is), each a link that searches again, where the asset can be created; the feedback, negative first, each
-with its asset and when; the assets used most; and the latest events. A list shows its first four rows, then Show more.
+searches that is), each a link that searches again, where the asset can be created; the feedback, Not right first, each
+with its asset and when; the assets used most; and the latest events by day. A time of an earlier day has its day
+beside it. A list shows its first four rows, then Show more.
 Choosing a point, a group or a tag replaces these with what was chosen and its events, each linking to its asset. The
 lists scroll with the page and the map stays in view beside them; below 64rem they go under it.
 
