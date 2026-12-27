@@ -554,11 +554,24 @@ test("Source history shows each commit's own author, date and subject and offers
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/activity/history");
-  const commit = page.locator(".commit").filter({ hasText: "Add verified recovery step" });
+  const commits = page.locator(".history ol > li");
+  const commit = commits.filter({ hasText: "Add verified recovery step" });
   await expect(commit).toContainText("by Synthetic UI test");
   await expect(commit.locator(".commit-head time")).not.toBeEmpty();
   await expect(page.getByText("Made by")).toHaveCount(0);
-  await expect(page.locator(".commit .badge")).toHaveCount(0);
+  await expect(commits.locator(".badge")).toHaveCount(0);
+  // The open commit is in the address, so a reload finds it open; closing it takes it out again.
+  await commit.getByText("1 file", { exact: true }).click();
+  await expect(page).toHaveURL(/\/activity\/history\?commit=[0-9a-f]{40}$/);
+  await page.reload();
+  await expect(commit.getByText("knowledge/restore-laptop.md")).toBeVisible();
+  await expect(commits.locator("details[open]")).toHaveCount(1);
+  await commit.getByText("1 file", { exact: true }).click();
+  await expect(page).toHaveURL(/\/activity\/history$/);
+  // A bundle without Git has nothing to search.
+  await open(page, server, "/activity/history?bundle=shared");
+  await expect(page.getByText("This bundle is not in Git, so past versions are not kept.")).toBeVisible();
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
 });
 
 test("an asset whose improvement read fails says why, not only that the context is unavailable", async (t) => {

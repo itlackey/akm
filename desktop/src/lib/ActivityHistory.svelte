@@ -6,7 +6,7 @@
 
 <script lang="ts">
   // Source history: the commits of one bundle's Git repository.
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { api, appHref, type GetResult } from "./client";
   import { plural } from "./format";
   import { navigate } from "./navigation";
@@ -23,10 +23,13 @@
   const LIMIT = 200;
   const asked = $derived(query.get("bundle") ?? "");
   const q = $derived(query.get("q") ?? "");
+  /** The commits whose files are open: the address has them, so a reload and Back find them open. */
+  const opened = $derived(query.getAll("commit"));
   let changes = $state.raw<GetResult<"/changes"> | null>(null),
     error = $state<unknown>(null),
     typed = $state(""),
     shown = $state(STEP),
+    list = $state<HTMLOListElement>(),
     generation = 0;
   $effect(() => {
     typed = q;
@@ -45,8 +48,14 @@
     try {
       const next = await api("/changes", { limit: String(LIMIT), ...(asked ? { bundle: asked } : {}) });
       if (mine !== generation) return;
+      const first = !changes;
       changes = next;
       onload();
+      const at = commits.findIndex((commit) => opened.includes(commit.sha));
+      if (!first || at < 0) return;
+      shown = Math.max(shown, at + 1);
+      await tick();
+      list?.children[at]?.scrollIntoView({ block: "nearest" });
     } catch (cause) {
       if (mine === generation) error = cause;
     }
@@ -66,6 +75,14 @@
       Object.entries({ bundle: asked, q: typed.trim(), ...change }).filter(([, value]) => value),
     );
     void navigate(`/activity/history${params.size ? `?${params}` : ""}`);
+  }
+  /** Opening a commit is no step of its own, so the address changes in place. */
+  function keep(sha: string, open: boolean) {
+    if (open === opened.includes(sha)) return;
+    const params = new URLSearchParams(query);
+    params.delete("commit");
+    for (const one of open ? [...opened, sha] : opened.filter((other) => other !== sha)) params.append("commit", one);
+    void navigate(`/activity/history${params.size ? `?${params}` : ""}`, true);
   }
 </script>
 
@@ -87,19 +104,19 @@
           >{#each workspace.bundles as bundle (bundle.name)}<option>{bundle.name}</option>{/each}</select
         ></label
       >{/if}
-    <label class="words"
-      ><span class="sr-only">Subject, author or file</span><input
-        type="search"
-        placeholder="Subject, author or file"
-        bind:value={typed}
-      /></label
-    ><button class="btn-secondary">Search</button>
+    {#if changes?.git !== false}<label class="words"
+        ><span class="sr-only">Subject, author or file</span><input
+          type="search"
+          placeholder="Subject, author or file"
+          bind:value={typed}
+        /></label
+      ><button class="btn-secondary">Search</button>{/if}
   </form>
   {#if error}<ErrorBlock title="The history could not load" {error} retry={load} />{:else if !changes}<Loading
       label="Loading the history…"
       rows={12}
     />{:else if !changes.git}<Empty
-      text="This bundle is not a Git repository, so it has no history."
+      text="This bundle is not in Git, so past versions are not kept."
     />{:else if changes.error}<ErrorBlock
       title="The history could not load"
       error={changes.error}
@@ -109,14 +126,17 @@
       >{#if q}<button type="button" class="btn-secondary" onclick={() => show({ q: "" })}>Show all commits</button
         >{/if}</Empty
     >{:else}
-    <ol class="row-list">
+    <ol class="row-list" bind:this={list}>
       {#each commits.slice(0, shown) as commit (commit.sha)}<li>
           <div class="commit-head">
             <h3>{commit.subject}</h3>
             <Time value={commit.time} />
           </div>
           <p class="row-more">by {commit.author} <code title={commit.sha}>{commit.shortSha}</code></p>
-          {#if commit.pathCount}<details>
+          {#if commit.pathCount}<details
+              open={opened.includes(commit.sha)}
+              ontoggle={(event) => keep(commit.sha, event.currentTarget.open)}
+            >
               <summary>{plural(commit.pathCount, "file")}</summary>
               <ul class="plain">
                 {#each commit.paths as path (path)}<li class="mono wrap">{path}</li>{/each}
