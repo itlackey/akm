@@ -177,8 +177,8 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
   await tabs.evaluate((e) => e.scrollTo(e.scrollWidth, 0));
   await expect(tabs).toHaveClass(/more-before/);
   await expect(tabs, "the last one is whole").not.toHaveClass(/more-after/);
-  await go("/settings/config", "main .check-label");
-  const [box, label] = await page.locator("main .check-label").evaluate((e) => {
+  await go("/settings/config", "main .check-label:visible");
+  const [box, label] = await page.locator("main .check-label:visible").evaluate((e) => {
     const words = document.createRange();
     words.selectNode(e.lastChild);
     return [e.querySelector("input"), words].map((part) => part.getBoundingClientRect().toJSON());
@@ -219,7 +219,8 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
   t.after(() => app.stop());
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  // Colours are read right after a click, so none may be on its way.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
   await page.goto(app.url);
   await expect(page.locator(".home-attention")).toBeVisible();
   const asset = `/library/search?ref=${encodeURIComponent(app.refs.document)}`;
@@ -238,13 +239,10 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
     ["Send feedback", asset, [], () => press("Not right")],
     ["Apply filters", "/library/search", [], () => page.locator(".search-filters > summary").click()],
     [
-      "Preview rename",
-      "/settings/bundles?manage=personal",
+      "Save changes",
+      "/settings/bundles?manage=personal&edit",
       ["Enter a name."],
-      async () => {
-        await press("Rename…");
-        await page.getByLabel("New name").fill("");
-      },
+      () => page.getByLabel("Name", { exact: true }).fill(""),
     ],
     ["Create asset", "/library/files?bundle=personal&path=knowledge", ["Enter a name."], () => press("Create asset")],
     ["Create folder", "/library/files?bundle=personal&path=knowledge", ["Enter a name."], () => press("New folder")],
@@ -419,7 +417,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   // The asset menu fits the native minimum window without a scrollbar of its own.
   await open(`/library/search?ref=${encodeURIComponent(app.refs.document)}`, ".markdown");
   await page.getByRole("button", { name: "More", exact: true }).click();
-  const menu = await page.locator(".action-menu").evaluate((e) => ({
+  const menu = await page.locator("#asset-actions").evaluate((e) => ({
     scrolls: e.scrollHeight - e.clientHeight,
     bottom: Math.round(e.getBoundingClientRect().bottom),
     viewport: innerHeight,

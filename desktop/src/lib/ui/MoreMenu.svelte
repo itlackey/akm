@@ -74,7 +74,9 @@
     position-try-fallbacks: flip-block, flip-inline;
     inset: auto;
     justify-self: end;
-    margin: var(--space-2) 0;
+    /* It ends where the words of its button do. */
+    margin-block: var(--space-2);
+    margin-inline: 0 var(--space-4);
     width: 260px;
     max-width: calc(100vw - 24px);
     max-height: min(calc(100% - 16px), calc(100dvh - 24px));
