@@ -508,17 +508,16 @@ test("visualizations survive late responses, a changed library and a narrow wind
     await open(page, server, `/library/edit?${new URLSearchParams({ ref: server.refs.document })}`);
     const editor = documentEditor(page);
     const long = Array.from({ length: 150 }, (_, n) => `Line ${n} of a long note`).join("\n");
-    // With the properties above the body, the body grows and the pane is the one place that scrolls.
+    // The document grows, and what scrolls is the one place below the title and Save.
     await editor.paste(long);
     assert.deepEqual(
       (await innerScrollers(page, ".files-content")).map((s) => s.split(" ")[0]),
-      ["div.files-content"],
+      ["div.editor-body"],
     );
-    // The editor and the findings beside it fill the pane.
-    assert.ok((await page.locator(".editor-columns").boundingBox()).width > 800, "the editor fills the pane");
-    // In Text the box takes the pane's height and scrolls its own text.
-    await page.getByRole("button", { name: "Text", exact: true }).click();
-    await page.getByRole("textbox", { name: "Markdown, with its properties" }).fill(long);
+    await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeInViewport();
+    assert.ok((await editor.body.boundingBox()).width > 800, "the editor fills the pane");
+    // As text the box takes the pane's height and scrolls its own text.
+    await (await editor.asText()).fill(long);
     assert.deepEqual(
       (await innerScrollers(page, ".files-content")).map((s) => s.split(" ")[0]),
       ["textarea.source-editor"],

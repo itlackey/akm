@@ -86,9 +86,16 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("heading", { name: "There is a newer version" })).toBeVisible();
+    // The message says so and holds the way on; nothing is written over the other version before it was compared.
+    const conflict = page.getByRole("region", { name: "Newer version" });
+    await expect(conflict.getByRole("alert")).toHaveText(
+      "This file changed while you were editing. Your text is safe.",
+    );
+    await expect(page.getByRole("button", { name: "Save changes", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save my version", exact: true })).toHaveCount(0);
     assert.equal(await editor.text(), draft);
-    await expect(page.locator(".conflict")).toContainText("Concurrent edit from another client.");
+    await conflict.getByRole("button", { name: "Compare and save", exact: true }).click();
+    await expect(conflict).toContainText("Concurrent edit from another client.");
     await editor.type("Concurrent edit from another client.");
     await page.route(
       "**/api/desktop/file/save",
@@ -107,14 +114,14 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       page.getByRole("button", { name: "Save my version", exact: true }).click(),
     ]);
     await expect(page.getByRole("alert")).toContainText("The index could not be refreshed.");
-    await expect(page.getByRole("heading", { name: "There is a newer version" })).toHaveCount(0);
+    await expect(conflict).toHaveCount(0);
     await editor.type("Second edit after the warning.");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),
       page.getByRole("button", { name: "Save changes", exact: true }).click(),
     ]);
-    await expect(page.getByRole("heading", { name: "There is a newer version" })).toBeVisible();
-    await expect(page.locator(".conflict")).toContainText("Later edit from another client.");
+    await conflict.getByRole("button", { name: "Compare and save", exact: true }).click();
+    await expect(conflict).toContainText("Later edit from another client.");
     await editor.type("Later edit from another client.");
     await Promise.all([
       answered(page, "/api/desktop/file/save"),

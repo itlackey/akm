@@ -225,7 +225,7 @@
   }
   .sensitive-editor textarea {
     font-family: var(--mono);
-    min-height: 320px;
+    min-height: 25vh;
     resize: vertical;
     line-height: var(--leading);
   }

@@ -625,24 +625,20 @@ test("Create asset, for a search with no results, makes a knowledge file in akm'
   assert.equal(place.assets[0].type, "knowledge");
 });
 
-test("the editor's save line says what is true of Git from akm's count, not that Git is unchanged", async (t) => {
+test("the editor has one status and leaves committing to the folder", async (t) => {
   const { app, page } = await session(t, { git: true });
   await fs.writeFile(path.join(app.root, "personal/knowledge/loose.md"), "# Loose\n");
-  const count = await uncommitted(app, "personal");
-  assert.equal(count, 1);
-  const editUrl = (ref) =>
-    `/library/edit?${new URLSearchParams({ ref, returnTo: "/library/files?bundle=personal&path=knowledge" })}`;
-  await go(page, editUrl(app.refs.document));
-  const line = page.locator(".editor-status");
-  await expect(line).toContainText(`${count} file not committed`);
-  await expect(line).not.toContainText("Git is not changed");
-  // A bundle that is not a Git repository says nothing about Git.
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+  await expect(commitButton(page)).toBeVisible();
   await go(
     page,
-    `/library/edit?${new URLSearchParams({ ref: app.refs.shared, returnTo: "/library/files?bundle=shared&path=knowledge" })}`,
+    `/library/edit?${new URLSearchParams({ ref: app.refs.document, returnTo: "/library/files?bundle=personal&path=knowledge" })}`,
   );
-  await expect(page.locator(".editor-status")).toContainText("Saves to shared");
-  await expect(page.locator(".editor-status")).not.toContainText("not committed");
+  await expect(page.locator(".markdown-editor")).toBeVisible();
+  await expect(commitButton(page)).toHaveCount(0);
+  await expect(page.locator(".editor-header")).toHaveText(
+    /^\s*Restore a laptop\s*Cancel\s*Save changes\s*Knowledge in personal\s*$/,
+  );
 });
 
 test("a skill copies as its folder, from its page and from the tree, and the dialog says so first", async (t) => {

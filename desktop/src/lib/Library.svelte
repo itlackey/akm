@@ -679,7 +679,6 @@
                 ? { bundle: fileBundle, path: query.get("file")! }
                 : undefined}
               {query}
-              {bundles}
               returnTo={withReview(returnTo)}
               cancelHref={query.get("file") ? query.get("returnTo")! : withReview(returnTo)}
               {readingHref}

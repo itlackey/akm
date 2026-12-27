@@ -75,7 +75,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await workspace.getByRole("link", { name: "Edit", exact: true }).click();
     const draft = `${original}\nUnsaved review fixture.\n`;
     await editor.type("Unsaved review fixture.");
-    const status = workspace.locator(".editor-status").getByRole("status");
+    const status = workspace.locator(".editor-status");
     await expect(status).toContainText("Unsaved changes");
     // Session-only draft survives a renderer reload; no live source writes.
     await page.reload();
@@ -91,7 +91,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await expect(workspace.getByRole("heading", { name: "Restore a laptop" })).toBeFocused();
     await expect(workspace.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();
     assert.equal(await readFile(app.documentPath, "utf8"), original);
-    await workspace.getByRole("link", { name: "Back to file", exact: true }).click();
+    await workspace.getByRole("link", { name: "Cancel", exact: true }).click();
     await expect(workspace.locator(".document-body")).toContainText("Verify the checksum");
     await expect(page).toHaveURL(/\/library\/files\?/);
     await page.getByRole("link", { name: "Back to the asset", exact: true }).click();
@@ -493,14 +493,17 @@ test("Files by keyboard: rename, move, new folder, properties and commit are rea
     await Promise.all([answered(page, "/api/bundles/commit"), page.keyboard.press("Enter")]);
     await expect(page.getByRole("status").filter({ hasText: /files? committed/ })).toBeVisible();
     await accessible("files after the operations");
-    // Properties: the fields and the Text switch are reachable by keyboard; a change is applied through akm.
+    // Properties: the line above the document, its fields and the text of the file are reachable by keyboard; a change is applied through akm.
     await go(page, `/library/edit?${new URLSearchParams({ ref: app.refs.memory })}`);
-    const description = page.getByLabel(/^description/);
+    await page.getByRole("button", { name: /^Properties, / }).focus();
+    await page.keyboard.press("Enter");
+    await accessible("properties fields");
+    const description = page.getByRole("textbox", { name: "Description" });
     await description.focus();
     await page.keyboard.press("Control+a");
     await page.keyboard.type("Edited from the keyboard");
     await page.keyboard.press("Tab");
-    await page.getByRole("button", { name: "Text", exact: true }).focus();
+    await page.getByRole("button", { name: "Edit as text", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("textbox", { name: "Markdown, with its properties" })).toHaveValue(
       /description: Edited from the keyboard/,

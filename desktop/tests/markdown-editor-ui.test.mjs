@@ -65,14 +65,14 @@ async function edit(t) {
   await go(page, `/library/edit?${new URLSearchParams({ ref: "personal//knowledge/deploy-guide" })}`);
   const editor = documentEditor(page);
   await expect(editor.body).toBeVisible();
-  return { page, ...editor, status: page.locator(".editor-status").getByRole("status") };
+  return { page, ...editor, status: page.locator(".editor-status") };
 }
 const saved = (page) => expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
 
 test("opening a document changes nothing; an edit changes only the line it is on, and Ctrl+S saves it", async (t) => {
   const { page, body, text, type, status } = await edit(t);
   await expect(body.getByRole("textbox", { name: "Heading level 1" })).toContainText("Deploy guide");
-  await expect(status).toHaveText("No unsaved changes");
+  await expect(status).toHaveText("");
   assert.equal(await text(), guide);
   await type("Then **rest**.");
   await expect(status).toContainText("Unsaved changes");
