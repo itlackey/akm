@@ -110,7 +110,7 @@
   level={alone ? 1 : 2}
   crumbs={alone
     ? [
-        ...(analytics ? [{ label: "Activity", href: appHref(analytics) }] : []),
+        ...(analytics ? [{ label: "Insights", href: appHref(analytics) }] : []),
         {
           label: query.get("status") === "recent" ? "Recent decisions" : "All suggested changes",
           href: appHref(proposalHref("", query)),
