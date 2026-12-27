@@ -176,7 +176,13 @@ test("the login form, the session cookie and logout", async (t) => {
   assert.match(form1.text, /<form method="post" action="api\/session">/);
   assert.equal(form1.headers["x-frame-options"], "DENY");
   assert.equal(form1.headers["referrer-policy"], "same-origin", "a no-referrer form would post with Origin: null");
-  assert.doesNotMatch(form1.text, /<script|https?:\/\//, "a self-contained page: no script, no external asset");
+  assert.doesNotMatch(
+    form1.text,
+    /<script|https?:\/\/|url\(|@import/,
+    "a self-contained page: no script, no external asset",
+  );
+  assert.match(form1.text, /AKM_WEB_SECRET/, "it says where the secret comes from");
+  assert.ok(!form1.text.includes(app.secret), "and never what it is");
   const nested = await app.request("/settings/bundles", { headers: { Accept: "text/html" } });
   assert.match(nested.text, /action="\.\.\/api\/session"/, "the form posts back to the site root from a nested route");
   const api = await app.request("/api/meta", { headers: { Accept: "text/html" } });
@@ -186,6 +192,8 @@ test("the login form, the session cookie and logout", async (t) => {
   const wrong = await app.login("x".repeat(32));
   assert.equal(wrong.status, 401);
   assert.match(wrong.text, /role="alert"/);
+  assert.match(wrong.text, /aria-describedby="error hint" aria-invalid="true"/, "the field carries the refusal");
+  assert.ok(!wrong.text.includes("x".repeat(32)), "what was typed is not written back into the page");
   assert.equal(wrong.headers["set-cookie"], undefined);
   assert.equal(
     (
@@ -853,7 +861,7 @@ test("a frame shows the login form or follows a login link, for an allowed paren
   // The login form inside the frame.
   const typed = await browser.newPage();
   await typed.goto(`http://127.0.0.1:${allowed}/`);
-  await typed.frameLocator("#f").getByLabel("Secret").fill(app.secret);
+  await typed.frameLocator("#f").getByLabel("Access secret").fill(app.secret);
   await typed.frameLocator("#f").getByRole("button", { name: "Log in" }).click();
   await ui(typed).waitFor({ timeout: 30000 });
 
@@ -872,5 +880,9 @@ test("a frame shows the login form or follows a login link, for an allowed paren
   // The signal that the browser blocked it: the frame's document is its error page, not the server's.
   const inner = () => refused.frames().find((frame) => frame !== refused.mainFrame());
   await expect.poll(() => inner()?.url()).toMatch(/^chrome-error:/);
-  assert.equal(await refused.frameLocator("#f").getByLabel("Secret").count(), 0, "no login form in an unlisted parent");
+  assert.equal(
+    await refused.frameLocator("#f").getByLabel("Access secret").count(),
+    0,
+    "no login form in an unlisted parent",
+  );
 });

@@ -7,6 +7,8 @@ import { activity } from "akm-cli/workspace";
 import { hostTools } from "./lib/server/features/software.js";
 import { cookieName, failure, sameSecret } from "./lib/server/security.js";
 import { endSession, startLink, startSession, useLink, useSession, type WebState } from "./lib/server/web-access.js";
+import base from "./lib/ui/base.css?inline";
+import tokens from "./lib/ui/tokens.css?inline";
 
 // server.mjs hands over the resolved settings on globalThis. A dev server (scripts/dev.mjs) has no server.mjs: it passes
 // the same two values in the environment. The secret is read once and removed, so the CLI children AKM spawns do not
@@ -25,14 +27,24 @@ void activity.reportUsage();
 reporting.__akmUsageReport ??= setInterval(() => void activity.reportUsage(), 60 * 60 * 1000);
 reporting.__akmUsageReport.unref?.();
 
-const page = (title: string, body: string) =>
-  `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>:root{color-scheme:light dark}body{font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}form{display:grid;gap:12px;width:min(22rem,90vw)}input,button{font:inherit;padding:.5rem}p{margin:0}.error{color:#c00}</style>${body}</html>`;
+// The login form is drawn before there is a session, so nothing of the app may be loaded for it: its style, the tokens
+// and the element defaults the app has, is written into the page. It follows the system's colour scheme.
+const loginStyle = `${tokens}${base}
+body{display:grid;place-items:center;min-block-size:100dvh;padding:var(--page-inset)}
+main{inline-size:min(22rem,100%)}
+.brand{margin:0 0 var(--space-5);font-size:var(--text-title);font-weight:var(--weight-strong);letter-spacing:var(--tracking-snug)}
+.brand span{color:var(--accent)}
+h1{font-size:var(--text-l);letter-spacing:normal}
+form{display:grid;gap:var(--space-2);margin-block-start:var(--space-4)}
+label{font-weight:var(--weight-medium)}
+input{inline-size:100%}
+p{margin:0}
+.hint{color:var(--muted)}
+.error{color:var(--fail)}
+button{margin-block-start:var(--space-3)}`;
 
 function loginForm(up: string, error: boolean): string {
-  return page(
-    "AKM login",
-    `<form method="post" action="${up}api/session"><h1>AKM</h1>${error ? '<p class="error" role="alert">That secret was not accepted.</p>' : ""}<label>Secret<br><input type="password" name="secret" autocomplete="current-password" autofocus required style="width:100%;box-sizing:border-box"></label><button type="submit">Log in</button></form>`,
-  );
+  return `<!doctype html><html lang="en" id="akm-web"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Log in · AKM Desktop</title><style>${loginStyle}</style><main><p class="brand">akm<span aria-hidden="true">.</span></p><h1>Log in</h1><form method="post" action="${up}api/session"><label for="secret">Access secret</label><input type="password" name="secret" id="secret" autocomplete="current-password" autofocus required aria-describedby="${error ? "error " : ""}hint"${error ? ' aria-invalid="true"' : ""}>${error ? '<p class="error" id="error" role="alert">That secret is not correct.</p>' : ""}<p class="hint" id="hint">Set by the person who started akm-web, usually as <code>AKM_WEB_SECRET</code>.</p><button type="submit">Log in</button></form></main></html>`;
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
