@@ -23,6 +23,7 @@
   import { semanticState, type SettingsBundleResponse, type SettingsConfig } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
   import Notice from "./ui/Notice.svelte";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
 
@@ -65,6 +66,7 @@
   const errors = $derived<Record<string, string>>(
     on ? embeddingErrors(draft, { hasConnection, localEmbeddings: config.localEmbeddings }) : {},
   );
+  const shown = (key: string) => (submitted ? errors[key] : undefined);
   // Off, the model is not asked for, so what was typed about it does not count.
   const modelChanges = $derived(on ? embeddingChanges(draft, base) : 0);
   const changes = $derived(modelChanges + Number(on !== wasOn));
@@ -123,72 +125,63 @@
   <div class="settings-fields">
     <label class="check-label"><input type="checkbox" bind:checked={on} disabled={busy} /> Use semantic search</label>
     {#if on}
-      <div class="field">
-        <label class="field-label" for="embedding-source">Where the model runs</label>
-        <select
-          id="embedding-source"
-          bind:value={draft.source}
-          disabled={busy}
-          aria-invalid={submitted && errors.source ? "true" : undefined}
-          aria-describedby={submitted && errors.source ? "embedding-source-error" : undefined}
-        >
-          {#each sources as [value, label]}<option {value} disabled={disabled(value)}
-              >{label}{value === "local" && !config.localEmbeddings ? " (not available on this computer)" : ""}</option
-            >{/each}
-        </select>
-        {#if submitted && errors.source}<p class="field-error" id="embedding-source-error">{errors.source}</p>{/if}
-      </div>
+      <Field id="embedding-source" label="Where the model runs" error={shown("source")}>
+        {#snippet children(field)}<select {...field} bind:value={draft.source} disabled={busy}>
+            {#each sources as [value, label]}<option {value} disabled={disabled(value)}
+                >{label}{value === "local" && !config.localEmbeddings
+                  ? " (not available on this computer)"
+                  : ""}</option
+              >{/each}
+          </select>{/snippet}
+      </Field>
       {#if draft.source !== "local"}
-        {#if draft.source === "endpoint"}<div class="field">
-            <label class="field-label" for="embedding-endpoint">Endpoint</label>
-            <input
-              id="embedding-endpoint"
-              type="url"
-              bind:value={draft.endpoint}
+        {#if draft.source === "endpoint"}<Field
+            id="embedding-endpoint"
+            label="Endpoint"
+            hint="The base URL of an OpenAI-compatible server, ending in /v1."
+            error={shown("endpoint")}
+          >
+            {#snippet children(field)}<input
+                {...field}
+                type="url"
+                bind:value={draft.endpoint}
+                disabled={busy}
+                autocomplete="off"
+                spellcheck="false"
+              />{/snippet}
+          </Field>{/if}
+        <Field
+          id="embedding-model"
+          label="Model"
+          hint={draft.source === "connection"
+            ? `The name the connection ${config.defaultConnection ? `“${config.defaultConnection}” ` : ""}uses for the model.`
+            : ""}
+          error={shown("model")}
+        >
+          {#snippet children(field)}<input
+              {...field}
+              bind:value={draft.model}
               disabled={busy}
               autocomplete="off"
               spellcheck="false"
-              aria-invalid={submitted && errors.endpoint ? "true" : undefined}
-              aria-describedby={submitted && errors.endpoint ? "embedding-endpoint-error" : undefined}
-            />
-            <p class="field-hint">The base URL of an OpenAI-compatible server, ending in /v1.</p>
-            {#if submitted && errors.endpoint}<p class="field-error" id="embedding-endpoint-error">
-                {errors.endpoint}
-              </p>{/if}
-          </div>{/if}
-        <div class="field">
-          <label class="field-label" for="embedding-model">Model</label>
-          <input
-            id="embedding-model"
-            bind:value={draft.model}
-            disabled={busy}
-            autocomplete="off"
-            spellcheck="false"
-            aria-invalid={submitted && errors.model ? "true" : undefined}
-            aria-describedby={submitted && errors.model ? "embedding-model-error" : undefined}
-          />
-          {#if draft.source === "connection"}<p class="field-hint">
-              The name the connection {config.defaultConnection ? `“${config.defaultConnection}”` : ""} uses for the model.
-            </p>{/if}
-          {#if submitted && errors.model}<p class="field-error" id="embedding-model-error">{errors.model}</p>{/if}
-        </div>
-        {#if draft.source === "endpoint"}<div class="field">
-            <label class="field-label" for="embedding-key">API key</label>
-            <input
-              id="embedding-key"
-              class="mono"
-              type="password"
-              bind:value={draft.apiKey}
-              disabled={busy}
-              placeholder="$EMBEDDING_API_KEY or the key"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <p class="field-hint">
-              {keyStatus(original, config.embeddingKeyEndpoint, draft, base)} Enter a variable such as $EMBEDDING_API_KEY,
-              or paste a key: akm keeps it in credentials.json. Empty changes nothing.
-            </p>
-          </div>{/if}
+            />{/snippet}
+        </Field>
+        {#if draft.source === "endpoint"}<Field
+            id="embedding-key"
+            label="API key"
+            hint={`${keyStatus(original, config.embeddingKeyEndpoint, draft, base)} Enter a variable such as $EMBEDDING_API_KEY, or paste a key: akm keeps it in credentials.json. Empty changes nothing.`}
+          >
+            {#snippet children(field)}<input
+                {...field}
+                class="mono"
+                type="password"
+                bind:value={draft.apiKey}
+                disabled={busy}
+                placeholder="$EMBEDDING_API_KEY or the key"
+                autocomplete="off"
+                spellcheck="false"
+              />{/snippet}
+          </Field>{/if}
       {/if}
       {#if reembeds(draft, base)}<p class="notice" role="status">The index needs a refresh after this change.</p>{/if}
     {/if}
