@@ -17,15 +17,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - AKM Desktop edits Markdown in [aragonite](https://github.com/voithos-labs/aragonite). **Write** draws the document as you type, with tables, highlighted code, Mermaid diagrams, alerts, footnotes and `<details>`, and has a `/` menu, drag handles, find and replace, and undo. **Markdown** is the same editor with the marks showing. An edit still changes only the lines it touches. The row of formatting buttons is gone: select text to format it.
 - The AKM Desktop window may read and write the clipboard, so the editor can copy and paste. It refuses every other permission, as before.
 - AKM Desktop is redesigned. Every page has one frame, one set of sizes and one kind of tab, list, form, dialog, error and empty state, in plain words. When akm refuses something, Desktop says why in its own words and keeps akm's text under **Technical details**. Every page works on a phone.
-- Desktop's pages keep their tab, filters and open item in the address, so Back returns to the same place. Old addresses still work. Logging in opens the page you asked for.
+- Desktop's pages keep their tab, filters and open item in the address, so Back returns to the same place. Old addresses still work. Logging in opens the page you asked for, and an asset's page leads back to the page you opened it from.
 - **Home** starts with the changes to review, then what needs attention, which is the same list as on **Health**. Until a library exists, Desktop opens on **Setup**, which is three steps.
 - **Review** opens on a change. Accepting a change to an existing asset acts at once and offers **Revert**; rejecting and archiving offer **Undo**. A new asset, a revert and a batch still ask first. A change whose asset was edited since says so, and cannot be accepted.
 - **Activity** has five tabs: Health, Runs, Insights, Replay and Source history. Health lists problems first, every run has its own page, and Insights starts with whether search finds what you need. The charts that answered no question are gone.
 - **Library** search shows titles and how many assets match, compares two assets, and lists the searches that found nothing. An asset has the views Read, Related, History, Source and Details. Related includes the links in an asset's text.
-- **Files** has one **Create asset** form. **Commit** lists the changed files, names the env and secret files among them, and asks for a message. After a rename Desktop counts the links that still use the old name and updates them when you ask.
+- **Files** has one **Create asset** form. **Commit** lists the changed files, names the env and secret files among them, and asks for a message; an asset's page has the button too. Commits that wait for `origin` are counted, and **Push** sends them. After a rename Desktop counts the links that still use the old name and updates them when you ask.
 - The editor starts with the document, with its properties folded into one line above it, and shows it as it reads. Tab moves on, except in a list or a code block.
 - **Map** and **Replay** keep their view in the address, work without embeddings, and give way to a list where the drawing would be too small to read.
-- **Settings** gives each bundle its own page and shows one group of the configuration at a time. A connection asks for four things, says when its key is missing, and can be checked on its own page. Adding a connection now needs a model.
+- **Settings** gives each bundle its own page and shows one group of the configuration at a time. A connection asks for four things, says when its key is missing, and can be checked on its own page. When a connection that is still in use is removed, Home and Health name it and lead to **Background learning**, where you choose another. Adding a connection now needs a model.
 - A person's own archive, and its Undo, no longer count among the accepted and reverted suggestions in `activity.improveImpact`.
 - A workspace read answers as empty where akm has recorded nothing yet. It used to report the missing `state.db` as unavailable.
 
@@ -37,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When a file changes while you edit it in AKM Desktop, the comparison with the newer version no longer covers the editor.
 - Leaving AKM Desktop's configuration with unsaved edits asks first. It used to drop them without a word.
 - Editing a workflow's properties in AKM Desktop no longer damages its steps.
+- Renaming a file in AKM Desktop no longer reports a failure when another file in the bundle has a fault.
+- Setup in AKM Desktop replaces a connection that was removed. It used to keep the name of the removed one.
 - On a phone, AKM Desktop's save buttons are no longer behind the bottom bar, and **Log out** is reachable.
 
 ## [0.10.261213] - 2026-12-22
