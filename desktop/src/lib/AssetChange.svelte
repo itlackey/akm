@@ -74,8 +74,8 @@
 </script>
 
 <form onsubmit={submit} aria-labelledby="change-title">
-  <svelte:element this={`h${level}`} id="change-title">Suggest a change</svelte:element>
-  <p class="muted">The change is made at once. You can undo it here or in Review.</p>
+  <svelte:element this={`h${level}`} id="change-title">Correct a mistake</svelte:element>
+  <p class="muted">The asset changes at once. You can undo it here or in Review.</p>
   <div class="field">
     <label class="field-label" for="change-old">Text to replace</label>
     <textarea
@@ -102,7 +102,7 @@
   </div>
   {#if error}<ErrorBlock title="The change was not made" {error} />{/if}
   <div class="btn-row">
-    <button aria-disabled={busy ? "true" : undefined}>{busy ? "Changing…" : "Make change"}</button><button
+    <button aria-disabled={busy ? "true" : undefined}>{busy ? "Changing…" : "Make correction"}</button><button
       type="button"
       class="btn-quiet"
       onclick={onCancel}>Cancel</button

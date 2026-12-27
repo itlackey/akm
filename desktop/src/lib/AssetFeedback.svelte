@@ -88,7 +88,7 @@
           onclick={() => send("positive")}>Helpful</button
         ><button type="button" class="btn-secondary" bind:this={notRight} onclick={() => ask(true)}>Not right</button
         >{/if}
-      {#if changeHref}<a class="btn btn-quiet" href={changeHref}>Suggest a change</a>{/if}
+      {#if changeHref}<a class="btn btn-quiet" href={changeHref}>Correct a mistake</a>{/if}
     </div>{/if}
   {#if error}<ErrorBlock title="The feedback was not saved" {error} />{/if}
 </section>

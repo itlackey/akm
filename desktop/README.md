@@ -512,7 +512,7 @@ The header has the title, the description, the type and bundle, the date and tag
 frontmatter, **Edit**, and a **More** menu. Under it, each view has its own address:
 
 - **Read** shows the text with its outline. Properties that the header does not show are
-  folded above it. Below it, **Was this useful?** records feedback; **Suggest a change**
+  folded above it. Below it, **Was this useful?** records feedback; **Correct a mistake**
   replaces one piece of text at once and offers Undo.
 - **Related** lists AKM's recorded links in both directions, as a list or a map; it is
   not the retired LLM entity graph. **Find similar** compares existing, compatible stored

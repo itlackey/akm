@@ -26,7 +26,7 @@ const assetViews: Record<string, string> = {
   history: "History",
   source: "Source",
   details: "Details",
-  change: "Suggest a change",
+  change: "Correct a mistake",
 };
 const assetTitle = (ref: string, view: string) =>
   assetViews[view] ? `${assetViews[view]}, ${nameTitle(ref)}` : nameTitle(ref);

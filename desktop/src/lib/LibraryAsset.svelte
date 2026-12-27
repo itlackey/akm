@@ -38,7 +38,6 @@
     bundles = [],
     match = null,
     mode = "search",
-    hideBack = false,
     filesHref = "",
     editHref = "",
     readingHref = "",
@@ -53,7 +52,6 @@
     match?: SearchHit | null;
     mode?: "search" | "files";
     /** Another view supplies the way back (project crumbs), so the reader's own link is left out. */
-    hideBack?: boolean;
     filesHref?: string;
     editHref?: string;
     readingHref?: string;
@@ -110,9 +108,7 @@
   /** What akm accepts doing to the asset's file. */
   const allowed = $derived(data?.redacted ? null : data?.actions);
   const pending = $derived(improve?.proposals.filter((p) => p.status === "pending") ?? []);
-  const wayBack = $derived(
-    mode === "search" && !hideBack ? [{ label: "Search results", href: appHref(returnTo) }] : [],
-  );
+  const wayBack = $derived(mode === "search" ? [{ label: "Search results", href: appHref(returnTo) }] : []);
   const editorHref = $derived(
     editHref ||
       `/library/edit?ref=${encodeURIComponent(canonical)}&returnTo=${encodeURIComponent(filesHref || returnTo)}&readingFrom=${encodeURIComponent(readingHref || `/library/asset?ref=${encodeURIComponent(canonical)}&returnTo=${encodeURIComponent(returnTo)}`)}`,

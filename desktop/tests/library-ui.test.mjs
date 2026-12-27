@@ -227,16 +227,16 @@ test("an asset's page", async (t) => {
 
   await t.test("a change is made where its text occurs once, and Undo takes it back", async () => {
     await visit(asset(server.refs.document));
-    await feedback.getByRole("link", { name: "Suggest a change" }).click();
+    await feedback.getByRole("link", { name: "Correct a mistake" }).click();
     await page.getByRole("textbox", { name: "Text to replace" }).fill("not in this asset");
     await page.getByRole("textbox", { name: "New text" }).fill("Verify the checksum twice");
     await page.getByRole("textbox", { name: "What is wrong" }).fill("Once is not enough");
     await page.getByRole("textbox", { name: "Where the right text comes from" }).fill("docs/restore.md");
-    await page.getByRole("button", { name: "Make change" }).click();
+    await page.getByRole("button", { name: "Make correction" }).click();
     await expect(page.getByText("This text is not in the asset. Copy it exactly.")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Text to replace" })).toBeFocused();
     await page.getByRole("textbox", { name: "Text to replace" }).fill("Verify the checksum");
-    await Promise.all([answered(page, "/api/feedback"), page.getByRole("button", { name: "Make change" }).click()]);
+    await Promise.all([answered(page, "/api/feedback"), page.getByRole("button", { name: "Make correction" }).click()]);
     await expect(page.locator(".document-body")).toContainText("Verify the checksum twice");
     assert.match(await readFile(server.documentPath, "utf8"), /Verify the checksum twice/);
     await Promise.all([
