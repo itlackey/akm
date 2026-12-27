@@ -112,7 +112,7 @@
     />{:else}
     <section aria-labelledby="attention-title">
       <h2 id="attention-title">{headline}</h2>
-      {#if problems.length}<ul class="plain problems">
+      {#if problems.length}<ul class="row-list problems">
           {#each problems as problem (problem.checks[0]?.name)}<li
               id={problem.checks[0] && healthCheckAnchor(problem.checks[0].name)}
               tabindex="-1"
@@ -126,7 +126,7 @@
                     tabindex="-1"
                   ></span>{/each}
                 <h3>{problem.title}</h3>
-                {#if problem.detail}<p class="muted">{problem.detail}</p>{/if}
+                {#if problem.detail}<p class="row-more">{problem.detail}</p>{/if}
               </div>
               {#if problem.href}<a class="go" href={appHref(problem.href)}>{problem.action}</a>{/if}
               {#if problem.checks.length}<div class="more">
@@ -171,12 +171,7 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--space-1) var(--space-3);
-    padding-block: var(--space-4);
-    border-block-start: 1px solid var(--border);
     scroll-margin-block: calc(var(--top-inset) + var(--space-4)) calc(var(--bottom-inset) + var(--space-4));
-  }
-  .problems li:last-child {
-    border-block-end: 1px solid var(--border);
   }
   .mark {
     color: var(--warn);
@@ -186,9 +181,6 @@
   }
   .more {
     grid-column: 2 / -1;
-  }
-  .words p {
-    margin: var(--space-1) 0 0;
   }
   .go {
     white-space: nowrap;

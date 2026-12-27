@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/** A state.db that is absent or behind on migrations is reported as unavailable, never as an empty queue or zeros. */
+/** With no state.db nothing has been recorded: the reads are empty and create no file. One behind on migrations is reported as unavailable. */
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import fs from "node:fs";
@@ -35,9 +35,18 @@ async function reads() {
   ];
 }
 
-test("no state.db: proposals, pulse, asset improvement, search gaps and the retrieval trend say it is absent", async () => {
+test("no state.db: nothing has been recorded, so every read is available and empty, and none creates the file", async () => {
   expect(fs.existsSync(getStateDbPath())).toBe(false);
-  for (const result of await reads()) expect(result).toEqual({ available: false, reason: "absent" });
+  const [queue, pulse, asset, misses, trend] = await reads();
+  expect(queue).toMatchObject({ available: true, totalCount: 0, proposals: [] });
+  expect(pulse).toMatchObject({ available: true, tiles: { foundNothing: { n: 0, rate: null } } });
+  expect(asset).toMatchObject({ available: true });
+  expect(misses).toMatchObject({ available: true, searches: 0, misses: [] });
+  expect(trend).toMatchObject({ available: true });
+  expect(await activity.improveImpact()).toMatchObject({ available: true });
+  for (const runs of [await activity.taskRuns(), await activity.improveRuns(), await activity.workflowRuns()])
+    expect(runs).toMatchObject({ available: true, runs: [] });
+  expect(fs.existsSync(getStateDbPath())).toBe(false);
 });
 
 test("a state.db behind on migrations: the same reads say it needs migration", async () => {

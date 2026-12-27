@@ -66,7 +66,8 @@
     --backdrop: rgb(0 0 0 / 0.4);
     --target-min: 24px;
     /* The page frame. Every page starts at the same left edge: --page-inset from the window. A page of tables, charts or
-       panes may use the width up to --content-max; a page of text, forms or settings stops at --reading-max.
+       panes may use the width up to --content-max; a page of text, facts or settings stops at --reading-max, and the
+       fields of a form at --form-max.
        --top-inset and --bottom-inset are what the bars that stay on screen cover, for sticky parts and scroll offsets. */
     --topbar-h: 3.5rem;
     --top-inset: var(--topbar-h);
@@ -76,7 +77,9 @@
     --frame-h: calc(var(--topbar-h) + var(--space-4) + 2 * var(--control-height) + var(--space-5));
     --content-max: 100rem;
     --reading-max: 60rem;
-    /* Buttons, inputs and selects have one height; those in tables and toolbars have the small one. */
+    --form-max: 45rem;
+    /* Buttons, inputs and selects have one height; those in tables and toolbars have the small one.
+       On a phone all of them are as high as a thumb needs. */
     --control-height: 2.5rem;
     --control-height-small: 2rem;
     --space-1: 4px;
@@ -137,6 +140,7 @@
       --bottom-inset: 3.5rem;
       --page-inset: var(--space-4);
       --control-height: 2.75rem;
+      --control-height-small: 2.75rem;
     }
   }
 }

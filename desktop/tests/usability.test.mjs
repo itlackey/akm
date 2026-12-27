@@ -70,7 +70,7 @@ async function sweep(browser, app, theme, output) {
     { id: "insights", route: "/activity/insights", ready: "#search-title" },
     { id: "history", route: "/activity/history", ready: ".history h2" },
     { id: "bundles", route: "/settings/bundles", ready: "#configured-bundles" },
-    { id: "bundle", route: "/settings/bundles?manage=personal", ready: "#bundle-remove" },
+    { id: "bundle", route: "/settings/bundles?manage=personal", ready: ".section dl" },
     { id: "projects", route: "/projects", ready: ".projects table" },
     { id: "project", route: "/projects/docs", ready: ".projects table" },
     { id: "project-edit", route: "/projects/docs/edit", ready: ".project-form" },

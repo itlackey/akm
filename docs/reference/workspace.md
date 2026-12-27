@@ -25,9 +25,10 @@ that.
   through the exported `scrubUrlCredentials` before showing it, which masks credentials inside any URL (userinfo,
   `token=`, `api_key=`, `sig=`, ...); Desktop does this on every response.
 - **Timestamps** are ISO 8601 UTC unless noted. Counts that cannot be computed are `null`, never `NaN`.
-- **Reads.** A read operation opens `state.db` and `index.db` read-only and never creates or migrates them. A missing or
-  behind-on-migrations `state.db` is reported, never read as empty: the operations that need it return
-  `{ "available": false, "reason": "absent" | "needs-migration" }` (`proposals.list`, `activity.pulse`,
+- **Reads.** A read operation opens `state.db` and `index.db` read-only and never creates or migrates them. With no
+  `state.db`, nothing has been recorded yet: it reads as an empty one, and `health` passes with one `unknown` check
+  (`reason: "idle"`). A `state.db` that is behind on migrations is reported, never read as empty: the operations that
+  need it return `{ "available": false, "reason": "needs-migration" }` (`proposals.list`, `activity.pulse`,
   `assets.improvement`, `assets.searchMisses`, `activity.retrievalTrend`, `activity.improveImpact`, and `taskRuns`,
   `improveRuns` and `workflowRuns` with their usual shape). `events` reports `available: false` with its usual shape. `activity.overview`
   names it in `errors.state` and `health` reports it as a failing check. `activity.pulse` and `assets.improvement` raise the error that names an unresolvable bundle
@@ -150,7 +151,7 @@ Everything an overview needs in one call. Input:
 Optional `since` (default `30d`). Every real (non-dry-run) improve run that started in the window, newest first:
 `{ available, window, runs: [{ id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated, error }] }`.
 `terminated` says whether the run was stopped; `error` is the reason recorded for it, or the first error of a run that
-did not succeed, else `null`. An absent state.db, or one that needs a migration, is `available: false`.
+did not succeed, else `null`. A state.db that needs a migration is `available: false`.
 
 ## `activity.improveRun`
 
@@ -178,7 +179,7 @@ it, `manual` otherwise; `null` on a run recorded before akm stored it, or one th
 nullable `targetKind` (`command`, `workflow`, ...), `targetRef` (the workflow's ref), `engine` (what ran a command or
 prompt task) and `bundle` (the bundle the task was read from), and nullable decoded `detail` (`reason`, `error`, `exitCode`, `runId` when recorded). Invalid/missing
 historical detail stays unknown. No log paths are returned or files read; these are existing state.db records.
-`available: false` means state.db is absent or needs migration, not that this task has never failed. The run's output is
+`available: false` means state.db needs a migration, not that this task has never failed. The run's output is
 [`activity.taskRunLog`](#activitytaskrunlog).
 
 ## `activity.taskRunLog`
@@ -201,7 +202,7 @@ Optional `since` (default `30d`). The workflow runs created in the window, or st
 workflow list` lists them: `{ available, window, runs: [{ id, workflowRef, title, status, createdAt, updatedAt,
 completedAt, harness, session }] }`. `harness` and `session` are the agent that started the run, when it was recorded.
 Child runs are not listed; they are in their parent's `workflowRun`. Like the other activity reads it uses the read-only
-state connection: an absent state.db, or one that needs a migration, is `available: false`, and nothing is created or
+state connection: a state.db that needs a migration is `available: false`, and nothing is created or
 migrated.
 
 ## `activity.workflowRun`
@@ -1022,7 +1023,7 @@ retry a failed write automatically.
 | Operation | Input and existing behaviour |
 | --- | --- |
 | `feedback.record` | `{ref, signal: "positive"\|"negative", reason?, tags?: string[], fix?: [{replace, with}]}` → `akm feedback`. The ref is resolved as the CLI resolves it; tags follow existing `key:value` validation. Negative feedback requires a reason when `feedback.requireReason` is enabled. Submissions are recorded with source `user` unless `AKM_EVENT_SOURCE` is already set (for example under an improve or task run), which wins as it does for the CLI; they retain existing ranking/utility/event effects. Feedback does not save config, so it works under a config that still holds a literal API key. |
-| `setup.apply` | `{dir?, harness?: string[], connection?: {endpoint, model, apiKeyEnv?}, learning?: {on, harness?}}`. With `harness`: `akm setup --yes --no-probe [--dir=<dir>] --harness=<list>`, which enables the named agent programs (the first becomes the default harness) and creates the library when there is none. Without it: `akm bundle create --dir=<dir>` (`dir` defaults to the configured library, else the default location). `akm setup --yes` alone would enable every agent program it finds, which a host asks for per program. `dir` must be absolute. `connection` writes the default connection (checked as `akm setup --endpoint --api-key-env` checks it: a base URL and the NAME of a variable, never a key). `learning: {on: false}` writes `improve.enabled: false` and nothing else (no placement, no task change). `{on: true}` removes it (and an earlier Desktop's all-seven-off), sets `improve.harness` to the enabled `harness`'s entry, or else `improve.connection` to the default connection unless it already names one, and ensures the `improve` task exists and is enabled, adding it from akm's `core/improve` template when the library has none. A `learning` that cannot be honoured (a harness that is not enabled, or no connection for akm itself) is written off, with a warning. Setup skips endpoint probes and preparation of local embedding assets. With a harness selected, setup also indexes the configured library. Returns `setup.detect` as it reads afterwards. Other fields are ignored with one warning. |
+| `setup.apply` | `{dir?, harness?: string[], connection?: {endpoint, model, apiKeyEnv?}, learning?: {on, harness?}}`. With `harness`: `akm setup --yes --no-probe [--dir=<dir>] --harness=<list>`, which enables the named agent programs (the first becomes the default harness) and creates the library when there is none. Without it: `akm bundle create --dir=<dir>` (`dir` defaults to the configured library, else the default location). `akm setup --yes` alone would enable every agent program it finds, which a host asks for per program. `dir` must be absolute, or start with `~/`. `connection` writes the default connection (checked as `akm setup --endpoint --api-key-env` checks it: a base URL and the NAME of a variable, never a key). `learning: {on: false}` writes `improve.enabled: false` and nothing else (no placement, no task change). `{on: true}` removes it (and an earlier Desktop's all-seven-off), sets `improve.harness` to the enabled `harness`'s entry, or else `improve.connection` to the default connection unless it already names one, and ensures the `improve` task exists and is enabled, adding it from akm's `core/improve` template when the library has none. A `learning` that cannot be honoured (a harness that is not enabled, or no connection for akm itself) is written off, with a warning. Setup skips endpoint probes and preparation of local embedding assets, and indexes the library, which also creates `state.db`; a failed index is a warning, not a failed setup. Returns `setup.detect` as it reads afterwards. Other fields are ignored with one warning. |
 | `tasks.list` | `{}` → `{tasks: [{id, schedule, enabled, description?}]}`: the default bundle's tasks that have a schedule, and whether this host has each enabled (`scheduler.enabled`). Reads only. |
 | `tasks.enable` | `{task}` → `akm task enable --bundle=<default bundle> -- <task>`: schedules the task in this host's scheduler and syncs the OS scheduler (cron, launchd or Task Scheduler). Returns `{ref, enabled, changed, sync}`. An unknown task is `not-found`. |
 | `tasks.disable` | `{task}` → `akm task disable --bundle=<default bundle> -- <task>`: the reverse. |

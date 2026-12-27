@@ -8,7 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import { countDesktopUse } from "../cli/desktop-usage";
 import { reportUsageIfDue } from "../cli/usage-report";
-import { akmHealth, parseHealthSince } from "../commands/health";
+import { type AkmHealthOptions, akmHealth, parseHealthSince } from "../commands/health";
+import type { AkmHealthResult } from "../commands/health/types";
 import { buildTasks } from "../commands/metrics/collect";
 import { akmMetrics, metricsWindow, readUsageRows } from "../commands/metrics/metrics";
 import { NotFoundError, UsageError } from "../core/errors";
@@ -33,7 +34,7 @@ import { listWorkflowRunSummaries, readWorkflowStatus } from "../workflows/runti
 import { pChart, rollingSearch, weekRange } from "./derive";
 import { filledActivity, retrievalSeries } from "./metrics";
 import { isUserEvent } from "./misses";
-import { clampLimit, section, stateDbUnavailable, withReadonlyStateDb } from "./readers";
+import { clampLimit, hasStateDb, section, stateDbUnavailable, withReadonlyStateDb } from "./readers";
 import { weekDays } from "./stats";
 
 export { hostVersion } from "./host-version";
@@ -42,9 +43,25 @@ export { overviewPulse as pulse } from "./pulse";
 
 const IMPROVE_RUNS_SHOWN = 10;
 
+/**
+ * The read-only health report. Where akm has not recorded anything yet there is nothing to check, which is no failure
+ * to show a person; `akm health --read-only` still fails there, for a script that expects a state.db.
+ */
+async function readHealth(options: AkmHealthOptions): Promise<AkmHealthResult> {
+  const report = await akmHealth({ ...options, readOnly: true });
+  if (hasStateDb()) return report;
+  const hardChecks = report.hardChecks.map((check) => ({
+    ...check,
+    status: "unknown" as const,
+    reason: "idle" as const,
+    message: "akm has not recorded anything yet.",
+  }));
+  return { ...report, ok: true, status: "pass", hardChecks };
+}
+
 /** Health alone, so the overview can run the network probes when asked without reloading its metrics. */
 export function health(input: { probe?: boolean } = {}) {
-  return akmHealth({ since: "24h", groupBy: "run", probe: input.probe === true, readOnly: true });
+  return readHealth({ since: "24h", groupBy: "run", probe: input.probe === true });
 }
 
 export function meta() {
@@ -163,13 +180,7 @@ function failingTasks(rows: TaskHistoryRow[]) {
 export async function overview(input: { probe?: boolean; metricsSince?: string } = {}) {
   const errors: Record<string, string> = {};
   const health = await section(errors, "health", () =>
-    akmHealth({
-      since: "24h",
-      groupBy: "run",
-      windowCompare: "24h",
-      probe: input.probe === true,
-      readOnly: true,
-    }),
+    readHealth({ since: "24h", groupBy: "run", windowCompare: "24h", probe: input.probe === true }),
   );
   const metrics = await section(errors, "metrics", () =>
     akmMetrics({ since: input.metricsSince || "30d", indexSnapshot: false }),
@@ -184,8 +195,7 @@ export async function overview(input: { probe?: boolean; metricsSince?: string }
       null,
     ),
   );
-  if (stateReads === null && !errors.state)
-    errors.state = `The state database is ${stateDbUnavailable().reason === "absent" ? "absent" : "behind on migrations"}.`;
+  if (stateReads === null && !errors.state) errors.state = "The state database is behind on migrations.";
   return {
     health,
     metrics: metrics
@@ -391,8 +401,8 @@ export function taskRuns(input: { since?: string } = {}) {
 /**
  * The workflow runs created in the window, or still active, newest first: what `akm workflow list` lists, with the
  * agent harness and session that started each when it was recorded. Child runs are part of their parent's trace. Read
- * on the read-only state connection: an absent or not yet migrated state.db is `available: false`, and nothing is
- * created or migrated.
+ * on the read-only state connection: a not yet migrated state.db is `available: false`, and nothing is created or
+ * migrated.
  */
 export function workflowRuns(input: { since?: string } = {}) {
   const window = windowOf(input.since, "30d");
@@ -424,8 +434,8 @@ export function workflowRuns(input: { since?: string } = {}) {
 /**
  * One workflow run as `akm workflow status --units` reads it, for a trace: the run (without its params), its steps in
  * order, every unit with each of its attempts (start, finish, status, tokens, failure), and its child runs. A step has
- * no start time of its own; its units' times give its span. Read on the read-only state connection; an absent or not
- * yet migrated state.db has no run to show.
+ * no start time of its own; its units' times give its span. Read on the read-only state connection; a not yet
+ * migrated state.db has no run to show.
  */
 export function workflowRun(input: { id: string }) {
   const id = typeof input?.id === "string" ? input.id.trim() : "";
@@ -448,10 +458,7 @@ export function workflowRun(input: { id: string }) {
     return { detail, units, attempts };
   }, null);
   if (!read)
-    throw new NotFoundError(
-      `Workflow run "${id}" cannot be read: state.db is absent or needs a migration.`,
-      "WORKFLOW_NOT_FOUND",
-    );
+    throw new NotFoundError(`Workflow run "${id}" cannot be read: state.db needs a migration.`, "WORKFLOW_NOT_FOUND");
   const { detail, units, attempts } = read;
   const { params: _params, ...run } = detail.run;
   return {

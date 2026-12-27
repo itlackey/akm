@@ -9,6 +9,8 @@
  */
 export type Said = {
   message: string;
+  /** What the person typed that is wrong, so that a form can say it at that field: "location", "name" or a setting's key. */
+  about?: string;
   /** Where the next step is, and the words of the link to it. */
   href?: string;
   action?: string;
@@ -23,6 +25,21 @@ const noIndex = {
   action: "Open Bundles",
 };
 const busy = { message: "akm is busy with another run. Try again in a moment." };
+
+const notALocation = {
+  about: "location",
+  message: "This is not a folder, a Git address, an npm package or a website.",
+};
+/** What a setting takes, from akm's reason for refusing a value. */
+function valueWanted(why: string): string {
+  const [, limit, number] = /expected number to be ([<>]=?)(-?[\d.]+)/.exec(why) ?? [];
+  if (limit === ">=") return `Enter ${number} or more.`;
+  if (limit === "<=") return `Enter ${number} or less.`;
+  if (limit) return `Enter a number ${limit === ">" ? "above" : "below"} ${number}.`;
+  if (/expected (a )?number/.test(why)) return "Enter a number.";
+  if (/expected int/.test(why)) return "Enter a whole number.";
+  return "akm does not accept this value.";
+}
 
 const byCode: Record<string, Said> = {
   STASH_DIR_NOT_FOUND: setUp,
@@ -39,6 +56,8 @@ const byCode: Record<string, Said> = {
     href: "/settings/connections",
     action: "Open Connections",
   },
+  UNSAFE_STASH_DIR: { about: "location", message: "akm cannot use this folder. Enter one inside your home folder." },
+  REGISTRY_UNREACHABLE: { message: "The registry did not answer. Check your network." },
   ASSET_CONTENT_CHANGED: { message: "This asset was changed somewhere else after you opened it." },
   PROPOSAL_STALE: {
     message: "The asset was changed after this change was suggested. Edit the asset, or reject the change.",
@@ -50,7 +69,7 @@ const byCode: Record<string, Said> = {
   },
   PROPOSAL_NOT_PENDING: { message: "This suggested change was already decided." },
 };
-const byText: Array<[RegExp, Said]> = [
+const byText: Array<[RegExp, Said | ((found: RegExpExecArray) => Said)]> = [
   [
     /^Stash asset not found for ref/,
     {
@@ -65,7 +84,6 @@ const byText: Array<[RegExp, Said]> = [
   ],
   [/^No matching stash assets/, { message: "No assets match. Try other words." }],
   [/no search index for this library/i, noIndex],
-  [/^(akm has no state database yet|The state database is absent)/, { message: "akm has not recorded anything yet." }],
   [
     /state database (needs a migration|is behind on migrations)/i,
     {
@@ -80,6 +98,25 @@ const byText: Array<[RegExp, Said]> = [
     /^An asset is retired, not deleted/,
     { message: "An asset is archived and not deleted, so that you can restore it from Review." },
   ],
+  [/^Local path not found: (.+)/, ([, folder]) => ({ about: "location", message: `There is no folder at ${folder}.` })],
+  [/^dir must be an absolute path/, { about: "location", message: "Enter the whole path of the folder." }],
+  [/^Local add path must be a directory/, { about: "location", message: "This is a file. Enter a folder." }],
+  [
+    /^(Invalid (npm|GitHub|git|registry) |Unsupported repository URL|Git provider URL (is not valid|must point to))/,
+    notALocation,
+  ],
+  [
+    /^Bundle name "([^"]+)" already exists/,
+    ([, name]) => ({ about: "name", message: `A bundle called “${name}” already exists.` }),
+  ],
+  [/^Failed to clone .*'git' is not installed/, { message: "Git is not installed on this computer." }],
+  [
+    /^Failed to clone .*repository not found/i,
+    { message: "No repository was found at this address, or it is private." },
+  ],
+  [/^Failed to clone .*branch\/tag does not exist/, { message: "The repository does not have this branch or tag." }],
+  [/^Failed to clone /, { message: "The repository could not be downloaded. Check the address and your network." }],
+  [/^Invalid value for ([\w.-]+):([\s\S]+)/, ([, about, why = ""]) => ({ about, message: valueWanted(why) })],
   [/^akm returned an invalid/, { message: "AKM Desktop gave an answer that could not be read." }],
 ];
 
@@ -88,6 +125,10 @@ export function explain(error: unknown): Said {
   const original = error instanceof Error ? error.message : String(error ?? "");
   const code =
     error !== null && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "";
-  const said = byCode[code] ?? byText.find(([text]) => text.test(original))?.[1];
-  return said ? { ...said, original } : { message: original || "No reason was given." };
+  if (byCode[code]) return { ...byCode[code], original };
+  for (const [text, said] of byText) {
+    const found = text.exec(original);
+    if (found) return { ...(typeof said === "function" ? said(found) : said), original };
+  }
+  return { message: original || "No reason was given." };
 }

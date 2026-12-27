@@ -24,11 +24,14 @@
     hits = $state<SearchHit[] | null>(null),
     searchError = $state(""),
     searching = $state(false),
+    /** A search from here had results. */
+    found = $state(false),
     copied = $state(""),
     baseline = $state<number | null>(null),
     latest = $state<number | null>(null),
     seenAt = $state(""),
-    tips = $state(false);
+    tips = $state(false),
+    field = $state<HTMLInputElement>();
 
   const query = $derived(typed ?? (sampleQuery || "deploy"));
   const library = $derived(!workspace.unconfigured);
@@ -40,6 +43,7 @@
     searchError = "";
     try {
       hits = localSearchResults(await api("/search", { q: query, limit: "5" })).hits;
+      found ||= hits.length > 0;
     } catch (cause) {
       searchError = (cause as Error).message;
     } finally {
@@ -90,8 +94,8 @@
   id="setup-try"
   number={3}
   title="Check that it works"
-  status={observed ? "Your agent reached akm" : ""}
-  done={observed}
+  status={observed ? "Your agent reached akm" : found ? "Search works" : ""}
+  done={observed || found}
   bind:open
 >
   {#if !library}<p class="muted">Create your library first.</p>{:else}
@@ -99,21 +103,28 @@
       class="field"
       onsubmit={(event) => {
         event.preventDefault();
-        void search();
+        if (query.trim()) void search();
+        else field?.focus();
       }}
     >
       <label class="field-label" for="setup-query">Search your library</label>
       <div class="field-control">
-        <input id="setup-query" type="search" bind:value={() => query, (value) => (typed = value)} autocomplete="off" />
-        <button disabled={searching || !query.trim()}><Icon name="search" />Search</button>
+        <input
+          id="setup-query"
+          type="search"
+          bind:this={field}
+          bind:value={() => query, (value) => (typed = value)}
+          autocomplete="off"
+        />
+        <button disabled={searching}><Icon name="search" />Search</button>
       </div>
     </form>
     {#if searchError}<ErrorBlock title="The search did not run" error={searchError} />{/if}
     {#if hits?.length}
-      <ul class="hits plain" aria-label="Search results" {@attach rowLinks}>
+      <ul class="hits row-list" aria-label="Search results" {@attach rowLinks}>
         {#each hits as hit}<li>
             <a href={appHref(`/library/asset?ref=${encodeURIComponent(hit.ref)}`)}>{title(hit)}</a>
-            <span class="muted small mono">{hit.ref}</span>
+            <span class="row-more">{hit.ref}</span>
           </li>{/each}
       </ul>
     {:else if hits}<p class="muted" role="status">
@@ -123,7 +134,7 @@
     <h3>Ask your agent</h3>
     {#if connected.length}
       <p>Paste this into a new session. When the search reaches akm, it shows here.</p>
-      <ul class="plain prompts">
+      <ul class="row-list prompts">
         {#each connected as card (card.id)}
           {@const prompt = checkPrompt(card.id, query)}
           <li>
@@ -155,7 +166,9 @@
     {:else}
       <p class="muted">Connect an agent in step 2 to check that it reaches your library.</p>
     {/if}
-    <div class="btn-row end"><a class="btn btn-secondary" href={appHref("/library/search")}>Open your library</a></div>
+    <div class="btn-row at-end end">
+      <a class="btn btn-secondary" href={appHref("/library/search")}>Open your library</a>
+    </div>
   {/if}
 </SetupStep>
 
@@ -164,8 +177,6 @@
     margin-block: var(--space-3) 0;
     & li {
       display: grid;
-      padding: var(--space-2);
-      border-radius: var(--radius-small);
       overflow-wrap: anywhere;
     }
   }
@@ -179,8 +190,6 @@
       grid-template-columns: 8rem minmax(0, 1fr) auto;
       gap: var(--space-2) var(--space-3);
       align-items: center;
-      padding-block: var(--space-2);
-      border-block-end: 1px solid var(--border);
     }
     & code {
       overflow-wrap: anywhere;

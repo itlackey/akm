@@ -8,6 +8,7 @@
   import { tick } from "svelte";
   import { apiPost } from "./client";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
   let {
     ref,
     requireReason,
@@ -26,6 +27,7 @@
   } = $props();
   let asking = $state(false),
     reason = $state(""),
+    missing = $state(false),
     busy = $state(false),
     saved = $state<"" | "positive" | "negative">(""),
     error = $state<unknown>(null);
@@ -34,6 +36,7 @@
     done = $state<HTMLElement>();
   async function ask(open: boolean) {
     asking = open;
+    missing = false;
     error = null;
     await tick();
     (open ? field : notRight)?.focus({ preventScroll: true });
@@ -42,6 +45,8 @@
   }
   async function send(signal: "positive" | "negative") {
     if (busy) return;
+    missing = signal === "negative" && requireReason && !reason.trim();
+    if (missing) return field?.focus();
     busy = true;
     error = null;
     try {
@@ -60,19 +65,27 @@
 
 <section aria-label="Feedback">
   {#if asking && !saved}<form
-      class="field"
+      novalidate
       onsubmit={(event) => {
         event.preventDefault();
         void send("negative");
       }}
     >
-      <label class="field-label" for="feedback-reason">What is not right?{requireReason ? "" : " (optional)"}</label>
-      <textarea id="feedback-reason" rows="3" required={requireReason} bind:value={reason} bind:this={field}></textarea>
-      <div class="btn-row">
-        <button aria-disabled={busy ? "true" : undefined}>{busy ? "Sending…" : "Send feedback"}</button><button
-          type="button"
-          class="btn-quiet"
-          onclick={() => ask(false)}>Cancel</button
+      <Field
+        id="feedback-reason"
+        label={`What is not right?${requireReason ? "" : " (optional)"}`}
+        error={missing && !reason.trim() ? "Say what is not right." : ""}
+      >
+        {#snippet children(given)}<textarea
+            {...given}
+            rows="3"
+            required={requireReason}
+            bind:value={reason}
+            bind:this={field}></textarea>{/snippet}
+      </Field>
+      <div class="btn-row at-end">
+        <button type="button" class="btn-secondary" onclick={() => ask(false)}>Cancel</button><button
+          aria-disabled={busy ? "true" : undefined}>{busy ? "Sending…" : "Send feedback"}</button
         >
       </div>
     </form>
@@ -118,9 +131,6 @@
     margin-inline-start: auto;
   }
   @media (width < 48rem) {
-    .line {
-      --control-height: 2.75rem;
-    }
     p {
       flex-basis: 100%;
     }

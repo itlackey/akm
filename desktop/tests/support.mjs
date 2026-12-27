@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync, fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
@@ -69,6 +69,18 @@ function seedUsage(fixture) {
   akm(fixture, ["show", fixture.refs.document]);
   akm(fixture, ["feedback", fixture.refs.document, "--positive"]);
   akm(fixture, ["feedback", fixture.refs.memory, "--negative", "--reason", "Synthetic review evidence"]);
+}
+
+/** A state database akm has not recorded anything in yet: none. */
+export async function noStateDatabase(fixture) {
+  for (const suffix of ["", "-wal", "-shm"])
+    await rm(path.join(fixture.env.AKM_DATA_DIR, `state.db${suffix}`), { force: true });
+}
+/** A state database an older akm wrote: the newest migration has not run on it. */
+export async function oldStateDatabase(fixture) {
+  const db = new DatabaseSync(path.join(fixture.env.AKM_DATA_DIR, "state.db"));
+  db.exec("DELETE FROM schema_migrations WHERE rowid = (SELECT max(rowid) FROM schema_migrations)");
+  db.close();
 }
 
 /**

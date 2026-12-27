@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { answered, launchFixture, open, propose } from "./support.mjs";
+import { answered, launchFixture, oldStateDatabase, open, propose } from "./support.mjs";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 /** The title of the open change. */
@@ -533,15 +533,13 @@ test("Review: Refresh confirms politely and keeps focus; a toast leaves the next
   }
 });
 
-test("Review: a missing state database is unavailable with its reason, never an empty queue", async (t) => {
-  const server = await launchFixture({
-    configureFixture: async (fixture) => fs.rm(path.join(fixture.env.AKM_DATA_DIR, "state.db"), { force: true }),
-  });
+test("Review: a state database that cannot be read is an error with its reason, never an empty queue", async (t) => {
+  const server = await launchFixture({ configureFixture: oldStateDatabase });
   t.after(() => server.stop());
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/review");
-  await expect(page.getByRole("alert").filter({ hasText: "akm has not recorded anything yet." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "akm's records are from an older version" })).toBeVisible();
   await expect(page.getByText("Nothing to review.")).toHaveCount(0);
 });

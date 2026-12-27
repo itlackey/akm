@@ -552,8 +552,8 @@
             {offMap === 1 ? "is" : "are"} not on this map.
           </p>{/if}
         {#if points && grouping === "type"}<p class="muted small caveat">
-            Grouping by meaning needs embeddings.
-            <a href={appHref("/settings/config?section=embedding-settings")}>Set up embeddings</a>
+            Grouping by meaning needs semantic search.
+            <a href={appHref("/settings/config?section=search-settings")}>Set up semantic search</a>
           </p>{/if}
         {#if cutNote}<p class="muted small caveat">{cutNote}</p>{/if}
       </div>

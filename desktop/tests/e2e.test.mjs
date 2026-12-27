@@ -440,6 +440,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await page.screenshot({ path: path.join(screenshots, "settings-desktop.png"), fullPage: true });
     await page.getByRole("table", { name: "Bundles" }).getByRole("link", { name: "shared", exact: true }).click();
     await expect(page.getByRole("heading", { name: "shared", exact: true })).toBeFocused();
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
     const uses = page.getByRole("checkbox", { name: "akm uses this bundle", exact: true });
     const save = page.getByRole("button", { name: "Save changes", exact: true });
     await expect(save).toBeDisabled();
@@ -450,29 +451,26 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await expect(uses).not.toBeChecked();
     await save.click();
     await expect(page.getByRole("status").filter({ hasText: "Bundle “shared” saved" })).toBeVisible();
-    await expect(save).toBeDisabled();
+    // Back on the bundle's page, which says what was saved.
+    await expect(page).toHaveURL(/manage=shared$/);
+    await expect(page.getByText("Turned off", { exact: true })).toBeVisible();
     const config = JSON.parse(await readFile(path.join(server.root, "config/config.json"), "utf8"));
     assert.equal(config.bundles.shared.enabled, false);
     assert.deepEqual(errors, []);
   });
-  await t.test(
-    "Settings: Browse folders asks the app's folder dialog; outside the app it says so and typing still works",
-    async () => {
-      await go(page, "/settings/bundles?add");
-      const source = page.getByLabel("Location", { exact: true });
-      await source.fill("/tmp/typed-by-hand");
-      const dialogRequest = page.waitForResponse((r) => r.url().endsWith("/api/desktop/pick-folder"));
-      await page.getByRole("button", { name: "Browse folders…", exact: true }).click();
-      const response = await dialogRequest;
-      assert.equal(response.status(), 400);
-      assert.equal((await response.json()).code, "FOLDER_DIALOG_FAILED");
-      await expect(
-        page.getByRole("alert").filter({ hasText: "The folder dialog is available in the AKM Desktop app" }),
-      ).toBeVisible();
-      await expect(source).toHaveValue("/tmp/typed-by-hand");
-      await expect(source).toBeFocused();
-    },
-  );
+  await t.test("Settings: Browse folders is off outside the app, with the reason, and typing works", async () => {
+    await go(page, "/settings/bundles?add");
+    const source = page.getByLabel("Location", { exact: true });
+    await source.fill("/tmp/typed-by-hand");
+    const browse = page.getByRole("button", { name: "Browse folders…", exact: true });
+    await expect(browse).toHaveAttribute("aria-disabled", "true");
+    await expect(browse).toHaveAccessibleDescription(/Browse folders opens only in the AKM Desktop app\.$/);
+    let asked = 0;
+    page.on("request", (request) => (asked += Number(request.url().endsWith("/api/desktop/pick-folder"))));
+    await browse.click({ force: true });
+    await expect(source).toHaveValue("/tmp/typed-by-hand");
+    assert.equal(asked, 0);
+  });
   console.log(`Screenshots: ${screenshots}`);
 });
 

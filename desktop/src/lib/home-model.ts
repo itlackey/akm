@@ -130,8 +130,8 @@ const said: Record<string, (evidence: Evidence, message: string) => Omit<CheckSa
       return {
         title: "Semantic search is not working",
         detail: "Search still finds assets by their words.",
-        href: "/settings/config?section=embedding-settings",
-        action: "Open Search model",
+        href: "/settings/config?section=search-settings",
+        action: "Open Semantic search",
       };
     return e.status
       ? null

@@ -61,7 +61,7 @@
 {:else if !history}<Loading label="Loading the history…" />
 {:else if !history.available}<Empty text="This bundle is not in Git, so past versions are not kept." />
 {:else if !history.commits.length}<Empty text="This file has not been committed yet." />
-{:else}<ul class="plain">
+{:else}<ul class="row-list versions">
     {#each history.commits.slice(0, shown) as commit (commit.sha)}
       <li>
         <a href={href(commit.sha === revision ? "" : commit.sha)} aria-expanded={commit.sha === revision}
@@ -84,8 +84,9 @@
   {#if history.commits.length > 50}<ShowMore bind:shown total={history.commits.length} one="version" />{/if}{/if}
 
 <style>
-  li {
-    border-block-end: 1px solid var(--border);
+  /* The row is the link, so the padding is the link's. */
+  .versions > li {
+    padding-block: 0;
   }
   a {
     display: flex;
@@ -93,22 +94,23 @@
     align-items: baseline;
     gap: 0 var(--space-4);
     padding-block: var(--space-2);
-    color: inherit;
-    text-decoration: none;
     &:hover {
+      text-decoration: none;
       background: var(--surface-2);
+      box-shadow:
+        calc(-1 * var(--space-3)) 0 var(--surface-2),
+        var(--space-3) 0 var(--surface-2);
     }
   }
   .subject {
     flex: 1 1 20rem;
     min-inline-size: 0;
-    color: var(--link);
-    font-weight: var(--weight-medium);
     overflow-wrap: anywhere;
   }
   .who,
   .mono {
     color: var(--muted);
+    font-weight: normal;
   }
   .change {
     padding: var(--space-2) 0 var(--space-4);

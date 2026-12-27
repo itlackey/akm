@@ -218,7 +218,7 @@ test("Software says why a build does not check for updates, and its Desktop upda
       await page.getByRole("link", { name: "Settings", exact: true }).click();
       await page.getByRole("link", { name: "Software", exact: true }).click();
       await expect(page.locator("#desktop-update-status"), run.reason).toHaveText(
-        `${run.says} Download a newer version`,
+        `${run.says} Check the releases page`,
       );
       await page.getByText("Installation details", { exact: true }).click();
       await expect(page.getByText(run.why, { exact: true })).toBeVisible();

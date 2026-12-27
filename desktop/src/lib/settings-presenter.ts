@@ -78,6 +78,18 @@ export function configurationChanges(
   return { set, unset };
 }
 
+/** The section of Configuration that Bundles, Health, the Map, Replay and an asset link to. */
+export const SEMANTIC_SEARCH = "search-settings";
+
+/** Whether search by meaning works: `waiting` until the index holds every asset, `broken` where akm could not add them. */
+export function semanticState(index: SettingsBundleResponse["index"]): "off" | "waiting" | "broken" | "ready" {
+  // The status is what the last refresh of the index found: turned on since, it still says "disabled".
+  const { mode, status } = index.semanticSearch ?? {};
+  if (mode === "off") return "off";
+  if (status === "blocked" || status === "unavailable" || status === "unknown") return "broken";
+  return status === "ready-js" && (index.embeddingCoverage ?? 1) >= 1 ? "ready" : "waiting";
+}
+
 /** The settings a person can change without knowing their keys, in the order of the list beside them. */
 export function configurationGroups(config: SettingsConfig, listing: SettingsBundleResponse): SettingsGroup[] {
   const names = listing.bundles.map((bundle) => bundle.name);
@@ -99,13 +111,21 @@ export function configurationGroups(config: SettingsConfig, listing: SettingsBun
       id: "library-settings",
       title: "Library defaults",
       fields: [
-        { key: "defaultBundle", label: "Default bundle", kind: "select", options: choices(names) },
+        {
+          key: "defaultBundle",
+          label: "Default bundle",
+          kind: "select",
+          hint: "akm looks here first when an asset is named without its bundle.",
+          options: choices(names),
+        },
         {
           key: "defaultWriteTarget",
           label: "Save new content in",
           kind: "select",
           disabledOptions: closed,
-          hint: blocker ? `akm cannot save in this bundle. ${blocker}` : undefined,
+          hint: blocker
+            ? `akm cannot save in this bundle. ${blocker}`
+            : "New assets go here when a command or a project names no bundle.",
           options: [
             ["", automatic],
             ...names.map((name) => [name, closed.includes(name) ? `${name} (read only)` : name] as [string, string]),
@@ -124,33 +144,17 @@ export function configurationGroups(config: SettingsConfig, listing: SettingsBun
           kind: "boolean",
           unset: "true",
         },
-      ],
-    },
-    {
-      id: "search-settings",
-      title: "Search",
-      fields: [
-        {
-          key: "semanticSearchMode",
-          label: "Semantic search",
-          kind: "select",
-          options: [
-            ["off", "Off"],
-            ["auto", "On"],
-          ],
-          hint: "Finds assets by meaning as well as by words. Until the search model is ready, search uses words alone.",
-        },
         {
           key: "search.defaultExcludeTypes",
-          label: "Hide these types",
+          label: "Hide these types in search",
           kind: "list",
           placeholder: "memory, script",
           hint: "Separate types with commas. A search for one of these types still finds it.",
         },
       ],
     },
-    // Drawn by EmbeddingSettings: its values are saved together, as akm's setup saves them.
-    { id: "embedding-settings", title: "Search model", fields: [] },
+    // Drawn by EmbeddingSettings: the switch and its model are saved together, as akm's setup saves them.
+    { id: SEMANTIC_SEARCH, title: "Semantic search", fields: [] },
     {
       id: "output-settings",
       title: "Command output",

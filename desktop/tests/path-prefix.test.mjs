@@ -320,7 +320,8 @@ test("a person logs in through the proxy under the prefix, by the form and by a 
   await page.getByLabel("Access secret").fill(server.secret);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(nav).toBeVisible();
-  await expect(page).toHaveURL(proxy.at("/"));
+  // The page that was asked for, still under the prefix.
+  await expect(page).toHaveURL(proxy.at("/settings/bundles"));
 
   // A login link: a program asks the server for it (with the header and the public Origin); the app puts its own
   // prefix in front of the address it gets back, and the person opens that through the proxy.
@@ -340,7 +341,7 @@ test("a person logs in through the proxy under the prefix, by the form and by a 
   // Log out: the API call goes under the prefix and the reload shows the form there.
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page.getByLabel("Access secret")).toBeVisible();
-  await expect(page).toHaveURL(proxy.at("/"));
+  await expect(page).toHaveURL(proxy.at("/settings/bundles"));
   assert.deepEqual(proxy.outside(), []);
 });
 

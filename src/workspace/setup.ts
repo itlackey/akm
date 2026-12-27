@@ -11,11 +11,11 @@ import { defaultConnection, loadConfig, primaryBundlePath, resetConfigCache } fr
 import { STANDARD_ALIASES } from "../core/config/model-aliases";
 import { sameEndpoint } from "../core/endpoint-url";
 import { ConfigError, UsageError } from "../core/errors";
-import { getDefaultStashDir } from "../core/paths";
+import { expandHome, getDefaultStashDir } from "../core/paths";
 import { warn, warnOnce } from "../core/warn";
 import { detectEnvironment } from "../setup/detect";
 import { learningStatus, setLearning } from "../setup/learning";
-import { runSetupWithDefaults } from "../setup/setup";
+import { indexConfiguredLibrary, runSetupWithDefaults } from "../setup/setup";
 import { parseSetupFlags } from "../setup/setup-flags";
 import { describeRuns, runsReadOnly, unrestrictedModelWorkNote } from "../setup/summary";
 import { listEmbeddedTasks } from "../tasks/embedded";
@@ -67,7 +67,8 @@ export async function detect() {
 /**
  * The library, the agent programs akm may use, and background learning, then `detect()` as it reads afterwards. With
  * `harness`, this is `akm setup --yes --no-probe --harness=<list>`, which also creates the library when there is none.
- * Without it, the library alone: `akm bundle create`, made the default bundle when there is none. `akm setup --yes`
+ * Without it, the library alone: `akm bundle create`, made the default bundle when there is none, and its index, so
+ * that a search works and akm's state exists whatever the person does next. `akm setup --yes`
  * would enable every agent program it finds, and so let akm spend that program's model quota, which a host asks for
  * per program.
  *
@@ -85,7 +86,8 @@ export async function apply(input: {
   for (const key of Object.keys(input)) {
     if (!APPLY_FIELDS.includes(key)) warnOnce(`setup-apply:${key}`, `[setup] apply: ignoring unknown field "${key}".`);
   }
-  const { dir, harness, connection, learning } = input;
+  const { harness, connection, learning } = input;
+  const dir = typeof input.dir === "string" ? expandHome(input.dir) : input.dir;
   if (dir !== undefined && (typeof dir !== "string" || !path.isAbsolute(dir)))
     throw new UsageError("dir must be an absolute path.");
   if (harness !== undefined && (!Array.isArray(harness) || harness.some((name) => typeof name !== "string")))
@@ -101,7 +103,8 @@ export async function apply(input: {
     const config = loadConfig();
     preserveUnrelatedConfig(config);
     if (!harness?.length) {
-      await akmInit({ dir: dir ?? primaryBundlePath(config) ?? getDefaultStashDir() });
+      const { bundleDir } = await akmInit({ dir: dir ?? primaryBundlePath(config) ?? getDefaultStashDir() });
+      await indexConfiguredLibrary(bundleDir);
       return;
     }
     const flags = parseSetupFlags({ harness: harness.join(",") });

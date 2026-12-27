@@ -626,15 +626,14 @@
   }
 
   const question = $derived(VIEWS.find((v) => v.id === view)!.question);
-  const embeddings = "/settings/config?section=embedding-settings";
+  const semantic = { href: "/settings/config?section=search-settings", action: "Set up semantic search" };
   /** What the picture leaves out or cannot tell, and where that is changed: one line under it. */
   const caveat = $derived.by((): { text: string; href?: string; action?: string } | null => {
     if (!o) return null;
     if (view === "use" && !o.useKnown) return { text: "akm has no record of reads yet, so use is not known." };
     if (view === "problems" && !o.duplicatesKnown)
-      return { text: "Finding near-identical assets needs embeddings.", href: embeddings, action: "Set up embeddings" };
-    if (points && !o.groupCount)
-      return { text: "Grouping by meaning needs embeddings.", href: embeddings, action: "Set up embeddings" };
+      return { text: "Finding near-identical assets needs semantic search.", ...semantic };
+    if (points && !o.groupCount) return { text: "Grouping by meaning needs semantic search.", ...semantic };
     if (points && offMap)
       return {
         text: `${plural(offMap, "asset is", "assets are")} not shown: the index does not hold ${offMap === 1 ? "its" : "their"} meaning yet.`,
@@ -1169,8 +1168,13 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-small);
     background: var(--surface);
+    color: var(--text);
+    font-weight: normal;
     cursor: pointer;
     list-style: none;
+    & > :global(svg) {
+      color: var(--muted);
+    }
   }
   .show summary::before {
     display: none;

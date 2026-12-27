@@ -140,13 +140,9 @@ async function readResponse(response: Response, path: string): Promise<unknown> 
   throw new ApiError("akm returned an invalid response.", "", response.status);
 }
 
-/** akm says its state database cannot be read: there is none yet, or it needs a migration first. */
-export type StateUnavailable = { available: false; reason: "absent" | "needs-migration" };
-export function stateUnavailableText(state: StateUnavailable): string {
-  return state.reason === "absent"
-    ? "akm has no state database yet."
-    : "akm's state database needs a migration first: run `akm migrate apply`.";
-}
+/** akm says its state database cannot be read: it needs a migration first. */
+export type StateUnavailable = { available: false; reason: "needs-migration" };
+export const STATE_UNAVAILABLE = "akm's state database needs a migration first: run `akm migrate apply`.";
 export type StateResult<Path extends keyof GetResponses> = Exclude<GetResult<Path>, StateUnavailable>;
 
 function requireState<T>(data: T): asserts data is Exclude<T, StateUnavailable> {
@@ -156,9 +152,9 @@ function requireState<T>(data: T): asserts data is Exclude<T, StateUnavailable> 
     "available" in data &&
     data.available === false &&
     "reason" in data &&
-    (data.reason === "absent" || data.reason === "needs-migration")
+    data.reason === "needs-migration"
   )
-    throw new Error(stateUnavailableText({ available: false, reason: data.reason }));
+    throw new Error(STATE_UNAVAILABLE);
 }
 
 /** Read from akm's state database and report its reason when unavailable. */
@@ -171,6 +167,9 @@ export async function apiState<Path extends keyof GetResponses>(
   return data;
 }
 
+/** Whether this page is in the AKM Desktop app: a browser cannot open the operating system's folder dialog. */
+export const canPickFolder = () => /\bElectron\//.test(navigator.userAgent);
+export const NO_FOLDER_DIALOG = "Browse folders opens only in the AKM Desktop app.";
 /** The folder the person picks in the operating system's dialog (AKM Desktop app only), or null when they cancel. */
 export async function pickFolder(start = ""): Promise<string | null> {
   return (await apiPost("/desktop/pick-folder", start ? { start } : {})).path;

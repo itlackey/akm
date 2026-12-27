@@ -109,13 +109,13 @@
       >{#if q}<button type="button" class="btn-secondary" onclick={() => show({ q: "" })}>Show all commits</button
         >{/if}</Empty
     >{:else}
-    <ol class="plain">
-      {#each commits.slice(0, shown) as commit (commit.sha)}<li class="commit">
+    <ol class="row-list">
+      {#each commits.slice(0, shown) as commit (commit.sha)}<li>
           <div class="commit-head">
             <h3>{commit.subject}</h3>
             <Time value={commit.time} />
           </div>
-          <p class="muted">by {commit.author} <code title={commit.sha}>{commit.shortSha}</code></p>
+          <p class="row-more">by {commit.author} <code title={commit.sha}>{commit.shortSha}</code></p>
           {#if commit.pathCount}<details>
               <summary>{plural(commit.pathCount, "file")}</summary>
               <ul class="plain">
@@ -147,10 +147,6 @@
   .words input {
     inline-size: 16rem;
   }
-  .commit {
-    padding-block: var(--space-3);
-    border-block-end: 1px solid var(--border);
-  }
   .commit-head {
     display: flex;
     flex-wrap: wrap;
@@ -160,9 +156,6 @@
   }
   .commit-head :global(time) {
     color: var(--muted);
-  }
-  .commit p {
-    margin: 0;
   }
   details li {
     font-size: var(--text-s);

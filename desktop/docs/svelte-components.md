@@ -7,9 +7,10 @@ colours come from the tokens in [theming.md](theming.md).
 
 | Part | What for, and its props |
 | --- | --- |
-| [`PageHeader`](../src/lib/ui/PageHeader.svelte) | The top of every page: `title`, `crumbs` (the way back), `actions` (a snippet, at most one filled button), `children` (facts in one muted line), `tabs` with `tabsLabel` and `current`. `level={2}` for an item opened in a pane beside a list. |
+| [`PageHeader`](../src/lib/ui/PageHeader.svelte) | The top of every page: `title`, `crumbs` (the way back), `actions` (a snippet, at most one filled button), `children` (facts in one muted line), `tabs` with `tabsLabel` and `current`. `level={2}` for an item opened in a pane beside a list. `titleHidden` where the open tab above says the title already. |
 | [`AssetHeader`](../src/lib/ui/AssetHeader.svelte) | The same header for an asset or a file, on its own page (`level={1}`) and in the Files pane (`level={2}`): `title`, `type` and `bundle` (written "Knowledge in personal"), `description`, `crumbs`, `edit` (`href`, `allowed`, `reason`), `actions` (what follows Edit, or Save and Cancel in the editor), `children` (further facts), `tabs`. |
-| [`Tabs`](../src/lib/ui/Tabs.svelte) | Links between the views of a section: `label`, `tabs` (`name`, `href`, `count`), `current`. `PageHeader` draws it from `tabs`; use it alone only under a level 2 header. |
+| [`Tabs`](../src/lib/ui/Tabs.svelte) | Links between the views of a section: `label`, `tabs` (`name`, `href`, `count`, `mark` for a dot and the words a screen reader hears), `current`. `PageHeader` draws it from `tabs`; use it alone only under a level 2 header. |
+| [`MoreMenu`](../src/lib/ui/MoreMenu.svelte) | The rest of what a detail page can do, after its outlined Edit in `actions`: `label`, `children` (links and buttons, what removes or deletes last as `.btn-delete`; one that is refused stays, with `aria-disabled` and its reason in a `.menu-reason`). |
 | [`Crumbs`](../src/lib/ui/Crumbs.svelte) | The way back, without the page itself: `crumbs`. `PageHeader` draws it. |
 | [`Segmented`](../src/lib/ui/Segmented.svelte) | A choice between a few views of the same thing: `label`, `options` (`value`, `label`, `title` for its tooltip), `bind:value`, `onchange`. |
 | [`Loading`](../src/lib/ui/Loading.svelte) | In place of content that is on its way: `label`, `rows`. Nothing shows for 300ms, and the space is kept. |
@@ -17,8 +18,9 @@ colours come from the tokens in [theming.md](theming.md).
 | [`ErrorBlock`](../src/lib/ui/ErrorBlock.svelte) | In place of content that could not load, or beside a form that could not save: `title`, `error` (the caught error), `retry`, `children` (another next step). Desktop's words first, akm's under Technical details. |
 | [`Notice`](../src/lib/ui/Notice.svelte) | A lasting remark in the page: `tone` (`info`, `ok`, `warn`), `title`, `children`. |
 | [`showToast`](../src/lib/state/toasts.svelte.ts) | A saved change or a finished action: `title`, `detail`, `action` (Undo), `kind`. No full stop, thing first: "Project saved". |
-| [`ConfirmDialog`](../src/lib/ui/ConfirmDialog.svelte) | Before something that cannot be undone, or that needs a field first: `bind:open`, `title`, `confirm`, `cancel`, `danger`, `disabled`, `wide`, `onconfirm`, `oncancel`, `children`. It stays open and busy until `onconfirm` settles, and shows its failure inside. Put it outside any `<form>`. |
+| [`ConfirmDialog`](../src/lib/ui/ConfirmDialog.svelte) | Before something that cannot be undone, or that needs a field first: `bind:open`, `title`, `confirm`, `cancel`, `danger`, `disabled`, `wide`, `onconfirm`, `oncancel`, `children`. It stays open and busy until `onconfirm` settles, and shows its failure inside; `false` from `onconfirm` keeps it open for a field that still needs an answer. Put it outside any `<form>`. |
 | [`CreateAsset`](../src/lib/CreateAsset.svelte) | The one form that makes an asset, wherever it is asked for: `bundles`, `bundle`, `name`, `folder` and `type` (what akm keeps in the open folder), `onCreated`, `onCancel`. Shown while it is mounted. |
+| [`Field`](../src/lib/ui/Field.svelte) | A label, a control and what is said about it: `label`, `hint`, `error` (set when the form is sent: "Enter a name."), `id`, `children` (a snippet that gives the control its id and its descriptions). |
 | [`ShowMore`](../src/lib/ui/ShowMore.svelte) | Under a list that is cut: `bind:shown`, `total`, `step`, `one`, `many`. |
 | [`TechnicalDetails`](../src/lib/ui/TechnicalDetails.svelte) | Folded ids, paths, commands and akm's own text: `text` or `children`, `label`. |
 | [`Time`](../src/lib/ui/Time.svelte) | A recorded time: `value`, `missing`. Relative for a week, then a date, with the whole time in its tooltip. |
@@ -31,10 +33,26 @@ colours come from the tokens in [theming.md](theming.md).
 
 Classes, from `components.css` and `utilities.css`: buttons are filled by default, then `.btn-secondary`, `.btn-quiet`,
 `.btn-link`, `.btn-delete` (starts a deletion) and `.btn-danger` (confirms one); `.btn-row` and `.toolbar` line controls up;
-`.badge` is for exceptions; `.card`, `.kv` (names and values), `.field`, `.table-wrap`, `.num` (numbers in a table), `.muted`,
+`.badge` is for exceptions; `.card`, `.kv` (names and values), `.field`, `.num` (numbers in a table), `.muted`,
 `.small`, `.mono`, `.sr-only` and `.sr-only-phone` (words a phone has no room for).
 
-The save bar of a long form is `.settings-footer.sticky-footer`. A part that sticks or scrolls into view keeps clear of the
+Every list and table draws its rows alike. A list is `ul.row-list`, a table stands in `.table-wrap`: the words start on the
+page's edge, and the fill under the pointer reaches 12px past them on both sides. A title that opens something is a link
+(14/500, accent), its second line is `.row-more` (14/400, muted), a fact at the end of a row and a column heading are 12px and
+muted, and a value in a column is 14px.
+
+Every form ends with a `.btn-row.at-end` (or a `.settings-footer`, with the count of unsaved changes at its start): Cancel,
+then the main action, at the form's right edge. The main button of an incomplete form stays on: sending it says at each field
+what is missing, and focus goes to the first one. It is off only when there is nothing to save, or while akm refuses and the page
+says why. A form is `novalidate`, so that the browser's own bubbles do not speak instead.
+
+A row that scrolls sideways takes `{@attach scrollEdges}` (`src/lib/ui/scroll-edges.ts`), which fades it out at a side that
+hides something; `Tabs` has it. A quiet button (`.btn-quiet`) at the end of a line reaches past the margin with its unseen
+padding, so that its words end on it: `PageHeader` and the last cell of a row do this.
+
+A field with something wrong has `aria-invalid="true"`, which draws its edge, and its `.field-error` as description; `Field`
+does both. The save bar of a long form is `.settings-footer.sticky-footer`, and a control that takes the focus in that form
+scrolls clear of it. A part that sticks or scrolls into view keeps clear of the
 bars with `--top-inset` and `--bottom-inset`.
 
 The page frame is in `base.css` and `+layout.svelte`: every page starts at `--page-inset`, the content of a

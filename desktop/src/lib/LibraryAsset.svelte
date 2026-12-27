@@ -6,9 +6,8 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
-  import { ApiError, apiPost, appHref, appPath, assetSource, stateUnavailableText, title } from "./client";
+  import { ApiError, apiPost, appHref, appPath, assetSource, STATE_UNAVAILABLE, title } from "./client";
   import { documentTitle, headerFacts, libraryRead, undoable } from "./library-model";
   import type { AssetRead, Improvement, SearchHit } from "./library-model";
   import type { FileRequest } from "./library-files-model";
@@ -24,6 +23,7 @@
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
+  import MoreMenu from "./ui/MoreMenu.svelte";
   import Properties from "./Properties.svelte";
   import FileDialog from "./FileDialog.svelte";
   import AssetChange from "./AssetChange.svelte";
@@ -76,17 +76,11 @@
     archiveError = $state<unknown>(null),
     busy = $state(false);
   let copyRequest = $state<FileRequest | null>(null);
-  let more = $state<HTMLElement>(),
-    moreTrigger = $state<HTMLButtonElement>();
+  let moreTrigger = $state<HTMLButtonElement>();
   let heading = $state<HTMLElement>();
   let outlineOpen = $state(false);
   let controller: AbortController | undefined,
     previous = "";
-  // Library stays mounted when another primary section is selected. A top-layer
-  // popover must not outlive its route, even when its ancestor becomes hidden.
-  afterNavigate(() => {
-    if (more?.isConnected && more.matches(":popover-open")) more.hidePopover();
-  });
   const query = $derived(page.url.searchParams);
   const canonical = $derived(data?.durableRef ?? ref);
   const level = $derived(mode === "files" ? 2 : 1);
@@ -151,11 +145,6 @@
     for (const [key, value] of Object.entries({ view: next, ...params })) if (value) search.set(key, value);
     return `${appPath(page.url.pathname)}?${search}`;
   }
-  /** Focus that moves out of the open menu closes it, so it is not left open over the control that has focus. */
-  function leaveMore(event: FocusEvent) {
-    if (!(event.relatedTarget instanceof Node) || more?.contains(event.relatedTarget)) return;
-    if (more?.matches(":popover-open")) more.hidePopover();
-  }
   /** Everything the page needs is read before any of it is drawn, so what is on screen does not move. */
   async function load() {
     controller?.abort();
@@ -208,7 +197,7 @@
   async function readImprovement(signal: AbortSignal) {
     try {
       const read = await libraryRead("/asset/improve", { ref: canonical }, signal);
-      if ("reason" in read) improveNote = stateUnavailableText(read);
+      if ("reason" in read) improveNote = STATE_UNAVAILABLE;
       else improve = read;
     } catch (cause) {
       if (!signal.aborted) improveNote = (cause as Error).message;
@@ -221,7 +210,6 @@
     if (read && !signal?.aborted) data = read;
   }
   async function copyId() {
-    more?.hidePopover();
     try {
       await navigator.clipboard.writeText(canonical);
       showToast({ title: "ID copied" });
@@ -232,7 +220,6 @@
   /** Archives at once and goes back to where the asset was found, with Undo. */
   async function archive() {
     if (busy || !file || !data?.actions?.retire.allowed) return;
-    more?.hidePopover();
     busy = true;
     archiveError = null;
     try {
@@ -252,7 +239,6 @@
   function beginCopy() {
     const location = data?.location;
     if (!location || !data?.actions?.copy.allowed) return;
-    more?.hidePopover();
     copyRequest = {
       kind: "copy",
       bundle: location.bundle,
@@ -298,46 +284,32 @@
 </script>
 
 {#snippet menu()}
-  <div class="more-actions">
-    <button type="button" class="btn-quiet" bind:this={moreTrigger} popovertarget="asset-actions"
-      ><Icon name="more" />More</button
-    >
-    <div
-      id="asset-actions"
-      class="action-menu"
-      popover="auto"
-      role="group"
-      aria-label="Asset actions"
-      bind:this={more}
-      onfocusout={leaveMore}
-    >
-      {#if mode === "search" && filesHref}<a class="btn" href={appHref(filesHref)}
-          ><Icon name="folder" />View in folder</a
+  <MoreMenu id="asset-actions" label="Asset actions" bind:trigger={moreTrigger}>
+    {#if mode === "search" && filesHref}<a class="btn" href={appHref(filesHref)}><Icon name="folder" />View in folder</a
+      >{/if}
+    {#if onCompare}<button type="button" onclick={() => onCompare(canonical)}
+        ><Icon name="compare" />Compare with another asset</button
+      >{/if}
+    <button type="button" onclick={copyId}><Icon name="link" />Copy ID</button>
+    {#if allowed}
+      <button
+        type="button"
+        onclick={beginCopy}
+        aria-disabled={allowed.copy.allowed ? undefined : "true"}
+        aria-describedby={allowed.copy.allowed ? undefined : "copy-reason"}><Icon name="copy" />Copy to…</button
+      >{#if !allowed.copy.allowed}<span class="menu-reason" id="copy-reason"
+          >{explain(allowed.copy.reason).message}</span
         >{/if}
-      {#if onCompare}<button type="button" onclick={() => onCompare(canonical)}
-          ><Icon name="compare" />Compare with another asset</button
-        >{/if}
-      <button type="button" onclick={copyId}><Icon name="link" />Copy ID</button>
-      {#if allowed}
-        <button
-          type="button"
-          onclick={beginCopy}
-          aria-disabled={allowed.copy.allowed ? undefined : "true"}
-          aria-describedby={allowed.copy.allowed ? undefined : "copy-reason"}><Icon name="copy" />Copy to…</button
-        >{#if !allowed.copy.allowed}<span class="menu-reason" id="copy-reason"
-            >{explain(allowed.copy.reason).message}</span
-          >{/if}
-        <button
-          type="button"
-          onclick={archive}
-          aria-disabled={busy || !allowed.retire.allowed || !file ? "true" : undefined}
-          aria-describedby={allowed.retire.allowed ? undefined : "retire-reason"}
-          title="Takes it out of the library. You can restore it."><Icon name="archive" />Archive</button
-        >{#if !allowed.retire.allowed}<span class="menu-reason" id="retire-reason"
-            >{explain(allowed.retire.reason).message}</span
-          >{/if}{/if}
-    </div>
-  </div>
+      <button
+        type="button"
+        onclick={archive}
+        aria-disabled={busy || !allowed.retire.allowed || !file ? "true" : undefined}
+        aria-describedby={allowed.retire.allowed ? undefined : "retire-reason"}
+        title="Takes it out of the library. You can restore it."><Icon name="archive" />Archive</button
+      >{#if !allowed.retire.allowed}<span class="menu-reason" id="retire-reason"
+          >{explain(allowed.retire.reason).message}</span
+        >{/if}{/if}
+  </MoreMenu>
 {/snippet}
 
 {#if data?.redacted}{#key canonical}<SensitiveAsset ref={canonical} {level} {onChanged} />{/key}
@@ -459,51 +431,6 @@
   />{/if}
 
 <style>
-  .more-actions > button {
-    anchor-name: --asset-actions;
-  }
-  .action-menu {
-    position: fixed;
-    position-anchor: --asset-actions;
-    position-area: bottom span-left;
-    position-try-fallbacks: flip-block, flip-inline;
-    inset: auto;
-    justify-self: end;
-    margin: var(--space-2) 0;
-    width: 260px;
-    max-width: calc(100vw - 24px);
-    max-height: min(calc(100% - 16px), calc(100dvh - 24px));
-    overflow: auto;
-    padding: var(--space-1);
-    background: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-menu);
-  }
-  .menu-reason {
-    display: block;
-    padding: 0 var(--space-3) var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--muted);
-  }
-  .action-menu :is(a, button) {
-    --control-height: var(--control-height-small);
-    display: flex;
-    justify-content: start;
-    inline-size: 100%;
-    padding: var(--space-1) var(--space-3);
-    border: 0;
-    background: none;
-    color: var(--text);
-    font-weight: normal;
-    &:hover {
-      background: var(--surface-2);
-    }
-    &[aria-disabled="true"] {
-      color: var(--faint);
-    }
-  }
   .source {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -549,11 +476,6 @@
     }
     .outline > summary {
       padding-block-start: 0;
-    }
-  }
-  @media (width < 48rem) {
-    .action-menu :is(a, button) {
-      --control-height: 2.75rem;
     }
   }
 </style>

@@ -15,7 +15,7 @@
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import type { SettingsBundleResponse, SettingsConfig } from "./settings-presenter";
-  import { refreshBundles } from "./state/workspace.svelte";
+  import { refreshBundles, workspace } from "./state/workspace.svelte";
 
   let { route = "bundles", query = new URLSearchParams() }: { route?: string; query?: URLSearchParams } = $props();
 
@@ -63,7 +63,11 @@
 
 <PageHeader
   title="Settings"
-  tabs={views.map((view) => ({ name: view.name, href: appHref(`/settings/${view.route}`) }))}
+  tabs={views.map((view) => ({
+    name: view.name,
+    href: appHref(`/settings/${view.route}`),
+    mark: view.route === "config" && workspace.guard.configuration ? "unsaved changes" : undefined,
+  }))}
   current={views.find((view) => view.route === route)?.name}
 />
 <div class="section">

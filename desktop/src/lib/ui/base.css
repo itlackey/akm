@@ -135,6 +135,9 @@
     &:hover {
       color: var(--text);
     }
+    @media (width < 48rem) {
+      min-block-size: var(--control-height);
+    }
   }
 
   details[open] > summary::before {
@@ -169,8 +172,25 @@
     font-weight: var(--weight-medium);
   }
 
+  /* The first and the last column stand on the page's edges, as the title does. */
+  :is(th, td):first-child {
+    padding-inline-start: 0;
+  }
+
+  :is(th, td):last-child {
+    padding-inline-end: 0;
+  }
+
+  /* A row is as tall as a thumb needs. */
+  @media (width < 48rem) {
+    :where(tbody) :is(th, td) {
+      padding-block: var(--space-3);
+    }
+  }
+
   thead th {
     color: var(--muted);
+    font-size: var(--text-xs);
     white-space: nowrap;
   }
 
@@ -183,7 +203,8 @@
     --control-height: var(--control-height-small);
   }
 
-  :where(td, th) a {
+  /* What opens the row's item. */
+  :where(td, th, .row-list) a {
     font-weight: var(--weight-medium);
     text-decoration: none;
     &:hover {
@@ -267,14 +288,13 @@
   select {
     appearance: none;
     padding-inline-end: var(--space-6);
-    /* Two half-squares make the chevron, so it takes the text colour token in both schemes. */
-    background-image:
-      linear-gradient(45deg, transparent 50%, var(--muted) 50%),
-      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    /* The icon chevron-down, drawn from two strokes, so it takes the text colour token in both schemes. */
+    --stroke: transparent 40%, var(--muted) 42% 58%, transparent 60%;
+    background-image: linear-gradient(45deg, var(--stroke)), linear-gradient(-45deg, var(--stroke));
     background-repeat: no-repeat;
     background-size: 5px 5px;
     background-position:
-      right calc(var(--space-3) + 5px) center,
+      right calc(var(--space-3) + 4px) center,
       right var(--space-3) center;
   }
 
@@ -290,6 +310,23 @@
     inline-size: 1rem;
     block-size: 1rem;
     margin: var(--space-1);
+  }
+
+  /* A field that is wrong says so at its edge, as well as in the sentence under it. */
+  :is(input, select, textarea)[aria-invalid="true"] {
+    border-color: var(--fail);
+  }
+
+  /* An empty box is drawn as the fields are: the browser's own is a grey square in a dark scheme. */
+  :is(input[type="checkbox"], input[type="radio"]):not(:checked, :indeterminate) {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    background: var(--surface);
+  }
+
+  input[type="radio"]:not(:checked) {
+    border-radius: 50%;
   }
 
   :is(input, select, textarea):disabled {

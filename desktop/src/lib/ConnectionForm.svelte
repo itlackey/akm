@@ -251,11 +251,11 @@
     </div>
   </details>
   {#if failure}<ErrorBlock title="The connection was not saved" error={failure} />{/if}
-  {#if submitted && problems}<p class="field-error" role="alert">
-      Fix {plural(problems, "problem")} before saving.
-    </p>{/if}
   <div class="settings-footer sticky-footer" data-bottom-bar>
-    {#if !creating}<span class="muted">{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span>{/if}
+    {#if submitted && problems}<p class="field-error" role="alert">Fix {plural(problems, "problem")} before saving.</p>
+    {:else if !creating}<span class="muted sr-only-phone"
+        >{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span
+      >{/if}
     <div class="btn-row">
       <a class="btn btn-secondary" href={appHref(cancelHref)}>Cancel</a><button
         type="submit"
@@ -275,17 +275,10 @@
     gap: var(--space-5);
   }
   .connection-form {
-    max-inline-size: 44rem;
+    max-inline-size: var(--form-max);
   }
   .fields {
     padding-block-start: var(--space-3);
-  }
-  .settings-footer .btn-row {
-    margin-inline: auto 0;
-  }
-  /* A field focused near the save bar scrolls clear of it. */
-  .connection-form :is(input, textarea, button) {
-    scroll-margin-block-end: 6rem;
   }
   fieldset.field {
     gap: var(--space-2);

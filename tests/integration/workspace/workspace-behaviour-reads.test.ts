@@ -1010,20 +1010,20 @@ describe("secrets and read-only guarantees", () => {
     expect(dbSnapshot(getDbPath())).toBe(before.index);
   });
 
-  test("with no state.db yet, the overview reports it and does not create it", async () => {
+  test("with no state.db yet, the overview has nothing to check, reports no failure and does not create it", async () => {
     const stash = ctx.storage.stashDir;
     writeSandboxConfig({ ...makeConfig(stash), semanticSearchMode: "off" });
     resetConfigCache();
     expect(fs.existsSync(getStateDbPath())).toBe(false);
 
     const overview = await out(activity.overview());
-    expect(overview.health.status).toBe("fail");
-    expect(overview.health.hardChecks[0].name).toBe("state-db-readable");
-    // The remedy is one the person can take from the app, not only a CLI command (F8).
-    expect(overview.health.hardChecks[0].message).toContain("Index the library");
+    for (const health of [overview.health, await out(activity.health())]) {
+      expect(health).toMatchObject({ ok: true, status: "pass" });
+      expect(health.hardChecks).toMatchObject([{ name: "state-db-readable", status: "unknown", reason: "idle" }]);
+    }
     expect(overview.improveRuns).toEqual([]);
-    expect(overview.errors.state).toContain("state database");
-    expect(await out(proposals.list())).toEqual({ available: false, reason: "absent" });
+    expect(overview.errors).toBeUndefined();
+    expect(await out(proposals.list())).toMatchObject({ available: true, totalCount: 0 });
     expect(fs.existsSync(getStateDbPath())).toBe(false);
   });
 });

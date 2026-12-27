@@ -15,6 +15,7 @@
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
+  import MoreMenu from "./ui/MoreMenu.svelte";
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
@@ -30,6 +31,7 @@
     modelsSummary,
     optionsText,
     requestOptions,
+    usedFor,
     type ConnectionEntry,
     type ConnectionRow,
   } from "./connections-model";
@@ -117,6 +119,8 @@
   }
   const status = $derived(defaultStatement(names, config?.defaultConnection ?? null));
   const impact = $derived(row ? deletionImpact(row, names, config?.defaultConnection ?? null) : null);
+  /** A connection named “default” says so already. */
+  const marksDefault = (r: ConnectionRow) => config?.defaultConnection === r.name && r.name !== "default";
   /** The config this one extends that defines it, as AKM reports it (`extends:<ref>`). */
   const inheritedFrom = (r: ConnectionRow) =>
     r.source?.startsWith("extends:") ? r.source.slice("extends:".length) : "a config this one extends";
@@ -135,6 +139,7 @@
   // The title and the way back do not wait for the config, so they keep their place when it arrives.
   const heading = $derived({
     level: 2 as const,
+    titleHidden: !adding && !name,
     title: adding ? "Add a connection" : !name ? "Connections" : editing ? `Edit ${name}` : name,
     crumbs: adding ? all : !name ? [] : editing ? [...all, { label: name, href: appHref(detailHref(name)) }] : all,
   });
@@ -176,19 +181,26 @@
   {:else if view === "detail" && row}
     <PageHeader level={2} title={row.name} crumbs={all}>
       {#snippet actions()}
-        <a class="btn btn-secondary" href={appHref(`${detailHref(row.name)}&edit`)}
-          ><Icon name="edit" /> Edit connection</a
-        >
-        {#if !row.inherited}<button class="btn-delete" onclick={() => (removing = true)}>Remove connection…</button
-          >{/if}
+        <a class="btn btn-secondary" href={appHref(`${detailHref(row.name)}&edit`)}><Icon name="edit" />Edit</a>
+        <MoreMenu label="Connection actions">
+          <button
+            type="button"
+            class="btn-delete"
+            aria-disabled={!!row.inherited}
+            aria-describedby={row.inherited ? "connection-remove-reason" : undefined}
+            onclick={() => !row.inherited && (removing = true)}>Remove connection…</button
+          >{#if row.inherited}<span class="menu-reason" id="connection-remove-reason"
+              >It comes from {inheritedFrom(row)}. Remove it there.</span
+            >{/if}
+        </MoreMenu>
       {/snippet}
-      {#if config?.defaultConnection === row.name}<span class="badge">Default</span>{/if}
+      {#if marksDefault(row)}<span class="badge">Default</span>{/if}
+      {#if row.inherited}<span>From a config file this one extends</span>{/if}
       <a href={appHref("/activity/overview")}>Check this connection</a>
     </PageHeader>
-    {#if row.inherited}<p class="muted">It comes from {inheritedFrom(row)}. Remove it there.</p>{/if}
     <dl class="kv">
       <dt>Endpoint</dt>
-      <dd>{row.endpoint ?? "Not recorded"}</dd>
+      <dd class={{ mono: row.endpoint }}>{row.endpoint ?? "Not recorded"}</dd>
       {#if row.apiKey}<dt>API key</dt>
         <dd class="mono">{row.apiKey}</dd>{/if}
       {#each limits as [label, value]}<dt>{label}</dt>
@@ -198,7 +210,9 @@
         {#if config?.defaultConnection === row.name}<div>
             Work that names no connection
           </div>{:else if !row.usedBy?.length}Not used{/if}
-        {#each row.usedBy ?? [] as key}<div class="mono">{key}</div>{/each}
+        {#each row.usedBy ?? [] as key}<div>
+            {usedFor(key)} <span class="mono muted">{key}</span>
+          </div>{/each}
       </dd>
     </dl>
     {#if modelRows(entryOf(row)).length}<div class="table-wrap models">
@@ -209,7 +223,7 @@
             {#each modelRows(entryOf(row)) as { alias, model, options } (alias)}<tr>
                 <th scope="row">{alias}</th>
                 <td
-                  >{model}{#if options}<span class="under small">{options}</span>{/if}</td
+                  >{model}{#if options}<span class="row-more">{options}</span>{/if}</td
                 >
               </tr>{/each}
           </tbody>
@@ -228,8 +242,8 @@
       onconfirm={remove}
     >
       {#if impact?.references.length}<p>These settings use it, and fail until you change them:</p>
-        <ul class="mono">
-          {#each impact.references as key}<li>{key}</li>{/each}
+        <ul>
+          {#each impact.references as key}<li>{usedFor(key)} <span class="mono muted">{key}</span></li>{/each}
         </ul>{:else if !impact?.defaultLine}<p>No setting uses it.</p>{/if}
       {#if impact?.defaultLine}<p>{impact.defaultLine}</p>{/if}
     </ConfirmDialog>
@@ -238,7 +252,7 @@
     <Empty text={`There is no connection named “${name}”. It may have been removed.`} />
   {:else}
     {#snippet add()}<a class="btn" href={appHref(`${LIST}?add`)}><Icon name="plus" /> Add connection</a>{/snippet}
-    <PageHeader level={2} title="Connections">
+    <PageHeader level={2} titleHidden title="Connections">
       {#snippet actions()}{#if rows.length}{@render add()}{/if}{/snippet}
       The model services akm uses.
     </PageHeader>
@@ -254,12 +268,12 @@
                 <th scope="row">
                   <span class="badges"
                     ><a href={appHref(detailHref(r.name))}>{r.name}</a>
-                    {#if config?.defaultConnection === r.name}<span class="badge">Default</span>{/if}
+                    {#if marksDefault(r)}<span class="badge">Default</span>{/if}
                     {#if r.inherited}<span class="badge">Inherited</span>{/if}
                     {#if config?.connectionWarnings?.[r.name]}<span class="badge" data-tone="fail">Cannot be used</span
                       >{/if}</span
                   >
-                  <span class="under small">{r.endpoint ?? ""}</span>
+                  <span class="row-more mono">{r.endpoint ?? ""}</span>
                 </th>
                 <td class="muted">{modelsSummary(entryOf(r))}</td>
               </tr>{/each}
@@ -272,13 +286,6 @@
 <style>
   .connections {
     max-inline-size: var(--reading-max);
-  }
-  /* The line under a name: the address of a connection, the request options of a model. */
-  .under {
-    display: block;
-    color: var(--muted);
-    font-weight: normal;
-    overflow-wrap: anywhere;
   }
   .models {
     margin-block-start: var(--space-5);

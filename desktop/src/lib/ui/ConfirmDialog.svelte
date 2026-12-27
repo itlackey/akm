@@ -95,7 +95,7 @@
     <h2 {id}>{title}</h2>
     {@render children?.()}
     {#if error}<p class="notice notice-fail" role="alert">{error}</p>{/if}
-    <div class="btn-row">
+    <div class="btn-row at-end">
       <button type="button" class="btn-secondary" aria-disabled={busy} onclick={dismiss}>{cancel}</button><button
         class:btn-danger={danger}
         aria-disabled={busy || disabled}
@@ -107,10 +107,9 @@
 
 <style>
   .wide {
-    inline-size: 45rem;
+    inline-size: var(--form-max);
   }
   .btn-row {
-    justify-content: flex-end;
     margin-block-start: var(--space-5);
   }
 </style>

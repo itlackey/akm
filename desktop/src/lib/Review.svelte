@@ -673,7 +673,7 @@
     margin: 0;
   }
   .shortcuts {
-    padding: var(--space-3);
+    padding-block: var(--space-3);
   }
   .keys {
     display: grid;
