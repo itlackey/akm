@@ -126,7 +126,7 @@ const GROUPS: Array<[key: string, label: string, note: string]> = [
   ["blocked", "could not be checked", "Something these checks depend on is not working."],
   ["off", "turned off", "These belong to parts of akm that are turned off."],
   ["idle", "with nothing to check yet", "akm has not recorded what these checks look at."],
-  ["doctor", "run only by akm doctor", "It writes a test record. Desktop only reads akm's records."],
+  ["doctor", "checked only in a terminal", "akm doctor writes a test record for it. Desktop only reads akm's records."],
 ];
 const NOT_HERE = "state-db-round-trip";
 /** Checks that wait for someone to run them, apart from those that are off or have nothing to look at yet. */
@@ -134,8 +134,11 @@ export const notRun = (health: ActivityHealth | null) =>
   allChecks(health).filter((check) => check.reason === "not-probed" && check.name !== NOT_HERE).length;
 /** The checks that need nothing, by why: a check akm could not decide says so, and never counts as passing. */
 export function healthGroups(health: ActivityHealth): CheckGroup[] {
-  const key = (check: ActivityCheck) =>
-    check.status !== "unknown" ? check.status : check.name === NOT_HERE ? "doctor" : check.reason;
+  const key = (check: ActivityCheck) => {
+    // akm passes this check when semantic search is off, for its keyword search is well.
+    if ((check.evidence as { mode?: string } | undefined)?.mode === "off") return "off";
+    return check.status !== "unknown" ? check.status : check.name === NOT_HERE ? "doctor" : check.reason;
+  };
   return GROUPS.flatMap(([name, label, note]) => {
     const checks = allChecks(health).filter((check) => key(check) === name);
     return checks.length ? [{ label: `${checks.length} ${label}`, note, checks }] : [];

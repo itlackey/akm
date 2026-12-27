@@ -125,7 +125,7 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--map-highlight` | Map: highlighted assets | `#8c00ff` | `#dfacfe` |
 | `--event-read` | Replay: a read | `#2371cc` | `#4ba0fd` |
 | `--event-search` | Replay: a search, and an asset it returned | `#99398b` | `#c86bb9` |
-| `--event-miss` | Replay: a search with no results | `#560040` | `#ffbbfb` |
+| `--event-miss` | Replay: a search with no results | `#560040` | `#ffd9fc` |
 | `--event-curate` | Replay: a curate | `#433925` | `#bca508` |
 | `--event-helpful` | Replay: marked Helpful | `#01751e` | `#8fdf92` |
 | `--event-not-right` | Replay: marked Not right | `#ef303b` | `#e62142` |

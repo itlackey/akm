@@ -614,10 +614,7 @@
             aria-busy={listingChanges || undefined}
             aria-label={`Commit ${plural(changedFiles, "file")}…`}
             onclick={askToCommit}
-            ><span
-              >Commit {number(changedFiles)}<span class="if-room">&nbsp;{changedFiles === 1 ? "file" : "files"}</span
-              >…</span
-            ></button
+            ><span>Commit<span class="if-room">&nbsp;{plural(changedFiles, "file")}</span>…</span></button
           >{:else if changedFiles !== 0}<span class="muted" id="commit-reason"
             >akm could not list the files to commit.</span
           ><button class="btn-secondary" aria-disabled="true" aria-describedby="commit-reason">Commit…</button>{/if}

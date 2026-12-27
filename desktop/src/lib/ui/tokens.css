@@ -52,7 +52,7 @@
        schemes, and, for the four that ring an asset (read, search, helpful, not right), at least 13 from the types. */
     --event-read: light-dark(#2371cc, #4ba0fd);
     --event-search: light-dark(#99398b, #c86bb9);
-    --event-miss: light-dark(#560040, #ffbbfb);
+    --event-miss: light-dark(#560040, #ffd9fc);
     --event-curate: light-dark(#433925, #bca508);
     --event-helpful: light-dark(#01751e, #8fdf92);
     --event-not-right: light-dark(#ef303b, #e62142);

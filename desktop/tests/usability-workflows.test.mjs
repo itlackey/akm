@@ -174,7 +174,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await expect(health.getByText(/^\d+ passing$/)).toBeVisible();
       await expect(health.getByText("2 turned off", { exact: true })).toBeVisible();
       await expect(health.getByText("2 not checked", { exact: true })).toBeVisible();
-      await expect(health.getByText("1 run only by akm doctor", { exact: true })).toBeVisible();
+      await expect(health.getByText("1 checked only in a terminal", { exact: true })).toBeVisible();
       // akm's own text is offered once, for all of them.
       await page.getByText("Technical details", { exact: true }).click();
       await expect(health).toContainText("task-fail-rate:");

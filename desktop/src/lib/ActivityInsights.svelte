@@ -195,7 +195,7 @@
         <h2 id="changes-title">Are accepted changes holding up?</h2>
         {#if impactError}<ErrorBlock title="The changes could not load" error={impactError} retry={load} />
         {:else if !impact || !changes}<Empty
-            text="No changes from improve yet. Results appear here after the first review."
+            text="No suggested changes from improve runs yet. Results appear here after the first review."
           />
         {:else}
           {#if changes.share}<p class="verdict"><strong>{changes.share}</strong> of accepted changes were kept</p>{/if}

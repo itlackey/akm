@@ -66,6 +66,10 @@
     min-inline-size: 0;
     margin-block-end: var(--space-5);
   }
+  /* A title that only a screen reader has takes no room. */
+  .page-header:has(> .title:only-child > .sr-only:only-child) {
+    margin-block-end: 0;
+  }
   .title {
     display: flex;
     flex-wrap: wrap;

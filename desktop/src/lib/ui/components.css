@@ -153,6 +153,10 @@
     }
   }
 
+  .page-header + .notice {
+    margin-block-start: 0;
+  }
+
   /* ---- badges: an exception or a state that needs attention ---- */
   .badge {
     display: inline-flex;
@@ -343,6 +347,9 @@
     font-size: var(--text-s);
     font-weight: normal;
     overflow-wrap: anywhere;
+    &.mono {
+      font-size: var(--text-xs);
+    }
   }
 
   /* A quiet button at the end of a row: its words end where the row does. */
@@ -542,9 +549,6 @@
     }
     & :is([data-level="4"], [data-level="5"], [data-level="6"]) {
       font-size: var(--text-s);
-    }
-    & strong {
-      font-weight: var(--weight-strong);
     }
     & [id] {
       scroll-margin-block-start: var(--space-5);

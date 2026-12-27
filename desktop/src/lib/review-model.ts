@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { PostResult } from "./client";
-import { nameTitle } from "./format.ts";
+import { nameTitle, typeTitle } from "./format.ts";
 import type { Proposal, ProposalDetail, ProposalQueue } from "./types";
 
 export type ReviewQueue = ProposalQueue;
@@ -32,7 +32,7 @@ export function refParts(ref: string): { asset: string; bundle: string } {
 export function conceptLocation(ref: string, type?: string | null): string {
   const { asset, bundle } = refParts(ref);
   const folders = asset.split("/").slice(0, -1);
-  const kind = nameTitle(type || (folders[0] ?? ""));
+  const kind = typeTitle(type || (folders[0] ?? ""));
   return [[kind, bundle].filter(Boolean).join(" in "), folders.length > 1 ? folders.join("/") : ""]
     .filter(Boolean)
     .join(", ");

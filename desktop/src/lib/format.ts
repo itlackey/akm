@@ -72,10 +72,13 @@ const agents: Record<string, string> = { claude: "Claude Code", codex: "Codex", 
 /** An agent's own name for akm's id of it; an id Desktop does not know stays as it is. */
 export const agentLabel = (id: string) => agents[id] ?? id;
 
+/** The name of an asset type: "Knowledge". */
+export const typeTitle = (type: string) => (type === "env" ? "Environment file" : nameTitle(type));
+
 /** Where an asset is, for the line under its title: "Knowledge in personal". Its bundle is the start of its full ref. */
 export function kindIn(type: string | null | undefined, ref: string): string {
   const bundle = ref.includes("//") ? ref.split("//")[0] : "this library";
-  return `${nameTitle(type ?? "") || "Asset"} in ${bundle}`;
+  return `${typeTitle(type ?? "") || "Asset"} in ${bundle}`;
 }
 /** A name on disk as a title: "postgres/restore-laptop" is "Restore laptop". A file name keeps its spelling: "hello.sh". */
 export function nameTitle(name: string): string {

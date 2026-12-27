@@ -41,6 +41,10 @@
     line-height: var(--leading-tight);
   }
 
+  strong {
+    font-weight: var(--weight-strong);
+  }
+
   h1 {
     font-size: var(--text-title);
     letter-spacing: var(--tracking-snug);

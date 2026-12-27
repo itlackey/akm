@@ -470,7 +470,7 @@
     return {
       id: "all",
       label: "All problems",
-      hint: "The worst first. Open one to fix it.",
+      hint: "Open one to fix it.",
       assets: pool
         .filter((i) => o!.problems[i]!.length)
         .sort((a, b) => worst(a) - worst(b) || o!.shows[b]! - o!.shows[a]! || a - b),

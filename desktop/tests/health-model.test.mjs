@@ -78,6 +78,7 @@ test("a check with no verdict goes by akm's reason, never by its message, and ne
     status: "ok",
     hardChecks: [
       check("fine", "pass"),
+      check("semantic-search", "pass", { evidence: { mode: "off" } }),
       unknown("off"),
       unknown("not-probed"),
       { ...unknown("not-probed"), name: "state-db-round-trip" },
@@ -90,10 +91,10 @@ test("a check with no verdict goes by akm's reason, never by its message, and ne
       ["1 passing", ["fine"]],
       ["1 not checked", ["not-probed one"]],
       ["1 could not be checked", ["blocked one"]],
-      ["1 turned off", ["off one"]],
+      ["2 turned off", ["semantic-search", "off one"]],
       ["1 with nothing to check yet", ["idle one"]],
       // Desktop never runs it, so it must not wait for Run all checks.
-      ["1 run only by akm doctor", ["state-db-round-trip"]],
+      ["1 checked only in a terminal", ["state-db-round-trip"]],
     ],
   );
   assert.equal(notRun(health), 1);

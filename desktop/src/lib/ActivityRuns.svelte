@@ -116,7 +116,7 @@
   });
 </script>
 
-<div class="toolbar">
+<div class="toolbar runs">
   <div class="results" {@attach scrollEdges}>
     <Segmented
       label="Result"
@@ -156,7 +156,7 @@
     label="Loading runs…"
     rows={16}
   />{:else}
-  <div class="list" class:stale={!ready} aria-busy={loading}>
+  <div class="list runs" class:stale={!ready} aria-busy={loading}>
     {#if rows.length}<div class="table-wrap">
         <table bind:this={table} {@attach rowLinks}>
           <caption>Runs, newest first</caption>
@@ -211,12 +211,18 @@
 {/if}
 
 <style>
+  .runs {
+    max-inline-size: var(--reading-max);
+  }
   .toolbar {
     margin-block-end: var(--space-4);
   }
   /* The results scroll sideways where a phone is too narrow for all of them. */
   .results {
-    max-inline-size: 100%;
+    /* Room for the focus ring, which a row that scrolls cuts off. */
+    padding: var(--space-1);
+    margin: calc(-1 * var(--space-1));
+    max-inline-size: calc(100% + 2 * var(--space-1));
     margin-inline-end: auto;
   }
   .name input {

@@ -47,7 +47,9 @@
   <p class="muted" role="status">
     {#if checking}Checking…{:else if !answer}Not checked yet.{:else if answer.reachable}Its address answered. Checked <Time
         value={answer.checkedAt}
-      />, without the key.{:else}It does not answer. Checked <Time value={answer.checkedAt} />.{/if}
+      />, without the key.{:else}It does not answer. Check its address, and that the service runs. Checked <Time
+        value={answer.checkedAt}
+      />.{/if}
   </p>
 </div>
 {#if error}<ErrorBlock
@@ -55,10 +57,7 @@
     {error}
     retry={check}
   />{:else if answer && !answer.reachable && !checking}
-  <Notice tone="warn">
-    <p>Check its address, and that the service runs.</p>
-    <TechnicalDetails text={answer.error} />
-  </Notice>{/if}
+  <TechnicalDetails text={answer.error} />{/if}
 
 <style>
   .check {

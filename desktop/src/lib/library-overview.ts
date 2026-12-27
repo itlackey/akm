@@ -10,7 +10,7 @@
  */
 
 import type { GetResult } from "./client";
-import { nameTitle } from "./format.ts";
+import { nameTitle, typeTitle } from "./format.ts";
 import { FAMILIES, familyOf } from "./graph-model.ts";
 
 type OverviewPayload = GetResult<"/graph">;
@@ -288,7 +288,7 @@ export function buildOverview(payload: OverviewPayload, now = Date.now()): Overv
     ref: payload.nodes.ref,
     title: payload.nodes.ref.map((ref, i) => payload.nodes.title?.[i] || nameTitle(ref)),
     kind: payload.nodes.type.map(
-      (type, i) => `${nameTitle(payload.types[type] ?? "")} in ${payload.bundles[payload.nodes.bundle[i]!]}`,
+      (type, i) => `${typeTitle(payload.types[type] ?? "")} in ${payload.bundles[payload.nodes.bundle[i]!]}`,
     ),
     types: payload.types,
     type: payload.nodes.type,

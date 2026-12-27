@@ -7,7 +7,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { appHref, appPath, matchesAssetRef, title } from "./client";
-  import { nameTitle, number, plural } from "./format";
+  import { nameTitle, number, plural, typeTitle } from "./format";
   import { searchHref } from "./library-model";
   import type { SearchHit } from "./library-model";
   import { FILTERS, SCOPES, SEARCH_MAX, SEARCH_STEP, type SearchState } from "./library-search-state.svelte";
@@ -144,7 +144,7 @@
   }
   /** Where an asset is: "Knowledge in personal", and its folder where that says more: "knowledge/postgres". */
   const kind = (hit: SearchHit) =>
-    `${nameTitle(hit.type ?? "")} in ${hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "this library")}`;
+    `${typeTitle(hit.type ?? "")} in ${hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "this library")}`;
   const folder = (hit: SearchHit) => {
     const parts = (hit.ref.split("//").at(-1) ?? "").split("/").slice(0, -1);
     return parts.length > 1 ? parts.join("/") : "";
@@ -184,7 +184,7 @@
         >
         <label class="field"
           ><span class="field-label">Type</span><select bind:value={filters.type}
-            ><option value="">All types</option>{#each types as type}<option value={type}>{nameTitle(type)}</option
+            ><option value="">All types</option>{#each types as type}<option value={type}>{typeTitle(type)}</option
               >{/each}</select
           ></label
         >
