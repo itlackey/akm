@@ -53,40 +53,39 @@ else {process.exitCode=1}
   await page.goto(server.url);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Software", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Software", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Programs", exact: true })).toBeVisible();
   // The state is words: no middle dot standing in for "is".
   await expect(page.getByText("Version 0.10.261105 is available", { exact: true })).toBeVisible();
-  await expect(page.getByText("To update, download a newer AKM Desktop.", { exact: true })).toBeVisible();
-  // The fixture's host CLI (0.10.261104) is older than the built-in engine: said once, with its remedy.
-  await expect(
-    page
-      .getByRole("status")
-      .filter({ hasText: new RegExp(`akm on this computer is 0\\.10\\.261104\\. AKM Desktop has ${escaped}\\.`) }),
-  ).toBeVisible();
-  await expect(page.getByText(`It runs its own akm ${engine}.`, { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download a newer version" })).toHaveAttribute(
+    "href",
+    "https://github.com/itlackey/akm/releases",
+  );
+  // Paths, installers and commands wait behind one disclosure, with the akm that Desktop itself runs.
+  const engineLine = page.getByRole("definition").filter({ hasText: new RegExp(`^\\s*${escaped}\\s*$`) });
+  await expect(engineLine).toBeHidden();
+  await page.getByText("Installation details", { exact: true }).click();
+  await expect(engineLine).toBeVisible();
   await expect(page.getByRole("button", { name: "Add to application menu", exact: true })).toHaveCount(0);
   assert.equal((await server.call("/api/desktop/software", { action: "desktop-menu-install" })).status, 400);
 
   // Keyboard and screen readers. Each select's hint is its description, not loose text beside it.
-  const updates = page.getByLabel("Desktop updates");
-  const pluginChannel = page.getByLabel("Release channel for akm and its plugins");
-  await expect(updates).toHaveAccessibleDescription(/Used when the AKM Desktop app checks for updates/);
-  await expect(pluginChannel).toHaveAccessibleDescription(/akm and its plugins follow this channel/);
+  const channels = page.getByRole("region", { name: "Release channel" });
+  const updates = channels.getByLabel("AKM Desktop", { exact: true });
+  const pluginChannel = channels.getByLabel("akm and its plugins", { exact: true });
+  await expect(updates).toHaveAccessibleDescription("Applies the next time you update.");
+  await expect(pluginChannel).toHaveAccessibleDescription("Applies the next time you update.");
   // A change is saved and said in a live region, focus stays on the control, and a reload shows the saved value.
   await pluginChannel.focus();
   await pluginChannel.selectOption("next");
-  await expect(
-    page.getByRole("status").filter({ hasText: "Saved. The next update uses the prerelease channel." }),
-  ).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Release channel saved" }).first()).toBeVisible();
   // The plan for the new choice is asked for at once, and focus stays on the control.
   await expect(page.locator('section[aria-labelledby="host-cli"]')).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("dd", { hasText: "akm upgrade --check --channel next --format json" })).toHaveCount(1);
   await expect(pluginChannel).toBeFocused();
   await updates.focus();
+  const savedChannel = page.waitForResponse("**/api/desktop/preferences");
   await updates.selectOption("prerelease");
-  await expect(
-    page.getByRole("status").filter({ hasText: "Saved. AKM Desktop follows stable and prerelease releases." }),
-  ).toBeVisible();
+  assert.equal((await savedChannel).status(), 200);
   await expect(updates).toBeFocused();
   await page.reload();
   await expect(updates).toHaveValue("prerelease");
@@ -98,7 +97,7 @@ else {process.exitCode=1}
   await page.reload();
   const unreadable = page.getByRole("alert").filter({ hasText: "The saved channel could not be read" });
   await expect(unreadable).toBeVisible();
-  await page.getByRole("button", { name: "Check for updates of akm and its plugins" }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
   await expect(
     page
       .getByRole("alert")
@@ -112,7 +111,9 @@ else {process.exitCode=1}
 
   // The harness rows are a list; each item starts with the harness and says its state in words.
   const rows = page.getByRole("list", { name: "Agent plugins" }).getByRole("listitem");
-  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/^Codex\s*0\.10\.261104\s*akm plugin not installed/);
+  await expect(rows.filter({ hasText: "Codex" })).toHaveText(/^\s*Codex\s*akm plugin not installed/);
+  // An agent that is not on this computer has nothing to install: named once, below the list.
+  await expect(page.getByText(/^Not on this computer: .*Claude Code/)).toBeVisible();
   assert.ok(!(await page.locator(".plugin-list").innerText()).includes("·"), "no middle dot between state and channel");
   // Every button says what it acts on, so no two share a name.
   const names = await page
@@ -122,7 +123,7 @@ else {process.exitCode=1}
 
   // A check started from the keyboard exposes its busy state, says what it is doing, and keeps focus on its button.
   const hostCli = page.locator('section[aria-labelledby="host-cli"]');
-  const check = page.getByRole("button", { name: "Check for updates of akm and its plugins" });
+  const check = page.getByRole("button", { name: "Check for updates" });
   await check.focus();
   await page.keyboard.press("Enter");
   await expect(hostCli).toHaveAttribute("aria-busy", "true");
@@ -243,26 +244,36 @@ else {process.exitCode=1}
     element.dataset.sameNode = "yes";
   });
   const version = "0.10.261106";
+  // Why this copy does not check is a detail, and it is there.
+  await page.getByText("Installation details", { exact: true }).click();
+  const why = {
+    off: "Turned off by AKM_DESKTOP_UPDATES=off",
+    "not-appimage": "On Linux, only the AppImage checks for updates",
+    development: "A development run does not check for updates",
+  };
   // Strings, so the comparison ignores how the template wraps its lines.
   for (const [next, text] of [
     [{ state: "downloading", version }, "Downloading version 0.10.261106. It installs when you quit AKM Desktop."],
     [{ state: "downloaded", version }, "Version 0.10.261106 is ready. It installs when you quit AKM Desktop."],
     [{ state: "error", during: "download", version, error: "disk full" }, "Could not download version 0.10.261106."],
     [{ state: "error", during: "check", error: "offline" }, "Could not check for updates."],
-    [{ state: "unsupported", reason: "off" }, "Update checks are turned off (AKM_DESKTOP_UPDATES=off)."],
-    [{ state: "unsupported", reason: "not-appimage" }, "This Linux build is not an AppImage"],
-    [{ state: "unsupported", reason: "development" }, "A development run does not check for updates."],
-    [{ state: "current" }, "AKM Desktop is up to date."],
+    [{ state: "unsupported", reason: "off" }, "Update checks are turned off."],
+    [{ state: "unsupported", reason: "not-appimage" }, "It does not update by itself."],
+    [{ state: "unsupported", reason: "development" }, "It does not update by itself."],
+    [{ state: "current" }, "Up to date"],
     [{ state: "available", version }, "Version 0.10.261106 is available."],
   ]) {
     update = { ...next, channel: "stable" };
     await page.clock.fastForward(2000);
     await expect(status).toContainText(text);
+    if (why[next.reason])
+      await expect(page.getByRole("definition").filter({ hasText: why[next.reason] }), next.reason).toBeVisible();
     assert.equal(await status.getAttribute("data-same-node"), "yes", `${next.state}: the same live region`);
   }
-  await expect(
-    page.getByRole("link", { name: "Download version 0.10.261106 from its GitHub release page" }),
-  ).toHaveAttribute("href", "https://github.com/itlackey/akm/releases/tag/v0.10.261106");
+  await expect(page.getByRole("link", { name: "Download version 0.10.261106", exact: true })).toHaveAttribute(
+    "href",
+    "https://github.com/itlackey/akm/releases/tag/v0.10.261106",
+  );
   // A prerelease build that follows stable releases: the note that it is never downgraded is the select's description.
   prereleaseBuild = true;
   await page.clock.fastForward(2000);

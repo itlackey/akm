@@ -31,8 +31,8 @@ Desktop's version is the AKM version it embeds; it is built from the released `a
 package, in the same release. The app checks this repository's GitHub releases
 (`itlackey/akm`) when it starts and every six hours, with no token and no other server.
 
-**Desktop updates** on the Software page chooses the release line it follows: **Stable
-releases**, or **Stable and prerelease releases** (alpha, beta and rc). The choice is saved with
+**Release channel → AKM Desktop** on the Software page chooses the release line it follows: **Stable**
+releases only, or **Prerelease**: stable releases and alpha, beta and rc. The choice is saved with
 Desktop's preferences (`akm-desktop/preferences.json` under the config directory) and a change
 checks again at once. Until you choose, the line is the stage of the embedded version: a
 stable build follows stable releases only, a build of a stage release (alpha, beta, rc)
@@ -44,7 +44,7 @@ with an older release, so a prerelease build set to stable stays until the next 
 - **Linux AppImage and Windows:** the update downloads in the background and installs when
   you quit AKM Desktop. Software shows the state, and says when a download, not the check,
   failed. A Linux build that is not an AppImage does not check for updates, and Software says
-  so.
+  so, with the reason under **Installation details**.
 - **macOS:** Software says a newer version is available and links to its release page.
   macOS applies an update only to a signed app, so download and replace the app yourself.
 - Set `AKM_DESKTOP_UPDATES=off` to turn the check off; Software says that it is off. A
@@ -96,7 +96,7 @@ the first step this computer needs, and a step that finishes opens the next. Not
      version, and offers **Update akm and plugins** only when it is older than the engine built into the app.
    - One row per harness found (Claude Code, Codex, and OpenCode or OpenCode 2: the same `opencode` program, told
      apart by its version), with the installed plugin's version. The plugin installs from the channel chosen on
-     Settings → Software (**Release channel for akm and its plugins**); until one is chosen, the channel Desktop is on: a stable Desktop
+     Settings → Software (**Release channel → akm and its plugins**); until one is chosen, the channel Desktop is on: a stable Desktop
      installs the stable plugin, and a prerelease Desktop the `next` one. Plugins share akm's major and minor version
      and number their builds on their own, so a plugin built for another minor is flagged. OpenCode resolves its
      plugin's exact version when it starts, so its row shows the package it configured. The restart note is shown
@@ -127,26 +127,26 @@ the first step this computer needs, and a step that finishes opens the next. Not
 
 ## Host CLI and harness plugins
 
-1. Use **Install AKM CLI** if the host has none. The official release installer
+1. Use **Install akm** if the host has none. The official release installer
    verifies checksums and installs without sudo or an administrator: `install.sh` to
    `~/.local/bin` on Linux and macOS (add it to your terminal PATH if absent; Desktop
    already searches it), and on Windows `install.ps1`, run as
    `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1`, to `%LOCALAPPDATA%\akm`,
    which it adds to your user PATH.
-2. Use **Check for updates**, then **Update akm and plugins**. These run
-   `akm upgrade --check` and `akm upgrade`, including AKM's migration and
+2. Use **Check for updates**, then **Update akm and plugins**, which is there unless akm
+   reports that everything is up to date. These run `akm upgrade --check` and `akm upgrade`, including AKM's migration and
    compatibility handling. Desktop does not switch an existing installation's
    channel, force downgrades or replace a package-local CLI.
 3. Install AKM for an existing Claude Code, Codex, OpenCode 1 or OpenCode 2
    harness using its native installer. Desktop asks akm (`plugins.state`, `plugins.installPlan`, in the engine built
    into the app) what each harness has and which commands install the plugin, then runs those commands through the
    harness's own program; it holds no plugin id, marketplace step or package name of its own. OpenCode 1 and 2 are one row, labelled by the
-   installed version. **Release channel for akm and its plugins** (Stable or Prerelease) is remembered with
+   installed version. **Release channel → akm and its plugins** (Stable or Prerelease) is remembered with
    Desktop's preferences and is what first-run setup installs too; until chosen it is
    Desktop's own stage. An existing marketplace's channel stays unchanged, and once
-   **Check for updates** has run each installed plugin's row says which channel it
-   follows (the stable channel, the prerelease channel, or pinned to one version), as
-   `akm upgrade --check` read it. Claude/Codex
+   **Check for updates** has run each installed plugin's row says so when it follows another
+   channel (stable releases, prereleases, or pinned to one version), as
+   `akm upgrade --check` read it. The path, the installer and the last command are under **Installation details**. Claude/Codex
    hooks need Bun. Codex still requires native `/hooks` review: installation is not approval.
    Restart the harness to load a newly installed plugin.
 

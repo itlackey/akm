@@ -8,30 +8,21 @@ import type { activity } from "akm-cli/workspace";
 export const NEWER_INDEX_MESSAGE = "A newer akm has changed this library. Update AKM Desktop to open it.";
 
 /**
- * What a version difference between the host CLI and Desktop's engine asks of the person. A difference inside one release
- * line is informational; across lines, akm's own refusal (`INDEX_SCHEMA_INCOMPATIBLE`) is the real signal, so the advice
- * names the remedy for when it appears.
+ * What a version difference between the host CLI and Desktop's engine asks of the person: nothing ("") inside one release
+ * line, where the two work together. Across lines, akm's own refusal (`INDEX_SCHEMA_INCOMPATIBLE`) is the real signal, so
+ * the advice names the remedy for when it appears.
  */
 export function skewAdvice(
   engine: string | undefined,
   host: string | undefined,
   version: ReturnType<typeof activity.hostVersion> | undefined,
-): { kind: "none" | "info" | "act"; text: string } {
+): string {
   const skew = version?.skew;
-  if (skew !== "host-older" && skew !== "host-newer") return { kind: "none", text: "" };
+  if ((skew !== "host-older" && skew !== "host-newer") || version?.sameReleaseLine) return "";
   const where = `akm on this computer is ${host}. AKM Desktop has ${engine}.`;
-  if (version?.sameReleaseLine)
-    return {
-      kind: "info",
-      text: `${where} They work together.`,
-    };
-  return {
-    kind: "act",
-    text:
-      skew === "host-older"
-        ? `${where} Update akm to keep using it in a terminal.`
-        : `${where} Update AKM Desktop when it is offered.`,
-  };
+  return skew === "host-older"
+    ? `${where} Update akm to keep using it in a terminal.`
+    : `${where} Update AKM Desktop when it is offered.`;
 }
 
 export const UNVERIFIED_RELEASE = "The new version could not be verified. Check for updates and try again.";
