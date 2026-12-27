@@ -175,8 +175,8 @@ Requires `taskId`; optional `since` (default `30d`, same syntax as metrics), `un
 Returns `{ available, totalCount, count, runs }`, newest first. Each run has
 recorded `status` (an `active` run whose process is gone is `interrupted`, as `akm task history` shows it), `startedAt`, nullable `durationMs`, nullable `trigger` (`schedule` when the OS scheduler started
 it, `manual` otherwise; `null` on a run recorded before akm stored it, or one that failed before it was dispatched),
-nullable `targetKind` (`command`, `workflow`, ...), `targetRef` (the workflow's ref) and `engine` (what ran a command or
-prompt task), and nullable decoded `detail` (`reason`, `error`, `exitCode`, `runId` when recorded). Invalid/missing
+nullable `targetKind` (`command`, `workflow`, ...), `targetRef` (the workflow's ref), `engine` (what ran a command or
+prompt task) and `bundle` (the bundle the task was read from), and nullable decoded `detail` (`reason`, `error`, `exitCode`, `runId` when recorded). Invalid/missing
 historical detail stays unknown. No log paths are returned or files read; these are existing state.db records.
 `available: false` means state.db is absent or needs migration, not that this task has never failed. The run's output is
 [`activity.taskRunLog`](#activitytaskrunlog).

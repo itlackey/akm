@@ -273,6 +273,7 @@ export function taskHistory(input: { taskId?: string; since?: string; until?: st
           targetKind: row.target_kind ?? null,
           targetRef: row.target_ref ?? null,
           engine: metadata?.engine ?? null,
+          bundle: metadata?.bundle ?? null,
           detail: metadata?.detail ?? null,
           // A steps task (Experimental): each step without its stored result, which can be large.
           steps: metadata?.steps?.map(({ result: _result, ...step }) => step) ?? null,

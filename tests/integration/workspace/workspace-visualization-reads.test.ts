@@ -368,7 +368,12 @@ describe("visualization reads", () => {
     try {
       upsertTaskHistory(
         db,
-        row("tasks/a", ago(10), "completed", { metadataVersion: 2, durationMs: 5, trigger: "schedule" }),
+        row("tasks/a", ago(10), "completed", {
+          metadataVersion: 2,
+          durationMs: 5,
+          trigger: "schedule",
+          bundle: "stash",
+        }),
       );
       upsertTaskHistory(
         db,
@@ -400,7 +405,11 @@ describe("visualization reads", () => {
       detail: { reason: "non_zero_exit", exitCode: 3 },
     });
     expect(result.runs[0].detail).toBeNull();
-    expect((await out(activity.taskHistory({ taskId: "tasks/a" }))).runs[0].trigger).toBe("schedule");
+    expect((await out(activity.taskHistory({ taskId: "tasks/a" }))).runs[0]).toMatchObject({
+      trigger: "schedule",
+      bundle: "stash",
+    });
+    expect((await out(activity.taskHistory({ taskId: "tasks/b" }))).runs[0].bundle).toBeNull();
     // A run's own start as both ends of the window reads that run, however many started after it.
     const [first, last] = (await out(activity.taskHistory({ taskId: "tasks/a", since: "90d" }))).runs;
     expect(last.startedAt < first.startedAt).toBe(true);
