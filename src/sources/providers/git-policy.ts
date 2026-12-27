@@ -84,7 +84,7 @@ function publicationFor(
   push: boolean,
 ): { target: PullTarget } | { blocked: string } | undefined {
   // `--no-push`, a read-only bundle and a bundle without an origin never touch the network.
-  if (!push || !writable || !hasOrigin(target.repoDir)) return undefined;
+  if (!push || !publishesCommits(target.repoDir, writable)) return undefined;
   // The configured credential reaches fetch and push through the child environment only. One that cannot be
   // resolved only skips the network step: the local commit still happens.
   try {
@@ -92,6 +92,11 @@ function publicationFor(
   } catch (error) {
     return { blocked: `${NOT_PUSHED}${error instanceof Error ? error.message : "credential could not be resolved"}` };
   }
+}
+
+/** Whether a commit akm makes in this repository is also pushed, unless the caller asks for none: the bundle is writable and has an origin. */
+export function publishesCommits(repoDir: string, writable: boolean): boolean {
+  return writable && hasOrigin(repoDir);
 }
 
 /** Whether the repository has `origin`, the one remote akm pulls from and pushes to. */

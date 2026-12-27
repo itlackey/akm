@@ -108,6 +108,18 @@ describe("the list of uncommitted files", () => {
     expect(status.uncommittedFiles).toHaveLength(500);
     expect(status.uncommittedFiles.at(-1)?.path).toBe("knowledge/499.md");
   });
+
+  test("says whether a commit is also pushed: only a writable bundle with an origin", async () => {
+    expect((await bundles.status({ bundle: "stash" })).publishes).toBe(false);
+    git(storage.stashDir, ["remote", "add", "origin", path.join(storage.root, "origin.git")]);
+    expect((await bundles.status({ bundle: "stash" })).publishes).toBe(true);
+    writeSandboxConfig({
+      ...makeConfig(storage.stashDir),
+      bundles: { stash: { path: storage.stashDir, writable: false, adapter: "akm" } },
+    });
+    resetConfigCache();
+    expect((await bundles.status({ bundle: "stash" })).publishes).toBe(false);
+  });
 });
 
 describe("committing a bundle", () => {

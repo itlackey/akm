@@ -11,6 +11,7 @@ import { getCacheDir } from "../core/paths";
 import { resolveWritable } from "../core/write-source";
 import { gitBundleCheckout } from "../sources/providers/entry-content";
 import { pullTargetOf } from "../sources/providers/git-checkout";
+import { publishesCommits } from "../sources/providers/git-policy";
 import { fetchBundle, GitStashPushError, pushBundle } from "../sources/providers/git-pull";
 import { readBundleGitStatus, readUncommittedFiles } from "../sources/providers/git-read";
 
@@ -54,6 +55,8 @@ export async function status(input: { bundle?: string; fetch?: boolean } = {}) {
     path: target.repoDir,
     ...git,
     ...readUncommittedFiles(target),
+    // Whether `commit` also pushes what it records.
+    publishes: publishesCommits(target.repoDir, target.writable),
     changes: listGitChangedPaths(target.repoDir),
   };
 }
