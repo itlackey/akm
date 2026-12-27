@@ -109,7 +109,7 @@
         />
       </label>
       <p class="hint">
-        <button type="button" class="quiet" onclick={() => onChange({ key: entry.key, remove: true })}
+        <button type="button" class="btn-quiet" onclick={() => onChange({ key: entry.key, remove: true })}
           >Remove {entry.key}</button
         >
       </p>

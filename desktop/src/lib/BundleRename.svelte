@@ -6,6 +6,8 @@
 
 <script lang="ts">
   import { apiPost, type PostResult } from "./client";
+  import { plural } from "./format";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
   let {
     bundle,
     action,
@@ -58,21 +60,20 @@
           autocomplete="off"
         /></label
       >
-      <p class="muted small">Changes AKM’s name and stored references. The folder stays where it is.</p>
-      {#if error}<p role="alert" class="notice notice-warn">{error}</p>{/if}
+      <p class="muted small">The folder keeps its name.</p>
+      {#if error}<ErrorBlock title="The bundle cannot be renamed" {error} />{/if}
       {#if plan}<div class="rename-preview" aria-label="Rename preview">
-          <p><strong>{bundle} → {name.trim()}</strong> · {plan.index.entries} indexed assets</p>
-          {#if plan.contentRefs.length}<p>
-              These files contain old references; AKM reports them but does not rewrite their contents:
-            </p>
+          <p><strong>{bundle} becomes {name.trim()}</strong>, with {plural(plan.index.entries, "asset")}</p>
+          {#if plan.contentRefs.length}<p>These files still name the old bundle. Change them yourself:</p>
             <ul>
               {#each plan.contentRefs as file}<li class="mono wrap small">{file}</li>{/each}
             </ul>{/if}
           {#if plan.activeWorkflowRuns.length}<p>
-              {plan.activeWorkflowRuns.length} active workflow runs retain frozen references. Finish or abandon them separately.
+              {plural(plan.activeWorkflowRuns.length, "running workflow keeps", "running workflows keep")} the old name until
+              it ends.
             </p>{/if}
           {#if plan.nativeSchedulerRows.length}<p>
-              {plan.nativeSchedulerRows.length} installed scheduler bindings will be synchronized.
+              {plural(plan.nativeSchedulerRows.length, "scheduled task")} will be updated.
             </p>{/if}
         </div>{/if}
       <div class="btn-row">
@@ -100,7 +101,6 @@
   .bundle-rename form {
     display: grid;
     gap: var(--space-4);
-    max-width: 680px;
   }
   .bundle-rename p {
     margin: 0;

@@ -30,6 +30,9 @@
       | "sliders"
       | "link"
       | "copy"
+      | "archive"
+      | "compare"
+      | "trash"
       | "history"
       | "alert"
       | "warning"
@@ -67,6 +70,9 @@
     sliders: "M4 7h4m4 0h8M4 17h8m4 0h4M8 4v6M16 14v6",
     link: "M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7",
     copy: "M9 9h12v12H9ZM5 15H3V3h12v2",
+    archive: "M3 5h18v4H3ZM5 9v10h14V9M10 13h4",
+    compare: "M8 4H4v16h4M16 4h4v16h-4M12 3v18",
+    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
     history: "M3 11a9 9 0 1 1 3 8M3 4v7h7M12 7v5l3 2",
     home: "M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10",
     library: "M4 5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2Zm0 14a2 2 0 0 0 2 2h14v-4M9 7h6",

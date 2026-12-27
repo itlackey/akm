@@ -5,8 +5,13 @@
 -->
 
 <script lang="ts">
-  import { appHref, date } from "./client";
+  import { appHref } from "./client";
+  import { number, plural } from "./format";
   import Icon from "./Icon.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Time from "./ui/Time.svelte";
   import BundleRename from "./BundleRename.svelte";
   import { provenance } from "./settings-presenter";
   import type { SettingsBundle } from "./settings-presenter";
@@ -25,9 +30,8 @@
   } = $props();
   let enabled = $state(true),
     writable = $state(false),
-    confirm = $state(false),
     removing = $state(false);
-  let heading = $state<HTMLHeadingElement>();
+  let heading = $state<HTMLElement>();
   // Managing the bundle moves focus to its heading, once it is drawn.
   $effect(() => {
     if (managing) heading?.focus({ preventScroll: true });
@@ -61,21 +65,21 @@
   aria-label={managing ? `Manage bundle ${bundle.name}` : `Bundle ${bundle.name}`}
 >
   {#if managing}
-    <header class="manage-heading">
-      <div>
-        <h2 tabindex="-1" bind:this={heading}>Manage {bundle.name}</h2>
-        <p class="muted">{bundle.path ?? bundle.source?.locator ?? "Source path unavailable"}</p>
-        <p class="muted">
-          Adapter: {bundle.adapter}{bundle.detected ? " (detected)" : ""}{bundle.root === "."
-            ? ""
-            : ` · Root: ${bundle.root}`}
-        </p>
-      </div>
-      <a
-        href={appHref(`/library/search?bundle=${encodeURIComponent(bundle.name)}`)}
-        aria-label={`Browse ${bundle.name} assets`}>Browse assets <Icon name="arrow-right" size={16} /></a
-      >
-    </header>
+    <PageHeader
+      level={2}
+      title={bundle.name}
+      crumbs={[{ label: "Bundles", href: appHref("/settings/bundles") }]}
+      bind:heading
+    >
+      {#snippet actions()}<a
+          class="btn btn-secondary"
+          href={appHref(`/library/search?bundle=${encodeURIComponent(bundle.name)}`)}
+          aria-label={`Browse ${bundle.name} assets`}>Browse assets</a
+        >{/snippet}
+      <span class="mono wrap">{bundle.path ?? bundle.source?.locator ?? "No folder"}</span>
+      <span>Adapter: {bundle.adapter}{bundle.detected ? " (found by akm)" : ""}</span>
+      {#if bundle.root !== "."}<span>Root: {bundle.root}</span>{/if}
+    </PageHeader>
     <BundleRename bundle={bundle.name} {action} disabled={busy} />
     <form
       class="bundle-settings"
@@ -85,68 +89,51 @@
       }}
     >
       <div class="setting-row">
-        <label class="check-label"
-          ><input type="checkbox" role="switch" class="switch" bind:checked={enabled} disabled={busy} /> Enabled</label
-        >
-        <p class="muted">Include this bundle in AKM. Choose another default before disabling the default bundle.</p>
+        <label class="check-label"><input type="checkbox" bind:checked={enabled} disabled={busy} /> Enabled</label>
+        <p class="muted">
+          {bundle.default ? "Choose another default bundle before you turn this one off." : "akm reads this bundle."}
+        </p>
       </div>
       <div class="setting-row">
         <label class="check-label"
-          ><input
-            type="checkbox"
-            role="switch"
-            class="switch"
-            bind:checked={writable}
-            disabled={busy || !writableKind}
-          /> Writable</label
+          ><input type="checkbox" bind:checked={writable} disabled={busy || !writableKind} /> Writable</label
         >
-        <p class="muted">Allow supported AKM writes.</p>
+        <p class="muted">akm can save changes in this bundle.</p>
       </div>
       <div class="manage-save">
-        <p class="muted small">{provenance(bundle.settingsSource)}. Saving creates a local override.</p>
+        <p class="muted small">{provenance(bundle.settingsSource)}</p>
         <button disabled={busy}>Save {bundle.name} settings</button>
       </div>
     </form>
     <section class="bundle-maintenance">
       <div>
-        <h3>Refresh the bundle</h3>
-        <p class="muted">Use AKM’s update process to synchronize and rebuild this bundle’s index.</p>
+        <h3>Update</h3>
+        <p class="muted">Gets the newest files and rebuilds the search index.</p>
       </div>
       <button class="btn-secondary" disabled={busy} onclick={() => action("/bundles/update", { bundle: bundle.name })}
-        ><Icon name="refresh" size={16} /> Update / reindex {bundle.name}</button
+        ><Icon name="refresh" /> Update {bundle.name}</button
       >
     </section>
     <section class="bundle-removal">
       <div>
-        <h3>Unregister this bundle</h3>
-        <p class="muted">Remove it from AKM’s configured sources.</p>
+        <h3>Remove</h3>
+        <p class="muted">akm stops using this bundle.</p>
       </div>
-      {#if !removing}<button
-          class="quiet danger-action"
-          onclick={() => {
-            removing = true;
-            confirm = false;
-          }}>Unregister {bundle.name}…</button
-        >{:else}<form
-          class="removal-confirmation"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void action("/bundles/remove", { bundle: bundle.name, confirm });
-          }}
-        >
-          <p>
-            Registration and managed installed cache may be removed. Filesystem source files remain on disk. This is not
-            a generic source-file delete.
-          </p>
-          <label class="check-label"
-            ><input type="checkbox" bind:checked={confirm} required /> Remove {bundle.name} registration</label
-          >
-          <div class="btn-row">
-            <button type="button" class="btn-secondary" disabled={busy} onclick={() => (removing = false)}
-              >Keep bundle</button
-            ><button class="btn-danger" disabled={busy || !confirm}>Confirm removal</button>
-          </div>
-        </form>{/if}
+      <button class="btn-delete" disabled={busy} onclick={() => (removing = true)}>Remove {bundle.name}…</button>
+      <ConfirmDialog
+        bind:open={removing}
+        title={`Remove ${bundle.name}?`}
+        confirm="Remove bundle"
+        cancel="Keep bundle"
+        danger
+        onconfirm={() => action("/bundles/remove", { bundle: bundle.name, confirm: true })}
+      >
+        <p>
+          {bundle.kind === "filesystem"
+            ? "Your files stay where they are. You can add the bundle again."
+            : "The copy akm downloaded is deleted. You can add the bundle again."}
+        </p>
+      </ConfirmDialog>
     </section>
   {:else}
     <header class="card-head">
@@ -155,28 +142,28 @@
         <a
           class="btn btn-secondary"
           href={appHref(`/settings/bundles?manage=${encodeURIComponent(bundle.name)}`)}
-          aria-label={`Manage ${bundle.name}`}><Icon name="sliders" size={16} /> Manage</a
+          aria-label={`Manage ${bundle.name}`}><Icon name="sliders" /> Manage</a
         >
       </div>
-      <div class="bundle-badges">
-        <span class="badge">{bundle.kind}</span>{#if bundle.default}<span class="badge">Default</span>{/if}<span
-          class="badge">{bundle.enabled ? "Enabled" : "Disabled"}</span
-        ><span class="badge">{bundle.writable ? "Writable" : "Read-only"}</span>{#if !bundle.exists}<span
-            class="badge badge-fail">Missing source</span
+      <div class="badges">
+        {#if bundle.default}<span class="badge">Default</span>{/if}{#if !bundle.enabled}<span
+            class="badge"
+            data-tone="warn">Disabled</span
+          >{/if}{#if !bundle.writable}<span class="badge">Read only</span>{/if}{#if !bundle.exists}<span
+            class="badge"
+            data-tone="fail">Folder missing</span
           >{/if}
       </div>
     </header>
     <dl class="bundle-facts">
       <dt>Path</dt>
-      <dd class="mono wrap">{bundle.path ?? "Not available"}</dd>
-      <dt>Source</dt>
-      <dd class="wrap">
-        {bundle.source?.locator ?? "Not available"} <span class="muted">({bundle.source?.kind ?? "Unknown"})</span>
-      </dd>
-      <dt>Version</dt>
-      <dd>{bundle.version ?? "Not recorded"}</dd>
-      <dt>Indexed assets</dt>
-      <dd>{bundle.itemCount}</dd>
+      <dd class="mono wrap">{bundle.path ?? "No data"}</dd>
+      {#if bundle.source && bundle.source.locator !== bundle.path}<dt>Source</dt>
+        <dd class="mono wrap">{bundle.source.locator}</dd>{/if}
+      {#if bundle.version}<dt>Version</dt>
+        <dd>{bundle.version}</dd>{/if}
+      <dt>Assets</dt>
+      <dd>{number(bundle.itemCount)}</dd>
     </dl>
     {#if total}<div
         class="stacked-bar"
@@ -191,39 +178,38 @@
       </div>
       <ul class="bundle-counts">
         {#each counts as [name, count]}<li>{name} <strong>{count}</strong></li>{/each}
-      </ul>{:else}<p class="muted">No indexed assets.</p>{/if}
-    <h4>Git status</h4>
-    {#if bundle.git?.error}<p class="notice notice-warn" role="alert">
-        Git could not be read: {bundle.git.error}
-      </p>{:else if bundle.git}<dl class="bundle-facts">
+      </ul>{:else}<p class="muted">No assets yet.</p>{/if}
+    {#if bundle.git?.error}<ErrorBlock title="Git could not be read" error={bundle.git.error} />{:else if bundle.git}<h4
+      >
+        Git
+      </h4>
+      <dl class="bundle-facts">
         <dt>Branch</dt>
-        <dd>{bundle.git.branch ?? "Detached HEAD"}</dd>
-        <dt>Upstream</dt>
-        <dd class="wrap">
-          {bundle.git.upstream === null
-            ? "No upstream"
-            : `${bundle.git.upstream} · ${bundle.git.ahead} ahead / ${bundle.git.behind} behind`}
-        </dd>
-        <dt>Uncommitted</dt>
+        <dd>{bundle.git.branch ?? "No branch"}</dd>
+        {#if bundle.git.upstream}<dt>Remote</dt>
+          <dd class="wrap">
+            {bundle.git.upstream}{bundle.git.ahead ? `, ${bundle.git.ahead} ahead` : ""}{bundle.git.behind
+              ? `, ${bundle.git.behind} behind`
+              : ""}
+          </dd>{/if}
+        <dt>To commit</dt>
         <dd>
           {bundle.git.uncommitted === null || bundle.git.uncommitted === undefined
-            ? "Unknown: akm could not list the changes"
+            ? "No data"
             : bundle.git.uncommitted === 0
-              ? "Clean"
-              : `${bundle.git.uncommitted} ${bundle.git.uncommitted === 1 ? "file" : "files"}`}
+              ? "Nothing"
+              : plural(bundle.git.uncommitted, "file")}
         </dd>
         <dt>Last commit</dt>
         <dd>
-          {#if bundle.git.lastCommit}<code>{bundle.git.lastCommit.sha.slice(0, 8)}</code> · {date(
-              bundle.git.lastCommit.time,
-            )}
-            <p>{bundle.git.lastCommit.subject}</p>{:else}No commits{/if}
+          {#if bundle.git.lastCommit}{bundle.git.lastCommit.subject}
+            <span class="muted"><Time value={bundle.git.lastCommit.time} /></span>{:else}No commits{/if}
         </dd>
-      </dl>{:else}<p class="muted">Not a Git repository.</p>{/if}
+      </dl>{/if}
     <footer class="bundle-actions">
       <a
         href={appHref(`/library/search?bundle=${encodeURIComponent(bundle.name)}`)}
-        aria-label={`Browse ${bundle.name} assets`}>Browse assets <Icon name="arrow-right" size={16} /></a
+        aria-label={`Browse ${bundle.name} assets`}>Browse assets <Icon name="arrow-right" /></a
       >
     </footer>
   {/if}
@@ -247,11 +233,6 @@
     align-items: center;
     gap: var(--space-2);
     flex: none;
-  }
-  .bundle-badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
   }
   .bundle-card {
     min-width: 0;
@@ -284,9 +265,6 @@
     margin: 0;
     overflow-wrap: anywhere;
   }
-  .bundle-facts p {
-    margin: var(--space-1) 0;
-  }
   .bundle-counts {
     display: flex;
     flex-wrap: wrap;
@@ -316,38 +294,16 @@
     margin-top: auto;
     padding-top: var(--space-2);
   }
-  .bundle-actions a,
-  .manage-heading > a {
+  .bundle-actions a {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
   }
   .bundle-management {
-    max-width: 900px;
-    padding: var(--space-5) var(--space-6);
+    max-width: var(--reading-max);
+    padding: 0;
     gap: var(--space-5);
-  }
-  .manage-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: start;
-    gap: var(--space-5);
-  }
-  .manage-heading h2 {
-    font-size: var(--text-title);
-    margin: 0;
-  }
-  .manage-heading h2:focus {
-    outline: 0;
-  }
-  .manage-heading p {
-    margin: var(--space-2) 0 0;
-    overflow-wrap: anywhere;
-    font-size: var(--text-s);
-  }
-  .manage-heading > a {
-    flex: none;
-    font-size: var(--text-s);
+    background: none;
   }
   .bundle-settings {
     display: grid;
@@ -394,26 +350,10 @@
     margin: var(--space-2) 0 0;
     max-width: 55ch;
   }
-  .danger-action {
-    color: var(--fail);
-  }
-  .removal-confirmation {
-    flex-basis: 100%;
-    display: grid;
-    gap: var(--space-4);
-  }
-  .removal-confirmation .btn-row {
-    justify-content: flex-end;
-  }
-  .badge-fail {
-    color: var(--fail);
-  }
   @media (width < 48rem) {
-    .bundle-card,
-    .bundle-management {
+    .bundle-card {
       padding: var(--space-4);
     }
-    .manage-heading,
     .manage-save {
       align-items: start;
       flex-direction: column;

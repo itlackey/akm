@@ -8,7 +8,11 @@
   import { onMount, onDestroy } from "svelte";
   import { apiPost, appHref } from "./client";
   import { libraryRead } from "./library-model";
+  import Icon from "./Icon.svelte";
   import Markdown from "./Markdown.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import Properties from "./Properties.svelte";
   import type { FrontmatterRead, Source, TextCheck } from "./types";
   let {
@@ -44,25 +48,21 @@
   onDestroy(() => controller.abort());
 </script>
 
-<header>
-  <h1>{file.split("/").at(-1)}</h1>
-  <div class="actions">
-    {#if folderHref}<a href={appHref(folderHref)}>Back to folder</a>{/if}{#if source?.actions.edit.allowed}<a
+<PageHeader level={2} title={file.split("/").at(-1) ?? file}>
+  {#snippet actions()}{#if folderHref}<a class="btn btn-quiet" href={appHref(folderHref)}>Back to folder</a
+      >{/if}{#if source?.actions.edit.allowed}<a
         class="btn btn-secondary"
-        href={appHref("/library/edit?" + new URLSearchParams({ bundle, file, returnTo }))}>Edit file</a
+        href={appHref("/library/edit?" + new URLSearchParams({ bundle, file, returnTo }))}><Icon name="edit" /> Edit</a
       >{:else if source}<button class="btn btn-secondary" aria-disabled="true" aria-describedby="edit-reason"
-        >Edit file</button
-      >{/if}
-  </div>
-</header>
-{#if error}<p role="alert">{error}</p>
+        ><Icon name="edit" /> Edit</button
+      >{/if}{/snippet}
+  {#if source}<span>File in {bundle}{source.ref ? "" : ", not in the search index"}</span>
+    {#if !source.actions.edit.allowed}<span id="edit-reason">{source.actions.edit.reason}</span>{/if}{/if}
+</PageHeader>
+{#if error}<ErrorBlock title="The file could not load" {error} />
 {:else if source}
-  <p class="muted small">
-    A file in {bundle}{source.ref ? "" : ", not an indexed asset"}.
-  </p>
-  {#if !source.actions.edit.allowed}<p class="muted small" id="edit-reason">{source.actions.edit.reason}</p>{/if}
   {#if unreadable && !source.ref}<p class="notice notice-warn reason" role="status">
-      Not indexed: akm could not read this as an asset. {unreadable.reason}{unreadable.line
+      akm could not read this file as an asset, so search does not find it. {unreadable.reason}{unreadable.line
         ? ` (line ${unreadable.line})`
         : ""}
     </p>{/if}
@@ -72,28 +72,9 @@
       bodyStart={properties.bodyStart}
       ref={source.ref ?? ""}
     />{:else if properties || propertiesFailure}<pre class="code">{source.content}</pre>{/if}
-{:else}<p role="status">Opening file…</p>{/if}
+{:else}<Loading label="Opening the file…" rows={8} />{/if}
 
 <style>
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-5);
-  }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-  }
-  /* The page's heading, at the size it had as a second-level heading. */
-  h1 {
-    margin: 0;
-    font-size: var(--text-l);
-    line-height: inherit;
-    letter-spacing: var(--tracking-snug);
-    overflow-wrap: anywhere;
-  }
   .reason {
     white-space: pre-line;
   }

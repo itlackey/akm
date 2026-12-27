@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import { apiPost } from "./client";
+  import { plural } from "./format";
   import { pruneSummary, type BackupsPrune } from "./home-model";
 
   /** A host whose check goes away once the backups are gone says the result itself; without one, this says it. */
@@ -29,7 +30,7 @@
         else done = result;
       }
     } catch (failure) {
-      error = failure instanceof Error ? failure.message : "The backups could not be pruned.";
+      error = failure instanceof Error ? failure.message : "The backups could not be deleted.";
     } finally {
       busy = false;
     }
@@ -39,18 +40,18 @@
 <div class="prune">
   {#if preview && preview.count > 0}
     <p role="status">
-      Removes {pruneSummary(preview)} older than {preview.olderThan}. The newest backup in each folder stays.
+      Deletes {pruneSummary(preview)} older than {preview.olderThan}. The newest backup in each folder stays.
     </p>
     <div class="btn-row">
       <button class="btn-danger" disabled={busy} onclick={() => run(false)}
-        >Remove {preview.count} {preview.count === 1 ? "backup" : "backups"}</button
+        >Delete {plural(preview.count, "backup")}</button
       ><button class="btn-secondary" disabled={busy} onclick={() => (preview = null)}>Cancel</button>
     </div>
   {:else}
-    {#if preview}<p role="status">Nothing is older than {preview.olderThan}; the newest backup in each folder stays.</p>
-    {:else if done}<p role="status">Removed {pruneSummary(done)}. Check health to update the size above.</p>{/if}
+    {#if preview}<p role="status">No backup is older than {preview.olderThan}.</p>
+    {:else if done}<p role="status">Deleted {pruneSummary(done)}.</p>{/if}
     <button class="btn-secondary" disabled={busy} onclick={() => run(true)}
-      >{busy ? "Checking…" : "Prune backups…"}</button
+      >{busy ? "Checking…" : "Delete old backups…"}</button
     >
   {/if}
   {#if error}<p class="notice notice-fail" role="alert">{error}</p>{/if}

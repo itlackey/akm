@@ -6,18 +6,21 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { api, apiState, appHref, date } from "./client";
+  import { api, apiState, appHref } from "./client";
   import { navigate } from "./navigation";
   import ActivityChart from "./ActivityChart.svelte";
   import Icon from "./Icon.svelte";
+  import AgentMark from "./ui/AgentMark.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Time from "./ui/Time.svelte";
   import BackupsPrune from "./BackupsPrune.svelte";
   import { checkLabel, healthCheckAnchor } from "./home-model";
   import { verticalBars, lines, pChartLine, eventStrip, runTimeline } from "./ui/chart-view.js";
   import { weekStart } from "./ui/lib.js";
+  import { duration, exactDate, number, percent, plural, shortDate } from "./format";
   import {
-    number,
-    percent,
-    duration,
     tokens,
     healthGroup,
     attentionItems,
@@ -179,7 +182,7 @@
   const metrics = $derived(data.metrics);
   const weekly = $derived(retrieval?.weekly ?? []);
   const weekLabel = (row: { week: string; partial: boolean }) =>
-    `${row.week.slice(5)}${row.partial ? " (partial)" : ""}`;
+    `${row.week.slice(5)}${row.partial ? " (unfinished)" : ""}`;
   const activity = $derived(metrics?.usage.daily ?? []);
   const processes = $derived(Object.entries(metrics?.llm.byProcess ?? {}).sort((a, b) => b[1].calls - a[1].calls));
   const tasks = $derived(metrics?.tasks.byTask ?? data.taskFailures ?? []);
@@ -190,7 +193,7 @@
   let runsReading = $state(true);
   /** The reason akm gave for not returning task and workflow runs, or why the read failed. */
   let runsFailure = $state("");
-  const runsUnknown = $derived(runsReading ? "Reading runs…" : runsFailure || null);
+  const runsUnknown = $derived(runsReading ? "Loading…" : runsFailure ? "No data" : null);
   let runsFor = 0;
   $effect(() => {
     if (mode !== "runs") return;
@@ -226,7 +229,7 @@
     {
       label: "Improve",
       counts: outcomeCounts(kindOutcomes("improve")),
-      note: "Latest 10 improve runs across all time, those inside the window.",
+      note: "Of the latest 10 improve runs.",
       unknown: data.errors?.state,
     },
     {
@@ -297,23 +300,25 @@
 </script>
 
 {#if data.errors && Object.keys(data.errors).length}<div class="notice notice-warn" role="status">
-    <h2>Some measurements are unavailable</h2>
+    <h2>Some of this page could not load</h2>
     <ul>
       {#each Object.entries(data.errors) as [name, message]}<li>{name}: {message}</li>{/each}
     </ul>
   </div>{/if}
 {#if mode === "health"}
   <div class="health-overview">
-    <strong>AKM diagnostic status: {data.health?.status ?? "Unavailable"}</strong>
+    <h2>
+      {data.health
+        ? ({ pass: "All checks pass", warn: "Some checks need attention", fail: "Some checks failed" }[
+            data.health.status
+          ] ?? data.health.status)
+        : "Health could not load"}
+    </h2>
     <p>
-      Observation window: last 24 hours{notRun ? `. ${notRun}.` : "."}
+      {#if refreshedAt}Checked <Time value={refreshedAt} />.{/if}
+      {#if notRun}{notRun}.{/if}
     </p>
   </div>
-  <p class="muted small view-note">
-    View refreshed: {refreshedAt ? date(refreshedAt) : "Not recorded"}. {probedAt
-      ? `Connection checks requested: ${date(probedAt)}.`
-      : "Connection checks have not been requested in this view."} Individual check timestamps are not reported by AKM.
-  </p>
   <section class="attention" aria-labelledby="attention-title">
     <h2 id="attention-title">Needs attention</h2>
     {#if attention.length}{#each [{ label: "Issues", items: attention.filter((item) => item.tone !== "work") }, { label: "Work to review", items: attention.filter((item) => item.tone === "work") }] as group}{#if group.items.length}<div
@@ -333,17 +338,17 @@
                       class:warn={item.tone === "warn"}
                       aria-hidden="true"
                     ></i><span>{line}</span><span class="attention-action"
-                      >{item.action}<Icon name="arrow-right" size={16} /></span
+                      >{item.action}<Icon name="arrow-right" /></span
                     ></a
                   >
                 </li>{/each}
             </ul>
           </div>{/if}{/each}
-    {:else}<p class="muted">
-        {data.health && pulse
-          ? "No attention items in the available records. Inspect check coverage below."
-          : "Attention coverage is incomplete; unavailable measurements are not an all-clear."}
-      </p>{/if}
+    {:else}<Empty
+        text={data.health && pulse
+          ? "Nothing needs attention."
+          : "Some checks could not load, so this list may be incomplete."}
+      />{/if}
   </section>
   <section id="health" class="activity-section" aria-busy={probing}>
     <div class="trends-head">
@@ -353,9 +358,7 @@
         >{probing ? "Checking…" : "Run all checks"}</button
       >
     </div>
-    <p class="muted small" id="health-probe-note">
-      Includes connection, release-source and scheduler probes. May contact the network.
-    </p>
+    <p class="muted small" id="health-probe-note">Also tests your connections, which uses the network.</p>
     <!-- Always in the page, so the start and the result of a probe are heard, not only repainted. -->
     <p class="muted small probe-said" role="status">{probing ? "Running all checks…" : probeSaid}</p>
     {#each groups as group}{@const items = classified.filter(
@@ -375,20 +378,20 @@
                 <p>{check.message}</p>
                 {#if check.name === "data-dir-usage" && check.status === "warn"}<BackupsPrune />{/if}
                 {#if check.evidence}<details class="check-evidence">
-                    <summary>Evidence for {checkLabel(check.name)}</summary>
+                    <summary>Details<span class="sr-only"> of {checkLabel(check.name)}</span></summary>
                     <pre class="code">{JSON.stringify(check.evidence, null, 2)}</pre>
                   </details>{/if}
               </li>{/each}
           </ul>
-        </section>{/if}{/each}{#if !data.health}<p>Health checks unavailable.</p>{/if}
+        </section>{/if}{/each}{#if !data.health}<Empty text="The health checks could not load." />{/if}
   </section>
 {:else if mode === "usage"}
   {#if metrics && !data.errors?.state}<div class="metric-summary" aria-label="Selected-window activity">
       <span><strong>{number(metrics.usage.totals.searches)}</strong> searches</span><span
-        ><strong>{number(metrics.usage.totals.shows)}</strong> asset opens</span
+        ><strong>{number(metrics.usage.totals.shows)}</strong> assets opened</span
       ><span
-        ><strong>{number(Object.values(metrics.proposals.byStatus).reduce((sum, count) => sum + count, 0))}</strong> proposals
-        updated in this window</span
+        ><strong>{number(Object.values(metrics.proposals.byStatus).reduce((sum, count) => sum + count, 0))}</strong> suggested
+        changes updated</span
       ><span>Median search time <strong>{duration(metrics.usage.searchMedianMs)}</strong></span>
     </div>{/if}
   <section class="weekly-context" aria-labelledby="pulse-title">
@@ -396,78 +399,81 @@
     {#if pulse}<div class="weekly-values">
         <p>
           <span
-            >Found nothing: <strong
+            >Searches with no results: <strong
               >{pulse.tiles.foundNothing.n ? percent(pulse.tiles.foundNothing.rate) : "No searches"}</strong
-            >
-            ({pulse.tiles.foundNothing.x}/{pulse.tiles.foundNothing.n} searches)</span
+            >{#if pulse.tiles.foundNothing.n}{" "}({pulse.tiles.foundNothing.x} of {pulse.tiles.foundNothing
+                .n}){/if}</span
           ><span class="muted"
             >{pulse.tiles.foundNothing.usual.state === "low-data"
-              ? "Too little data for a usual range."
-              : `${pulse.tiles.foundNothing.usual.state} your usual ${percent(pulse.tiles.foundNothing.usual.low)} to ${percent(pulse.tiles.foundNothing.usual.high)}.`}</span
+              ? "Not enough searches yet to compare."
+              : `${pulse.tiles.foundNothing.usual.state[0].toUpperCase()}${pulse.tiles.foundNothing.usual.state.slice(1)} your usual ${percent(pulse.tiles.foundNothing.usual.low)} to ${percent(pulse.tiles.foundNothing.usual.high)}.`}</span
           >
         </p>
         <p>
           <span
-            >Negative feedback: <strong>{pulse.tiles.negativeFeedback.count}</strong> across {pulse.tiles
-              .negativeFeedback.assets} assets</span
+            >Negative feedback: <strong>{pulse.tiles.negativeFeedback.count}</strong> on {plural(
+              pulse.tiles.negativeFeedback.assets,
+              "asset",
+            )}</span
           ><span class="muted"
             >{pulse.tiles.negativeFeedback.usual.state === "low-data"
-              ? "Too few weeks for a usual range."
+              ? "Not enough weeks yet to compare."
               : `Usually ${number(pulse.tiles.negativeFeedback.usual.low)} to ${number(pulse.tiles.negativeFeedback.usual.high)} a week.`}</span
           >
         </p>
       </div>{:else}<p class="muted">
-        Weekly comparison unavailable; not a zero count.{pulseNote ? ` ${pulseNote}` : ""}
+        No data.{pulseNote ? ` ${pulseNote}` : ""}
       </p>{/if}
   </section>
 
-  {#if !metrics || data.errors?.state}<p class="notice">
-      Usage and model measurements unavailable.{data.errors?.state ? ` ${data.errors.state}` : ""}
-    </p>{:else}
+  {#if !metrics || data.errors?.state}<ErrorBlock
+      title="Usage could not load"
+      error={data.errors?.state ?? ""}
+    />{:else}
     <section id="activity-trends" aria-label="Search and model trends">
       <div class="chart-grid">
         {#if weekly.some((row) => row.n > 0)}<div class="chart-wide">
             <ActivityChart
               id="activity-retrieval-rate"
               legend={[
-                { name: "Found nothing, by week", index: 0 },
+                { name: "Searches with no results", index: 0 },
                 ...(retrieval?.enoughHistory
                   ? [
-                      { name: "Band: usual range", index: 0, band: true },
-                      { name: "Centre", index: 5 },
+                      { name: "Usual range", index: 0, band: true },
+                      { name: "Usual", index: 5 },
                     ]
                   : []),
               ]}
               heading="Is search finding what you need?"
-              description={`Weekly share that found nothing${retrieval?.enoughHistory ? ", with its usual range" : ". Too few whole weeks for a usual range"}. A hollow mark is a partial week. Not a measure of correct answers.`}
+              description="Share of searches with no results each week. A hollow mark is an unfinished week."
               option={() =>
                 pChartLine(weekly.map(weekLabel), weekly, retrieval?.centre, {
-                  name: "Found nothing",
-                  unit: "Found nothing",
+                  name: "No results",
+                  unit: "No results",
                 })}
             >
               <table>
-                <caption>Weekly retrieval and control bands</caption><thead
+                <caption>Searches with no results by week</caption><thead
                   ><tr
-                    ><th>Week of</th><th>Searches</th><th>Found nothing</th><th>Share</th><th>Usual range</th><th
-                      >Signal</th
-                    ></tr
+                    ><th>Week of</th><th class="num">Searches</th><th class="num">No results</th><th class="num"
+                      >Share</th
+                    ><th class="num">Usual range</th><th>Compared</th></tr
                   ></thead
                 ><tbody
                   >{#each weekly as row}<tr
-                      ><th>{row.week}{row.partial ? " (partial week)" : ""}</th><td>{row.n}</td><td>{row.x}</td><td
-                        >{percent(row.rate)}</td
-                      ><td
+                      ><th>{row.week}{row.partial ? " (unfinished)" : ""}</th><td class="num">{number(row.n)}</td><td
+                        class="num">{number(row.x)}</td
+                      ><td class="num">{percent(row.rate)}</td><td class="num"
                         >{row.lower === null || row.upper === null
-                          ? "Not measured"
+                          ? "No data"
                           : `${percent(row.lower)} to ${percent(row.upper)}`}</td
                       ><td
                         >{row.partial
-                          ? "Partial week"
+                          ? "Unfinished week"
                           : row.signal
                             ? "Unusual"
                             : row.lower === null
-                              ? "Not measured"
+                              ? "No data"
                               : row.n
                                 ? "Within range"
                                 : "No searches"}</td
@@ -478,8 +484,8 @@
             </ActivityChart>
             <ActivityChart
               id="activity-retrieval-events"
-              heading="Improve runs alongside retrieval"
-              description="Finished or failed runs, shown on the same weeks. Co-occurrence is not evidence of causation."
+              heading="Improve runs"
+              description="Runs in the same weeks."
               height="strip"
               option={(token) =>
                 eventStrip(
@@ -494,17 +500,13 @@
                   { name: "Improve runs", token },
                 )}
               ><table>
-                <caption>Improve run events</caption><thead
-                  ><tr><th>Started</th><th>Outcome</th><th>Inspect</th></tr></thead
-                ><tbody
+                <caption>Improve runs</caption><thead><tr><th>Started</th><th>Result</th></tr></thead><tbody
                   >{#each runs as run}<tr
-                      ><td>{date(run.startedAt)}</td><td
-                        >{run.ok === true ? "Finished" : run.ok === false ? "Failed" : "Unknown"}</td
                       ><td
-                        ><button class="btn-quiet" aria-label={`Inspect run ${run.id}`} onclick={() => inspectRun(run)}
-                          >Inspect run <Icon name="arrow-right" size={16} /></button
+                        ><button class="btn-link" aria-label={`Open run ${run.id}`} onclick={() => inspectRun(run)}
+                          ><Time value={run.startedAt} /></button
                         ></td
-                      ></tr
+                      ><td><Outcome outcome={improveOutcome(run)} /></td></tr
                     >{/each}</tbody
                 >
               </table></ActivityChart
@@ -520,9 +522,10 @@
                   "Searches",
                 )}
               ><table>
-                <caption>Weekly search volume</caption><thead><tr><th>Week</th><th>Searches</th></tr></thead><tbody
+                <caption>Searches per week</caption><thead><tr><th>Week</th><th class="num">Searches</th></tr></thead
+                ><tbody
                   >{#each weekly as row}<tr
-                      ><th>{row.week}{row.partial ? " (partial week)" : ""}</th><td>{row.n}</td></tr
+                      ><th>{row.week}{row.partial ? " (unfinished)" : ""}</th><td class="num">{number(row.n)}</td></tr
                     >{/each}</tbody
                 >
               </table></ActivityChart
@@ -530,7 +533,7 @@
             <ActivityChart
               id="activity-latency"
               heading="Median search time by day"
-              description="A gap means no timing was recorded; it is not zero milliseconds."
+              description="A gap is a day with no recorded time."
               height="short"
               option={() =>
                 lines(
@@ -539,28 +542,30 @@
                   "Milliseconds",
                 )}
               ><table>
-                <caption>Daily search latency</caption><thead
-                  ><tr><th>UTC day</th><th>Searches</th><th>Median time</th></tr></thead
+                <caption>Median search time by day</caption><thead
+                  ><tr><th>Day (UTC)</th><th class="num">Searches</th><th class="num">Median time</th></tr></thead
                 ><tbody
                   >{#each retrieval?.daily ?? [] as row}<tr
-                      ><th>{row.date}</th><td>{row.searches}</td><td>{duration(row.medianMs)}</td></tr
+                      ><th>{row.date}</th><td class="num">{number(row.searches)}</td><td class="num"
+                        >{duration(row.medianMs)}</td
+                      ></tr
                     >{/each}</tbody
                 >
               </table></ActivityChart
             >
           </div>{:else}<section class="chart-card chart-wide">
             <h2>Is search finding what you need?</h2>
-            <p>
-              {retrieval
-                ? "No searches recorded in this retrieval window."
-                : `Retrieval measurements unavailable.${retrievalNote ? ` ${retrievalNote}` : ""}`}
-            </p>
+            <Empty
+              text={retrieval
+                ? "No searches in this period."
+                : `This could not load.${retrievalNote ? ` ${retrievalNote}` : ""}`}
+            />
           </section>{/if}
         <ActivityChart
           id="activity-operations"
           legend={["Search", "Curate", "Show", "Feedback"].map((name, index) => ({ name, index }))}
           heading="Feedback and use"
-          description="Your searches, curates, shows and feedback by UTC day. Today is partial."
+          description="By day, in UTC. Today is not over yet."
           option={() =>
             verticalBars(
               activity.map((row) => row.day.slice(5)),
@@ -573,26 +578,29 @@
               "Operations",
             )}
           ><table>
-            <caption>Recorded daily operations</caption><thead
-              ><tr><th>UTC day</th><th>Search</th><th>Curate</th><th>Show</th><th>Feedback</th></tr></thead
+            <caption>Feedback and use by day</caption><thead
+              ><tr
+                ><th>Day (UTC)</th>{#each ["Search", "Curate", "Show", "Feedback"] as name}<th class="num">{name}</th
+                  >{/each}</tr
+              ></thead
             ><tbody
               >{#each activity as row}<tr
-                  ><th>{row.day}{row.partial ? " (partial)" : ""}</th><td>{row.search}</td><td>{row.curate}</td><td
-                    >{row.show}</td
-                  ><td>{row.feedback}</td></tr
+                  ><th>{row.day}{row.partial ? " (unfinished)" : ""}</th
+                  >{#each [row.search, row.curate, row.show, row.feedback] as count}<td class="num">{number(count)}</td
+                    >{/each}</tr
                 >{/each}</tbody
             >
           </table></ActivityChart
         >
         <ActivityChart
           id="activity-models"
-          empty={processes.length ? "" : "No model calls recorded in this window."}
+          empty={processes.length ? "" : "No model calls in this period."}
           legend={[
             { name: "Model calls", index: 0 },
             { name: "Failures", index: 3 },
           ]}
           heading="Model calls"
-          description={`By process. Tokens cover ${number(metrics.llm.usageCalls ?? 0)} of ${number(metrics.llm.calls)} calls; tokens are not money. Time is summed call duration.`}
+          description={`Tokens are known for ${number(metrics.llm.usageCalls ?? 0)} of ${plural(metrics.llm.calls, "call")}.`}
           option={() =>
             verticalBars(
               processes.map(([name]) => name),
@@ -603,50 +611,47 @@
               "Calls",
             )}
         >
-          {#each [{ name: "By process", rows: processes }, { name: "By execution target", rows: Object.entries(metrics.llm.byEngine) }, { name: "By stage", rows: Object.entries(metrics.llm.byStage) }] as group}<table
+          {#each [{ name: "By process", rows: processes }, { name: "By agent or connection", rows: Object.entries(metrics.llm.byEngine) }, { name: "By stage", rows: Object.entries(metrics.llm.byStage) }] as group}<table
             >
               <caption>{group.name}</caption><thead
                 ><tr
-                  ><th>Group</th><th>Calls</th><th>Failures</th><th>Tokens</th><th>Token coverage</th><th
-                    >Summed time</th
-                  ></tr
+                  ><th>{group.name.slice(3, 4).toUpperCase() + group.name.slice(4)}</th
+                  >{#each ["Calls", "Failures", "Tokens", "Calls with tokens", "Total time"] as name}<th class="num"
+                      >{name}</th
+                    >{/each}</tr
                 ></thead
               ><tbody
                 >{#each group.rows as [name, row]}<tr
-                    ><th>{name}</th><td>{row.calls}</td><td>{row.failures}</td><td>{tokens(row)}</td><td
-                      >{number(row.usageCalls)} / {row.calls} calls</td
-                    ><td>{duration(row.totalDurationMs)}</td></tr
+                    ><th>{name}</th><td class="num">{number(row.calls)}</td><td class="num">{number(row.failures)}</td
+                    ><td class="num">{tokens(row)}</td><td class="num">{number(row.usageCalls)}</td><td class="num"
+                      >{duration(row.totalDurationMs)}</td
+                    ></tr
                   >{/each}</tbody
               >
             </table>
-            {#if !group.rows.length}<p>No calls recorded for this dimension.</p>{/if}{/each}
+            {#if !group.rows.length}<Empty text="No calls in this period." />{/if}{/each}
           <table>
-            <caption>Workflow tokens by model</caption><thead><tr><th>Model</th><th>Reported tokens</th></tr></thead
+            <caption>Workflow tokens by model</caption><thead><tr><th>Model</th><th class="num">Tokens</th></tr></thead
             ><tbody
               >{#each Object.entries(metrics.workflows?.byModel ?? {}) as [model, count]}<tr
-                  ><th>{model}</th><td>{number(count)}</td></tr
+                  ><th>{model}</th><td class="num">{number(count)}</td></tr
                 >{/each}</tbody
             >
           </table>
-          <p class="muted small">
-            Individual model IDs for other calls are not exposed by this metrics response. Empty workflow totals do not
-            establish zero model usage.
-          </p>
         </ActivityChart>
       </div>
     </section>
-    {#if metrics.notes?.length}<aside class="coverage" aria-label="Measurement coverage">
-        <h3>Measurement coverage</h3>
+    {#if metrics.notes?.length}<aside class="coverage" aria-label="Notes">
+        <h3>Notes from akm</h3>
         <ul>
           {#each metrics.notes as note}<li>{note}</li>{/each}
         </ul>
       </aside>{/if}
   {/if}
   {#if pulse}<p class="improve-line">
-      Last {pulse.improveLine.weeks} weeks: {pulse.improveLine.proposed} proposed; {pulse.improveLine.accepted} accepted ({pulse
-        .improveLine.acceptedThenReverted} since reverted), {pulse.improveLine.rejected} rejected, {pulse.improveLine
-        .waiting} waiting · {pulse.improveLine.calls} model calls.
-      <a href={appHref("/activity/improve")}>Improve impact <Icon name="arrow-right" size={16} /></a>
+      In the last {pulse.improveLine.weeks} weeks akm suggested {plural(pulse.improveLine.proposed, "change")}. {pulse
+        .improveLine.accepted} accepted, {pulse.improveLine.rejected} rejected, {pulse.improveLine.waiting} waiting.
+      <a href={appHref("/activity/improve")}>See improve impact</a>
     </p>{/if}
 {:else if mode === "runs"}
   {#if metrics}<RunOutcomes rows={outcomeRows} oninspect={inspectTask} />{/if}
@@ -655,11 +660,11 @@
         id="activity-run-timeline"
         heading="Run timeline"
         rows={timeline.length}
-        description="When each recorded run started, on one clock. A gap is a time with no recorded run. Select a mark to open its run."
+        description="Select a mark to open its run."
         legend={[
           { name: "Completed", index: 0, color: "--ok", shape: "circle" },
           { name: "Failed", index: 0, color: "--fail", shape: "triangle" },
-          { name: "Unknown, active or blocked", index: 0, color: "--muted", shape: "diamond" },
+          { name: "Running or no result", index: 0, color: "--muted", shape: "diamond" },
         ]}
         option={(token) =>
           runTimeline(timeline, {
@@ -687,40 +692,34 @@
         }}
         ><table>
           <caption>Runs on the timeline</caption><thead
-            ><tr><th>Row</th><th>Runs drawn</th><th>Failed</th><th>Latest run</th></tr></thead
+            ><tr><th>Name</th><th class="num">Runs</th><th class="num">Failed</th><th>Latest run</th></tr></thead
           ><tbody
             >{#each timeline as row}<tr
-                ><th>{row.name}</th><td
-                  >{row.runs.length}{row.recorded !== null && row.recorded > row.runs.length
-                    ? ` of ${row.recorded} recorded`
+                ><th>{row.name}</th><td class="num"
+                  >{number(row.runs.length)}{row.recorded !== null && row.recorded > row.runs.length
+                    ? ` of ${number(row.recorded)}`
                     : ""}</td
-                ><td>{row.runs.filter((run) => run.tone === "fail").length}</td><td
-                  >{date(
-                    row.runs
+                ><td class="num">{number(row.runs.filter((run) => run.tone === "fail").length)}</td><td
+                  ><Time
+                    value={row.runs
                       .map((run) => run.at)
                       .sort()
-                      .at(-1),
-                  )}</td
+                      .at(-1)}
+                  /></td
                 ></tr
               >{/each}</tbody
           >
         </table>
-        <p class="muted small">
-          Improve shows its latest recorded runs and Index builds its latest builds. Select a workflow run's mark to
-          open its trace, an improve run's mark to open its run, and a task's mark to open that run of the task.
-        </p></ActivityChart
-      >
+      </ActivityChart>
     </section>{/if}
-  {#if runsFailure}<p class="notice notice-warn">
-      The run timeline could not read task and workflow runs. {runsFailure}
-    </p>{/if}
+  {#if runsFailure}<ErrorBlock title="Task and workflow runs could not load" error={runsFailure} />{/if}
   {#if requestedRun}<WorkflowTraceView id={requestedRun} />{/if}
   <section id="workflow-runs" class="activity-section">
     <h2>Workflow runs</h2>
     {#if workflowRuns.length}<div class="table-wrap">
         <table>
-          <caption>Workflow runs started in the selected window, newest first</caption><thead
-            ><tr><th>Workflow</th><th>Status</th><th>Started</th><th>Took</th><th>Started by</th></tr></thead
+          <caption>Workflow runs, newest first</caption><thead
+            ><tr><th>Workflow</th><th>Status</th><th>Started</th><th class="num">Took</th><th>Agent</th></tr></thead
           ><tbody
             >{#each workflowRuns.slice(0, 50) as run}<tr
                 ><th
@@ -729,35 +728,36 @@
                       `/activity/overview?view=runs&run=${encodeURIComponent(run.id)}&anchor=workflow-trace`,
                     )}>{run.title || run.workflowRef}</a
                   ></th
-                ><td>{run.status}</td><td>{date(run.createdAt)}</td><td
-                  >{run.completedAt ? duration(Date.parse(run.completedAt) - Date.parse(run.createdAt)) : "Running"}</td
-                ><td>{run.harness ?? "Not recorded"}</td></tr
+                ><td><Outcome outcome={statusOutcome(run.status)} /></td><td><Time value={run.createdAt} /></td><td
+                  class="num"
+                  >{run.completedAt ? duration(Date.parse(run.completedAt) - Date.parse(run.createdAt)) : ""}</td
+                ><td
+                  >{#if run.harness}<AgentMark agent={run.harness} />{:else}Not recorded{/if}</td
+                ></tr
               >{/each}</tbody
           >
         </table>
-      </div>{:else if runsUnknown}<p class="muted">Workflow runs unknown. {runsUnknown}</p>{:else}<p>
-        No workflow runs in this window.
-      </p>{/if}
+      </div>{:else if runsReading}<Loading label="Loading workflow runs…" />{:else if !runsFailure}<Empty
+        text="No workflow runs in this period."
+      />{/if}
   </section>
   <section id="automation" class="activity-section">
     <h2>Scheduled tasks</h2>
-    <p class="muted small">Read-only recorded runs. Inspecting never triggers a rerun.</p>
-    {#if data.taskFailures === null}<p>Task failure measurements unavailable.</p>{/if}
+    {#if data.taskFailures === null}<Empty text="Task runs could not load." />{/if}
     {#if tasks.length}<div class="table-wrap">
         <table>
-          <caption>Task runs in the selected window</caption><thead
-            ><tr><th>Task</th><th>Failed / recorded</th><th>Median duration</th></tr></thead
+          <caption>Scheduled tasks</caption><thead
+            ><tr><th>Task</th><th class="num">Runs</th><th class="num">Failed</th><th class="num">Median time</th></tr
+            ></thead
           ><tbody
             >{#each tasks as task}<tr
-                ><th
-                  ><button class="btn-quiet" onclick={() => inspectTask(task.taskId)}
-                    >{task.taskId}<Icon name="arrow-right" size={16} /></button
-                  ></th
-                ><td>{task.failed} / {task.runs}</td><td>{duration(task.medianMs)}</td></tr
+                ><th><button class="btn-link" onclick={() => inspectTask(task.taskId)}>{task.taskId}</button></th><td
+                  class="num">{number(task.runs)}</td
+                ><td class="num">{number(task.failed)}</td><td class="num">{duration(task.medianMs)}</td></tr
               >{/each}</tbody
           >
         </table>
-      </div>{:else if data.taskFailures !== null}<p>No task runs recorded in this window.</p>{/if}
+      </div>{:else if data.taskFailures !== null}<Empty text="No task runs in this period." />{/if}
     <form
       class="task-lookup"
       onsubmit={(event) => {
@@ -765,11 +765,14 @@
         void inspectTask();
       }}
     >
-      <label>Task ID<input bind:value={taskId} required placeholder="tasks/daily-review" /></label><button
+      <label>Task id<input bind:value={taskId} required placeholder="tasks/daily-review" /></label><button
         disabled={taskBusy}>View runs</button
       >
     </form>
-    {#if taskBusy}<p role="status">Loading recorded runs…</p>{/if}{#if taskError}<p role="alert">{taskError}</p>{/if}
+    {#if taskBusy}<Loading label="Loading the task's runs…" />{/if}{#if taskError}<ErrorBlock
+        title="The task's runs could not load"
+        error={taskError}
+      />{/if}
     {#if history}<section
         class="drill-panel"
         tabindex="-1"
@@ -777,35 +780,32 @@
         aria-label="Task run details"
         aria-live="polite"
       >
-        <button class="btn-quiet return-action" onclick={closeTask}
-          ><Icon name="arrow-left" size={16} /> Back to tasks</button
-        >
+        <button class="btn-quiet return-action" onclick={closeTask}><Icon name="arrow-left" /> Back to tasks</button>
         <h3>{taskId}</h3>
-        {#if !history.available}<p>Task history unavailable.</p>{:else}<p>
-            {history.count} of {history.totalCount} recorded runs.
+        {#if !history.available}<Empty text="The task's runs could not load." />{:else}<p class="muted">
+            {number(history.count)} of {plural(history.totalCount, "run")}
           </p>
           <div class="table-wrap">
             <table>
-              <caption>Recorded task runs</caption><thead
-                ><tr><th>Started</th><th>Status</th><th>Outcome</th><th>Duration</th><th>Result / failure</th></tr
-                ></thead
+              <caption>Runs of {taskId}</caption><thead
+                ><tr><th>Started</th><th>Status</th><th class="num">Took</th><th>Result</th></tr></thead
               ><tbody
                 >{#each history.runs as run}<tr class:open-run={run.startedAt === openRun}
                     ><td
                       ><button
-                        class="btn-quiet"
-                        aria-label={`Open run started ${run.startedAt}`}
+                        class="btn-link"
+                        aria-label={`Open run started ${exactDate(run.startedAt)}`}
                         aria-pressed={run.startedAt === openRun}
                         onclick={() => (openRun = run.startedAt === openRun ? "" : run.startedAt)}
-                        >{date(run.startedAt)}<Icon name="arrow-right" size={16} /></button
+                        ><Time value={run.startedAt} /></button
                       ></td
-                    ><td>{run.status}</td><td><Outcome outcome={statusOutcome(run.status)} /></td><td
+                    ><td><Outcome outcome={statusOutcome(run.status)} /></td><td class="num"
                       >{duration(run.durationMs)}</td
                     ><td
                       >{#if run.detail}<details>
-                          <summary>{String(run.detail.reason ?? run.detail.error ?? "Recorded result")}</summary>
+                          <summary>{String(run.detail.reason ?? run.detail.error ?? "Details")}</summary>
                           <pre class="code">{JSON.stringify(run.detail, null, 2)}</pre>
-                        </details>{:else}No detail recorded{/if}</td
+                        </details>{/if}</td
                     ></tr
                   >{/each}</tbody
               >
@@ -821,18 +821,18 @@
     <ActivityChart
       id="activity-run-duration"
       heading="Latest improve runs"
-      description="How long each of the latest recorded improve runs took, across all time, oldest first. A run with no recorded duration has no bar. Select a bar to open the run."
+      description="How long each run took, oldest first. Select a bar to open its run."
       legend={[
         { name: "Completed", index: 0, color: "--ok" },
         { name: "Failed", index: 0, color: "--fail" },
-        { name: "Unknown", index: 0, color: "--muted" },
+        { name: "No result", index: 0, color: "--muted" },
       ]}
       option={(token) => {
         const ordered = [...runs].reverse();
         return {
           xAxis: {
             type: "category",
-            data: ordered.map((run) => run.startedAt.slice(5, 16).replace("T", " ")),
+            data: ordered.map((run) => shortDate(run.startedAt)),
             axisLabel: { hideOverlap: true },
           },
           yAxis: { type: "value", name: "Minutes", min: 0 },
@@ -854,22 +854,27 @@
       }}
       onSelect={(event) => inspectRun([...runs].reverse()[event.dataIndex] ?? null)}
       ><table>
-        <caption>Improve run records</caption><thead
-          ><tr><th>Run</th><th>Outcome</th><th>Strategy</th><th>Duration</th><th>Calls / failures</th></tr></thead
+        <caption>Latest improve runs</caption><thead
+          ><tr
+            ><th>Started</th><th>Status</th><th>Strategy</th><th class="num">Took</th><th class="num">Calls</th><th
+              class="num">Failed calls</th
+            ></tr
+          ></thead
         ><tbody
           >{#each runs as run}<tr
               ><th
-                ><button class="btn-quiet" aria-label={`Inspect run ${run.id}`} onclick={() => inspectRun(run)}
-                  >{run.id}<Icon name="arrow-right" size={16} /></button
+                ><button class="btn-link" aria-label={`Open run ${run.id}`} onclick={() => inspectRun(run)}
+                  ><Time value={run.startedAt} /></button
                 >
-                <div class="muted small">{date(run.startedAt)}</div></th
-              ><td><Outcome outcome={improveOutcome(run)} /></td><td>{run.strategy}</td><td
+                <div class="muted small mono">{run.id}</div></th
+              ><td><Outcome outcome={improveOutcome(run)} /></td><td>{run.strategy}</td><td class="num"
                 >{duration(run.durationMs)}</td
-              ><td>{run.modelCalls.total} / {run.modelCalls.failures}</td></tr
+              ><td class="num">{number(run.modelCalls.total)}</td><td class="num">{number(run.modelCalls.failures)}</td
+              ></tr
             >{/each}</tbody
         >
       </table>
-      {#if !runs.length}<p>No improve runs recorded.</p>{/if}</ActivityChart
+      {#if !runs.length}<Empty text="No improve runs yet." />{/if}</ActivityChart
     >
   </section>
 {/if}
@@ -880,11 +885,12 @@
     if (improveId.trim()) void openImproveRun(improveId.trim());
   }}
 >
-  <label>Improve run ID<input bind:value={improveId} required placeholder="Any recorded run, however old" /></label
-  ><button>Open run</button>
+  <label>Improve run id<input bind:value={improveId} required placeholder="Id of any run" /></label><button
+    >Open run</button
+  >
 </form>
 {#if improveMissing && !selectedRun}<p class="notice notice-warn" role="status">
-    No improve run with the id {improveMissing} is recorded.
+    There is no improve run with the id {improveMissing}.
   </p>{/if}
 {#if selectedRun}<div id="improve-run" tabindex="-1">
     <ImproveRunDetail run={selectedRun} onClose={closeRun} bind:panel={runPanel} />
@@ -900,19 +906,25 @@
     padding-block: var(--space-4);
     border-bottom: 1px solid var(--border);
   }
-  .health-overview strong {
+  .health-overview h2 {
+    margin: 0;
     font-size: var(--text-l);
   }
   .health-overview p {
     margin: 0;
-    font-size: var(--text-xs);
     color: var(--muted);
   }
   /* Prose keeps a readable measure on a wide monitor instead of running edge to edge. */
-  .view-note,
   .check p,
   .coverage {
     max-width: 75ch;
+  }
+  .trends-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
   }
   .attention {
     margin-block: var(--space-6);
@@ -1096,14 +1108,13 @@
     background: var(--surface);
     margin-block: var(--space-5);
   }
-  .table-wrap {
-    overflow-x: auto;
-  }
   pre {
     max-width: 100%;
     overflow: auto;
   }
   .chart-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-6);
   }
   .chart-wide {

@@ -23,6 +23,20 @@
     }
   }
 
+  /* An action in a line of text, drawn as the links beside it are. */
+  .btn-link {
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font-weight: 400;
+    &:hover:not(:disabled) {
+      background: none;
+      text-decoration: underline;
+    }
+  }
+
   /* Starts something destructive: red text. The button that confirms it is .btn-danger. */
   .btn-delete {
     border-color: var(--border);
@@ -99,13 +113,13 @@
         background: var(--surface-2);
         color: var(--text);
       }
-      &[aria-pressed="true"] {
+      &:is([aria-pressed="true"], [aria-selected="true"]) {
         background: var(--accent-bg);
         box-shadow: inset 0 0 0 1px var(--accent);
         color: var(--link);
       }
       @media (forced-colors: active) {
-        &[aria-pressed="true"] {
+        &:is([aria-pressed="true"], [aria-selected="true"]) {
           outline: 2px solid Highlight;
           outline-offset: -2px;
         }

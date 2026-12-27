@@ -10,6 +10,10 @@
   import { apiPost, saveContent } from "./client";
   import { navigate } from "./navigation";
   import { setUnsaved } from "./drafts";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import type { Bundle, SensitiveValue, SensitiveWriteResult } from "./types";
   let {
     bundle = "",
@@ -40,7 +44,7 @@
   let pending = $state(""),
     pendingDelta = 0,
     approved = "",
-    dialog = $state<HTMLDialogElement>(),
+    asking = $state(false),
     editor = $state<HTMLTextAreaElement>();
   const writable = $derived(bundles.filter((item) => item.writeBlocker === null));
   const noun = $derived(type === "env" ? "environment file" : "secret");
@@ -59,16 +63,16 @@
       error = "Wait for the current file operation to finish.";
       return;
     }
-    if (event.to && !event.willUnload && !dialog?.open) {
+    if (event.to && !event.willUnload && !asking) {
       pending = event.to.url.href;
       pendingDelta = event.type === "popstate" ? (event.delta ?? 0) : 0;
-      dialog?.showModal();
+      asking = true;
     }
   });
   function cancel() {
     if (dirty) {
       pending = "";
-      dialog?.showModal();
+      asking = true;
     } else onCancel?.();
   }
   async function discard() {
@@ -76,7 +80,6 @@
     setUnsaved(false);
     content = "";
     original = "";
-    dialog?.close();
     if (pending) {
       approved = pending;
       // Kit restored the cancelled traversal. Retry it, rather than inserting
@@ -144,11 +147,10 @@
 </script>
 
 <section class="sensitive-editor" aria-label={creating ? `Create ${noun}` : `Edit ${noun}`}>
-  <header>
-    <h1>{creating ? `New ${noun}` : `Edit ${file.split("/").at(-1)}`}</h1>
-    <p class="muted small">Edits stay in memory only. Saving follows this bundle’s Git policy.</p>
-  </header>
-  {#if error}<p class="notice notice-warn" role="alert">{error}</p>{/if}
+  <PageHeader level={2} title={creating ? `New ${noun}` : `Edit ${file.split("/").at(-1)}`}
+    >Nothing is kept until you save.</PageHeader
+  >
+  {#if error}<ErrorBlock title={loaded ? "The file was not saved" : "The file could not open"} {error} />{/if}
   {#if loaded}<form
       onsubmit={(event) => {
         event.preventDefault();
@@ -192,42 +194,27 @@
           >
         </div>
       </footer>
-    </form>{:else if busy}<p role="status">Opening editor…</p>{:else}<button
+    </form>{:else if busy}<Loading label="Opening the editor…" rows={8} />{:else}<button
       class="btn-secondary"
       onclick={() => onCancel?.()}>Back to file</button
     >{/if}
 </section>
-<dialog bind:this={dialog} aria-labelledby="sensitive-discard-title" oncancel={() => (pending = "")}>
-  <h2 id="sensitive-discard-title">Discard these unsaved changes?</h2>
-  <p>Secret and environment edits are not saved as drafts.</p>
-  <div class="btn-row">
-    <button
-      class="btn-secondary"
-      onclick={() => {
-        dialog?.close();
-        pending = "";
-        editor?.focus();
-      }}>Keep editing</button
-    ><button class="btn-danger" onclick={discard}>Discard changes</button>
-  </div>
-</dialog>
+<ConfirmDialog
+  bind:open={asking}
+  title="Discard unsaved changes?"
+  confirm="Discard changes"
+  cancel="Keep editing"
+  danger
+  onconfirm={discard}
+  oncancel={() => {
+    pending = "";
+    editor?.focus();
+  }}
+/>
 
 <style>
   .sensitive-editor {
-    max-width: 960px;
-  }
-  /* The page's heading, with the line height and spacing it had as a second-level heading. */
-  .sensitive-editor h1 {
-    font-size: var(--text-title);
-    line-height: inherit;
-    letter-spacing: var(--tracking-snug);
-    margin: 0;
-  }
-  .sensitive-editor header {
-    margin-bottom: var(--space-5);
-  }
-  .sensitive-editor header p {
-    margin-top: var(--space-2);
+    max-width: var(--reading-max);
   }
   .sensitive-editor form {
     display: grid;
@@ -248,23 +235,5 @@
   }
   .sensitive-editor .btn-row {
     margin: 0;
-  }
-  dialog {
-    max-width: 460px;
-    width: calc(100vw - 32px);
-    padding: var(--space-5);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    color: var(--text);
-  }
-  dialog::backdrop {
-    background: var(--backdrop);
-  }
-  dialog p {
-    line-height: 1.6;
-  }
-  dialog .btn-row {
-    justify-content: flex-end;
   }
 </style>

@@ -6,6 +6,9 @@
 
 <script lang="ts">
   import { apiPost } from "./client";
+  import { plural } from "./format";
+  import { showToast } from "./state/toasts.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
   import type { MovedLinksReport } from "./library-files-model";
   let {
     report,
@@ -16,8 +19,7 @@
     onUpdated: () => void;
   } = $props();
   let busy = $state(false),
-    error = $state(""),
-    done = $state<{ rewritten: number; files: string[] } | null>(null);
+    error = $state("");
   const fixable = $derived(report.bundles.filter((entry) => entry.writeBlocker === null && entry.links.length));
   const blocked = $derived(report.bundles.filter((entry) => entry.writeBlocker !== null && entry.links.length));
   const count = $derived(fixable.reduce((sum, entry) => sum + entry.links.length, 0));
@@ -25,16 +27,15 @@
     if (busy) return;
     busy = true;
     error = "";
-    done = null;
     try {
       let rewritten = 0;
-      const files: string[] = [];
+      let files = 0;
       for (const entry of fixable) {
         const result = await apiPost("/assets/update-moved-links", { bundle: entry.bundle });
         rewritten += result.rewritten;
-        files.push(...result.files);
+        files += result.files.length;
       }
-      done = { rewritten, files };
+      showToast({ title: `Updated ${plural(rewritten, "link")} in ${plural(files, "file")}` });
       onUpdated();
     } catch (cause) {
       error = (cause as Error).message;
@@ -47,23 +48,17 @@
 {#if count || blocked.length}
   <section class="notice moved-links" aria-label="Links to the old place">
     <p>
-      <strong>{report.total} {report.total === 1 ? "link still points" : "links still point"} at the old place.</strong>
+      <strong>{plural(report.total, "link still points", "links still point")} to the old place.</strong>
       {#if count}<button
           class="btn btn-secondary"
           aria-disabled={busy ? "true" : undefined}
           aria-busy={busy || undefined}
-          onclick={update}>{busy ? "Updating…" : `Update ${count} ${count === 1 ? "link" : "links"}`}</button
+          onclick={update}>{busy ? "Updating…" : `Update ${plural(count, "link")}`}</button
         >{/if}
     </p>
     {#each blocked as entry}<p class="muted small">
-        {entry.links.length} in {entry.bundle}, not updated: {entry.writeBlocker}
+        {plural(entry.links.length, "link")} in {entry.bundle} cannot be updated: {entry.writeBlocker}
       </p>{/each}
-    {#if error}<p role="alert">{error}</p>{/if}
   </section>
 {/if}
-{#if done}<p class="notice" role="status">
-    Updated {done.rewritten}
-    {done.rewritten === 1 ? "link" : "links"} in {done.files.length}
-    {done.files.length === 1 ? "file" : "files"}: <span class="mono wrap">{done.files.join(", ")}</span>.
-  </p>{/if}
-{#if error && !(count || blocked.length)}<p class="notice notice-warn" role="alert">{error}</p>{/if}
+{#if error}<ErrorBlock title="The links were not updated" {error} retry={update} />{/if}

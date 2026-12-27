@@ -8,6 +8,8 @@
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { chart } from "./ui/chart-view.js";
   import { mount } from "./ui/lib.js";
+  import Empty from "./ui/Empty.svelte";
+  import Segmented from "./ui/Segmented.svelte";
   let {
     id,
     heading,
@@ -88,15 +90,20 @@
     <h2>{heading}</h2>
     <div class="chart-tools">
       {@render controls?.()}
-      <div class="chart-views" role="group" aria-label={`${heading} view`}>
-        <button class="btn-quiet" aria-pressed={view === "chart"} onclick={() => changeView("chart")}>Chart</button
-        ><button class="btn-quiet" aria-pressed={view === "table"} onclick={() => changeView("table")}>Table</button>
-      </div>
+      {#if !empty}<Segmented
+          label={`${heading} view`}
+          options={[
+            { value: "chart", label: "Chart" },
+            { value: "table", label: "Table" },
+          ]}
+          value={view}
+          onchange={changeView}
+        />{/if}
     </div>
   </header>
   {#if description}<p class="muted small">{description}</p>{/if}
-  <div hidden={view !== "chart"}>
-    {#if empty}<p class="empty-chart">{empty}</p>{/if}
+  <div hidden={view !== "chart" && !empty}>
+    {#if empty}<Empty text={empty} />{/if}
     {#if legend.length && !empty}<ul class="chart-legend" aria-label={`${heading} legend`}>
         {#each legend as item}<li>
             <span
@@ -110,7 +117,7 @@
       </ul>{/if}
     {#if !empty}<div bind:this={root}></div>{/if}
   </div>
-  <div class="table-wrap chart-data" hidden={view !== "table"}>{@render children?.()}</div>
+  <div class="table-wrap chart-data" hidden={view !== "table" || !!empty}>{@render children?.()}</div>
 </section>
 
 <style>
@@ -134,32 +141,8 @@
     flex-wrap: wrap;
     gap: var(--space-4);
   }
-  .chart-views {
-    display: flex;
-    gap: var(--space-1);
-  }
-  .chart-views button {
-    color: var(--muted);
-    font-size: var(--text-s);
-  }
-  .chart-views button[aria-pressed="true"] {
-    color: var(--text);
-    background: var(--surface-2);
-  }
-  [hidden] {
-    display: none;
-  }
-  .table-wrap {
-    overflow-x: auto;
-  }
   .chart-data {
     margin-top: var(--space-4);
-  }
-  .empty-chart {
-    margin-block: var(--space-4);
-    padding: var(--space-4);
-    border: 1px dashed var(--border-strong);
-    color: var(--muted);
   }
   .chart-legend {
     display: flex;

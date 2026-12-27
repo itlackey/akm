@@ -7,24 +7,23 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { afterNavigate } from "$app/navigation";
-  import {
-    apiPost,
-    type PostResult,
-    appHref,
-    assetSource,
-    date,
-    type StateUnavailable,
-    stateUnavailableText,
-  } from "./client";
+  import { apiPost, appHref, assetSource, type StateUnavailable, stateUnavailableText } from "./client";
   import { documentTitle, libraryRead, typedLinks } from "./library-model";
   import type { AssetRead, Improvement, SearchHit } from "./library-model";
   import type { FileRequest } from "./library-files-model";
   import type { Bundle, FrontmatterRead, History, Retirement, Source } from "./types";
   import { headingId } from "./ui/markdown.js";
   import { sparkline } from "./ui/lib.js";
+  import { plural } from "./format";
+  import { showToast } from "./state/toasts.svelte";
   import Markdown from "./Markdown.svelte";
   import Diff from "./Diff.svelte";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Time from "./ui/Time.svelte";
   import Properties from "./Properties.svelte";
   import FileDialog from "./FileDialog.svelte";
   import AssetRelated from "./AssetRelated.svelte";
@@ -62,7 +61,7 @@
     onCompare?: (ref: string) => void;
     /** Compare these two assets. */
     onComparePair?: (refs: string[]) => void;
-    /** The asset was retired, restored, moved or (a sensitive file) rewritten. */
+    /** The asset was archived, restored, moved or (a sensitive file) rewritten. */
     onChanged?: () => void;
   } = $props();
   let retired = $state<Retirement | null>(null),
@@ -79,8 +78,7 @@
   let error = $state(""),
     loading = $state(false),
     tab = $state("Read"),
-    busy = $state(false),
-    notice = $state("");
+    busy = $state(false);
   let signal = $state("positive"),
     reason = $state(""),
     tags = $state(""),
@@ -88,11 +86,10 @@
     replacement = $state(""),
     fixReason = $state(""),
     fixSource = $state("");
-  let copyRequest = $state<FileRequest | null>(null),
-    receipt = $state<PostResult<"/feedback"> | null>(null);
+  let copyRequest = $state<FileRequest | null>(null);
   let more = $state<HTMLElement>(),
     moreTrigger = $state<HTMLButtonElement>();
-  let heading = $state<HTMLHeadingElement>(),
+  let heading = $state<HTMLElement>(),
     viewHeading = $state<HTMLHeadingElement>();
   let outlineOpen = $state(false);
   let controller: AbortController,
@@ -110,10 +107,10 @@
       {
         Related: "Related assets",
         Source: "Source",
-        History: "Document history",
-        Details: "Asset details",
+        History: "History",
+        Details: "Details",
         Feedback: "Give feedback",
-        Fix: "Suggest a fix",
+        Fix: "Suggest a change",
       } as Record<string, string>
     )[tab] ?? "",
   );
@@ -149,6 +146,7 @@
   $effect(() => {
     if (query.get("section") && data) void revealHeading(query.get("section")!);
   });
+  const level = $derived(mode === "files" ? 2 : 1);
   /** Focus that moves out of the open menu closes it, so it is not left open over the control that has focus. */
   function leaveMore(event: FocusEvent) {
     if (!(event.relatedTarget instanceof Node) || more?.contains(event.relatedTarget)) return;
@@ -175,8 +173,6 @@
     improveNote = "";
     history = null;
     tab = query.get("history") === "1" ? "History" : "Read";
-    notice = "";
-    receipt = null;
     reason = "";
     tags = "";
     replace = "";
@@ -248,9 +244,9 @@
     more?.hidePopover();
     try {
       await navigator.clipboard.writeText(canonical);
-      notice = "Reference copied.";
+      showToast({ title: "Ref copied" });
     } catch {
-      notice = "Could not copy the reference.";
+      showToast({ kind: "error", title: "The ref could not be copied" });
     }
     await tick();
     moreTrigger?.focus();
@@ -279,7 +275,7 @@
     try {
       await apiPost(`/proposals/${encodeURIComponent(retired.proposalId)}/revert`, {});
       await load(ref);
-      notice = "Asset restored.";
+      showToast({ title: "Asset restored" });
       onChanged?.();
     } catch (cause) {
       error = (cause as Error).message;
@@ -292,10 +288,8 @@
       request = generation;
     busy = true;
     error = "";
-    notice = "";
-    receipt = null;
     try {
-      const outcome = await apiPost(
+      await apiPost(
         "/feedback",
         fix
           ? {
@@ -317,8 +311,7 @@
             },
       );
       if (request !== generation) return;
-      receipt = outcome;
-      notice = fix ? "Suggested fix recorded for review." : "Feedback recorded.";
+      showToast({ title: fix ? "Change suggested. It is waiting in Review" : "Feedback saved" });
       if (!fix) reason = "";
       const refreshed = await libraryRead("/asset", { ref: selected });
       if (request === generation) data = refreshed;
@@ -348,7 +341,7 @@
     destination: { bundle: string; path: string },
   ) {
     copyRequest = null;
-    notice = `Copied ${done.name} to ${destination.path || destination.bundle}.`;
+    showToast({ title: `Copied ${done.name} to ${destination.path || destination.bundle}` });
     await tick();
     moreTrigger?.focus();
   }
@@ -400,115 +393,100 @@
   onDestroy(() => controller?.abort());
 </script>
 
-{#if error}<div class="notice notice-warn" role="alert">
-    {error}{#if !data}<p><button class="btn-secondary" onclick={() => load(ref)}>Retry loading asset</button></p>{/if}
-  </div>{/if}
-{#if loading}<p class="state" role="status">Loading asset…</p>
+{#if error}<ErrorBlock
+    title={data ? "That did not work" : "This asset could not open"}
+    {error}
+    retry={data ? undefined : () => load(ref)}
+  />{/if}
+{#if loading}<Loading label="Loading the asset…" rows={10} />
 {:else if retired}
-  <section class="retirement-receipt" aria-label="Retirement receipt">
-    <h1>Asset archived</h1>
-    <p>Recorded as an accepted retirement. Undo it here, or revert it later from Review.</p>
-    <div class="page-actions">
-      <button onclick={undoRetirement} disabled={busy}>{busy ? "Restoring…" : "Undo retirement"}</button><a
+  <section class="archived" aria-label="Archived">
+    <PageHeader {level} title="Asset archived" />
+    <p>It is out of the library. You can also restore it later from Review.</p>
+    <div class="btn-row">
+      <button onclick={undoRetirement} disabled={busy}>{busy ? "Restoring…" : "Undo"}</button><a
         class="btn btn-secondary"
         href={appHref(returnTo)}>Back to {mode === "files" ? "folder" : "results"}</a
       >
     </div>
     {#each retired.warnings as warning}<p class="notice notice-warn">{warning}</p>{/each}
-    <h3>Archive location</h3>
+    <h3>Archived in</h3>
     {#each retired.archiveDirs as dir}<p class="mono wrap small">{retired.bundle}: {dir}</p>{/each}
   </section>
 {:else if data}
-  {#if data.redacted}{#key canonical}<SensitiveAsset ref={canonical} {onChanged} />{/key}
+  {#if data.redacted}{#key canonical}<SensitiveAsset ref={canonical} {level} {onChanged} />{/key}
   {:else}
-    {#if mode === "search" && !hideBack}<div class="reader-navigation">
-        <a href={appHref(returnTo)}><Icon name="arrow-left" size={16} />Search results</a>
-      </div>{/if}
-    <header class="asset-heading">
-      <div class="asset-title-row">
-        <h1 bind:this={heading} id={titleAnchor} tabindex="-1">{documentTitle(data.asset)}</h1>
-        <div class="page-actions">
-          {#if data.actions?.edit.allowed}<a class="btn btn-secondary" href={appHref(editorHref)}
-              ><Icon name="edit" size={16} />Edit page</a
-            >{:else if data.actions}<button
-              class="btn btn-secondary"
-              aria-disabled="true"
-              aria-describedby="edit-page-reason"><Icon name="edit" size={16} />Edit page</button
-            >{/if}
-          <div class="more-actions">
-            <button type="button" class="more-trigger" bind:this={moreTrigger} popovertarget="asset-actions"
-              ><Icon name="more" size={18} />More</button
-            >
-            <div
-              id="asset-actions"
-              class="action-menu"
-              popover="auto"
-              role="group"
-              aria-label="Page actions"
-              bind:this={more}
-              onfocusout={leaveMore}
-            >
-              <div class="menu-group" role="group" aria-label="Inspect page">
-                <span class="menu-label">Inspect</span>
-                <button onclick={() => showView("Source")}><Icon name="file" size={16} />Source</button>
-                <button onclick={() => showView("History")}><Icon name="history" size={16} />History</button>
-                <button onclick={() => showView("Details")}><Icon name="sliders" size={16} />Details</button>
-              </div>
-              <div class="menu-group" role="group" aria-label="Organize page">
-                <span class="menu-label">Organize</span>
-                <button onclick={compare}>Compare with another asset</button>
-                <button onclick={copyRef}><Icon name="link" size={16} />Copy ref</button>
-                {#if data.actions}<button
-                    onclick={beginCopy}
-                    aria-disabled={data.actions.copy.allowed ? undefined : "true"}
-                    aria-describedby={data.actions.copy.allowed ? undefined : "copy-reason"}
-                    ><Icon name="copy" size={16} />Copy to…</button
-                  >{#if !data.actions.copy.allowed}<span class="menu-reason" id="copy-reason"
-                      >{data.actions.copy.reason}</span
-                    >{/if}{/if}
-                {#if data.actions}<button
-                    onclick={retire}
-                    aria-disabled={busy || !data.actions.retire.allowed || !retireRevision ? "true" : undefined}
-                    aria-describedby={data.actions.retire.allowed ? undefined : "retire-reason"}
-                    title="Move to the recoverable archive now"><Icon name="history" size={16} />Retire</button
-                  >{#if !data.actions.retire.allowed}<span class="menu-reason" id="retire-reason"
-                      >{data.actions.retire.reason}</span
-                    >{/if}{/if}
-              </div>
+    <PageHeader
+      {level}
+      title={documentTitle(data.asset)}
+      id={titleAnchor}
+      bind:heading
+      crumbs={mode === "search" && !hideBack ? [{ label: "Search results", href: appHref(returnTo) }] : []}
+    >
+      {#snippet actions()}
+        {#if data?.actions?.edit.allowed}<a class="btn btn-secondary" href={appHref(editorHref)}
+            ><Icon name="edit" />Edit</a
+          >{:else if data?.actions}<button
+            class="btn btn-secondary"
+            aria-disabled="true"
+            aria-describedby="edit-page-reason"><Icon name="edit" />Edit</button
+          >{/if}
+        <div class="more-actions">
+          <button type="button" class="btn-quiet" bind:this={moreTrigger} popovertarget="asset-actions"
+            ><Icon name="more" />More</button
+          >
+          <div
+            id="asset-actions"
+            class="action-menu"
+            popover="auto"
+            role="group"
+            aria-label="Asset actions"
+            bind:this={more}
+            onfocusout={leaveMore}
+          >
+            <div class="menu-group" role="group" aria-label="Look closer">
+              <span class="menu-label">Look closer</span>
+              <button onclick={() => showView("Source")}><Icon name="file" />Source</button>
+              <button onclick={() => showView("History")}><Icon name="history" />History</button>
+              <button onclick={() => showView("Details")}><Icon name="sliders" />Details</button>
+            </div>
+            <div class="menu-group" role="group" aria-label="Organize">
+              <span class="menu-label">Organize</span>
+              <button onclick={compare}><Icon name="compare" />Compare with another asset</button>
+              <button onclick={copyRef}><Icon name="link" />Copy ref</button>
+              {#if data?.actions}<button
+                  onclick={beginCopy}
+                  aria-disabled={data.actions.copy.allowed ? undefined : "true"}
+                  aria-describedby={data.actions.copy.allowed ? undefined : "copy-reason"}
+                  ><Icon name="copy" />Copy to…</button
+                >{#if !data.actions.copy.allowed}<span class="menu-reason" id="copy-reason"
+                    >{data.actions.copy.reason}</span
+                  >{/if}{/if}
+              {#if data?.actions}<button
+                  onclick={retire}
+                  aria-disabled={busy || !data.actions.retire.allowed || !retireRevision ? "true" : undefined}
+                  aria-describedby={data.actions.retire.allowed ? undefined : "retire-reason"}
+                  title="Takes it out of the library. You can restore it."><Icon name="archive" />Archive</button
+                >{#if !data.actions.retire.allowed}<span class="menu-reason" id="retire-reason"
+                    >{data.actions.retire.reason}</span
+                  >{/if}{/if}
             </div>
           </div>
         </div>
-      </div>
-      <div class="asset-context">
-        <span>{data.bundle || data.asset.origin || "Local"} · {data.asset.type}</span>
-        {#if data.actions && !data.actions.edit.allowed}<span id="edit-page-reason">{data.actions.edit.reason}</span
-          >{/if}
-        {#if mode === "search" && filesHref}<a href={appHref(filesHref)}
-            ><Icon name="folder" size={15} />View in folder</a
-          >{/if}
-        <button class="text-action" onclick={() => showView("Related")}
-          ><Icon name="link" size={15} />Related assets</button
-        >
-        {#if pending.length}<a class="pending-review" href={appHref("/review/" + encodeURIComponent(pending[0].id))}
-            >{pending.length} proposed {pending.length === 1 ? "change" : "changes"}</a
-          >{/if}
-      </div>
-    </header>
+      {/snippet}
+      <span>{data.asset.type} in {data.bundle || data.asset.origin || "this library"}</span>
+      {#if data.actions && !data.actions.edit.allowed}<span id="edit-page-reason">{data.actions.edit.reason}</span>{/if}
+      {#if mode === "search" && filesHref}<a href={appHref(filesHref)}><Icon name="folder" />View in folder</a>{/if}
+      <button class="btn-link" onclick={() => showView("Related")}><Icon name="link" />Related assets</button>
+      {#if pending.length}<a class="pending-review" href={appHref("/review/" + encodeURIComponent(pending[0].id))}
+          >{plural(pending.length, "suggested change")}</a
+        >{/if}
+    </PageHeader>
     {#if tab === "Read"}<Properties {properties} failure={propertiesFailure} />{/if}
-    {#if notice}<div class="operation-notice" role="status">
-        {notice}{#if receipt}<details>
-            <summary>Operation receipt</summary
-            >{#each Object.entries(receipt).filter( ([, value]) => ["string", "number", "boolean"].includes(typeof value), ) as [key, value]}<p
-                class="small wrap"
-              >
-                <strong>{key}</strong>: {String(value)}
-              </p>{/each}
-          </details>{/if}
-      </div>{/if}
     <div class="asset-main" use:measureReader>
       {#if tab !== "Read"}<div class="view-heading">
           <h3 bind:this={viewHeading} tabindex="-1">{viewTitle}</h3>
-          <button class="text-action" onclick={() => showView("Read")}><Icon name="arrow-left" size={16} />Read</button>
+          <button class="btn-quiet" onclick={() => showView("Read")}><Icon name="arrow-left" />Back to reading</button>
         </div>{/if}
       {#if tab === "Read"}
         <div class="reading-layout" class:has-outline={(data.headings?.length ?? 0) > 1}>
@@ -521,7 +499,7 @@
               </ul>
             </details>{/if}
           <section class="document-body" aria-label="Content">
-            {#if fileError}<p class="notice notice-warn" role="alert">The file could not be read: {fileError}</p>
+            {#if fileError}<ErrorBlock title="The file could not load" error={fileError} />
             {:else if file && !properties && !propertiesFailure}
               <!-- akm has not yet said whether this is a Markdown file -->
             {:else if file && !properties?.markdown}<pre class="code file-code">{file.content}</pre>
@@ -534,14 +512,13 @@
                 links={data.links ?? {}}
                 headings={data.headings ?? []}
               />
-            {:else if !source.trim()}<p class="state">This file is empty.</p>{/if}
+            {:else if !source.trim()}<Empty text="This file is empty." />{/if}
           </section>
         </div>
         <div class="reading-feedback">
-          <span>Help improve this page</span><button class="text-action" onclick={() => showView("Feedback")}
+          <span>Help improve this asset</span><button class="btn-quiet" onclick={() => showView("Feedback")}
             >Add feedback</button
-          >{#if data.durableRef}<button class="text-action" onclick={() => showView("Fix")}>Suggest a correction</button
-            >{/if}
+          >{#if data.durableRef}<button class="btn-quiet" onclick={() => showView("Fix")}>Suggest a change</button>{/if}
         </div>
       {:else if tab === "Related"}
         {#key canonical}<AssetRelated
@@ -551,25 +528,23 @@
             onCompare={onComparePair}
           />{/key}
       {:else if tab === "Source"}
-        {#if fileError}<p class="notice notice-warn" role="alert">The file could not be read: {fileError}</p>
+        {#if fileError}<ErrorBlock title="The file could not load" error={fileError} />
         {:else}<pre class="code raw-source" role="group" aria-label="Source">{source}</pre>{/if}
       {:else if tab === "History"}
-        {#if !history}<p class="muted">Reading history…</p>
-        {:else if !history.available}<p class="state">
-            No Git history is available for this bundle. General manual-edit undo is not available for a non-Git source.
-          </p>
-        {:else if history.error}<p class="notice notice-warn" role="alert">Git could not be read: {history.error}</p>
+        {#if !history}<Loading label="Loading history…" />
+        {:else if !history.available}<Empty text="This bundle does not use Git, so there is no history." />
+        {:else if history.error}<ErrorBlock title="The history could not load" error={history.error} />
         {:else}
           <ul class="history-list">
             {#each history.commits as c}<li>
                 <button class="btn-secondary" onclick={() => loadHistory(c.sha)}>{c.sha.slice(0, 8)}</button>
                 <div>
                   {c.subject}
-                  <p class="muted small">{date(c.time)} · {c.author}</p>
+                  <p class="muted small"><Time value={c.time} /> by {c.author}</p>
                 </div>
               </li>{/each}
           </ul>
-          {#if !history.commits.length}<p class="muted">No committed versions of this file.</p>{/if}
+          {#if !history.commits.length}<Empty text="This file has not been committed yet." />{/if}
           {#if history.diff}<Diff
               before={history.diff.before}
               after={history.diff.after}
@@ -587,7 +562,7 @@
             }}
           >
             <label
-              >How was this page?<select bind:value={signal}
+              >How was this asset?<select bind:value={signal}
                 ><option value="positive">Helpful</option><option value="negative">Incorrect or stale</option></select
               ></label
             >
@@ -597,19 +572,11 @@
                 rows="3"
                 required={signal === "negative" && data.feedbackRequireReason}></textarea></label
             >
-            <p class="muted small">
-              Choose “Incorrect or stale” for content problems, not simply a poor match for your task.
-            </p>
-            <label
-              >Tags <span class="muted">(optional)</span><input
-                bind:value={tags}
-                placeholder="key:value tags, comma-separated"
-              /></label
-            >
+            <label>Tags (optional)<input bind:value={tags} placeholder="key:value, key:value" /></label>
             <div class="task-submit">
-              <button disabled={busy}>Record feedback</button><button
+              <button disabled={busy}>Send feedback</button><button
                 type="button"
-                class="text-action"
+                class="btn-quiet"
                 onclick={() => showView("Read")}>Cancel</button
               >
             </div>
@@ -617,20 +584,21 @@
           <section class="feedback-history">
             <h3>Feedback history</h3>
             <p class="muted small">
-              <strong>{data.feedback?.counts.positive ?? 0}</strong> positive ·
-              <strong>{data.feedback?.counts.negative ?? 0}</strong> negative
+              <strong>{data.feedback?.counts.positive ?? 0}</strong> helpful,
+              <strong>{data.feedback?.counts.negative ?? 0}</strong> incorrect or stale
             </p>
             {#if data.feedback?.history.length}<div class="table-wrap">
                 <table>
-                  <thead><tr><th>When</th><th>Signal</th><th>Source</th><th>Reason / tags</th></tr></thead><tbody
+                  <caption>Feedback history</caption>
+                  <thead><tr><th>When</th><th>Feedback</th><th>From</th><th>Reason and tags</th></tr></thead><tbody
                     >{#each data.feedback.history as event}<tr
-                        ><td>{date(event.at)}</td><td>{event.signal}</td><td>{event.source}</td><td
-                          >{event.reason ?? ""} {(event.tags ?? []).join(", ")}</td
-                        ></tr
+                        ><td><Time value={event.at} /></td><td
+                          >{event.signal === "positive" ? "Helpful" : "Incorrect or stale"}</td
+                        ><td>{event.source}</td><td>{event.reason ?? ""} {(event.tags ?? []).join(", ")}</td></tr
                       >{/each}</tbody
                   >
                 </table>
-              </div>{:else}<p class="muted small">No feedback recorded for this asset.</p>{/if}
+              </div>{:else}<p class="muted small">No feedback yet.</p>{/if}
           </section>
         </section>
       {:else if tab === "Fix" && data.durableRef}
@@ -642,21 +610,18 @@
             void feedback(true);
           }}
         >
-          <p class="muted">Propose a specific correction for review. This does not edit the original page.</p>
+          <p class="muted">Your change goes to Review first.</p>
           <label>Replace this exact text<textarea bind:value={replace} required rows="3"></textarea></label>
           <label>With<textarea bind:value={replacement} required rows="3"></textarea></label>
           <label>Why<input bind:value={fixReason} required /></label>
           <label
-            >Source <span class="muted">(optional)</span><input
-              bind:value={fixSource}
-              placeholder="URL, command, or file that shows it"
-            /></label
+            >Source (optional)<input bind:value={fixSource} placeholder="URL, command, or file that shows it" /></label
           >
-          <p class="muted small">The original text must appear exactly once in the source.</p>
+          <p class="muted small">The text to replace has to appear once in the asset.</p>
           <div class="task-submit">
-            <button disabled={busy}>Send suggested fix</button><button
+            <button disabled={busy}>Suggest change</button><button
               type="button"
-              class="text-action"
+              class="btn-quiet"
               onclick={() => showView("Read")}>Cancel</button
             >
           </div>
@@ -664,7 +629,7 @@
       {:else if tab === "Details"}
         <div class="asset-details">
           {#if improve?.proposals.some((p) => p.status === "pending")}<section>
-              <h3>Pending changes</h3>
+              <h3>Suggested changes</h3>
               <ul>
                 {#each improve.proposals.filter((p) => p.status === "pending") as p}<li>
                     <a href={appHref("/review/" + encodeURIComponent(p.id))}>{p.id}</a> · {p.source}
@@ -674,10 +639,10 @@
           <dl class="asset-definition">
             <dt>Name</dt>
             <dd>{data.asset.name}</dd>
-            <dt>Durable ref</dt>
+            <dt>Ref</dt>
             <dd class="mono wrap">{data.durableRef ?? "Not indexed"}</dd>
             <dt>Path</dt>
-            <dd class="mono wrap">{data.asset.path ?? "Not returned"}</dd>
+            <dd class="mono wrap">{data.asset.path ?? "No data"}</dd>
           </dl>
           {#if match}<section>
               <h3>Search match</h3>
@@ -685,12 +650,13 @@
                   class="muted small"
                 >
                   Search score: {match.score.toFixed(3)}
-                </p>{/if}{#if match.tags?.length}<p>{match.tags.join(" · ")}</p>{/if}
+                </p>{/if}{#if match.tags?.length}<p>{match.tags.join(", ")}</p>{/if}
             </section>{/if}
           {#if links.length}<section>
               <h3>Links</h3>
               <div class="table-wrap">
                 <table>
+                  <caption>Links</caption>
                   <thead><tr><th>Direction</th><th>Kind</th><th>Assets</th></tr></thead><tbody
                     >{#each links as row}<tr
                         ><td>{row.direction}</td><td>{row.kind}</td><td
@@ -710,7 +676,10 @@
                 {@html typeof usageSpark === "string" ? usageSpark : usageSpark.text}
               </div>
               <p class="muted small">
-                {improve.usageByWeek.reduce((sum, w) => sum + w.hits, 0)} finds and opens · last 90 days
+                Found or opened {plural(
+                  improve.usageByWeek.reduce((sum, w) => sum + w.hits, 0),
+                  "time",
+                )} in the last 90 days
               </p>
               <h4>Recent decisions</h4>
               <ul class="plain">
@@ -721,16 +690,16 @@
                         : p.outcome === "judge"
                           ? "Accepted by judge"
                           : p.outcome === "unknown"
-                            ? "Accepted · reviewer unknown"
+                            ? "Accepted, reviewer not recorded"
                             : p.outcome}</a
                     >
-                    · {p.source} <span class="muted">{date(p.decidedAt)}</span>
+                    <span class="muted">{p.source}, <Time value={p.decidedAt} /></span>
                   </li>{/each}
               </ul>
               {#if !improve.proposals.length}<p class="muted small">
-                  No proposals recorded for this asset.
+                  No changes were suggested for this asset.
                 </p>{/if}{:else}<p class="muted small">
-                Usage and proposal context unavailable.{improveNote ? ` ${improveNote}` : ""}
+                This history could not load.{improveNote ? ` ${improveNote}` : ""}
               </p>{/if}
           </section>
         </div>
@@ -746,119 +715,7 @@
   />{/if}
 
 <style>
-  .retirement-receipt {
-    max-width: 760px;
-    padding: var(--space-5) 0;
-  }
-  /* The page's heading in this state, at the size it had as a second-level heading. */
-  .retirement-receipt h1 {
-    margin: 0 0 var(--space-3);
-    font-size: var(--text-l);
-    line-height: inherit;
-    letter-spacing: var(--tracking-snug);
-  }
-  .retirement-receipt > p {
-    line-height: 1.65;
-  }
-  .retirement-receipt h3 {
-    margin-top: var(--space-6);
-    font-size: var(--text-s);
-  }
-  .retirement-receipt .page-actions {
-    justify-content: flex-start;
-    margin-top: var(--space-5);
-    gap: var(--space-3);
-  }
-  .reader-navigation {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    margin: 0 0 var(--space-4);
-    font-size: var(--text-s);
-  }
-  .reader-navigation > a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--control-height, 40px);
-    color: var(--muted);
-    font-weight: var(--weight-medium);
-    text-decoration: none;
-  }
-  .reader-navigation > a:hover {
-    color: var(--text);
-  }
-  .asset-heading {
-    margin-bottom: var(--space-6);
-  }
-  .asset-title-row {
-    display: flex;
-    align-items: start;
-    justify-content: space-between;
-    gap: var(--space-5);
-  }
-  .asset-heading h1 {
-    font-size: var(--text-title);
-    line-height: 1.25;
-    letter-spacing: var(--tracking-snug);
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .page-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: none;
-  }
-  .page-actions > .btn {
-    white-space: nowrap;
-  }
-  .asset-heading h1[tabindex="-1"]:focus {
-    outline: none;
-  }
-  .asset-context {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-4);
-    margin-top: var(--space-3);
-    font-size: var(--text-xs);
-    color: var(--muted);
-  }
-  .asset-context > a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 32px;
-    font-weight: 400;
-    color: var(--muted);
-    text-decoration: none;
-  }
-  .asset-context > a:hover {
-    color: var(--accent);
-  }
-  .asset-context > .pending-review {
-    font-weight: 400;
-    color: var(--accent);
-  }
-  .more-actions {
-    position: relative;
-    border: 0;
-    background: none;
-    padding: 0;
-  }
-  .more-trigger {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    min-height: var(--control-height, 40px);
-    border: 0;
-    background: none;
-    color: var(--muted);
-    font-size: var(--text-s);
-    font-weight: var(--weight-medium);
-    border-radius: var(--radius-small);
+  .more-actions > button {
     anchor-name: --asset-actions;
   }
   .action-menu {
@@ -955,17 +812,6 @@
     margin: 0;
     font-size: var(--text-l);
   }
-  .text-action {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    background: none;
-    border: 0;
-    color: var(--accent);
-    font-size: var(--text-s);
-    min-height: var(--control-height, 40px);
-    padding: var(--space-1) 0;
-  }
   .heading-navigation {
     border: 0;
     background: none;
@@ -973,7 +819,7 @@
     padding: 0;
   }
   .heading-navigation > summary {
-    min-height: var(--control-height, 36px);
+    min-height: var(--control-height);
     padding: var(--space-2) 0;
     background: none;
     border: 0;
@@ -1013,18 +859,13 @@
       grid-column: 2;
       align-self: start;
       position: sticky;
-      top: 24px;
+      top: var(--space-5);
       margin: 0;
     }
     .heading-navigation > summary {
       font-weight: var(--weight-strong);
       font-size: var(--text-xs);
     }
-  }
-  .raw-source {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    margin: 0;
   }
   .task-form {
     max-width: 640px;
@@ -1061,17 +902,6 @@
     border-top: 1px solid var(--border);
     font-size: var(--text-xs);
     color: var(--muted);
-  }
-  .reading-feedback .text-action {
-    font-size: var(--text-xs);
-  }
-  .operation-notice {
-    font-size: var(--text-s);
-    margin: 0 0 var(--space-4);
-    color: var(--ok);
-  }
-  .operation-notice details {
-    margin-top: var(--space-3);
   }
   .asset-definition {
     display: grid;
@@ -1117,24 +947,8 @@
     margin: var(--space-1) 0;
   }
   @media (width < 48rem) {
-    .reader-navigation {
-      margin-bottom: var(--space-4);
-    }
     .action-menu button {
-      min-height: var(--control-height, 44px);
-    }
-    .asset-heading h1 {
-      font-size: var(--text-title);
-    }
-    .asset-title-row {
-      flex-wrap: wrap;
-      gap: var(--space-4);
-    }
-    .page-actions {
-      margin-left: auto;
-    }
-    .asset-context {
-      gap: var(--space-1) var(--space-4);
+      min-height: var(--control-height);
     }
     .asset-definition {
       grid-template-columns: 1fr;

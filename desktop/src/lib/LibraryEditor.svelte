@@ -14,7 +14,12 @@
   import PropertiesForm from "./PropertiesForm.svelte";
   import Markdown from "./Markdown.svelte";
   import Diff from "./Diff.svelte";
+  import { plural } from "./format";
   import Icon from "./Icon.svelte";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import { navigate } from "./navigation";
   import { workspace } from "./state/workspace.svelte";
   let {
@@ -79,8 +84,8 @@
     const git = bundles.find((entry) => entry.name === bundleName)?.git;
     if (!git || git.error) return "";
     return git.uncommitted === null || git.uncommitted === undefined
-      ? "Uncommitted files: unknown."
-      : `${git.uncommitted} ${git.uncommitted === 1 ? "file" : "files"} uncommitted.`;
+      ? ""
+      : `${plural(git.uncommitted, "file")} not committed`;
   });
   const where = $derived(source?.bundle && source.file ? { bundle: source.bundle, path: source.file } : null);
   // The form edits the frontmatter through akm and the Markdown editor holds the body; Text shows the whole file in a
@@ -123,7 +128,7 @@
               revision: stored.baseRevision,
               content: typeof stored.baseContent === "string" ? stored.baseContent : source.content,
             };
-            error = "The source changed while this draft was closed. Review the newer version before saving.";
+            error = "The asset was changed somewhere else while this draft was closed.";
           }
           setUnsaved(true);
         }
@@ -177,7 +182,7 @@
       retained = false;
       recovered = false;
       if (Array.isArray(result.warnings) && result.warnings.length) {
-        error = "Saved. AKM reports: " + result.warnings.join(" ");
+        error = "It was saved, and akm says: " + result.warnings.join(" ");
         return;
       }
       const savedRef = result.ref ?? ref;
@@ -199,7 +204,7 @@
       }
     } catch (e) {
       error = writeCompleted
-        ? `The write completed, but the saved document could not be opened. ${(e as Error).message}`
+        ? `It was saved, but the asset could not open. ${(e as Error).message}`
         : (e as Error).message;
       if (e instanceof ApiError && e.code === "ASSET_CONTENT_CHANGED") {
         try {
@@ -227,14 +232,8 @@
     setUnsaved(false);
     retained = false;
     recovered = false;
-    discarding = false;
     await tick();
     editorHeading?.focus();
-  }
-  async function keepEditing() {
-    discarding = false;
-    await tick();
-    tabs[view]?.focus();
   }
   async function tabKey(event: KeyboardEvent) {
     const at = views.findIndex((entry) => entry.id === view),
@@ -312,23 +311,28 @@
   });
 </script>
 
-<div class="editor-header">
-  <h1 bind:this={editorHeading} tabindex="-1">
-    {file ? file.path.split("/").at(-1) : source ? documentTitle({ ref, content: source.content }) : "Opening editor…"}
-  </h1>
-  <div class="editor-return">
-    <a href={appHref(backHref)}
-      ><Icon name="arrow-left" size={16} />{backHref.startsWith("/library/files")
-        ? "Back to file"
-        : "Back to document"}</a
-    >
-  </div>
+<PageHeader
+  level={2}
+  title={file
+    ? (file.path.split("/").at(-1) ?? file.path)
+    : source
+      ? documentTitle({ ref, content: source.content })
+      : (ref.split("/").at(-1) ?? "")}
+  bind:heading={editorHeading}
+>
+  {#snippet actions()}<a class="btn btn-quiet" href={appHref(backHref)}
+      ><Icon name="arrow-left" />{backHref.startsWith("/library/files") ? "Back to file" : "Back to asset"}</a
+    >{/snippet}
+</PageHeader>
+<div tabindex="-1" bind:this={errorBox}>
+  {#if error}<ErrorBlock
+      title={loaded ? "Your changes were not saved. The draft is kept." : "This asset could not open for editing"}
+      {error}
+      >{#if !loaded && (ref || file)}<a class="btn btn-secondary" href={appHref(ref ? documentHref : backHref)}
+          >Open to read</a
+        >{/if}</ErrorBlock
+    >{:else if !loaded}<Loading label="Opening the editor…" rows={10} />{/if}
 </div>
-{#if error}<div class="notice notice-warn" role="alert" tabindex="-1" bind:this={errorBox}>
-    {error}{loaded && retained ? " Your draft is retained." : ""}{#if !loaded && (ref || file)}<p>
-        <a href={appHref(ref ? documentHref : backHref)}>Open read-only</a> · Refresh the index if the source no longer matches.
-      </p>{/if}
-  </div>{/if}
 {#if loaded}<form
     class="editor-form"
     class:grows={formMode || !!latest}
@@ -339,7 +343,7 @@
   >
     <fieldset class="editor-fields" disabled={busy}>
       <div class="editor-toolbar">
-        <div class="editor-tabs" role="tablist" tabindex="-1" aria-label="Editor view" onkeydown={tabKey}>
+        <div class="segmented" role="tablist" tabindex="-1" aria-label="Editor view" onkeydown={tabKey}>
           {#each views as entry (entry.id)}<button
               type="button"
               role="tab"
@@ -357,27 +361,12 @@
       <div class="editor-status">
         <div>
           <span role="status"
-            >{retained
-              ? recovered
-                ? "Restored unsaved draft · kept in this window"
-                : "Unsaved changes · kept in this window"
-              : "No unsaved changes"}</span
-          ><span class="save-policy">{bundleName} · Saves to the file. {gitNote}</span>
+            >{retained ? (recovered ? "Unsaved draft restored" : "Unsaved changes") : "No unsaved changes"}</span
+          ><span>Saves to {bundleName}</span>{#if gitNote}<span>{gitNote}</span>{/if}
         </div>
-        {#if retained}<button type="button" class="discard-action quiet" onclick={() => (discarding = true)}
-            >Discard draft…</button
+        {#if retained}<button type="button" class="btn-quiet" onclick={() => (discarding = true)}>Discard draft…</button
           >{/if}
       </div>
-      {#if discarding}<div class="notice" role="alert">
-          <p>Discard this unsaved draft? Your saved asset will not change.</p>
-          <div class="btn-row">
-            <button type="button" class="btn-secondary" onclick={keepEditing}>Keep editing</button><button
-              type="button"
-              class="btn-danger"
-              onclick={discard}>Discard draft</button
-            >
-          </div>
-        </div>{/if}
       {#if blocked}<div class="notice notice-warn" role="alert">
           <p class="reason">
             <strong>Not saved.</strong> akm could not read this as an asset: {blocked.unreadable?.reason}{blocked
@@ -393,22 +382,23 @@
             >
           </div>
         </div>{/if}
-      {#if markdown}<div class="properties-switch" role="group" aria-label="Frontmatter view">
-          <button
-            type="button"
-            class="quiet"
-            aria-pressed={!textMode}
-            aria-disabled={!properties || properties.error ? "true" : undefined}
-            onclick={async () => {
-              await analyze();
-              if (properties && !properties.error) textMode = false;
-            }}>Fields</button
-          ><button type="button" class="quiet" aria-pressed={textMode} onclick={() => (textMode = true)}>Text</button>
-          {#if propertiesFailure}<span class="muted small">Fields are not available: {propertiesFailure}</span
+      {#if markdown}<div class="properties-switch">
+          <div class="segmented" role="group" aria-label="Properties as">
+            <button
+              type="button"
+              aria-pressed={!textMode}
+              aria-disabled={!properties || properties.error ? "true" : undefined}
+              onclick={async () => {
+                await analyze();
+                if (properties && !properties.error) textMode = false;
+              }}>Fields</button
+            ><button type="button" aria-pressed={textMode} onclick={() => (textMode = true)}>Text</button>
+          </div>
+          {#if propertiesFailure}<span class="muted small">The fields could not load: {propertiesFailure}</span
             >{:else if properties?.error}<span class="muted small" role="status"
-              >The frontmatter cannot be read as fields: {properties.error.reason}{properties.error.line
+              >These properties cannot be shown as fields: {properties.error.reason}{properties.error.line
                 ? ` (line ${properties.error.line})`
-                : ""}. Edit it as text.</span
+                : ""}. Edit them as text.</span
             >{/if}
         </div>
         {#if formMode && properties}<PropertiesForm {properties} disabled={busy} onChange={applyChange} />{/if}{/if}
@@ -430,9 +420,7 @@
               }}
               onSave={() => void save()}
             />{:else}<label
-              ><span class="sr-only"
-                >{markdown ? "Markdown source, including optional frontmatter" : "Text source"}</span
-              ><textarea
+              ><span class="sr-only">{markdown ? "Markdown, with its properties" : "Text"}</span><textarea
                 bind:this={textarea}
                 class="source-editor"
                 name="content"
@@ -451,76 +439,47 @@
               class="code">{draft}</pre>{/if}
         </div>
         <aside class="findings" aria-label="Checks">
-          {#if checkFailure}<p class="muted small">akm could not check this text: {checkFailure}</p>
+          {#if checkFailure}<p class="muted">akm could not check this text: {checkFailure}</p>
           {:else if check}
             {#if check.unreadable}<p class="notice notice-warn reason">
                 akm could not read this as an asset: {check.unreadable.reason}
                 {#if check.unreadable.line}<button
                     type="button"
-                    class="text-action"
+                    class="btn-link"
                     onclick={() => jumpTo(check!.unreadable!.line!)}>Line {check.unreadable.line}</button
                   >{/if}
               </p>{/if}
             {#if check.findings.length || check.warnings.length}<ul class="plain">
                 {#each [...check.findings, ...check.warnings] as finding}<li>
-                    {#if finding.line}<button type="button" class="text-action" onclick={() => jumpTo(finding.line!)}
+                    {#if finding.line}<button type="button" class="btn-link" onclick={() => jumpTo(finding.line!)}
                         >Line {finding.line}</button
                       >{/if}
                     <strong>{finding.issue}</strong>: {finding.detail}
                   </li>{/each}
-              </ul>{:else}<p class="muted small">akm found no problems.</p>{/if}
+              </ul>{:else}<p class="muted">No problems found.</p>{/if}
           {/if}
         </aside>
       </div>
     </fieldset>
   </form>{/if}
+<ConfirmDialog
+  bind:open={discarding}
+  title="Discard this draft?"
+  confirm="Discard draft"
+  cancel="Keep editing"
+  danger
+  onconfirm={discard}
+/>
 {#if latest}<section class="notice notice-warn conflict">
-    <h3>A newer version exists</h3>
-    <p>
-      Your draft is retained. Compare the live source, incorporate anything needed, then save your reviewed version
-      against the new revision.
-    </p>
-    <Diff before={latest.content} after={draft} afterLabel="Your retained draft" /><button
+    <h3>There is a newer version</h3>
+    <p>Compare it with your draft, then save your version over it.</p>
+    <Diff before={latest.content} after={draft} afterLabel="Your draft" /><button
       disabled={busy}
-      onclick={() => save(true)}>Save reviewed version</button
+      onclick={() => save(true)}>Save my version</button
     >
   </section>{/if}
 
 <style>
-  .editor-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: start;
-    gap: var(--space-5);
-    margin-bottom: var(--space-4);
-  }
-  .editor-header h1 {
-    font-size: var(--text-title);
-    line-height: 1.25;
-    letter-spacing: var(--tracking-snug);
-    margin: 0;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .editor-header h1[tabindex="-1"]:focus {
-    outline: none;
-  }
-  /* The title wraps; the return link keeps its line and its place beside it. */
-  .editor-return {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    justify-content: end;
-    gap: var(--space-2) var(--space-4);
-    font-size: var(--text-s);
-  }
-  .editor-return a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) 0;
-    white-space: nowrap;
-  }
   .reason {
     white-space: pre-line;
   }
@@ -546,10 +505,6 @@
     gap: var(--space-1) var(--space-2);
     margin: var(--space-3) 0 var(--space-2);
   }
-  .properties-switch button[aria-pressed="true"] {
-    background: var(--accent-bg);
-    color: var(--accent);
-  }
   @media (width >= 64rem) {
     .editor-columns {
       grid-template-columns: minmax(0, 1fr) 280px;
@@ -570,36 +525,10 @@
     align-items: center;
     gap: var(--space-2) var(--space-4);
   }
-  .editor-tabs {
-    display: flex;
-    gap: var(--space-1);
-    background: var(--surface-2);
-    border-radius: var(--radius-xs);
-    padding: var(--space-1);
-  }
-  .editor-tabs {
-    justify-self: start;
-  }
-  .editor-tabs button {
-    background: none;
-    border: 1px solid transparent;
-    color: var(--muted);
-    font-size: var(--text-s);
-    min-height: var(--control-height, 40px);
-    padding: var(--space-1) var(--space-3);
-  }
-  .editor-tabs button[aria-selected="true"] {
-    border-color: var(--border);
-    background: var(--surface);
-    color: var(--text);
-  }
   .save-action {
     grid-column: 2;
     grid-row: 1;
     white-space: nowrap;
-    font-size: var(--text-s);
-    min-height: var(--control-height, 40px);
-    padding: var(--space-2) var(--space-4);
   }
   .editor-status {
     display: flex;
@@ -615,22 +544,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-4);
-  }
-  .discard-action {
-    background: none;
-    border: 0;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    padding: var(--space-2) 0;
-    font-weight: 400;
-    white-space: nowrap;
-  }
-  .discard-action:hover {
-    color: var(--text);
-    text-decoration: underline;
-  }
-  .save-policy {
-    color: var(--muted);
   }
   .editor-fields [role="tabpanel"] > label {
     display: block;
@@ -716,23 +629,8 @@
     }
   }
   @media (width < 48rem) {
-    .editor-header {
-      flex-direction: column;
-      gap: var(--space-1);
-      margin-bottom: var(--space-3);
-    }
-    .editor-header h1 {
-      font-size: var(--text-title);
-    }
     .editor-toolbar {
       gap: var(--space-2);
-    }
-    .editor-tabs button {
-      padding-inline: var(--space-2);
-      font-size: var(--text-xs);
-    }
-    .save-action {
-      padding-inline: var(--space-3);
     }
     .source-editor {
       height: auto;
@@ -746,9 +644,6 @@
     .editor-status > div {
       gap: var(--space-1) var(--space-3);
     }
-    .editor-return {
-      justify-content: start;
-    }
   }
   @media (width < 48rem) {
     .editor-toolbar {
@@ -758,9 +653,6 @@
       grid-row: 2;
       grid-column: 1;
       justify-self: start;
-    }
-    .editor-return {
-      gap: var(--space-1) var(--space-3);
     }
   }
 </style>

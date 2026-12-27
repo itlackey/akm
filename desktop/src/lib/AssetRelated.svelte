@@ -10,8 +10,11 @@
   import type { GetResult } from "./client";
   import { libraryRead, typedLinks } from "./library-model";
   import type { Json } from "./types";
-  import Icon from "./Icon.svelte";
   import AssetMap from "./AssetMap.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Segmented from "./ui/Segmented.svelte";
   import { linkLabel } from "./link-kinds";
   let {
     ref,
@@ -50,29 +53,23 @@
       if (!signal.aborted) loading = false;
     }
   }
-  function choose(next: string) {
-    view = next;
-    if (next === "similar" && !result && !loading) void similar();
-  }
   onDestroy(() => controller?.abort());
 </script>
 
-<div class="related-tabs" role="group" aria-label="Related asset views">
-  <button
-    class:active={view === "connections"}
-    aria-pressed={view === "connections"}
-    onclick={() => choose("connections")}>Connections</button
-  >
-  <button class:active={view === "map"} aria-pressed={view === "map"} onclick={() => choose("map")}>Link map</button>
-  <button class:active={view === "similar"} aria-pressed={view === "similar"} onclick={() => choose("similar")}
-    >Similar content</button
-  >
-</div>
+<Segmented
+  label="Related assets"
+  options={[
+    { value: "connections", label: "Links" },
+    { value: "map", label: "Link map" },
+    { value: "similar", label: "Similar" },
+  ]}
+  bind:value={view}
+  onchange={(next) => {
+    if (next === "similar" && !result && !loading) void similar();
+  }}
+/>
 {#if view === "connections"}
-  <p class="muted small">
-    Follow the links recorded by AKM. These are explicit relationships, not inferred similarity.
-  </p>
-  {#if !connections.length}<p class="state">No recorded connections for this asset.</p>{/if}
+  {#if !connections.length}<Empty text="No links to or from this asset." />{/if}
   {#each connections as group}
     <section class="connection-group">
       <h4>
@@ -84,7 +81,7 @@
           <li>
             {#if group.direction === "unresolved"}
               <div class="missing" title={target}>
-                <strong>{label(target)}</strong><span>Not found: this asset does not exist or is not indexed</span>
+                <strong>{label(target)}</strong><span>Not found</span>
               </div>
             {:else}
               <a href={appHref(href(target))}><strong>{label(target)}</strong><span>{target.split("//")[0]}</span></a
@@ -94,16 +91,13 @@
         {/each}
       </ul>
       {#if group.total > group.refs.length}<p class="muted small">
-          Showing {group.refs.length} of {group.total} connections returned by AKM.
+          Showing {group.refs.length} of {group.total}.
         </p>{/if}
     </section>
   {/each}
 {:else if view === "map"}
   <div class="similar-toolbar">
-    <p class="muted small">
-      This asset in the middle, what links to it on the left and what it links to on the right. One step only: the links
-      of the assets shown are on their own pages.
-    </p>
+    <p class="muted small">What links here is on the left. What this asset links to is on the right.</p>
     <label class="map-option"
       ><input
         type="checkbox"
@@ -111,44 +105,36 @@
         onchange={() => {
           if (withSimilar && !result && !loading) void similar();
         }}
-      />Add similar content</label
+      />Add similar assets</label
     >
   </div>
-  {#if withSimilar && loading}<p class="state" role="status">Finding similar content…</p>{/if}
-  {#if withSimilar && error}<div class="notice notice-warn" role="alert">{error}</div>{/if}
+  {#if withSimilar && loading}<Loading label="Finding similar assets…" />{/if}
+  {#if withSimilar && error}<ErrorBlock title="Similar assets could not load" {error} retry={similar} />{/if}
   {#if withSimilar && result?.note}<p class="muted small">{result.note}</p>{/if}
-  {#if !connections.length && !(withSimilar && result?.matches.length)}<p class="state">
-      No recorded connections for this asset.
-    </p>{:else}<AssetMap {ref} {connections} similar={withSimilar ? (result?.matches ?? []) : []} {href} />{/if}
+  {#if !connections.length && !(withSimilar && result?.matches.length)}<Empty
+      text="No links to or from this asset."
+    />{:else}<AssetMap {ref} {connections} similar={withSimilar ? (result?.matches ?? []) : []} {href} />{/if}
 {:else}
   <div class="similar-toolbar">
-    <p class="muted small">Compare existing embeddings. A high score suggests overlap—not proof of duplication.</p>
     <label
       >Look in<select bind:value={scope} onchange={similar}
         ><option value="all">All enabled bundles</option><option value="bundle">This bundle</option></select
       ></label
     >
   </div>
-  {#if loading}<p class="state" role="status">Finding similar content…</p>
-  {:else if error}<div class="notice notice-warn" role="alert">
-      {error}
-      <p><button class="btn-secondary" onclick={similar}>Try again</button></p>
-    </div>
+  {#if loading}<Loading label="Finding similar assets…" />
+  {:else if error}<ErrorBlock title="Similar assets could not load" {error} retry={similar} />
   {:else if result}
     {#if result.note}<p class="muted small">{result.note}</p>{/if}
-    {#if result.available && !result.matches.length}<p class="state">
-        No comparable embeddings found in this scope.
-      </p>{/if}
+    {#if result.available && !result.matches.length}<Empty text="No similar assets found." />{/if}
     <ul class="related-list">
       {#each result.matches as match}
         <li>
           <a href={appHref(href(match.ref))}
-            ><strong>{match.title}</strong><span>{match.ref.split("//")[0]} · {match.type}</span></a
+            ><strong>{match.title}</strong><span>{match.type} in {match.ref.split("//")[0]}</span></a
           ><span class="score" title="Cosine similarity, from −1 to 1"
-            >Cosine <strong>{match.cosine.toFixed(3)}</strong></span
-          ><button class="btn-secondary" onclick={() => onCompare?.([ref, match.ref])}
-            ><Icon name="file" size={15} />Compare</button
-          >
+            >Similarity <strong>{match.cosine.toFixed(2)}</strong></span
+          ><button class="btn-secondary" onclick={() => onCompare?.([ref, match.ref])}>Compare</button>
         </li>
       {/each}
     </ul>
@@ -156,26 +142,6 @@
 {/if}
 
 <style>
-  .related-tabs {
-    display: flex;
-    gap: var(--space-5);
-    border-bottom: 1px solid var(--border);
-    margin-bottom: var(--space-4);
-  }
-  .related-tabs button {
-    border: 0;
-    border-radius: 0;
-    background: none;
-    color: var(--muted);
-    padding: var(--space-3) 0;
-    border-bottom: 2px solid transparent;
-    font-weight: var(--weight-strong);
-    min-height: 40px;
-  }
-  .related-tabs button.active {
-    color: var(--text);
-    border-bottom-color: var(--accent);
-  }
   .connection-group {
     margin: var(--space-5) 0;
   }
@@ -233,10 +199,6 @@
   }
   .related-list button {
     flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 40px;
   }
   .score {
     font-size: var(--text-xs);
@@ -252,7 +214,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-6);
-    margin: 0 0 var(--space-4);
+    margin: var(--space-4) 0;
   }
   .similar-toolbar p {
     flex: 1;

@@ -7,15 +7,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { api, apiPost, appHref } from "./client";
-  import {
-    ancestorPaths,
-    directoryKey,
-    followMove,
-    modifiedShort,
-    newFileLabel,
-    parentPath,
-    sizeText,
-  } from "./library-files-model";
+  import { ancestorPaths, directoryKey, followMove, newFileLabel, parentPath } from "./library-files-model";
   import type {
     FileActions,
     FileEntry,
@@ -33,6 +25,12 @@
   import FileMenu from "./FileMenu.svelte";
   import FileTree from "./FileTree.svelte";
   import Icon from "./Icon.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Time from "./ui/Time.svelte";
+  import { bytes, plural } from "./format";
   let {
     bundles = [],
     bundleName = "",
@@ -499,8 +497,8 @@
 <div class="files-workspace" class:tree-open={showTree}>
   <aside class="files-tree-pane" aria-label="Bundle navigation">
     <div class="tree-heading">
-      <span>Bundles & folders</span><button class="quiet mobile-control" onclick={closeTree}
-        ><Icon name="close" size={16} />Close</button
+      <span>Bundles and folders</span><button class="btn-quiet mobile-control" onclick={closeTree}
+        ><Icon name="close" />Close</button
       >
     </div>
     <div class="tree-scroll" bind:this={treePane}>
@@ -528,25 +526,25 @@
       {#if !names.length}<p class="muted small">No enabled bundles.</p>{/if}
     </div>
     <label class="hidden-files"
-      ><input type="checkbox" bind:checked={showHidden} onchange={invalidate} /> Show hidden entries</label
+      ><input type="checkbox" bind:checked={showHidden} onchange={invalidate} /> Show hidden files</label
     >
   </aside>
   <div class="files-main">
     <div class="files-location">
       <button
-        class="quiet mobile-control"
+        class="btn-quiet mobile-control"
         bind:this={foldersButton}
         onclick={() => {
           showTree = true;
           void fileTree?.focus(focused || selectedKey);
-        }}><Icon name="folder" size={18} />Folders</button
+        }}><Icon name="folder" />Folders</button
       >
       <nav aria-label="File location" class="file-breadcrumbs">
         {#if bundleName}<button
             onclick={() => onNavigate?.({ bundle: bundleName, path: "" })}
             aria-current={!path && !documentOpen ? "location" : undefined}>{bundleName}</button
           >{/if}
-        {#each path.split("/").filter(Boolean) as part, index}<Icon name="chevron-right" size={14} /><button
+        {#each path.split("/").filter(Boolean) as part, index}<Icon name="chevron-right" /><button
             onclick={() =>
               onNavigate?.({
                 bundle: bundleName,
@@ -557,7 +555,7 @@
               })}
             aria-current={index === path.split("/").length - 1 && !documentOpen ? "location" : undefined}>{part}</button
           >{/each}
-        {#if documentOpen && file}<Icon name="chevron-right" size={14} /><span aria-current="location"
+        {#if documentOpen && file}<Icon name="chevron-right" /><span aria-current="location"
             >{file.split("/").at(-1)}</span
           >{/if}
       </nav>
@@ -565,11 +563,11 @@
     </div>
     <p class="sr-only" role="status">{notice}</p>
     {#if git}<section class="bundle-git" aria-label={`Git for ${bundleName}`}>
-        {#if git.error}<span role="alert">Git could not be read: {git.error}</span>
+        {#if git.error}<ErrorBlock title="Git could not be read" error={git.error} />
         {:else}<span
             >{git.uncommitted === null || git.uncommitted === undefined
-              ? "Uncommitted files: unknown, akm could not list the changes."
-              : `${git.uncommitted} ${git.uncommitted === 1 ? "file" : "files"} uncommitted`}</span
+              ? "akm could not list the files to commit"
+              : `${plural(git.uncommitted, "file")} not committed`}</span
           ><button
             class="btn btn-secondary"
             aria-disabled={committing ? "true" : undefined}
@@ -584,17 +582,13 @@
           >{/if}
         {#if commitFailure}<span role="alert">The commit failed: {commitFailure}</span>{/if}
       </section>{/if}
-    {#if failure}<p class="notice notice-warn files-failure" role="alert">{failure}</p>{/if}
+    {#if failure}<div class="files-failure"><ErrorBlock title="That did not work" error={failure} /></div>{/if}
     <div class="files-content" bind:this={contentPane}>
       {#if locationError}<section class="folder-content">
-          <h1>Files</h1>
-          <p role="status">{locationError}</p>
-          <p>
-            {names.length
-              ? "Choose an enabled bundle in the tree, or check your bundle settings."
-              : "Add or enable a bundle to browse its folders and files."}
-          </p>
-          <a href={appHref("/settings/bundles")}>Bundle settings</a>
+          <PageHeader level={2} title="Files" />
+          <ErrorBlock title="This folder could not open" error={locationError}
+            ><a class="btn btn-secondary" href={appHref("/settings/bundles")}>Open Bundles and index</a></ErrorBlock
+          >
         </section>
       {:else if documentOpen}{@render children?.({
           selectedFile,
@@ -603,30 +597,33 @@
           error: tree.errors.get(key),
         })}
       {:else if !bundleName}<section class="folder-content">
-          <h1>Files</h1>
-          <p>Select a bundle to browse its folders.</p>
+          <PageHeader level={2} title="Files" />
+          <Empty text="Select a bundle to see its folders." />
         </section>
       {:else if tree.errors.has(key)}<section class="folder-content">
-          <p role="alert">{tree.errors.get(key)}</p>
-          <button class="btn-secondary" onclick={() => tree.load(bundleName, path, true)}>Retry folder</button>
+          <PageHeader level={2} title={path.split("/").at(-1) || bundleName} />
+          <ErrorBlock
+            title="The folder could not load"
+            error={tree.errors.get(key)}
+            retry={() => tree.load(bundleName, path, true)}
+          />
         </section>
-      {:else if !listing}<p class="folder-content" role="status">Loading folder…</p>
+      {:else if !listing}<div class="folder-content"><Loading label="Loading the folder…" rows={8} /></div>
       {:else}<section class="folder-content" aria-label="Folder contents" aria-busy={tree.loading.has(key)}>
-          <div class="folder-heading">
-            <div>
-              <h1>{path.split("/").at(-1) || bundleName}</h1>
-              <p class="muted small">
-                {visibleEntries.length}{filter ? ` of ${listing?.entries.length ?? 0}` : ""} items
-              </p>
-            </div>
-            <div class="folder-tools">
-              <button class="quiet" onclick={() => onSearch?.(bundleName)}
-                ><Icon name="search" size={16} />Search this bundle</button
+          <PageHeader level={2} title={path.split("/").at(-1) || bundleName}>
+            {#snippet actions()}
+              <button class="btn-quiet" onclick={() => onSearch?.(bundleName)}
+                ><Icon name="search" />Search this bundle</button
               ><label class="folder-filter">Filter this folder<input type="search" bind:value={filter} /></label>
-            </div>
-          </div>
+            {/snippet}
+            <span
+              >{filter
+                ? `${visibleEntries.length} of ${plural(listing.entries.length, "item")}`
+                : plural(visibleEntries.length, "item")}</span
+            >
+          </PageHeader>
           {#if listing && !listing.indexAvailable}<p class="notice">
-              The index is unavailable. Files are listed, but asset identities cannot be checked.
+              The search index could not be read, so akm cannot say which files are assets.
             </p>{/if}
           <div class="folder-new">
             <button
@@ -634,7 +631,7 @@
               aria-disabled={newFile?.allowed ? undefined : "true"}
               aria-describedby={newFile?.allowed ? undefined : "new-file-reason"}
               onclick={() => newFile?.allowed && startCreate("new-file", bundleName, path)}
-              ><Icon name="plus" size={16} />{newFileLabel(newFile)}</button
+              ><Icon name="plus" />{newFileLabel(newFile)}</button
             ><button
               class="btn btn-secondary"
               aria-disabled={newPlace?.allowed ? undefined : "true"}
@@ -665,6 +662,7 @@
             </form>
           {/if}
           <table class="folder-table" class:with-status={showStatus}>
+            <caption>Files in {path.split("/").at(-1) || bundleName}</caption>
             <thead
               ><tr
                 ><th>Name</th><th>Kind</th><th class="num">Size</th><th>Modified</th>{#if showStatus}<th>Status</th
@@ -709,36 +707,33 @@
                           }}
                           onblur={() => (renaming = null)}
                         />{:else}<button class="file-link" onclick={() => open(bundleName, entry)}
-                          ><Icon name={entry.kind === "directory" ? "folder" : "file"} size={16} /><span
-                            >{entry.name}</span
-                          >{#if entry.symlink}<Icon name="external" size={14} />{/if}</button
+                          ><Icon name={entry.kind === "directory" ? "folder" : "file"} /><span>{entry.name}</span
+                          >{#if entry.symlink}<Icon name="external" />{/if}</button
                         >{/if}
                     </div>
-                  </td><td>{entryKind(entry)}</td><td class="num">{sizeText(entry.size)}</td><td
-                    class="modified"
-                    title={entry.modified ? new Date(entry.modified).toLocaleString() : undefined}
-                    >{modifiedShort(entry.modified)}</td
+                  </td><td>{entryKind(entry)}</td><td class="num">{bytes(entry.size)}</td><td class="modified"
+                    >{#if entry.modified}<Time value={entry.modified} />{/if}</td
                   >{#if showStatus}<td class="entry-status"
-                      >{#if entry.unavailable}Unavailable{:else if entry.kind !== "directory"}{#if !listing?.indexAvailable}Not
+                      >{#if entry.unavailable}Not available{:else if entry.kind !== "directory"}{#if !listing?.indexAvailable}Not
                           checked{:else if entry.assets.length > 1}{entry.assets.length} assets{:else if !entry.assets.length}Not
                           indexed{:else}<span class="sr-only">Indexed</span>{/if}{/if}</td
                     >{/if}<td class="row-actions"
                     ><button
-                      class="quiet"
+                      class="btn-quiet"
                       aria-haspopup="menu"
                       aria-label={`Actions for ${entry.name}`}
                       title={`Actions for ${entry.name}`}
                       onclick={(event) =>
                         openMenu({ bundle: bundleName, ...entry }, null, event.currentTarget as HTMLElement)}
-                      ><Icon name="more" size={16} /></button
+                      ><Icon name="more" /></button
                     ></td
                   ></tr
                 >{/each}
             </tbody>
           </table>
-          {#if !visibleEntries.length}<p class="muted">
-              {filter ? "No files match this filter." : "This folder is empty."}
-            </p>{/if}
+          {#if !visibleEntries.length}<Empty
+              text={filter ? "No files match this filter." : "This folder is empty."}
+            />{/if}
         </section>{/if}
     </div>
   </div>
@@ -856,25 +851,6 @@
     padding: var(--space-5) var(--space-5);
     margin: 0;
   }
-  .folder-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    margin-bottom: var(--space-5);
-  }
-  .folder-heading h1 {
-    font-size: var(--text-l);
-    margin: 0;
-  }
-  .folder-heading p {
-    margin: var(--space-1) 0 0;
-  }
-  .folder-tools {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
   /* The filter's name is shown: before the field, and above it where the tools stack on a phone. */
   .folder-filter {
     display: flex;
@@ -884,12 +860,9 @@
     font-size: var(--text-s);
     white-space: nowrap;
   }
-  .folder-heading input {
-    flex: none;
+  .folder-filter input {
     max-width: 200px;
     min-width: 0;
-    height: var(--control-height, 40px);
-    font-size: var(--text-s);
   }
   .folder-table {
     width: 100%;
@@ -899,10 +872,6 @@
     width: 40%;
   }
   .folder-table .modified {
-    white-space: nowrap;
-  }
-  .folder-table .num {
-    text-align: right;
     white-space: nowrap;
   }
   .folder-table .row-actions {
@@ -1008,27 +977,8 @@
   .entry-status {
     color: var(--muted);
   }
-  .quiet {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1) var(--space-2);
-    border: 0;
-    background: none;
-    font-size: var(--text-s);
-    font-weight: var(--weight-medium);
-    color: var(--text);
-    white-space: nowrap;
-  }
   .mobile-control {
     display: none;
-  }
-  @media (width < 64rem) {
-    .folder-tools {
-      flex-direction: column;
-      align-items: end;
-      gap: var(--space-1);
-    }
   }
   @media (width < 48rem) {
     .files-workspace {
@@ -1056,7 +1006,7 @@
       padding: var(--space-2) var(--space-4);
     }
     .file-breadcrumbs button {
-      min-height: var(--control-height, 44px);
+      min-height: var(--control-height);
     }
     /* Beside Folders and before the actions, as in the markup: wide enough that the actions take the next line. */
     .file-breadcrumbs {
@@ -1065,23 +1015,11 @@
     .folder-content {
       padding: var(--space-5) var(--space-4);
     }
-    .folder-heading {
-      flex-wrap: wrap;
-      gap: var(--space-4);
-    }
-    .folder-tools {
-      width: 100%;
-      align-items: stretch;
-    }
-    .folder-tools .quiet {
-      align-self: start;
-      padding-inline: 0;
-    }
     .folder-filter {
       display: grid;
       gap: var(--space-1);
     }
-    .folder-heading input {
+    .folder-filter input {
       max-width: none;
       width: 100%;
     }
