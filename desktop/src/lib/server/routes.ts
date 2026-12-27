@@ -387,6 +387,7 @@ export const routes = [
     },
   ),
   post("/api/bundles/commit", body(bundles.commit, ["bundle", "message", "push"], "bundle commit")),
+  post("/api/bundles/push", body(bundles.push, ["bundle"], "bundle push")),
   post("/api/assets/update-moved-links", body(assets.updateMovedLinks, ["bundle"], "moved links")),
   post("/api/asset/save", body(documents.save, ["ref", "content", "revision"], "document save"), { limit: "document" }),
   post("/api/asset/retire", body(documents.retire, ["ref", "revision"], "document retire")),

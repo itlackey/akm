@@ -98,6 +98,34 @@ test("a failure Desktop knows is said in its own words with akm's text kept, and
   assert.equal(explain(null).message, "No reason was given.");
 });
 
+test("why commits were not pushed is a sentence, with git's whole text kept", () => {
+  const bundle = 'Git bundle "notes" (/work/notes)';
+  for (const [text, message] of [
+    [
+      `not pushed: ${bundle}: could not fetch origin; nothing pulled. fatal: '/gone.git'`,
+      /^origin could not be reached/,
+    ],
+    [
+      "git push failed: ssh: connect to host git.example port 22\nfatal: Could not read",
+      /^origin could not be reached/,
+    ],
+    ["git push failed: unknown error", /^origin could not be reached/],
+    ["git push failed: fatal: could not read Username for 'https://git.example'", /^origin refused access/],
+    ["git push failed: [rejected] (fetch first)", /^origin has newer commits/],
+    ["git push failed: [remote rejected] (pre-receive hook declined)", /^Git could not push the commits/],
+    ["not pushed: topic is not on origin", /^origin has no branch “topic” yet/],
+    [
+      `not pushed: ${bundle}: merging the upstream conflicts in knowledge/a.md; the branch was left where it was.`,
+      /^Newer commits on origin conflict with yours in knowledge\/a\.md\./,
+    ],
+    [`not pushed: ${bundle}: HEAD is detached; check out a branch`, /^Git could not push the commits/],
+  ]) {
+    const said = explain(new Error(text));
+    assert.match(said.message, message);
+    assert.equal(said.original, text);
+  }
+});
+
 test("what a form got wrong names the field, and says what to type", () => {
   const said = (text) => {
     const { about, message } = explain(new Error(text));

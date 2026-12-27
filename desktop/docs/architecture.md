@@ -167,7 +167,9 @@ the app stops the child server. Navigation never resizes its window.
   picker; `FileMenu` is the one menu (right-click, the menu key, the row's button), built from
   AKM's verdicts; `FileDialog` asks once for a move, a copy, a drop or a delete. Drag has a
   keyboard form in Move to…. A rename is inline. `CreateAsset` is the one form that makes an asset.
-  `CommitDialog` lists what `bundles.status` says a commit would take, read as it opens.
+  `BundleChanges` is the one Commit or Push button, in Files and on the page of an asset. `CommitDialog` lists what
+  `bundles.status` says a commit would take, read as it opens. Push calls `bundles.push`; `PushFailed` is the one place
+  that says why commits stay here, after a commit and after a push.
 - The properties block reads the file's frontmatter through `documents.frontmatter`, and the editor's
   fields apply changes through `documents.applyFrontmatter`. A field makes the draft unsaved on its first
   keystroke; the change is sent a moment later, one request at a time, and only the frontmatter is taken
