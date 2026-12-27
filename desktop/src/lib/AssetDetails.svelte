@@ -8,6 +8,7 @@
   import { appHref } from "./client";
   import { agentLabel, nameTitle, plural } from "./format";
   import type { AssetRead, Improvement } from "./library-model";
+  import { changeSource } from "./review-model";
   import Icon from "./Icon.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
@@ -76,8 +77,8 @@
           <a class="what" href={appHref("/review/" + encodeURIComponent(proposal.id))}
             >{decision(proposal.status === "pending" ? "pending" : proposal.outcome)}</a
           ><span class="when"
-            >{#if proposal.decidedAt}<Time value={proposal.decidedAt} />{/if}
-            from {proposal.source}</span
+            >{#if proposal.decidedAt}<Time value={proposal.decidedAt} />,{/if}
+            {changeSource(proposal)}</span
           >
         </li>{/each}
     </ul>

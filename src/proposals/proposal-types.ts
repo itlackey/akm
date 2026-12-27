@@ -400,6 +400,11 @@ const PROCEDURAL_GATE_REASONS: ReadonlySet<string> = new Set([
   ASSET_MISSING_GATE_REASON,
 ]);
 
+/** A change a person made themselves and that applied at once: the typed fix of `akm feedback`, or an archive by hand. */
+export function isOwnChange(proposal: Pick<Proposal, "gateDecision">): boolean {
+  return ["manual-fix", "manual-retire"].includes(proposal.gateDecision?.reason ?? "");
+}
+
 /**
  * A rejection nobody judged on its content (stale target, expiry, orphan
  * purge). The "previously rejected" prompt context and the accept-rate metric

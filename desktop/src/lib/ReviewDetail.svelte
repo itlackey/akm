@@ -6,16 +6,18 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { appHref, title } from "./client";
+  import { ApiError, appHref, title } from "./client";
   import Diff from "./Diff.svelte";
   import { age, exactDate, percent, plural } from "./format";
   import ReviewEvidence from "./ReviewEvidence.svelte";
   import {
     activityReturn,
+    changeSource,
+    conceptLocation,
+    outOfDate,
     proposalHref,
     proposalReason,
     record,
-    refParts,
     rows,
     text,
     type ReviewProposal,
@@ -60,7 +62,6 @@
     scroller?: HTMLElement | undefined;
   } = $props();
 
-  const target = $derived(refParts(proposal?.ref ?? ""));
   const pending = $derived(proposal?.status === "pending");
   const happened = $derived(proposal?.status === "accepted" || proposal?.status === "reverted");
   const review = $derived(record(proposal?.review));
@@ -71,11 +72,21 @@
       : detail?.diff?.isNew
         ? ["Adds", "Added"]
         : ["Updates", "Updated"];
-    return happened ? past : pending ? now : "For";
+    return happened ? past : pending ? now : `Would have ${past.toLowerCase()}`;
   });
-  const joined = $derived(verb === "Adds" || verb === "Added" ? "to" : "in");
   /** A new asset exists once it is accepted; an archived one no longer does. */
   const exists = $derived(proposal?.isRetire ? pending : !detail?.diff?.isNew || proposal?.status === "accepted");
+  const stale = $derived(detail && outOfDate(detail));
+  const target = $derived(
+    proposal
+      ? `ref=${encodeURIComponent(proposal.ref)}&returnTo=${encodeURIComponent(proposalHref(proposal.id, query))}`
+      : "",
+  );
+  const assetHref = $derived(appHref(`/library/asset?${target}`));
+  // The file of an env or secret is edited on its own page.
+  const editHref = $derived(
+    ["env", "secret"].includes(proposal?.type ?? "") ? assetHref : appHref(`/library/edit?${target}`),
+  );
   const outcome = $derived(
     ({ accepted: "Accepted", rejected: "Rejected", reverted: "Reverted" } as Record<string, string>)[
       proposal?.status ?? ""
@@ -121,32 +132,46 @@
   bind:heading
 >
   {#if detail && proposal}
+    <span>{conceptLocation(proposal.ref, proposal.type)}</span>
     <span
       >{verb}
-      {#if exists}<a
-          href={appHref(
-            `/library/asset?ref=${encodeURIComponent(proposal.ref)}&returnTo=${encodeURIComponent(proposalHref(proposal.id, query))}`,
-          )}>{target.asset}</a
-        >{:else}{target.asset}{/if}{#if target.bundle}{" "}{joined} {target.bundle}{/if}</span
+      {#if exists}<a href={assetHref}>the asset</a>{:else}the asset{/if}</span
     >
     {#if outcome}<span>{outcome}{decider}, <Time value={text(review.decidedAt ?? proposal.updatedAt, "")} /></span>{/if}
-    <span>From {proposal.source}</span>
+    <span>{changeSource(proposal)}</span>
     {#if pending}<span title={exactDate(proposal.waitingSince)}>Waiting {waited}</span>
       {#if typeof proposal.confidence === "number"}<span>Confidence {percent(proposal.confidence)}</span>{/if}
-      {#if validation.ok === true}<span>Checks passed</span>{/if}{/if}
+      {#if stale}<span class="badge" data-tone="warn">Out of date</span>
+      {:else if validation.ok === true}<span>Format checks passed</span>{/if}{/if}
   {:else}&nbsp;{/if}
 </PageHeader>
 
 <div class="review-scroll" bind:this={scroller}>
   {@render failure?.()}
-  {#if error}<ErrorBlock title="This change could not open" {error} {retry} />
+  {#if error}<ErrorBlock
+      title="This change could not open"
+      {error}
+      {...error instanceof ApiError && error.code === "PROPOSAL_NOT_FOUND" ? {} : { retry }}
+    />
   {:else if !detail || !proposal}<Loading label="Loading the suggested change…" rows={8} />
   {:else}
-    {#if validation.ok === false}<Notice tone="warn" title="This change did not pass its checks.">
+    {#if validation.ok === false}<Notice tone="warn" title="This change did not pass the format checks.">
         {#if errors.length}<ul>
             {#each errors as finding}<li>{text(finding.message)}</li>{/each}
           </ul>{/if}
       </Notice>{/if}
+    {#if stale}<Notice tone="warn" title="This change is out of date.">
+        <p id="out-of-date" data-stale tabindex="-1">
+          {stale.why}
+          {#if stale.edit}<a href={editHref}>Edit the asset</a>, or reject the change.{:else}Reject the change.{/if}
+        </p>
+      </Notice>{/if}
+    {#if proposal.status === "reverted" && !proposal.isRetire && !detail.diff?.isNew}<p class="undo">
+        The asset got its previous version back. To use this text after all, <a href={editHref}>edit the asset</a>.
+      </p>{/if}
+    {#if proposal.status === "accepted" && detail.diff?.isNew}<p class="undo">
+        To undo it, <a href={assetHref}>archive the asset</a>.
+      </p>{/if}
     {#if noop}<Notice tone="warn"><p>This change is already in the asset. You can reject it.</p></Notice>{/if}
     {#if searches.length}<Notice tone="warn" title="Some searches may stop finding this.">
         <p>{searches.join(", and ")}.</p>
@@ -191,6 +216,9 @@
   }
   .review-scroll :global(section > h3) {
     margin-block: 0 var(--space-1);
+  }
+  .undo {
+    margin: 0;
   }
   .reason {
     max-inline-size: 72ch;

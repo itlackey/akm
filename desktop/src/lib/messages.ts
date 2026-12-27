@@ -40,7 +40,14 @@ const byCode: Record<string, Said> = {
     action: "Open Connections",
   },
   ASSET_CONTENT_CHANGED: { message: "This asset was changed somewhere else after you opened it." },
-  PROPOSAL_STALE: { message: "The asset was changed after this change was suggested." },
+  PROPOSAL_STALE: {
+    message: "The asset was changed after this change was suggested. Edit the asset, or reject the change.",
+  },
+  PROPOSAL_NOT_FOUND: {
+    message: "This change no longer exists.",
+    href: "/review",
+    action: "All suggested changes",
+  },
   PROPOSAL_NOT_PENDING: { message: "This suggested change was already decided." },
 };
 const byText: Array<[RegExp, Said]> = [
