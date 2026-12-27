@@ -43,8 +43,11 @@ p{margin:0}
 .error{color:var(--fail)}
 button{margin-block-start:var(--space-3)}`;
 
-function loginForm(up: string, error: boolean): string {
-  return `<!doctype html><html lang="en" id="akm-web"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Log in · AKM Desktop</title><style>${loginStyle}</style><main><p class="brand">akm<span aria-hidden="true">.</span></p><h1>Log in</h1><form method="post" action="${up}api/session"><label for="secret">Access secret</label><input type="password" name="secret" id="secret" autocomplete="current-password" autofocus required aria-describedby="${error ? "error " : ""}hint"${error ? ' aria-invalid="true"' : ""}>${error ? '<p class="error" id="error" role="alert">That secret is not correct.</p>' : ""}<p class="hint" id="hint">Set by the person who started akm-web, usually as <code>AKM_WEB_SECRET</code>.</p><button type="submit">Log in</button></form></main></html>`;
+const attribute = (value: string) => value.replace(/[&"<]/g, (character) => `&#${character.charCodeAt(0)};`);
+
+/** `to` is the address the form stands at and comes back to; `ended` says why it is there when there was a session. */
+function loginForm(up: string, to: string, { error = false, ended = false } = {}): string {
+  return `<!doctype html><html lang="en" id="akm-web"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Log in · AKM Desktop</title><style>${loginStyle}</style><main><p class="brand">akm<span aria-hidden="true">.</span></p><h1>Log in</h1>${ended ? "<p>You were logged out.</p>" : ""}<form method="post" action="${up}api/session"><input type="hidden" name="to" value="${attribute(to)}"><label for="secret">Access secret</label><input type="password" name="secret" id="secret" autocomplete="current-password" autofocus required aria-describedby="${error ? "error " : ""}hint"${error ? ' aria-invalid="true"' : ""}>${error ? '<p class="error" id="error" role="alert">That secret is not correct.</p>' : ""}<p class="hint" id="hint">Set by the person who started akm-web, usually as <code>AKM_WEB_SECRET</code>.</p><button type="submit">Log in</button></form></main></html>`;
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
@@ -130,9 +133,12 @@ export const handle: Handle = async ({ event, resolve }) => {
       return refuse(415, "UNSUPPORTED_MEDIA_TYPE", "The login form is sent as application/x-www-form-urlencoded.");
     const body = await event.request.text();
     if (body.length > 4096) return refuse(413, "PAYLOAD_TOO_LARGE", "The login form is too large.");
-    if (sameSecret(new URLSearchParams(body).get("secret"), secret))
-      return redirect("../", { "Set-Cookie": cookie(startSession()) });
-    return html(loginForm(up, true), 401);
+    const form = new URLSearchParams(body);
+    // Only the path and the query of an address count, and they are read from the site's root: it leads nowhere else.
+    const back = URL.parse(form.get("to") ?? "", origin);
+    const to = back ? back.pathname + back.search : "/";
+    if (sameSecret(form.get("secret"), secret)) return redirect(`..${to}`, { "Set-Cookie": cookie(startSession()) });
+    return html(loginForm(up, to, { error: true }), 401);
   }
 
   const bearer = /^Bearer (.+)$/i.exec(headers.get("authorization") ?? "")?.[1];
@@ -144,7 +150,8 @@ export const handle: Handle = async ({ event, resolve }) => {
       ["GET", "HEAD"].includes(method) &&
       !path.startsWith("/api/") &&
       (headers.get("accept") ?? "").includes("text/html");
-    if (navigation && !byHeader) return html(loginForm(up, false), 401);
+    if (navigation && !byHeader)
+      return html(loginForm(up, path === "/" ? path : path + event.url.search, { ended: Boolean(sessionId) }), 401);
     return refuse(401, "UNAUTHORIZED", "Missing or invalid application session.");
   }
   if (!writeOriginOk) return originDenied();

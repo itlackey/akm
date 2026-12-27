@@ -8,7 +8,7 @@
   import { onMount, tick, type Snippet } from "svelte";
   import { afterNavigate, beforeNavigate } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, apiPost, type GetResult, appHref, appPath, hosted, setCookieSession } from "../lib/client";
+  import { api, apiPost, type GetResult, appHref, appPath, hosted, watchSession } from "../lib/client";
   import { hasStoredDrafts, hasUnsaved } from "../lib/drafts";
   import Icon from "../lib/Icon.svelte";
   import { navigate } from "../lib/navigation";
@@ -50,6 +50,9 @@
   let session = $state(false);
   let main: HTMLElement;
   let pending = $state<{ href: string; delta?: number; discards: string } | null>(null);
+  /** What becomes of the text that is not saved, once the session has ended. */
+  let loggedOut = $state("");
+  let leaving = false;
   let approved = "";
 
   const path = $derived(appPath(page.url.pathname));
@@ -83,6 +86,7 @@
       .filter(Boolean)
       .join(" ");
   beforeNavigate((navigation) => {
+    if (leaving) return;
     if (approved && navigation.to?.url.href === approved) {
       approved = "";
       return;
@@ -162,12 +166,24 @@
       !hosted &&
         api("/session").then((value) => {
           session = value.session;
-          setCookieSession(value.session);
+          // Later, because a form that is being saved counts as unsaved again once the failure has reached it.
+          watchSession(value.session ? () => setTimeout(sessionEnded) : null);
         }),
     ]);
     if (bundles.status === "rejected") error = bundles.reason;
     else ready = true;
     void refreshPending();
+  }
+  /** The login form stands at every address, and comes back to it. */
+  function logIn() {
+    leaving = true;
+    location.reload();
+  }
+  function sessionEnded() {
+    if (editing && hasUnsaved() && hasStoredDrafts()) loggedOut = "Your draft is kept.";
+    else if (hasUnsaved() || discards(undefined))
+      loggedOut = "What you have not saved is lost when you log in. Copy it first.";
+    else if (!leaving) logIn();
   }
   async function logout() {
     try {
@@ -208,7 +224,7 @@
     }
   }
   function unload(event: BeforeUnloadEvent) {
-    if (hasUnsaved() || hasStoredDrafts() || discards(undefined)) {
+    if (!leaving && (hasUnsaved() || hasStoredDrafts() || discards(undefined))) {
       event.preventDefault();
       event.returnValue = "";
     }
@@ -316,6 +332,14 @@
   </footer>
   <Toasts />
 </div>
+<ConfirmDialog
+  bind:open={() => loggedOut !== "", (open) => !open && (loggedOut = "")}
+  title="You were logged out"
+  confirm="Log in"
+  onconfirm={logIn}
+>
+  <p>{loggedOut}</p>
+</ConfirmDialog>
 <ConfirmDialog
   bind:open={() => pending !== null, (open) => !open && (pending = null)}
   title={pending?.discards ? "Discard unsaved changes?" : "Leave this draft?"}

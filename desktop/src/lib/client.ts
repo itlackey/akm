@@ -57,16 +57,10 @@ async function request(path: string, options: RequestOptions): Promise<Response>
 }
 
 // True for a person logged in with a session cookie (the layout asks `GET /api/session`). When that session ends, a 401
-// means the login form is due: one reload shows it. Under the header (Desktop, a proxy) a 401 is only an error.
-let cookieSession = false;
-export function setCookieSession(on: boolean) {
-  cookieSession = on;
-}
-/** A failed response: reloads (once, whatever the number of calls in flight) when the person's session has ended. */
-export function sessionEnded(status: number) {
-  if (status !== 401 || !cookieSession) return;
-  cookieSession = false;
-  location.reload();
+// means the login form is due, and `ended` shows the way to it. Under the header (Desktop, a proxy) a 401 is only an error.
+let onSessionEnd: (() => void) | null = null;
+export function watchSession(ended: (() => void) | null) {
+  onSessionEnd = ended;
 }
 type Method = "GET" | "POST";
 type Route = (typeof routes)[number];
@@ -105,7 +99,10 @@ export function apiPost(path: string, body: unknown): Promise<unknown> {
 }
 
 async function readResponse(response: Response, path: string): Promise<unknown> {
-  if (!response.ok) sessionEnded(response.status);
+  if (response.status === 401 && onSessionEnd) {
+    onSessionEnd();
+    throw new ApiError("You were logged out.", "", 401);
+  }
   let payload: unknown;
   try {
     payload = await response.json();

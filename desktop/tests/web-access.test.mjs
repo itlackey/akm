@@ -185,6 +185,7 @@ test("the login form, the session cookie and logout", async (t) => {
   assert.ok(!form1.text.includes(app.secret), "and never what it is");
   const nested = await app.request("/settings/bundles", { headers: { Accept: "text/html" } });
   assert.match(nested.text, /action="\.\.\/api\/session"/, "the form posts back to the site root from a nested route");
+  assert.doesNotMatch(form1.text, /You were logged out/, "nobody was logged in");
   const api = await app.request("/api/meta", { headers: { Accept: "text/html" } });
   assert.equal(api.status, 401, "an API request never gets HTML");
   assert.equal(api.json().code, "UNAUTHORIZED");
@@ -231,6 +232,26 @@ test("the login form, the session cookie and logout", async (t) => {
   const right = await app.login();
   assert.equal(right.status, 303);
   assert.equal(right.headers.location, "../", "redirects are relative");
+
+  // The form comes back to the address it stands at, also after a wrong secret, and never leads to another site.
+  const inPlace = await app.request('/library/search?q="a"&ref=b', { headers: { Accept: "text/html" } });
+  const address = "/library/search?q=%22a%22&ref=b";
+  assert.ok(inPlace.text.includes(`name="to" value="${address.replace("&", "&#38;")}"`), inPlace.text);
+  const goTo = (to, secret = app.secret) =>
+    app.request("/api/session", {
+      method: "POST",
+      headers: { Origin: app.origin, "Content-Type": FORM },
+      body: form({ secret, to }),
+    });
+  assert.ok((await goTo(address, "wrong")).text.includes("q=%22a%22&#38;ref=b"));
+  assert.equal((await goTo(address)).headers.location, `..${address}`);
+  for (const [to, location] of [
+    ["https://evil.example/x", "../x"],
+    ["//evil.example", "../"],
+    ["http://[", "../"],
+    ["/a\r\nSet-Cookie: x=1", "../aSet-Cookie:%20x=1"],
+  ])
+    assert.equal((await goTo(to)).headers.location, location);
   const setCookie = right.headers["set-cookie"][0];
   assert.match(setCookie, new RegExp(`^akm_desktop_session_${app.port}=[\\w-]{40,};`));
   assert.match(setCookie, /; HttpOnly; SameSite=Strict$/);
@@ -254,6 +275,8 @@ test("the login form, the session cookie and logout", async (t) => {
   assert.equal(out.status, 200);
   assert.match(out.headers["set-cookie"][0], /Max-Age=0/);
   assert.equal((await app.request("/api/session", { headers: { Cookie: cookie } })).status, 401, "the session is gone");
+  const again = await app.request("/", { headers: { Cookie: cookie, Accept: "text/html" } });
+  assert.match(again.text, /You were logged out\./, "a session that ended is why the form is there");
 });
 
 test("a restart ends sessions; two instances do not share them", async (t) => {
