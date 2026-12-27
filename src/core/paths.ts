@@ -26,6 +26,11 @@ export function withSetupBundleDir<T>(dir: string, run: () => T): T {
   return setupBundleDir.run(dir, run);
 }
 
+/** `~` and `~/notes` as a shell reads them, for a path that came from a form or in quotes. Anything else is returned as it is. */
+export function expandHome(p: string): string {
+  return /^~(?=$|[\\/])/.test(p) ? path.join(os.homedir(), p.slice(1)) : p;
+}
+
 export function getBundleDirOverride(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.AKM_BUNDLE_DIR?.trim() || (env === process.env ? setupBundleDir.getStore() : undefined);
 }
