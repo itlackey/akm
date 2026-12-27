@@ -6,9 +6,9 @@
 
 <script lang="ts">
   import { untrack } from "svelte";
-  import { apiPost } from "./client";
+  import { ApiError, apiPost } from "./client";
   import { navigate } from "./navigation";
-  import { assetTypes, createSensitiveHref, parentPath } from "./library-files-model";
+  import { assetTypes, createSensitiveHref, nameProblem, parentPath } from "./library-files-model";
   import type { Bundle } from "./types";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import Field from "./ui/Field.svelte";
@@ -17,7 +17,7 @@
     bundle,
     folder,
     type = "knowledge",
-    name = "",
+    topic = "",
     onCreated,
     onCancel,
   }: {
@@ -27,7 +27,8 @@
     /** The folder the person is in, and what akm keeps there (`type`, null for files of no type). Left out: akm's own folder for the type. */
     folder?: string;
     type?: string | null;
-    name?: string;
+    /** The words the person searched for: the title of the new asset, and its name as a file name. */
+    topic?: string;
     onCreated: (created: { bundle: string; folder: string; file: string; ref: string | null }) => void;
     onCancel: () => void;
   } = $props();
@@ -37,12 +38,28 @@
   const types = assetTypes.some((entry) => entry.type === here.type)
     ? assetTypes
     : [...assetTypes, { type: here.type, label: here.type === plainFile ? "Plain file" : here.type }];
+  const suggested = untrack(() =>
+    topic
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-|-$/g, ""),
+  );
   let open = $state(true),
     chosenBundle = $state(here.bundle),
     // A bundle's own top folder takes any file, and what a person makes there is most often knowledge.
     chosenType = $state(here.type === plainFile && !here.folder ? "knowledge" : here.type),
-    chosenName = $state(untrack(() => name)),
-    asked = $state(false);
+    chosenName = $state(suggested),
+    asked = $state(false),
+    taken = $state("");
+  const place = $derived([chosenBundle, chosenType, chosenName].join("\n"));
+  const problem = $derived.by(() => {
+    if (!asked) return "";
+    if (taken === place) return "This name is already used in the folder.";
+    // akm reads what follows it in a ref as a heading.
+    if (chosenName.includes("#")) return "A name cannot contain “#”.";
+    const said = nameProblem(chosenName);
+    return /[/\\]/.test(chosenName) ? `${said} Open the folder in Files first, then create the asset there.` : said;
+  });
   const inFolder = $derived(
     here.folder !== undefined && chosenBundle === here.bundle && chosenType === here.type ? here.folder : undefined,
   );
@@ -51,15 +68,17 @@
 
   async function create() {
     asked = true;
-    if (!chosenName.trim()) return false;
+    if (problem) return false;
     if (isProtected) {
       await navigate(createSensitiveHref(chosenType, chosenBundle, inFolder ?? here.folder ?? "", chosenName.trim()));
       onCancel();
       return;
     }
+    const name = chosenName.trim();
     const made = await apiPost("/documents/create-file", {
       bundle: chosenBundle,
-      name: chosenName.trim(),
+      name,
+      ...(name === suggested ? { title: topic } : {}),
       ...(inFolder !== undefined
         ? { folder: inFolder }
         : // akm keeps scripts in a folder of files and not of documents, so it is named by its folder.
@@ -68,7 +87,11 @@
           : chosenType === plainFile
             ? { folder: "" }
             : { type: chosenType }),
+    }).catch((cause) => {
+      if (!(cause instanceof ApiError && cause.code === "RESOURCE_ALREADY_EXISTS")) throw cause;
+      taken = place;
     });
+    if (!made) return false;
     onCreated({ bundle: made.bundle, folder: parentPath(made.file), file: made.file, ref: made.ref });
   }
 </script>
@@ -82,7 +105,7 @@
   oncancel={onCancel}
 >
   <div class="form">
-    <Field label="Name" error={asked && !chosenName.trim() ? "Enter a name." : ""}>
+    <Field label="Name" error={problem}>
       {#snippet children(field)}<input
           {...field}
           bind:value={chosenName}

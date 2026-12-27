@@ -10,6 +10,8 @@ import {
   directoryKey,
   filesHref,
   followMove,
+  keepEnding,
+  nameProblem,
   parentPath,
   parseFilesHref,
   treeNodes,
@@ -30,6 +32,20 @@ test("file navigation round trips actual paths and canonical refs without derivi
   assert.equal(folder.has("ref"), false);
   assert.equal(folder.has("open"), false);
   assert.equal(parseFilesHref("/library/search?bundle=team"), null);
+});
+
+test("a new name keeps the old ending unless it has its own, and what a name cannot be is said", () => {
+  for (const [given, old, name] of [
+    ["notes", "old.md", "notes.md"],
+    ["notes.txt", "old.md", "notes.txt"],
+    ["Plan v2.0", "old.md", "Plan v2.0.md"],
+    ["LICENSE", "README", "LICENSE"],
+    ["ignore", ".gitignore", "ignore"],
+  ])
+    assert.equal(keepEnding(given, old), name);
+  assert.equal(nameProblem("Backup policy"), "");
+  assert.equal(nameProblem("  "), "Enter a name.");
+  assert.equal(nameProblem("a/b"), "A name cannot contain “/”.");
 });
 
 test("physical breadcrumbs use directory segments, not concept categories", () => {

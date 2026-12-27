@@ -258,7 +258,9 @@
         : active.length
           ? "No assets match these filters."
           : "There are no assets yet."}
-      >{#if asked}<button type="button" class="btn-secondary" onclick={() => onCreate(asked)}>Create asset</button>{/if}
+      >{#if asked || !active.length}<button type="button" class="btn-secondary" onclick={() => onCreate(asked)}
+          >Create asset</button
+        >{/if}
       {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false">Clear filters</a
         >{/if}</Empty
     >
@@ -294,7 +296,10 @@
         total={search.total}
         step={SEARCH_STEP}
         one="asset"
-      />{/if}{/if}
+      />{/if}
+    {#if asked && !choosing}<p class="limit">
+        None of these? <button type="button" class="btn-secondary" onclick={() => onCreate(asked)}>Create asset</button>
+      </p>{/if}{/if}
 </section>
 
 <style>

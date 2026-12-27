@@ -19,7 +19,7 @@ description: Every service with its command
 
 | Service | Owner | Command | Log | When it fails | Contact |
 | --- | --- | --- | --- | --- | --- |
-| Database | Platform | restart the database service | /var/log/database/main.log | Read the first error in the log | platform |
+| [Database](restore-laptop.md) | Platform | restart the database service | /var/log/database/main.log | Read the first error in the log | platform |
 `;
 
 async function session(t, options = {}) {
@@ -73,6 +73,18 @@ test("the search", async (t) => {
     await expect(page.getByText("No assets match “zzqqxx”. Try other words.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Create asset" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Clear filters" })).toHaveCount(0);
+    // Weak matches can hide that the asset is missing, so the way to write it is under them too.
+    await visit("/library/search?q=backup");
+    await results(page).getByRole("button", { name: "Create asset" }).click();
+    await expect(page.getByRole("dialog", { name: "Create asset" }).getByLabel("Name")).toHaveValue("backup");
+    await page.keyboard.press("Escape");
+    await page.route("**/api/search?*", (route) =>
+      route.fulfill({ json: { ok: true, data: { schemaVersion: 1, hits: [], total: 0, warnings: [] } } }),
+    );
+    await visit("/library/search");
+    await expect(results(page).getByText("There are no assets yet.")).toBeVisible();
+    await expect(results(page).getByRole("button", { name: "Create asset" })).toBeVisible();
+    await page.unroute("**/api/search?*");
     await visit("/library/search?q=backup&type=workflow");
     await results(page).getByRole("link", { name: "Clear filters" }).click();
     await expect(rows(page).filter({ hasText: "Restore a laptop" })).toBeVisible();
@@ -194,6 +206,18 @@ test("an asset's page", async (t) => {
     await page.reload();
     await expect(view("Details")).toHaveAttribute("aria-current", "page");
     await expect(page.getByText(server.refs.document, { exact: true })).toBeVisible();
+  });
+
+  await t.test("Related lists the links in the text, both ways, with the assets' titles", async () => {
+    await visit(asset("personal//knowledge/services", "&view=related"));
+    await expect(page.getByRole("heading", { name: "Links to", exact: true })).toBeVisible();
+    const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Restore a laptop" }) });
+    await expect(row).toContainText("Knowledge in personal");
+    await row.getByRole("link").click();
+    await expect(heading(page, "Restore a laptop")).toBeVisible();
+    await view("Related").click();
+    await expect(page.getByRole("heading", { name: "Linked from", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Service table", exact: true })).toBeVisible();
   });
 
   await t.test("History opens a change in the address, and says when a bundle keeps no versions", async () => {

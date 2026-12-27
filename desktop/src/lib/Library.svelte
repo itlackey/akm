@@ -488,10 +488,7 @@
 {#if missing !== null}<CreateAsset
     {bundles}
     bundle={defaultWriteTarget}
-    name={missing
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")}
+    topic={missing}
     onCreated={(created) => {
       missing = null;
       void openCreated(created);

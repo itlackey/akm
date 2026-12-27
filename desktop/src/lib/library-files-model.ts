@@ -98,8 +98,8 @@ export function treeNodes(bundles: string[], listings: Map<string, FileListing>,
 /** Why a new file or folder cannot have this name, for beside the field; "" when it can. */
 export function nameProblem(name: string): string {
   if (!name.trim()) return "Enter a name.";
-  const refused = name.match(/[/\\#]/)?.[0];
-  return refused ? `A name cannot contain ${refused}` : "";
+  const refused = name.match(/[/\\]/)?.[0];
+  return refused ? `A name cannot contain “${refused}”.` : "";
 }
 /** The new name of a file, with the ending it had when none is given: "notes" for "old.md" is "notes.md". */
 export function keepEnding(name: string, old: string): string {

@@ -8,11 +8,12 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { apiPost } from "./client";
   import { explain } from "./messages";
-  import { ancestorPaths, directoryKey, parentPath } from "./library-files-model";
+  import { ancestorPaths, directoryKey, keepEnding, nameProblem, parentPath } from "./library-files-model";
   import type { FileActionResult, FileRequest, TreeNode } from "./library-files-model";
   import { FileTreeState } from "./file-tree-state.svelte";
   import FileTree from "./FileTree.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import Field from "./ui/Field.svelte";
   let {
     request,
     bundles,
@@ -32,6 +33,7 @@
   let open = $state(true),
     destination = $state(untrack(() => request.destination)),
     name = $state(untrack(() => copiesAs?.split("/").at(-1) ?? request.name)),
+    asked = $state(false),
     focused = $state(""),
     picker = $state<HTMLElement>();
   const key = $derived(directoryKey(destination.bundle, destination.path));
@@ -81,6 +83,10 @@
     void tree.load(node.bundle, node.path);
   }
   async function confirm() {
+    asked = true;
+    if (request.kind === "copy" && nameProblem(name)) return false;
+    // A skill copies as its folder; a file keeps its ending, which makes it an asset.
+    const copyName = copiesAs ? name.trim() : keepEnding(name.trim(), request.name);
     const result =
       request.kind === "delete"
         ? await apiPost("/desktop/files/delete", { bundle: request.bundle, path: request.path })
@@ -89,7 +95,7 @@
             from: request.path,
             toBundle: destination.bundle,
             folder: destination.path,
-            name: request.kind === "copy" ? name : request.name,
+            name: request.kind === "copy" ? copyName : request.name,
           });
     onDone(request, result, destination);
   }
@@ -115,9 +121,9 @@
       {unmoved ? "It is in" : "To"}
       <strong>{[destination.bundle, destination.path].filter(Boolean).join("/")}</strong>{unmoved ? " now." : ""}
     </p>
-    {#if request.kind === "copy"}<label class="field"
-        ><span class="field-label">Name of the copy</span><input bind:value={name} /></label
-      >{/if}
+    {#if request.kind === "copy"}<Field label="Name of the copy" error={asked ? nameProblem(name) : ""}>
+        {#snippet children(field)}<input {...field} bind:value={name} required />{/snippet}
+      </Field>{/if}
   {/if}
   {#if refusal && !unmoved}<p class="notice">{explain(refusal).message}</p>{/if}
 </ConfirmDialog>

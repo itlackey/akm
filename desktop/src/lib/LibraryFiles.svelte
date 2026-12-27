@@ -520,7 +520,7 @@
     const asked = creating;
     if (!asked) return;
     folderAsked = true;
-    if (!folderName.trim()) return false;
+    if (nameProblem(folderName)) return false;
     const { bundle, path: parent } = asked,
       name = folderName.trim();
     await apiPost("/desktop/files/folder", { bundle, folder: parent, name });
@@ -783,7 +783,7 @@
   confirm="Create folder"
   onconfirm={createFolder}
 >
-  <Field label="Name" error={folderAsked && !folderName.trim() ? "Enter a name." : ""}>
+  <Field label="Name" error={folderAsked ? nameProblem(folderName) : ""}>
     {#snippet children(field)}<input
         {...field}
         bind:value={folderName}
