@@ -622,7 +622,7 @@ test("Commit names the env and secret files it would put into Git, and lists the
   ]);
 });
 
-test("Edit from a search result: Close and Save return to it, and the message that it was saved offers the commit", async (t) => {
+test("Edit from a search result: Close and Save return to it, and the message and the page offer the commit", async (t) => {
   const { app, page } = await session(t, { git: true });
   const editor = documentEditor(page);
   await go(page, "/library/search?q=laptop");
@@ -652,10 +652,22 @@ test("Edit from a search result: Close and Save return to it, and the message th
   await expect(dialog.getByRole("listitem")).toHaveText(["knowledge/restore-laptop.md Modified"]);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(heading).toBeFocused();
+  // The message goes; the page has the button of Files for as long as something waits.
+  await page.getByRole("button", { name: "Commit 1 file…" }).click();
+  await expect(dialog.getByLabel("Message")).toBeFocused();
+  await page.keyboard.type("Keep it for later");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "1 file committed" })).toBeVisible();
+  await expect(commitButton(page)).toHaveCount(0);
+  await expect(heading).toBeFocused();
+  const { lastCommit } = (await app.call("/api/bundles")).body.data.bundles.find(
+    (entry) => entry.name === "personal",
+  ).git;
+  assert.equal(lastCommit.subject, "Keep it for later", "typing replaced the suggested message");
   // The editor is not left behind in the history.
   await page.goBack();
   await expect(page.getByRole("button", { name: "Save changes", exact: true })).toHaveCount(0);
-  assert.equal(await uncommitted(app, "personal"), 1);
+  assert.equal(await uncommitted(app, "personal"), 0);
 });
 
 test("a folder, a file and an asset that are gone are each said once, with one way on", async (t) => {

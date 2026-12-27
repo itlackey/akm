@@ -20,6 +20,7 @@
   import { nameOpened } from "./state/workspace.svelte";
   import Markdown from "./Markdown.svelte";
   import Icon from "./Icon.svelte";
+  import BundleChanges from "./BundleChanges.svelte";
   import AssetHeader from "./ui/AssetHeader.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -79,7 +80,8 @@
   let copyRequest = $state<FileRequest | null>(null);
   let moreTrigger = $state<HTMLButtonElement>();
   let heading = $state<HTMLElement>();
-  let outlineOpen = $state(false);
+  let outlineOpen = $state(false),
+    loads = $state(0);
   let controller: AbortController | undefined,
     previous = "";
   const query = $derived(page.url.searchParams);
@@ -151,6 +153,7 @@
     controller?.abort();
     controller = new AbortController();
     const { signal } = controller;
+    loads++;
     error = null;
     archiveError = null;
     data = null;
@@ -285,6 +288,12 @@
 </script>
 
 {#snippet menu()}
+  <!-- In Files the button stands above the document. The ID names the bundle before the asset is read. -->
+  {#if mode === "search"}<BundleChanges
+      bundle={data?.location?.bundle ?? ref.split("//")[0]}
+      revision={loads}
+      onDone={() => heading?.focus()}
+    />{/if}
   <MoreMenu id="asset-actions" label="Asset actions" bind:trigger={moreTrigger}>
     {#if mode === "search" && filesHref}<a class="btn" href={appHref(filesHref)}><Icon name="folder" />View in folder</a
       >{/if}

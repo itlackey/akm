@@ -31,6 +31,7 @@
   import { plural } from "./format";
   import { explain } from "./messages";
   import { showToast } from "./state/toasts.svelte";
+  import { refreshBundles } from "./state/workspace.svelte";
   import { navigate } from "./navigation";
   let {
     route = "/search",
@@ -530,7 +531,7 @@
     changes={committing}
     onDone={() => {
       committing = null;
-      changed();
+      void refreshBundles().catch(() => undefined);
     }}
     onCancel={() => (committing = null)}
   />{/if}
