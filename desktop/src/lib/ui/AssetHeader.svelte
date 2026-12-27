@@ -72,8 +72,8 @@
   /* On its own line above the other facts, and in the text colour: it is the asset's own words. */
   p {
     flex: 0 0 100%;
-    max-inline-size: 76ch;
     margin: 0;
+    padding-inline-end: max(0px, 100% - 76ch);
     color: var(--text);
     overflow-wrap: anywhere;
   }
