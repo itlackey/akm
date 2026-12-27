@@ -127,7 +127,7 @@
         <button type="button" class="btn-secondary" onclick={findSimilar}><Icon name="search" />Find similar</button>
       </div>{/if}
   {:else if !similar.available}<Empty text="akm cannot compare this asset yet. Its text is not in the semantic index."
-      ><a href={appHref("/settings/config?section=embedding-settings")}>Open Embeddings</a></Empty
+      ><a href={appHref("/settings/config?section=search-settings")}>Set up semantic search</a></Empty
     >
   {:else}<label
       >Look in<select bind:value={scope} onchange={findSimilar}

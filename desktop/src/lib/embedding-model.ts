@@ -48,10 +48,16 @@ export function embeddingDraft(block: EmbeddingBlock | undefined): EmbeddingDraf
   return { source: embeddingSource(block), model: block?.model ?? "", endpoint: block?.endpoint ?? "", apiKey: "" };
 }
 
-/** What stops a draft being sent, by field: `model`, `endpoint`. */
-export function embeddingErrors(draft: EmbeddingDraft, { hasConnection }: { hasConnection: boolean }) {
+/** What stops a draft being sent, by field: `source`, `model`, `endpoint`. */
+export function embeddingErrors(
+  draft: EmbeddingDraft,
+  { hasConnection, localEmbeddings }: { hasConnection: boolean; localEmbeddings: boolean },
+) {
   const errors: Record<string, string> = {};
-  if (draft.source === "local") return errors;
+  if (draft.source === "local") {
+    if (!localEmbeddings) errors.source = "The built-in model does not run on this computer. Choose another one.";
+    return errors;
+  }
   if (!draft.model.trim()) errors.model = "Enter the model's name.";
   else if (draft.source === "connection" && !hasConnection)
     errors.model = "No default connection serves this model. Add one under Connections, or choose another endpoint.";

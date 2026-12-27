@@ -548,10 +548,10 @@ test("visualizations survive late responses, a changed library and a narrow wind
       const by = page.getByRole("combobox", { name: "Group by" });
       await expect(by.locator("option:checked")).toHaveText("By type");
       await expect(by.locator("option", { hasText: "By meaning" })).toBeDisabled();
-      await expect(page.getByText("Grouping by meaning needs embeddings.")).toBeVisible();
-      await expect(page.getByRole("link", { name: "Set up embeddings" })).toHaveAttribute(
+      await expect(page.getByText("Grouping by meaning needs semantic search.")).toBeVisible();
+      await expect(page.getByRole("link", { name: "Set up semantic search" })).toHaveAttribute(
         "href",
-        /\/settings\/config\?section=embedding-settings$/,
+        /\/settings\/config\?section=search-settings$/,
       );
       const named = figures(page).locator("section", { hasText: "Groups by type" });
       await expect(named.getByRole("button")).toHaveText(["Memories and facts", "Knowledge"]);
