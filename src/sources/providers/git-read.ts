@@ -14,6 +14,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { protectedTypeOf } from "../../core/assets/files";
 import { execFileChild } from "../../core/children";
 import { isGitBackedStash } from "../../core/git-path-safety";
 import { gitEnvironment } from "../../core/git-run";
@@ -128,18 +129,30 @@ export async function readBundleGitStatus(repoDir: string): Promise<BundleGitSta
 export interface UncommittedFile {
   path: string;
   change: "added" | "modified" | "deleted";
+  /** An env or secret file. */
+  protected?: true;
 }
 
-/** The files `akm sync` of this target would commit now, by path, with how many there are (`null`: git could not list them). */
+/**
+ * The files `akm sync` of this target would commit now, with how many there are (`null`: git could not list them): env and
+ * secret files first, then the others, each by path.
+ */
 export function readUncommittedFiles(target: GitTarget): {
   uncommitted: number | null;
   uncommittedFiles: UncommittedFile[];
 } {
   const { paths, added, ok } = pathsSyncWouldCommit(target);
-  const listed = [...paths].sort().slice(0, UNCOMMITTED_LISTED);
+  const inBundle = (file: string) =>
+    path.relative(target.contentRoot ?? target.repoDir, path.join(target.repoDir, file)).split(path.sep).join("/");
+  const held = new Set(paths.filter((file) => protectedTypeOf(inBundle(file)) !== undefined));
+  const listed = [...[...held].sort(), ...paths.filter((file) => !held.has(file)).sort()].slice(0, UNCOMMITTED_LISTED);
   return {
     uncommitted: ok ? paths.length : null,
-    uncommittedFiles: listed.map((file) => ({ path: file, change: changeOf(target.repoDir, file, added) })),
+    uncommittedFiles: listed.map((file) => ({
+      path: file,
+      change: changeOf(target.repoDir, file, added),
+      ...(held.has(file) ? { protected: true as const } : {}),
+    })),
   };
 }
 

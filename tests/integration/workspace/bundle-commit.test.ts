@@ -99,6 +99,18 @@ describe("the list of uncommitted files", () => {
     expect(await bundles.status({ bundle: "stash" })).toMatchObject({ uncommitted: 0, uncommittedFiles: [] });
   });
 
+  test("puts env and secret files first, and marks them", async () => {
+    put("knowledge/a.md");
+    put("secrets/token", "synthetic\n");
+    put("env/production.env", "A=1\n");
+
+    expect((await bundles.status({ bundle: "stash" })).uncommittedFiles).toEqual([
+      { path: "env/production.env", change: "added", protected: true },
+      { path: "secrets/token", change: "added", protected: true },
+      { path: "knowledge/a.md", change: "added" },
+    ]);
+  });
+
   test("stops at 500 files and still counts them all", async () => {
     for (let index = 0; index < 501; index++) put(`knowledge/${String(index).padStart(3, "0")}.md`);
 
