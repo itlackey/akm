@@ -143,10 +143,15 @@ export function pageTitle(url: Address, opened = ""): string {
 }
 
 /** The header an address has before its page is there: that of its section, or the name of one opened thing and the way back. */
-export function pageHead(url: Address): { title: string; crumbs?: { label: string; href: string }[] } {
+export function pageHead(url: Address): {
+  title: string;
+  titleHidden?: boolean;
+  crumbs?: { label: string; href: string }[];
+} {
   const [section = "", first = ""] = url.pathname.split("/").slice(1).map(decodeURIComponent);
   const back = (label: string, path: string) => ({ title: viewTitle(url), crumbs: [{ label, href: appHref(path) }] });
   if (section === "setup") return { title: "Set up akm" };
+  if (!section) return { title: "Home", titleHidden: true };
   const head = sectionHead(section, tabPath(url));
   if (section === "library" && head.current === "Search" && viewTitle(url) !== "Search")
     return back(url.searchParams.has("tab") ? "Search" : wayBack(url).label, wayBack(url).href || "/library/search");

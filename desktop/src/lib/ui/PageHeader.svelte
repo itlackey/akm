@@ -71,6 +71,7 @@
   }
   /* From edge to edge of the page, tabs and buttons on one line. */
   .section {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -97,6 +98,10 @@
     }
     & h1 {
       font-size: var(--text-m);
+    }
+    /* What only a screen reader has still starts where the page does. */
+    & h1:global(.sr-only) {
+      inset-inline-start: var(--page-inset);
     }
   }
   /* On a phone too: the tabs scroll sideways beside the buttons. */

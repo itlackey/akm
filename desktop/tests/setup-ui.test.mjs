@@ -469,7 +469,7 @@ test("Setup: a sample search that arrives late leaves the text of a field the pe
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.goto(server.url);
-  await expect(page.locator(".attention, .home-clear")).toBeVisible();
+  await expect(page.locator(".attention, #home-clear-title")).toBeVisible();
   let release;
   const held = new Promise((resolve) => (release = resolve));
   const sample = (url) => url.pathname.endsWith("/search") && url.searchParams.get("limit") === "1";

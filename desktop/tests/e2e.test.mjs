@@ -8,7 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { akm, answered, documentEditor, go, launchFixture, open } from "./support.mjs";
+import { akm, answered, documentEditor, go, launchFixture, open, pickTheme } from "./support.mjs";
 
 // Wiring only: each section shows what its operations return, reaches them, and shows a refusal. What the operations
 // decide (revisions, leases, staleness, write targets) is akm's and is tested there.
@@ -62,10 +62,11 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       await expect(main.locator(".btn:not(.btn-secondary)")).toHaveText(["Review changes"]);
       await expect(main.getByText("Quick actions")).toHaveCount(0);
       // The whole row opens the change, not only its name.
-      const row = main.locator(".home-changes li").first();
+      const row = main.locator(".changes li").first();
       await row.locator("time").click();
       await expect(page).toHaveURL(/\/review\/[^/]+$/);
 
+      const clear = main.getByRole("region", { name: "Nothing needs attention" });
       const healthy = async (route) => {
         const json = await (await route.fetch()).json();
         const { data } = json;
@@ -86,23 +87,25 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       });
       // Home reads when it opens, so the answers stand ready first.
       await go(page, "/");
-      await expect(main.locator(".home-clear")).toHaveText(
-        /^Nothing needs attention\.\s+1 check has not run yet\.\s+Run all checks$/,
-      );
-      await expect(main.getByRole("heading", { level: 2 })).toHaveCount(0);
+      await expect(clear).toContainText(/^Nothing needs attention/);
+      await expect(clear).toContainText(/1 check has not run yet\.\s+Run all checks$/);
+      await expect(main.getByRole("heading", { level: 2 })).toHaveText([
+        "Nothing needs attention",
+        "No runs this week",
+      ]);
       // A queue that could not be read is not an empty one.
       await page.unroute("**/api/proposals?*");
       await page.route("**/api/proposals?*", (route) => route.abort());
       await main.getByRole("button", { name: "Check health", exact: true }).click();
       await expect(main).toContainText("Missing: suggested changes.");
-      await expect(main.locator(".home-clear")).toHaveCount(0);
+      await expect(clear).toHaveCount(0);
       await page.unroute("**/api/proposals?*");
       // Nor is a list of runs that could not be read a list with no failures.
       await page.unroute("**/api/*/runs?*", noRuns);
       await page.route("**/api/tasks/runs?*", (route) => route.abort());
       await main.getByRole("button", { name: "Check health", exact: true }).click();
       await expect(main).toContainText("Missing: runs.");
-      await expect(main.locator(".home-clear")).toHaveCount(0);
+      await expect(clear).toHaveCount(0);
       await go(page, "/activity/health");
       await expect(main).toContainText("Missing: runs.");
       await page.unroute("**/api/tasks/runs?*");
@@ -438,13 +441,12 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       .first();
     await expect(column).toBeVisible();
     const colour = () => column.evaluate((element) => getComputedStyle(element).backgroundColor);
-    const appearance = page.getByRole("combobox", { name: "Appearance" });
-    await appearance.selectOption("light");
+    await pickTheme(page, "Light");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     const light = await colour();
-    await appearance.selectOption("dark");
+    await pickTheme(page, "Dark");
     await expect.poll(colour).not.toBe(light);
-    await appearance.selectOption("system");
+    await pickTheme(page, "Same as the system");
     await page.unroute("**/api/retrieval*");
   });
 
@@ -553,7 +555,7 @@ test("Source history shows each commit's own author, date and subject and offers
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await open(page, server, "/activity/history");
-  const commits = page.locator(".history ol > li");
+  const commits = page.locator("main ol > li");
   const commit = commits.filter({ hasText: "Add verified recovery step" });
   await expect(commit).toContainText("by Synthetic UI test");
   await expect(commit.locator(".commit-head time")).not.toBeEmpty();

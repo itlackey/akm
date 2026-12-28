@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect } from "@playwright/test";
-import { launchFixture, projectsAndConnections } from "./support.mjs";
+import { launchFixture, pickTheme, projectsAndConnections } from "./support.mjs";
 
 // Automated floor, not a substitute for independent task/keyboard/visual review.
 // Populated real AKM APIs; all sources and writes are confined to the fixture.
@@ -46,7 +46,8 @@ test("populated workspace accessibility and reflow across both themes", { timeou
 
 /** Every state at every width in one theme: what was observed, what failed and the page's runtime errors. */
 async function sweep(browser, app, theme, output) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  // Without motion, a button that has just been enabled has its colours at once.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
   const page = await context.newPage();
   const ref = encodeURIComponent(app.refs.document);
   const states = [
@@ -68,14 +69,14 @@ async function sweep(browser, app, theme, output) {
     { id: "runs", route: "/activity/runs", ready: "tbody tr" },
     { id: "run", route: "/activity/run?improve=synthetic-improve", ready: "tbody tr" },
     { id: "insights", route: "/activity/insights", ready: "#search-title" },
-    { id: "history", route: "/activity/history", ready: ".history h2" },
+    { id: "history", route: "/activity/history", ready: "main ol > li" },
     { id: "bundles", route: "/settings/bundles", ready: "#configured-bundles" },
-    { id: "bundle", route: "/settings/bundles?manage=personal", ready: ".section dl" },
-    { id: "projects", route: "/projects", ready: ".projects table" },
-    { id: "project", route: "/projects/docs", ready: ".projects table" },
+    { id: "bundle", route: "/settings/bundles?manage=personal", ready: "main dl" },
+    { id: "projects", route: "/projects", ready: "main table" },
+    { id: "project", route: "/projects/docs", ready: "main table" },
     { id: "project-edit", route: "/projects/docs/edit", ready: ".project-form" },
-    { id: "connections", route: "/settings/connections", ready: ".connections table" },
-    { id: "connection", route: "/settings/connections?name=lab", ready: ".connections dl" },
+    { id: "connections", route: "/settings/connections", ready: "main table" },
+    { id: "connection", route: "/settings/connections?name=lab", ready: "main dl" },
     { id: "connection-edit", route: "/settings/connections?name=lab&edit", ready: ".connection-form" },
     { id: "config", route: "/settings/config", ready: "#library-settings" },
     { id: "setup", route: "/setup", ready: "#setup-try" },
@@ -88,7 +89,7 @@ async function sweep(browser, app, theme, output) {
   for (const state of states) {
     await page.goto(`${app.origin}${state.route}`);
     await expect(page.locator(state.ready).first()).toBeVisible();
-    await page.getByRole("combobox", { name: "Appearance" }).selectOption(theme);
+    await pickTheme(page, theme === "dark" ? "Dark" : "Light");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     for (const width of [320, 360, 375, 390, 414, 480, 640, 768, 900, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 860 });
@@ -117,11 +118,19 @@ async function sweep(browser, app, theme, output) {
       );
       if (clipped.length) failures.push({ state: label, rule: "chart-text-clipped", clipped });
       // Wide screens: the title, the tabs and the content of every page start at one left edge, and prose keeps a measure.
+      // An asset's are one column, in the middle of the room beside its properties.
       if (width === 1440) {
         const wide = await page.evaluate(() => {
           const main = document.querySelector("main");
-          const edge = main.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(main).paddingLeft);
+          const start = main.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(main).paddingLeft);
+          const article = main.querySelector(".article:has(h1)")?.getBoundingClientRect();
+          const edge = article?.left ?? start;
           const findings = [];
+          const beside = main.querySelector(".article:has(h1) ~ aside")?.getBoundingClientRect().left;
+          if (beside && Math.abs(article.left - start - (beside - article.right)) > 48)
+            findings.push(
+              `the asset is ${article.left - start}px from the left and ${beside - article.right}px from its properties`,
+            );
           for (const selector of ["main h1", "main .tabs", ".configuration-navigation", ".software", ".search-page"]) {
             const left = document.querySelector(selector)?.getBoundingClientRect().left;
             if (left !== undefined && Math.abs(left - edge) > 1)
@@ -138,15 +147,6 @@ async function sweep(browser, app, theme, output) {
       }
       let violations = [];
       if (width === 390 || width === 1280) {
-        // A button that has just been enabled fades to its colours: they are measured when it has arrived.
-        await page.evaluate(() =>
-          Promise.allSettled(
-            document
-              .getAnimations()
-              .filter((animation) => animation instanceof CSSTransition)
-              .map((transition) => transition.finished),
-          ),
-        );
         const results = await new AxeBuilder({ page })
           .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
           .analyze();

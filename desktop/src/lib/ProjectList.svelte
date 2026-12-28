@@ -45,7 +45,7 @@
               <span class="row-more under">{@render folder(first, more.length)}</span>
             </th>
             <td class="muted folder">{@render folder(first, more.length)}</td>
-            <td class="muted">{projectFacts(entry) || "None"}</td>
+            <td class="muted">{projectFacts(entry)}</td>
           </tr>
         {/each}
       </tbody>

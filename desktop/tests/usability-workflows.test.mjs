@@ -35,7 +35,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await expect(workspace.locator(".document-body")).toContainText("Verify the checksum");
     assert.ok(
       await heading.evaluate(
-        (el) => el.getBoundingClientRect().top >= document.querySelector(".topbar").getBoundingClientRect().bottom,
+        (el) => el.getBoundingClientRect().top >= document.querySelector(".sidebar").getBoundingClientRect().bottom,
       ),
       "Focused heading is not hidden by sticky navigation",
     );
@@ -277,9 +277,9 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       const facts = await page.evaluate(() => {
         const width = document.documentElement.clientWidth;
         const tabs = document.querySelector(".tabs");
-        const selector = ".topbar nav a, .tabs a, .file-breadcrumbs button";
+        const selector = ".sidebar nav a, .tabs a, .file-breadcrumbs button";
         return {
-          barHeight: Math.round(document.querySelector(".topbar").getBoundingClientRect().height),
+          barHeight: Math.round(document.querySelector(".sidebar").getBoundingClientRect().height),
           tabRows: tabs ? new Set([...tabs.querySelectorAll("a")].map((a) => a.getBoundingClientRect().top)).size : 1,
           openTab: tabs?.querySelector("[aria-current]")?.getBoundingClientRect().toJSON(),
           width,

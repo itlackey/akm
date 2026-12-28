@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { documentEditor, launchFixture, open, projectsAndConnections } from "./support.mjs";
+import { documentEditor, launchFixture, open, pickTheme, projectsAndConnections } from "./support.mjs";
 
 test("pages are addressable; history, unsaved drafts and appearance survive navigation", {
   timeout: 90000,
@@ -129,11 +129,11 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
   await t.test("at 320 px the header is one row that reaches every section and every action", async () => {
     await page.setViewportSize({ width: 320, height: 700 });
     await open(page, server, "/");
-    const bar = await page.locator(".topbar").boundingBox();
+    const bar = await page.locator(".sidebar").boundingBox();
     assert.ok(bar.height <= 64, `one row, not ${bar.height}px`);
     const controls = [
       ...["Home", "Library", "Projects", "Review", "Activity", "Settings"].map(nav),
-      page.getByRole("combobox", { name: "Appearance" }),
+      page.getByRole("button", { name: /^Appearance/ }),
       page.getByRole("button", { name: "Log out" }),
     ];
     for (const control of controls) {
@@ -147,7 +147,7 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
 
   await t.test("the chosen appearance is saved and applied again after a reload", async () => {
     await open(page, server, "/");
-    await page.getByRole("combobox", { name: "Appearance" }).selectOption("dark");
+    await pickTheme(page, "Dark");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect.poll(async () => (await server.call("/api/desktop/preferences")).body.data.theme).toBe("dark");
     await page.reload();
@@ -232,7 +232,7 @@ test("what is opened from a list has the focus on its heading and its name in th
   await expect(page).toHaveTitle("Edit Restore a laptop · Library · AKM Desktop");
 
   await page.goto(server.origin);
-  const link = page.locator(".home-changes a").first();
+  const link = page.locator(".changes a").first();
   const change = await link.innerText();
   await link.press("Enter");
   await expect(page.getByRole("heading", { level: 2, name: change, exact: true })).toBeFocused();

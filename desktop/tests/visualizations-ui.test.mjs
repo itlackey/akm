@@ -736,8 +736,9 @@ test("visualizations survive late responses, a changed library and a narrow wind
       ["div.editor-body"],
     );
     await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeInViewport();
-    // The editor fills the pane; its lines are as long as the reader's.
-    assert.ok((await page.locator("#editor-write").boundingBox()).width > 800, "the editor fills the pane");
+    // What scrolls fills the pane, so its scrollbar is at the edge; the lines are as long as the reader's.
+    const box = async (selector) => (await page.locator(selector).boundingBox()).width;
+    assert.ok((await box(".editor-body")) >= (await box(".files-content")) - 1, "what scrolls fills the pane");
     const { width } = await editor.body.locator(".block-host").first().boundingBox();
     await page.getByRole("tab", { name: "Preview", exact: true }).click();
     assert.equal((await page.locator("#editor-preview .md > *").first().boundingBox()).width, width);

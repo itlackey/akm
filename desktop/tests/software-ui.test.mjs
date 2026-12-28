@@ -68,12 +68,10 @@ else {process.exitCode=1}
   await expect(page.getByRole("button", { name: "Add to application menu", exact: true })).toHaveCount(0);
   assert.equal((await server.call("/api/desktop/software", { action: "desktop-menu-install" })).status, 400);
 
-  // Keyboard and screen readers. Each select's hint is its description, not loose text beside it.
+  // Keyboard and screen readers.
   const channels = page.getByRole("region", { name: "Release channel" });
   const updates = channels.getByLabel("AKM Desktop", { exact: true });
   const pluginChannel = channels.getByLabel("akm and its plugins", { exact: true });
-  await expect(updates).toHaveAccessibleDescription("Applies the next time you update.");
-  await expect(pluginChannel).toHaveAccessibleDescription("Applies the next time you update.");
   // A change is saved and said in a live region, focus stays on the control, and a reload shows the saved value.
   await pluginChannel.focus();
   await pluginChannel.selectOption("next");

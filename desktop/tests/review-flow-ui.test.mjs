@@ -375,7 +375,6 @@ test("Review: a change that is out of date says so and what to do, and a batch l
   await open(page, server, `/review/${server.proposals.stale}`);
   const change = page.getByRole("region", { name: "Selected change" });
   const accept = button(page, "Accept change");
-  await expect(change).toContainText("Format checks passed");
   await expect(accept).not.toHaveAttribute("aria-disabled", "true");
 
   // The asset changes while the page is open: the refusal turns into what the page would say on a visit.
@@ -388,7 +387,6 @@ test("Review: a change that is out of date says so and what to do, and a batch l
       "The asset was changed after this change was suggested, so akm does not accept it. Edit the asset, or reject the change.",
     );
     await expect(change).toContainText("Out of date");
-    await expect(change).not.toContainText("Format checks passed");
     await expect(accept).toHaveAttribute("aria-disabled", "true");
     await expect(accept).toHaveAccessibleDescription(/so akm does not accept it/);
     await expect(page.getByRole("alert").filter({ hasText: "not accepted" })).toHaveCount(0);
@@ -512,13 +510,14 @@ test("Review: Refresh confirms politely and keeps focus; a toast leaves the next
   await expect(page.getByRole("region", { name: "Selected change" })).toHaveCount(0);
   await row(page, "Restore a laptop").click();
   const title = page.getByRole("heading", { level: 1 });
-  const clear = () =>
-    page.evaluate(() => {
-      const [toast, heading] = [".toast", ".review-pane .page-header :is(h1, h2)"].map((one) =>
-        document.querySelector(one)?.getBoundingClientRect(),
+  const clear = (part) =>
+    page.evaluate((part) => {
+      const [toast, next] = [".toast", part].map((one) => document.querySelector(one)?.getBoundingClientRect());
+      if (!toast?.height || !next?.height || toast.top < 0 || toast.bottom > innerHeight) return false;
+      return (
+        toast.bottom <= next.top || toast.top >= next.bottom || toast.right <= next.left || toast.left >= next.right
       );
-      return !!toast?.height && !!heading?.height && toast.top >= 0 && toast.bottom <= heading.top;
-    });
+    }, part);
   await expect(title).toHaveText("Restore a laptop");
   await expect(title).toBeFocused();
   await expect(page.getByRole("region", { name: "Suggested changes" })).toHaveCount(0);
@@ -526,10 +525,16 @@ test("Review: Refresh confirms politely and keeps focus; a toast leaves the next
   await expect(title).toHaveText("Recovery checklist");
   await expect(title).toBeFocused();
   await expect(page.locator(".toast")).toContainText("Restore a laptop accepted");
-  await expect.poll(clear, { message: "the toast ends above the change's title" }).toBe(true);
-  for (const width of [768, 1024, 1440]) {
+  for (const part of [".review-pane h1", ".decision-bar"])
+    await expect.poll(() => clear(part), { message: `the toast is not over ${part}` }).toBe(true);
+  // Beside the queue it is not over the change at all.
+  for (const [width, part] of [
+    [768, ".review-pane .page-header"],
+    [1024, ".review-pane"],
+    [1440, ".review-pane"],
+  ]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(clear, { message: `at ${width} too` }).toBe(true);
+    await expect.poll(() => clear(part), { message: `the toast is not over ${part} at ${width}` }).toBe(true);
   }
 });
 

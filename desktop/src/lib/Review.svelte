@@ -718,11 +718,19 @@
       overflow-y: auto;
     }
   }
-  /* What a decision came to is said at the top of the window here, over the navigation, and not over the text of the
-     next change, which is already open to be read. */
-  :global(body:has(.review-page) .toasts) {
-    inset-block: calc(var(--space-1) + env(safe-area-inset-top)) auto;
-    margin: 0;
+  /* What a decision came to is never said over the next change's buttons or its text: on a phone it is over the
+     navigation, and beside the queue it is at the foot of the queue. */
+  @media (width < 48rem) {
+    :global(body:has(.review-page) .toasts) {
+      inset-block: calc(var(--space-1) + env(safe-area-inset-top)) auto;
+      margin: 0;
+    }
+  }
+  @media (width >= 64rem) {
+    :global(body:has(.review-page) .toasts) {
+      inset-inline: calc(var(--sidebar) + var(--space-4)) auto;
+      inline-size: 20rem;
+    }
   }
   /* However long the title is, the decision keeps its place. */
   @media (width >= 48rem) {

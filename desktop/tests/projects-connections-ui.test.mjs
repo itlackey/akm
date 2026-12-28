@@ -143,13 +143,13 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(page.getByRole("status").filter({ hasText: "Project “fresh” renamed to “fresh-2”" })).toBeVisible();
   // A rename lands on the new name's overview, not its edit form.
   await expect(page).toHaveURL(/\/projects\/fresh-2$/);
-  await expect(page.getByRole("heading", { name: "fresh-2", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "fresh-2", level: 2 })).toBeVisible();
   const renamed = (await configOf(server)).projects;
   assert.deepEqual([renamed.fresh, renamed["fresh-2"]], [undefined, { paths: ["/work/changed"] }]);
   // Back to the old overview opens the renamed project instead of "Project not found".
   await page.goBack();
   await expect(page).toHaveURL(/\/projects\/fresh-2$/);
-  await expect(page.getByRole("heading", { name: "fresh-2", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "fresh-2", level: 2 })).toBeVisible();
   await page.goto(`${server.origin}/projects/fresh`);
   await expect(page.getByRole("heading", { name: "Project not found" })).toBeVisible();
 

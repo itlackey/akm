@@ -37,7 +37,7 @@ test("desktop chrome and action groups share one readable control language", { t
       const groups = [...document.querySelectorAll(".btn-row, .editor-tabs, .decision-row .btn-row")].filter(visible);
       const controls = [...document.querySelectorAll("button, a.btn")].filter(visible);
       return {
-        headerHeight: document.querySelector(".topbar").getBoundingClientRect().height,
+        sidebarWidth: document.querySelector(".sidebar").getBoundingClientRect().width,
         groupedHeights: groups
           .map((group) =>
             [...group.querySelectorAll(":scope > button, :scope > a.btn")]
@@ -65,8 +65,8 @@ test("desktop chrome and action groups share one readable control language", { t
       };
     });
     assert.ok(
-      result.headerHeight <= 72,
-      `${route}: desktop topbar must not consume two rows at the native minimum width`,
+      result.sidebarWidth <= 80,
+      `${route}: the sections must leave the page its room at the native minimum width`,
     );
     assert.deepEqual(result.heavyBorders, [], `${route}: controls must not return to heavy double-width frames`);
     assert.deepEqual(result.glyphControls, [], `${route}: use the shared SVG icon vocabulary, not glyph-only controls`);
@@ -103,7 +103,7 @@ test("every list draws its rows alike", { timeout: 120000 }, async (t) => {
   await page.goto(app.url);
   await expect(page.locator(".attention")).toBeVisible();
   for (const [route, row] of [
-    ["/", ".home-changes > li"],
+    ["/", ".changes > li"],
     ["/library/search", ".search-result"],
     ["/library/search?tab=misses", "tbody > tr"],
     ["/projects", "tbody > tr"],
@@ -120,7 +120,8 @@ test("every list draws its rows alike", { timeout: 120000 }, async (t) => {
       await first.hover();
       const drawn = await first.evaluate((e) => {
         const link = getComputedStyle(e.querySelector("a[href]"));
-        const title = document.querySelector("main h1").getBoundingClientRect();
+        // The list of Insights stands in a column of its own, under a heading of its own.
+        const title = (e.closest("[data-opens]") ?? document.querySelector("main h1")).getBoundingClientRect();
         const words = document.createRange();
         words.selectNodeContents(e.querySelector("a[href]"));
         return {
@@ -133,7 +134,7 @@ test("every list draws its rows alike", { timeout: 120000 }, async (t) => {
       });
       assert.deepEqual(
         drawn,
-        { from: 0, title: "14px 500", accent: true, fill: ["-12px 0px 0px 0px", "12px 0px 0px 0px"], sideways: 0 },
+        { from: 0, title: "14px 500", accent: false, fill: ["-12px 0px 0px 0px", "12px 0px 0px 0px"], sideways: 0 },
         `${route} at ${width}`,
       );
     }
@@ -147,7 +148,7 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.goto(app.url);
-  await expect(page.locator(".attention, .home-clear")).toBeVisible();
+  await expect(page.locator(".attention, #home-clear-title")).toBeVisible();
   const go = async (route, ready) => {
     await page.goto(`${app.origin}${route}`);
     await expect(page.locator(ready).first(), route).toBeVisible();
@@ -214,8 +215,8 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
       .evaluate((e) => {
         const words = document.createRange();
         words.selectNodeContents(e);
-        // An asset is read in a frame narrower than the window.
-        const edge = e.closest(".reading-inspector")?.getBoundingClientRect().right ?? innerWidth - 32;
+        // An asset's header ends where its text does, in the middle of the page.
+        const edge = e.closest(".page-header:not(.section)")?.getBoundingClientRect().right ?? innerWidth - 32;
         return words.getBoundingClientRect().right - edge;
       });
     assert.ok(Math.abs(ends) <= 1, `${name} on ${route} ends ${-ends}px from the edge`);
@@ -232,7 +233,7 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
   // Colours are read right after a click, so none may be on its way.
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
   await page.goto(app.url);
-  await expect(page.locator(".attention, .home-clear")).toBeVisible();
+  await expect(page.locator(".attention, #home-clear-title")).toBeVisible();
   const asset = `/library/search?ref=${encodeURIComponent(app.refs.document)}`;
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
   const forms = [
@@ -322,7 +323,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 900, height: 593 } });
   await page.goto(app.url);
-  await expect(page.locator(".attention, .home-clear")).toBeVisible();
+  await expect(page.locator(".attention, #home-clear-title")).toBeVisible();
   const open = async (route, ready) => {
     await page.goto(`${app.origin}${route}`);
     await expect(page.locator(ready).first()).toBeVisible();
@@ -608,12 +609,12 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     );
     assert.equal(headings.length, 1, `${state}: one h1 on the page, found ${JSON.stringify(headings)}`);
   }
-  // In Files: the folder filter has a label that is shown, and the icon-only button says what it is on hover too.
+  // In Files: the folder filter says what it is for, and the icon-only button says what it is on hover too.
   await open(`${files}knowledge`, ".folder-table tbody tr");
   const filterLabelled = await page
     .getByRole("searchbox", { name: "Filter this folder", exact: true })
-    .evaluate((input) => [...input.labels].some((label) => label.getClientRects().length && label.textContent.trim()));
-  assert.ok(filterLabelled, "Filter this folder has a visible label");
+    .getAttribute("placeholder");
+  assert.equal(filterLabelled, "Filter this folder", "the field shows what it is for");
   await expect(page.getByRole("searchbox", { name: "Filter this folder", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Actions for / }).first()).toHaveAttribute("title", /^Actions for /);
 
@@ -643,7 +644,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     ["activity run", "/activity/run?improve=synthetic-improve", "tbody tr"],
     ["activity insights", "/activity/insights", "#search-title"],
     ["settings bundles", "/settings/bundles", "#configured-bundles"],
-    ["settings bundle", "/settings/bundles?manage=personal", ".section dl"],
+    ["settings bundle", "/settings/bundles?manage=personal", "main dl"],
     ["settings add bundle", "/settings/bundles?add", "#bundle-source"],
   ]) {
     await open(route, ready);

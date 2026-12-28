@@ -193,7 +193,7 @@ test("every view has a document title of its own, most specific part first", () 
 test("the header that stands before a page is there names its section and open tab, or one opened thing", () => {
   const head = (address) => pageHead(new URL(address, "http://desktop.test"));
   const tab = (address) => [head(address).title, head(address).current];
-  assert.deepEqual(head("/"), { title: "Home" });
+  assert.deepEqual(head("/"), { title: "Home", titleHidden: true });
   assert.deepEqual(head("/setup"), { title: "Set up akm" });
   assert.deepEqual(head("/projects"), { title: "Projects" });
   assert.deepEqual(tab("/library/edit?ref=a%2F%2Fnotes%2Fx"), ["Library", "Files"]);
@@ -208,10 +208,8 @@ test("the header that stands before a page is there names its section and open t
     crumbs: [{ label: "Runs", href: "/activity/runs" }],
   });
   assert.equal(head("/library/search?ref=a%2F%2Fnotes%2Frestore-laptop").title, "Restore laptop");
-  assert.deepEqual(
-    head("/projects/docs/edit").crumbs.map((crumb) => crumb.href),
-    ["/projects", "/projects/docs"],
-  );
+  // An open project stands beside the list of them, under the section's own title.
+  assert.deepEqual(head("/projects/docs/edit"), { title: "Projects" });
 });
 
 test("the way back from an asset has the name and the address of the page it was opened from", () => {

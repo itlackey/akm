@@ -251,7 +251,7 @@ test("every Activity view fits a phone, and a run and why it failed can be read 
       assert.ok(scroll <= client, `${address} is ${scroll}px wide at ${client}px`);
     }
     await open(page, server, "/activity/runs?result=failed&kind=task");
-    const why = page.getByText("Synthetic: the connection refused the request");
+    const why = page.locator("tbody th").getByText("Synthetic: the connection refused the request");
     await expect(why).toBeVisible();
     const box = await why.boundingBox();
     assert.ok(box && box.width > width / 3, `the reason has ${box?.width}px at ${width}px`);

@@ -266,7 +266,7 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   // So does the tab, where nothing of the form is on the page.
   await tab("Software").click();
   await expect(tabs.getByRole("link", { name: /^Configuration ?unsaved changes$/ })).toBeVisible();
-  await expect(page.locator(".software")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Programs" })).toBeVisible();
   await tab("Configuration").click();
   await expect(question).toHaveCount(0);
   await expect(days).toHaveValue("30");
@@ -436,7 +436,7 @@ test("Settings: the tabs keep their place from section to section, and each sect
     ["bundles", "#configured-bundles"],
     ["connections", "main h2"],
     ["config", "#library-settings"],
-    ["software", ".software h2"],
+    ["software", "main h2"],
   ]) {
     await open(page, server, `/settings/${route}`);
     await expect(page.locator(ready).first()).toBeVisible();

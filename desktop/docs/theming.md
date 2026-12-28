@@ -63,14 +63,18 @@ CSS is still CSS: a `--bg` set to an unreadable colour gets an unreadable page. 
 
 ## The scale
 
-Six text sizes (12, 14, 16, 18, 24, 32), three weights (400, 500, 600), seven spaces (4, 8, 12, 16, 24, 32, 48), five
+Six text sizes (12, 14, 16, 18, 22, 32), three weights (400, 500, 600), seven spaces (4, 8, 12, 16, 24, 32, 48), five
 radii, two control heights and three breakpoints: 48rem, 64rem and 80rem. A media query cannot read a token, so the
 breakpoints are written out. `tests/style-tokens.test.mjs` fails on any other text size, weight, breakpoint, margin,
 padding, gap, inset or radius.
 
-Every page starts at the same left edge, `--page-inset` from the window. A page of tables, charts or panes may use the
-width up to `--content-max`; a page of text, facts or settings stops at `--reading-max`, and the fields of a form at
-`--form-max`.
+The sections stand in a column at the window's edge, `--sidebar` wide: names beside icons, the names under them in a
+window of 80rem or less, and a bar at the bottom of a phone. A page fills the rest, `--page-inset` from its edges. Tables,
+lists and panes use all of it. An item that was opened from a list has the list beside it (`ui/Beside.svelte`). A form and a
+page of facts stop at `--form-max` and a document's lines at `--text-max`, in the middle of the room they have.
+
+A page lays itself out by the room it has, and not by the window: `main` is the container `page`, so
+`@container page (width >= 60rem)` is true wherever two columns fit.
 
 ## What stays literal
 
@@ -88,18 +92,18 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 
 | Token | Styles | Light | Dark |
 | --- | --- | --- | --- |
-| `--bg` | Page background | `#f7f7fa` | `#15151a` |
-| `--surface` | Cards, panels, inputs, menus | `#ffffff` | `#1c1c23` |
-| `--surface-2` | Raised rows, table heads, hover fills | `#f0f0f5` | `#25252e` |
-| `--border` | Ordinary borders and dividers | `#e2e2ea` | `#363640` |
-| `--border-strong` | Input and control borders | `#81818f` | `#858594` |
-| `--text` | Body text | `#23232e` | `#ececf2` |
-| `--muted` | Secondary text, icons | `#5c5c6d` | `#b8b8c7` |
-| `--faint` | Placeholders, least important text | `#696979` | `#aaaaba` |
-| `--accent` | Primary buttons, selection, the active tab | `#6741c4` | `#b59aee` |
-| `--accent-hover` | Primary button hover | `#5432a5` | `#ccb8fa` |
-| `--accent-bg` | Selected and highlighted row fill | `#eeebf8` | `#332b47` |
-| `--on-accent` | Text on an accent or status fill | `#ffffff` | `#20182d` |
+| `--bg` | Page background | `#ffffff` | `#171717` |
+| `--surface` | Cards, panels, inputs, menus | `#ffffff` | `#1f1f1f` |
+| `--surface-2` | Raised rows, table heads, hover fills | `#f3f3f1` | `#292928` |
+| `--border` | Ordinary borders and dividers | `#e3e3df` | `#373735` |
+| `--border-strong` | Input and control borders | `#85857f` | `#868680` |
+| `--text` | Body text | `#1c1c1a` | `#ededea` |
+| `--muted` | Secondary text, icons | `#5c5c57` | `#b3b3ad` |
+| `--faint` | Placeholders, least important text | `#686863` | `#a6a6a0` |
+| `--accent` | Primary buttons, selection, the active tab | `#0b5cb5` | `#8cbcf8` |
+| `--accent-hover` | Primary button hover | `#084a93` | `#abcefa` |
+| `--accent-bg` | Selected and highlighted row fill | `#e6effa` | `#21344b` |
+| `--on-accent` | Text on an accent or status fill | `#ffffff` | `#10233a` |
 | `--ok` | Success text and marks | `#17753a` | `#34d399` |
 | `--ok-bg` | Success fill | `#e3f4e9` | `#0f2a20` |
 | `--warn` | Warning text and marks | `#8a5a00` | `#fbbf24` |
@@ -109,17 +113,17 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--fail-bg` | Error fill | `#fde6e8` | `#2d1416` |
 | `--add-strong` | Diff: added word | `#a8e0bb` | `#1d6b49` |
 | `--del-strong` | Diff: removed word | `#f5b3b9` | `#7f2a2f` |
-| `--hunk-bg` | Diff: hunk header | `#f3efff` | `#16162b` |
-| `--link` | Links, focus ring | `#5936ad` | `#c9b4f6` |
-| `--s1` | The columns of a chart | `#2f64d0` | `#c4b5fd` |
+| `--hunk-bg` | Diff: hunk header | `#eef3f9` | `#1c2733` |
+| `--link` | Links, focus ring | `#0b5cb5` | `#8cbcf8` |
+| `--s1` | The columns of a chart | `#2f64d0` | `#7eaef0` |
 | `--s4` | An Important callout in the editor | `#be185d` | `#f472b6` |
 | `--map-1` | Map: category 1 | `#cc7b01` | `#ffae02` |
-| `--map-2` | Map: category 2 | `#8a7cff` | `#7c3cf2` |
+| `--map-2` | Map: category 2 | `#8a7cff` | `#8044f5` |
 | `--map-3` | Map: category 3 | `#059783` | `#3fcca8` |
 | `--map-4` | Map: category 4 | `#8d9258` | `#818456` |
 | `--map-5` | Map: category 5 | `#0245a0` | `#4970ce` |
 | `--map-6` | Map: category 6 | `#a13500` | `#ce6416` |
-| `--map-7` | Map: category 7 | `#bc74c5` | `#925288` |
+| `--map-7` | Map: category 7 | `#bc74c5` | `#94548a` |
 | `--map-8` | Map: category 8, "Other" | `#383838` | `#f8f8ff` |
 | `--map-highlight` | Map: highlighted assets | `#8c00ff` | `#dfacfe` |
 | `--event-read` | Replay: a read | `#2371cc` | `#4ba0fd` |
@@ -130,18 +134,19 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--event-not-right` | Replay: marked Not right | `#ef303b` | `#e62142` |
 | `--event-other` | Replay: any other event | `#696969` | `#9c9c9c` |
 | `--use-0` | Use colouring: not read | `#cbcfd6` | `#3b404b` |
-| `--use-1` | Use colouring: read earlier | `#4588e4` | `#1c60c1` |
+| `--use-1` | Use colouring: read earlier | `#4588e4` | `#2064c6` |
 | `--use-2` | Use colouring: read lately | `#0e3161` | `#afccf4` |
 | `--backdrop` | Behind a dialog | `rgb(0 0 0 / 0.4)` | same |
 | `--target-min` | Smallest click target | `24px` | same |
-| `--topbar-h` | Top bar height | `3.5rem`; `3rem` below 48rem | same |
-| `--top-inset` | What the top bar covers, for sticky parts and scroll offsets | `var(--topbar-h)`; `0px` below 48rem | same |
+| `--sidebar` | Width of the column of sections; the pages start after it | `13rem`; `5rem` at 80rem and below; `0px` below 48rem | same |
+| `--topbar-h` | Height of the bar at the top of a phone | `0px`; `3rem` below 48rem | same |
+| `--tabs-h` | A section's bar: its tabs or its title, and its buttons | `3rem` | same |
+| `--top-inset` | What stays over the top of the page, for sticky parts and scroll offsets | `0px` | same |
 | `--bottom-inset` | What the bar at the bottom of a phone covers | `0px`; `3.5rem` below 48rem | same |
-| `--page-inset` | From the window to the left edge of every page | `var(--space-6)`; `var(--space-4)` below 48rem | same |
-| `--frame-h` | Top bar, page header and page padding: a pane of a whole-window page is `calc(100dvh - var(--frame-h))` tall | `calc(var(--topbar-h) + var(--space-4) + 2 * var(--control-height) + var(--space-5))` | same |
-| `--content-max` | Widest a page of tables, charts or panes grows | `100rem` | same |
-| `--reading-max` | Widest a page of text, facts or settings grows | `60rem` | same |
-| `--form-max` | Widest the fields of a form grow | `45rem` | same |
+| `--page-inset` | From the window to the left edge of every page | `var(--space-6)`; `var(--space-5)` at 80rem and below; `var(--space-4)` below 48rem | same |
+| `--frame-h` | What stands above a view: bar, tabs and page padding. A pane of a whole-window page is `calc(100dvh - var(--frame-h))` tall | `calc(var(--topbar-h) + var(--tabs-h) + var(--space-5))` | same |
+| `--form-max` | Widest a form or a page of facts grows | `45rem` | same |
+| `--text-max` | Widest the lines of a document grow | `44rem` | same |
 | `--control-height` | Buttons, inputs, selects | `2.5rem`; `2.75rem` below 48rem | same |
 | `--control-height-small` | Buttons and selects in tables and toolbars | `2rem`; `2.75rem` below 48rem | same |
 | `--space-1` | Spacing scale | `4px` | same |
@@ -160,7 +165,7 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--text-s` | Buttons, tables, field labels, notes | `0.875rem` | same |
 | `--text-m` | Body text, inputs on phones | `1rem` | same |
 | `--text-l` | Section headings (h2) | `1.125rem` | same |
-| `--text-title` | Page titles (h1) | `1.5rem` | same |
+| `--text-title` | Page titles (h1) | `1.375rem` | same |
 | `--text-stat` | The one big number of a page | `2rem` | same |
 | `--leading` | Line height of text | `1.5` | same |
 | `--leading-tight` | Line height of headings | `1.25` | same |
@@ -177,5 +182,5 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--focus-ring` | Keyboard focus outline | `2px solid var(--link)` | same |
 | `--focus-offset` | Gap between a control and its focus outline | `2px` | same |
 | `--focus-halo` | Keyboard focus on text fields | `0 0 0 3px color-mix(in srgb, var(--link) 30%, transparent)` | same |
-| `--font` | Interface font | `ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif` | same |
-| `--mono` | Code, paths and IDs | `ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace` | same |
+| `--font` | Interface font | `"IBM Plex Sans Variable", system-ui, sans-serif` | same |
+| `--mono` | Code, paths and IDs | `"IBM Plex Mono", ui-monospace, monospace` | same |

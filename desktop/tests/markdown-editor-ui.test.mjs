@@ -215,7 +215,7 @@ test("Tab goes on and writes nothing; in a list and in code it indents, and Esca
   await list.click();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByRole("tab", { name: "Write", exact: true })).toBeFocused();
+  await expect(page.getByRole("toolbar", { name: "Formatting" }).locator(":focus")).toHaveCount(1);
   assert.equal(await text(), guide);
 });
 

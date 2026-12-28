@@ -60,9 +60,11 @@ every section) until the library is read, and says under it when it cannot be. S
 data that did not arrive. A page that shows one thing gives its name with `nameOpened(() => …)`, for the window's title. After
 a link inside a section, the heading of what it opened has the focus when the link is gone.
 
-The page frame is in `base.css` and `+layout.svelte`: every page starts at `--page-inset`, the content of a
-reading page sets `max-inline-size: var(--reading-max)`, and `workspace-active` makes a page of panes fill the window. No page
-sets its own outer margin or centres itself.
+The page frame is in `base.css` and `+layout.svelte`: every page fills the room beside the sections, `--page-inset` from its
+edges, and `workspace-active` makes a page of panes fill the window. A section's page starts with one bar, from
+`PageHeader`: its tabs, or its title where it has none, with its buttons at the end. `Beside` shows an open item with its list
+at its side where there is room for both, and puts a form or a page of facts in the middle. A page of its own columns asks how
+wide it is with `@container page`.
 
 ## Rules for new controls
 

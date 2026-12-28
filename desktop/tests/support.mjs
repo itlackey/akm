@@ -692,3 +692,9 @@ export async function launchFixture({
     throw error;
   }
 }
+
+/** Choose an appearance ("Same as the system", "Light" or "Dark") in the menu behind the icon in the sidebar. */
+export async function pickTheme(page, name) {
+  await page.getByRole("button", { name: /^Appearance/ }).click();
+  await page.locator("#appearance").getByRole("button", { name }).click();
+}
