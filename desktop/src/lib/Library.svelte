@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { api, ApiError, apiPost, appHref, appPath, matchesAssetRef } from "./client";
+  import { api, ApiError, apiPost, appHref, appPath, matchesAssetRef, title } from "./client";
   import { libraryRead, resultContext, searchHref } from "./library-model";
   import { filesHref, parentPath, parseFilesHref } from "./library-files-model";
   import type { FileListing, FileLocation, FilesViewState, MovedLinksReport, Uncommitted } from "./library-files-model";
@@ -28,7 +28,7 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
-  import { plural } from "./format";
+  import { plural, typeTitle } from "./format";
   import { explain } from "./messages";
   import { showToast } from "./state/toasts.svelte";
   import { refreshBundles } from "./state/workspace.svelte";
@@ -504,22 +504,38 @@
 {:else if normalizedRoute === "asset" && query.get("view") === "files"}
   {#if resolvingLocation}<Loading label="Opening the asset’s folder…" />{/if}
 {:else if ref}
-  <section class="inspector reading-inspector" aria-label="Asset workspace">
-    <LibraryAsset
-      {ref}
-      {returnTo}
-      {crumbs}
-      {bundles}
-      mode="search"
-      filesHref={folderHref}
-      {editHref}
-      onLoaded={receiveAsset}
-      onCompare={(chosen) => compare([chosen])}
-      onComparePair={compare}
-      onChanged={changed}
-      match={search.hits?.find((hit) => matchesAssetRef(hit, ref, defaultBundle)) ?? null}
-    />
-  </section>
+  <div class="reading">
+    {#if search.hits?.some((hit) => matchesAssetRef(hit, ref, defaultBundle))}<nav
+        class="results"
+        aria-label="Search results"
+      >
+        <ul class="plain">
+          {#each search.hits as hit (hit.ref)}<li>
+              <a
+                href={appHref(searchHref(resultContext(query), hit.ref))}
+                aria-current={matchesAssetRef(hit, ref, defaultBundle) ? "page" : undefined}
+                >{title(hit)}<span>{typeTitle(hit.type ?? "")}</span></a
+              >
+            </li>{/each}
+        </ul>
+      </nav>{/if}
+    <section class="inspector" aria-label="Asset workspace">
+      <LibraryAsset
+        {ref}
+        {returnTo}
+        {crumbs}
+        {bundles}
+        mode="search"
+        filesHref={folderHref}
+        {editHref}
+        onLoaded={receiveAsset}
+        onCompare={(chosen) => compare([chosen])}
+        onComparePair={compare}
+        onChanged={changed}
+        match={search.hits?.find((hit) => matchesAssetRef(hit, ref, defaultBundle)) ?? null}
+      />
+    </section>
+  </div>
 {:else if compareRefs.length > 1}
   <section class="inspector" aria-label="Asset workspace">
     <LibraryCompare
@@ -567,9 +583,49 @@
     min-width: 0;
     margin-block-start: 0;
   }
-  /* The title, its buttons and the text are one column, as on every page that is read. */
-  .reading-inspector {
-    max-inline-size: var(--reading-max);
+  /* On a large screen the results stay beside the asset that was opened from them. */
+  .results {
+    display: none;
+  }
+  @container page (width >= 100rem) {
+    .reading:has(> .results) {
+      display: grid;
+      grid-template-columns: 20rem minmax(0, 1fr);
+      gap: var(--space-6);
+    }
+    .results {
+      display: block;
+      position: sticky;
+      inset-block-start: 0;
+      align-self: start;
+      block-size: 100dvh;
+      margin-block: calc(-1 * var(--space-5)) calc(-1 * var(--space-7));
+      margin-inline-start: calc(-1 * var(--page-inset));
+      padding: var(--space-3);
+      border-inline-end: 1px solid var(--border);
+      overflow-y: auto;
+      & a {
+        display: block;
+        padding: var(--space-2) var(--space-3);
+        border-radius: var(--radius-small);
+        color: var(--text);
+        overflow-wrap: anywhere;
+        text-decoration: none;
+        &:hover {
+          background: var(--surface-2);
+        }
+        &[aria-current="page"] {
+          background: var(--accent-bg);
+          font-weight: var(--weight-medium);
+        }
+      }
+      & span {
+        display: block;
+        color: var(--muted);
+        font-size: var(--text-xs);
+        font-weight: normal;
+      }
+    }
   }
   .files-inspector {
     padding: var(--space-5) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);

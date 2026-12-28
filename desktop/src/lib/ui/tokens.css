@@ -7,18 +7,18 @@
   #akm-web {
     color-scheme: light dark;
     accent-color: var(--accent);
-    --bg: light-dark(#f7f7fa, #15151a);
-    --surface: light-dark(#ffffff, #1c1c23);
-    --surface-2: light-dark(#f0f0f5, #25252e);
-    --border: light-dark(#e2e2ea, #363640);
-    --border-strong: light-dark(#81818f, #858594);
-    --text: light-dark(#23232e, #ececf2);
-    --muted: light-dark(#5c5c6d, #b8b8c7);
-    --faint: light-dark(#696979, #aaaaba);
-    --accent: light-dark(#6741c4, #b59aee);
-    --accent-hover: light-dark(#5432a5, #ccb8fa);
-    --accent-bg: light-dark(#eeebf8, #332b47);
-    --on-accent: light-dark(#ffffff, #20182d);
+    --bg: light-dark(#ffffff, #171717);
+    --surface: light-dark(#ffffff, #1f1f1f);
+    --surface-2: light-dark(#f3f3f1, #292928);
+    --border: light-dark(#e3e3df, #373735);
+    --border-strong: light-dark(#85857f, #868680);
+    --text: light-dark(#1c1c1a, #ededea);
+    --muted: light-dark(#5c5c57, #b3b3ad);
+    --faint: light-dark(#686863, #a6a6a0);
+    --accent: light-dark(#0b5cb5, #8cbcf8);
+    --accent-hover: light-dark(#084a93, #abcefa);
+    --accent-bg: light-dark(#e6effa, #21344b);
+    --on-accent: light-dark(#ffffff, #10233a);
     --ok: light-dark(#17753a, #34d399);
     --ok-bg: light-dark(#e3f4e9, #0f2a20);
     --warn: light-dark(#8a5a00, #fbbf24);
@@ -28,9 +28,9 @@
     --fail-bg: light-dark(#fde6e8, #2d1416);
     --add-strong: light-dark(#a8e0bb, #1d6b49);
     --del-strong: light-dark(#f5b3b9, #7f2a2f);
-    --hunk-bg: light-dark(#f3efff, #16162b);
-    --link: light-dark(#5936ad, #c9b4f6);
-    --s1: light-dark(#2f64d0, #c4b5fd);
+    --hunk-bg: light-dark(#eef3f9, #1c2733);
+    --link: light-dark(#0b5cb5, #8cbcf8);
+    --s1: light-dark(#2f64d0, #7eaef0);
     --s4: light-dark(#be185d, #f472b6);
     /* The library map's eight categorical slots, one per asset type, measured by tests/map-palette.test.mjs: every pair is
        at least 25 apart (CIE76) for normal vision and for protan, deutan and tritan simulation, every slot is at least
@@ -38,12 +38,12 @@
        highlight is a ninth colour that is not a category, and the map also marks highlighted assets by size, so colour
        is never the only cue. */
     --map-1: light-dark(#cc7b01, #ffae02);
-    --map-2: light-dark(#8a7cff, #7c3cf2);
+    --map-2: light-dark(#8a7cff, #8044f5);
     --map-3: light-dark(#059783, #3fcca8);
     --map-4: light-dark(#8d9258, #818456);
     --map-5: light-dark(#0245a0, #4970ce);
     --map-6: light-dark(#a13500, #ce6416);
-    --map-7: light-dark(#bc74c5, #925288);
+    --map-7: light-dark(#bc74c5, #94548a);
     --map-8: light-dark(#383838, #f8f8ff);
     --map-highlight: light-dark(#8c00ff, #dfacfe);
     /* Replay's events, one colour per kind wherever the kind is shown (timeline, lists and rings on the points), measured
@@ -59,24 +59,25 @@
     /* "Use" colouring: one hue in two steps, read earlier and read lately, the later the farther from --bg, and a quieter
        mark for "not read" that stays visible but is fainter than both. */
     --use-0: light-dark(#cbcfd6, #3b404b);
-    --use-1: light-dark(#4588e4, #1c60c1);
+    --use-1: light-dark(#4588e4, #2064c6);
     --use-2: light-dark(#0e3161, #afccf4);
     /* The dimming behind a modal dialog, the same in both schemes. */
     --backdrop: rgb(0 0 0 / 0.4);
     --target-min: 24px;
-    /* The page frame. Every page starts at the same left edge: --page-inset from the window. A page of tables, charts or
-       panes may use the width up to --content-max; a page of text, facts or settings stops at --reading-max, and the
-       fields of a form at --form-max.
+    /* The page frame. The sections stand in a column at the window's edge, --sidebar wide, and a page fills the rest of the
+       window, --page-inset from it. The fields of a form stop at --form-max, a page of facts at --reading-max, and a document's lines at --text-max.
        --top-inset and --bottom-inset are what the bars that stay on screen cover, for sticky parts and scroll offsets. */
-    --topbar-h: 3.5rem;
-    --top-inset: var(--topbar-h);
+    --sidebar: 13rem;
+    --topbar-h: 0px;
+    --tabs-h: 3rem;
+    --top-inset: 0px;
     --bottom-inset: 0px;
     --page-inset: var(--space-6);
-    /* What the top bar and a section's title and tabs take, for a view that fills the rest of the window. */
-    --frame-h: calc(var(--topbar-h) + var(--space-4) + 2 * var(--control-height) + var(--space-5));
-    --content-max: 100rem;
+    /* What a section's tabs take, for a view that fills the rest of the window. */
+    --frame-h: calc(var(--topbar-h) + var(--tabs-h) + var(--space-5));
     --reading-max: 60rem;
     --form-max: 45rem;
+    --text-max: 44rem;
     /* Buttons, inputs and selects have one height; those in tables and toolbars have the small one.
        On a phone all of them are as high as a thumb needs. */
     --control-height: 2.5rem;
@@ -98,7 +99,7 @@
     --text-s: 0.875rem;
     --text-m: 1rem;
     --text-l: 1.125rem;
-    --text-title: 1.5rem;
+    --text-title: 1.375rem;
     --text-stat: 2rem;
     --leading: 1.5;
     --leading-tight: 1.25;
@@ -119,8 +120,8 @@
     --focus-ring: 2px solid var(--link);
     --focus-offset: 2px;
     --focus-halo: 0 0 0 3px color-mix(in srgb, var(--link) 30%, transparent);
-    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --font: "IBM Plex Sans Variable", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
   }
 
   #akm-web[data-theme="light"] {
@@ -131,11 +132,19 @@
     color-scheme: dark;
   }
 
+  /* A narrow window: the sections keep their icon with the name under it. */
+  @media (width <= 80rem) {
+    #akm-web {
+      --sidebar: 5rem;
+      --page-inset: var(--space-5);
+    }
+  }
+
   /* Phones: the sections move to a bar at the bottom, the top bar scrolls away, and controls are taller to touch. */
   @media (width < 48rem) {
     #akm-web {
+      --sidebar: 0px;
       --topbar-h: 3rem;
-      --top-inset: 0px;
       --bottom-inset: 3.5rem;
       --page-inset: var(--space-4);
       --control-height: 2.75rem;

@@ -472,7 +472,7 @@
               </SimilarityMap>
             {:else}
               <MindMap
-                room={width - 360}
+                room={width - 312}
                 {branches}
                 rootLabel="Library"
                 rootFigure={eventsText(branches.reduce((sum, b) => sum + (counts.get(b.key) ?? 0), 0))}
@@ -668,7 +668,7 @@
   }
   .replay-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-columns: minmax(0, 1fr) 17rem;
     gap: var(--space-3);
     align-items: start;
   }

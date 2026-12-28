@@ -7,18 +7,27 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { afterNavigate } from "$app/navigation";
+  import type { ComponentProps } from "svelte";
   import Icon from "../Icon.svelte";
 
   const own = $props.id();
   let {
     id = `more-${own}`,
     label,
+    icon = "more",
+    text = "More",
+    iconOnly = false,
     trigger = $bindable(),
     children,
   }: {
     id?: string;
     /** What the actions are for, for a screen reader: "Connection actions". */
     label: string;
+    icon?: ComponentProps<typeof Icon>["name"];
+    /** The button's words. */
+    text?: string;
+    /** The words are its name and its tooltip, and only the icon is drawn. */
+    iconOnly?: boolean;
     trigger?: HTMLButtonElement | undefined;
     /**
      * Links and buttons, one a line. What removes or deletes comes last, as `.btn-delete`. One that is refused stays,
@@ -45,8 +54,15 @@
   }
 </script>
 
-<button type="button" class="btn-quiet" style:anchor-name="--{id}" bind:this={trigger} popovertarget={id}
-  ><Icon name="more" />More</button
+<button
+  type="button"
+  class={["btn-quiet", { "icon-button": iconOnly }]}
+  style:anchor-name="--{id}"
+  bind:this={trigger}
+  popovertarget={id}
+  aria-label={iconOnly ? text : undefined}
+  title={iconOnly ? text : undefined}
+  ><Icon name={icon} size={iconOnly ? 18 : 16} />{#if !iconOnly}{text}{/if}</button
 >
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (a key presses the items) -->
 <div
@@ -65,13 +81,16 @@
 
 <style>
   /* Its words, and not its unseen box, end on the page's margin. */
-  .btn-quiet {
+  .btn-quiet:not(.icon-button) {
     margin-inline-end: calc(-1 * var(--space-4));
   }
   .menu {
     position: fixed;
     position-area: bottom span-left;
-    position-try-fallbacks: flip-block, flip-inline;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
     inset: auto;
     justify-self: end;
     /* It ends where the words of its button do. */

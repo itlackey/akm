@@ -6,6 +6,7 @@
 
 <script lang="ts">
   // What needs attention, as Home and Health both show it: what is wrong, what to know, and the one place to go.
+  import type { Snippet } from "svelte";
   import BackupsPrune from "./BackupsPrune.svelte";
   import { appHref } from "./client";
   import { attentionTitle, type Problem } from "./health-model";
@@ -18,12 +19,15 @@
     problems,
     limit = Number.POSITIVE_INFINITY,
     onchange,
+    actions,
   }: {
     problems: Problem[];
     /** As many as are shown at once; without it, all. */
     limit?: number;
     /** Something here was put right, so the checks are read again. */
     onchange: () => void;
+    /** Buttons at the end of the heading's line. */
+    actions?: Snippet;
   } = $props();
   // svelte-ignore state_referenced_locally (The first number shown; the button adds to it.)
   let shown = $state(limit),
@@ -43,7 +47,10 @@
 </script>
 
 <section class="attention" aria-labelledby="attention-title">
-  <h2 id="attention-title">{attentionTitle(problems.length)}</h2>
+  <div class="section-head">
+    <h2 id="attention-title">{attentionTitle(problems.length)}</h2>
+    {@render actions?.()}
+  </div>
   {#if pruned}<p class="muted" role="status">Deleted {pruned}.</p>{/if}
   {#if problems.length}<ul class="row-list" {@attach rowLinks}>
       {#each problems.slice(0, shown) as problem (problem.key)}{@const [first, ...more] =
@@ -94,6 +101,7 @@
     align-items: center;
     align-self: start;
     gap: var(--space-1);
+    color: var(--link);
   }
   @media (width < 48rem) {
     /* The link stands under the words it belongs to. The whole row answers a touch. */

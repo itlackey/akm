@@ -439,7 +439,7 @@
     >{/if}{/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -- the fields inside take the focus; this only hears Ctrl+S. -->
-<div class="document-editor" class:fills={!formMode} onkeydown={editorKey}>
+<div class={["document-editor", formMode ? "column" : "fills"]} onkeydown={editorKey}>
   <div class="editor-header">
     <AssetHeader
       level={2}
@@ -680,6 +680,13 @@
       }
     }
   }
+  /* A document stands where it does when it is read: one column in the middle. Text that is no document has all the width. */
+  .column {
+    --side: max(0px, (100% - var(--text-max)) / 2);
+    & > .editor-header {
+      margin-inline: var(--side);
+    }
+  }
   .editor-actions {
     display: flex;
     flex: none;
@@ -759,6 +766,10 @@
       margin: 0 calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
       padding: var(--space-3) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);
       overflow: auto;
+    }
+    .column > .editor-body {
+      --around: max(var(--space-5), (100% + 2 * var(--space-5) - var(--text-max)) / 2);
+      padding-inline: var(--around) calc(var(--around) - var(--scrollbar));
     }
     /* As text, the box takes the height that is left and scrolls its own text. */
     .fills #editor-write {

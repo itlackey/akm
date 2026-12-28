@@ -627,9 +627,12 @@
                 >{refusals.map((reason) => explain(reason).message).join(" ")}</span
               >{/if}
             <div class="folder-find">
-              <label>Filter this folder<input type="search" bind:value={filter} /></label><button
-                class="btn-quiet"
-                onclick={() => onSearch?.(bundleName)}
+              <input
+                type="search"
+                aria-label="Filter this folder"
+                placeholder="Filter this folder"
+                bind:value={filter}
+              /><button class="btn-quiet" onclick={() => onSearch?.(bundleName)}
                 ><Icon name="search" /><span class="if-room">Search this bundle</span></button
               >
             </div>
@@ -716,7 +719,7 @@
                     >{/each}
                 </tbody>
               </table>
-              <p class="folder-count" role="status">
+              <p class={["folder-count", { "sr-only": !filter }]} role="status">
                 {filter
                   ? `${number(visibleEntries.length)} of ${plural(listing.entries.length, "item")}`
                   : plural(listing.entries.length, "item")}
@@ -775,9 +778,8 @@
     flex: 1;
     min-height: 0;
     min-width: 0;
-    /* On the line under the tabs, not one more beside it. */
-    margin-block-start: -1px;
-    border-top: 1px solid var(--border);
+    /* From the tabs to the edges of the window. */
+    margin-inline: calc(-1 * var(--page-inset));
   }
   .files-tree-pane {
     position: relative;
@@ -785,7 +787,6 @@
     flex-direction: column;
     overflow: hidden;
     min-height: 0;
-    background: var(--surface-2);
     border-right: 1px solid var(--border);
     padding-inline-start: var(--space-2);
   }
@@ -818,7 +819,7 @@
     flex-direction: column;
     min-height: 0;
     min-width: 0;
-    background: var(--surface);
+    background: var(--bg);
   }
   .files-content {
     /* Visually hidden text inside a long page is placed within the pane that scrolls it, not the document. */
@@ -919,13 +920,6 @@
       margin-inline-end: calc(-1 * var(--space-4));
     }
   }
-  .folder-find label {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    color: var(--muted);
-    white-space: nowrap;
-  }
   .folder-find input {
     inline-size: 12rem;
     min-inline-size: 5rem;
@@ -940,13 +934,13 @@
     table-layout: fixed;
   }
   .folder-table .kind {
-    width: 9rem;
+    width: max(9rem, 18%);
   }
   .folder-table .size {
     width: 6rem;
   }
   .folder-table .modified {
-    width: 9rem;
+    width: max(9rem, 18%);
     white-space: nowrap;
   }
   .folder-table .entry-status {
@@ -1006,7 +1000,7 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--link);
+    color: var(--text);
     text-align: left;
     overflow-wrap: anywhere;
   }
@@ -1023,7 +1017,7 @@
   @container folder (width < 44rem) {
     .folder-find {
       flex-basis: 100%;
-      & :is(label, input) {
+      & input {
         flex: 1;
         min-inline-size: 0;
       }

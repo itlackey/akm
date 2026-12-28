@@ -142,9 +142,8 @@
       resetFilters();
     }
   }
-  /** Where an asset is: "Knowledge in personal", and its folder where that says more: "knowledge/postgres". */
-  const kind = (hit: SearchHit) =>
-    `${typeTitle(hit.type ?? "")} in ${hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "this library")}`;
+  const bundleOf = (hit: SearchHit) => hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "this library");
+  /** Its folder, where that says more than its type does: "knowledge/postgres". */
   const folder = (hit: SearchHit) => {
     const parts = (hit.ref.split("//").at(-1) ?? "").split("/").slice(0, -1);
     return parts.length > 1 ? parts.join("/") : "";
@@ -161,64 +160,79 @@
 </script>
 
 <svelte:window onclick={dismissFilters} onkeydown={dismissFilters} />
-<form role="search" onsubmit={submit}>
-  <input type="search" bind:value={words} placeholder="Search the library" aria-label="Search library" />
-  <!-- One filled button at a time: while the filters are open, it is theirs. -->
-  <button class:btn-secondary={filtering}><Icon name="search" /><span>Search</span></button>
-  <details class="search-filters" bind:open={filtering} bind:this={details} onfocusout={leaveFilters}>
-    <summary
-      class="btn btn-secondary"
-      bind:this={trigger}
-      onclick={() => {
-        if (details?.open) resetFilters();
-      }}><Icon name="sliders" />Filters{active.length ? ` (${active.length})` : ""}</summary
-    >
-    <div class="filter-panel" role="group" aria-label="Filters">
-      <div class="library-filters">
-        <label class="field"
-          ><span class="field-label">Bundle</span><select bind:value={filters.bundle}
-            ><option value="">All bundles</option>{#each bundles as bundle}<option value={bundle.name}
-                >{bundle.name}{bundle.writable ? "" : " (read only)"}</option
-              >{/each}</select
-          ></label
-        >
-        <label class="field"
-          ><span class="field-label">Type</span><select bind:value={filters.type}
-            ><option value="">All types</option>{#each types as type}<option value={type}>{typeTitle(type)}</option
-              >{/each}</select
-          ></label
-        >
-        <label class="field"
-          ><span class="field-label">Status</span><select bind:value={filters.belief}
-            ><option value="current">Current</option><option value="historical">Outdated</option><option value="all"
-              >All</option
-            ></select
-          ></label
-        >
-        {#if project}<label class="field"
-            ><span class="field-label">Project</span><select bind:value={filters.project}
-              ><option value={project}>{project}</option><option value="">Any project</option></select
-            ></label
-          >{/if}
-      </div>
-      <details open={SCOPES.some(({ key }) => search.params.get(key))}>
-        <summary>More filters</summary>
-        <div class="library-filters two">
-          {#each SCOPES as { key, label } (key)}<label class="field"
-              ><span class="field-label">{label}</span><input bind:value={filters[key]} placeholder="Any" /></label
-            >{/each}
-        </div>
-      </details>
-      <div class="btn-row at-end">
-        {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false" onclick={closeFilters}
-            >Clear filters</a
-          >{/if}<button type="button" class="btn-secondary" onclick={closeFilters}>Cancel</button><button type="submit"
-          >Apply filters</button
-        >
-      </div>
+<div class="bar">
+  <form role="search" onsubmit={submit}>
+    <div class="words">
+      <input type="search" bind:value={words} placeholder="Search the library" aria-label="Search library" />
+      <button class="btn-quiet icon-button" aria-label="Search" title="Search"><Icon name="search" /></button>
     </div>
-  </details>
-</form>
+    <details class="search-filters" bind:open={filtering} bind:this={details} onfocusout={leaveFilters}>
+      <summary
+        class="btn btn-secondary"
+        bind:this={trigger}
+        onclick={() => {
+          if (details?.open) resetFilters();
+        }}><Icon name="sliders" />Filters{active.length ? ` (${active.length})` : ""}</summary
+      >
+      <div class="filter-panel" role="group" aria-label="Filters">
+        <div class="library-filters">
+          <label class="field"
+            ><span class="field-label">Bundle</span><select bind:value={filters.bundle}
+              ><option value="">All bundles</option>{#each bundles as bundle}<option value={bundle.name}
+                  >{bundle.name}{bundle.writable ? "" : " (read only)"}</option
+                >{/each}</select
+            ></label
+          >
+          <label class="field"
+            ><span class="field-label">Type</span><select bind:value={filters.type}
+              ><option value="">All types</option>{#each types as type}<option value={type}>{typeTitle(type)}</option
+                >{/each}</select
+            ></label
+          >
+          <label class="field"
+            ><span class="field-label">Status</span><select bind:value={filters.belief}
+              ><option value="current">Current</option><option value="historical">Outdated</option><option value="all"
+                >All</option
+              ></select
+            ></label
+          >
+          {#if project}<label class="field"
+              ><span class="field-label">Project</span><select bind:value={filters.project}
+                ><option value={project}>{project}</option><option value="">Any project</option></select
+              ></label
+            >{/if}
+        </div>
+        <details open={SCOPES.some(({ key }) => search.params.get(key))}>
+          <summary>More filters</summary>
+          <div class="library-filters two">
+            {#each SCOPES as { key, label } (key)}<label class="field"
+                ><span class="field-label">{label}</span><input bind:value={filters[key]} placeholder="Any" /></label
+              >{/each}
+          </div>
+        </details>
+        <div class="btn-row at-end">
+          {#if active.length}<a
+              class="btn btn-quiet"
+              href={clearHref}
+              data-sveltekit-reset="false"
+              onclick={closeFilters}>Clear filters</a
+            >{/if}<button type="button" class="btn-secondary" onclick={closeFilters}>Cancel</button><button
+            type="submit">Apply filters</button
+          >
+        </div>
+      </div>
+    </details>
+  </form>
+
+  <div class="toolbar">
+    <!-- A wait too short to notice shows nothing; a count is shown only for the results it counts. -->
+    <span class="count" role="status"
+      >{#if search.loading}<span class="searching">Searching…</span>{:else if !search.error}{count}{/if}</span
+    >
+    {#if !choosing}<a class="btn btn-quiet" href={choose("")} data-sveltekit-reset="false">Compare assets</a>{/if}
+    <a class="btn btn-quiet" href={appHref("/library/search?tab=misses")}>Searches with no results</a>
+  </div>
+</div>
 
 {#if project}<p class="scope">
     Showing only the assets that the project <a href={appHref(`/projects/${encodeURIComponent(project)}`)}>{project}</a>
@@ -234,14 +248,6 @@
     >
     <a class="btn btn-quiet" href={appHref(searchHref(search.params))} data-sveltekit-reset="false">Cancel</a>
   </div>{/if}
-<div class="toolbar">
-  <!-- A wait too short to notice shows nothing; a count is shown only for the results it counts. -->
-  <span class="count" role="status"
-    >{#if search.loading}<span class="searching">Searching…</span>{:else if !search.error}{count}{/if}</span
-  >
-  {#if !choosing}<a class="btn btn-quiet" href={choose("")} data-sveltekit-reset="false">Compare assets</a>{/if}
-  <a class="btn btn-quiet" href={appHref("/library/search?tab=misses")}>Searches with no results</a>
-</div>
 {#if search.warnings.length && !search.error}<Notice>
     <p>
       The search index is not complete or not up to date, so an asset can be missing here.
@@ -274,9 +280,10 @@
               onclick={() => (search.scroll = window.scrollY)}>{title(hit)}</a
             >
           </h2>
-          {#if about(hit)}<p class="row-more">{about(hit)}</p>{/if}
+          <p class="row-more">{about(hit)}</p>
           <div class="where">
-            <span>{kind(hit)}</span>{#if folder(hit)}<span>{folder(hit)}</span>{/if}
+            <span>{typeTitle(hit.type ?? "")}<span class="in">{" "}in{" "}</span></span><span>{bundleOf(hit)}</span
+            ><span class="folder">{folder(hit)}</span>
           </div>
           {#if choosing}<div class="choose">
               {#if hit === chosen}<span class="muted">Chosen</span>{:else}<a
@@ -303,14 +310,33 @@
 </section>
 
 <style>
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-5);
+    margin-block-end: var(--space-3);
+  }
   form {
     position: relative;
     display: flex;
+    flex: 1 1 24rem;
     gap: var(--space-2);
+    max-inline-size: 44rem;
   }
-  form > input {
+  .words {
+    position: relative;
     flex: 1;
     min-inline-size: 0;
+    & > input {
+      inline-size: 100%;
+      padding-inline-start: var(--control-height);
+    }
+    & > button {
+      position: absolute;
+      inset: 0 auto 0 0;
+      background: none;
+    }
   }
   .search-filters {
     position: relative;
@@ -368,16 +394,16 @@
     }
   }
   .toolbar {
-    margin-block: var(--space-4) var(--space-2);
-  }
-  @media (width >= 48rem) {
+    margin-inline-start: auto;
     /* Its words, and not its unseen box, end on the margin. */
-    .toolbar > .btn:last-child {
-      margin-inline-end: calc(-1 * var(--space-4));
+    & > .btn {
+      padding-inline: 0;
+      &:hover {
+        background: none;
+      }
     }
   }
   .count {
-    flex: 1;
     color: var(--muted);
   }
   .searching {
@@ -398,24 +424,26 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 16rem) auto;
     column-gap: var(--space-5);
-    align-items: start;
   }
   .search-result p {
     grid-column: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    &:empty {
+      display: none;
+    }
   }
   .where {
     grid-row: 1 / span 2;
     grid-column: 2;
     color: var(--muted);
-    & > span {
-      display: block;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+  }
+  .folder {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .choose {
     --control-height: var(--control-height-small);
@@ -425,19 +453,42 @@
     min-inline-size: 6rem;
     text-align: end;
   }
+  /* With the room for it, one line an asset: title, description, type, bundle and folder, each in its own column. */
+  @container page (width >= 80rem) {
+    .search-result {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) minmax(0, 7fr) auto;
+      align-items: baseline;
+    }
+    .search-result p {
+      grid-column: 2;
+      &:empty {
+        display: block;
+      }
+    }
+    .where {
+      display: grid;
+      grid-template-columns: 7rem minmax(0, 9rem) minmax(0, 1fr);
+      gap: var(--space-4);
+      grid-row: auto;
+      grid-column: 3;
+    }
+    .in {
+      display: none;
+    }
+    .choose {
+      align-self: baseline;
+      grid-row: auto;
+      grid-column: 4;
+    }
+  }
   .limit {
     margin: 0;
     padding-block: var(--space-3);
     color: var(--muted);
   }
   @media (width < 48rem) {
-    /* The words need the width; the button keeps its icon and its name. */
-    form > button {
-      padding-inline: var(--space-3);
-      & > span {
-        position: absolute;
-        clip-path: inset(50%);
-      }
+    form {
+      flex-basis: 100%;
     }
     .search-filters {
       /* The panel spans the search form, which is the page column, so no field is cut at the edge. */
@@ -454,9 +505,7 @@
     }
     .toolbar {
       gap: 0 var(--space-5);
-    }
-    .toolbar > .btn {
-      padding-inline: 0;
+      margin-inline-start: 0;
     }
     .count {
       flex-basis: 100%;
@@ -472,12 +521,13 @@
       white-space: normal;
     }
     .where {
-      display: flex;
-      flex-wrap: wrap;
       grid-row: auto;
       grid-column: 1;
-      column-gap: var(--space-4);
       font-size: var(--text-xs);
+    }
+    .folder {
+      display: inline;
+      margin-inline-start: var(--space-3);
     }
     .choose {
       grid-row: 1 / span 3;

@@ -209,6 +209,7 @@
 
   /* What opens the row's item. */
   :where(td, th, .row-list) a {
+    color: var(--text);
     font-weight: var(--weight-medium);
     text-decoration: none;
     &:hover {

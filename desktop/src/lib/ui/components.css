@@ -23,6 +23,12 @@
     }
   }
 
+  /* A square button with only an icon; its name is its tooltip too. */
+  .icon-button {
+    inline-size: var(--control-height);
+    padding: 0;
+  }
+
   /* An action in a line of text, drawn as the links beside it are. */
   .btn-link {
     min-block-size: 0;
@@ -92,6 +98,32 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2) var(--space-3);
+  }
+
+  /* A heading and what can be done with the list under it. */
+  .section-head {
+    --control-height: var(--control-height-small);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    min-block-size: var(--control-height);
+    margin-block-end: var(--space-2);
+    & h2 {
+      margin: 0;
+    }
+    & > a:not(.btn) {
+      font-weight: var(--weight-medium);
+      text-decoration: none;
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+    /* The icon, and not the unseen box around it, ends on the margin. */
+    & > .icon-button:last-child {
+      margin-inline-end: calc(-1 * var(--space-3));
+    }
   }
 
   .icon-label {
@@ -471,7 +503,7 @@
      below, and tests/markdown-editor-ui.test.mjs compares the two. A block's space is under it, and a heading has more
      above it, as padding: nothing collapses, so the spaces add up the same in both. */
   .markdown {
-    max-inline-size: 76ch;
+    max-inline-size: var(--text-max);
   }
 
   .md {

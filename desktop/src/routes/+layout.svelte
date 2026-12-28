@@ -15,6 +15,7 @@
   import { plural } from "../lib/format";
   import { pageHead, pageTitle, viewTitle } from "../lib/page-title";
   import { usagePage } from "../lib/page-names";
+  import ThemeMenu from "../lib/ThemeMenu.svelte";
   import Toasts from "../lib/Toasts.svelte";
   import ConfirmDialog from "../lib/ui/ConfirmDialog.svelte";
   import ErrorBlock from "../lib/ui/ErrorBlock.svelte";
@@ -23,6 +24,9 @@
   import { explain } from "../lib/messages";
   import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
   import { showToast } from "../lib/state/toasts.svelte";
+  import "@fontsource-variable/ibm-plex-sans/wght.css";
+  import "@fontsource-variable/ibm-plex-sans/wght-italic.css";
+  import "@fontsource/ibm-plex-mono/400.css";
   import "../lib/ui/tokens.css";
   import "../lib/ui/base.css";
   import "../lib/ui/components.css";
@@ -38,8 +42,6 @@
     { name: "Activity", prefix: "activity", icon: "activity" },
     { name: "Settings", prefix: "settings", icon: "settings" },
   ] as const;
-  /** The icon that stands for each appearance. */
-  const themes = { system: "contrast", light: "sun", dark: "moon" } as const;
   type Metadata = GetResult<"/desktop">;
 
   let ready = $state(false);
@@ -195,7 +197,8 @@
       failed("You are still logged in", cause);
     }
   }
-  async function saveTheme() {
+  async function saveTheme(theme: string) {
+    workspace.theme = theme;
     applyTheme();
     try {
       const saved = await apiPost("/desktop/preferences", { theme: workspace.theme });
@@ -278,8 +281,18 @@
   }}>Skip to content</a
 >
 <div class="shell" class:workspace-active={workspaceActive}>
-  <header class="topbar">
-    <a class="brand" href={appHref("/")} aria-label="akm, go to Home">akm<span aria-hidden="true">.</span></a>
+  <header class="sidebar">
+    <div class="identity">
+      <a
+        class="brand"
+        href={appHref("/")}
+        aria-label="akm, go to Home"
+        title={metadata
+          ? `AKM Desktop ${metadata.version ?? ""}${metadata.commit ? `, build ${metadata.commit}` : ""}`
+          : undefined}>akm<span aria-hidden="true">.</span></a
+      >
+      <span class="host" title="The computer this library is on">{metadata?.hostname ?? ""}</span>
+    </div>
     <nav aria-label="Primary navigation">
       {#each sections as item (item.name)}
         {@const blocked = needsLibrary(item.prefix)}
@@ -305,17 +318,10 @@
       {/each}
     </nav>
     <div class="session">
-      <span class="host">{metadata?.hostname ?? ""}</span>
-      <!-- The menu is the browser's own; the icon over it shows the choice. -->
-      <span class="theme" title="Appearance"
-        ><Icon name={themes[workspace.theme as keyof typeof themes] ?? "contrast"} /><select
-          aria-label="Appearance"
-          bind:value={workspace.theme}
-          onchange={saveTheme}
-          ><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option
-          ></select
-        ></span
-      >{#if session}<button class="btn-quiet logout" onclick={logout}>Log out</button>{/if}
+      <ThemeMenu value={workspace.theme} onchange={saveTheme} />
+      {#if session}<button class="btn-quiet icon-button" aria-label="Log out" title="Log out" onclick={logout}
+          ><Icon name="log-out" size={18} /></button
+        >{/if}
     </div>
   </header>
   <main id="main" tabindex="-1" bind:this={main}>
@@ -327,10 +333,6 @@
       {:else}<Loading label="Opening your library…" />{/if}
     {/if}
   </main>
-  <footer>
-    <span class="footer-host">{metadata?.hostname ?? ""}</span>
-    <span title={metadata?.commit ? `Build ${metadata.commit}` : undefined}>AKM Desktop {metadata?.version ?? ""}</span>
-  </footer>
   <Toasts />
 </div>
 <ConfirmDialog
@@ -358,8 +360,8 @@
 
 <style>
   .shell {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: var(--sidebar) minmax(0, 1fr);
     min-block-size: 100dvh;
     padding-block-end: var(--bottom-inset);
   }
@@ -379,37 +381,52 @@
   .skip-link:focus {
     transform: none;
   }
-  .topbar {
+  .sidebar {
     position: sticky;
     inset-block-start: 0;
     z-index: 10;
     display: flex;
-    align-items: center;
-    gap: var(--space-5);
-    min-block-size: var(--topbar-h);
-    padding-inline: var(--page-inset);
-    border-block-end: 1px solid var(--border);
-    background: var(--surface);
+    flex-direction: column;
+    gap: var(--space-4);
+    block-size: 100dvh;
+    padding: var(--space-4) var(--space-3) var(--space-3);
+    border-inline-end: 1px solid var(--border);
+    background: var(--surface-2);
+    overflow-y: auto;
+  }
+  .identity {
+    padding-inline: var(--space-3);
+    line-height: var(--leading-tight);
   }
   .brand {
     color: var(--text);
-    font-size: var(--text-l);
+    font-size: var(--text-title);
     font-weight: var(--weight-strong);
     letter-spacing: var(--tracking-snug);
     text-decoration: none;
   }
   .brand span {
-    color: var(--accent);
+    color: var(--link);
+  }
+  .host {
+    display: block;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   nav {
     display: flex;
     flex: 1;
-    gap: var(--space-1);
+    flex-direction: column;
+    gap: 2px;
   }
   nav a {
     display: flex;
+    flex: none;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-3);
     min-block-size: 2.25rem;
     padding-inline: var(--space-3);
     border-radius: var(--radius-small);
@@ -418,114 +435,100 @@
     text-decoration: none;
   }
   nav a:hover {
-    background: var(--surface-2);
     color: var(--text);
   }
   nav a[aria-current="page"] {
-    background: var(--surface-2);
+    background: var(--bg);
+    box-shadow: 0 0 0 1px var(--border);
     color: var(--text);
   }
   .nav-icon {
-    display: none;
+    display: flex;
   }
   .nav-count {
+    margin-inline-start: auto;
     padding: 0 var(--space-2);
     border-radius: var(--radius-pill);
-    background: var(--accent-bg);
-    color: var(--link);
+    background: var(--accent);
+    color: var(--on-accent);
     font-size: var(--text-xs);
   }
   .session {
+    --control-height: 2.25rem;
     display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .host {
-    margin-inline-end: var(--space-2);
-    color: var(--muted);
-    overflow-wrap: anywhere;
-  }
-  .theme {
-    position: relative;
-    display: grid;
-    place-items: center;
-    --box: 2.25rem;
-    inline-size: var(--box);
-    block-size: var(--box);
-    border-radius: var(--radius-small);
-    color: var(--muted);
-  }
-  /* The icon, and not the unseen box around it, ends on the margin. */
-  .theme:last-child {
-    margin-inline-end: calc((var(--space-4) - var(--box)) / 2);
-  }
-  .theme:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-  .theme:focus-within:has(:focus-visible) {
-    outline: var(--focus-ring);
-    outline-offset: var(--focus-offset);
-  }
-  .theme select {
-    position: absolute;
-    inset: 0;
-    min-block-size: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-  .logout {
-    min-block-size: 2.25rem;
-    padding-inline: var(--space-3);
-    margin-inline-end: calc(-1 * var(--space-3));
+    justify-content: space-between;
   }
   main {
-    flex: 1;
-    inline-size: 100%;
     min-inline-size: 0;
-    max-inline-size: calc(var(--content-max) + 2 * var(--page-inset));
-    padding: var(--space-4) var(--page-inset) var(--space-7);
-  }
-  footer {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-4);
-    padding: var(--space-2) var(--page-inset);
-    color: var(--muted);
-    font-size: var(--text-xs);
-  }
-  .footer-host {
-    display: none;
+    padding: var(--space-5) var(--page-inset) var(--space-7);
+    container: page / inline-size;
   }
   /* A list beside its open item uses the whole window and scrolls inside its panes. */
   @media (width >= 48rem) {
-    .workspace-active {
-      block-size: 100dvh;
-    }
     .workspace-active > main {
       display: flex;
       flex-direction: column;
-      min-block-size: 0;
-      max-inline-size: none;
-      padding-block-end: var(--space-2);
+      block-size: 100dvh;
+      padding-block-end: 0;
     }
   }
-  @media (width < 64rem) {
-    .host {
-      display: none;
+  /* A narrow window: each section is its icon with the name under it. */
+  @media (width <= 80rem) {
+    .sidebar {
+      padding-inline: var(--space-1);
+      text-align: center;
     }
-    .footer-host {
-      display: inline;
+    .identity {
+      padding-inline: 0;
     }
     nav a {
-      padding-inline: var(--space-2);
+      position: relative;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      min-block-size: 3.25rem;
+      padding: 0;
+      font-size: var(--text-xs);
+      line-height: var(--leading-tight);
+    }
+    .nav-count {
+      position: absolute;
+      inset-block-start: var(--space-1);
+      inset-inline-start: calc(50% + var(--space-1));
+      padding: 0 var(--space-1);
+      line-height: var(--leading-tight);
+    }
+    .session {
+      flex-direction: column;
+      align-items: center;
     }
   }
-  /* Phones: the six sections are a bar at the bottom, within reach of a thumb. */
+  /* Phones: the name and the appearance at the top, and the six sections in a bar at the bottom, in reach of a thumb. */
   @media (width < 48rem) {
-    .topbar {
+    .shell {
+      display: block;
+    }
+    .sidebar {
       position: static;
-      justify-content: space-between;
+      flex-direction: row;
+      align-items: center;
+      gap: var(--space-2);
+      block-size: var(--topbar-h);
+      padding: 0 var(--space-1) 0 var(--page-inset);
+      border-inline-end: 0;
+      overflow: visible;
+      text-align: start;
+    }
+    .identity {
+      display: flex;
+      flex: 1;
+      align-items: baseline;
+      gap: var(--space-2);
+      min-inline-size: 0;
+    }
+    .session {
+      --control-height: 2.75rem;
+      flex-direction: row;
     }
     nav {
       position: fixed;
@@ -540,44 +543,16 @@
       background: var(--surface);
     }
     nav a {
-      position: relative;
-      flex-direction: column;
-      justify-content: center;
-      gap: 2px;
       min-block-size: var(--bottom-inset);
-      padding: 0;
       border-radius: 0;
-      font-size: var(--text-xs);
-      line-height: var(--leading-tight);
     }
-    nav a:hover,
     nav a[aria-current="page"] {
       background: none;
-    }
-    nav a[aria-current="page"] {
-      color: var(--link);
       box-shadow: inset 0 2px 0 var(--accent);
+      color: var(--link);
     }
     nav a:focus-visible {
       outline-offset: -2px;
-    }
-    .nav-icon {
-      display: flex;
-    }
-    .nav-count {
-      position: absolute;
-      inset-block-start: var(--space-1);
-      inset-inline-start: calc(50% + var(--space-1));
-      padding: 0 var(--space-1);
-      background: var(--accent);
-      color: var(--on-accent);
-      line-height: var(--leading-tight);
-    }
-    .theme {
-      --box: var(--control-height);
-    }
-    .logout {
-      min-block-size: var(--control-height);
     }
   }
   @media (forced-colors: active) {

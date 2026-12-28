@@ -56,7 +56,7 @@
   const ROW = 30;
   const GAP = 24;
   const PAD = 16;
-  const BAR = 150;
+  const BAR = 100;
   const LINK = 28;
 
   /** Text width at a font size: about 0.55 em a character, 0.6 when bold. */
@@ -113,6 +113,8 @@
   const TEXT = 14;
   /** The drawing is never so small that its text would be under 12 px. */
   const LEAST = 12 / TEXT;
+  /** Nor so large that it looks blown up on a big screen. */
+  const MOST = 1.6;
   /** One rem in pixels. The whole drawing grows with the reader's text size, so a name keeps to its box. */
   let rem = $state(16);
   const zoom = $derived(rem / 16);
@@ -188,7 +190,7 @@
     class:focused={selected !== ""}
     class:arrives={!!appeared}
     viewBox={`${-layout.left} 0 ${layout.width} ${layout.height}`}
-    style={`max-inline-size:${Math.round(zoom * layout.width)}px;--least:${Math.round(LEAST * zoom * layout.height)}px`}
+    style={`max-inline-size:${Math.round(MOST * zoom * layout.width)}px;--least:${Math.round(LEAST * zoom * layout.height)}px`}
     font-size={TEXT}
     role="group"
     aria-label={label}

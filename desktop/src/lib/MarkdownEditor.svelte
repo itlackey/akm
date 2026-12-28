@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, type ComponentProps } from "svelte";
   import { Editor } from "@voithos-labs/aragonite/svelte";
   import type { EditorInstance } from "@voithos-labs/aragonite";
   import "@voithos-labs/aragonite/styles/editor-theme.css";
@@ -17,6 +17,8 @@
   import { mermaid } from "@voithos-labs/aragonite-mermaid";
   import { mermaidRenderer } from "@voithos-labs/aragonite-mermaid/renderer";
   import { slashCommands } from "@voithos-labs/aragonite-slash-commands";
+  import Icon from "./Icon.svelte";
+  import MoreMenu from "./ui/MoreMenu.svelte";
   let {
     value,
     mode = "live",
@@ -51,7 +53,11 @@
     end = $state<HTMLSpanElement>();
   onMount(() => {
     if (/^\s*(#.*)?\s*$/.test(value)) void startWriting();
-    return editor?.on("edit", ({ doc }) => onChange(doc.text));
+    const stops = [
+      editor?.on("edit", ({ doc }) => onChange(doc.text)),
+      editor?.on("selection", ({ selection }) => (caret = selection?.head ?? caret)),
+    ];
+    return () => stops.forEach((stop) => stop?.());
   });
   /** A document that is only its title is about to be written: the caret starts on a line under it. */
   async function startWriting() {
@@ -74,6 +80,66 @@
   function sourceBox(event: Event) {
     if (event.target instanceof HTMLTextAreaElement && editor) onChange(editor.doc.text, true);
   }
+  const PREFIX = { bullet: /^[-*+] (?:\[[ x]\] )?/i, number: /^\d+[.)] /, quote: /^> ?/ };
+  /** Makes each selected block a list item or a quote; a line that is one already goes back to plain text. */
+  async function prefix(kind: keyof typeof PREFIX) {
+    const at = editor?.selection;
+    if (!editor || !at) return;
+    const text = editor.doc.text,
+      starts = new Set<number>();
+    for (let from = at.from; ; ) {
+      const block = editor.blockAt(from);
+      starts.add(text.lastIndexOf("\n", (block?.from ?? from) - 1) + 1);
+      const next = text.indexOf("\n", Math.max(from, (block?.to ?? from) - 1)) + 1;
+      if (!next || next >= at.to) break;
+      from = next;
+    }
+    const lines = [...starts]
+      .map((from) => ({ from, line: text.slice(from, text.indexOf("\n", from) >>> 0) }))
+      .filter(({ line }) => line.trim() || starts.size === 1)
+      .map(({ from, line }) => ({ from: from + line.length - line.trimStart().length, line: line.trimStart() }));
+    const off = lines.every(({ line }) => PREFIX[kind].test(line));
+    if (off && kind !== "quote" && editor.run("list.unindent")) return;
+    const draft = editor.edit();
+    let caret = at.head;
+    lines.forEach(({ from, line }, index) => {
+      const old =
+        (kind === "quote" ? PREFIX.quote : /^(?:[-*+] (?:\[[ x]\] )?|\d+[.)] |#{1,6} )/i).exec(line)?.[0] ?? "";
+      const now = off ? "" : { bullet: "- ", number: `${index + 1}. `, quote: "> " }[kind];
+      draft.replace({ from, to: from + old.length }, now);
+      if (from <= at.head) caret += now.length - old.length;
+    });
+    await draft.commit({ caret });
+    // What was selected still is, so another button can follow.
+    if (!at.empty) await editor.select({ anchor: lines[0].from, head: editor.doc.text.length - (text.length - at.to) });
+  }
+  /** A heading of this level goes back to plain text. */
+  function heading(level: number) {
+    const at = editor?.selection?.block?.from ?? 0;
+    editor?.run("heading.cycle", editor.doc.text.startsWith(`${"#".repeat(level)} `, at) ? 0 : level);
+  }
+  /** Where the caret was last: the open menu has the focus, and the text has none. */
+  let caret = 0;
+  /** A block of the menu goes where the caret is, or after the block it is in. */
+  async function insert(row: EditorInstance["inserts"][number]) {
+    const markdown = typeof row.insert === "string" ? row.insert : row.insert("").markdown;
+    if (await editor?.select(caret)) await editor?.edit().insertBelow(markdown).commit();
+  }
+  /** What has a button of its own is not in the menu as well. */
+  const inserts = $derived(
+    (editor?.inserts ?? []).filter((row) => !/^(Bulleted list|Numbered list|Quote)$/.test(row.label)),
+  );
+  const FORMATS: { icon?: ComponentProps<typeof Icon>["name"]; text?: string; label: string; run: () => unknown }[] = [
+    { text: "H2", label: "Heading", run: () => heading(2) },
+    { text: "H3", label: "Smaller heading", run: () => heading(3) },
+    { text: "B", label: "Bold", run: () => editor?.run("format.toggleStrong") },
+    { text: "I", label: "Italic", run: () => editor?.run("format.toggleEmphasis") },
+    { icon: "code", label: "Code", run: () => editor?.run("format.toggleCode") },
+    { icon: "link", label: "Link", run: () => editor?.run("link.openCard") },
+    { icon: "bullets", label: "Bulleted list", run: () => prefix("bullet") },
+    { icon: "numbers", label: "Numbered list", run: () => prefix("number") },
+    { icon: "quote", label: "Quote", run: () => prefix("quote") },
+  ];
   let arrow = false;
   /** aragonite does not scroll to a list item, or on a phone to any block, that an arrow key takes the caret to. */
   function keepInView({ target }: FocusEvent) {
@@ -127,6 +193,20 @@
   onfocusout={() => (indents = false)}
   oninput={sourceBox}
 >
+  <div class="formats" role="toolbar" aria-label="Formatting">
+    {#each FORMATS as format (format.label)}<button
+        type="button"
+        class="btn-quiet icon-button"
+        aria-label={format.label}
+        title={format.label}
+        onmousedown={(event) => event.preventDefault()}
+        onclick={format.run}
+        >{#if format.icon}<Icon name={format.icon} />{:else}<span class={format.text}>{format.text}</span>{/if}</button
+      >{/each}
+    <MoreMenu label="Insert a block" text="Insert" icon="plus">
+      {#each inserts as row (row.id)}<button type="button" onclick={() => insert(row)}>{row.label}</button>{/each}
+    </MoreMenu>
+  </div>
   <div class="find-bar" tabindex="-1" bind:this={findBar}></div>
   <Editor
     bind:this={editor}
@@ -182,6 +262,26 @@
   .markdown-editor :global(.admonition[data-kind="caution"]) {
     --adm-accent: var(--fail);
   }
+  .formats {
+    --control-height: var(--control-height-small);
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-block-end: var(--space-3);
+    margin-inline: var(--gutter);
+    padding-block-end: var(--space-1);
+    border-block-end: 1px solid var(--border);
+    background: var(--bg);
+    & .B {
+      font-weight: var(--weight-strong);
+    }
+    & .I {
+      font-style: italic;
+    }
+  }
   /* The page scrolls the document, so the find bar stays at the top of what is visible. */
   .find-bar {
     position: sticky;
@@ -229,7 +329,7 @@
   /* The gutter holds the drag handles; a click in it, or below the last line, is the editor's. */
   .markdown-editor {
     --gutter: var(--space-5);
-    max-inline-size: calc(76ch + 2 * var(--gutter));
+    max-inline-size: calc(var(--text-max) + 2 * var(--gutter));
     margin-inline: calc(-1 * var(--gutter));
   }
   .markdown-editor :global(.editor) {

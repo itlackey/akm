@@ -108,7 +108,7 @@
 
 <style>
   section {
-    max-inline-size: 76ch;
+    max-inline-size: var(--text-max);
     margin-block-start: var(--space-6);
     padding-block-start: var(--space-4);
     border-block-start: 1px solid var(--border);

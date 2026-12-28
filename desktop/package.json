@@ -36,6 +36,8 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@electron/packager": "20.3.1",
+    "@fontsource-variable/ibm-plex-sans": "6.0.1",
+    "@fontsource/ibm-plex-mono": "6.0.1",
     "@playwright/test": "1.66.1",
     "@sveltejs/adapter-node": "6.0.8",
     "@sveltejs/kit": "3.6.0",

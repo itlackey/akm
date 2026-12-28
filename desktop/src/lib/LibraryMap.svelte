@@ -645,7 +645,7 @@
   });
   /** The room the mind map has beside the open panel, in pixels: it does not change with what is chosen. */
   let width = $state(0);
-  const room = $derived(phone.current ? 0 : width - 360);
+  const room = $derived(phone.current ? 0 : width - 312);
   const mapLabel = $derived(
     o
       ? `${question} ${showing} in ${scopeName}, ${plural((all?.assets ?? scope).length, "asset")}: asset types and the tags their assets carry most. Choosing one draws what it is linked to and lists its assets.`
@@ -1054,11 +1054,11 @@
 
 <style>
   .map-page {
-    /* The map takes all the window has left under the header and the row of controls, and over the version line. */
-    --stage-size: max(360px, calc(100dvh - var(--frame-h) - var(--control-height-small) - 6.125rem));
+    /* The map takes all the window has left under the tabs and the row of controls. */
+    --stage-size: max(360px, calc(100dvh - var(--frame-h) - var(--control-height-small) - 3.875rem));
   }
   .map-page:has(.caveat) {
-    --stage-size: max(360px, calc(100dvh - var(--frame-h) - var(--control-height-small) - 7.875rem));
+    --stage-size: max(360px, calc(100dvh - var(--frame-h) - var(--control-height-small) - 5.625rem));
   }
   .map-tools {
     gap: var(--space-2);
@@ -1105,7 +1105,7 @@
   }
   .map-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-columns: minmax(0, 1fr) 17rem;
     gap: var(--space-3);
     align-items: start;
   }

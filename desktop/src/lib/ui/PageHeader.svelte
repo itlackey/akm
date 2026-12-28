@@ -40,16 +40,19 @@
     children?: Snippet;
     heading?: HTMLElement | undefined;
   } = $props();
+  /** A section's own page: the sections beside it name it already, so its tabs are its first line, with the buttons at the end. */
+  const section = $derived(level === 1 && !!tabs && !crumbs.length && !children);
 </script>
 
 {#snippet facts()}{#if children}<div class="facts">{@render children()}</div>{/if}{/snippet}
 
-<header class="page-header">
+<header class={["page-header", { section }]}>
   {#if crumbs.length}<Crumbs {crumbs} />{/if}
+  {#if section && tabs}<Tabs {tabs} {current} label={tabsLabel} />{/if}
   <div class="title">
     <svelte:element
       this={level === 1 ? "h1" : "h2"}
-      class={{ "sr-only": titleHidden }}
+      class={{ "sr-only": titleHidden || section }}
       bind:this={heading}
       {id}
       tabindex="-1">{title}</svelte:element
@@ -58,13 +61,37 @@
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
   </div>
   {#if !titleHidden}{@render facts()}{/if}
-  {#if tabs}<Tabs {tabs} {current} label={tabsLabel} />{/if}
+  {#if tabs && !section}<Tabs {tabs} {current} label={tabsLabel} />{/if}
 </header>
 
 <style>
   .page-header {
     min-inline-size: 0;
     margin-block-end: var(--space-5);
+  }
+  /* From edge to edge of the page, tabs and buttons on one line. */
+  .section {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 var(--space-4);
+    min-block-size: var(--tabs-h);
+    margin-block-start: calc(-1 * var(--space-5));
+    margin-inline: calc(-1 * var(--page-inset));
+    padding-inline: var(--page-inset);
+    border-block-end: 1px solid var(--border);
+    & > :global(.tabs) {
+      min-inline-size: 0;
+      border: 0;
+      margin-block-end: -1px;
+    }
+    & > :global(.tabs a) {
+      min-block-size: var(--tabs-h);
+    }
+    & > .title {
+      --control-height: var(--control-height-small);
+    }
   }
   /* A title that only a screen reader has takes no room. */
   .page-header:has(> .title:only-child > .sr-only:only-child) {
