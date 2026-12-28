@@ -735,12 +735,18 @@
     }
   }
   @media (width >= 64rem) {
+    /* Both reach the bar, as in every list that stands beside its open item. */
     .review-workspace {
       grid-template-columns: 20rem minmax(0, 1fr);
       gap: var(--space-5);
+      margin-block-start: calc(-1 * var(--space-5));
+    }
+    .review-side {
+      padding-block-start: var(--space-2);
     }
     .review-pane {
-      padding-inline-start: var(--space-5);
+      padding-block-start: var(--space-5);
+      padding-inline-start: var(--space-6);
       border-inline-start: 1px solid var(--border);
     }
   }

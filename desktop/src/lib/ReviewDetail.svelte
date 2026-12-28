@@ -143,8 +143,7 @@
     <span>{changeSource(proposal)}</span>
     {#if pending}<span title={exactDate(proposal.waitingSince)}>Waiting {waited}</span>
       {#if typeof proposal.confidence === "number"}<span>Confidence {percent(proposal.confidence)}</span>{/if}
-      {#if stale}<span class="badge" data-tone="warn">Out of date</span>
-      {:else if validation.ok === true}<span>Format checks passed</span>{/if}{/if}
+      {#if stale}<span class="badge" data-tone="warn">Out of date</span>{/if}{/if}
   {:else}&nbsp;{/if}
 </PageHeader>
 

@@ -171,10 +171,10 @@
       var(--space-3) 0 var(--surface-2);
   }
   .review-row.active {
+    background: var(--accent-bg);
     box-shadow:
-      calc(2px - var(--space-3)) 0 var(--surface-2),
-      calc(-1 * var(--space-3)) 0 var(--accent),
-      var(--space-3) 0 var(--surface-2);
+      calc(-1 * var(--space-3)) 0 var(--accent-bg),
+      var(--space-3) 0 var(--accent-bg);
   }
   .review-row > input {
     margin-block-start: calc(var(--space-2) + 2px);

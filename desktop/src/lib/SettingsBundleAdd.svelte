@@ -157,9 +157,3 @@
     </div>
   </div>
 </form>
-
-<style>
-  form {
-    max-inline-size: var(--form-max);
-  }
-</style>

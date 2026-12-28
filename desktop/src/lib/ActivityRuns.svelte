@@ -86,6 +86,7 @@
   });
   $effect(() => {
     runList.href = runsHref({ window: period, kind, result, q });
+    runList.listed = rows;
   });
   onDestroy(() => {
     generation++;
@@ -116,7 +117,7 @@
   });
 </script>
 
-<div class="toolbar runs">
+<div class="toolbar">
   <div class="results" {@attach scrollEdges}>
     <Segmented
       label="Result"
@@ -156,16 +157,16 @@
     label="Loading runs…"
     rows={16}
   />{:else}
-  <div class="list runs" class:stale={!ready} aria-busy={loading}>
+  <div class="list" class:stale={!ready} aria-busy={loading}>
     {#if rows.length}<div class="table-wrap">
         <table bind:this={table} {@attach rowLinks}>
           <caption>Runs, newest first</caption>
           <thead
             ><tr
-              ><th scope="col">Run</th><th scope="col" class="kind">Kind</th><th scope="col">Result</th><th
-                scope="col"
-                class="started">Started</th
-              ><th scope="col" class="num took">Took</th></tr
+              ><th scope="col">Run</th><th scope="col" class="wide">Details</th><th scope="col" class="kind">Kind</th
+              ><th scope="col">Result</th><th scope="col" class="started">Started</th><th scope="col" class="num took"
+                >Took</th
+              ></tr
             ></thead
           >
           <tbody
@@ -173,7 +174,7 @@
                 ><th scope="row"
                   ><a href={appHref(run.href)} onclick={() => (runList.opened = run.href)}>{run.name}</a
                   >{#if run.more}<span class="row-more more" title={run.more}>{run.more}</span>{/if}</th
-                ><td class="kind">{KIND_LABEL[run.kind]}</td><td
+                ><td class="wide muted" title={run.more}>{run.more}</td><td class="kind">{KIND_LABEL[run.kind]}</td><td
                   ><Outcome outcome={run.outcome} /><span class="when"><Time value={run.startedAt} /></span></td
                 ><td class="started"><Time value={run.startedAt} /></td><td class="num took"
                   >{run.durationMs === null ? "" : duration(run.durationMs)}</td
@@ -211,9 +212,6 @@
 {/if}
 
 <style>
-  .runs {
-    max-inline-size: var(--reading-max);
-  }
   .toolbar {
     margin-block-end: var(--space-4);
   }
@@ -225,8 +223,17 @@
     max-inline-size: calc(100% + 2 * var(--space-1));
     margin-inline-end: auto;
   }
+  @container page (width < 60rem) {
+    .results {
+      flex: 1 1 100%;
+    }
+    .name {
+      flex: 1;
+    }
+  }
   .name input {
-    inline-size: 11rem;
+    inline-size: 100%;
+    min-inline-size: 11rem;
   }
   .list {
     /* The columns follow the room the list has, which larger text takes from it as a narrow window does. */
@@ -253,8 +260,34 @@
     line-clamp: 2;
     overflow: hidden;
   }
-  .when {
+  .when,
+  .wide {
     display: none;
+  }
+  /* One line for each run. */
+  @container (width >= 60rem) {
+    table {
+      table-layout: fixed;
+    }
+    th:first-child {
+      inline-size: 24%;
+    }
+    .more {
+      display: none;
+    }
+    .wide {
+      display: table-cell;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .kind,
+    .took {
+      inline-size: 6.5rem;
+    }
+    .started,
+    th:nth-child(4) {
+      inline-size: 8.5rem;
+    }
   }
   @container (width < 40rem) {
     /* Two columns: the run, and how it ended with when. */
@@ -272,9 +305,6 @@
   @media (width < 48rem) {
     .name {
       flex: 1 1 100%;
-    }
-    .name input {
-      inline-size: 100%;
     }
   }
 </style>

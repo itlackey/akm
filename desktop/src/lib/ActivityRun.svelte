@@ -8,17 +8,27 @@
   // One run, whatever ran: how it ended and when, what failed and where to go next, then its output, its steps, the
   // models it called and the record akm keeps.
   import { onDestroy, untrack } from "svelte";
-  import { runsHref, taskRunHref, workflowRunHref } from "./activity-address";
+  import { improveRunHref, runsHref, taskRunHref, workflowRunHref } from "./activity-address";
   import { ApiError, api, apiState, appHref, type GetResult, type StateResult } from "./client";
-  import { duration, exactDate, number, plural } from "./format";
+  import { duration, exactDate, number, plural, shortDate } from "./format";
   import Icon from "./Icon.svelte";
   import Outcome from "./Outcome.svelte";
-  import { improveView, KIND_LABEL, refName, type RunView, statusOutcome, taskView, workflowView } from "./run-model";
+  import {
+    improveView,
+    KIND_LABEL,
+    OUTCOME_LABEL,
+    refName,
+    type RunView,
+    statusOutcome,
+    taskView,
+    workflowView,
+  } from "./run-model";
   import { taskTimeline, type Timeline, workflowTimeline } from "./run-timeline";
   import RunTimeline from "./RunTimeline.svelte";
-  import { runList } from "./state/runs.svelte";
+  import { readRuns, runList } from "./state/runs.svelte";
   import { nameOpened } from "./state/workspace.svelte";
   import type { ImproveRun, TaskRun, WorkflowTrace } from "./activity-types";
+  import Beside from "./ui/Beside.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -36,6 +46,7 @@
     workflow: query.get("workflow") ?? "",
     improve: query.get("improve") ?? "",
   }));
+  const here = task ? taskRunHref(task, at) : workflow ? workflowRunHref(workflow) : improveRunHref(improve);
   const asked = task || (workflow ? "Workflow run" : improve ? "Improve run" : "Run");
   const crumbs = [{ label: "Runs", href: appHref(runList.href) }];
   nameOpened(() => view?.name ?? "");
@@ -96,6 +107,12 @@
     others = await apiState("/tasks/history", { taskId: task, since: "30d", limit: "200" }).catch(() => null);
   }
   void load();
+  // Opened by its address: the newest runs stand beside it. Without them the run has the page.
+  if (!runList.window)
+    readRuns("7d").then(
+      ({ rows }) => (runList.listed = rows),
+      () => {},
+    );
   // A run that is still going is read again until it ends.
   const poll = setInterval(() => {
     if (!gone && view?.outcome === "running" && !loading && document.visibilityState === "visible") void load();
@@ -137,7 +154,17 @@
   };
 </script>
 
-<div class="run">
+<Beside
+  label="Runs"
+  wide
+  under={false}
+  items={runList.listed.slice(0, runList.shown).map((run) => ({
+    href: appHref(run.href),
+    title: run.name,
+    note: `${OUTCOME_LABEL[run.outcome]}, ${shortDate(run.startedAt)}`,
+    current: run.href === here,
+  }))}
+>
   <PageHeader title={view?.name ?? asked} {crumbs}>
     {#snippet actions()}
       {#if view?.outcome === "running"}<button class="btn-quiet" onclick={load} disabled={loading}
@@ -159,153 +186,170 @@
         >{task ? "See the runs of this task" : "See all runs"}</a
       ></Empty
     >{:else if !view || !record}<Loading label="Loading the run…" rows={12} />{:else}
-    {#if view.failure}<section
-        class="notice"
-        class:notice-fail={view.outcome === "failed"}
-        aria-label={view.outcome === "failed" ? "What failed" : "What is known"}
-      >
-        <h2>{view.failure.title}</h2>
-        {#if view.failure.text}<p>{view.failure.text}</p>{/if}
-        {#if view.failure.said}<pre class="said">{view.failure.said}</pre>{/if}
-        {#if childRun || view.failure.href || sources.length}<div class="btn-row">
-            {#if childRun}<a class="btn btn-secondary" href={appHref(workflowRunHref(childRun))}
-                >Open the workflow run</a
-              >{:else if view.failure.href}<a class="btn btn-secondary" href={appHref(view.failure.href)}
-                >{view.failure.action}</a
-              >{/if}{#each sources as source (source.href)}<a class="btn btn-secondary" href={appHref(source.href)}
-                >{source.label}</a
-              >{/each}
-          </div>{/if}
-      </section>{:else if childRun}<p>
-        <a href={appHref(workflowRunHref(childRun))}>Open the workflow run</a>
-      </p>{/if}
-
-    {#if errors && errors.count > 1}<section>
-        <h2>Assets that could not be improved</h2>
-        <div class="table-wrap">
-          <table>
-            <caption>Assets that could not be improved</caption>
-            <thead><tr><th scope="col">Asset</th><th scope="col">What akm recorded</th></tr></thead>
-            <tbody
-              >{#each errors.shown as row, index (index)}<tr
-                  ><th scope="row" class="wrap" title={row.ref}>{refName(row.ref)}</th><td class="wrap">{row.error}</td
-                  ></tr
-                >{/each}</tbody
-            >
-          </table>
-        </div>
-        {#if errors.count > errors.shown.length}<p class="muted all">
-            The first {number(errors.shown.length)} of {plural(errors.count, "asset")}.
+    <div class="columns">
+      <div>
+        {#if view.failure}<section
+            class="notice"
+            class:notice-fail={view.outcome === "failed"}
+            aria-label={view.outcome === "failed" ? "What failed" : "What is known"}
+          >
+            <h2>{view.failure.title}</h2>
+            {#if view.failure.text}<p>{view.failure.text}</p>{/if}
+            {#if view.failure.said}<pre class="said">{view.failure.said}</pre>{/if}
+            {#if childRun || view.failure.href || sources.length}<div class="btn-row">
+                {#if childRun}<a class="btn btn-secondary" href={appHref(workflowRunHref(childRun))}
+                    >Open the workflow run</a
+                  >{:else if view.failure.href}<a class="btn btn-secondary" href={appHref(view.failure.href)}
+                    >{view.failure.action}</a
+                  >{/if}{#each sources as source (source.href)}<a class="btn btn-secondary" href={appHref(source.href)}
+                    >{source.label}</a
+                  >{/each}
+              </div>{/if}
+          </section>{:else if childRun}<p>
+            <a href={appHref(workflowRunHref(childRun))}>Open the workflow run</a>
           </p>{/if}
-      </section>{/if}
 
-    {#if triage && (triage.promoted || triage.rejected)}<section>
-        <h2>What it decided</h2>
-        <p>
-          {plural(triage.promoted ?? 0, "suggested change")} accepted and {number(triage.rejected ?? 0)} rejected.
-          <a href={appHref("/review?status=recent")}>See recent decisions</a>
-        </p>
-      </section>{/if}
+        {#if errors && errors.count > 1}<section>
+            <h2>Assets that could not be improved</h2>
+            <div class="table-wrap">
+              <table>
+                <caption>Assets that could not be improved</caption>
+                <thead><tr><th scope="col">Asset</th><th scope="col">What akm recorded</th></tr></thead>
+                <tbody
+                  >{#each errors.shown as row, index (index)}<tr
+                      ><th scope="row" class="wrap" title={row.ref}>{refName(row.ref)}</th><td class="wrap"
+                        >{row.error}</td
+                      ></tr
+                    >{/each}</tbody
+                >
+              </table>
+            </div>
+            {#if errors.count > errors.shown.length}<p class="muted all">
+                The first {number(errors.shown.length)} of {plural(errors.count, "asset")}.
+              </p>{/if}
+          </section>{/if}
 
-    {#if view.kind === "task"}<section>
-        <h2>Output</h2>
-        {#if logError}<ErrorBlock
-            title="The output could not load"
-            error={logError}
-            retry={loadLog}
-          />{:else if log === "none"}<p class="muted">
-            No output was kept for this run.
-          </p>{:else if log}<!-- svelte-ignore a11y_no_noninteractive_tabindex (A box that scrolls needs the keyboard.) -->
-          <pre class="code output" tabindex="0" role="region" aria-label="Output" {@attach atEnd}>{log.lines
-              .map((entry) => entry.line)
-              .join("\n")}</pre>
-          {#if log.truncated}<p class="muted small">
-              Only the first {plural(log.lines.length, "line")} are shown.
-            </p>{/if}{:else}<p class="reserved">Loading…</p>{/if}
-      </section>{/if}
+        {#if triage && (triage.promoted || triage.rejected)}<section>
+            <h2>What it decided</h2>
+            <p>
+              {plural(triage.promoted ?? 0, "suggested change")} accepted and {number(triage.rejected ?? 0)} rejected.
+              <a href={appHref("/review?status=recent")}>See recent decisions</a>
+            </p>
+          </section>{/if}
 
-    {#if timeline?.rows.length}<section>
-        <h2>Timeline</h2>
-        <RunTimeline {timeline} />
-      </section>{/if}
+        {#if view.kind === "task"}<section>
+            <h2>Output</h2>
+            {#if logError}<ErrorBlock
+                title="The output could not load"
+                error={logError}
+                retry={loadLog}
+              />{:else if log === "none"}<p class="muted">
+                No output was kept for this run.
+              </p>{:else if log}<!-- svelte-ignore a11y_no_noninteractive_tabindex (A box that scrolls needs the keyboard.) -->
+              <pre class="code output" tabindex="0" role="region" aria-label="Output" {@attach atEnd}>{log.lines
+                  .map((entry) => entry.line)
+                  .join("\n")}</pre>
+              {#if log.truncated}<p class="muted small">
+                  Only the first {plural(log.lines.length, "line")} are shown.
+                </p>{/if}{:else}<p class="reserved">Loading…</p>{/if}
+          </section>{/if}
 
-    {#if children.length}<section>
-        <h2>Workflows it started</h2>
-        <ul class="row-list">
-          {#each children as child (child.runId)}<li>
-              <a href={appHref(workflowRunHref(child.runId))}>{child.workflowTitle || child.workflowRef}</a>
-              <Outcome outcome={statusOutcome(child.status)} />
-            </li>{/each}
-        </ul>
-      </section>{/if}
+        {#if timeline?.rows.length}<section>
+            <h2>Timeline</h2>
+            <RunTimeline {timeline} />
+          </section>{/if}
 
-    {#if view.usage.length}<section>
-        <h2>Model use</h2>
-        <div class="table-wrap">
-          <table>
-            <caption>Model use</caption>
-            <thead
-              ><tr
-                ><th scope="col">{view.kind === "improve" ? "What it did" : "Agent or connection"}</th><th
-                  scope="col"
-                  class="num">Calls</th
-                ><th scope="col" class="num">Failed</th><th scope="col" class="num">Tokens</th></tr
-              ></thead
-            >
-            <tbody
-              >{#each view.usage as row, index (index)}<tr
-                  ><th scope="row" class="wrap"
-                    >{row.name}{#each row.more as line (line)}<span class="row-more">{line}</span>{/each}</th
-                  ><td class="num">{number(row.calls)}</td><td class="num">{number(row.failures)}</td><td class="num"
-                    >{row.tokens}</td
-                  ></tr
-                >{/each}</tbody
-            >
-          </table>
-        </div>
-      </section>{:else if view.kind === "improve"}<section>
-        <h2>Model use</h2>
-        <p class="muted">No model details for this run.</p>
-      </section>{/if}
+        {#if children.length}<section>
+            <h2>Workflows it started</h2>
+            <ul class="row-list">
+              {#each children as child (child.runId)}<li>
+                  <a href={appHref(workflowRunHref(child.runId))}>{child.workflowTitle || child.workflowRef}</a>
+                  <Outcome outcome={statusOutcome(child.status)} />
+                </li>{/each}
+            </ul>
+          </section>{/if}
 
-    {#if previous.length}<section>
-        <h2>Other runs of this task</h2>
-        <p>
-          {failedOf ? `${number(failedOf)} of ${plural(previous.length, "run")} failed` : `No other run failed`} in the last
-          30 days.
-        </p>
-        <div class="table-wrap">
-          <table {@attach rowLinks}>
-            <caption>Other runs of this task, newest first</caption>
-            <thead
-              ><tr><th scope="col">Started</th><th scope="col">Result</th><th scope="col" class="num">Took</th></tr
-              ></thead
-            >
-            <tbody
-              >{#each previous.slice(0, 5) as run (run.startedAt)}<tr
-                  ><th scope="row"><a href={appHref(taskRunHref(task, run.startedAt))}>{clock(run.startedAt)}</a></th
-                  ><td><Outcome outcome={statusOutcome(run.status)} /></td><td class="num"
-                    >{run.durationMs ? duration(run.durationMs) : ""}</td
-                  ></tr
-                >{/each}</tbody
-            >
-          </table>
-        </div>
-        {#if previous.length > 5}<p class="all">
-            <a href={appHref(runsHref({ window: "30d", q: task }))}>View all runs of this task</a>
-          </p>{/if}
-      </section>{/if}
+        <TechnicalDetails label="Raw record" text={JSON.stringify(record, null, 2)} />
+      </div>
+      {#if view.usage.length || view.kind === "improve" || previous.length}<aside aria-label="About this run">
+          {#if view.usage.length}<section>
+              <h2>Model use</h2>
+              <div class="table-wrap">
+                <table>
+                  <caption>Model use</caption>
+                  <thead
+                    ><tr
+                      ><th scope="col">{view.kind === "improve" ? "What it did" : "Agent or connection"}</th><th
+                        scope="col"
+                        class="num">Calls</th
+                      ><th scope="col" class="num">Failed</th><th scope="col" class="num">Tokens</th></tr
+                    ></thead
+                  >
+                  <tbody
+                    >{#each view.usage as row, index (index)}<tr
+                        ><th scope="row" class="wrap"
+                          >{row.name}{#each row.more as line (line)}<span class="row-more">{line}</span>{/each}</th
+                        ><td class="num">{number(row.calls)}</td><td class="num">{number(row.failures)}</td><td
+                          class="num">{row.tokens}</td
+                        ></tr
+                      >{/each}</tbody
+                  >
+                </table>
+              </div>
+            </section>{:else if view.kind === "improve"}<section>
+              <h2>Model use</h2>
+              <p class="muted">No model details for this run.</p>
+            </section>{/if}
 
-    <TechnicalDetails label="Raw record" text={JSON.stringify(record, null, 2)} />
+          {#if previous.length}<section>
+              <h2>Other runs of this task</h2>
+              <p>
+                {failedOf ? `${number(failedOf)} of ${plural(previous.length, "run")} failed` : `No other run failed`} in
+                the last 30 days.
+              </p>
+              <div class="table-wrap">
+                <table {@attach rowLinks}>
+                  <caption>Other runs of this task, newest first</caption>
+                  <thead
+                    ><tr
+                      ><th scope="col">Started</th><th scope="col">Result</th><th scope="col" class="num">Took</th></tr
+                    ></thead
+                  >
+                  <tbody
+                    >{#each previous.slice(0, 5) as run (run.startedAt)}<tr
+                        ><th scope="row"
+                          ><a href={appHref(taskRunHref(task, run.startedAt))}>{clock(run.startedAt)}</a></th
+                        ><td><Outcome outcome={statusOutcome(run.status)} /></td><td class="num"
+                          >{run.durationMs ? duration(run.durationMs) : ""}</td
+                        ></tr
+                      >{/each}</tbody
+                  >
+                </table>
+              </div>
+              {#if previous.length > 5}<p class="all">
+                  <a href={appHref(runsHref({ window: "30d", q: task }))}>View all runs of this task</a>
+                </p>{/if}
+            </section>{/if}
+        </aside>{/if}
+    </div>
   {/if}
-</div>
+</Beside>
 
 <style>
-  .run {
-    max-inline-size: var(--reading-max);
+  .columns {
+    display: grid;
+    gap: var(--space-6) var(--space-7);
+    & > * {
+      min-inline-size: 0;
+    }
   }
-  section:not(.notice) {
-    margin-block: var(--space-6);
+  section {
+    margin-block: 0 var(--space-6);
+  }
+  @container page (width >= 60rem) {
+    .columns:has(> aside) {
+      grid-template-columns: minmax(0, 1fr) 24rem;
+    }
   }
   .notice h2 {
     margin-block-end: var(--space-2);

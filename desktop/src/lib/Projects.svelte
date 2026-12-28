@@ -8,9 +8,11 @@
   import { onMount, tick } from "svelte";
   import { api, apiPost, type GetResult, appHref } from "./client";
   import { navigate } from "./navigation";
+  import Icon from "./Icon.svelte";
   import ProjectForm from "./ProjectForm.svelte";
   import ProjectList from "./ProjectList.svelte";
   import ProjectOverview from "./ProjectOverview.svelte";
+  import Beside from "./ui/Beside.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -36,10 +38,10 @@
   const enc = encodeURIComponent;
   const all = { label: "Projects", href: appHref("/projects") };
   const own = $derived({ label: name, href: appHref(`/projects/${enc(name)}`) });
-  // The title and the way back do not wait for the config, so they keep their place when it arrives.
   const heading = $derived({
-    title: adding ? "Add a project" : !name ? "Projects" : sub ? `Edit ${name}` : name,
-    crumbs: adding ? [all] : !name ? [] : sub ? [all, own] : [all],
+    level: 2 as const,
+    title: adding ? "Add a project" : sub ? `Edit ${name}` : name,
+    crumbs: sub ? [all, own] : [all],
   });
 
   async function load() {
@@ -64,7 +66,9 @@
     const filters = location.hash === "#filters";
     if (!loading)
       void tick().then(() =>
-        root?.querySelector<HTMLElement>(filters ? "#filters input" : "h1")?.focus({ preventScroll: !filters }),
+        root
+          ?.querySelector<HTMLElement>(filters ? "#filters input" : view === "list" ? "h1" : "h2")
+          ?.focus({ preventScroll: !filters }),
       );
   });
 
@@ -118,49 +122,58 @@
   });
 </script>
 
-<div class="projects" bind:this={root}>
+<div bind:this={root}>
+  <PageHeader title="Projects">
+    {#snippet actions()}{#if rows.length && !adding && !sub}<a class="btn" href={appHref("/projects?add")}
+          ><Icon name="plus" /> <span class="sr-only-phone">Add project</span></a
+        >{/if}{/snippet}
+  </PageHeader>
   {#if loading && !config}
-    <PageHeader {...heading} />
     <Loading label="Loading projects…" />
   {:else if loadError && !config}
-    <PageHeader {...heading} />
     <ErrorBlock title="Projects could not load" error={loadError} retry={load} />
   {:else if view === "list"}
     <ProjectList projects={rows} warnings={config?.projectWarnings ?? []} />
-  {:else if view === "add"}
-    <PageHeader {...heading} />
-    <ProjectForm
-      original={null}
-      bundles={bundleInfo}
-      existing={rows.map((r) => r.name)}
-      defaultTarget={workspace.defaultWriteTarget}
-      {busy}
-      {failure}
-      cancelHref="/projects"
-      save={(body, saved) => save(body, saved)}
-    />
-  {:else if view === "missing"}
-    <PageHeader title="Project not found" crumbs={[all]} />
-    <Empty text={`There is no project named “${name}”. It may have been renamed or removed.`} />
-  {:else if row && view === "edit"}
-    <PageHeader {...heading} />
-    {#key row.name}<ProjectForm
-        original={row}
-        bundles={bundleInfo}
-        existing={rows.map((r) => r.name)}
-        defaultTarget={workspace.defaultWriteTarget}
-        {busy}
-        {failure}
-        cancelHref={`/projects/${enc(row.name)}`}
-        save={(body, saved) => save(body, saved)}
-      />{/key}
-  {:else if row}
-    <ProjectOverview {row} {remove} />
+  {:else}
+    <Beside
+      label="Projects"
+      items={rows.map((r) => ({
+        href: appHref(`/projects/${enc(r.name)}`),
+        title: r.name,
+        note: r.entry.paths?.[0],
+        current: r.name === name,
+      }))}
+    >
+      {#if view === "add"}
+        <PageHeader {...heading} />
+        <ProjectForm
+          original={null}
+          bundles={bundleInfo}
+          existing={rows.map((r) => r.name)}
+          defaultTarget={workspace.defaultWriteTarget}
+          {busy}
+          {failure}
+          cancelHref="/projects"
+          save={(body, saved) => save(body, saved)}
+        />
+      {:else if view === "missing"}
+        <PageHeader level={2} title="Project not found" crumbs={[all]} />
+        <Empty text={`There is no project named “${name}”. It may have been renamed or removed.`} />
+      {:else if row && view === "edit"}
+        <PageHeader {...heading} />
+        {#key row.name}<ProjectForm
+            original={row}
+            bundles={bundleInfo}
+            existing={rows.map((r) => r.name)}
+            defaultTarget={workspace.defaultWriteTarget}
+            {busy}
+            {failure}
+            cancelHref={`/projects/${enc(row.name)}`}
+            save={(body, saved) => save(body, saved)}
+          />{/key}
+      {:else if row}
+        {#key row.name}<ProjectOverview {row} {remove} />{/key}
+      {/if}
+    </Beside>
   {/if}
 </div>
-
-<style>
-  .projects {
-    max-inline-size: var(--reading-max);
-  }
-</style>

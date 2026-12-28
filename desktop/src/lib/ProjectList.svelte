@@ -10,17 +10,14 @@
   import Icon from "./Icon.svelte";
   import Empty from "./ui/Empty.svelte";
   import Notice from "./ui/Notice.svelte";
-  import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
   import { projectFacts, type ProjectRow } from "./projects-model";
 
   let { projects, warnings }: { projects: ProjectRow[]; warnings: string[] } = $props();
 </script>
 
-{#snippet add()}<a class="btn" href={appHref("/projects?add")}><Icon name="plus" /> Add project</a>{/snippet}
-<PageHeader title="Projects">
-  {#snippet actions()}{#if projects.length}{@render add()}{/if}{/snippet}
-</PageHeader>
+{#snippet folder(path: string | undefined, more: number)}{#if path}<span class="mono">{path}</span
+    >{#if more}{` and ${plural(more, "more folder")}`}{/if}{:else}No folder{/if}{/snippet}
 {#if warnings.length}<Notice tone="warn" title="Some projects in config.json could not be read">
     <ul>
       {#each warnings as warning}<li>{warning}</li>{/each}
@@ -28,26 +25,27 @@
     <p>Saving a project here fixes its entry.</p>
   </Notice>{/if}
 {#if !projects.length}<Empty text="No projects yet. A project tells akm what to read and write in a folder you work in."
-    >{@render add()}</Empty
+    ><a class="btn" href={appHref("/projects?add")}><Icon name="plus" /> Add project</a></Empty
   >{:else}<div class="table-wrap">
     <table {@attach rowLinks}>
       <caption>Projects</caption>
-      <thead><tr><th scope="col">Project</th><th scope="col">Own settings</th></tr></thead>
+      <thead
+        ><tr><th scope="col">Project</th><th scope="col" class="folder">Folder</th><th scope="col">Own settings</th></tr
+        ></thead
+      >
       <tbody>
         {#each projects as { name, entry, inherited } (name)}
-          {@const [folder, ...more] = entry.paths ?? []}
+          {@const [first, ...more] = entry.paths ?? []}
           <tr>
             <th scope="row">
               <span class="badges"
                 ><a href={appHref(`/projects/${encodeURIComponent(name)}`)}>{name}</a>
                 {#if inherited}<span class="badge">Inherited</span>{/if}</span
               >
-              <span class="row-more"
-                >{#if folder}<span class="mono">{folder}</span
-                  >{#if more.length}{` and ${plural(more.length, "more folder")}`}{/if}{:else}No folder{/if}</span
-              >
+              <span class="row-more under">{@render folder(first, more.length)}</span>
             </th>
-            <td class="muted">{projectFacts(entry)}</td>
+            <td class="muted folder">{@render folder(first, more.length)}</td>
+            <td class="muted">{projectFacts(entry) || "None"}</td>
           </tr>
         {/each}
       </tbody>
@@ -55,7 +53,18 @@
   </div>{/if}
 
 <style>
-  td {
-    inline-size: 45%;
+  table {
+    table-layout: fixed;
+  }
+  .folder {
+    display: none;
+  }
+  @container page (width >= 60rem) {
+    .under {
+      display: none;
+    }
+    .folder {
+      display: table-cell;
+    }
   }
 </style>

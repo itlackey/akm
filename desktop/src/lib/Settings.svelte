@@ -6,8 +6,9 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { api } from "./client";
+  import { api, appHref } from "./client";
   import Connections from "./Connections.svelte";
+  import Icon from "./Icon.svelte";
   import SettingsBundles from "./SettingsBundles.svelte";
   import SettingsConfiguration from "./SettingsConfiguration.svelte";
   import Software from "./Software.svelte";
@@ -23,6 +24,7 @@
   let config = $state<SettingsConfig | null>(null),
     listing = $state<SettingsBundleResponse | null>(null),
     configured = $state(false),
+    noConnection = $state(false),
     error = $state<unknown>(null),
     generation = 0;
   const section = $derived(sectionHead("settings", `/settings/${route}`));
@@ -64,9 +66,21 @@
   });
 </script>
 
-<PageHeader {...head} />
-<div class="section">
-  {#if route === "software"}<Software />{:else if route === "connections"}<Connections {query} />{:else}
+<PageHeader {...head}>
+  {#snippet actions()}
+    {#if query.has("add") || query.has("edit")}<!-- The form has its own button. -->{:else if route === "bundles" && listing?.bundles.length}<a
+        class="btn"
+        href={appHref("/settings/bundles?add")}><Icon name="plus" /> <span class="sr-only-phone">Add bundle</span></a
+      >{:else if route === "connections" && !noConnection}<a class="btn" href={appHref("/settings/connections?add")}
+        ><Icon name="plus" /> <span class="sr-only-phone">Add connection</span></a
+      >{/if}
+  {/snippet}
+</PageHeader>
+<div>
+  {#if route === "software"}<Software />{:else if route === "connections"}<Connections
+      {query}
+      bind:none={noConnection}
+    />{:else}
     {#if error}<ErrorBlock title="Settings could not load" {error} retry={load} />{/if}
     {#if !config || !listing}{#if !error}<Loading label="Loading settings…" rows={8} />{/if}
     {:else if route === "bundles"}<SettingsBundles {listing} {query} {reload} />{/if}
@@ -75,10 +89,3 @@
       <SettingsConfiguration {config} {listing} {query} {reload} />
     </div>{/if}
 </div>
-
-<style>
-  /* One width for the four sections. */
-  .section {
-    max-inline-size: var(--reading-max);
-  }
-</style>

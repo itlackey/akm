@@ -179,7 +179,7 @@
   <details bind:open={advanced}>
     <summary>Advanced</summary>
     <div class="fields">
-      <h2>What akm reads</h2>
+      <h3>What akm reads</h3>
       <fieldset class="field">
         <legend class="field-label">Bundles</legend>
         <p class="field-hint">With none chosen, akm reads them all.</p>
@@ -198,7 +198,7 @@
       {@render scope(draft.filters, "Filters", "Only read assets with these labels", "Add filter", "filters")}
       {@render scope(draft.prefer, "Preference", "Show assets with these labels first", "Add preference")}
       <ProjectRules bind:rules={draft.rules} project={original?.name ?? ""} name={draft.name} {busy} />
-      <h2>What akm saves</h2>
+      <h3>What akm saves</h3>
       <label class="field">
         <span class="field-label">Save new content in</span>
         <select bind:value={draft.bundle} disabled={busy}>
@@ -251,9 +251,7 @@
   {#each submitted ? listErrors : [] as message}<p class="field-error" role="alert">{message}</p>{/each}
   <div class="settings-footer sticky-footer" data-bottom-bar>
     {#if submitted && problems}<p class="field-error" role="alert">Fix {plural(problems, "problem")} before saving.</p>
-    {:else if original}<span class="muted sr-only-phone"
-        >{changes ? plural(changes, "unsaved change") : "No unsaved changes"}</span
-      >{/if}
+    {:else if changes && original}<span class="muted sr-only-phone">{plural(changes, "unsaved change")}</span>{/if}
     <div class="btn-row">
       <a class="btn btn-secondary" href={appHref(cancelHref)}>Cancel</a><button
         type="submit"
@@ -272,17 +270,14 @@
     display: grid;
     gap: var(--space-5);
   }
-  .project-form {
-    max-inline-size: var(--form-max);
-  }
   .fields {
     padding-block-start: var(--space-3);
   }
-  h2 {
+  h3 {
     margin: 0;
     font-size: var(--text-m);
   }
-  h2:not(:first-child) {
+  h3:not(:first-child) {
     margin-block-start: var(--space-3);
   }
   fieldset.field {

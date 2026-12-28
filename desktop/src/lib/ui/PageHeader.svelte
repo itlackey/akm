@@ -40,8 +40,8 @@
     children?: Snippet;
     heading?: HTMLElement | undefined;
   } = $props();
-  /** A section's own page: the sections beside it name it already, so its tabs are its first line, with the buttons at the end. */
-  const section = $derived(level === 1 && !!tabs && !crumbs.length && !children);
+  /** A section's own page has one bar at its top: its tabs, or without any its title, with the buttons at the end. */
+  const section = $derived(level === 1 && !crumbs.length && !children && !titleHidden);
 </script>
 
 {#snippet facts()}{#if children}<div class="facts">{@render children()}</div>{/if}{/snippet}
@@ -52,7 +52,7 @@
   <div class="title">
     <svelte:element
       this={level === 1 ? "h1" : "h2"}
-      class={{ "sr-only": titleHidden || section }}
+      class={{ "sr-only": titleHidden || (section && tabs) }}
       bind:this={heading}
       {id}
       tabindex="-1">{title}</svelte:element
@@ -91,6 +91,24 @@
     }
     & > .title {
       --control-height: var(--control-height-small);
+    }
+    & > .title:first-child {
+      flex-grow: 1;
+    }
+    & h1 {
+      font-size: var(--text-m);
+    }
+  }
+  /* On a phone too: the tabs scroll sideways beside the buttons. */
+  @media (width < 48rem) {
+    .section:has(> :global(.tabs)) {
+      flex-wrap: nowrap;
+      & > :global(.tabs) {
+        flex: 1;
+      }
+      & > .title {
+        flex: none;
+      }
     }
   }
   /* A title that only a screen reader has takes no room. */

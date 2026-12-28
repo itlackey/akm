@@ -86,8 +86,8 @@
   }
 </script>
 
-<div class="history">
-  <h2>{changes ? `History of ${changes.bundle}` : asked ? `History of ${asked}` : "History"}</h2>
+<div>
+  <h2 class="sr-only">{changes ? `History of ${changes.bundle}` : asked ? `History of ${asked}` : "History"}</h2>
   <form
     class="toolbar"
     role="search"
@@ -158,9 +158,6 @@
 </div>
 
 <style>
-  .history {
-    max-inline-size: var(--reading-max);
-  }
   .toolbar {
     margin-block-end: var(--space-3);
   }
@@ -177,14 +174,39 @@
   .commit-head :global(time) {
     color: var(--muted);
   }
+  /* One line for each commit: what, who, which files, when. The files open in their own column. */
+  @container page (width >= 60rem) {
+    .row-list li:has(> .commit-head) {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr) 8rem;
+      align-items: baseline;
+      gap: var(--space-4);
+    }
+    .commit-head {
+      display: contents;
+    }
+    .commit-head :global(time) {
+      grid-area: 1 / 4;
+      text-align: end;
+    }
+    .row-more {
+      grid-area: 1 / 2;
+      margin: 0;
+    }
+    details {
+      grid-area: 1 / 3;
+      margin: 0;
+    }
+  }
   details li {
     font-size: var(--text-s);
   }
   @media (width < 48rem) {
     .words {
-      flex: 1 1 12rem;
+      flex: 1 1 6rem;
     }
     .words input {
+      min-inline-size: 0;
       inline-size: 100%;
     }
   }

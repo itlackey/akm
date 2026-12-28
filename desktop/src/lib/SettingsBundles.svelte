@@ -22,6 +22,7 @@
   } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
   import { bundleRenamed, workspace } from "./state/workspace.svelte";
+  import Beside from "./ui/Beside.svelte";
   import Empty from "./ui/Empty.svelte";
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
@@ -94,56 +95,24 @@
 </script>
 
 <div bind:this={root}>
-  {#if adding}
-    <PageHeader level={2} title="Add a bundle" crumbs={all} />
-    <SettingsBundleAdd source={query.get("source") ?? ""} {listing} {reload} />
-  {:else if bundle && editing}
-    <PageHeader
-      level={2}
-      title="Edit {bundle.name}"
-      crumbs={[...all, { label: bundle.name, href: appHref(manageHref(bundle.name)) }]}
-    />
-    {#key bundle.name}<SettingsBundleEdit
-        {bundle}
-        href={manageHref(bundle.name)}
-        {reload}
-        rename={(to: string) => rename(bundle.name, to)}
-      />{/key}
-  {:else if bundle}
-    {#if leftover?.to === name && (leftover.files.length || leftover.schedules)}<Notice
-        tone="warn"
-        title="Some things still use the name {leftover.from}"
-      >
-        {#if leftover.schedules}<p>
-            The schedules were not updated. Run <code>akm doctor scheduler sync</code> in a terminal.
-          </p>{/if}
-        {#if leftover.files.length}<p>Change it yourself in {plural(leftover.files.length, "file")}:</p>
-          <ul>
-            {#each leftover.files as file}<li class="mono">{file}</li>{/each}
-          </ul>{/if}
-      </Notice>{/if}
-    {#key bundle.name}<SettingsBundle {bundle} href={manageHref(bundle.name)} crumbs={all} {reload} />{/key}
-  {:else if name && !renaming}
-    <PageHeader level={2} title="Bundle not found" crumbs={all} />
-    <Empty text={`There is no bundle named “${name}”. It may have been removed or renamed.`} />
-  {:else if !name}
-    {#snippet add()}<a class="btn" href={appHref(`${LIST}?add`)}><Icon name="plus" /> Add bundle</a>{/snippet}
-    <PageHeader level={2} titleHidden id="configured-bundles" title="Bundles">
-      {#snippet actions()}{#if listing.bundles.length}{@render add()}{/if}{/snippet}
-      {#if listing.writeTarget.name}<span
-          >New content is saved in {listing.writeTarget.name}.
-          <a href={appHref("/settings/config")}>Change</a></span
-        >{/if}
-    </PageHeader>
+  {#if !adding && !name}
+    <PageHeader level={2} titleHidden id="configured-bundles" title="Bundles" />
     {#if workspace.unconfigured}
       <Empty text="There is no library yet."><a class="btn" href={appHref("/setup")}>Set up your library</a></Empty>
     {:else if !listing.bundles.length}
-      <Empty text="No bundles yet.">{@render add()}</Empty>
+      <Empty text="No bundles yet."
+        ><a class="btn" href={appHref(`${LIST}?add`)}><Icon name="plus" /> Add bundle</a></Empty
+      >
     {:else}
       <div class="table-wrap">
         <table {@attach rowLinks}>
           <caption>Bundles</caption>
-          <thead><tr><th>Bundle</th><th class="num">Assets</th><th class="num">To commit or push</th></tr></thead>
+          <thead
+            ><tr
+              ><th scope="col">Bundle</th><th scope="col" class="wide">Folder</th><th scope="col" class="num">Assets</th
+              ><th scope="col" class="num">To commit or push</th></tr
+            ></thead
+          >
           <tbody>
             {#each listing.bundles as row (row.name)}<tr>
                 <th scope="row">
@@ -156,6 +125,7 @@
                     {#if row.git?.error}<span class="badge" data-tone="fail">Git error</span>{/if}
                   </span>
                 </th>
+                <td class="muted mono wide wrap">{row.path ?? "Not recorded"}</td>
                 <td class="num">{number(row.itemCount)}</td>
                 <td class="num" class:muted={!row.git?.uncommitted && !toPush(row)}>{toCommit(row)}</td>
               </tr>{/each}
@@ -194,12 +164,70 @@
               >{semantic === "off" ? "Turn it on" : "See why"}</a
             ></span
           >{/if}
+        {#if listing.writeTarget.name}<span
+            >New content is saved in {listing.writeTarget.name}. <a href={appHref("/settings/config")}>Change</a></span
+          >{/if}
       </div>
     {/if}
+  {:else}<Beside
+      label="Bundles"
+      items={listing.bundles.map((row) => ({
+        href: appHref(manageHref(row.name)),
+        title: row.name,
+        note: row.itemCount == null ? undefined : plural(row.itemCount, "asset"),
+        current: row.name === name,
+      }))}
+    >
+      {#if adding}
+        <PageHeader level={2} title="Add a bundle" crumbs={all} />
+        <SettingsBundleAdd source={query.get("source") ?? ""} {listing} {reload} />
+      {:else if bundle && editing}
+        <PageHeader
+          level={2}
+          title="Edit {bundle.name}"
+          crumbs={[...all, { label: bundle.name, href: appHref(manageHref(bundle.name)) }]}
+        />
+        {#key bundle.name}<SettingsBundleEdit
+            {bundle}
+            href={manageHref(bundle.name)}
+            {reload}
+            rename={(to: string) => rename(bundle.name, to)}
+          />{/key}
+      {:else if bundle}
+        {#if leftover?.to === name && (leftover.files.length || leftover.schedules)}<Notice
+            tone="warn"
+            title="Some things still use the name {leftover.from}"
+          >
+            {#if leftover.schedules}<p>
+                The schedules were not updated. Run <code>akm doctor scheduler sync</code> in a terminal.
+              </p>{/if}
+            {#if leftover.files.length}<p>Change it yourself in {plural(leftover.files.length, "file")}:</p>
+              <ul>
+                {#each leftover.files as file}<li class="mono">{file}</li>{/each}
+              </ul>{/if}
+          </Notice>{/if}
+        {#key bundle.name}<SettingsBundle {bundle} href={manageHref(bundle.name)} crumbs={all} {reload} />{/key}
+      {:else if name && !renaming}
+        <PageHeader level={2} title="Bundle not found" crumbs={all} />
+        <Empty text={`There is no bundle named “${name}”. It may have been removed or renamed.`} />
+      {/if}
+    </Beside>
   {/if}
 </div>
 
 <style>
+  .wide {
+    display: none;
+  }
+  @container page (width >= 60rem) {
+    table {
+      table-layout: fixed;
+    }
+    .wide {
+      display: table-cell;
+      inline-size: 40%;
+    }
+  }
   .name {
     display: flex;
     flex-wrap: wrap;

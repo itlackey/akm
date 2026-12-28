@@ -24,6 +24,7 @@
   } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
   import { workspace } from "./state/workspace.svelte";
+  import Beside from "./ui/Beside.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Field from "./ui/Field.svelte";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
@@ -136,30 +137,24 @@
     ));
 </script>
 
-<div class="configuration">
-  <div class="configuration-navigation">
-    <nav aria-label="Configuration sections">
-      {#each sections as section (section.id)}
-        {@const count = unsaved[section.id]}
-        <a
-          href={appHref(`/settings/config?section=${section.id}`)}
-          aria-current={selected === section.id ? "page" : undefined}
-          >{section.title}{#if count}<span class="dot" aria-hidden="true"></span><span class="sr-only"
-              >{plural(count, "unsaved change")}</span
-            >{/if}</a
-        >{/each}
-    </nav>
-    <label class="field section-select"
-      ><span class="field-label">Section</span><select
-        value={selected}
-        onchange={(event) => navigate(`/settings/config?section=${event.currentTarget.value}`)}
-        >{#each sections as section (section.id)}<option value={section.id}
-            >{section.title}{unsaved[section.id] ? " (unsaved)" : ""}</option
-          >{/each}</select
-      ></label
-    >
-  </div>
-
+<Beside
+  label="Configuration sections"
+  items={sections.map((section) => ({
+    href: appHref(`/settings/config?section=${section.id}`),
+    title: section.title,
+    current: selected === section.id,
+    mark: unsaved[section.id] ? plural(unsaved[section.id], "unsaved change") : undefined,
+  }))}
+>
+  <label class="field section-select"
+    ><span class="field-label">Section</span><select
+      value={selected}
+      onchange={(event) => navigate(`/settings/config?section=${event.currentTarget.value}`)}
+      >{#each sections as section (section.id)}<option value={section.id}
+          >{section.title}{unsaved[section.id] ? " (unsaved)" : ""}</option
+        >{/each}</select
+    ></label
+  >
   <div class="content">
     {#if group && selected !== SEMANTIC_SEARCH}
       {@const count = editCount(group)}
@@ -306,15 +301,9 @@
       </section>
     {/if}
   </div>
-</div>
+</Beside>
 
 <style>
-  .configuration {
-    display: grid;
-    grid-template-columns: 12rem minmax(0, 1fr);
-    gap: var(--space-4) var(--space-7);
-    align-items: start;
-  }
   .content {
     min-inline-size: 0;
   }
@@ -335,53 +324,17 @@
   form {
     margin-block-start: var(--space-4);
   }
-  nav {
-    position: sticky;
-    inset-block-start: calc(var(--top-inset) + var(--space-5));
-    display: grid;
-    gap: var(--space-1);
-  }
-  nav a {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-block-size: var(--control-height);
-    padding-inline: var(--space-3);
-    border-radius: var(--radius-small);
-    color: var(--muted);
-    font-weight: var(--weight-medium);
-    text-decoration: none;
-  }
-  nav a:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-  nav a[aria-current="page"] {
-    background: var(--accent-bg);
-    color: var(--link);
-  }
-  .dot {
-    inline-size: 0.5rem;
-    block-size: 0.5rem;
-    border-radius: 50%;
-    background: var(--accent);
-  }
   .section-select {
-    display: none;
+    margin-block-end: var(--space-5);
+  }
+  /* The list stands beside it. */
+  @container page (width >= 60rem) {
+    .section-select {
+      display: none;
+    }
   }
   .path {
     margin-block: var(--space-6) var(--space-4);
     overflow-wrap: anywhere;
-  }
-  @media (width < 48rem) {
-    .configuration {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    nav {
-      display: none;
-    }
-    .section-select {
-      display: flex;
-    }
   }
 </style>

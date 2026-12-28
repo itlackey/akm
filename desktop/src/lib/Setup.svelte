@@ -48,8 +48,8 @@
   });
 </script>
 
+<PageHeader title="Set up akm" />
 <div class="setup">
-  <PageHeader title="Set up akm">You can run this again at any time.</PageHeader>
   {#if error}<ErrorBlock
       title="Setup could not look at this computer"
       {error}
@@ -70,6 +70,7 @@
 
 <style>
   .setup {
-    max-inline-size: var(--reading-max);
+    max-inline-size: var(--form-max);
+    margin-inline: auto;
   }
 </style>

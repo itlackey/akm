@@ -100,9 +100,6 @@
     --control-height: var(--control-height-small);
     margin-inline-start: var(--space-2);
   }
-  section {
-    max-inline-size: var(--reading-max);
-  }
   :is(h2, h3) {
     margin-block-end: var(--space-2);
   }

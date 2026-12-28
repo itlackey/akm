@@ -25,6 +25,8 @@ class RunList {
   href = $state("/activity/runs");
   window = $state<Window | null>(null);
   rows = $state.raw<RunRow[]>([]);
+  /** Those that the filters leave: they stand beside a run that is open. */
+  listed = $state.raw<RunRow[]>([]);
   cut = $state(false);
   shown = $state(50);
   /** The run that was opened from the list. */

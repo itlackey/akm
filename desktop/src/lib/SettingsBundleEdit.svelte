@@ -186,9 +186,6 @@
   </ConfirmDialog>{/if}
 
 <style>
-  form {
-    max-inline-size: var(--form-max);
-  }
   ul {
     margin: 0;
     padding-inline-start: var(--space-4);

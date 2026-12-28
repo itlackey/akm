@@ -91,9 +91,6 @@
     />{/if}{/if}
 
 <style>
-  .table-wrap {
-    max-inline-size: calc(var(--reading-max) + 2 * var(--space-3));
-  }
   /* The button's own space puts its text on the edge; the row keeps the height of the others. */
   .create {
     inline-size: 0;
@@ -103,6 +100,22 @@
   }
   .when {
     display: none;
+  }
+  @media (width >= 48rem) {
+    table {
+      table-layout: fixed;
+    }
+    .times {
+      inline-size: 12%;
+    }
+    .last {
+      inline-size: 25%;
+      padding-inline-start: var(--space-7);
+    }
+    .create {
+      inline-size: 16%;
+      text-align: end;
+    }
   }
   @media (width < 48rem) {
     .times,

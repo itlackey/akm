@@ -65,7 +65,8 @@
     --backdrop: rgb(0 0 0 / 0.4);
     --target-min: 24px;
     /* The page frame. The sections stand in a column at the window's edge, --sidebar wide, and a page fills the rest of the
-       window, --page-inset from it. The fields of a form stop at --form-max, a page of facts at --reading-max, and a document's lines at --text-max.
+       window, --page-inset from it. A form and a page of facts stop at
+       --form-max, in the middle of the room they have, and a document's lines at --text-max.
        --top-inset and --bottom-inset are what the bars that stay on screen cover, for sticky parts and scroll offsets. */
     --sidebar: 13rem;
     --topbar-h: 0px;
@@ -75,7 +76,6 @@
     --page-inset: var(--space-6);
     /* What a section's tabs take, for a view that fills the rest of the window. */
     --frame-h: calc(var(--topbar-h) + var(--tabs-h) + var(--space-5));
-    --reading-max: 60rem;
     --form-max: 45rem;
     --text-max: 44rem;
     /* Buttons, inputs and selects have one height; those in tables and toolbars have the small one.

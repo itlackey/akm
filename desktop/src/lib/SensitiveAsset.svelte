@@ -182,7 +182,8 @@
 
 <style>
   .sensitive-reader {
-    max-width: var(--reading-max);
+    max-inline-size: var(--form-max);
+    margin-inline: auto;
   }
   .masked {
     padding: var(--space-5);

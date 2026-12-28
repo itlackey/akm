@@ -84,7 +84,7 @@
         : number(total.count);
 </script>
 
-<PageHeader title={row.name} id="project-title" crumbs={[{ label: "Projects", href: appHref("/projects") }]}>
+<PageHeader level={2} title={row.name} id="project-title" crumbs={[{ label: "Projects", href: appHref("/projects") }]}>
   {#snippet actions()}
     {#if overview && counts?.eligible !== 0}<a class="btn" href={appHref(projectAssetsHref(row.name))}>Browse assets</a
       >{/if}

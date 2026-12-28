@@ -98,7 +98,7 @@
   );
 </script>
 
-<div class="health">
+<div>
   {#if error}<ErrorBlock title="Health could not load" {error} retry={load} />{:else if !health}<Loading
       label="Loading health…"
       rows={14}
@@ -106,49 +106,49 @@
     {#if !runs}<Notice tone="warn" title="Some of this page could not load">
         <p>Missing: runs.</p>
       </Notice>{/if}
-    <Attention {problems} onchange={load} />
-    <section aria-labelledby="checks-title" aria-busy={probing}>
-      <div class="head">
-        <h2 id="checks-title">Other checks</h2>
-        <button class="btn-secondary" onclick={probe} aria-describedby="probe-note" aria-disabled={probing || undefined}
-          >{probing ? "Running…" : "Run all checks"}</button
-        >
-      </div>
-      <p id="probe-note" class="muted">
-        Run all checks also tests your connections over the network.{#if ran}{" "}It last ran <Time value={ran} />.{/if}
-      </p>
-      <p class="sr-only" role="status">{said}</p>
-      {#if probeError}<ErrorBlock title="The checks could not run" error={probeError} />{/if}
-      {#each groups as group (group.label)}<details class="group">
-          <summary>{group.label}</summary>
-          {#if group.note}<p class="muted">{group.note}</p>{/if}
-          <ul class="plain">
-            {#each group.checks as check (check.name)}<li id={healthCheckAnchor(check.name)} tabindex="-1">
-                {checkLabel(check.name)}
-              </li>{/each}
-          </ul>
-        </details>{/each}
-      <TechnicalDetails text={technical.join("\n")} />
-    </section>
+    <div class="columns">
+      <Attention {problems} onchange={load} />
+      <section aria-labelledby="checks-title" aria-busy={probing}>
+        <div class="section-head">
+          <h2 id="checks-title">Other checks</h2>
+          {#if ran}<span class="muted small">Last run <Time value={ran} /></span>{/if}
+          <button
+            class="btn-secondary"
+            onclick={probe}
+            title="Also tests your connections over the network"
+            aria-disabled={probing || undefined}>{probing ? "Running…" : "Run all checks"}</button
+          >
+        </div>
+        <p class="sr-only" role="status">{said}</p>
+        {#if probeError}<ErrorBlock title="The checks could not run" error={probeError} />{/if}
+        {#each groups as group (group.label)}<details class="group">
+            <summary>{group.label}</summary>
+            {#if group.note}<p class="muted">{group.note}</p>{/if}
+            <ul class="plain">
+              {#each group.checks as check (check.name)}<li id={healthCheckAnchor(check.name)} tabindex="-1">
+                  {checkLabel(check.name)}
+                </li>{/each}
+            </ul>
+          </details>{/each}
+        <TechnicalDetails text={technical.join("\n")} />
+      </section>
+    </div>
   {/if}
 </div>
 
 <style>
-  .health {
-    max-inline-size: var(--reading-max);
+  .columns {
+    display: grid;
+    gap: var(--space-6) var(--space-7);
   }
-  section {
-    margin-block-start: var(--space-7);
-  }
-  .head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2) var(--space-4);
-  }
-  .head h2 {
+  .columns > :global(section) {
+    min-inline-size: 0;
     margin: 0;
+  }
+  @container page (width >= 60rem) {
+    .columns {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
   }
   .group {
     border-block-end: 1px solid var(--border);

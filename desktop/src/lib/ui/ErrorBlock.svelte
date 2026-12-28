@@ -40,6 +40,6 @@
 
 <style>
   .notice {
-    max-inline-size: var(--reading-max);
+    max-inline-size: var(--form-max);
   }
 </style>

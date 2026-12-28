@@ -231,19 +231,14 @@
 
 <style>
   .sensitive-editor {
-    max-width: var(--reading-max);
-  }
-  .sensitive-editor form {
     max-inline-size: var(--form-max);
+    margin-inline: auto;
   }
   .sensitive-editor textarea {
     font-family: var(--mono);
     min-height: 25vh;
     resize: vertical;
     line-height: var(--leading);
-  }
-  .settings-footer {
-    background: var(--surface);
   }
   /* On a phone the page scrolls and not the pane, so the bar stands on the window's edge, as the editor's does. */
   @media (width < 48rem) {

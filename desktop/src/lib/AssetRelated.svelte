@@ -141,7 +141,6 @@
   <svelte:element this={`h${level}`}>Similar assets</svelte:element>
   {#if error}<ErrorBlock title="Similar assets could not load" {error} retry={findSimilar} />
   {:else if !similar}{#if loading}<Loading label="Finding similar assets…" />{:else}<div class="find">
-        <p>Find assets with similar content.</p>
         <button type="button" class="btn-secondary" onclick={findSimilar}><Icon name="search" />Find similar</button>
       </div>{/if}
   {:else if !similar.available}
@@ -168,7 +167,6 @@
 
 <style>
   section {
-    max-inline-size: var(--reading-max);
     margin-block-start: var(--space-5);
   }
   :is(h2, h3) {

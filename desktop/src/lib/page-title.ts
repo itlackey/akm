@@ -144,18 +144,12 @@ export function pageTitle(url: Address, opened = ""): string {
 
 /** The header an address has before its page is there: that of its section, or the name of one opened thing and the way back. */
 export function pageHead(url: Address): { title: string; crumbs?: { label: string; href: string }[] } {
-  const [section = "", first = "", second = ""] = url.pathname.split("/").slice(1).map(decodeURIComponent);
+  const [section = "", first = ""] = url.pathname.split("/").slice(1).map(decodeURIComponent);
   const back = (label: string, path: string) => ({ title: viewTitle(url), crumbs: [{ label, href: appHref(path) }] });
   if (section === "setup") return { title: "Set up akm" };
   const head = sectionHead(section, tabPath(url));
   if (section === "library" && head.current === "Search" && viewTitle(url) !== "Search")
     return back(url.searchParams.has("tab") ? "Search" : wayBack(url).label, wayBack(url).href || "/library/search");
   if (section === "activity" && first === "run") return back("Runs", "/activity/runs");
-  if (section === "projects" && (first || url.searchParams.has("add"))) {
-    const opened = back("Projects", "/projects");
-    if (second === "edit")
-      opened.crumbs.push({ label: first, href: appHref(`/projects/${encodeURIComponent(first)}`) });
-    return opened;
-  }
   return head;
 }

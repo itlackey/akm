@@ -71,6 +71,10 @@
     padding-block: var(--space-4);
     border-block-start: 1px solid var(--border);
   }
+  section:first-of-type {
+    border-block-start: 0;
+    padding-block-start: 0;
+  }
   section:last-of-type {
     border-block-end: 1px solid var(--border);
   }
