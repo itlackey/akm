@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.261214] - 2026-12-29
+
 ### Added
 
 - The workspace SDK reports what Desktop's new pages show. `assets.links` lists the links in an asset's text, both ways. `activity.improveRuns` lists the improve runs of a period. `bundles.status` names the files a commit would record, env and secret files first, and says whether the commit is also pushed. `proposals.get` says whether a change is out of date and what an accepted one changed. Search hits carry their title and the number of matches. Task and workflow runs carry their detail, their bundle and why they failed; a run whose process ended without a result is `interrupted`. `taskHistory` and `recentChanges` take a `bundle`.
