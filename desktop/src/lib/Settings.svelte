@@ -49,6 +49,7 @@
       if (mine === generation) error = cause;
     }
   }
+  reread(load);
   /** After a change here: the lists the rest of the app shows, then this page. */
   async function reload() {
     await refreshBundles();

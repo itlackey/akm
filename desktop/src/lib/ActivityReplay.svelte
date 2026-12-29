@@ -28,7 +28,7 @@
   import Segmented from "./ui/Segmented.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
   import { exactDate, nameTitle, plural } from "./format";
-  import { api, appHref, appPath } from "./client";
+  import { api, appHref, appPath, type GetResult } from "./client";
   import { FAMILIES } from "./graph-model";
   import {
     buildOverview,
@@ -44,7 +44,7 @@
   import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
   import { semanticGap } from "./settings-presenter";
-  import { known } from "./state/answers";
+  import { known, reread } from "./state/answers";
   import { workspace } from "./state/workspace.svelte";
   import {
     advance,
@@ -284,8 +284,10 @@
   /** The latest load: a response to an earlier one (an earlier Period) changes nothing. */
   let generation = 0;
   let overviewOnce: Promise<Overview | null> | null = null;
+  /** The library as it was drawn. */
+  let graph: GetResult<"/graph"> | null = null;
   async function readOverview(): Promise<Overview | null> {
-    const payload = await known("/graph");
+    const payload = (graph = await known("/graph"));
     if (!payload.available) {
       unavailable = payload.note;
       return null;
@@ -302,6 +304,10 @@
     overviewOnce = null;
     await read(period);
   }
+  // Only another library is drawn again, and not under a replay that plays.
+  reread(async () => {
+    if (graph && !playing && (await known("/graph")) !== graph) await load();
+  });
   async function read(since: Period) {
     const mine = ++generation;
     loading = true;

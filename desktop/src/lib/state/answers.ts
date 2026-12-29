@@ -15,16 +15,20 @@ type Answer = {
   value: Promise<unknown>;
   text?: string;
   at: number;
-  /** Read for a view that has not opened yet, which does not have to ask again. */
+  /** Read before a view opened. The view opens on it, and always asks again: it can be from before a change. */
   ahead: boolean;
 };
 const views = new Set<() => unknown>();
 /** An answer this new is not asked for again, in milliseconds: views that open together share it. */
 const FRESH = 300;
-const FRESH_AHEAD = 2000;
+/** How long a view has for its own reads before what it opened on is asked for again, in milliseconds. */
+const SETTLE = 400;
 /** akm's checks take long enough to hold up whatever is opened next. */
 const FRESH_HEALTH = 30_000;
 const KEEP = 60;
+/** When and how fast akm answered, which is another each time and changes nothing on the page. */
+const CLOCK = new Set(["timing", "since", "until", "usageSince"]);
+const textOf = (value: unknown) => JSON.stringify(value, (key, part) => (CLOCK.has(key) ? undefined : part));
 let written = 0,
   asking = 0,
   changed = false;
@@ -38,10 +42,18 @@ export async function known<Path extends keyof GetResponses>(
   const key = `${path}?${new URLSearchParams(query)}`;
   const kept = answers.get(key);
   if (!kept) return ask(key, () => api(path, query), ahead) as Promise<GetResult<Path>>;
-  const fresh = path === "/health" ? FRESH_HEALTH : kept.ahead ? FRESH_AHEAD : FRESH;
-  const old = performance.now() - kept.at > fresh;
+  const age = performance.now() - kept.at;
+  const opened = kept.ahead && !ahead;
+  const old = path === "/health" ? age > FRESH_HEALTH : opened || (kept.text !== undefined && age > FRESH);
   if (old || !ahead) kept.ahead = ahead;
-  if (old && kept.text !== undefined) void renew(key, kept.text, () => api(path, query));
+  // One still on its way is waited for, then asked again.
+  if (old) {
+    kept.at = performance.now();
+    kept.value.then(
+      () => setTimeout(() => void renew(key, kept, () => api(path, query)), SETTLE),
+      () => {},
+    );
+  }
   return kept.value as Promise<GetResult<Path>>;
 }
 
@@ -125,7 +137,7 @@ function ask(key: string, read: () => Promise<unknown>, ahead: boolean) {
   if (answers.size > KEEP) answers.delete(answers.keys().next().value!);
   answer.value.then(
     (value) => {
-      answer.text = JSON.stringify(value);
+      answer.text = textOf(value);
       answer.at = performance.now();
     },
     () => answers.get(key) === answer && answers.delete(key),
@@ -133,9 +145,9 @@ function ask(key: string, read: () => Promise<unknown>, ahead: boolean) {
   return answer.value;
 }
 
-async function renew(key: string, before: string, read: () => Promise<unknown>) {
-  const kept = answers.get(key)!;
-  kept.at = performance.now();
+async function renew(key: string, kept: Answer, read: () => Promise<unknown>) {
+  if (answers.get(key) !== kept) return;
+  const before = kept.text;
   const since = written;
   asking++;
   let next: { value: unknown } | null = null;
@@ -148,9 +160,12 @@ async function renew(key: string, before: string, read: () => Promise<unknown>) 
   if (since === written && written === writes() && answers.get(key) === kept) {
     if (!next) answers.delete(key);
     else {
-      kept.text = JSON.stringify(next.value);
-      kept.value = Promise.resolve(next.value);
       kept.at = performance.now();
+      const text = textOf(next.value);
+      if (text !== before) {
+        kept.text = text;
+        kept.value = Promise.resolve(next.value);
+      }
     }
     changed ||= !next || kept.text !== before;
   }

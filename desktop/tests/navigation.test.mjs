@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { documentEditor, launchFixture, open, pickTheme, projectsAndConnections } from "./support.mjs";
+import { documentEditor, go, launchFixture, open, pickTheme, projectsAndConnections } from "./support.mjs";
 
 test("pages are addressable; history, unsaved drafts and appearance survive navigation", {
   timeout: 90000,
@@ -279,8 +279,6 @@ test("a view that was open before shows what it knew at once, and then what chan
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
-  // What the sections open on is read ahead once, and stands for two seconds.
-  const readAhead = page.waitForResponse((response) => response.url().includes("/api/search?"));
   await open(page, server, "/projects");
   const section = (name) => page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name });
   const row = page.getByRole("table", { name: "Projects" }).getByRole("link", { name: "docs", exact: true });
@@ -289,8 +287,6 @@ test("a view that was open before shows what it knew at once, and then what chan
   await expect(page.locator("#configured-bundles")).toBeVisible();
 
   // From here akm does not answer until it is let go, and what it says then has another project in it.
-  await readAhead;
-  await page.waitForTimeout(2100);
   let release;
   const released = new Promise((resolve) => (release = resolve));
   await page.route("**/api/config", async (route) => {
@@ -305,4 +301,31 @@ test("a view that was open before shows what it knew at once, and then what chan
   release();
   await expect(page.getByRole("table", { name: "Projects" }).getByRole("link", { name: "handbook" })).toBeVisible();
   await expect(row).toHaveCount(0);
+});
+
+test("a view that opens on what was read ahead asks again, so a change made since is shown", {
+  timeout: 60000,
+}, async (t) => {
+  const server = await launchFixture();
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  // What is read ahead of any visit to Settings is from before the change.
+  let changed = false;
+  await page.route("**/api/bundles", async (route) => {
+    const before = !changed;
+    const response = await route.fetch();
+    const text = await response.text();
+    await route.fulfill({ response, body: before ? text.replaceAll("vendor", "former") : text });
+  });
+  // The search is read ahead right after the bundles.
+  const readAhead = page.waitForResponse((response) => response.url().includes("/api/search?"));
+  await open(page, server, "/activity/runs");
+  await readAhead;
+  changed = true;
+  await go(page, "/settings/bundles");
+  const bundles = page.getByRole("table", { name: "Bundles" });
+  await expect(bundles.getByRole("link", { name: "vendor", exact: true })).toBeVisible();
+  await expect(bundles.getByRole("link", { name: "former", exact: true })).toHaveCount(0);
 });
