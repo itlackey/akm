@@ -5,9 +5,10 @@
 import { execFileChild } from "../core/children";
 import { resetConfigCache } from "../core/config/config";
 import type { AkmErrorKind } from "../core/errors";
+import { redactUrlsInText } from "../core/redaction";
 import { resolveAkmInvocation } from "../tasks/resolve-akm-bin";
 import { CommandError } from "./action";
-import { redactForUi, redactUrlsInText } from "./redact";
+import { redactForUi } from "./redact";
 
 /** The error kind behind each exit code of the CLI contract (`EXIT_CODES`, `src/cli/shared.ts`). */
 const KIND_BY_EXIT: Record<number, AkmErrorKind> = { 1: "not-found", 2: "usage", 75: "transient", 78: "config" };

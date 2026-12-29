@@ -141,7 +141,7 @@ export function validateGitUrl(url: string): void {
   const allowed = ["https:", "http:", "ssh:", "git:"];
   if (!allowed.includes(parsed.protocol)) {
     throw new UsageError(
-      `Unsafe git URL scheme "${parsed.protocol}" in "${redactUrlCredentials(url)}". Allowed: https, http, ssh, git, git@host:path`,
+      `Unsafe git URL scheme in "${redactUrlCredentials(url)}". Allowed: https, http, ssh, git, git@host:path`,
     );
   }
 }

@@ -6,6 +6,7 @@
  * `akm lint` covers every Markdown asset the indexer would index in an akm bundle, wherever it sits, not only the type
  * folders: the files come from the indexer's walk and each file's type from its classification. `env/` and `secrets/`
  * are never read, a type left out of search by default stays out, and the bundle's `lint.skip` globs apply.
+ * A file deleted while lint runs does not stop it.
  */
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -153,5 +154,59 @@ describe("a wiki folder of an akm bundle is ordinary akm files: a wiki is a bund
     expect(by("missing-ref")).toEqual(["wikis/notes/pages/page.md"]);
     expect(by("unquoted-colon")).toEqual(["wikis/notes/pages/colon.md"]);
     expect(by("stale-path")).toEqual(["wikis/notes/pages/colon.md"]);
+  });
+});
+
+/** Run `run` with `act` called just before the first read of one of `files`, which the listing has named by then. */
+async function onFirstRead<T>(
+  files: string[],
+  act: (file: string, files: string[]) => void,
+  run: () => Promise<T>,
+): Promise<T> {
+  const readFile = fs.readFileSync;
+  let pending = true;
+  const spy = spyOn(fs, "readFileSync").mockImplementation(((...args: Parameters<typeof readFile>) => {
+    const file = files.find((candidate) => candidate === args[0]);
+    if (pending && file !== undefined) {
+      pending = false;
+      act(file, files);
+    }
+    return readFile(...args);
+  }) as typeof readFile);
+  try {
+    return await run();
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+/** What another process does when it deletes the listed files akm has not read yet. */
+const deleteOthers = (file: string, files: string[]) => {
+  for (const other of files) if (other !== file) fs.rmSync(other);
+};
+
+describe("lint while another process changes the bundle", () => {
+  test("a file deleted after the bundle was listed is skipped and the rest are linted", async () => {
+    const files = [put("knowledge/a.md"), put("knowledge/b.md")];
+
+    expect(await onFirstRead(files, deleteOthers, flaggedFiles)).toHaveLength(1);
+  });
+
+  test("an env file deleted after the bundle was listed is skipped and the rest are checked", async () => {
+    const files = [put("env/a.env", "LD_PRELOAD=x\n"), put("env/b.env", "LD_PRELOAD=x\n")];
+
+    const flagged = await onFirstRead(files, deleteOthers, () => flaggedFiles(undefined, "dangerous-env-key"));
+    expect(flagged).toHaveLength(1);
+  });
+
+  test.each([
+    "knowledge/a.md",
+    "env/a.env",
+  ])("a file that is there but cannot be read still fails the run: %s", async (rel) => {
+    const fail = (file: string) => {
+      throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO", path: file });
+    };
+
+    await expect(onFirstRead([put(rel)], fail, flaggedFiles)).rejects.toThrow("EIO");
   });
 });

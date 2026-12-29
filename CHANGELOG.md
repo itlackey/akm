@@ -28,14 +28,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The editor starts with the document, with its properties folded into one line above it, and shows it as it reads. Tab moves on, except in a list or a code block.
 - **Map** and **Replay** keep their view in the address, work without embeddings, and give way to a list where the drawing would be too small to read. Both follow your text size, and say whether semantic search is off, not working or waits for a refresh of the index.
 - Desktop's views open at once on what they last showed and take in what changed behind it, and pointing at a link reads what it opens. Opening a file no longer asks git about every bundle first.
-- A project, a connection and a bundle open as their form, with a save bar once something changed; there is no **Edit** to press first. What can be done with them, and with an asset, is on the page and no longer in a **More** menu. **Related** finds similar assets by itself.
-- The sidebar shows the version, which leads to **Software**, with the theme and **Log out** beside the name at its top. What is chosen in the sidebar, in tabs and in lists keeps the font of the rest.
+- A project, a connection and a bundle open as their form, with a save bar once something changed; there is no **Edit** page in between. **Related** finds similar assets by itself.
+- The sidebar has the theme and **Log out** beside the name at its top. The version at its foot leads to **Software**.
 - **Settings** gives each bundle its own page and shows one group of the configuration at a time. A connection asks for four things, says when its key is missing, and can be checked on its own page. When a connection that is still in use is removed, Home and Health name it and lead to **Background learning**, where you choose another. Adding a connection now needs a model.
 - A person's own archive, and its Undo, no longer count among the accepted and reverted suggestions in `activity.improveImpact`.
 - A workspace read answers as empty where akm has recorded nothing yet. It used to report the missing `state.db` as unavailable.
 
 ### Fixed
 
+- `akm doctor`, `akm doctor info` and `akm migrate` hide the user name and password in a bundle's address, also when the address is malformed, such as `https://user:token@github.com:badport/owner/repo`. 0.10.261213 still showed them there, showed a token written as the user name (`https://token@github.com/owner/repo`) in doctor's list of network destinations, and showed every address in `akm doctor info` unmasked. A message stored by an earlier `akm index` is replaced at the next one.
+- Adding a git bundle at a branch or tag that does not exist says so, instead of "repository not found".
+- `akm lint` no longer stops with exit 70 when a file is deleted while it runs; it reports on the rest (#2011).
+- The daily usage report of a local build is accepted. The service refused it because its long version made one field too long; that field now says only `akm`, and the version is still sent as `appVersion` (#2010).
 - `~` works at the start of a bundle's location, also in quotes: `akm bundle add "~/notes"`.
 - Setting up a library in AKM Desktop also indexes it, so search works straight away whatever you skip.
 - AKM Desktop's copy buttons work in the app window. They worked only in a browser.

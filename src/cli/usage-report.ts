@@ -303,7 +303,8 @@ function systemProps(version: string) {
     engineName: process.versions.bun ? "bun" : "node",
     engineVersion: process.versions.bun ?? process.versions.node,
     appVersion: version,
-    sdkVersion: `akm@${version}`,
+    // The service takes at most 40 characters here, which a local build's version exceeds; `appVersion` carries it.
+    sdkVersion: "akm",
   };
 }
 

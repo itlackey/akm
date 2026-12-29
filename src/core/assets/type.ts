@@ -21,6 +21,7 @@ import { recognizeMatch } from "../adapter/recognize-match";
 import { adapterForId } from "../adapter/registry";
 import type { IndexDocument } from "../adapter/types";
 import { parseFrontmatter } from "../asset/frontmatter";
+import { isFileGone } from "../path-access";
 import { toPosix } from "../recognition-util";
 import { presentationFor } from "../type-presentation";
 import { type Asset, bundleHolding } from "./asset";
@@ -128,10 +129,20 @@ export function typeOfContent(bundle: BundleAddress, key: string, content: strin
 /**
  * The type each of `assets` has by its bytes, when its adapter can say it, as the next `akm index` would give it, for a check that
  * holds the bytes it reads and must change nothing (`akm lint`): no index is read or written, and nothing is described
- * but the type, so the answer is {@link assetTypeFresh}'s whatever the index holds. An asset akm does not type has none.
+ * but the type, so the answer is {@link assetTypeFresh}'s whatever the index holds. An asset akm does not type has none,
+ * and neither has one whose file was deleted since it was listed.
  */
 export function assetTypesByContent(assets: readonly Asset[]): Map<Asset, string | undefined> {
-  return new Map(assets.map((asset) => [asset, bundleHolding(asset).contentType(asset.entry)]));
+  return new Map(assets.map((asset) => [asset, contentTypeOf(asset)]));
+}
+
+function contentTypeOf(asset: Asset): string | undefined {
+  try {
+    return bundleHolding(asset).contentType(asset.entry);
+  } catch (error) {
+    if (isFileGone(error, asset.entry.file)) return undefined;
+    throw error;
+  }
 }
 
 /**

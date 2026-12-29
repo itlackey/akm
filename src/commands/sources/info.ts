@@ -10,6 +10,7 @@ import { DEFAULT_CONFIG, getSources, loadConfig } from "../../core/config/config
 import { ConfigError } from "../../core/errors";
 import { classifyPathAccess, describeInaccessiblePath } from "../../core/path-access";
 import { getCacheDir, getConfigDir, getDataDir, getDefaultStashDir, getStateDir } from "../../core/paths";
+import { redactUrlCredentials } from "../../core/redaction";
 import { formatRegistryUrl } from "../../core/registry-url";
 import { error } from "../../core/warn";
 import { learningStatus } from "../../setup/learning";
@@ -109,7 +110,7 @@ export function assembleInfo(options?: { dbPath?: string }): InfoResponse {
     type: s.type,
     ...(s.name ? { name: s.name } : {}),
     ...(s.path ? { path: s.path } : {}),
-    ...(s.url ? { url: s.url } : {}),
+    ...(s.url ? { url: redactUrlCredentials(s.url) } : {}),
     ...(s.enabled !== undefined ? { enabled: s.enabled } : {}),
   }));
 

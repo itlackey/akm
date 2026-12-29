@@ -378,7 +378,7 @@ project's name) left out.
 - **System fields, on every event:** `osName` (Linux, macOS or Windows),
   `osVersion` (the numbers of the release only), `locale` (language, script and
   region only), `engineName` and `engineVersion` (`bun` or `node`), `appVersion`
-  (the akm version), `sdkVersion` (`akm@<version>`), `isDebug: false`, the
+  (the akm version), `sdkVersion` (`akm`), `isDebug: false`, the
   install id as the session id, and the time the report was sent.
 - **Never sent:** queries, refs, paths, bundle names, argument values, secrets,
   the host or user name, or any asset content.

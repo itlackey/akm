@@ -16,6 +16,7 @@ import path from "node:path";
 import { ConfigError, UsageError } from "../core/errors";
 import { classifyNetworkHostname } from "../core/network-policy";
 import { getRegistryIndexCacheDir } from "../core/paths";
+import { redactUrlCredentials } from "../core/redaction";
 import { warnOnce } from "../core/warn";
 import { assertWebsiteRequestUrl, type HostnameResolver } from "./snapshot-fetchers/host-guard";
 
@@ -84,11 +85,11 @@ function validateWebsiteUrlWithError(
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new ErrorType(`Website URL is not valid: "${rawUrl}"`);
+    throw new ErrorType(`Website URL is not valid: "${redactUrlCredentials(rawUrl)}"`);
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new ErrorType(`Website URL must use http:// or https://, got "${parsed.protocol}" in "${rawUrl}"`);
+    throw new ErrorType(`Website URL must use http:// or https://, got "${redactUrlCredentials(rawUrl)}"`);
   }
   if (parsed.username || parsed.password) {
     throw new ErrorType("Website URL must not contain embedded credentials");
