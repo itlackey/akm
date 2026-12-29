@@ -6,123 +6,65 @@
 
 <script lang="ts">
   import { appHref } from "./client";
+  import { plural } from "./format";
   import Icon from "./Icon.svelte";
-  import { filterLine, rulesLine, type ProjectRow } from "./projects-model";
+  import Empty from "./ui/Empty.svelte";
+  import Notice from "./ui/Notice.svelte";
+  import { rowLinks } from "./ui/row-links";
+  import { projectFacts, type ProjectRow } from "./projects-model";
 
-  let { projects, warnings, configPath }: { projects: ProjectRow[]; warnings: string[]; configPath: string } = $props();
-  const first = (row: ProjectRow) => row.entry.paths?.[0];
-  const more = (row: ProjectRow) => (row.entry.paths?.length ?? 0) - 1;
-  const reads = (row: ProjectRow) =>
-    row.entry.from === undefined
-      ? "Reads all enabled bundles (default)"
-      : `Reads ${[row.entry.from].flat().join(", ")}`;
+  let { projects, warnings }: { projects: ProjectRow[]; warnings: string[] } = $props();
 </script>
 
-<div class="list-head">
-  <h1 id="projects-title" tabindex="-1">Projects</h1>
-  <a class="btn" href={appHref("/projects?add")}><Icon name="plus" size={16} /> Add project</a>
-</div>
-<p class="muted">The places you work. In a project's directories akm reads, ranks and writes with its settings.</p>
-<p class="muted small">Config file · <span class="mono wrap">{configPath}</span></p>
-{#if warnings.length}<div class="notice notice-warn" role="status">
-    <p>
-      akm ignores these parts of the projects in config.json. Saving a project writes it as shown, which clears its
-      warnings; an entry akm ignores entirely is not listed, so edit the file to fix it.
-    </p>
+{#snippet folder(path: string | undefined, more: number)}{#if path}<span class="mono">{path}</span
+    >{#if more}{` and ${plural(more, "more folder")}`}{/if}{:else}No folder{/if}{/snippet}
+{#if warnings.length}<Notice tone="warn" title="Some projects in config.json could not be read">
     <ul>
       {#each warnings as warning}<li>{warning}</li>{/each}
     </ul>
-  </div>{/if}
-{#if !projects.length}<div class="state">
-    <h2>No projects yet</h2>
-    <p>A project tells akm what to read and write in the directories you work in.</p>
-    <a class="btn" href={appHref("/projects?add")}>Add project</a>
-  </div>{:else}<div class="project-grid">
-    {#each projects as project (project.name)}
-      <article class="card project-card">
-        <header class="card-head">
-          <h2><a href={appHref(`/projects/${encodeURIComponent(project.name)}`)}>{project.name}</a></h2>
-          <span class="badge">{project.inherited ? "Inherited" : "Local"}</span>
-        </header>
-        <p class="mono wrap small">
-          {#if first(project)}{first(project)}{#if more(project) > 0}{" "}<span class="muted sans"
-                >+{more(project)} more</span
-              >{/if}{:else}<span class="muted sans">No directories (selected only with --project)</span>{/if}
-        </p>
-        <p class="small">{reads(project)}</p>
-        <p class="small">
-          {project.entry.write?.bundle ? `Writes to ${project.entry.write.bundle}` : "Writes to the default target"}
-        </p>
-        <p class="muted small">{filterLine(project.entry)}</p>
-        <p class="muted small">{rulesLine(project.entry)}</p>
-      </article>
-    {/each}
+    <p>Saving a project here fixes its entry.</p>
+  </Notice>{/if}
+{#if !projects.length}<Empty text="No projects yet. A project tells akm what to read and write in a folder you work in."
+    ><a class="btn" href={appHref("/projects?add")}><Icon name="plus" /> Add project</a></Empty
+  >{:else}<div class="table-wrap">
+    <table {@attach rowLinks}>
+      <caption>Projects</caption>
+      <thead
+        ><tr><th scope="col">Project</th><th scope="col" class="folder">Folder</th><th scope="col">Own settings</th></tr
+        ></thead
+      >
+      <tbody>
+        {#each projects as { name, entry, inherited } (name)}
+          {@const [first, ...more] = entry.paths ?? []}
+          <tr>
+            <th scope="row">
+              <span class="badges"
+                ><a href={appHref(`/projects/${encodeURIComponent(name)}`)}>{name}</a>
+                {#if inherited}<span class="badge">Inherited</span>{/if}</span
+              >
+              <span class="row-more under">{@render folder(first, more.length)}</span>
+            </th>
+            <td class="muted folder">{@render folder(first, more.length)}</td>
+            <td class="muted">{projectFacts(entry)}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
   </div>{/if}
 
 <style>
-  .list-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
+  table {
+    table-layout: fixed;
   }
-  h1 {
-    scroll-margin-top: calc(var(--top-inset) + 8px);
+  .folder {
+    display: none;
   }
-  .project-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-    gap: var(--space-4);
-    margin-block: var(--space-4);
-  }
-  .project-card {
-    position: relative;
-    display: grid;
-    gap: var(--space-2);
-    align-content: start;
-    background: var(--surface);
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-  }
-  .project-card p {
-    margin: 0;
-  }
-  .project-card:hover {
-    background: var(--surface-2);
-  }
-  .project-card:has(a:focus-visible) {
-    outline: var(--focus-ring-accent);
-    outline-offset: var(--focus-offset);
-  }
-  .card-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .card-head h2 {
-    flex: 1;
-    margin: 0;
-    font-size: var(--text-l);
-    overflow-wrap: anywhere;
-  }
-  /* One tab stop per card: the heading link covers the whole card. */
-  .card-head a {
-    color: var(--text);
-    text-decoration: none;
-  }
-  .card-head a::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-  .card-head a:focus-visible {
-    outline: none;
-  }
-  .sans {
-    font-family: var(--font);
-  }
-  .wrap {
-    overflow-wrap: anywhere;
+  @container page (width >= 60rem) {
+    .under {
+      display: none;
+    }
+    .folder {
+      display: table-cell;
+    }
   }
 </style>

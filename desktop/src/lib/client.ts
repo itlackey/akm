@@ -12,6 +12,7 @@ export class ApiError extends Error {
   }
 }
 
+import { nameTitle } from "./format.ts";
 import type { JsonPayload } from "./server/http";
 import type { routes } from "./server/routes";
 import type { Asset } from "./types";
@@ -47,7 +48,7 @@ type RequestOptions = { method: "GET"; signal?: AbortSignal } | { method: "POST"
 
 async function request(path: string, options: RequestOptions): Promise<Response> {
   if (hosted) {
-    if (typeof hostRequest !== "function") throw new Error("Open AKM Web from its host application.");
+    if (typeof hostRequest !== "function") throw new Error("Open akm from the app that hosts it.");
     return hostRequest(path, options);
   }
   if (options.method === "POST")
@@ -56,16 +57,10 @@ async function request(path: string, options: RequestOptions): Promise<Response>
 }
 
 // True for a person logged in with a session cookie (the layout asks `GET /api/session`). When that session ends, a 401
-// means the login form is due: one reload shows it. Under the header (Desktop, a proxy) a 401 is only an error.
-let cookieSession = false;
-export function setCookieSession(on: boolean) {
-  cookieSession = on;
-}
-/** A failed response: reloads (once, whatever the number of calls in flight) when the person's session has ended. */
-export function sessionEnded(status: number) {
-  if (status !== 401 || !cookieSession) return;
-  cookieSession = false;
-  location.reload();
+// means the login form is due, and `ended` shows the way to it. Under the header (Desktop, a proxy) a 401 is only an error.
+let onSessionEnd: (() => void) | null = null;
+export function watchSession(ended: (() => void) | null) {
+  onSessionEnd = ended;
 }
 type Method = "GET" | "POST";
 type Route = (typeof routes)[number];
@@ -96,20 +91,32 @@ export function api(path: string, query: Record<string, string> = {}, signal?: A
   }).then((response) => readResponse(response, path));
 }
 
+/** Requests with a body that change nothing a view shows. */
+const READS = new Set(["/desktop/usage/page", "/desktop/preferences", "/documents/check", "/documents/frontmatter"]);
+let written = 0;
+/** How many changes were asked for so far: what was read before the last one may be out of date (`state/answers.ts`). */
+export const writes = () => written;
+
 export function apiPost<Path extends keyof PostResponses>(path: Path, body: unknown): Promise<PostResult<Path>>;
 export function apiPost(path: string, body: unknown): Promise<unknown> {
-  return request(`/api${path}`, { method: "POST", body: JSON.stringify(body) ?? "{}" }).then((response) =>
-    readResponse(response, path),
-  );
+  // Counted when it starts and when it ends, since what is read in between may be from before it.
+  const count = () => void (READS.has(path) || written++);
+  count();
+  return request(`/api${path}`, { method: "POST", body: JSON.stringify(body) ?? "{}" })
+    .then((response) => readResponse(response, path))
+    .finally(count);
 }
 
 async function readResponse(response: Response, path: string): Promise<unknown> {
-  if (!response.ok) sessionEnded(response.status);
+  if (response.status === 401 && onSessionEnd) {
+    onSessionEnd();
+    throw new ApiError("You were logged out.", "", 401);
+  }
   let payload: unknown;
   try {
     payload = await response.json();
   } catch {
-    throw new ApiError("AKM returned an invalid JSON response.", "", response.status);
+    throw new ApiError("akm returned an invalid JSON response.", "", response.status);
   }
   if (payload !== null && typeof payload === "object") {
     // An embedding host or proxy can deny the request before it reaches AKM's route.
@@ -136,28 +143,24 @@ async function readResponse(response: Response, path: string): Promise<unknown> 
       if (path !== "/session" && Object.hasOwn(payload, "data") && "data" in payload) return payload.data;
     }
   }
-  throw new ApiError("AKM returned an invalid response.", "", response.status);
+  throw new ApiError("akm returned an invalid response.", "", response.status);
 }
 
-/** akm says its state database cannot be read: there is none yet, or it needs a migration first. */
-export type StateUnavailable = { available: false; reason: "absent" | "needs-migration" };
-export function stateUnavailableText(state: StateUnavailable): string {
-  return state.reason === "absent"
-    ? "AKM has no state database yet."
-    : "AKM's state database needs a migration first: run `akm migrate apply`.";
-}
+/** akm says its state database cannot be read: it needs a migration first. */
+export type StateUnavailable = { available: false; reason: "needs-migration" };
+export const STATE_UNAVAILABLE = "akm's state database needs a migration first: run `akm migrate apply`.";
 export type StateResult<Path extends keyof GetResponses> = Exclude<GetResult<Path>, StateUnavailable>;
 
-function requireState<T>(data: T): asserts data is Exclude<T, StateUnavailable> {
+export function requireState<T>(data: T): asserts data is Exclude<T, StateUnavailable> {
   if (
     data &&
     typeof data === "object" &&
     "available" in data &&
     data.available === false &&
     "reason" in data &&
-    (data.reason === "absent" || data.reason === "needs-migration")
+    data.reason === "needs-migration"
   )
-    throw new Error(stateUnavailableText({ available: false, reason: data.reason }));
+    throw new Error(STATE_UNAVAILABLE);
 }
 
 /** Read from akm's state database and report its reason when unavailable. */
@@ -170,10 +173,14 @@ export async function apiState<Path extends keyof GetResponses>(
   return data;
 }
 
+/** Whether this page is in the AKM Desktop app: a browser cannot open the operating system's folder dialog. */
+export const canPickFolder = () => /\bElectron\//.test(navigator.userAgent);
+export const NO_FOLDER_DIALOG = "Browse folders opens only in the AKM Desktop app.";
 /** The folder the person picks in the operating system's dialog (AKM Desktop app only), or null when they cancel. */
 export async function pickFolder(start = ""): Promise<string | null> {
   return (await apiPost("/desktop/pick-folder", start ? { start } : {})).path;
 }
+/** What an asset is called: the title it gives itself, else its name as words. */
 export function title(asset?: {
   title?: unknown;
   metadata?: Record<string, unknown> | null;
@@ -184,7 +191,7 @@ export function title(asset?: {
   const explicit = asset?.title ?? asset?.metadata?.title ?? asset?.frontmatter?.title;
   return typeof explicit === "string" && explicit
     ? explicit
-    : asset?.name?.replace(/[-_]/g, " ") || asset?.ref?.split("/").pop()?.replace(/[-_]/g, " ") || "Untitled asset";
+    : nameTitle(asset?.name || asset?.ref || "") || "Untitled asset";
 }
 /** Match a search hit to a durable URL without conflating identical paths in different bundles. */
 export function matchesAssetRef(
@@ -199,11 +206,6 @@ export function matchesAssetRef(
 export function assetSource(asset?: Pick<Partial<Asset>, "content" | "template" | "prompt"> | null): string {
   return asset?.content || asset?.template || asset?.prompt || "";
 }
-export function date(value: unknown): string {
-  if (typeof value !== "string" || !value) return "Not recorded";
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.valueOf()) ? value : parsed.toLocaleString();
-}
 export function saveContent(source: string, draft: string): string {
   if (draft === source.replace(/\r\n?/g, "\n")) return source;
   return source.includes("\r\n") && !/[\r\n]/.test(source.replace(/\r\n/g, ""))
@@ -216,14 +218,4 @@ export function toggleSelection(selected: string[], id: string, max = Infinity):
     : selected.length < max
       ? [...selected, id]
       : selected;
-}
-/** A bounded, integer-only scale for count charts, including the single-event case. */
-export function countAxis(observedMaximum: number): { maximum: number; ticks: number[] } {
-  const observed = Number.isFinite(observedMaximum) ? Math.max(1, Math.ceil(observedMaximum)) : 1;
-  const roughStep = observed / 4;
-  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
-  const factor = [1, 2, 5, 10].find((value) => value * magnitude >= roughStep) ?? 10;
-  const step = Math.max(1, factor * magnitude);
-  const maximum = Math.ceil(observed / step) * step;
-  return { maximum, ticks: Array.from({ length: Math.round(maximum / step) + 1 }, (_, index) => index * step) };
 }

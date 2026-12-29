@@ -15,6 +15,7 @@ import { getDbPath } from "../core/paths";
 import { inspectWriteTarget } from "../core/write-source";
 import type { IndexResponse } from "../indexer/indexer";
 import { deriveSemanticProviderFingerprint } from "../indexer/materialize-embeddings";
+import { resolveSourceEntries } from "../indexer/search/search-source";
 import { effectiveEmbedding } from "../llm/embedders/connection";
 import { parseRegistryRef } from "../registry/resolve";
 import { STARTER_SOURCE } from "../setup/registry-stash-loader";
@@ -37,6 +38,12 @@ function sourceIdentity(source: { kind: string; locator: string }): string | nul
   } catch {
     return null;
   }
+}
+
+/** The folder a bundle's files are in, for a host that opens one of them: `list` also asks git about every bundle. */
+export function folder(input: { bundle: string }): string | null {
+  const source = resolveSourceEntries().find((entry) => entry.bundleId === input.bundle);
+  return source?.unresolved ? null : (source?.path ?? null);
 }
 
 export async function list() {

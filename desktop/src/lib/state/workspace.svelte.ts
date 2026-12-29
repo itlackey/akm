@@ -4,6 +4,7 @@
 
 import { api, apiState } from "../client";
 import { renameBundle } from "../drafts";
+import { semanticState } from "../settings-presenter";
 import { isUnconfigured, type Starter } from "../setup-model";
 import type { Bundle } from "../types";
 
@@ -13,9 +14,10 @@ export const workspace = $state({
   defaultWriteTarget: "",
   /** The starter bundle as akm reports it; null until the bundle list has been read. */
   starter: null as Starter | null,
-  bundlesReady: false,
   /** Nothing is configured: no bundle and no working library, so first-run setup is what comes next. */
   unconfigured: false,
+  /** Whether search by meaning works; null until the bundle list has been read. */
+  semantic: null as ReturnType<typeof semanticState> | null,
   /** Bumped when the bundle list changes, so a view showing derived results knows to look again. */
   bundleRevision: 0,
   /** Pending proposals; null when the queue could not be read (not the same as zero). */
@@ -24,10 +26,13 @@ export const workspace = $state({
   /** The app runs in the Electron shell, which can show a file in the system file manager. */
   native: false,
   /**
-   * A form with unsaved changes that is not a Library draft (Projects, Connections): while `dirty`, leaving by
-   * navigation, Back/Forward or closing the window asks first. `what` is the sentence the dialog shows.
+   * A form with unsaved changes that is not a Library draft (Projects, Connections, a bundle): while `dirty`, leaving by
+   * navigation, Back/Forward or closing the window asks first. `what` is the sentence the dialog shows. `configuration`
+   * is for Settings → Configuration, which keeps what was typed while any part of Settings is open: leaving Settings asks.
    */
-  guard: { dirty: false, what: "" },
+  guard: { dirty: false, what: "", configuration: false },
+  /** What the open page calls the thing it shows (`nameOpened`), for the window's title. */
+  opened: "",
   /** Projects renamed in this session, old name to new, so Back to an old page finds the project. */
   renamedProjects: {} as Record<string, string>,
   /** Where each section was last left, so the primary navigation returns to it. */
@@ -36,10 +41,20 @@ export const workspace = $state({
     Library: "/library/search",
     Projects: "/projects",
     Review: "/review",
-    Activity: "/activity/overview",
+    Activity: "/activity/health",
     Settings: "/settings/bundles",
   } as Record<string, string>,
 });
+
+/** The page's name for the one thing it shows, "" until it knows: `nameOpened(() => run?.name ?? "")`. */
+export function nameOpened(name: () => string) {
+  $effect(() => {
+    workspace.opened = name();
+    return () => {
+      workspace.opened = "";
+    };
+  });
+}
 
 export async function refreshPending() {
   try {
@@ -56,21 +71,11 @@ export async function refreshBundles(onlyIfChanged = false) {
   const changed =
     JSON.stringify(workspace.bundles) !== JSON.stringify(data.bundles) || workspace.defaultWriteTarget !== target;
   workspace.bundles = data.bundles;
-  workspace.bundlesReady = true;
   workspace.unconfigured = isUnconfigured(data);
   workspace.defaultWriteTarget = target;
   workspace.starter = data.starter;
+  workspace.semantic = semanticState(data.index);
   if (!onlyIfChanged || changed) workspace.bundleRevision++;
-}
-
-/** Pending count and bundle list together, for views that show both (Home). */
-export async function refreshContext() {
-  await Promise.all([
-    refreshPending(),
-    refreshBundles(true).catch(() => {
-      workspace.bundlesReady = false;
-    }),
-  ]);
 }
 
 export function applyTheme() {

@@ -70,7 +70,7 @@ describe("the folder's type decides the file", () => {
 
     expect(made).toMatchObject({ bundle: "stash", file: "lessons/careful-restores.md", type: "lesson" });
     expect(read("lessons/careful-restores.md")).toMatch(
-      /^---\ndescription: ""\nwhen_to_use: ""\nupdated: \d{4}-\d{2}-\d{2}\ntype: lesson\n---\n\n# Careful Restores\n$/,
+      /^---\ndescription: ""\nwhen_to_use: ""\nupdated: \d{4}-\d{2}-\d{2}\ntype: lesson\n---\n\n# careful-restores\n$/,
     );
     expect(made.ref).toBe("stash//lessons/careful-restores");
   });
@@ -80,7 +80,7 @@ describe("the folder's type decides the file", () => {
     const task = await create("tasks", "nightly");
 
     expect(workflow).toMatchObject({ file: "workflows/release.md", type: "workflow", indexed: true });
-    expect(read("workflows/release.md")).toContain("# Release");
+    expect(read("workflows/release.md")).toContain("\n# release\n");
     expect(task).toMatchObject({ file: "tasks/nightly.yml", type: "task", indexed: true });
     expect(parseTaskSource({ yaml: read("tasks/nightly.yml"), filePath: "tasks/nightly.yml" })).toMatchObject({
       version: "5-beta",
@@ -106,7 +106,7 @@ describe("the folder's type decides the file", () => {
     const made = await create("knowledge/ops/runbooks", "restore");
 
     expect(made).toMatchObject({ file: "knowledge/ops/runbooks/restore.md", type: "knowledge" });
-    expect(read("knowledge/ops/runbooks/restore.md")).toContain("# Restore");
+    expect(read("knowledge/ops/runbooks/restore.md")).toContain("# restore\n");
   });
 
   test("a folder with no type gets an empty file of the name given", async () => {
@@ -121,16 +121,34 @@ describe("the folder's type decides the file", () => {
     expect(read("reports/q3")).toBe("");
   });
 
-  test("a skill is made as a SKILL.md in its folder, not as a file in skills/", async () => {
+  test("a skill is made as a SKILL.md in its folder, which a name in skills/ makes", async () => {
     fs.mkdirSync(path.join(storage.stashDir, "skills/backup"), { recursive: true });
 
     const made = await create("skills/backup", "SKILL.md");
+    const named = await create("skills", "restore");
 
-    expect(made).toMatchObject({ file: "skills/backup/SKILL.md", type: "skill" });
-    expect(await message(create("skills", "backup"))).toBe(
-      "A skill is a folder with a SKILL.md: create the folder first.",
-    );
-    expect(fs.existsSync(path.join(storage.stashDir, "skills/backup.md"))).toBe(false);
+    expect(made).toMatchObject({ file: "skills/backup/SKILL.md", type: "skill", ref: "stash//skills/backup" });
+    expect(read("skills/backup/SKILL.md")).toMatch(/^---\nname: backup\ndescription: ""\n[\s\S]*\n# backup\n$/);
+    expect(named).toMatchObject({ file: "skills/restore/SKILL.md", type: "skill", ref: "stash//skills/restore" });
+    expect(read("skills/restore/SKILL.md")).toContain("name: restore\n");
+    expect(fs.existsSync(path.join(storage.stashDir, "skills/restore.md"))).toBe(false);
+    expect(await code(create("skills", "restore"))).toBe("RESOURCE_ALREADY_EXISTS");
+    expect(await documents.createFile({ bundle: "stash", type: "skill", name: "by-type" })).toMatchObject({
+      file: "skills/by-type/SKILL.md",
+    });
+  });
+
+  test("the title is the name as it was given, and a dot in it is not an ending", async () => {
+    expect((await create("knowledge", "Backup policy for CI")).file).toBe("knowledge/Backup policy for CI.md");
+    expect(read("knowledge/Backup policy for CI.md")).toContain("\n# Backup policy for CI\n");
+    expect(await create("knowledge", "Node.js setup")).toMatchObject({
+      file: "knowledge/Node.js setup.md",
+      type: "knowledge",
+    });
+    expect((await create("knowledge", "Plan v2.0")).file).toBe("knowledge/Plan v2.0.md");
+    await documents.createFile({ bundle: "stash", type: "workflow", name: "nightly", title: "Nightly  check\n" });
+    expect(read("workflows/nightly.md")).toContain("\n# Nightly check\n");
+    expect(await create("knowledge", "list.txt")).toMatchObject({ file: "knowledge/list.txt", type: null });
   });
 
   test("the text given replaces the starting text, and createKnowledge is this operation for knowledge", async () => {
@@ -227,7 +245,7 @@ describe("a listing says what a new file in its folder would be", () => {
     expect(await verdict("stash", "scripts")).toEqual({ allowed: true, type: "script" });
     expect(await verdict("stash", "reports")).toEqual({ allowed: true, type: null });
     expect(await verdict("stash", "skills/backup")).toEqual({ allowed: true, type: null });
-    expect(await verdict("stash", "skills")).toMatchObject({ allowed: false, type: "skill" });
+    expect(await verdict("stash", "skills")).toEqual({ allowed: true, type: "skill" });
     expect(await verdict("stash", "env")).toEqual({ allowed: true, type: "env", through: "protected-editor" });
     expect(await verdict("stash", "secrets")).toEqual({ allowed: true, type: "secret", through: "protected-editor" });
     expect(await verdict("stash", ".git")).toMatchObject({ allowed: false, reason: ".git/ is managed by akm." });

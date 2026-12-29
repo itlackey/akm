@@ -318,7 +318,7 @@ export interface Proposal {
   gateDecision?: ProposalGateDecision;
   /** The negative feedback that supplied this proposal's exact fix (`akm feedback --replace`), for the reviewer. */
   feedback?: ProposalFeedbackFix;
-  /** The target's content before promotion (absent for new assets), for revert. Never shown. */
+  /** The target's content before promotion (absent for new assets), for revert and for the diff of what was accepted. */
   backupContent?: string;
   /** Exactly where the accepted content went (the bundle and the asset's ref), and its hash; prevents cross-target revert. */
   acceptedTarget?: { bundle: string; ref: string; contentHash: string };
@@ -399,6 +399,11 @@ const PROCEDURAL_GATE_REASONS: ReadonlySet<string> = new Set([
   EXPIRED_GATE_REASON,
   ASSET_MISSING_GATE_REASON,
 ]);
+
+/** A change a person made themselves and that applied at once: the typed fix of `akm feedback`, or an archive by hand. */
+export function isOwnChange(proposal: Pick<Proposal, "gateDecision">): boolean {
+  return ["manual-fix", "manual-retire"].includes(proposal.gateDecision?.reason ?? "");
+}
 
 /**
  * A rejection nobody judged on its content (stale target, expiry, orphan

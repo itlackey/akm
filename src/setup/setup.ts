@@ -349,11 +349,11 @@ async function prepareLocalEmbeddings(config: AkmConfig, noProbe: boolean | unde
 }
 
 /**
- * Build the index for the library a non-interactive setup just configured, so a search works straight away
- * (reads never build). A missing library directory (`--no-init`) has nothing to index; a failed build never
- * fails setup. Setup's config write stays the only one: detected adapters are recorded by the next `akm index`.
+ * Build the index for the library a non-interactive setup, or a host's first run, just configured, so a search works
+ * straight away (reads never build). A missing library directory (`--no-init`) has nothing to index; a failed build
+ * never fails setup. Setup's config write stays the only one: detected adapters are recorded by the next `akm index`.
  */
-async function indexConfiguredLibrary(stashDir: string): Promise<void> {
+export async function indexConfiguredLibrary(stashDir: string): Promise<void> {
   // asset-io: install library directory
   if (!fs.existsSync(stashDir)) return;
   try {

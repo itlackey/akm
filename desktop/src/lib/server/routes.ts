@@ -144,18 +144,14 @@ export const routes = [
       pluginChannel?: unknown;
     }>(value, ["theme", "updateChannel", "pluginChannel"], "preferences");
     if (theme !== undefined && !validTheme(theme))
-      throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose system, light, or dark appearance.");
+      throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose the system, light or dark appearance.");
     if (updateChannel !== undefined && !validUpdateChannel(updateChannel))
-      throw new HttpFailure(
-        400,
-        "INVALID_PREFERENCE",
-        "Desktop updates follow stable releases, or stable and prereleases.",
-      );
+      throw new HttpFailure(400, "INVALID_PREFERENCE", "Choose the stable or the prerelease channel for AKM Desktop.");
     if (pluginChannel !== undefined && !validPluginChannel(pluginChannel))
       throw new HttpFailure(
         400,
         "INVALID_PREFERENCE",
-        "Plugins install from the stable (latest) or prerelease (next) channel.",
+        "Choose the stable (latest) or the prerelease (next) channel for akm and its plugins.",
       );
     const saved = await savePreferences({
       ...(validTheme(theme) ? { theme } : {}),
@@ -188,7 +184,7 @@ export const routes = [
       (request.harness !== undefined && typeof request.harness !== "string") ||
       (request.consent !== undefined && typeof request.consent !== "boolean")
     )
-      throw new HttpFailure(400, "INVALID_SOFTWARE_ACTION", "Invalid software action or harness.");
+      throw new HttpFailure(400, "INVALID_SOFTWARE_ACTION", "AKM Desktop cannot install or update that.");
     try {
       // A host upgrade past Desktop's engine would leave Desktop unable to read an index the host migrated; HostTools
       // asks akm for the release it would install, right before it upgrades, and applies the same policy as the preview.
@@ -210,14 +206,14 @@ export const routes = [
       throw new HttpFailure(
         400,
         "SOFTWARE_ACTION_FAILED",
-        error instanceof Error ? error.message : "Software operation failed.",
+        error instanceof Error ? error.message : "The installation or update did not finish.",
       );
     }
   }),
   post("/api/desktop/pick-folder", async (value) => {
     const { start } = fields<{ start?: unknown }>(value, ["start"], "folder dialog");
     if (start !== undefined && typeof start !== "string")
-      throw new HttpFailure(400, "INVALID_FOLDER_DIALOG", "The folder dialog start must be a path.");
+      throw new HttpFailure(400, "INVALID_FOLDER_DIALOG", "The folder to start in must be a path.");
     try {
       const path = await desktopApp("pick-folder", start === undefined ? {} : { start });
       return { path: typeof path === "string" ? path : null };
@@ -225,7 +221,7 @@ export const routes = [
       throw new HttpFailure(
         400,
         "FOLDER_DIALOG_FAILED",
-        error instanceof Error ? error.message : "The folder dialog failed.",
+        error instanceof Error ? error.message : "The folder dialog did not open.",
       );
     }
   }),
@@ -270,21 +266,24 @@ export const routes = [
   ),
 
   // Reads.
-  get("/api/overview", (query) =>
-    activity.overview({ probe: flag(query, "probe"), metricsSince: text(query, "metricsSince") }),
-  ),
   get("/api/overview/pulse", () => activity.pulse()),
   get("/api/health", (query) => activity.health({ probe: flag(query, "probe") })),
   get("/api/retrieval", (query) => activity.retrievalTrend({ since: text(query, "since") })),
   get("/api/improve/impact", (query) => activity.improveImpact({ since: text(query, "since") })),
   get("/api/tasks/history", (query) =>
-    activity.taskHistory({ taskId: text(query, "taskId"), since: text(query, "since"), limit: count(query, "limit") }),
+    activity.taskHistory({
+      taskId: text(query, "taskId"),
+      since: text(query, "since"),
+      until: text(query, "until"),
+      limit: count(query, "limit"),
+    }),
   ),
   get("/api/tasks/log", (query) =>
     activity.taskRunLog({ taskId: text(query, "taskId"), startedAt: text(query, "startedAt") }),
   ),
   get("/api/meta", () => activity.meta()),
   get("/api/tasks/runs", (query) => activity.taskRuns({ since: text(query, "since") })),
+  get("/api/improve/runs", (query) => activity.improveRuns({ since: text(query, "since") })),
   get("/api/improve/run", (query) => activity.improveRun({ id: text(query, "id") })),
   get("/api/workflows/runs", (query) => activity.workflowRuns({ since: text(query, "since") })),
   get("/api/workflows/run", (query) => activity.workflowRun({ id: text(query, "id") })),
@@ -308,12 +307,14 @@ export const routes = [
   get("/api/asset/history", (query) =>
     assets.history({ ...refOf(query), revision: query.get("revision") ?? undefined, limit: count(query, "limit") }),
   ),
+  get("/api/asset/links", (query) => assets.links(refOf(query))),
   get("/api/asset/related", (query) =>
     assets.related({ ...refOf(query), scope: (text(query, "scope") as "all" | "bundle") || "all" }),
   ),
   get("/api/asset/improve", (query) => assets.improvement(refOf(query))),
   get("/api/asset/source", (query) => documents.readSource({ ref: text(query, "ref") })),
   get("/api/bundles", () => bundles.list()),
+  get("/api/bundles/status", (query) => bundles.status({ bundle: text(query, "bundle") })),
   get("/api/assets/moved-links", () => assets.movedLinks()),
   get("/api/bundles/files", (query) =>
     assets.bundleFiles({ bundle: text(query, "bundle"), path: text(query, "path"), hidden: flag(query, "hidden") }),
@@ -331,7 +332,9 @@ export const routes = [
     }),
   ),
   get("/api/proposals/:id", (_query, params) => proposals.get({ id: params.id! })),
-  get("/api/changes", (query) => proposals.recentChanges({ limit: count(query, "limit") })),
+  get("/api/changes", (query) =>
+    proposals.recentChanges({ bundle: text(query, "bundle"), limit: count(query, "limit") }),
+  ),
 
   // Writes.
   post("/api/feedback", (value) => {
@@ -349,6 +352,7 @@ export const routes = [
   }),
   post("/api/bundles/add", body(bundles.add, ["source", "name", "writable"], "bundle add")),
   post("/api/backups/prune", body(backups.prune, ["olderThan", "dryRun", "confirm"], "backups prune")),
+  post("/api/bundles/index", () => bundles.index()),
   post("/api/bundles/remove", body(bundles.remove, ["bundle", "confirm"], "bundle remove")),
   post("/api/bundles/update", body(bundles.update, ["bundle"], "bundle update")),
   post("/api/bundles/rename", body(bundles.rename, ["bundle", "name", "dryRun"], "bundle rename")),
@@ -361,7 +365,7 @@ export const routes = [
   post("/api/config/connections/remove", body(config.removeConnection, ["name"], "connection remove")),
   post(
     "/api/documents/create-file",
-    body(documents.createFile, ["bundle", "folder", "type", "name", "content"], "file create"),
+    body(documents.createFile, ["bundle", "folder", "type", "name", "title", "content"], "file create"),
     {
       limit: "document",
     },
@@ -383,6 +387,7 @@ export const routes = [
     },
   ),
   post("/api/bundles/commit", body(bundles.commit, ["bundle", "message", "push"], "bundle commit")),
+  post("/api/bundles/push", body(bundles.push, ["bundle"], "bundle push")),
   post("/api/assets/update-moved-links", body(assets.updateMovedLinks, ["bundle"], "moved links")),
   post("/api/asset/save", body(documents.save, ["ref", "content", "revision"], "document save"), { limit: "document" }),
   post("/api/asset/retire", body(documents.retire, ["ref", "revision"], "document retire")),

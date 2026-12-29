@@ -9,7 +9,7 @@ import path from "node:path";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
-import { assets } from "../../../src/workspace";
+import { assets, bundles } from "../../../src/workspace";
 import { bundleFileLocation, listBundleFiles } from "../../../src/workspace/bundle-files";
 import { makeConfig } from "../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
@@ -47,6 +47,17 @@ test("lists real immediate entries with canonical indexed refs, never contents o
     location: unknown;
   };
   expect(asset.location).toEqual(bundleFileLocation(path.join(dir, "guide.md")));
+});
+
+test("names a bundle's folder, and none for a bundle that is off or not there", () => {
+  expect(bundles.folder({ bundle: "stash" })).toBe(storage.stashDir);
+  expect(bundles.folder({ bundle: "elsewhere" })).toBeNull();
+  const config = makeConfig(storage.stashDir);
+  const off = { path: path.join(storage.stashDir, "..", "off"), enabled: false };
+  fs.mkdirSync(off.path);
+  writeSandboxConfig({ ...config, bundles: { ...config.bundles, off } });
+  resetConfigCache();
+  expect(bundles.folder({ bundle: "off" })).toBeNull();
 });
 
 test("reports a file's size and every entry's modified time", () => {

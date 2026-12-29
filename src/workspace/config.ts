@@ -8,9 +8,11 @@ import fs from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { usageReportEnabled } from "../cli/usage-report";
 import { assertUnsettable, listConfig, setConfigValue, unsetConfigValue } from "../commands/config";
+import { keyState } from "../commands/targets";
 import { isRecord } from "../core/common";
 import {
   type AkmConfig,
+  type ConnectionConfig,
   defaultConnection,
   inheritedConnectionsOf,
   loadConfig,
@@ -114,6 +116,7 @@ export function get() {
       name,
       inherited: inheritedConnectionsOf(live).has(name),
       usedBy: connectionReferences(live, name),
+      keyState: keyState(live.connections?.[name] as ConnectionConfig, name, process.env),
       source: configSource(["connections", name]),
     };
   });

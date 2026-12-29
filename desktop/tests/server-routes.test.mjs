@@ -26,7 +26,6 @@ test("every read route reaches its operation", async (t) => {
     "/api/desktop",
     "/api/desktop/preferences",
     "/api/desktop/software",
-    "/api/overview",
     "/api/overview/pulse",
     "/api/health",
     "/api/retrieval",
@@ -43,6 +42,7 @@ test("every read route reaches its operation", async (t) => {
     `/api/bundles/files${q({ bundle: "personal" })}`,
     `/api/asset${q({ ref })}`,
     `/api/asset/history${q({ ref })}`,
+    `/api/asset/links${q({ ref })}`,
     `/api/asset/related${q({ ref })}`,
     `/api/asset/improve${q({ ref })}`,
     `/api/tasks/history${q({ taskId: "none" })}`,
@@ -158,6 +158,7 @@ test("writes reach their operations and unknown fields are ignored", async (t) =
   });
   assert.equal((await app.call("/api/config/connections/remove", { name: "lab" })).status, 400);
   ok(await app.call("/api/bundles/settings", { bundle: "vendor", enabled: true }));
+  assert.ok(ok(await app.call("/api/bundles/index", {})).totalEntries > 0, "the library is indexed from Settings too");
   ok(await app.call(`/api/proposals/${fresh}/reject`, { reason: "Synthetic" }));
   ok(await app.call(`/api/proposals/${fresh}/reopen`, {}));
   const batch = ok(await app.call("/api/proposals/reject", { ids: [reject, "no-such-proposal"], reason: "Synthetic" }));

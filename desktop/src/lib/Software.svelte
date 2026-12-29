@@ -9,6 +9,10 @@
   import { onMount, tick } from "svelte";
   import { holdReason, skewAdvice, UNVERIFIED_RELEASE } from "./engine-skew";
   import Icon from "./Icon.svelte";
+  import AgentMark from "./ui/AgentMark.svelte";
+  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
   import { harnessLabel, pluginChannel, pluginLine, pluginPlan } from "./setup-model";
   import {
     actSoftware as act,
@@ -18,6 +22,7 @@
     software,
     watchSoftware,
   } from "./state/software.svelte";
+  import { showToast } from "./state/toasts.svelte";
   import { channelWords, planIsFor, planText, upgradeOutcomeText } from "./upgrade-outcome";
   const releases = "https://github.com/itlackey/akm/releases";
   const data = $derived(software.data),
@@ -35,7 +40,15 @@
   const held = $derived(planned && data?.hostVersion?.upgrade === "held");
   const unverified = $derived(planned && data?.hostVersion?.upgrade === "unknown");
   const advice = $derived(skewAdvice(data?.engine, data?.host.cli?.version, data?.hostVersion));
-  const channelName = (value: string) => (value === "next" ? "prerelease" : "stable");
+  /** akm's plan has something to do, or no plan says that it has not. */
+  const updatable = $derived(
+    !planned ||
+      unverified ||
+      upgrade?.updateAvailable ||
+      (upgrade?.plugins ?? []).some((item) => !["current", "skipped"].includes(item.outcome ?? "")),
+  );
+  const agents = $derived(data?.host.harnesses.filter((harness) => harness.installed) ?? []);
+  const absent = $derived(data?.host.harnesses.filter((harness) => !harness.installed).map(harnessLabel) ?? []);
   const outcomes = $derived((data?.host.action?.upgrade?.plugins ?? []).filter((item) => item.outcome));
   // Desktop's own update state, from the main process (electron-updater).
   const update = $derived(data?.desktop.update);
@@ -44,46 +57,34 @@
   const updateChannel = $derived(
     update?.channel ?? data?.preferences?.updateChannel ?? (embeddedPrerelease ? "prerelease" : "stable"),
   );
-  // The note that belongs to the "Desktop updates" choice; it is that control's description.
-  const updatesHint = $derived(
-    updateChannel === "stable" && embeddedPrerelease
-      ? "This build is a prerelease. Stable releases are offered from the next stable release on; it is never replaced by an older one."
-      : !update
-        ? "The release line applies when the AKM Desktop app checks for updates."
-        : "",
-  );
+  // A prerelease that follows stable releases waits for the next one; said as that choice's description.
+  const waitsForStable = $derived(updateChannel === "stable" && embeddedPrerelease);
+  const checksDesktop = $derived(update && update.state !== "unsupported");
+  const whyUnchecked: Record<string, string> = {
+    off: "Turned off by AKM_DESKTOP_UPDATES=off",
+    "not-appimage": "On Linux, only the AppImage checks for updates",
+    development: "A development run does not check for updates",
+  };
   // What the host is doing, in words, for the status line a screen reader hears.
   const phases: Record<string, string> = {
-    check: "Checking the CLI and plugins…",
-    "install-cli": "Installing the AKM CLI…",
-    "upgrade-cli": "Updating the CLI and plugins…",
-    "install-plugin": "Installing the AKM plugin…",
+    check: "Checking akm and the plugins…",
+    "install-cli": "Installing akm…",
+    "upgrade-cli": "Updating akm and the plugins…",
+    "install-plugin": "Installing the plugin…",
   };
-  // A saved choice is said in a live region beside its control; a failed save is the page's alert.
-  let saved = $state({ updateChannel: "", pluginChannel: "" });
-  // The Desktop choice that is saved but has not reached the running updater; Retry sends it again.
-  let unapplied = $state("");
+  // The Desktop choice that is saved but has not reached the running updater; Try again sends it again.
+  let unapplied = $state<{ value: string; reason: string } | null>(null);
   async function choose(key: "updateChannel" | "pluginChannel", value: string) {
-    saved[key] = "Saving…";
-    unapplied = "";
+    if (key === "updateChannel") unapplied = null;
     const result = await savePreference(key, value);
-    if (!result) {
-      saved[key] = "";
-      return;
-    }
+    if (!result) return;
     if (result.applied === false) {
-      saved[key] = `Saved, but the running app has not applied it: ${result.applyError}`;
-      unapplied = value;
+      unapplied = { value, reason: result.applyError ?? "" };
       return;
     }
-    if (key === "updateChannel") {
-      saved[key] =
-        `Saved. AKM Desktop follows ${value === "prerelease" ? "stable and prerelease releases" : "stable releases only"}.`;
-      return;
-    }
+    showToast({ title: "Release channel saved" });
     // The choice changes what Update does, so the plan for it is asked for at once.
-    saved[key] = `Saved. Update brings the CLI and plugins to the ${channelName(value)} channel.`;
-    await run("check", {}, "host-cli");
+    if (key === "pluginChannel") await run("check", {}, "host-cli");
   }
   /**
    * Run a host action from its button and wait for it. The button stays focusable while busy; if it is gone when the
@@ -95,437 +96,380 @@
     await tick();
     if (document.activeElement === document.body) document.getElementById(fallback)?.focus();
   }
+  /** One check for everything on the page: Desktop's own, where this copy has one, and the host's. */
+  async function check() {
+    if (hostBusy) return;
+    if (checksDesktop && update && !["checking", "downloading", "downloaded"].includes(update.state))
+      await act("desktop-update-check");
+    await run("check", {}, "host-cli");
+  }
   onMount(watchSoftware);
 </script>
 
-<div class="software">
-  <div class="intro">
-    <h2>Software</h2>
-    <p class="muted">
-      Desktop, host CLI and integrations on this computer. <a href={appHref("/setup")}>Run setup again</a>
-    </p>
-  </div>
-  {#if error}<p class="notice notice-warn" role="alert">{error}</p>
-    <button
-      class="btn-quiet"
-      onclick={() => {
+{#snippet version(value: string | undefined)}{#if value}<span class="version">{value}</span>{/if}{/snippet}
+
+<div>
+  {#if error}<ErrorBlock
+      title="This page could not load"
+      {error}
+      retry={() => {
         software.error = "";
         void refreshSoftware();
-      }}>Recheck status</button
-    >{/if}
-  {#if !data}<p role="status">Loading software status…</p>{:else}
-    <section aria-labelledby="desktop-software">
-      <div class="software-row">
-        <div>
-          <h3 id="desktop-software">AKM Desktop <span class="muted mono">{data.desktop.version ?? ""}</span></h3>
-          <!-- One live region whose text changes, so each update state is heard and not only repainted. -->
-          <p role="status" id="desktop-update-status">
-            {#if update?.state === "checking"}Checking for updates…
-            {:else if update?.state === "current"}AKM Desktop is up to date.
-            {:else if update?.state === "downloading"}Downloading version {update.version}{update.percent === undefined
-                ? ""
-                : ` (${update.percent}%)`}. It installs when you quit AKM Desktop.
-            {:else if update?.state === "downloaded"}Version {update.version} is ready. It installs when you quit AKM Desktop.
-            {:else if update?.state === "available"}Version {update.version} is available.
-              <a href="{releases}/tag/v{update.version}"
-                >Download version {update.version} from its GitHub release page</a
-              >.
-            {:else if update?.state === "error"}{update.during === "download"
-                ? `Could not download version ${update.version ?? ""}. Use Retry, or it is tried again in six hours.`
-                : "Could not check for updates."}
-              <a href={releases}>Download a newer version from the GitHub releases page</a> if you need one.
-            {:else if update?.state === "unsupported"}{update.reason === "off"
-                ? "Update checks are turned off (AKM_DESKTOP_UPDATES=off)."
-                : update.reason === "not-appimage"
-                  ? "This Linux build is not an AppImage, so it does not check for updates."
-                  : "A development run does not check for updates."} To update, download a newer AKM Desktop.
-            {:else}To update, download a newer AKM Desktop.{/if}
-          </p>
-          {#if update?.state === "error" && update.error}<details class="field-hint">
-              <summary>Details</summary>
-              <pre class="mono">{update.error}</pre>
-            </details>{/if}
-          <p class="field-hint">Built-in AKM engine {data.engine}.</p>
-          {#if update && update.state !== "unsupported" && update.state !== "downloaded"}<button
-              class="btn-quiet icon-label"
-              aria-label={update.state === "error" ? "Retry update check" : "Check for updates"}
-              aria-disabled={updateBusy || update.state === "checking" || update.state === "downloading"}
-              onclick={() =>
-                !updateBusy &&
-                update.state !== "checking" &&
-                update.state !== "downloading" &&
-                act("desktop-update-check")}
-              ><Icon name="refresh" />{update.state === "error" ? "Retry" : "Check for updates"}</button
-            >{/if}
-        </div>
-        {#if data.preferences}
-          <label class="field"
-            >Desktop updates<select
-              value={updateChannel}
-              aria-describedby={updatesHint ? "desktop-updates-hint" : undefined}
-              onchange={(event) => choose("updateChannel", event.currentTarget.value)}
-              ><option value="stable">Stable releases</option><option value="prerelease"
-                >Stable and prerelease releases</option
-              ></select
-            ></label
+      }}
+    />{/if}
+  {#if !data}{#if !error}<Loading label="Loading software…" rows={8} />{/if}{:else}
+    <div class="columns">
+      <div>
+        <div class="section-head">
+          <h2>Programs</h2>
+          <button
+            class="btn-secondary icon-label"
+            aria-disabled={hostBusy || updateBusy}
+            onclick={() => !updateBusy && check()}><Icon name="refresh" />Check for updates</button
           >
-        {/if}
-      </div>
-      {#if updatesHint}<p id="desktop-updates-hint" class="field-hint">{updatesHint}</p>{/if}
-      <p class="field-hint saved" role="status">{saved.updateChannel}</p>
-      {#if unapplied}<button
-          class="btn-quiet"
-          aria-label="Retry applying the update channel"
-          onclick={() => choose("updateChannel", unapplied)}>Retry</button
-        >{/if}
-      {#if data.desktop.menu?.supported}
-        <div class="menu-install">
-          <div class="software-row">
-            <div>
-              <h4>Application menu</h4>
-              <p role="status">
-                {data.desktop.menu.busy
-                  ? "Installing menu entry…"
-                  : data.desktop.menu.installed
-                    ? "Added to your application menu"
-                    : "Open AKM Desktop without finding the download."}
-              </p>
-            </div>
-            <button
-              class="btn-secondary"
-              aria-disabled={updateBusy}
-              onclick={() => !updateBusy && act("desktop-menu-install")}
-            >
-              {data.desktop.menu.installed
-                ? data.desktop.menu.runningInstalledCopy
-                  ? "Repair menu entry"
-                  : "Replace menu copy…"
-                : "Add to application menu"}
-            </button>
-          </div>
-          {#if data.desktop.menu.installed && !data.desktop.menu.runningInstalledCopy}<p class="field-hint">
-              Close this download and open AKM Desktop from your application menu. Replace that copy to update.
+        </div>
+        <section class="program" aria-labelledby="desktop-software">
+          <div class="row">
+            <h3 id="desktop-software">AKM Desktop {@render version(data.desktop.version)}</h3>
+            <!-- One live region whose text changes, so each update state is heard and not only repainted. -->
+            <p role="status" id="desktop-update-status">
+              {#if update?.state === "checking"}Checking for updates…
+              {:else if update?.state === "current"}Up to date
+              {:else if update?.state === "downloading"}Downloading version {update.version}{update.percent ===
+                undefined
+                  ? ""
+                  : ` (${update.percent}%)`}. It installs when you quit AKM Desktop.
+              {:else if update?.state === "downloaded"}Version {update.version} is ready. It installs when you quit AKM Desktop.
+              {:else if update?.state === "available"}Version {update.version} is available.
+                <a href="{releases}/tag/v{update.version}">Download version {update.version}</a>
+              {:else if update?.state === "error"}{update.during === "download"
+                  ? `Could not download version ${update.version ?? ""}. It is tried again in six hours.`
+                  : "Could not check for updates."}
+                <a href={releases}>Check the releases page</a>
+              {:else}{update?.state === "unsupported" && update.reason === "off"
+                  ? "Update checks are turned off."
+                  : "It does not update by itself."}
+                <a href={releases}>Check the releases page</a>{/if}
             </p>
-          {:else if !data.desktop.menu.installed}<p class="field-hint">
-              Installs a copy for your account only. No administrator password needed; the download stays where it is.
-            </p>{/if}
-          {#if data.desktop.menu.error}<p class="notice notice-warn" role="alert">{data.desktop.menu.error}</p>{/if}
-        </div>
-      {/if}
-    </section>
-    <section aria-labelledby="host-cli" aria-busy={hostBusy}>
-      <label class="field channel-choice"
-        >Release channel for the CLI and plugins<select
-          value={channel}
-          aria-describedby="release-channel-hint"
-          onchange={(event) => choose("pluginChannel", event.currentTarget.value)}
-          ><option value="latest">Stable</option><option value="next">Prerelease</option></select
-        ></label
-      >
-      <p class="field-hint" id="release-channel-hint">
-        The CLI and every installed plugin follow this channel. Changing it changes nothing on this computer until you
-        use Update; it shows what Update would do. Setup and Install AKM plugin use it too.
-      </p>
-      {#if data.preferences?.unreadable}<p class="notice notice-warn" role="alert">
-          The saved channel could not be read ({data.preferences.unreadable.error}), so Check and Update are refused
-          until you choose the channel again. Choosing it moves that file aside and saves a new one.
-        </p>{/if}
-      <p class="field-hint saved" role="status">{saved.pluginChannel}</p>
-      <div class="software-row">
-        <div>
-          <h3 id="host-cli" tabindex="-1">
-            Host AKM CLI <span class="muted mono">{data.host.cli?.version ?? ""}</span>
-          </h3>
-          <p role="status">
-            {data.host.phase !== "idle"
-              ? (phases[data.host.phase] ?? "Working…")
-              : !data.host.cli
-                ? "Not checked"
-                : !data.host.cli.installed
-                  ? "Not installed"
-                  : !data.host.cli.runnable
-                    ? `Installed at ${data.host.cli.path ?? "an unknown path"}, but it does not run`
-                    : !upgrade
-                      ? "Installed"
-                      : !planned
-                        ? `Not checked for the ${channelName(channel)} channel`
-                        : unverified
-                          ? "Update release could not be verified"
-                          : upgrade.updateAvailable
-                            ? `Update installs ${upgrade.latestVersion}`
-                            : `Checked by AKM: no newer release on the ${channelName(channel)} channel`}
-          </p>
-          {#if data.host.cli?.runnable && upgrade}<p class="field-hint">
-              Follows the {channelName(upgrade.currentChannel ?? "")} channel{upgrade.installMethod
-                ? `, installed by ${upgrade.installMethod}`
-                : ""}.
-            </p>{/if}
-        </div>
-        <!-- Busy buttons stay focusable (aria-disabled, not disabled): a disabled button drops keyboard focus to the page. -->
-        <div class="btn-row">
-          <button class="btn-quiet icon-label" aria-disabled={hostBusy} onclick={() => run("check", {}, "host-cli")}
-            ><Icon name="refresh" />Check CLI & plugins</button
-          >
-          {#if data.host.cli && !data.host.cli.installed}<button
-              aria-disabled={hostBusy}
-              onclick={() => run("install-cli", {}, "host-cli")}>Install AKM CLI</button
-            >
-          {:else if data.host.cli?.runnable}<button
-              aria-disabled={hostBusy || held || unverified}
-              aria-describedby={held ? "host-cli-behind" : unverified ? "host-cli-unverified" : undefined}
-              onclick={() => !held && !unverified && run("upgrade-cli", {}, "host-cli")}>Update CLI & plugins</button
-            >
-            {#if data.host.cliManaged && skew === "host-older"}<button
+          </div>
+          {#if update?.state === "error" && update.error}<TechnicalDetails text={update.error} />{/if}
+        </section>
+        {#if data.desktop.menu?.supported}
+          <section class="program" aria-labelledby="desktop-menu">
+            <div class="row">
+              <h3 id="desktop-menu">Application menu</h3>
+              <div>
+                <p role="status">
+                  {data.desktop.menu.busy
+                    ? "Installing menu entry…"
+                    : data.desktop.menu.installed
+                      ? "Added to your application menu"
+                      : "Not added"}
+                </p>
+                {#if data.desktop.menu.installed && !data.desktop.menu.runningInstalledCopy}<p class="field-hint">
+                    Close this download and open AKM Desktop from your application menu. Replace that copy to update.
+                  </p>
+                {:else if !data.desktop.menu.installed}<p class="field-hint">Installs for your account only.</p>{/if}
+              </div>
+              <button
                 class="btn-secondary"
-                aria-disabled={hostBusy}
-                onclick={() => run("install-cli", {}, "host-cli")}>Match this app's version</button
-              >{/if}
-          {:else if data.host.cli?.installed}{#if data.host.cliManaged}<button
-                aria-disabled={hostBusy}
-                onclick={() => run("install-cli", {}, "host-cli")}>Repair AKM CLI</button
-              >{/if}{/if}
-          {#if data.host.consent === "cli"}<button
-              aria-disabled={hostBusy}
-              onclick={() => run("install-cli", { consent: true }, "host-cli")}
-              >Replace it with the release that matches this app</button
-            >{/if}
-        </div>
+                aria-disabled={updateBusy}
+                onclick={() => !updateBusy && act("desktop-menu-install")}
+              >
+                {data.desktop.menu.installed
+                  ? data.desktop.menu.runningInstalledCopy
+                    ? "Repair menu entry"
+                    : "Replace menu copy…"
+                  : "Add to application menu"}
+              </button>
+            </div>
+            {#if data.desktop.menu.error}<p class="notice notice-warn" role="alert">{data.desktop.menu.error}</p>{/if}
+          </section>
+        {/if}
+        <section class="program" aria-labelledby="host-cli" aria-busy={hostBusy}>
+          <div class="row">
+            <h3 id="host-cli" tabindex="-1">akm {@render version(data.host.cli?.version)}</h3>
+            <p role="status">
+              {data.host.phase !== "idle"
+                ? (phases[data.host.phase] ?? "Working…")
+                : !data.host.cli
+                  ? "Not checked"
+                  : !data.host.cli.installed
+                    ? "Not installed"
+                    : !data.host.cli.runnable
+                      ? "Installed, but it does not run"
+                      : !upgrade
+                        ? "Installed"
+                        : !planned
+                          ? "Not checked yet"
+                          : unverified
+                            ? "The update could not be verified"
+                            : upgrade.updateAvailable
+                              ? `Version ${upgrade.latestVersion} is available`
+                              : "Up to date"}
+            </p>
+            <!-- Busy buttons stay focusable (aria-disabled, not disabled): a disabled button drops keyboard focus to the page. -->
+            <div class="btn-row">
+              {#if data.host.cli && !data.host.cli.installed}<button
+                  aria-disabled={hostBusy}
+                  onclick={() => run("install-cli", {}, "host-cli")}>Install akm</button
+                >
+              {:else if data.host.cli?.runnable}
+                {#if data.host.cliManaged && skew === "host-older"}<button
+                    class="btn-secondary"
+                    aria-disabled={hostBusy}
+                    onclick={() => run("install-cli", {}, "host-cli")}>Match this app's version</button
+                  >{/if}
+                {#if updatable}<button
+                    aria-disabled={hostBusy || held || unverified}
+                    aria-describedby={held ? "host-cli-behind" : unverified ? "host-cli-unverified" : undefined}
+                    onclick={() => !held && !unverified && run("upgrade-cli", {}, "host-cli")}
+                    >Update akm and plugins</button
+                  >{/if}
+              {:else if data.host.cli?.installed && data.host.cliManaged}<button
+                  aria-disabled={hostBusy}
+                  onclick={() => run("install-cli", {}, "host-cli")}>Repair akm</button
+                >{/if}
+              {#if data.host.consent === "cli"}<button
+                  aria-disabled={hostBusy}
+                  onclick={() => run("install-cli", { consent: true }, "host-cli")}
+                  >Replace it with the release that matches this app</button
+                >{/if}
+            </div>
+          </div>
+          {#if data.host.error}<p class="notice notice-warn" role="alert">{data.host.error}</p>
+            {#if data.host.errorDetail}<TechnicalDetails text={data.host.errorDetail} />{/if}{/if}
+          {#if data.host.cli?.installed && !data.host.cli.runnable && !data.host.cliManaged}<p
+              class="notice notice-warn"
+            >
+              AKM Desktop did not install this akm, so it does not replace it. Reinstall it the way you installed it, or
+              remove it and use Install akm.
+            </p>{/if}
+          {#if data.host.unsettled}<p class="notice notice-warn" role="status">
+              The earlier {data.host.unsettled} was stopped and may still be running. Check for updates before you try again.
+            </p>{/if}
+          <!-- The region is always there, so a receipt arriving in it is announced. -->
+          <div role="status">
+            {#if data.host.receipt}<p class="notice">{data.host.receipt}</p>{/if}
+            {#each outcomes as item (item.harness)}<p class="field-hint">{upgradeOutcomeText(item)}</p>{/each}
+            {#if data.host.upgrade?.installMethod === "package-local"}<p class="field-hint">
+                This akm belongs to another package. Update it there.
+              </p>{/if}
+          </div>
+          {#if held}<p class="notice notice-warn" role="status" id="host-cli-behind">
+              {holdReason(data.engine, upgrade?.latestVersion)}
+            </p>
+          {:else if unverified}<p class="notice notice-warn" role="status" id="host-cli-unverified">
+              {UNVERIFIED_RELEASE}
+            </p>
+          {:else if advice}<p class="notice" role="status">{advice}</p>{/if}
+        </section>
+
+        <section class="group" aria-labelledby="release-channel">
+          <h2 id="release-channel">Release channel</h2>
+          <div class="channels">
+            {#if data.preferences}<div class="field">
+                <label class="field-label" for="desktop-channel">AKM Desktop</label>
+                <select
+                  id="desktop-channel"
+                  value={updateChannel}
+                  aria-describedby={waitsForStable ? "desktop-channel-hint" : undefined}
+                  onchange={(event) => choose("updateChannel", event.currentTarget.value)}
+                  ><option value="stable">Stable</option><option value="prerelease">Prerelease</option></select
+                >
+                {#if waitsForStable}<p class="field-hint" id="desktop-channel-hint">
+                    The next stable release replaces this prerelease. It is never replaced by an older one.
+                  </p>{/if}
+              </div>{/if}
+            <div class="field">
+              <label class="field-label" for="akm-channel">akm and its plugins</label>
+              <select
+                id="akm-channel"
+                value={channel}
+                onchange={(event) => choose("pluginChannel", event.currentTarget.value)}
+                ><option value="latest">Stable</option><option value="next">Prerelease</option></select
+              >
+            </div>
+          </div>
+          {#if unapplied}<div class="notice notice-warn" role="status">
+              <p>Saved, but the running app has not applied it: {unapplied.reason}</p>
+              <button
+                class="btn-secondary"
+                aria-label="Try applying the update channel again"
+                onclick={() => unapplied && choose("updateChannel", unapplied.value)}>Try again</button
+              >
+            </div>{/if}
+          {#if data.preferences?.unreadable}<p class="notice notice-warn" role="alert">
+              The saved channel could not be read. Choose it again to check for updates. ({data.preferences.unreadable
+                .error})
+            </p>{/if}
+        </section>
       </div>
-      {#if data.host.error}<p class="notice notice-warn" role="alert">{data.host.error}</p>
-        {#if data.host.errorDetail}<details class="field-hint">
-            <summary>Details</summary>
-            <pre class="mono">{data.host.errorDetail}</pre>
-          </details>{/if}{/if}
-      {#if data.host.cli?.installed && !data.host.cli.runnable && !data.host.cliManaged}<p class="notice notice-warn">
-          Desktop did not install this akm, so it will not replace it. Repair or reinstall it with the installer that
-          owns it (for example your package manager), or remove it and use Install AKM CLI.
-        </p>{/if}
-      {#if data.host.unsettled}<p class="notice notice-warn" role="status">
-          The earlier {data.host.unsettled} was stopped and its installer may still be running. Use Check CLI & plugins to
-          confirm what it left before trying again.
-        </p>{/if}
-      <!-- The region is always there, so a receipt arriving in it is announced. -->
-      <div role="status">
-        {#if data.host.receipt}<p class="notice">{data.host.receipt}</p>{/if}
-        {#each outcomes as item (item.harness)}<p class="field-hint">{upgradeOutcomeText(item)}</p>{/each}
-        {#if data.host.upgrade?.installMethod === "package-local"}<p class="field-hint">
-            This CLI belongs to another package, which owns its updates. Update it there.
-          </p>{/if}
-      </div>
-      {#if held}<p class="notice notice-warn" role="status" id="host-cli-behind">
-          {holdReason(data.engine, upgrade?.latestVersion)} Update AKM Desktop (Check for updates above){data.host
-            .cliManaged && skew === "host-older"
-            ? ", or use Match this app's version"
-            : ""}.
-        </p>
-      {:else if unverified}<p class="notice notice-warn" role="status" id="host-cli-unverified">{UNVERIFIED_RELEASE}</p>
-      {:else if advice.kind !== "none"}<p class="notice" role="status">{advice.text}</p>{/if}
-      <p class="field-hint">
-        Check runs <code>akm upgrade --check --channel {channel}</code> and Update runs
-        <code>akm upgrade --channel {channel}</code>, including its migration checks and installed plugins. The
-        desktop’s bundled engine updates with the app.
-      </p>
-      <details>
-        <summary>Installation details</summary>
-        <dl>
-          <dt>CLI path</dt>
+      <section aria-labelledby="harness-plugins" aria-busy={hostBusy}>
+        <div class="section-head"><h2 id="harness-plugins">Agent plugins</h2></div>
+        <!-- A list: each item is one agent, named first, then its plugin's state and what akm's plan does with it. -->
+        {#if agents.length}<ul class="plugin-list" aria-labelledby="harness-plugins">
+            {#each agents as harness (harness.id)}
+              {@const plan = pluginPlan(harness, upgrade?.plugins)}
+              {@const followed = plan?.channel === channel ? "" : channelWords(plan?.channel)}
+              <li class="program row">
+                <h3 id="plugin-{harness.id}" tabindex="-1">
+                  <AgentMark agent={harness.id} name={harnessLabel(harness)} />
+                </h3>
+                <div>
+                  <p>
+                    {pluginLine(harness)}{followed ? `, ${followed}` : ""}.
+                    {#if plan && planned}{planText(plan)}{/if}
+                  </p>
+                  {#if harness.plugin?.note}<p class="field-hint">{harness.plugin.note}</p>{/if}
+                  {#if harness.plugin?.detail}<TechnicalDetails text={harness.plugin.detail} />{/if}
+                </div>
+                <div class="btn-row">
+                  {#if harness.plugin?.state === "missing"}<button
+                      class="btn-secondary"
+                      aria-disabled={hostBusy}
+                      onclick={() => run("install-plugin", { harness: harness.id }, `plugin-${harness.id}`)}
+                      >Install plugin for {harnessLabel(harness)}</button
+                    >{/if}
+                  {#if data.host.consent === harness.id}<button
+                      class="btn-secondary"
+                      aria-disabled={hostBusy}
+                      onclick={() =>
+                        run("install-plugin", { harness: harness.id, consent: true }, `plugin-${harness.id}`)}
+                      >Install from the marketplace you have</button
+                    >{/if}
+                </div>
+              </li>
+            {/each}
+          </ul>{/if}
+        {#if absent.length}<p class="muted absent">Not on this computer: {absent.join(", ")}.</p>{/if}
+      </section>
+    </div>
+
+    <div class="end">
+      <TechnicalDetails label="Installation details">
+        <dl class="kv">
+          <dt>akm in AKM Desktop</dt>
+          <dd>{data.engine}</dd>
+          {#if update?.state === "unsupported" && whyUnchecked[update.reason ?? ""]}<dt>Update checks</dt>
+            <dd>{whyUnchecked[update.reason ?? ""]}</dd>{/if}
+          <dt>akm on this computer</dt>
           <dd class="mono">{data.host.cli?.path ?? `${data.host.cliDirectory} (new installations)`}</dd>
-          <dt>Installer</dt>
-          <dd>{data.host.upgrade?.installMethod ?? "Official AKM release installer"}</dd>
+          <dt>Installed by</dt>
+          <dd>{upgrade?.installMethod ?? "akm's own installer"}</dd>
+          {#if upgrade?.currentChannel}<dt>Follows</dt>
+            <dd>{upgrade.currentChannel === "next" ? "Prerelease" : "Stable"}</dd>{/if}
           <dt>Last command</dt>
           <dd class="mono">{data.host.command ?? "Not run"}</dd>
         </dl>
-      </details>
-    </section>
-    <section aria-labelledby="harness-plugins" aria-busy={hostBusy}>
-      <div class="plugin-heading">
-        <h3 id="harness-plugins">Harness plugins</h3>
-        <p class="muted">Add AKM to a harness you already use.</p>
-      </div>
-      <!-- A list: each item is one harness, named first, then its plugin's state and what akm's plan does with it. -->
-      <ul class="plugin-list" aria-labelledby="harness-plugins">
-        {#each data.host.harnesses as harness (harness.id)}
-          {@const plan = pluginPlan(harness, upgrade?.plugins)}
-          {@const followed = channelWords(plan?.channel)}
-          <li class="plugin-row">
-            <div>
-              <h4 id="plugin-{harness.id}" tabindex="-1">
-                {harnessLabel(harness)} <span class="muted small">{harness.version ?? ""}</span>
-              </h4>
-              <p class="muted small">{pluginLine(harness)}{followed ? `, ${followed}` : ""}.</p>
-              {#if plan && planned}<p class="field-hint">{planText(plan)}</p>{/if}
-              {#if harness.plugin?.note}<p class="field-hint">{harness.plugin.note}</p>{/if}
-              {#if harness.plugin?.detail}<details class="field-hint">
-                  <summary>Details</summary>
-                  <pre class="mono">{harness.plugin.detail}</pre>
-                </details>{/if}
-            </div>
-            {#if harness.plugin?.state === "missing"}<button
-                class="btn-secondary"
-                aria-disabled={hostBusy}
-                onclick={() => run("install-plugin", { harness: harness.id }, `plugin-${harness.id}`)}
-                >Install AKM plugin for {harnessLabel(harness)}</button
-              >{/if}
-            {#if data.host.consent === harness.id}<button
-                class="btn-secondary"
-                aria-disabled={hostBusy}
-                onclick={() => run("install-plugin", { harness: harness.id, consent: true }, `plugin-${harness.id}`)}
-                >Install from the existing marketplace</button
-              >{/if}
-          </li>
-        {/each}
-      </ul>
-      <p class="field-hint">
-        Native installers preserve existing configuration and marketplace channels; what Update would do with an
-        installed plugin is shown once the host CLI has been checked. Plugin installation does not sign you in or
-        approve hooks.
-      </p>
-    </section>
+      </TechnicalDetails>
+      <a href={appHref("/setup")}>Run setup again</a>
+    </div>
   {/if}
 </div>
 
 <style>
-  .software {
-    max-width: 1000px;
-    margin-inline: auto;
-    padding: 0 var(--space-2);
-  }
-  .intro {
-    margin: var(--space-6) 0;
-  }
-  .intro h2 {
-    margin: 0;
-    font-size: var(--text-heading);
-  }
-  .intro p {
-    margin: var(--space-2) 0 0;
-  }
   section {
-    padding: var(--space-6) 0;
     margin: 0;
-    border-top: 1px solid var(--border);
   }
-  h3,
-  h4 {
+  /* One row per program and agent: name and version, how it is, what can be done. */
+  .program {
+    padding-block: var(--space-4);
+    border-block-start: 1px solid var(--border);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-1) var(--space-5);
+    min-block-size: var(--control-height);
+    overflow-wrap: anywhere;
+  }
+  .program.row {
+    box-sizing: content-box;
+  }
+  .row p {
     margin: 0;
-    font-size: var(--text-base);
-    text-transform: none;
-    letter-spacing: 0;
+  }
+  /* What it is and how it is, one under the other, and what can be done at the end of both. */
+  .row > :is(.btn-row, button) {
+    grid-area: 1 / 2 / span 2;
+    justify-content: flex-end;
+    margin: 0;
+  }
+  .row > :not(.btn-row, button) {
+    grid-column: 1;
+  }
+  .row > .btn-row:empty {
+    display: none;
   }
   h3 {
-    font-size: var(--text-l);
-  }
-  h3 span,
-  h4 span {
-    font-weight: 400;
-    margin-left: var(--space-2);
-  }
-  .software-row,
-  .plugin-row {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-5);
-  }
-  .software-row p,
-  .plugin-row p {
-    margin: var(--space-2) 0 0;
-  }
-  .software-row {
-    margin-bottom: 20px;
-  }
-  .btn-row {
     flex-wrap: wrap;
-  }
-  .btn-row button {
-    min-height: var(--control-height);
-  }
-  .menu-install {
-    margin: var(--space-5) 0 var(--space-6);
-  }
-  .menu-install .software-row {
-    margin-bottom: var(--space-2);
-  }
-  .menu-install button {
-    flex-shrink: 0;
-  }
-  details {
-    margin-top: 20px;
-  }
-  summary {
-    cursor: pointer;
-    color: var(--muted);
-  }
-  dl {
-    display: grid;
-    grid-template-columns: 120px minmax(0, 1fr);
-    gap: var(--space-3);
-  }
-  dt {
-    color: var(--muted);
-  }
-  dd {
+    align-items: baseline;
+    gap: 0 var(--space-2);
     margin: 0;
-    overflow-wrap: anywhere;
+    font-size: var(--text-s);
   }
-  .plugin-heading {
-    margin-bottom: var(--space-3);
+  h3 .version {
+    color: var(--muted);
+    font-weight: normal;
   }
-  .plugin-heading p {
-    margin: var(--space-2) 0;
+  .group {
+    margin-block-start: var(--space-6);
   }
-  .channel-choice {
-    max-width: 320px;
+  .columns {
+    display: grid;
+    gap: var(--space-6) var(--space-7);
+    & > div,
+    & > section {
+      min-inline-size: 0;
+    }
+  }
+  @container page (width >= 60rem) {
+    .columns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .plugin-list {
-    list-style: none;
     margin: 0;
     padding: 0;
+    list-style: none;
   }
-  .plugin-row {
-    padding: 20px 0;
-    border-bottom: 1px solid var(--border);
+  .plugin-list + .absent {
+    padding-block-start: var(--space-4);
+    border-block-start: 1px solid var(--border);
   }
-  .plugin-row:last-child {
-    border: 0;
+  .absent {
+    margin: var(--space-4) 0 0;
   }
-  .plugin-row > div {
-    min-width: 0;
-  }
-  .plugin-row p {
-    overflow-wrap: anywhere;
-  }
-  .plugin-row button {
-    flex: none;
-  }
-  .field-hint {
-    max-width: 75ch;
-    margin-top: var(--space-3);
-  }
-  /* The "Saved" line is a live region that must stay in the page; empty, it takes no room. */
-  .saved:empty {
+  .plugin-list + .absent {
     margin: 0;
   }
-  @media (max-width: 700px) {
-    .software-row,
-    .plugin-row {
-      align-items: flex-start;
-      flex-wrap: wrap;
-      gap: var(--space-4);
+  .channels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: var(--space-4) var(--space-5);
+    margin-block: var(--space-3) var(--space-4);
+  }
+  .end {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-4);
+    margin-block-start: var(--space-6);
+    padding-block-start: var(--space-4);
+    border-block-start: 1px solid var(--border);
+  }
+  .end :global(details) {
+    justify-self: stretch;
+  }
+  @media (width < 48rem) {
+    .row {
+      grid-template-columns: minmax(0, 1fr);
     }
-    .software-row > .btn-row {
-      width: 100%;
-    }
-    /* A long name ("Install AKM plugin for Claude Code") wraps instead of widening the page. */
-    .plugin-row button {
-      flex-shrink: 1;
-    }
-    dl {
-      grid-template-columns: 1fr;
-      gap: 6px;
-    }
-    dd {
-      margin-bottom: 10px;
+    .row > :is(.btn-row, button) {
+      grid-area: auto;
+      justify-self: start;
     }
   }
 </style>

@@ -6,34 +6,36 @@
 
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import {
-    apiPost,
-    type ApiError,
-    type StateResult,
-    stateUnavailableText,
-    appHref,
-    appPath,
-    assetSource,
-    date,
-    matchesAssetRef,
-    title,
-    toggleSelection,
-  } from "./client";
-  import { libraryRead, localSearchResults, resultContext, searchHref, documentTitle } from "./library-model";
+  import { api, ApiError, apiPost, appHref, appPath, matchesAssetRef, title } from "./client";
+  import { libraryRead, resultContext, searchHref } from "./library-model";
   import { filesHref, parentPath, parseFilesHref } from "./library-files-model";
-  import type { FileListing, FileLocation, FilesViewState, MovedLinksReport } from "./library-files-model";
-  import type { SearchResult, AssetRead } from "./library-model";
+  import type { FileListing, FileLocation, FilesViewState, MovedLinksReport, Uncommitted } from "./library-files-model";
+  import type { AssetRead } from "./library-model";
+  import { SearchState } from "./library-search-state.svelte";
   import type { Bundle } from "./types";
+  import CommitDialog from "./CommitDialog.svelte";
+  import CreateAsset from "./CreateAsset.svelte";
   import LibraryAsset from "./LibraryAsset.svelte";
   import LibraryEditor from "./LibraryEditor.svelte";
   import LibraryFile from "./LibraryFile.svelte";
   import SensitiveAsset from "./SensitiveAsset.svelte";
   import SensitiveEditor from "./SensitiveEditor.svelte";
   import LibraryFiles from "./LibraryFiles.svelte";
+  import LibraryCompare from "./LibraryCompare.svelte";
+  import LibraryGaps from "./LibraryGaps.svelte";
+  import LibrarySearch from "./LibrarySearch.svelte";
   import MovedLinks from "./MovedLinks.svelte";
-  import Diff from "./Diff.svelte";
-  import Icon from "./Icon.svelte";
+  import Beside from "./ui/Beside.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import { plural, typeTitle } from "./format";
+  import { explain } from "./messages";
+  import { showToast } from "./state/toasts.svelte";
+  import { refreshBundles } from "./state/workspace.svelte";
   import { navigate } from "./navigation";
+  import { ownPage, wayBack } from "./page-title";
+  import { assetHref } from "./ui/lib.js";
   let {
     route = "/search",
     query = new URLSearchParams(),
@@ -48,66 +50,35 @@
     bundleRevision?: number;
   } = $props();
   // Plain, not state, like `observed` below: what the two effects last acted on.
-  let seenRevision = -1;
-  let q = $state(""),
-    bundle = $state(""),
-    type = $state(""),
-    belief = $state("current"),
-    limit = $state("50"),
-    scope = $state({ user: "", agent: "", run: "", channel: "" });
-  let result = $state<SearchResult | null>(null),
-    selected = $state<string[]>([]),
-    error = $state(""),
-    errorCode = $state(""),
-    loading = $state(false);
-  let searchParams = $state(new URLSearchParams()),
+  let seenRevision = -1,
     observed = "",
-    searchKey = "",
-    controller: AbortController;
-  let compared = $state<AssetRead[]>([]),
-    compareBusy = $state(false),
-    compareKey = "",
-    compareController: AbortController;
-  let resultList = $state<HTMLElement>(),
-    lastRef = "",
-    comparisonMode = $state(false);
-  let filterDetails = $state<HTMLDetailsElement>(),
-    filterTrigger = $state<HTMLElement>();
-  let lastFiles = $state(""),
-    lastSearch = $state("/library/search"),
-    loadedAsset = $state<AssetRead | null>(null),
+    lastRef = "";
+  const search = new SearchState();
+  let error = $state<unknown>(null);
+  let loadedAsset = $state<AssetRead | null>(null),
     locatedRef = $state(""),
     localFileRevision = $state(0),
     mutationRevision = $state(0);
   let resolvingLocation = $state(false),
-    locationController: AbortController,
-    searchScroll = 0,
-    searchWindowScroll = 0,
-    searchContainer = $state<HTMLElement>();
+    locationController: AbortController;
   const filesViewState: FilesViewState = {};
   let movedLinks = $state<MovedLinksReport | null>(null),
     movedLinksError = $state(""),
     movedChecks = $state(0);
-  let pendingResultFocus = "";
   let writeWarnings = $state<string[]>([]);
-  let misses = $state<StateResult<"/search/misses"> | null>(null);
-  const types = $derived(
-    [
-      ...new Set([
-        ...bundles.flatMap((b) => Object.keys(b.byType ?? {})),
-        ...(result?.hits ?? []).map((h) => h.type ?? ""),
-      ]),
-    ]
-      .filter(Boolean)
-      .sort(),
-  );
+  /** What a commit would take, while the dialog that a saved file's message opened is shown. */
+  let committing = $state<Uncommitted | null>(null);
+  /** What a search did not find, while the form that creates it is open. */
+  let missing = $state<string | null>(null);
   const defaultBundle = $derived(bundles.find((b) => b.default)?.name ?? "");
   const normalizedRoute = $derived(route.replace(/^#?\//, ""));
   const editing = $derived(normalizedRoute === "edit");
   const newSensitive = $derived(normalizedRoute === "new-sensitive");
   const inFiles = $derived(normalizedRoute === "files" || editing || newSensitive);
   const ref = $derived(query.get("ref") ?? "");
-  const compareRefs = $derived(query.getAll("compare"));
+  // `compare` is in the address while two assets are chosen: once and empty, then the first, then both.
+  const compareRefs = $derived(query.getAll("compare").filter(Boolean));
+  const inGaps = $derived(query.get("tab") === "misses");
   const fileQuery = $derived(
     normalizedRoute === "files" ? query : (parseFilesHref(query.get("returnTo")) ?? new URLSearchParams()),
   );
@@ -116,13 +87,17 @@
   );
   const filePath = $derived(fileQuery.get("path") ?? query.get("path") ?? "");
   const selectedFilePath = $derived(fileQuery.get("file") ?? "");
-  const readingHref = $derived(query.get("readingFrom") || fileQuery.get("readingFrom") || "");
-  const reviewHref = $derived(query.get("reviewFrom") || fileQuery.get("reviewFrom") || "");
+  const readingHref = $derived(ownPage(query.get("readingFrom") || fileQuery.get("readingFrom")));
+  /** The page outside Files that Edit was pressed on. */
+  const editedFrom = $derived(editing ? ownPage(query.get("readingFrom")) : "");
+  const reviewHref = $derived(ownPage(query.get("reviewFrom") || fileQuery.get("reviewFrom")));
+  const back = $derived(wayBack({ pathname: "/library/" + normalizedRoute, searchParams: query }));
   const returnTo = $derived(
     inFiles
       ? filesHref({ bundle: fileBundle, path: filePath, file: selectedFilePath, ref, open: !!ref }, readingHref)
-      : searchHref(resultContext(query)),
+      : back.href || searchHref(resultContext(query)),
   );
+  const crumbs = $derived([{ label: back.label, href: appHref(returnTo) }]);
   const currentHref = $derived("/library/" + normalizedRoute + (query.size ? "?" + query : ""));
   const activeLocation = $derived(locatedRef === ref ? loadedAsset?.location : null);
   const folderHref = $derived(
@@ -155,15 +130,10 @@
           new URLSearchParams({
             ref: loadedAsset?.durableRef || ref,
             returnTo: withReview(sourceHref),
-            ...(inFiles ? (readingHref ? { readingFrom: readingHref } : {}) : { readingFrom: currentHref }),
+            // The page Edit is on, which Save and Close return to. In Files that is the file, which `returnTo` names.
+            ...(inFiles ? {} : { readingFrom: currentHref }),
           })
       : "",
-  );
-  const active = $derived(
-    ["type", "bundle", "scope_user", "scope_agent", "scope_run", "scope_channel"].filter((key) => searchParams.get(key))
-      .length +
-      (searchParams.get("belief") && searchParams.get("belief") !== "current" ? 1 : 0) +
-      (searchParams.get("limit") && searchParams.get("limit") !== "50" ? 1 : 0),
   );
   // The address decides what is shown. When it changes, the search, the open asset and the comparison are brought in
   // line with it before the page updates, so nothing is drawn for the new address from the state of the one before.
@@ -172,18 +142,12 @@
     observed = currentHref;
     untrack(synchronize);
   });
-  // Bundles were added, removed, renamed or reindexed: the results on screen are searched again.
+  // Bundles were added, removed, renamed or reindexed: the results read before are searched again.
   $effect.pre(() => {
     if (seenRevision === bundleRevision) return;
     seenRevision = bundleRevision;
-    untrack(() => {
-      if (!inFiles) void search();
-    });
+    untrack(() => search.refresh());
   });
-  function fail(cause: unknown) {
-    error = (cause as Error).message;
-    errorCode = (cause as ApiError).code ?? "";
-  }
   function withReview(href: string) {
     if (!reviewHref || !href) return href;
     const [base, params = ""] = href.split("?"),
@@ -192,36 +156,24 @@
     return base + "?" + next;
   }
   function synchronize() {
-    const returningFrom = !ref && !editing && !compareRefs.length ? lastRef : "";
     if (ref !== lastRef) {
       loadedAsset = null;
       locatedRef = "";
     }
+    // Back from an asset, its row gets the focus. An asset opened from the list is remembered for that.
+    if (lastRef && !ref && !inFiles) search.opened = lastRef;
+    else if (ref) search.opened = "";
     lastRef = ref;
+    error = null;
     if (inFiles) {
-      if (normalizedRoute === "files") lastFiles = currentHref;
       if (query.has("saved")) localFileRevision++;
       if (editing && ref && !parseFilesHref(query.get("returnTo"))) void resolveLocation(true);
-    } else if (normalizedRoute === "asset" && query.get("view") === "files") {
-      void resolveLocation(false);
-      return;
-    } else {
-      const previousKey = searchKey;
-      searchParams = resultContext(query);
-      q = searchParams.get("q") ?? "";
-      resetFilterInputs();
-      searchKey = searchParams.toString();
-      if (!compareRefs.length) lastSearch = currentHref;
-      if (searchKey !== previousKey || !result || query.has("saved")) void search();
-      if (returningFrom) {
-        pendingResultFocus = returningFrom;
-        if (!loading) void restoreResultFocus(returningFrom);
-      } else if (ref) pendingResultFocus = "";
-    }
-    const comparison = compareRefs.join("\n");
-    if (comparison && comparison !== compareKey && compareRefs.length === 2) {
-      compareKey = comparison;
-      void compare(compareRefs);
+      // A link inside a document names only the asset: the folders open at its file.
+      else if (normalizedRoute === "files" && ref && !selectedFilePath) void resolveLocation(false);
+    } else if (normalizedRoute === "asset" && query.get("view") === "files") void resolveLocation(false);
+    else if (!inGaps && !ref && compareRefs.length < 2) {
+      search.show(resultContext(query));
+      if (query.has("saved")) search.load();
     }
   }
   /** After a move akm lists the links that still name the old place; a failed read is said, never shown as none. */
@@ -239,15 +191,14 @@
     locationController = new AbortController();
     const signal = locationController.signal;
     resolvingLocation = true;
-    error = "";
-    errorCode = "";
+    error = null;
     try {
       const read = await libraryRead("/asset", { ref }, signal);
       if (signal.aborted) return;
       loadedAsset = read;
       locatedRef = ref;
       if (!read.location) {
-        error = "This asset does not have a browsable local bundle location. It can still be read in Search.";
+        if (!edit) error = "This asset is not in a folder on this computer, so Files cannot show it.";
         return;
       }
       const location = read.location;
@@ -264,6 +215,7 @@
       if (origin?.startsWith("/review")) destination.set("reviewFrom", origin);
       else if (origin?.startsWith("/library/search") || origin?.startsWith("/library/asset"))
         destination.set("readingFrom", origin);
+      else if (readingHref) destination.set("readingFrom", readingHref);
       const href = "/library/files?" + destination;
       await navigate(
         edit
@@ -277,189 +229,37 @@
         true,
       );
     } catch (cause) {
-      if (!signal.aborted) fail(cause);
+      // The editor opens without a folder too, and says itself what it could not read.
+      if (!signal.aborted && !edit) error = cause;
     } finally {
       if (!signal.aborted) resolvingLocation = false;
     }
   }
-  async function restoreResultFocus(previous: string) {
-    await tick();
-    if (searchContainer) searchContainer.scrollTop = searchScroll;
-    window.scrollTo(0, searchWindowScroll);
-    const hit = result?.hits.find((hit) => matchesAssetRef(hit, previous, defaultBundle));
-    const link = [...(resultList?.querySelectorAll<HTMLAnchorElement>(".library-hit-content") ?? [])].find(
-      (link) => new URLSearchParams(link.search).get("ref") === hit?.ref,
-    );
-    link?.focus({ preventScroll: true });
-    if (link) pendingResultFocus = "";
-  }
-  function rememberSearch() {
-    searchScroll = searchContainer?.scrollTop ?? 0;
-    searchWindowScroll = window.scrollY;
-  }
   export async function openSearch() {
-    const context =
-      searchKey || result ? searchParams : resultContext(new URLSearchParams(readingHref.split("?")[1] ?? ""));
-    await navigate(searchHref(context));
+    const left = search.hits ? search.params : resultContext(new URLSearchParams(readingHref.split("?")[1] ?? ""));
+    await navigate(searchHref(left));
     await tick();
-    searchContainer?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
-  }
-  function submit() {
-    if (filterDetails?.open) {
-      // Applied from inside the panel: focus goes back to Filters instead of being dropped with the panel.
-      const inside = filterDetails.contains(document.activeElement);
-      filterDetails.open = false;
-      if (inside) filterTrigger?.focus();
-    }
-    const next = new URLSearchParams();
-    for (const [key, value] of Object.entries({
-      q,
-      bundle,
-      type,
-      belief,
-      limit,
-      ...Object.fromEntries(Object.entries(scope).map(([key, value]) => ["scope_" + key, value])),
-    }))
-      if (value) next.set(key, value);
-    const href = searchHref(next);
-    if (appPath(location.pathname) + location.search === href) {
-      searchParams = next;
-      void search();
-    } else void navigate(href);
-  }
-  function resetFilterInputs() {
-    bundle = searchParams.get("bundle") ?? "";
-    type = searchParams.get("type") ?? "";
-    belief = searchParams.get("belief") || "current";
-    limit = searchParams.get("limit") || "50";
-    scope = {
-      user: searchParams.get("scope_user") ?? "",
-      agent: searchParams.get("scope_agent") ?? "",
-      run: searchParams.get("scope_run") ?? "",
-      channel: searchParams.get("scope_channel") ?? "",
-    };
-  }
-  function closeFilters() {
-    if (filterDetails) filterDetails.open = false;
-    resetFilterInputs();
-    filterTrigger?.focus();
-  }
-  /** Focus that moves out of an open overlay closes it, so it is not left open over the control that has focus. */
-  function leaveFilters(event: FocusEvent) {
-    if (!filterDetails?.open || !(event.relatedTarget instanceof Node)) return;
-    if (filterDetails.contains(event.relatedTarget)) return;
-    filterDetails.open = false;
-    resetFilterInputs();
-  }
-  function dismissFilters(event: MouseEvent | KeyboardEvent) {
-    if (!filterDetails?.open) return;
-    if (event instanceof KeyboardEvent) {
-      if (event.key === "Escape") closeFilters();
-    } else if (event.target instanceof Node && !filterDetails.contains(event.target)) {
-      filterDetails.open = false;
-      resetFilterInputs();
-    }
+    document.querySelector<HTMLInputElement>('main input[type="search"]')?.focus();
   }
   /** Ctrl/Cmd+K returns to the search box with the results in view; the shell handles it from other sections. */
   function searchShortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
     event.preventDefault();
-    openSearch().catch(fail);
-  }
-  async function search() {
-    controller?.abort();
-    controller = new AbortController();
-    const signal = controller.signal;
-    loading = true;
-    error = "";
-    errorCode = "";
-    try {
-      if (searchParams.get("tab") === "misses") {
-        const next = await libraryRead("/search/misses", { since: "30d" }, signal);
-        if (!next.available) throw new Error(stateUnavailableText(next));
-        if (!signal.aborted) misses = next;
-        return;
-      }
-      const next = await libraryRead(
-        "/search",
-        {
-          q,
-          bundle,
-          type,
-          belief,
-          limit,
-          ...Object.fromEntries(Object.entries(scope).map(([key, value]) => ["scope_" + key, value])),
-        },
-        signal,
-      );
-      if (!signal.aborted) result = localSearchResults(next);
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") fail(e);
-    } finally {
-      if (!signal.aborted) {
-        loading = false;
-        if (pendingResultFocus && !ref && !inFiles) void restoreResultFocus(pendingResultFocus);
-      }
-    }
-  }
-  function tabHref(tab: string) {
-    const next = new URLSearchParams(searchParams);
-    if (tab === "results") next.delete("tab");
-    else next.set("tab", tab);
-    return searchHref(next);
-  }
-  function compareHref() {
-    const next = new URLSearchParams(inFiles ? query : searchParams);
-    next.delete("compare");
-    for (const ref of selected) next.append("compare", ref);
-    return (inFiles ? "/library/files?" : "/library/search?") + next;
-  }
-  function closeComparison() {
-    const next = new URLSearchParams(query);
-    next.delete("compare");
-    return "/library/" + normalizedRoute + (next.size ? "?" + next : "");
-  }
-  function comparisonLabel(ref: string) {
-    const hit = result?.hits.find((hit) => hit.ref === ref);
-    return hit ? title(hit) : ref.split("/").at(-1)?.replace(/[-_]/g, " ") || ref;
-  }
-  function cancelComparison() {
-    comparisonMode = false;
-    selected = [];
-    if (compareRefs.length) void navigate(closeComparison());
-  }
-  async function compare(refs: string[]) {
-    compareController?.abort();
-    compareController = new AbortController();
-    const signal = compareController.signal;
-    compareBusy = true;
-    error = "";
-    errorCode = "";
-    try {
-      const data = await Promise.all(refs.map((ref) => libraryRead("/asset", { ref }, signal)));
-      if (!signal.aborted) compared = data;
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") fail(e);
-    } finally {
-      if (!signal.aborted) compareBusy = false;
-    }
+    openSearch().catch((cause) => (error = cause));
   }
   function receiveAsset(read: AssetRead) {
     loadedAsset = read;
     locatedRef = ref;
   }
-  function beginCompare(chosen: string) {
-    selected = [chosen];
-    comparisonMode = true;
-    // Continue in the user's current discovery view, rather than changing
-    // Search readers into file-management sessions just to find a second page.
-    if (inFiles && folderHref) void navigate(withReview(folderHref));
-    else void navigate(searchHref(searchParams));
+  /** The search with these assets chosen: one waits for the second, and two are compared. */
+  function compare(refs: string[]) {
+    const params = inFiles ? new URLSearchParams() : resultContext(query);
+    for (const chosen of refs) params.append("compare", chosen);
+    void navigate(searchHref(params));
   }
-  function comparePair(refs: string[]) {
-    selected = refs;
-    comparisonMode = false;
-    void navigate(compareHref());
+  function changed() {
+    mutationRevision++;
+    search.refresh();
   }
   function navigateFiles(location: FileLocation) {
     void navigate(withReview(filesHref(location, readingHref)));
@@ -482,29 +282,35 @@
         }),
     );
   }
-  /** The same create as the Files New button: a knowledge file in the folder akm keeps knowledge in, in akm's write target. */
-  async function writeThisUp(topic: string) {
-    error = "";
-    errorCode = "";
+  const pageHeading = () => document.querySelector<HTMLElement>("main :is(h1, h2)[tabindex]");
+  /** Lists what a commit would take, from the message that a file was saved. */
+  async function askToCommit(bundle: string) {
     try {
-      const created = await apiPost("/documents/create-file", {
-        bundle: defaultWriteTarget,
-        type: "knowledge",
-        name: topic
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, ""),
-      });
-      await openCreated({ ...created, folder: parentPath(created.file) });
+      const changes = await api("/bundles/status", { bundle });
+      // The dialog gives focus back to what had it: the message with the button is gone by then.
+      pageHeading()?.focus({ preventScroll: true });
+      if (changes.uncommitted) committing = changes;
+      else showToast({ kind: "info", title: "Nothing to commit" });
     } catch (cause) {
-      fail(cause);
+      showToast({ kind: "error", title: "Git could not be read", detail: explain(cause).message });
     }
   }
   async function savedAsset(savedRef: string, unchanged: boolean, saved?: { bundle: string; file: string }) {
+    const owner = saved?.bundle ?? fileBundle,
+      git = bundles.find((entry) => entry.name === owner)?.git;
+    showToast(
+      unchanged
+        ? { kind: "info", title: "No changes to save" }
+        : {
+            title: "Changes saved",
+            ...(git && !git.error ? { action: { label: "Commit…", run: () => askToCommit(owner) } } : {}),
+          },
+    );
+    // Each of these takes the editor's place, so that Back does not open it again.
     if (query.get("file")) {
       const params = new URLSearchParams((query.get("returnTo") ?? "").split("?")[1]);
       params.set("saved", unchanged ? "unchanged" : "1");
-      await navigate("/library/files?" + params);
+      await navigate("/library/files?" + params, true);
       return;
     }
     // The saved file opens where it is. When akm indexes it as an asset it opens as that asset; a file akm could not
@@ -515,6 +321,11 @@
       const entry = (await libraryRead("/bundles/files", { bundle: saved.bundle, path: folder })).entries.find(
         (listed) => listed.path === saved.file,
       );
+      if (editedFrom && entry?.assets.length === 1) {
+        search.refresh();
+        await navigate(editedFrom, true);
+        return;
+      }
       href = filesHref(
         {
           bundle: saved.bundle,
@@ -528,12 +339,10 @@
     } else href = filesHref({ bundle: fileBundle, path: filePath, ref: savedRef, open: true }, readingHref);
     const params = new URLSearchParams(href.split("?")[1]);
     params.set("saved", unchanged ? "unchanged" : "1");
-    await navigate(withReview("/library/files?" + params));
-  }
-  function createSensitiveHref(kind: string, bundle: string, path: string) {
-    return "/library/new-sensitive?" + new URLSearchParams({ kind, bundle, returnTo: filesHref({ bundle, path }) });
+    await navigate(withReview("/library/files?" + params), true);
   }
   async function savedSensitive(saved: { bundle: string; file: string; ref: string; warnings: string[] }) {
+    showToast({ title: `${saved.file.split("/").at(-1)} created` });
     writeWarnings = saved.warnings;
     mutationRevision++;
     await navigate(
@@ -546,115 +355,33 @@
     );
   }
   onDestroy(() => {
-    controller?.abort();
-    compareController?.abort();
+    search.stop();
     locationController?.abort();
   });
 </script>
 
-<svelte:window
-  onclick={dismissFilters}
-  onkeydown={(event) => {
-    dismissFilters(event);
-    searchShortcut(event);
-  }}
-/>
-{#if !(ref && !inFiles) && !(normalizedRoute === "asset" && query.get("view") === "files")}
-  <nav class="library-views" aria-label="Library views" data-sveltekit-reset="false">
-    <a href={appHref(lastSearch)} aria-current={!inFiles ? "page" : undefined}>Search</a>
-    <a
-      href={appHref(
-        lastFiles || filesHref({ bundle: defaultBundle || bundles.find((b) => b.enabled)?.name || "", path: "" }),
-      )}
-      aria-current={inFiles ? "page" : undefined}>Files</a
-    >
-    <a href={appHref("/library/map")}>Map</a>
-  </nav>
-{/if}
-{#if query.has("saved")}<p class="write-receipt" role="status">
-    <Icon name="check" size={16} />{query.get("saved") === "unchanged" ? "No changes to save." : "Changes saved."}
-  </p>{/if}
+<svelte:window onkeydown={searchShortcut} />
 {#each writeWarnings as warning}<p class="notice notice-warn">{warning}</p>{/each}
-{#if error}<p class="notice notice-warn" role="alert">
-    {error}
-    {#if errorCode === "STASH_DIR_NOT_FOUND"}<a href={appHref("/setup")}>Set up akm</a>{/if}
-    {#if resolvingLocation}<span>Resolving location…</span>{:else if query.get("view") === "files"}<a
-        href={appHref("/library/asset?ref=" + encodeURIComponent(ref))}>Read in Search</a
-      >{:else}<button class="btn-secondary" onclick={() => (compareRefs.length === 2 ? compare(compareRefs) : search())}
-        >Retry</button
-      >{/if}
-  </p>{/if}
+{#if error}<ErrorBlock title="This asset could not open" {error}
+    >{#if query.get("view") === "files" && !resolvingLocation}<a
+        class="btn btn-secondary"
+        href={appHref("/library/asset?ref=" + encodeURIComponent(ref))}>Read it in Search</a
+      >{/if}</ErrorBlock
+  >{/if}
 {#if movedLinksError}<p class="notice notice-warn" role="alert">{movedLinksError}</p>{/if}
-{#if movedLinks}{#key movedChecks}<MovedLinks
-      report={movedLinks}
-      onUpdated={() => {
-        mutationRevision++;
-        void checkMovedLinks();
-      }}
-    />{/key}{/if}
-{#if comparisonMode && compareRefs.length !== 2}<div class="comparison-selection">
-    <div>
-      <strong
-        >{selected.length === 2
-          ? "Ready to compare"
-          : selected.length === 1
-            ? "Choose a second asset"
-            : "Choose two assets"}</strong
-      ><span
-        >{selected.length
-          ? selected.map(comparisonLabel).join(" / ")
-          : "Select two pages from the results or folders."}</span
-      >
-    </div>
-    {#if selected.length === 2}<a class="btn" href={appHref(compareHref())}>Compare</a>{/if}{#if selected.length}<button
-        class="quiet"
-        onclick={() => (selected = [])}>Clear selection</button
-      >{/if}<button class="quiet" onclick={cancelComparison}><Icon name="close" size={16} />Cancel comparison</button>
-  </div>{/if}
+<div class="moved" aria-live="polite">
+  {#if movedLinks}{#key movedChecks}<MovedLinks
+        report={movedLinks}
+        onUpdated={() => {
+          mutationRevision++;
+          void checkMovedLinks();
+          // The button is about to go.
+          const next = document.querySelector<HTMLElement>(".files-content") ?? pageHeading();
+          next?.focus({ preventScroll: true });
+        }}
+      />{/key}{/if}
+</div>
 
-{#snippet comparison()}
-  <header class="comparison-header">
-    <div>
-      <h1>Compare assets</h1>
-      <p class="muted small">Changes between the two source files.</p>
-    </div>
-    <a href={appHref(closeComparison())} onclick={() => (comparisonMode = true)}
-      ><Icon name="arrow-left" size={16} />Close comparison</a
-    >
-  </header>
-  {#if compareBusy}<p role="status">Loading both sources…</p>{:else if compared.length === 2}
-    {#if compared.some((d) => d.redacted)}<p class="notice">Sensitive values cannot be compared.</p>
-    {:else}<div class="comparison-identities">
-        {#each compared as item, index}<div>
-            <span class="comparison-side"
-              >{index === 0 ? "First asset" : "Second asset"} · {item.bundle || item.asset?.origin || "Local"}</span
-            ><strong>{documentTitle(item.asset)}</strong><a
-              href={appHref(
-                inFiles && item.location
-                  ? filesHref(
-                      {
-                        bundle: item.location.bundle,
-                        path: item.location.parent,
-                        file: item.location.path,
-                        ref: item.durableRef ?? item.asset?.ref,
-                        open: true,
-                      },
-                      readingHref,
-                    )
-                  : searchHref(searchParams, item.durableRef ?? item.asset?.ref),
-              )}>Open {documentTitle(item.asset)}<Icon name="arrow-right" size={16} /></a
-            >
-          </div>{/each}
-      </div>
-      <Diff
-        before={assetSource(compared[0].asset)}
-        after={assetSource(compared[1].asset)}
-        beforeLabel={documentTitle(compared[0].asset)}
-        afterLabel={documentTitle(compared[1].asset)}
-        comparing
-      />{/if}
-  {/if}
-{/snippet}
 {#if inFiles}
   <LibraryFiles
     {bundles}
@@ -662,14 +389,11 @@
     bundleName={fileBundle}
     path={filePath}
     file={selectedFilePath}
-    documentOpen={editing || newSensitive || !!ref || fileQuery.get("open") === "1" || compareRefs.length === 2}
+    writing={editing || newSensitive}
+    documentOpen={editing || newSensitive || !!ref || fileQuery.get("open") === "1"}
     revision={bundleRevision + localFileRevision + mutationRevision}
-    {comparisonMode}
-    selectedCompare={selected}
     onNavigate={navigateFiles}
-    onSelect={(chosen) => (selected = toggleSelection(selected, chosen, 2))}
     onSearch={(name) => navigate(searchHref(new URLSearchParams({ bundle: name })))}
-    onCreateProtected={(kind, bundle, folder) => navigate(createSensitiveHref(kind, bundle, folder))}
     onCreated={openCreated}
     onChanged={(change) => {
       mutationRevision++;
@@ -681,7 +405,7 @@
   >
     {#snippet actions()}<div class="files-actions">
         {#if reviewHref}<a href={appHref(reviewHref)}>Back to review</a>{:else if readingHref && !editing}<a
-            href={appHref(readingHref)}>Back to reading</a
+            href={appHref(readingHref)}>Back to the asset</a
           >{/if}
       </div>{/snippet}
     {#snippet children({ selectedFile, loading: folderLoading, error: folderError })}<section
@@ -693,34 +417,29 @@
           {#key query.get("kind")}<SensitiveEditor
               creating
               type={query.get("kind") === "secret" ? "secret" : "env"}
+              named={query.get("name") ?? ""}
               bundle={fileBundle}
               {bundles}
               onSaved={savedSensitive}
-              onCancel={() => navigate(query.get("returnTo") || "/library/files")}
+              onCancel={() => navigate(ownPage(query.get("returnTo")) || "/library/files")}
             />{/key}
+        {:else if editing && resolvingLocation}
+          <!-- The address is about to name the file's folder. An editor with a restored draft would ask about leaving it. -->
+          <Loading label="Opening the editor…" />
         {:else if editing}
           {#key normalizedRoute + ":" + ref + ":" + query.get("file")}<LibraryEditor
               {ref}
               file={normalizedRoute === "edit" && !ref && query.get("file")
                 ? { bundle: fileBundle, path: query.get("file")! }
                 : undefined}
-              {query}
-              {bundles}
               returnTo={withReview(returnTo)}
-              cancelHref={query.get("file") ? query.get("returnTo")! : withReview(returnTo)}
+              cancelHref={editedFrom || (query.get("file") && ownPage(query.get("returnTo"))) || withReview(returnTo)}
               {readingHref}
               onSaved={savedAsset}
             />{/key}
-        {:else if compareRefs.length === 2}{@render comparison()}
         {:else if ref}
-          {#if comparisonMode && !selected.includes(ref)}<button
-              class="btn-secondary candidate-button"
-              disabled={selected.length === 2}
-              onclick={() => (selected = toggleSelection(selected, ref, 2))}>Use for comparison</button
-            >{/if}
           {#key bundleRevision + ":" + localFileRevision}<LibraryAsset
               {ref}
-              {query}
               returnTo={withReview(filesHref({ bundle: fileBundle, path: filePath }, readingHref))}
               {bundles}
               mode="files"
@@ -728,12 +447,9 @@
               {editHref}
               {readingHref}
               onLoaded={receiveAsset}
-              onCompare={beginCompare}
-              onComparePair={comparePair}
-              onChanged={() => {
-                mutationRevision++;
-                if (!inFiles) void search();
-              }}
+              onCompare={(chosen) => compare([chosen])}
+              onComparePair={compare}
+              onChanged={changed}
             />{/key}
         {:else if selectedFile?.protected}
           {#key fileBundle + ":" + selectedFilePath}<SensitiveAsset
@@ -741,15 +457,19 @@
               file={selectedFilePath}
               onChanged={() => mutationRevision++}
             />{/key}
-        {:else if folderError}<p role="alert">{folderError}</p>
+        {:else if folderError && !(folderError instanceof ApiError && folderError.code === "FILE_NOT_FOUND")}<ErrorBlock
+            title="The folder could not load"
+            error={folderError}
+          />
           <a href={appHref(withReview(filesHref({ bundle: fileBundle, path: filePath }, readingHref)))}
             >Back to folder</a
           >
-        {:else if folderLoading}<p role="status">Checking file…</p>
-        {:else if selectedFile?.unavailable}<h1>{selectedFile.name}</h1>
+        {:else if folderLoading}<Loading label="Opening the file…" />
+        {:else if selectedFile?.unavailable}<PageHeader level={2} title={selectedFile.name} />
           <p class="notice">{selectedFile.unavailable}</p>
-        {:else if selectedFile && selectedFile.assets.length > 1}<h1>{selectedFile.name}</h1>
-          <p>This file contains multiple indexed assets. Choose the one to read.</p>
+        {:else if selectedFile && selectedFile.assets.length > 1}<PageHeader level={2} title={selectedFile.name}
+            >{plural(selectedFile.assets.length, "asset")} in this file</PageHeader
+          >
           <ul class="asset-choices">
             {#each selectedFile.assets as { ref: choice }}<li>
                 <a
@@ -769,383 +489,103 @@
               bundle={fileBundle}
               file={selectedFilePath}
               returnTo={currentHref}
-              folderHref={withReview(filesHref({ bundle: fileBundle, path: filePath }, readingHref))}
             />{/key}
-        {:else}<h1>{selectedFilePath.split("/").at(-1) || "File"}</h1>
-          <p class="notice">This file is no longer present in the folder listing.</p>
-          <a
-            href={appHref(
-              withReview(filesHref({ bundle: fileBundle, path: filePath, file: selectedFilePath }, readingHref)),
-            )}>Back to folder</a
+        {:else}
+          <!-- Without the file its folder is the place to go on, and without that one the bundle. -->
+          {@const folder = folderError ? "" : filePath}
+          <ErrorBlock title="This file no longer exists" error="It may have been moved, renamed or deleted."
+            ><a
+              class="btn btn-secondary"
+              href={appHref(withReview(filesHref({ bundle: fileBundle, path: folder }, readingHref)))}
+              >Open {folder.split("/").at(-1) || fileBundle}</a
+            ></ErrorBlock
           >{/if}
       </section>{/snippet}
   </LibraryFiles>
 {:else if normalizedRoute === "asset" && query.get("view") === "files"}
-  {#if resolvingLocation}<p role="status">Opening the asset’s folder…</p>{/if}
+  {#if resolvingLocation}<Loading label="Opening the asset’s folder…" />{/if}
 {:else if ref}
-  <section class="inspector reading-inspector" aria-label="Asset workspace">
-    <LibraryAsset
-      {ref}
-      {query}
-      {returnTo}
-      {bundles}
-      mode="search"
-      filesHref={folderHref}
-      {editHref}
-      onLoaded={receiveAsset}
-      onCompare={beginCompare}
-      onComparePair={comparePair}
-      onChanged={() => {
-        mutationRevision++;
-        if (!inFiles) void search();
-      }}
-      match={result?.hits.find((hit) => matchesAssetRef(hit, ref, defaultBundle)) ?? null}
+  <Beside
+    label="Search results"
+    wide
+    under={false}
+    items={search.hits?.some((hit) => matchesAssetRef(hit, ref, defaultBundle))
+      ? search.hits.map((hit) => ({
+          href: appHref(searchHref(resultContext(query), hit.ref)),
+          title: title(hit),
+          note: typeTitle(hit.type ?? ""),
+          current: matchesAssetRef(hit, ref, defaultBundle),
+        }))
+      : []}
+  >
+    <section class="inspector" aria-label="Asset workspace">
+      <LibraryAsset
+        {ref}
+        {returnTo}
+        {crumbs}
+        {bundles}
+        mode="search"
+        filesHref={folderHref}
+        {editHref}
+        onLoaded={receiveAsset}
+        onCompare={(chosen) => compare([chosen])}
+        onComparePair={compare}
+        onChanged={changed}
+        match={search.hits?.find((hit) => matchesAssetRef(hit, ref, defaultBundle)) ?? null}
+      />
+    </section>
+  </Beside>
+{:else if compareRefs.length > 1}
+  <section class="inspector" aria-label="Asset workspace">
+    <LibraryCompare
+      refs={compareRefs.slice(0, 2)}
+      {crumbs}
+      href={(chosen) => (back.href ? assetHref(chosen, back.href) : searchHref(resultContext(query), chosen))}
     />
   </section>
-{:else if compareRefs.length === 2}
-  <section class="inspector comparison-inspector" aria-label="Asset workspace">{@render comparison()}</section>
-{:else if searchParams.get("tab") === "misses"}
-  <section class="library-gaps">
-    <a href={appHref(tabHref("results"))}>Back to library</a>
-    <h1>Where searches found nothing</h1>
-    {#if misses}<p>{misses.foundNothing} of {misses.searches} searches returned no results in the last 30 days.</p>
-      {#if misses.misses.length}<div class="table-wrap">
-          <table>
-            <thead><tr><th>Query</th><th>Times</th><th>Days</th><th>Last seen</th><th>Next step</th></tr></thead><tbody
-              >{#each misses.misses as miss}<tr
-                  ><td>{miss.query}</td><td>{miss.count}</td><td>{miss.days}</td><td>{date(miss.lastAt)}</td><td
-                    ><button class="text-action" onclick={() => writeThisUp(miss.query)}>Write this up</button></td
-                  ></tr
-                >{/each}</tbody
-            >
-          </table>
-        </div>{:else}<p>No search gaps recorded in this window.</p>{/if}{/if}
-  </section>
-{:else}
-  <section class="search-page" bind:this={searchContainer}>
-    <h1>Library</h1>
-    <form
-      class="search-form"
-      role="search"
-      onsubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <input type="search" bind:value={q} placeholder="Search the library" aria-label="Search library" />
-      <button disabled={loading}><Icon name="search" size={18} />Search</button>
-      <details class="search-filters" bind:this={filterDetails} onfocusout={leaveFilters}>
-        <summary
-          bind:this={filterTrigger}
-          onclick={() => {
-            if (filterDetails?.open) resetFilterInputs();
-          }}><Icon name="sliders" size={18} />Filters{active ? " (" + active + ")" : ""}</summary
-        >
-        <div class="filter-panel" role="group" aria-label="Filters">
-          <div class="form-grid library-filters">
-            <label
-              >Bundle<select bind:value={bundle}
-                ><option value="">All bundles</option>{#each bundles as b}<option value={b.name}
-                    >{b.name}{!b.writable ? " · read-only" : ""}</option
-                  >{/each}</select
-              ></label
-            >
-            <label
-              >Type<select bind:value={type}
-                ><option value="">All types</option>{#each types as t}<option value={t}>{t}</option>{/each}</select
-              ></label
-            >
-            <label
-              >Belief state<select bind:value={belief}
-                ><option value="current">Current</option><option value="historical">Historical</option><option
-                  value="all">All states</option
-                ></select
-              ></label
-            >
-            <label
-              >Results<select bind:value={limit}><option>50</option><option>100</option><option>200</option></select
-              ></label
-            >
-            {#each ["user", "agent", "run", "channel"] as key}<label
-                >Scope: {key}<input
-                  value={scope[key as keyof typeof scope]}
-                  oninput={(event) => (scope = { ...scope, [key]: event.currentTarget.value })}
-                  placeholder="Any"
-                /></label
-              >{/each}
-          </div>
-          <div class="filter-footer">
-            <button type="submit">Apply filters</button><button
-              type="button"
-              class="btn-secondary"
-              onclick={closeFilters}>Cancel</button
-            >{#if active}<a href={appHref("/library/search")} data-sveltekit-reset="false" onclick={closeFilters}
-                >Clear filters</a
-              >{/if}
-          </div>
-        </div>
-      </details>
-    </form>
-    <div class="search-summary">
-      <span class="muted small"
-        >{result?.hits.length ?? 0} {q ? "matches" : "assets"} shown{loading ? " · searching…" : ""}</span
-      >
-      <div>
-        <a href={appHref(tabHref("misses"))}>Search gaps</a>{#if !comparisonMode}<button
-            class="quiet"
-            onclick={() => (comparisonMode = true)}>Compare assets</button
-          >{/if}
-      </div>
-    </div>
-    {#if result?.warnings?.length}<details class="notice">
-        <summary>Search notices ({result.warnings.length})</summary>
-        <ul>
-          {#each result.warnings as warning}<li>{warning}</li>{/each}
-        </ul>
-      </details>{/if}
-    {#if (result?.hits.length ?? 0) >= Number(limit)}<p class="muted small">
-        First {limit} matches. Narrow your search to see more specific results.
-      </p>{/if}
-    <section aria-label="Search results" aria-busy={loading} bind:this={resultList}>
-      {#if result && !result.hits.length}<div class="list-empty">
-          <h2>No matching assets</h2>
-          <p>{result.tip ?? "Try a shorter query or another bundle."}</p>
-          {#if q}<button class="text-action" onclick={() => writeThisUp(q)}>Write this up</button>{/if}
-          <p><a href={appHref("/library/search")}>Clear filters</a></p>
-        </div>{/if}
-      <ul class="search-results">
-        {#each result?.hits ?? [] as hit (hit.ref)}<li class="search-result">
-            {#if comparisonMode}<input
-                type="checkbox"
-                aria-label={"Select " + title(hit) + " for comparison"}
-                checked={selected.includes(hit.ref)}
-                disabled={!selected.includes(hit.ref) && selected.length === 2}
-                onchange={() => (selected = toggleSelection(selected, hit.ref, 2))}
-              />{/if}
-            <article>
-              <h2>
-                <a
-                  class="library-hit-content"
-                  href={appHref(searchHref(searchParams, hit.ref))}
-                  onclick={rememberSearch}>{title(hit)}</a
-                >
-              </h2>
-              {#if hit.description}<p>{hit.description}</p>{/if}
-              <div class="result-context">
-                {hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "Default bundle")} · {hit.type}
-              </div>
-            </article>
-          </li>{/each}
-      </ul>
-    </section>
-  </section>
-{/if}
+{:else if inGaps}<LibraryGaps onCreate={(topic) => (missing = topic)} />
+{:else}<LibrarySearch
+    {search}
+    {bundles}
+    choosing={query.has("compare") ? compareRefs : null}
+    onCreate={(topic) => (missing = topic)}
+  />{/if}
+{#if committing}<CommitDialog
+    changes={committing}
+    onDone={() => {
+      committing = null;
+      void refreshBundles().catch(() => undefined);
+    }}
+    onCancel={() => (committing = null)}
+  />{/if}
+{#if missing !== null}<CreateAsset
+    {bundles}
+    bundle={defaultWriteTarget}
+    topic={missing}
+    onCreated={(created) => {
+      missing = null;
+      void openCreated(created);
+    }}
+    onCancel={() => (missing = null)}
+  />{/if}
 
 <style>
-  .inspector,
-  .search-page > section {
-    margin-block-start: 0;
-  }
-  .library-views {
-    display: flex;
-    gap: var(--space-5);
-    flex: none;
-    padding: 0 var(--space-5);
-    border-bottom: 1px solid var(--border);
-    min-height: 44px;
-    align-items: stretch;
-  }
-  /* Above the search and gaps pages the tabs share their centred column; above Files they span the page. */
-  @media (min-width: 851px) {
-    :global(.desktop-shell:not(.workspace-active)) .library-views {
-      max-width: 1040px;
-      margin-inline: auto;
-      padding-inline: var(--space-7);
+  /* On a phone the page has scrolled to the file that was renamed, so what can be updated comes along. */
+  @media (width < 48rem) {
+    .moved:has(:global(button)) {
+      position: sticky;
+      inset-block-start: var(--space-2);
+      z-index: 10;
     }
-  }
-  .library-views a {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    border-bottom: 2px solid transparent;
-    color: var(--muted);
-    text-decoration: none;
-    font-size: var(--text-xs);
-  }
-  .library-views a[aria-current] {
-    color: var(--accent);
-    border-color: var(--accent);
-    font-weight: 600;
-  }
-  .search-page {
-    max-width: 1040px;
-    width: 100%;
-    padding: 36px var(--space-7) 60px;
-    margin: 0 auto;
-    overflow: auto;
-    min-height: 0;
-  }
-  .search-page h1 {
-    font-size: var(--text-title);
-    margin: 0 0 var(--space-5);
-  }
-  .search-form {
-    display: flex;
-    align-items: stretch;
-    gap: var(--space-2);
-    position: relative;
-    max-width: 800px;
-    margin: 0;
-  }
-  .search-form > input {
-    flex: 1;
-    min-width: 0;
-    font-size: var(--text-base);
-    min-height: 44px;
-  }
-  .search-form > button {
-    min-height: 44px;
-    padding-inline: var(--space-5);
-  }
-  .search-filters {
-    position: relative;
-    flex: none;
-    border: 0;
-    background: none;
-    padding: 0;
-  }
-  .search-filters > summary {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border: 0;
-    background: none;
-    font-size: var(--text-xs);
-    white-space: nowrap;
-    cursor: pointer;
-    list-style: none;
-  }
-  .search-filters > summary::-webkit-details-marker {
-    display: none;
-  }
-  .filter-panel {
-    position: absolute;
-    z-index: 20;
-    top: calc(100% + 8px);
-    right: 0;
-    width: min(680px, calc(100vw - 64px));
-    padding: var(--space-5);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-panel);
-  }
-  /* Eight fields in two rows, so the panel's footer stays on screen in a short window. */
-  .library-filters {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-4);
-  }
-  .library-filters :is(select, input) {
-    inline-size: 100%;
-    min-inline-size: 0;
-  }
-  .filter-footer {
-    display: flex;
-    gap: var(--space-3);
-    margin-top: 20px;
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .search-filters > summary::before {
-    display: none;
-  }
-  .search-summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    max-width: 800px;
-    margin: 18px 0 26px;
-  }
-  .search-summary > div {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    font-size: var(--text-2xs);
-  }
-  .quiet {
-    background: none;
-    border: 0;
-    color: var(--muted);
-    font-size: var(--text-2xs);
-    min-height: var(--control-height, 36px);
-    padding: var(--space-1) 0;
-    font-weight: 400;
-  }
-  .search-results {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    max-width: 800px;
-  }
-  .search-result {
-    display: flex;
-    gap: var(--space-3);
-    margin: 0 0 20px;
-    padding: 0 0 18px;
-    border-bottom: 1px solid var(--border);
-  }
-  .search-result:last-child {
-    border: 0;
-  }
-  .search-result > input {
-    align-self: start;
-    margin-top: 7px;
-    flex: none;
-  }
-  .search-result article {
-    min-width: 0;
-  }
-  .search-result h2 {
-    font-size: var(--text-result);
-    font-weight: 600;
-    line-height: 1.4;
-    margin: 0;
-  }
-  .search-result h2 a {
-    text-decoration: none;
-    color: var(--accent);
-  }
-  .search-result h2 a:hover {
-    text-decoration: underline;
-  }
-  .search-result p {
-    font-size: var(--text-s);
-    line-height: 1.7;
-    margin: 5px 0 0;
-    max-width: 72ch;
-  }
-  .result-context {
-    font-size: var(--text-2xs);
-    color: var(--muted);
-    margin-top: 6px;
   }
   .inspector {
     min-width: 0;
-    background: var(--surface);
-  }
-  .reading-inspector {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: 24px clamp(24px, 4vw, 56px) 48px;
+    margin-block-start: 0;
   }
   .files-inspector {
-    padding: 24px clamp(24px, 3vw, 40px) 48px;
+    padding: var(--space-5) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);
   }
-  @media (min-width: 851px) {
+  @media (width >= 48rem) {
     .files-inspector.editing {
       display: flex;
       flex-direction: column;
@@ -1153,184 +593,26 @@
       block-size: 100%;
     }
   }
-  .comparison-inspector {
-    padding: 28px 40px;
-    overflow: auto;
-  }
-  .comparison-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 20px;
-    margin-bottom: var(--space-5);
-  }
-  .comparison-header h1 {
-    margin: 0;
-    font-size: 25px;
-  }
-  .comparison-header p {
-    margin: var(--space-2) 0 0;
-  }
-  .comparison-header > a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    white-space: nowrap;
-  }
-  .comparison-identities {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-5);
-    padding: 20px 0;
-    margin: 0 0 var(--space-5);
-    border-block: 1px solid var(--border);
-  }
-  .comparison-identities strong {
-    display: block;
-    overflow-wrap: anywhere;
-    font-size: var(--text-subtitle);
-    margin: 6px 0;
-  }
-  .comparison-side {
-    font-size: var(--text-2xs);
-    color: var(--muted);
-  }
-  .comparison-identities a {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--text-xs);
-  }
-  .comparison-selection {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    flex: none;
-    background: var(--surface-2);
-    padding: var(--space-3) var(--space-5);
-    border-bottom: 1px solid var(--border);
-  }
-  .comparison-selection > div {
-    flex: 1;
-    min-width: 0;
-    font-size: var(--text-xs);
-  }
-  .comparison-selection span {
-    display: block;
-    font-size: var(--text-3xs);
-    color: var(--muted);
-    overflow-wrap: anywhere;
-  }
-  .comparison-selection button,
-  .comparison-selection .btn {
-    min-height: var(--control-height, 36px);
-  }
-  .candidate-button {
-    margin-bottom: 20px;
-  }
   .files-actions {
     display: flex;
     align-items: center;
     gap: var(--space-4);
     margin-left: auto;
-    font-size: var(--text-xs);
+    font-size: var(--text-s);
   }
   .asset-choices {
-    padding-left: 20px;
+    padding-left: var(--space-4);
   }
   .asset-choices li {
-    margin: 14px 0;
+    margin: var(--space-3) 0;
     overflow-wrap: anywhere;
   }
-  .library-gaps {
-    max-width: 1040px;
-    margin-inline: auto;
-    padding: 28px var(--space-7);
-    overflow: auto;
-    min-height: 0;
-  }
-  .write-receipt {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: none;
-    margin: 0;
-    padding: var(--space-3) var(--space-5);
-    font-size: var(--text-xs);
-    color: var(--ok);
-  }
-  .list-empty {
-    padding: var(--space-6) 0;
-  }
-  .list-empty h2 {
-    font-size: var(--text-lead);
-  }
-  @media (max-width: 850px) {
-    .library-views {
-      padding: 0 20px;
-    }
-    .search-page {
-      padding: 28px var(--space-5);
-    }
-    .search-form {
-      flex-wrap: wrap;
-    }
-    .search-form > input {
-      flex: 1;
-      max-width: none;
-    }
-    .search-form > button {
-      padding-inline: var(--space-4);
-    }
-    .search-filters {
-      position: static;
-      width: 100%;
-    }
-    .search-filters > summary {
-      display: inline-flex;
-      padding-left: 0;
-    }
-    /* The panel spans the search form, which is the page column, so no field is cut at the edge. */
-    .filter-panel {
-      left: 0;
-      right: 0;
-      width: auto;
-      padding: var(--space-4);
-    }
-    .library-filters {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .search-summary {
-      align-items: start;
-      gap: var(--space-2);
-      margin-top: var(--space-2);
-    }
-    .search-summary > div {
-      gap: 14px;
-      flex-wrap: wrap;
-      justify-content: end;
-    }
-    .reading-inspector {
-      padding: 20px var(--space-5) 40px;
-    }
+  @media (width < 48rem) {
     .files-inspector {
-      padding: var(--space-5) 20px;
-    }
-    .comparison-selection {
-      flex-wrap: wrap;
-      padding: var(--space-3) var(--space-4);
-    }
-    .comparison-selection > div {
-      flex-basis: 100%;
-    }
-    .comparison-identities {
-      grid-template-columns: 1fr;
+      padding: var(--space-5) var(--space-4);
     }
     .files-actions {
-      font-size: var(--text-2xs);
-    }
-    .library-filters {
-      grid-template-columns: 1fr 1fr;
+      font-size: var(--text-xs);
     }
   }
 </style>

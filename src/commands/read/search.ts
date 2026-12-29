@@ -154,6 +154,8 @@ export async function akmSearch(input: {
    * names none), most shown first, ties by ref. Takes no query; records no usage event; rules are not listed.
    */
   byUsage?: boolean;
+  /** Report `total`: how many matched, for a caller that shows `limit` of them. */
+  countAll?: boolean;
 }): Promise<SearchResponse> {
   const t0 = Date.now();
   const byUsage = input.byUsage === true;
@@ -250,6 +252,7 @@ export async function akmSearch(input: {
           readOnly: input.readOnly,
           project: input.project,
           byUsage,
+          countAll: input.countAll,
         });
   const registryResult =
     source === "local" ? undefined : await searchRegistry(query, { limit, registries: config.registries });
@@ -272,6 +275,7 @@ export async function akmSearch(input: {
       source,
       ...bundlesField(namedSourceNames),
       hits: localHits,
+      ...(input.countAll ? { total: localResult?.total ?? 0 } : {}),
       tip: hasResults ? undefined : localResult?.tip,
       warnings: warnings.length ? warnings : undefined,
       searchMode: localResult?.mode ?? "keyword",

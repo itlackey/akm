@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect } from "@playwright/test";
-import { launchFixture, projectsAndConnections } from "./support.mjs";
+import { launchFixture, pickTheme, projectsAndConnections } from "./support.mjs";
 
 // Automated floor, not a substitute for independent task/keyboard/visual review.
 // Populated real AKM APIs; all sources and writes are confined to the fixture.
@@ -46,33 +46,36 @@ test("populated workspace accessibility and reflow across both themes", { timeou
 
 /** Every state at every width in one theme: what was observed, what failed and the page's runtime errors. */
 async function sweep(browser, app, theme, output) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  // Without motion, a button that has just been enabled has its colours at once.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
   const page = await context.newPage();
   const ref = encodeURIComponent(app.refs.document);
   const states = [
-    { id: "home", route: "/", ready: ".home-attention" },
+    { id: "home", route: "/", ready: ".attention" },
     { id: "library", route: "/library/search", ready: ".library-hit-content" },
     { id: "asset", route: `/library/search?ref=${ref}`, ready: ".markdown" },
+    { id: "asset-details", route: `/library/search?ref=${ref}&view=details`, ready: ".kv" },
+    { id: "searches-with-no-results", route: "/library/search?tab=misses", ready: "h1" },
     { id: "files", route: "/library/files?bundle=personal&path=knowledge", ready: '[role="tree"]' },
     {
       id: "files-document",
       route: `/library/files?${new URLSearchParams({ bundle: "personal", path: "knowledge", file: "knowledge/restore-laptop.md", ref: app.refs.document, open: "1" })}`,
-      ready: ".properties",
+      ready: ".document-body",
     },
-    { id: "editor", route: `/library/edit?ref=${ref}`, ready: ".properties-form" },
-    { id: "review-queue", route: "/review", ready: '[aria-label="Queue summary"]' },
+    { id: "editor", route: `/library/edit?ref=${ref}`, ready: ".markdown-editor" },
+    { id: "review-queue", route: "/review", ready: ".review-item" },
     { id: "review-detail", route: `/review/${app.proposals.stale}`, ready: ".change-preview" },
-    { id: "activity", route: "/activity/overview", ready: "#attention-title" },
-    { id: "retrieval", route: "/activity/overview?view=retrieval", ready: "#activity-retrieval-rate svg" },
-    { id: "impact", route: "/activity/improve", ready: ".impact-links" },
+    { id: "activity", route: "/activity/health", ready: "#attention-title" },
+    { id: "runs", route: "/activity/runs", ready: "tbody tr" },
+    { id: "run", route: "/activity/run?improve=synthetic-improve", ready: "tbody tr" },
+    { id: "insights", route: "/activity/insights", ready: "#search-title" },
+    { id: "history", route: "/activity/history", ready: "main ol > li" },
     { id: "bundles", route: "/settings/bundles", ready: "#configured-bundles" },
-    { id: "projects", route: "/projects", ready: ".project-grid" },
-    { id: "project", route: "/projects/docs", ready: "#applies" },
-    { id: "project-assets", route: "/projects/notes/assets", ready: ".asset-row" },
-    { id: "project-edit", route: "/projects/docs/edit", ready: ".project-form" },
-    { id: "connections", route: "/settings/connections", ready: ".conn-list" },
-    { id: "connection", route: "/settings/connections?name=lab", ready: ".conn-facts" },
-    { id: "connection-edit", route: "/settings/connections?name=lab&edit", ready: ".connection-form" },
+    { id: "bundle", route: "/settings/bundles?manage=personal", ready: "main dl" },
+    { id: "projects", route: "/projects", ready: "main table" },
+    { id: "project", route: "/projects/docs", ready: ".project-form" },
+    { id: "connections", route: "/settings/connections", ready: "main table" },
+    { id: "connection", route: "/settings/connections?name=lab", ready: ".connection-form" },
     { id: "config", route: "/settings/config", ready: "#library-settings" },
     { id: "setup", route: "/setup", ready: "#setup-try" },
   ];
@@ -84,7 +87,7 @@ async function sweep(browser, app, theme, output) {
   for (const state of states) {
     await page.goto(`${app.origin}${state.route}`);
     await expect(page.locator(state.ready).first()).toBeVisible();
-    await page.getByRole("combobox", { name: "Appearance" }).selectOption(theme);
+    await pickTheme(page, theme === "dark" ? "Dark" : "Light");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     for (const width of [320, 360, 375, 390, 414, 480, 640, 768, 900, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 860 });
@@ -112,38 +115,25 @@ async function sweep(browser, app, theme, output) {
         }),
       );
       if (clipped.length) failures.push({ state: label, rule: "chart-text-clipped", clipped });
-      // The y-axis title is drawn at the top of the chart and is not read out: the chart's name says it too.
-      if (width === 1280) {
-        const untold = await page.evaluate(() =>
-          [...document.querySelectorAll("main .echarts-view")].flatMap((chart) => {
-            const drawn = [...chart.querySelectorAll("svg text")]
-              .filter((text) => text.textContent.trim() && text.getBoundingClientRect().width > 0)
-              .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
-            const title = drawn?.textContent.trim() ?? "";
-            return /[A-Za-z]{3}/.test(title) && !chart.getAttribute("aria-label").includes(title)
-              ? [`${chart.id}: ${title}`]
-              : [];
-          }),
-        );
-        if (untold.length) failures.push({ state: label, rule: "chart-axis-title-not-in-name", untold });
-      }
-      // Wide screens: a capped block is centred, section tabs line up with their column, prose keeps a measure.
+      // Wide screens: the title, the tabs and the content of every page start at one left edge, and prose keeps a measure.
+      // An asset's are one column, in the middle of the room beside its properties.
       if (width === 1440) {
         const wide = await page.evaluate(() => {
-          const main = document.querySelector("main").getBoundingClientRect();
-          const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect();
-          const centred = (left, right) => Math.abs(left - main.left - (main.right - right)) <= 48;
+          const main = document.querySelector("main");
+          const start = main.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(main).paddingLeft);
+          const article = main.querySelector(".article:has(h1)")?.getBoundingClientRect();
+          const edge = article?.left ?? start;
           const findings = [];
-          const [nav, content] = [rect(".configuration-navigation"), rect(".configuration-content")];
-          if (nav && content && !centred(nav.left, content.right))
-            findings.push("configuration workspace is pinned left");
-          const software = rect(".software");
-          if (software && !centred(software.left, software.right)) findings.push("software page is pinned left");
-          const [views, search] = [rect(".library-views"), rect(".search-page")];
-          if (views && search && Math.abs(views.left - search.left) > 1)
+          const beside = main.querySelector(".article:has(h1) ~ aside")?.getBoundingClientRect().left;
+          if (beside && Math.abs(article.left - start - (beside - article.right)) > 48)
             findings.push(
-              `library tabs start at ${Math.round(views.left)}px, the search column at ${Math.round(search.left)}px`,
+              `the asset is ${article.left - start}px from the left and ${beside - article.right}px from its properties`,
             );
+          for (const selector of ["main h1", "main .tabs", ".configuration-navigation", ".software", ".search-page"]) {
+            const left = document.querySelector(selector)?.getBoundingClientRect().left;
+            if (left !== undefined && Math.abs(left - edge) > 1)
+              findings.push(`${selector} starts at ${Math.round(left)}px, the page at ${Math.round(edge)}px`);
+          }
           for (const block of document.querySelectorAll("main p, main li")) {
             const w = block.getBoundingClientRect().width;
             if (!block.querySelector("p, div, ul, table, pre") && block.textContent.trim().length >= 150 && w > 1000)

@@ -4,1099 +4,779 @@
   file, You can obtain one at https://mozilla.org/MPL/2.0/.
 -->
 
+<script module lang="ts">
+  /** Single keys decide without asking, so they are off until someone turns them on, and only in this window. */
+  let shortcuts = $state(false);
+</script>
+
 <script lang="ts">
-  import { navigate } from "./navigation";
-  import { refreshPending, workspace } from "./state/workspace.svelte";
-  import { showToast } from "./state/toasts.svelte";
+  import { afterNavigate } from "$app/navigation";
   import { onDestroy, tick, untrack } from "svelte";
-  import { api, apiPost, apiState, appHref, date, title, toggleSelection } from "./client";
+  import { MediaQuery } from "svelte/reactivity";
+  import { ApiError, apiPost, appHref, title, toggleSelection } from "./client";
+  import { plural } from "./format";
   import Icon from "./Icon.svelte";
+  import { explain } from "./messages";
+  import { navigate } from "./navigation";
+  import ReviewDecision from "./ReviewDecision.svelte";
   import ReviewDetail from "./ReviewDetail.svelte";
-  import ReviewFinished from "./ReviewFinished.svelte";
-  import ReviewShelf from "./ReviewShelf.svelte";
+  import ReviewList from "./ReviewList.svelte";
   import {
-    ageBands,
+    acceptWarnings,
     activityReturn,
-    batchCommitOutcome,
+    ageBands,
     batchOutcome,
-    commitOutcome,
-    conceptLocation,
-    decisionVerb,
+    changeSource,
+    decided,
     nextAfterDecision,
     proposalHref,
     queueState,
     record,
-    rejectionError,
     rejectionReason,
     settleDecision,
-    text,
     withoutDecided,
     type BatchOutcome,
-    type LastDecision,
+    type Decision,
     type ReviewProposal,
     type ReviewQueue,
   } from "./review-model";
+  import { sectionHead } from "./page-title";
+  import { forget, known, knownState, reread } from "./state/answers";
+  import { showToast } from "./state/toasts.svelte";
+  import { refreshPending, workspace } from "./state/workspace.svelte";
   import type { ProposalDetail } from "./types";
+  import Empty from "./ui/Empty.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Notice from "./ui/Notice.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
 
   let { id = "", query = new URLSearchParams() }: { id?: string; query?: URLSearchParams } = $props();
 
-  let status = $state("pending"),
-    source = $state(""),
-    age = $state(""),
-    week = $state(""),
-    outcome = $state(""),
-    queue = $state<ReviewQueue | null>(null),
-    detail = $state<ProposalDetail | null>(null),
-    selected = $state<string[]>([]);
-  let failure = $state(""),
-    queueError = $state(""),
-    detailError = $state(""),
-    reasonError = $state(""),
-    busy = $state(false),
-    loading = $state(false),
-    opening = $state(false),
-    intent = $state(""),
-    reason = $state(""),
-    choice = $state(""),
-    reviewed = $state(0),
-    finished = $state(false),
-    shortcutsEnabled = $state(false),
-    last = $state<LastDecision | null>(null),
-    report = $state<(BatchOutcome & { verb: string; total: number }) | null>(null);
-  let desiredId = $state("");
-  let queueGeneration = 0,
-    detailGeneration = 0,
-    previousRoute = "",
-    queuedAction = "",
-    focusNext = false,
-    decisionTrigger: HTMLElement | null = null,
-    decisionTriggerKey = "",
-    afterFocus = "",
-    focusQueue = false;
-  let refreshNote = $state(""),
-    refreshButton = $state<HTMLButtonElement>(),
-    refreshTimer: ReturnType<typeof setTimeout> | undefined;
-  let region = $state<HTMLElement>(),
-    scroller = $state<HTMLElement>(),
-    shelf = $state<HTMLElement>(),
-    detailHeading = $state<HTMLHeadingElement>(),
-    finishedHeading = $state<HTMLHeadingElement>();
+  // Below these widths the list and the change take turns, and on a phone the decision is a bar under the thumb.
+  const stacked = new MediaQuery("width < 64rem");
+  const phone = new MediaQuery("width < 48rem");
 
-  const current = $derived(detail?.proposal);
-  const analyticsReturn = $derived(activityReturn(query.get("returnTo")));
-  const filtered = $derived(!!(source || age || week || outcome));
-  // Nothing pending matches: after the last decision, and also when the page is opened with an empty queue.
-  const showFinished = $derived(
-    !desiredId && status === "pending" && (finished || (!!queue && queueState(queue) === "finished")),
+  const recent = $derived(query.get("status") === "recent");
+  const source = $derived(query.get("source") ?? "");
+  const age = $derived(query.get("age") ?? "");
+  const filtered = $derived(["source", "age", "week", "class"].some((key) => query.get(key)));
+  /** The list the address asks for; another one is loaded when it changes. */
+  const listed = $derived(
+    new URLSearchParams([
+      ["status", recent ? "recent" : "pending"],
+      ...["source", "age", "week", "class"].map((key) => [key, query.get(key) ?? ""]),
+    ]).toString(),
   );
+
+  let queue = $state<ReviewQueue | null>(null);
+  let queueError = $state<unknown>(null);
+  let loading = $state(false);
+  let detail = $state<ProposalDetail | null>(null);
+  let detailError = $state<unknown>(null);
+  let selected = $state<string[]>([]);
+  let busy = $state(false);
+  /**
+   * A decision opened this change, less than half a second ago. The second click or tap of a pair belongs to the change
+   * that was here before, so it accepts nothing. A slower pair is told by its click count.
+   */
+  let arriving = $state(false);
+  let arrival = 0;
+  /** The decision a dialog asks about, for the open change or for the selected ones. */
+  let asking = $state<{ action: Decision; targets: ReviewProposal[]; many: boolean } | null>(null);
+  let choice = $state("");
+  let details = $state("");
+  let failure = $state<{ action: Decision; error: unknown } | null>(null);
+  /** What a batch could not decide; it stays until it is dismissed. */
+  let report = $state<(BatchOutcome & { action: Decision; titles: Map<string, string>; warnings: string[] }) | null>(
+    null,
+  );
+  let refreshed = $state("");
+  /** The last decision that can be taken back, for the key that does what the toast's button does. */
+  let last: { action: Decision; target: ReviewProposal } | null = null;
+
+  let region = $state<HTMLElement>();
+  let heading = $state<HTMLElement>();
+  let scroller = $state<HTMLElement>();
+  let queueGeneration = 0;
+  let detailGeneration = 0;
+  let destroyed = false;
+
+  /** With room for both, the first change is open beside the list. */
+  const openId = $derived(id || (stacked.current ? "" : (queue?.proposals[0]?.id ?? "")));
+  const alone = $derived(stacked.current && !!openId);
+  const row = $derived(queue?.proposals.find((p) => p.id === openId));
+  const current = $derived(detail?.proposal ?? row);
+  const batch = $derived(selected.length > 0 && !stacked.current);
   const noop = $derived(
     !!(
-      current?.status === "pending" &&
-      detail?.diff &&
+      detail?.proposal.status === "pending" &&
+      detail.diff &&
       !detail.diff.redacted &&
       !detail.diff.truncated &&
       typeof detail.diff.before === "string" &&
       detail.diff.before === detail.diff.after
     ),
   );
+  /** The asset changed after the change was suggested: akm refuses the accept, and the change says what to do. */
+  const stale = $derived(!!detail?.proposal.stale);
+  /** akm keeps what an accept replaces, so replacing an asset can be undone and adding one cannot. */
+  const undoable = $derived(!!detail?.diff && !detail.diff.isNew);
+  const layout = $derived(query.get("layout") === "side" ? ("side" as const) : ("inline" as const));
+  const sources = $derived(Object.entries(queue?.bySource ?? {}).filter(([name, count]) => count || name === source));
+  const bands = $derived(
+    Object.entries(ageBands).filter(
+      ([band]) => band === age || queue?.backlog.some((one) => one[band as keyof typeof ageBands]),
+    ),
+  );
+  const analytics = $derived(activityReturn(query.get("returnTo")));
 
   $effect(() => {
-    const proposal = id,
-      params = String(query);
-    untrack(() => syncRoute(proposal, params));
+    void listed;
+    untrack(() => {
+      queue = null;
+      selected = [];
+      report = null;
+      void load();
+    });
   });
-  // A control focused just above the sticky shelf scrolls clear of it. (Toasts find the shelf by its data-bottom-bar.)
+  let shown = "";
   $effect(() => {
-    const element = shelf;
-    if (!element) return;
-    const root = document.documentElement;
-    const update = () => {
-      root.style.scrollPaddingBottom = `${element.offsetHeight + 8}px`;
-    };
-    const observer = new ResizeObserver(update);
-    addEventListener("resize", update);
-    update();
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      removeEventListener("resize", update);
-      root.style.removeProperty("scroll-padding-bottom");
-    };
+    const next = openId;
+    untrack(() => {
+      const previous = shown;
+      if (next === previous) return;
+      shown = next;
+      clearTimeout(arrival);
+      arriving = busy;
+      detail = null;
+      detailError = null;
+      failure = null;
+      choice = "";
+      details = "";
+      if (next) {
+        void open(next);
+      } else {
+        ++detailGeneration;
+        if (previous && stacked.current) void focusRow(previous);
+      }
+    });
   });
-  // The queue list follows the current proposal: after auto-advance the new row is brought into view.
-  $effect(() => {
-    const id = desiredId;
-    if (id && queue) untrack(() => void revealCurrentRow());
+  reread(() => {
+    if (busy) return;
+    void load();
+    if (openId) void open(openId);
+  });
+  // A link to a change, the row of the open one included, leads to its title and from there to its buttons; so do Back
+  // and Forward.
+  afterNavigate(({ type }) => {
+    if ((type === "link" || type === "popstate") && id) void focusOpen();
   });
   onDestroy(() => {
-    clearTimeout(refreshTimer);
+    destroyed = true;
     ++queueGeneration;
     ++detailGeneration;
   });
 
-  function syncRoute(proposal: string, params: string) {
-    const key = `${proposal}?${params}`;
-    if (previousRoute === key) return;
-    previousRoute = key;
-    const nextStatus = query.get("status") === "recent" ? "recent" : "pending";
-    const nextSource = query.get("source") ?? "",
-      nextAge = query.get("age") ?? "";
-    const nextWeek = query.get("week") ?? "",
-      nextOutcome = query.get("class") ?? "";
-    const changed =
-      nextStatus !== status || nextSource !== source || nextAge !== age || nextWeek !== week || nextOutcome !== outcome;
-    status = nextStatus;
-    source = nextSource;
-    age = nextAge;
-    week = nextWeek;
-    outcome = nextOutcome;
-    if (changed || !queue) {
-      if (changed) {
-        queue = null;
-        if (finished) focusQueue = true;
-        finished = false;
-      }
-      selected = [];
-      void load();
-    }
-    if (proposal !== desiredId) {
-      const previousId = desiredId;
-      desiredId = proposal;
-      intent = "";
-      failure = "";
-      reasonError = "";
-      reason = "";
-      choice = "";
-      if (proposal) {
-        finished = false;
-        void open(proposal);
-      } else {
-        ++detailGeneration;
-        detail = null;
-        detailError = "";
-        opening = false;
-      }
-      if (!proposal && previousId && !changed && !finished) void restoreQueueFocus(previousId);
-    }
-  }
-  async function fetchQueue(): Promise<ReviewQueue> {
-    return apiState("/proposals", { status, source, age, week, class: outcome, limit: "200" });
+  function fetchQueue(): Promise<ReviewQueue> {
+    return knownState("/proposals", { ...Object.fromEntries(new URLSearchParams(listed)), limit: "200" });
   }
   async function load() {
     const generation = ++queueGeneration;
-    queueError = "";
+    queueError = null;
     loading = true;
     try {
       const next = await fetchQueue();
-      if (generation === queueGeneration) {
-        queue = next;
-        if (focusQueue) {
-          focusQueue = false;
-          await tick();
-          (region?.querySelector<HTMLElement>(".review-item") ?? region?.querySelector<HTMLElement>("h1"))?.focus();
-        }
-      }
-    } catch (e) {
-      if (generation === queueGeneration) queueError = (e as Error).message;
+      if (generation === queueGeneration) queue = next;
+    } catch (error) {
+      if (generation === queueGeneration) queueError = error;
     } finally {
       if (generation === queueGeneration) loading = false;
     }
   }
   async function open(proposal: string) {
     const generation = ++detailGeneration;
-    detailError = "";
-    detail = null;
-    opening = true;
+    detailError = null;
     try {
-      const next = await api(`/proposals/${encodeURIComponent(proposal)}`);
-      if (generation === detailGeneration) {
-        detail = next;
-        if (queuedAction) {
-          const action = queuedAction;
-          queuedAction = "";
-          void begin(action);
-        }
-      }
-    } catch (e) {
-      if (generation === detailGeneration) detailError = (e as Error).message;
-    } finally {
-      if (generation === detailGeneration) {
-        opening = false;
-        await tick();
-        if (generation === detailGeneration) {
-          if (focusNext) {
-            focusNext = false;
-            if (scroller) scroller.scrollTop = 0;
-            detailHeading?.focus({ preventScroll: true });
-          } else if (!intent && matchMedia("(max-width: 850px), (max-height: 700px)").matches) {
-            // The queue the proposal was opened from is hidden at these sizes, so focus goes to the proposal.
-            // The heading is already near the top: focus it where it is. Scroll only when it is out of sight.
-            detailHeading?.focus({ preventScroll: true });
-            const box = detailHeading?.getBoundingClientRect();
-            const top = document.querySelector(".desktop-topbar")?.getBoundingClientRect().bottom ?? 0;
-            if (box && (box.top < top || box.bottom > innerHeight)) detailHeading?.scrollIntoView({ block: "start" });
-          }
-        }
-      }
+      const next = await known(`/proposals/${encodeURIComponent(proposal)}`);
+      if (generation !== detailGeneration) return;
+      detail = next;
+      follow(next.proposal.status !== "pending");
+      if (arriving) arrival = window.setTimeout(() => (arriving = false), 500);
+    } catch (error) {
+      if (generation === detailGeneration) detailError = error;
     }
   }
-  async function revealCurrentRow() {
+  /** An address that names a change opens the tab the change is in, with its row marked. */
+  function follow(isDecided: boolean) {
+    if (!id || isDecided === recent) return;
+    const params = new URLSearchParams(query);
+    for (const key of ["status", "source", "age", "week", "class"]) params.delete(key);
+    if (isDecided) params.set("status", "recent");
+    void navigate(proposalHref(id, params), true);
+  }
+  /** Reading starts at the title of the change just opened, or at the page's own when none is left. */
+  async function focusOpen() {
     await tick();
-    const list = region?.querySelector<HTMLElement>(".review-list");
-    const row = list?.querySelector<HTMLElement>(".review-row.active");
-    if (!list || !row || !list.offsetParent) return;
-    const above = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
-    const below = row.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
-    if (above < 0) list.scrollTop += above - 8;
-    else if (below > 0) list.scrollTop += below + 8;
+    scroller?.scrollTo({ top: 0 });
+    if (phone.current) scrollTo({ top: 0 });
+    (heading ?? region?.querySelector<HTMLElement>("h1"))?.focus({ preventScroll: true });
   }
-  async function restoreQueueFocus(previousId: string) {
+  async function focusRow(proposal: string) {
     await tick();
-    [...(region?.querySelectorAll<HTMLAnchorElement>(".review-item") ?? [])]
-      .find((link) => link.dataset.id === previousId)
-      ?.focus();
+    region?.querySelector<HTMLElement>(`[data-id="${CSS.escape(proposal)}"]`)?.focus();
   }
-  function select(next: string, replace = false) {
-    void navigate(proposalHref(next, query), replace);
-  }
-  function queueDate(value: unknown) {
-    const parsed = new Date(String(value ?? ""));
-    return Number.isNaN(parsed.valueOf())
-      ? "Date unavailable"
-      : parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  }
-  /** Undo… and Reopen… open the decided proposal with its confirmation ready, wherever the reviewer is. */
-  function openDecided(proposal: string, action: "revert" | "reopen") {
-    if (desiredId === proposal) void begin(action);
-    else {
-      queuedAction = action;
-      select(proposal);
-    }
+  async function refresh() {
+    refreshed = "";
+    const opened = openId;
+    forget();
+    await load();
+    if (opened && opened === openId) await open(opened);
+    if (!queueError) refreshed = "Updated just now";
   }
   function filter(key: string, value: string) {
     const params = new URLSearchParams(query);
-    params.delete("id");
     if (value) params.set(key, value);
     else params.delete(key);
     void navigate(proposalHref("", params));
   }
-  async function begin(action: string) {
-    const active = document.activeElement;
-    decisionTrigger = active instanceof HTMLElement && active !== document.body ? active : null;
-    decisionTriggerKey = action;
-    intent = action;
-    failure = "";
-    reasonError = "";
-    report = null;
-    if (noop && action === "reject") {
+  const show = (proposal: string, replace = false) => navigate(proposalHref(proposal, query), replace);
+  /** The layout is in the address, so the next change opens in it too. */
+  function setLayout(next: "inline" | "side") {
+    const params = new URLSearchParams(query);
+    if (next === "side") params.set("layout", next);
+    else params.delete("layout");
+    void navigate(proposalHref(id, params), true);
+  }
+
+  /** What the reviewer asked for: done at once where the toast can undo it, asked about first where it cannot. */
+  function begin(action: Decision, many = false) {
+    const targets = many
+      ? (queue?.proposals ?? []).filter((p) => selected.includes(p.id))
+      : detail
+        ? [detail.proposal]
+        : [];
+    if (busy || !targets.length || (action === "accept" && !many && (arriving || stale))) return;
+    failure = null;
+    if (!many && (action === "reopen" || (action === "accept" && undoable))) {
+      void decideNow(action, targets[0]!);
+      return;
+    }
+    if (action === "reject" && stale && !many && !choice) choice = "Stale";
+    if (action === "reject" && noop && !many && !choice) {
       choice = "Other";
-      reason = "No-op: the proposed content matches the current asset.";
+      details = "The change is already in the asset.";
     }
-    await tick();
-    region
-      ?.querySelector<HTMLElement>(action.includes("reject") ? '[name="reject-choice"]' : "[data-confirm]")
-      ?.focus({ preventScroll: true });
-    if (action === "reject") showChange();
+    asking = { action, targets, many };
   }
-  /** The reject form takes room from the pane: put the change at its top, so the diff stays readable beside the form. */
-  function showChange() {
-    const change = region?.querySelector<HTMLElement>(".review-scroll .change");
-    if (!change) return;
-    if (matchMedia("(max-width:850px)").matches) change.scrollIntoView({ block: "start" });
-    else if (scroller) scroller.scrollTop += change.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  }
-  async function cancel() {
-    intent = "";
-    failure = "";
-    reasonError = "";
-    await tick();
-    if (decisionTrigger?.isConnected) decisionTrigger.focus();
-    else
-      (
-        region?.querySelector<HTMLElement>(`[data-decision="${decisionTriggerKey}"]`) ??
-        region?.querySelector<HTMLElement>("[data-primary-decision]")
-      )?.focus();
-  }
-  async function decide() {
-    if (!intent || busy) return;
-    if (intent.includes("reject")) {
-      reasonError = rejectionError(choice, reason);
-      if (reasonError) return;
-    }
-    reasonError = "";
-    const action = intent;
-    const batch = action === "batch-accept" || action === "batch-reject";
-    if ((!batch && !current) || (batch && !selected.length)) return;
+  async function decideNow(action: Decision, target: ReviewProposal) {
     busy = true;
-    failure = "";
-    report = null;
-    afterFocus = "";
     try {
-      if (batch) await decideBatch(action === "batch-accept" ? "accept" : "reject");
-      else if (action === "accept" || action === "reject" || action === "reopen" || action === "revert")
-        await decideOne(action, current!);
+      await decide(action, target);
+    } catch (error) {
+      failure = { action, error };
+      scroller?.scrollTo({ top: 0 });
     } finally {
       busy = false;
     }
-    // Controls are disabled while busy, so focus is placed once they are enabled again.
-    await tick();
-    if (afterFocus === "confirm") region?.querySelector<HTMLElement>("[data-confirm]")?.focus();
-    else if (afterFocus === "primary")
-      (region?.querySelector<HTMLElement>("[data-primary-decision]") ?? detailHeading)?.focus({ preventScroll: true });
-    else if (afterFocus === "report") region?.querySelector<HTMLElement>("[data-report]")?.focus();
-    afterFocus = "";
   }
-  async function decideOne(action: "accept" | "reject" | "reopen" | "revert", target: ReviewProposal) {
-    const label = title(target);
-    const advance = status === "pending" && (action === "accept" || action === "reject");
+  /** The dialog's button. A failure goes back to the dialog, so the question and the reason stay. */
+  async function confirm() {
+    const { action, targets, many } = asking!;
+    busy = true;
+    try {
+      if (many) await decideMany(action === "accept" ? "accept" : "reject", targets);
+      else await decide(action, targets[0]!);
+    } finally {
+      busy = false;
+    }
+  }
+  async function decide(action: Decision, target: ReviewProposal) {
     const order = (queue?.proposals ?? []).map((p) => p.id);
-    const payload = action === "reject" ? { reason: rejectionReason(choice, reason) } : {};
+    const payload = action === "reject" ? { reason: rejectionReason(choice, details) } : {};
     const result = await settleDecision(
       () => apiPost(`/proposals/${encodeURIComponent(target.id)}/${action}`, payload),
       async (receipt) => {
-        const revertable = !!record(receipt.proposal).revertable;
-        intent = "";
-        reason = "";
-        choice = "";
-        last = {
-          action,
-          id: target.id,
-          ref: target.ref,
-          title: label,
-          revertable,
-          ...(action === "accept" ? { commit: commitOutcome("commit" in receipt ? receipt.commit : undefined) } : {}),
-        };
-        if (action === "accept" && "warnings" in receipt && receipt.warnings?.length)
-          showToast({
-            kind: "warning",
-            title: `Accepted “${label}” with warnings`,
-            detail: receipt.warnings.join(" "),
-          });
-        if (advance) {
-          reviewed++;
-          if (queue) queue = withoutDecided(queue, [target.id]);
-          if (workspace.pendingCount !== null) workspace.pendingCount = Math.max(0, workspace.pendingCount - 1);
-        }
+        tell(action, target, receipt);
+        if (!recent) leave([target.id]);
         queue = await fetchQueue();
       },
     );
     if (result.status === "failed") {
-      failure = result.error;
-      afterFocus = "confirm";
+      if (!(result.error instanceof ApiError && result.error.code === "PROPOSAL_STALE")) throw result.error;
+      // The asset changed after this page read it. The page says so now, with what to do.
+      asking = null;
+      await open(target.id);
+      if (!stale) throw result.error;
+      scroller?.scrollTo({ top: 0 });
+      await tick();
+      region?.querySelector<HTMLElement>("[data-stale]")?.focus();
       return;
     }
-    if (result.refreshError)
-      showToast({
-        kind: "warning",
-        key: "queue-refresh",
-        title: "Decision recorded; the queue did not refresh.",
-        detail: `${result.refreshError}. Counts may be out of date.`,
-        action: { label: "Refresh queue", run: refreshFromToast },
-      });
-    void refreshPending();
-    if (advance) await advanceFrom(order, target.id);
-    else {
+    settled(result.refreshError);
+    if (recent) {
+      // The decision changed what there is to show of it, not where it is.
+      await show(target.id, true);
       await open(target.id);
-      afterFocus = "primary";
+    } else {
+      const left = (queue?.proposals ?? []).map((p) => p.id);
+      await show(nextAfterDecision(order, [target.id], target.id, left), true);
     }
+    await focusOpen();
   }
-  /** Open the next remaining proposal in the queue's order, or show that the queue is finished. */
-  async function advanceFrom(order: string[], decided: string) {
-    const state = queue ? queueState(queue) : "refill";
-    const next = queue
-      ? nextAfterDecision(
-          order,
-          [decided],
-          decided,
-          queue.proposals.map((p) => p.id),
-        )
-      : "";
-    focusNext = true;
-    if (state === "finished") {
-      finished = true;
-      await navigate(proposalHref("", query), true);
-      await tick();
-      finishedHeading?.focus({ preventScroll: true });
-    } else if (next) await navigate(proposalHref(next, query), true);
-    else await navigate(proposalHref("", query), true);
-  }
-  async function decideBatch(action: "accept" | "reject") {
-    const ids = [...selected];
-    const payload = action === "reject" ? { reason: rejectionReason(choice, reason) } : {};
-    let outcomeOf: BatchOutcome | undefined;
-    let commitSaid = "";
-    let warnings: string[] = [];
+  async function decideMany(action: "accept" | "reject", targets: ReviewProposal[]) {
+    const ids = targets.map((p) => p.id);
+    const payload = action === "reject" ? { reason: rejectionReason(choice, details) } : {};
     const result = await settleDecision(
       () => apiPost(`/proposals/${action}`, { ids, ...payload }),
       async (receipt) => {
-        const done = batchOutcome(ids, receipt);
-        outcomeOf = done;
-        if (action === "accept") {
-          commitSaid = batchCommitOutcome(receipt);
-          warnings = [
-            ...new Set(
-              receipt.results?.flatMap((entry) => (entry.ok && "warnings" in entry ? (entry.warnings ?? []) : [])),
-            ),
-          ];
-        }
-        intent = "";
-        reason = "";
-        choice = "";
-        selected = done.selected;
-        reviewed += done.done.length;
-        if (queue) queue = withoutDecided(queue, done.done);
+        const outcome = batchOutcome(ids, receipt);
+        const warnings = action === "accept" ? acceptWarnings(receipt.results ?? []) : [];
+        report = outcome.failed.length
+          ? { ...outcome, action, warnings, titles: new Map(targets.map((p) => [p.id, title(p)])) }
+          : null;
+        selected = outcome.selected;
+        last = null;
+        // What was left behind is said on the page, with the rest of the outcome.
+        if (!report)
+          showToast({
+            kind: warnings.length ? "warning" : "success",
+            key: "decision",
+            title: `${plural(outcome.done.length, "change")} ${decided[action]}`,
+            detail: warnings.join(" "),
+            action: { label: "View", run: () => navigate("/review?status=recent") },
+          });
+        leave(outcome.done);
         queue = await fetchQueue();
       },
     );
-    if (result.status === "failed") {
-      failure = result.error;
-      afterFocus = "confirm";
-      return;
-    }
-    const done = outcomeOf!;
-    const verb = action === "accept" ? "accepted" : "rejected";
-    if (result.refreshError)
+    if (result.status === "failed") throw result.error;
+    settled(result.refreshError);
+    if (id && !queue?.proposals.some((p) => p.id === id)) await show("", true);
+    await tick();
+    const failed = region?.querySelector<HTMLElement>("[data-report]");
+    if (failed) failed.focus();
+    else await focusOpen();
+  }
+  /** Rows and counts change with the decision, before the reload confirms them. */
+  function leave(ids: string[]) {
+    if (queue) queue = withoutDecided(queue, ids);
+    if (workspace.pendingCount !== null) workspace.pendingCount = Math.max(0, workspace.pendingCount - ids.length);
+  }
+  /** The decision is made: close what asked for it, and say so when the list could not follow. */
+  function settled(refreshError: string | undefined) {
+    asking = null;
+    choice = "";
+    details = "";
+    void refreshPending();
+    if (refreshError)
       showToast({
         kind: "warning",
         key: "queue-refresh",
-        title: "Decision recorded; the queue did not refresh.",
-        detail: `${result.refreshError}. Counts may be out of date.`,
-        action: { label: "Refresh queue", run: refreshFromToast },
+        title: "The list did not refresh",
+        detail: "The decision is saved. Counts may be out of date.",
+        action: { label: "Refresh", run: () => refresh().then(focusOpen) },
       });
-    void refreshPending();
-    if (done.failed.length) {
-      report = { ...done, verb, total: ids.length };
-      afterFocus = "report";
-    }
-    if (!done.failed.length || commitSaid || warnings.length)
-      showToast({
-        kind: warnings.length ? "warning" : "success",
-        key: "decision",
-        title: `${decisionVerb(action)} ${done.done.length} proposals`,
-        detail: [commitSaid, ...warnings, "Details are in Recent decisions."].filter(Boolean).join(" "),
-        action: { label: "View", run: () => navigate(proposalHref("", new URLSearchParams({ status: "recent" }))) },
-      });
-    if (desiredId && done.done.includes(desiredId)) await open(desiredId);
   }
-  async function refresh() {
-    failure = "";
-    await load();
-    if (desiredId) await open(desiredId);
-  }
-  /** The button disables itself while loading, which drops focus: say it worked, then give focus back. */
-  async function refreshClicked() {
-    refreshNote = "";
-    await refresh();
-    if (queueError) return;
-    refreshNote = "Updated just now";
-    clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => (refreshNote = ""), 4000);
-    await tick();
-    refreshButton?.focus({ preventScroll: true });
-  }
-  /** The toast's action closes the toast, so focus goes to the page rather than to nothing. */
-  async function refreshFromToast() {
-    await refresh();
-    await tick();
-    (
-      detailHeading ??
-      region?.querySelector<HTMLElement>(".review-item") ??
-      region?.querySelector<HTMLElement>("h1")
-    )?.focus({
-      preventScroll: true,
+  function tell(action: Decision, target: ReviewProposal, receipt: { proposal: { revertable: boolean } }) {
+    const warnings = action === "accept" ? acceptWarnings([receipt]) : [];
+    const back =
+      action === "reject"
+        ? ("reopen" as const)
+        : action === "accept" && receipt.proposal.revertable
+          ? ("revert" as const)
+          : null;
+    last = back && { action: back, target };
+    showToast({
+      kind: warnings.length ? "warning" : "success",
+      key: "decision",
+      title: `${title(target)} ${decided[action]}`,
+      detail: warnings.join(" "),
+      ...(back ? { action: { label: back === "revert" ? "Revert" : "Undo", run: takeBack } } : {}),
     });
   }
-  async function dismissReport() {
-    report = null;
-    await tick();
-    (region?.querySelector<HTMLElement>("[data-primary-decision]") ?? detailHeading)?.focus({ preventScroll: true });
+  /** Undo puts a rejected change back in the queue. Revert gives the asset its previous version; the change stays decided. */
+  async function takeBack() {
+    if (!last || busy) return;
+    const { action, target } = last;
+    last = null;
+    busy = true;
+    try {
+      await apiPost(`/proposals/${encodeURIComponent(target.id)}/${action}`, {});
+      showToast({
+        key: "decision",
+        title: `${title(target)} ${decided[action]}`,
+        ...(action === "revert"
+          ? { detail: "The asset has its previous version again. The change stays in Recent decisions." }
+          : {}),
+      });
+      void refreshPending();
+      if (destroyed) return;
+      await load();
+      if (action === "reopen" && !recent) await show(target.id, true);
+      else if (openId === target.id) await open(target.id);
+    } catch (error) {
+      showToast({
+        kind: "error",
+        key: "decision",
+        title: `${title(target)} is still ${action === "reopen" ? "rejected" : "accepted"}`,
+        detail: explain(error).message,
+      });
+    } finally {
+      busy = false;
+    }
+    // The toast that held the button is gone.
+    if (!destroyed) await focusOpen();
   }
-  function go(direction: number) {
-    const proposals = queue?.proposals ?? [],
-      index = proposals.findIndex((p) => p.id === desiredId);
+
+  async function step(direction: number) {
+    const ids = (queue?.proposals ?? []).map((p) => p.id);
+    const at = ids.indexOf(openId);
+    const next = ids[at < 0 ? (direction > 0 ? 0 : ids.length - 1) : (at + direction + ids.length) % ids.length];
+    if (!next || next === openId) return;
+    await show(next);
+    await focusOpen();
+  }
+  /** The next or previous edit inside the open change. */
+  function stepEdit(direction: number) {
+    const lines = [...(scroller?.querySelectorAll<HTMLElement>(".sbs-pane:first-child .drow, .dcol .drow") ?? [])];
+    const edits = lines.filter(
+      (line) => line.matches(".add,.del") && !line.previousElementSibling?.matches(".add,.del"),
+    );
+    const at = edits.indexOf(document.activeElement as HTMLElement);
     const next =
-      proposals[
-        index < 0
-          ? direction > 0
-            ? 0
-            : proposals.length - 1
-          : (index + direction + proposals.length) % proposals.length
-      ];
-    if (next) select(next.id);
+      edits[at < 0 ? (direction > 0 ? 0 : edits.length - 1) : (at + direction + edits.length) % edits.length];
+    if (!next) return;
+    next.tabIndex = -1;
+    next.focus();
+  }
+  const keys: [key: string, does: string, run: () => unknown][] = [
+    ["a", "Accept", () => (batch || current?.status === "pending") && begin("accept", batch)],
+    ["r", "Reject", () => (batch || current?.status === "pending") && begin("reject", batch)],
+    ["u", "Undo the last rejection, or revert the last accept", undo],
+    ["j", "Next change", () => step(1)],
+    ["k", "Previous change", () => step(-1)],
+    ["]", "Next edit in the change", () => stepEdit(1)],
+    ["[", "Previous edit in the change", () => stepEdit(-1)],
+    ["x", "Select the change", () => row && !recent && (selected = toggleSelection(selected, openId, 200))],
+  ];
+  function undo() {
+    if (last) return takeBack();
+    if (current?.status === "accepted" && current.revertable) begin("revert");
+    else if (current?.status === "rejected") begin("reopen");
   }
   function keydown(event: KeyboardEvent) {
-    if (region?.closest("[hidden]")) return;
     const target = event.target as HTMLElement;
-    if (event.key === "Escape" && intent && !busy) {
+    // Enter held down is one press: it must not press what takes the button's place.
+    if (event.repeat && event.key === "Enter" && region?.contains(target) && target.closest("button"))
       event.preventDefault();
-      void cancel();
-      return;
-    }
-    if (!shortcutsEnabled || event.repeat || !region?.contains(target)) return;
-    if (
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.isComposing ||
-      target?.closest('input,textarea,select,[contenteditable="true"]')
-    )
-      return;
-    // A decision key pressed while the next proposal is still loading is ignored, never queued.
-    if (busy || opening) return;
-    switch (event.key.toLowerCase()) {
-      case "j":
-      case "n":
+    if (!shortcuts || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (target.closest('textarea, select, input:not([type="checkbox"]), [contenteditable="true"]')) return;
+    if (!region?.contains(target)) return;
+    const key = event.key.toLowerCase();
+    if (asking) {
+      // Accept, then once more to confirm, without leaving the key.
+      if (key === "a" && asking.action === "accept") {
         event.preventDefault();
-        go(1);
-        break;
-      case "k":
-        event.preventDefault();
-        go(-1);
-        break;
-      case "a":
-        if (selected.length || current?.status === "pending") {
-          event.preventDefault();
-          const action = selected.length ? "batch-accept" : "accept";
-          intent === action ? void decide() : void begin(action);
-        }
-        break;
-      case "r":
-        if (selected.length || current?.status === "pending") {
-          event.preventDefault();
-          void begin(selected.length ? "batch-reject" : "reject");
-        }
-        break;
-      case "u":
-        if (current?.status === "accepted" && current.revertable) {
-          event.preventDefault();
-          void begin("revert");
-        }
-        break;
-      case "x":
-        if (current?.status === "pending") {
-          event.preventDefault();
-          selected = toggleSelection(selected, current.id, 200);
-        }
-        break;
-      case "[":
-      case "]": {
-        const all = [
-          ...(region?.querySelectorAll<HTMLElement>(".sbs-pane:first-child .drow, .dcol.inline .drow") ?? []),
-        ];
-        const starts = all.filter(
-          (row) => row.matches(".add,.del") && !row.previousElementSibling?.matches(".add,.del"),
-        );
-        if (!starts.length) break;
-        event.preventDefault();
-        const at = starts.indexOf(document.activeElement as HTMLElement),
-          direction = event.key === "]" ? 1 : -1;
-        const next =
-          starts[at < 0 ? (direction > 0 ? 0 : starts.length - 1) : (at + direction + starts.length) % starts.length];
-        next.tabIndex = -1;
-        next.focus();
-        break;
+        region?.querySelector<HTMLFormElement>("dialog[open] form")?.requestSubmit();
       }
+      return;
     }
+    const pressed = keys.find(([name]) => name === key);
+    if (!pressed || busy) return;
+    event.preventDefault();
+    void pressed[2]();
   }
 </script>
 
 <svelte:window onkeydown={keydown} />
-<div class="review-page" data-detail={desiredId ? "" : undefined} bind:this={region}>
-  <div class="review-top">
-    <div class="page-heading">
-      <div>
-        <h1>Review</h1>
-        {#if analyticsReturn}<a class="return-link" href={appHref(analyticsReturn)}
-            ><Icon name="arrow-left" size={16} /> Back to {analyticsReturn.startsWith("/activity/improve")
-              ? "improve impact"
-              : "activity"}</a
-          >{/if}
-      </div>
-    </div>
-    <div class="review-filters">
-      <nav class="tabs" aria-label="Proposal status" data-sveltekit-reset="false">
-        <a
-          class="tab"
-          aria-current={status === "pending" ? "page" : undefined}
-          href={appHref(proposalHref("", new URLSearchParams({ status: "pending" })))}>Pending</a
-        ><a
-          class="tab"
-          aria-current={status === "recent" ? "page" : undefined}
-          href={appHref(proposalHref("", new URLSearchParams({ status: "recent" })))}>Recent decisions</a
-        >
-      </nav>
-      <label
-        >Source<select value={source} onchange={(e) => filter("source", e.currentTarget.value)}
-          ><option value="">All processes</option
-          >{#each [...new Set([...Object.keys(queue?.bySource ?? {}), ...(source ? [source] : [])])] as s}<option
-              value={s}>{s} ({queue?.bySource[s] ?? 0})</option
-            >{/each}</select
-        ></label
-      >
-      <label
-        >Waiting age<select value={age} onchange={(e) => filter("age", e.currentTarget.value)}
-          ><option value="">Any age</option>{#each Object.entries(ageBands) as [key, label]}<option value={key}
-              >{label}</option
-            >{/each}</select
-        ></label
-      >
-    </div>
-    <!-- Last in the row and last in the markup: the heading, the tabs and the filters are read before it. -->
-    <div class="refresh">
-      <span class="refresh-note muted small" role="status">{refreshNote}</span>
-      <button class="btn-quiet" bind:this={refreshButton} onclick={refreshClicked} disabled={busy || loading}
-        ><Icon name="refresh" size={16} /> Refresh queue</button
-      >
-    </div>
-  </div>
-  {#if source || age || week || outcome}<p class="muted small active-filters">
-      Active filters: {[source, age ? ageBands[age as keyof typeof ageBands] : "", week, outcome]
-        .filter(Boolean)
-        .join(" · ")} · <a href={appHref(proposalHref("", new URLSearchParams({ status })))}>Clear filters</a>
-    </p>{/if}
-  {#if queueError}<div class="notice notice-fail" role="alert">
-      Queue could not refresh: {queueError} <button class="btn-secondary" onclick={load}>Retry queue</button>
-    </div>{/if}
-  <div class="review review-workspace" data-detail={desiredId ? "" : undefined}>
-    <section class="review-list proposal-list" aria-label="Proposals">
-      {#if queue}<section class="queue-summary" aria-label="Queue summary">
-          <p>
-            <strong class="num">{queue.fullCount ?? queue.totalCount}</strong>
-            {status === "pending"
-              ? "waiting for review"
-              : "recent decisions"}{#if source || age || week || outcome}<span class="muted">
-                {" "}· {queue.totalCount} match the filters</span
-              >{/if}
-          </p>
-        </section>{/if}
 
-      {#if status === "pending" && queue?.proposals.length}<label class="select-all"
-          ><input
-            type="checkbox"
-            checked={queue.proposals.every((p) => selected.includes(p.id))}
-            disabled={busy}
-            onchange={(e) => (selected = e.currentTarget.checked ? queue!.proposals.map((p) => p.id) : [])}
-          />Select all shown</label
-        >{/if}
-      {#if loading && !queue}<p class="muted" role="status">Loading proposals…</p>{/if}
-      <ul class="review-items" data-sveltekit-reset="false">
-        {#each queue?.proposals ?? [] as p (p.id)}<li class="review-row" class:active={desiredId === p.id}>
-            {#if status === "pending"}<input
-                type="checkbox"
-                aria-label={`Select ${p.ref}`}
-                checked={selected.includes(p.id)}
-                disabled={busy}
-                onchange={() => (selected = toggleSelection(selected, p.id, 200))}
-              />{/if}<a
-              class="review-item"
-              data-id={p.id}
-              title={p.ref}
-              aria-current={desiredId === p.id ? "true" : undefined}
-              href={appHref(proposalHref(p.id, query))}
-              ><strong>{title(p)}</strong><span class="queue-location">{conceptLocation(p.ref)}</span><span
-                class="queue-meta"
-                ><span>{p.isRetire ? "Retirement" : p.source}</span><time
-                  title={date(status === "recent" ? (record(p.review).decidedAt ?? p.updatedAt) : p.waitingSince)}
-                  >{queueDate(status === "recent" ? (record(p.review).decidedAt ?? p.updatedAt) : p.waitingSince)}</time
-                ></span
-              >{#if status === "recent"}<span class="small muted"
-                  >{p.status}{record(p.review).reason ? ` · ${text(record(p.review).reason)}` : ""}</span
-                >{/if}</a
-            >
+{#snippet hint(key: string)}{#if shortcuts && !phone.current}<kbd aria-hidden="true">{key}</kbd>{/if}{/snippet}
+{#snippet decisions()}
+  {#if current?.status === "pending"}<button
+      type="button"
+      class="btn-delete"
+      aria-keyshortcuts={shortcuts ? "r" : undefined}
+      aria-disabled={busy || !detail}
+      onclick={() => begin("reject")}>Reject change{@render hint("R")}</button
+    ><button
+      type="button"
+      aria-keyshortcuts={shortcuts ? "a" : undefined}
+      aria-disabled={busy || !detail || arriving || stale}
+      aria-describedby={stale ? "out-of-date" : undefined}
+      aria-busy={busy}
+      onclick={(event) => event.detail < 2 && begin("accept")}>Accept change{@render hint("A")}</button
+    >{:else if current?.status === "rejected"}<button
+      type="button"
+      class="btn-secondary"
+      aria-disabled={busy || !detail}
+      onclick={() => begin("reopen")}>Reopen change</button
+    >{:else if current?.status === "accepted" && current.revertable}<button
+      type="button"
+      class="btn-secondary"
+      aria-disabled={busy || !detail}
+      onclick={() => begin("revert")}>Revert change</button
+    >{/if}
+{/snippet}
+{#snippet filters()}
+  {#if source || sources.length > 1}<label class="filter"
+      >Source<select value={source} onchange={(event) => filter("source", event.currentTarget.value)}
+        ><option value="">All</option>{#each sources as [name, count] (name)}<option value={name}
+            >{recent && name === "propose"
+              ? "Suggested by an agent, or archived by hand"
+              : changeSource({ source: name })}
+            ({count})</option
+          >{/each}</select
+      ></label
+    >{/if}
+  {#if age || (!recent && bands.length > 1)}<label class="filter"
+      >Waiting<select value={age} onchange={(event) => filter("age", event.currentTarget.value)}
+        ><option value="">Any time</option>{#each bands as [band, label] (band)}<option value={band}>{label}</option
+          >{/each}</select
+      ></label
+    >{/if}
+{/snippet}
+{#snippet notDecided()}
+  {#if failure}<ErrorBlock
+      title={`The change was not ${failure.action === "reopen" ? "reopened" : decided[failure.action]}`}
+      error={failure.error}
+    />{/if}
+{/snippet}
+
+<div class="review-page" bind:this={region}>
+  {#if !alone}<PageHeader
+      {...sectionHead("review", recent ? "/review?status=recent" : "")}
+      crumbs={analytics ? [{ label: "Insights", href: appHref(analytics) }] : []}
+    >
+      {#snippet actions()}
+        {#if !phone.current}{@render filters()}{/if}
+        {#if filtered}<a href={appHref(`/review?status=${recent ? "recent" : "pending"}`)}>Clear filters</a>{/if}
+        <button type="button" class="btn-quiet" aria-disabled={busy || loading} onclick={refresh}
+          ><Icon name="refresh" /> Refresh</button
+        ><span class="sr-only" role="status">{refreshed}</span>
+      {/snippet}
+    </PageHeader>
+    {#if phone.current}<div class="filters">{@render filters()}</div>{/if}{/if}
+  {#if report}<Notice tone="warn">
+      <h2 class="report" tabindex="-1" data-report>
+        {report.done.length} of {report.done.length + report.failed.length}
+        {decided[report.action]}. {plural(report.failed.length, "change was", "changes were")} left out and
+        {report.failed.length === 1 ? "stays" : "stay"} selected.
+      </h2>
+      <ul>
+        {#each report.failed as one (one.id)}<li>
+            <a href={appHref(proposalHref(one.id, query))}>{report.titles.get(one.id)}</a>:
+            {explain(new ApiError(one.error, one.code)).message}
           </li>{/each}
+        {#each report.warnings as warning (warning)}<li>{warning}</li>{/each}
       </ul>
-      {#if queue && !queue.proposals.length && !showFinished}<div class="state">
-          <h2>
-            {source || age
-              ? "No proposals match these filters"
-              : status === "pending"
-                ? "Nothing waiting for review"
-                : "No recent decisions"}
-          </h2>
-          <p class="muted">
-            {source || age
-              ? "Clear a filter to inspect the rest of the queue."
-              : "Decisions appear here after you accept or reject a proposal."}
-          </p>
-        </div>{/if}
-      {#if queue && queue.totalCount > queue.proposals.length}<p class="muted small">
-          Showing the first {queue.proposals.length} of {queue.totalCount}. Narrow by source or waiting age.
-        </p>{/if}
-      <p class="muted small">{reviewed} reviewed this session.</p>
-      <div class="queue-utilities">
-        {#if queue?.backlog?.length && status === "pending"}<details>
-            <summary>By source and age</summary>
-            <p class="muted small">Age counts from the last reopening.</p>
-            <div class="table-wrap">
-              <table>
-                <thead
-                  ><tr
-                    ><th>Process</th>{#each Object.values(ageBands) as label}<th>{label}</th>{/each}</tr
-                  ></thead
-                ><tbody
-                  >{#each queue.backlog as row}<tr
-                      ><th>{row.source}</th>{#each Object.keys(ageBands) as band}<td
-                          ><a href={appHref(proposalHref("", new URLSearchParams({ source: row.source, age: band })))}
-                            >{row[band as keyof typeof row]}</a
-                          ></td
-                        >{/each}</tr
-                    >{/each}</tbody
-                >
-              </table>
-            </div>
-          </details>{/if}
-        <details class="shortcuts">
-          <summary>Keyboard shortcuts</summary><label class="check-label"
-            ><input type="checkbox" bind:checked={shortcutsEnabled} /> Enable single-key shortcuts for this window</label
-          >
-          <p class="muted small">
-            <kbd>j</kbd>/<kbd>k</kbd> next/previous · <kbd>a</kbd> accept, <kbd>a</kbd> again to confirm · <kbd>r</kbd>
-            reject ·
-            <kbd>x</kbd> select · <kbd>u</kbd> revert confirmation · <kbd>[</kbd> <kbd>]</kbd> changed blocks ·
-            <kbd>Esc</kbd>
-            cancel. After accept or reject the next proposal opens. Accept and reject apply to the selection when items are
-            selected. Shortcuts work inside Review when you are not typing.
-          </p>
-        </details>
+      <div class="btn-row">
+        <button
+          type="button"
+          class="btn-secondary"
+          onclick={() => {
+            report = null;
+            void focusOpen();
+          }}>Dismiss</button
+        >
       </div>
-    </section>
-    <section class="review-pane inspector" aria-label="Proposal detail">
-      <div class="review-scroll" class:rejecting={intent === "reject"} bind:this={scroller}>
-        {#if opening}<p role="status" class="muted">Loading proposal…</p>{:else if detailError}<div
-            class="notice notice-fail"
-            role="alert"
-          >
-            {detailError}<button class="btn-secondary" onclick={() => open(desiredId)}>Retry proposal</button>
-          </div>{:else if detail && current}<ReviewDetail
+    </Notice>{/if}
+  {#if queueError}<ErrorBlock title="The list could not load" error={queueError} retry={load} />{/if}
+  {#if !openId && !queue}
+    {#if !queueError}<Loading label="Loading suggested changes…" rows={8} />{/if}
+  {:else if !openId && queue && queueState(queue) === "finished"}<Empty
+      text={filtered
+        ? `No ${recent ? "decision" : "suggested change"} matches these filters.`
+        : recent
+          ? "Nothing has been decided yet."
+          : "Nothing to review."}
+    />
+  {:else if !openId && queue && queueState(queue) === "refill"}<Empty text="The next changes did not load."
+      ><button type="button" class="btn-secondary" onclick={refresh}>Try again</button></Empty
+    >
+  {:else}
+    <div class="review-workspace">
+      {#if !alone}<div class="review-side">
+          {#if queue}<ReviewList
+              {queue}
+              {openId}
+              {query}
+              {busy}
+              bind:selected
+              ondecide={(action) => begin(action, true)}
+            />
+            {#if !phone.current}<details class="shortcuts">
+                <summary>Keyboard shortcuts</summary>
+                <label class="check-label"><input type="checkbox" bind:checked={shortcuts} />Use single keys</label>
+                <dl class="keys">
+                  {#each keys as [key, does] (key)}<dt><kbd>{key.toUpperCase()}</kbd></dt>
+                    <dd>{does}</dd>{/each}
+                </dl>
+              </details>{/if}{/if}
+        </div>{/if}
+      {#if openId}<section class="review-pane" aria-label="Selected change">
+          <ReviewDetail
+            proposal={current}
             {detail}
+            error={detailError}
+            retry={() => open(openId)}
             {noop}
             {query}
-            bind:heading={detailHeading}
-          />{:else if showFinished}<ReviewFinished
-            {filtered}
-            remaining={queue?.fullCount ?? 0}
-            {reviewed}
-            bind:heading={finishedHeading}
-          />{:else}<div class="state welcome">
-            <h2>Select a proposal</h2>
-            <p>Inspect the source change and evidence before deciding.</p>
-          </div>{/if}
-      </div>
-      {#if current || intent || selected.length || report}<ReviewShelf
-          {current}
-          {status}
-          {intent}
-          selectedCount={selected.length}
-          {busy}
-          {failure}
-          {reasonError}
-          bind:choice
-          bind:reason
-          {last}
-          {report}
-          {query}
-          canNext={!!queue?.proposals.some((p) => p.id !== current?.id)}
-          bind:el={shelf}
-          begin={(action) => void begin(action)}
-          cancel={() => void cancel()}
-          decide={() => void decide()}
-          clearSelection={() => (selected = [])}
-          next={() => go(1)}
-          openLast={(action) => last && openDecided(last.id, action)}
-          {dismissReport}
-        />{/if}
-    </section>
-  </div>
+            {alone}
+            actions={phone.current || batch ? undefined : decisions}
+            failure={notDecided}
+            bind:layout={() => layout, setLayout}
+            bind:heading
+            bind:scroller
+          />
+          {#if phone.current && current && (current.status === "pending" || current.status === "rejected" || current.revertable)}<div
+              class="decision-bar"
+              data-bottom-bar
+            >
+              {@render decisions()}
+            </div>{/if}
+        </section>{/if}
+    </div>{/if}
+  <ReviewDecision
+    action={asking?.action ?? null}
+    targets={asking?.targets ?? []}
+    bind:choice
+    bind:details
+    onconfirm={confirm}
+    oncancel={() => (asking = null)}
+  />
 </div>
 
 <style>
-  .review-page {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-  }
-  /* One wrapping row in markup order: the heading, the tabs and filters, then Refresh at the end of the last line. */
-  .review-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 var(--space-4);
-    flex: none;
-  }
-  .refresh {
-    position: relative;
-    display: flex;
-    align-items: center;
-    margin-inline-start: auto;
-    margin-bottom: var(--space-2);
-  }
-  /* Beside the button, out of the flow, so showing it never moves anything. */
-  .refresh-note {
-    position: absolute;
-    inset-inline-end: calc(100% + var(--space-2));
-    white-space: nowrap;
-  }
-  .page-heading,
-  .review-filters {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    flex-wrap: wrap;
-  }
-  .page-heading {
-    margin-bottom: var(--space-2);
-    flex: 1 1 auto;
-  }
-  .page-heading h1 {
-    margin: 0;
-  }
-  .review-filters {
-    justify-content: flex-start;
-    margin-bottom: var(--space-2);
-    flex: 1 1 100%;
-  }
-  .review-filters .tabs {
-    margin: 0;
-  }
-  .review-filters label {
+  .filter {
     display: flex;
     align-items: center;
     gap: var(--space-2);
+    margin-inline-end: var(--space-2);
+    color: var(--muted);
+  }
+  .filters {
+    margin-block-end: var(--space-3);
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: var(--space-3);
+  }
+  .filter select {
+    max-inline-size: 14rem;
+  }
+  .filters .filter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    margin: 0;
+  }
+  .report {
     font-size: var(--text-s);
+    margin: 0;
   }
   .shortcuts {
-    font-size: var(--text-s);
+    padding-block: var(--space-3);
   }
-  .shortcuts .check-label {
-    display: flex;
-    margin-block: var(--space-3);
-  }
-  .queue-utilities {
-    margin-top: var(--space-5);
-    font-size: var(--text-s);
-  }
-  .queue-utilities details {
-    margin: var(--space-2) 0;
-  }
-  .queue-meta {
-    display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-2);
-    color: var(--muted);
-    font-size: var(--text-xs);
-  }
-  .queue-meta time {
-    white-space: nowrap;
-  }
-  .queue-location {
-    color: var(--muted);
-    font-size: var(--text-xs);
-    overflow-wrap: anywhere;
-  }
-  .review-workspace {
+  .keys {
     display: grid;
-    grid-template-columns: minmax(14rem, 24%) minmax(0, 1fr);
-    gap: 0;
-    align-items: stretch;
-    flex: 1;
-    min-height: 0;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    margin: var(--space-2) 0 0;
+  }
+  .keys dd {
     margin: 0;
-    border-top: 1px solid var(--border);
-  }
-  .review-workspace > .review-list {
-    display: block;
-  }
-  .return-link {
-    display: inline-block;
-    font-size: var(--text-s);
-    margin-top: var(--space-2);
-  }
-  /* A scroller clips what is outside its padding box, so each has room at its edges for a focus ring (2px, 2px away). */
-  .review-list {
-    min-width: 0;
-    margin: 0 0 0 calc(-1 * var(--space-1));
-    padding: 1rem 1rem 1rem var(--space-1);
-    overflow-y: auto;
-  }
-  .queue-summary {
-    margin: 0 0 var(--space-4);
-    font-size: var(--text-s);
-  }
-  .queue-summary p {
-    margin: 0 0 var(--space-2);
   }
   .review-pane {
-    min-width: 0;
-    min-height: 0;
+    min-inline-size: 0;
     margin: 0;
-    padding: 0;
-    border-left: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
   }
-  .review-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: var(--space-4) var(--space-5) var(--space-5);
-  }
-  /* While the reject form is open, the change can scroll to the pane's top even when it is short. */
-  .review-scroll.rejecting :global(.change) {
-    min-height: 100%;
-  }
-  .review-items {
-    list-style: none;
-    padding: 0;
-    margin: var(--space-2) 0;
-  }
-  .review-row {
-    display: flex;
-    align-items: start;
-    gap: var(--space-2);
-    border-radius: var(--radius-small);
-    margin-bottom: var(--space-1);
-  }
-  .review-row > input {
-    margin-top: var(--space-4);
-  }
-  .review-item {
-    display: grid;
-    gap: var(--space-2);
-    padding: 0.875rem var(--space-2);
-    min-width: 0;
-    width: 100%;
-    color: inherit;
-    text-decoration: none;
-  }
-  .review-item:hover,
-  .review-row.active {
-    background: var(--surface-2);
-  }
-  .review-item[aria-current] {
-    box-shadow: inset 3px 0 var(--accent);
-  }
-  .review-item strong {
-    font-size: var(--text-s);
-  }
-  .select-all {
-    font-size: var(--text-s);
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-  }
-  .table-wrap {
-    overflow-x: auto;
-  }
-  .state {
-    padding: var(--space-6) var(--space-4);
-  }
-  .welcome {
-    border: 0;
-    background: none;
-    box-shadow: none;
-    text-align: left;
-    padding: var(--space-6) var(--space-2);
-  }
-  /* Wide: the heading, tabs, filters and Refresh share one row, so the proposal gets the height. */
-  @media (min-width: 851px) {
-    .review-top {
-      gap: var(--space-2) var(--space-5);
-      margin-bottom: var(--space-2);
-    }
-    .review-top > .page-heading,
-    .review-top > .review-filters {
-      display: contents;
-    }
-    .review-top .refresh {
-      margin-bottom: 0;
-    }
-  }
-  @media (max-width: 850px) {
-    .refresh {
+  /* The window holds the list and the change, and each scrolls by itself. A scroller clips what is outside its padding, so
+     each keeps room at its edges for a focus ring. */
+  @media (width >= 48rem) {
+    .review-page {
+      display: flex;
+      flex: 1;
       flex-direction: column;
-      align-items: flex-end;
+      min-block-size: 0;
     }
-    .refresh-note {
-      position: static;
+    .review-workspace {
+      display: grid;
+      flex: 1;
+      min-block-size: 0;
+    }
+    .review-side,
+    .review-pane {
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
+    }
+    .review-side > :global(.review-list) {
+      flex: 1;
+      min-block-size: 0;
+      overflow-y: auto;
+    }
+    .review-pane > :global(.review-scroll) {
+      flex: 1;
+      min-block-size: 0;
+      margin-inline: calc(-1 * var(--space-1));
+      padding: 0 var(--space-1) var(--space-5);
+      overflow-y: auto;
     }
   }
-  @media (max-width: 1050px) {
-    .review-workspace {
-      grid-template-columns: 14rem minmax(0, 1fr);
-    }
-    .review-scroll {
-      padding: 1.25rem;
+  /* What a decision came to is never said over the next change's buttons or its text: on a phone it is over the
+     navigation, and beside the queue it is at the foot of the queue. */
+  @media (width < 48rem) {
+    :global(body:has(.review-page) .toasts) {
+      inset-block: calc(var(--space-1) + env(safe-area-inset-top)) auto;
+      margin: 0;
     }
   }
-  @media (max-width: 850px) {
+  @media (width >= 64rem) {
+    :global(body:has(.review-page) .toasts) {
+      inset-inline: calc(var(--sidebar) + var(--space-4)) auto;
+      inline-size: 20rem;
+    }
+  }
+  /* However long the title is, the decision keeps its place. */
+  @media (width >= 48rem) {
+    .review-pane :global(.page-header .title) {
+      flex-wrap: nowrap;
+      align-items: start;
+    }
+    .review-pane :global(.page-header .actions) {
+      flex: none;
+    }
+  }
+  @media (width >= 64rem) {
+    /* Both reach the bar, as in every list that stands beside its open item. */
     .review-workspace {
-      display: block;
-      min-height: 0;
+      grid-template-columns: 20rem minmax(0, 1fr);
+      gap: var(--space-5);
+      margin-block-start: calc(-1 * var(--space-5));
     }
-    .review-list {
-      margin-inline-end: calc(-1 * var(--space-1));
-      padding-right: var(--space-1);
-    }
-    .review-workspace[data-detail] > .review-list {
-      display: none;
-    }
-    .review-workspace:not([data-detail]) .review-pane {
-      border: 0;
+    .review-side {
+      padding-block-start: var(--space-2);
     }
     .review-pane {
-      border-left: 0;
-    }
-    .review-scroll {
-      padding: var(--space-4) 0 var(--space-6);
-      overflow: visible;
-    }
-    .review-filters {
-      gap: var(--space-3);
-    }
-    .review-filters label {
-      display: grid;
-      gap: 0.3rem;
-      flex: 1;
+      padding-block-start: var(--space-5);
+      padding-inline-start: var(--space-6);
+      border-inline-start: 1px solid var(--border);
     }
   }
-  @media (max-width: 850px), (max-height: 700px) {
-    .review-page[data-detail] .review-filters,
-    .review-page[data-detail] > .active-filters {
-      display: none;
-    }
+  .decision-bar {
+    position: sticky;
+    inset-block-end: var(--bottom-inset);
+    z-index: 2;
+    display: flex;
+    gap: var(--space-2);
+    margin-inline: calc(-1 * var(--page-inset));
+    padding: var(--space-3) var(--page-inset);
+    border-block-start: 1px solid var(--border);
+    background: var(--bg);
   }
-  @media (min-width: 851px) and (max-height: 700px) {
-    /* The proposal is the whole page here, so the section's heading is not drawn. It stays the page's h1 for a
-       screen reader, which is why it is clipped instead of removed. */
-    .review-page[data-detail] .page-heading h1 {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-    .review-page[data-detail] .page-heading .return-link,
-    .review-page[data-detail] .refresh {
-      display: none;
-    }
-    .review-workspace[data-detail] {
-      display: block;
-    }
-    .review-workspace[data-detail] > .review-list {
-      display: none;
-    }
-    .review-workspace[data-detail] > .review-pane {
-      height: 100%;
-      border-left: 0;
-    }
-    .review-scroll {
-      margin-inline: calc(-1 * var(--space-1));
-      padding: 0.75rem var(--space-1);
-    }
+  .decision-bar > :global(button) {
+    flex: 1;
   }
 </style>

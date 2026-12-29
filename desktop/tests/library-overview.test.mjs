@@ -8,7 +8,6 @@ import {
   buildOverview,
   clusterPlace,
   DAY,
-  flatPlace,
   groupFacts,
   groupJoins,
   groupsOf,
@@ -76,6 +75,28 @@ test("use: read lately, read only earlier, unread but recently edited, unread an
   assert.ok(none.use.every((u) => u === null));
   // The note is prose for the person: its wording never decides whether use is known.
   assert.equal(buildOverview({ ...payload, note: "No usage history was lost." }, now).useKnown, true);
+});
+
+test("an asset goes by its own title, else by its name as words, with its type and bundle", () => {
+  const title = ["Deploy the service", null, "", null, null, null, null];
+  const o = buildOverview({ ...payload, nodes: { ...payload.nodes, title } }, now);
+  assert.deepEqual(o.title.slice(0, 3), ["Deploy the service", "B", "C"]);
+  assert.deepEqual(o.kind.slice(1, 3), ["Knowledge in wiki", "Memory in notes"]);
+});
+
+test("the classes of use say their days, and how far back akm keeps use", () => {
+  const o = buildOverview(payload, now);
+  assert.equal(o.useDays, 90);
+  assert.deepEqual(
+    o.useClasses.map((u) => u.label),
+    [
+      "Read in the last 30 days",
+      "Last read 31 to 90 days ago",
+      "Not read, edited in the last 180 days",
+      "Not read, last edited over 180 days ago",
+    ],
+  );
+  assert.equal(buildOverview({ ...payload, use: null }, now).useDays, null);
 });
 
 test("problems: outdated by belief or by the link it declares, more negative than positive feedback, near-duplicates", () => {
@@ -293,7 +314,7 @@ test("groups by meaning: named by the tags they carry most particularly, largest
   assert.deepEqual(
     groups.map((g) => [g.key, g.label, g.members]),
     [
-      ["g:0", "deploy · rollout", [0, 1, 2]],
+      ["g:0", "deploy, rollout", [0, 1, 2]],
       ["g:1", "auth", [3, 4, 5]],
     ],
   );
@@ -314,12 +335,9 @@ test("group joins: links and near-duplicates across groups, or only the given li
   assert.deepEqual(groupJoins(o, 1, OUTDATED_LINKS), []);
 });
 
-test("the overview keeps akm's place for each asset, and the same places in one plane", () => {
+test("the overview keeps akm's place for each asset", () => {
   const o = buildOverview(placed, now);
   assert.deepEqual([...o.place.subarray(9, 12)], [50, 0, 10]);
-  const flat = flatPlace(o);
-  for (let i = 0; i < o.count; i++)
-    assert.deepEqual([...flat.subarray(i * 3, i * 3 + 3)], [o.place[i * 3], o.place[i * 3 + 1], 0]);
 });
 
 test("gathered by its groups, each group is a cluster of its assets that overlaps no other, in the plane and in space", () => {
@@ -344,6 +362,23 @@ test("gathered by its groups, each group is a cluster of its assets that overlap
     // The layout is the same every time.
     assert.deepEqual([...clusterPlace(o, dims)], [...put]);
   }
+});
+
+test("without embeddings, assets grouped by a property spread round the middle instead of in a line", () => {
+  const n = 40;
+  const o = {
+    count: n,
+    place: new Float32Array(n * 3),
+    group: Int32Array.from({ length: n }, (_, i) => i % 8),
+    groupCount: 8,
+  };
+  const put = clusterPlace(o, 2);
+  const span = (d) => {
+    const along = Array.from({ length: n }, (_, i) => put[i * 3 + d]);
+    return Math.max(...along) - Math.min(...along);
+  };
+  const [wide, high] = [span(0), span(1)];
+  assert.ok(Math.max(wide, high) < 1.6 * Math.min(wide, high), `${wide} by ${high}`);
 });
 
 test("an outdated asset says why, and names what replaced or contradicts it; every asset has its link count", () => {

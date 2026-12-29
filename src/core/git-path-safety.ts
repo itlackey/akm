@@ -84,6 +84,12 @@ export interface GitPathQueryResult {
   error?: string;
 }
 
+/** {@link tryListGitChangedPaths}'s result. */
+export interface GitChangedPaths extends GitPathQueryResult {
+  /** Those of `paths` the last commit does not hold: untracked, staged as new, or the new name of a staged rename. */
+  added: ReadonlySet<string>;
+}
+
 /**
  * Return repo-relative dirty/staged paths without changing the index, and
  * whether `git status` itself succeeded. A broken submodule, a detached
@@ -92,9 +98,10 @@ export interface GitPathQueryResult {
  * must check `ok` first (see {@link listGitChangedPaths}'s callers that
  * cannot, and the archive purge sweep, which can and does).
  */
-export function tryListGitChangedPaths(repoDir: string): GitPathQueryResult {
+export function tryListGitChangedPaths(repoDir: string): GitChangedPaths {
   const result = runGit(["-C", repoDir, "status", "--porcelain", "-z", "--untracked-files=all"]);
-  if (result.status !== 0) return { paths: [], ok: false, error: result.error?.message || result.stderr.trim() };
+  const added = new Set<string>();
+  if (result.status !== 0) return { paths: [], added, ok: false, error: result.error?.message || result.stderr.trim() };
   const records = result.stdout.split("\0");
   const paths: string[] = [];
   for (let i = 0; i < records.length; i++) {
@@ -102,12 +109,13 @@ export function tryListGitChangedPaths(repoDir: string): GitPathQueryResult {
     if (!record) continue;
     const status = record.slice(0, 2);
     paths.push(record.slice(3));
+    if (/[?ARC]/.test(status)) added.add(record.slice(3));
     if (status.includes("R") || status.includes("C")) {
       const previousPath = records[++i];
       if (previousPath) paths.push(previousPath);
     }
   }
-  return { paths, ok: true };
+  return { paths, added, ok: true };
 }
 
 /** Return repo-relative dirty/staged paths without changing the index. `[]` on any git failure — see {@link tryListGitChangedPaths} for a caller that must tell that apart from "nothing is dirty". */

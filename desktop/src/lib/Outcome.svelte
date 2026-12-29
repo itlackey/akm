@@ -6,12 +6,13 @@
 
 <script lang="ts">
   import { OUTCOME_LABEL, type Outcome } from "./run-model";
-  /** A run's outcome: a mark and a word, never colour alone. `detail` is the recorded status when it says more. */
-  let { outcome, detail = "" }: { outcome: Outcome; detail?: string } = $props();
-  const tone = { completed: "ok", failed: "fail", terminated: "warn", unknown: "neutral" } as const;
-  const mark = { completed: "●", failed: "▲", terminated: "■", unknown: "◆" } as const;
+  /** How a run ended: a mark and a word, never colour alone. A run that completed is the usual case, so it is a word. */
+  let { outcome }: { outcome: Outcome } = $props();
+  const tone = { failed: "fail", waiting: "warn", running: "info", unknown: "neutral" } as const;
+  const mark = { failed: "▲", waiting: "■", running: "▶", unknown: "◆" } as const;
 </script>
 
-<span class="badge" data-tone={tone[outcome]}
-  ><span aria-hidden="true">{mark[outcome]}</span>{OUTCOME_LABEL[outcome]}{detail ? ` (${detail})` : ""}</span
->
+{#if outcome === "completed"}<span class="muted">{OUTCOME_LABEL[outcome]}</span>{:else}<span
+    class="badge"
+    data-tone={tone[outcome]}><span aria-hidden="true">{mark[outcome]}</span>{OUTCOME_LABEL[outcome]}</span
+  >{/if}

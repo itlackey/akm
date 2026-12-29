@@ -5,63 +5,72 @@
 -->
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { api } from "./client";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import SetupAgents from "./SetupAgents.svelte";
   import SetupLibrary from "./SetupLibrary.svelte";
   import SetupTryIt from "./SetupTryIt.svelte";
   import { agentCards, type Detected } from "./setup-model";
-  import { refreshBundles } from "./state/workspace.svelte";
+  import { refreshBundles, workspace } from "./state/workspace.svelte";
   import { software, watchSoftware } from "./state/software.svelte";
 
   let detected = $state<Detected | null>(null);
-  let error = $state("");
+  let error = $state<unknown>(null);
+  /** The id of the open step. Setup is derived, not remembered: it opens on the first step this computer still needs. */
+  let open = $state("");
 
   const cards = $derived(software.data && detected ? agentCards(software.data.host, detected) : []);
   const connected = $derived(cards.filter((card) => card.state === "connected"));
 
+  async function look() {
+    error = null;
+    try {
+      const [found] = await Promise.all([api("/setup/detect"), refreshBundles()]);
+      open ||= workspace.unconfigured ? "setup-library" : "setup-agents";
+      detected = found;
+    } catch (cause) {
+      error = cause;
+    }
+  }
+  /** On to the next step, with the keyboard focus. */
+  async function next(step: string) {
+    open = step;
+    await tick();
+    document.querySelector<HTMLElement>(`#${step}-title button`)?.focus();
+  }
   onMount(() => {
     const stop = watchSoftware();
-    Promise.all([api("/setup/detect"), refreshBundles()])
-      .then(([found]) => (detected = found))
-      .catch((cause) => (error = (cause as Error).message));
+    void look();
     return stop;
   });
 </script>
 
+<PageHeader title="Set up akm" />
 <div class="setup">
-  <div class="setup-heading">
-    <h1>Set up akm</h1>
-    <p class="muted">
-      Create your library, connect the agents you use, and check that they can reach it. Each step shows what is true
-      now, so you can run setup again at any time. Nothing runs until you press a button.
-    </p>
-  </div>
-  {#if error}<p class="notice notice-warn" role="alert">{error}</p>{/if}
-  {#if !detected}<p role="status">Looking at this computer…</p>{:else}
-    <SetupLibrary stashDir={detected.stashDir} />
+  {#if error}<ErrorBlock
+      title="Setup could not look at this computer"
+      {error}
+      retry={look}
+    />{:else if !detected}<Loading label="Looking at this computer…" rows={8} />{:else}
+    <SetupLibrary stashDir={detected.stashDir} bind:open ondone={() => next("setup-agents")} />
     <SetupAgents
       {cards}
       {detected}
       engine={software.data?.engine}
+      bind:open
       onconfigured={(next: Detected) => (detected = next)}
+      ondone={() => next("setup-try")}
     />
-    <SetupTryIt {connected} />
+    <SetupTryIt {connected} bind:open />
   {/if}
 </div>
 
 <style>
   .setup {
-    max-width: 860px;
-    margin: 0 auto;
-    padding: var(--space-2) 0 var(--space-7);
-  }
-  .setup-heading h1 {
-    margin: 0 0 var(--space-3);
-  }
-  .setup-heading p {
-    margin: 0 0 var(--space-5);
-    max-width: 68ch;
-    line-height: 1.6;
+    max-inline-size: var(--form-max);
+    margin-inline: auto;
   }
 </style>

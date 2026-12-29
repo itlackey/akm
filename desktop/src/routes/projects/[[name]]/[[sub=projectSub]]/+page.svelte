@@ -9,4 +9,4 @@
   import Projects from "../../../../lib/Projects.svelte";
 </script>
 
-<Projects name={page.params.name ?? ""} sub={page.params.sub ?? ""} query={new URLSearchParams(page.url.search)} />
+<Projects name={page.params.name ?? ""} query={new URLSearchParams(page.url.search)} />

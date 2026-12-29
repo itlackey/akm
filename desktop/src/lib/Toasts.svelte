@@ -10,7 +10,7 @@
   import { dismissToast, holdToast, releaseToast, toasts } from "./state/toasts.svelte";
   import { toastRole, type Toast } from "./toast-model";
 
-  const narrow = new MediaQuery("max-width: 850px");
+  const narrow = new MediaQuery("width < 48rem");
   // Narrow screens show one success or info toast at a time (the newest); warnings and errors all stay.
   const polite = $derived.by(() => {
     const items = toasts.items.filter((t) => toastRole(t.kind) === "status");
@@ -144,7 +144,7 @@
   }
   .toast-title {
     grid-column: 2;
-    font-weight: 600;
+    font-weight: var(--weight-strong);
     overflow-wrap: anywhere;
     padding-block-start: 2px;
   }
@@ -193,7 +193,7 @@
   .toast-error .toast-icon {
     color: var(--fail);
   }
-  @media (max-width: 850px) {
+  @media (width < 48rem) {
     .toasts {
       left: 16px;
       right: 16px;

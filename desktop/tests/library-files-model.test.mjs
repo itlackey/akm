@@ -6,15 +6,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ancestorPaths,
+  commitMessage,
   directoryKey,
   filesHref,
-  folderUnder,
   followMove,
-  modifiedShort,
-  newFileLabel,
+  keepEnding,
+  nameProblem,
   parentPath,
   parseFilesHref,
-  sizeText,
   treeNodes,
 } from "../src/lib/library-files-model.ts";
 
@@ -33,6 +32,20 @@ test("file navigation round trips actual paths and canonical refs without derivi
   assert.equal(folder.has("ref"), false);
   assert.equal(folder.has("open"), false);
   assert.equal(parseFilesHref("/library/search?bundle=team"), null);
+});
+
+test("a new name keeps the old ending unless it has its own, and what a name cannot be is said", () => {
+  for (const [given, old, name] of [
+    ["notes", "old.md", "notes.md"],
+    ["notes.txt", "old.md", "notes.txt"],
+    ["Plan v2.0", "old.md", "Plan v2.0.md"],
+    ["LICENSE", "README", "LICENSE"],
+    ["ignore", ".gitignore", "ignore"],
+  ])
+    assert.equal(keepEnding(given, old), name);
+  assert.equal(nameProblem("Backup policy"), "");
+  assert.equal(nameProblem("  "), "Enter a name.");
+  assert.equal(nameProblem("a/b"), "A name cannot contain “/”.");
 });
 
 test("physical breadcrumbs use directory segments, not concept categories", () => {
@@ -104,14 +117,6 @@ test("tree only presents expanded immediate directory responses and keeps bundle
   assert.equal(visible[3].parentKey, folder);
 });
 
-test("a chosen folder is a path under the root, with either separator, or nothing", () => {
-  assert.equal(folderUnder("/lib/personal/knowledge", "/lib/personal/knowledge"), "");
-  assert.equal(folderUnder("/lib/personal/knowledge/", "/lib/personal/knowledge/runbooks/backup/"), "runbooks/backup");
-  assert.equal(folderUnder("C:\\lib\\knowledge", "C:\\lib\\knowledge\\runbooks"), "runbooks");
-  assert.equal(folderUnder("/lib/personal/knowledge", "/lib/personal/knowledge-other"), null);
-  assert.equal(folderUnder("/lib/personal/knowledge", "/elsewhere"), null);
-});
-
 test("a moved path is followed inside the moved folder and nowhere else", () => {
   assert.equal(followMove("skills/a", "skills/a", "archive/a"), "archive/a");
   assert.equal(followMove("skills/a/SKILL.md", "skills/a", "archive/a"), "archive/a/SKILL.md");
@@ -119,24 +124,16 @@ test("a moved path is followed inside the moved folder and nowhere else", () => 
   assert.equal(followMove("notes/x.md", "skills/a", "archive/a"), null);
 });
 
-test("the button names the type akm gives the folder, and a plain file when it gives none", () => {
-  assert.equal(newFileLabel({ allowed: true, type: "lesson" }), "New lesson");
-  assert.equal(newFileLabel({ allowed: true, type: null }), "New file");
-  assert.equal(newFileLabel(undefined), "New file");
-});
-
-test("sizes read in the largest whole unit", () => {
-  assert.equal(sizeText(undefined), "");
-  assert.equal(sizeText(0), "0 B");
-  assert.equal(sizeText(1023), "1023 B");
-  assert.equal(sizeText(1536), "1.5 KiB");
-  assert.equal(sizeText(5 * 1024 * 1024), "5.0 MiB");
-});
-
-test("a modified time is compact, and carries the year only when it is not this year's", () => {
-  const now = new Date("2026-11-17T12:00:00");
-  assert.equal(modifiedShort("2026-03-05T14:30:00", now).includes("2026"), false);
-  assert.equal(modifiedShort("2025-03-05T14:30:00", now).includes("2025"), true);
-  assert.equal(modifiedShort(undefined, now), "");
-  assert.equal(modifiedShort("not a time", now), "");
+test("a commit starts with a message that says what it records", () => {
+  const message = (...files) =>
+    commitMessage({ uncommitted: files.length, uncommittedFiles: files.map(([path, change]) => ({ path, change })) });
+  assert.equal(message(["knowledge/note.md", "added"]), "Add knowledge/note.md");
+  assert.equal(message(["knowledge/note.md", "modified"]), "Update knowledge/note.md");
+  assert.equal(message(["a.md", "deleted"], ["b.md", "deleted"]), "Delete 2 files");
+  assert.equal(message(["a.md", "added"], ["b.md", "deleted"]), "Update 2 files");
+  // akm lists the first 500 and counts them all.
+  assert.equal(
+    commitMessage({ uncommitted: 501, uncommittedFiles: [{ path: "a.md", change: "added" }] }),
+    "Add 501 files",
+  );
 });

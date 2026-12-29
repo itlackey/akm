@@ -12,10 +12,13 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { contentHash } from "../../../src/commands/improve/content-hash";
 import { akmProposalAccept } from "../../../src/commands/proposal/proposal";
+import { createProposal, createRetireProposal } from "../../../src/commands/proposal/repository";
 import { acquireAssetMutationLease } from "../../../src/core/index-writer-lock";
+import { getDbPath } from "../../../src/core/paths";
 import { openStateDatabase } from "../../../src/storage/state-db";
-import { proposals } from "../../../src/workspace";
+import { assets, documents, proposals } from "../../../src/workspace";
 import { git } from "../../_helpers/git";
 import { prerequisiteGap } from "../../_helpers/prerequisites";
 import { expectSameExceptUpdated } from "../../_helpers/updated-today";
@@ -25,14 +28,18 @@ import {
   expectAkmError,
   expectConflict,
   expectUsage,
+  GUIDE,
   type Json,
+  LESSON,
   lastSubject,
   lessonFile,
+  NOTES,
   NOTES_REWRITE,
   out,
   propose,
   seed,
   sha1,
+  sha256,
   useSandbox,
 } from "./workspace-behaviour-helpers";
 
@@ -204,6 +211,58 @@ describe("proposal writes", () => {
     await expectUsage(() => proposals.reopen({ id: other }));
   });
 
+  test("an accepted change still shows what it changed, from the texts recorded at its accept", async () => {
+    await seed();
+    const notes = path.join(ctx.storage.stashDir, "knowledge", "notes.md");
+    const original = fs.readFileSync(notes, "utf8");
+    const edit = propose("knowledge/notes", NOTES_REWRITE);
+    const added = propose("lessons/rg");
+    await proposals.accept({ id: edit });
+    await proposals.accept({ id: added });
+
+    const written = fs.readFileSync(notes, "utf8");
+    expect(written).not.toBe(original);
+    const accepted = await out(proposals.get({ id: edit }));
+    expect(accepted.diff).toMatchObject({ isNew: false, before: original, after: written, redacted: false });
+    expect(accepted.diff.unified).toContain("-# Notes");
+    expect(accepted.diff.unified).toContain("+Rewritten by a proposal.");
+    expect(accepted.proposal.backupContent).toBeUndefined();
+    const created = (await out(proposals.get({ id: added }))).diff;
+    expect(created).toMatchObject({ isNew: true, before: null });
+    expect(created.after).toContain("Prefer rg over grep.");
+
+    // A later edit or the revert changes the file, never what the accept is shown to have done.
+    await proposals.revert({ id: edit });
+    expect((await out(proposals.get({ id: edit }))).diff).toMatchObject({ before: original, after: written });
+  });
+
+  test("a proposal carries its asset's own title and type: the indexed one, else the one in its text", async () => {
+    await seed();
+    const named = async (status: string, id: string) => {
+      const { title, type } = (await out(proposals.list({ status }))).proposals.find((p: Json) => p.id === id);
+      const { proposal } = await out(proposals.get({ id }));
+      expect({ title: proposal.title, type: proposal.type }).toEqual({ title, type });
+      return [title, type];
+    };
+    // The queue names an asset as Search does until the change is accepted.
+    const edit = propose("knowledge/guide", "---\ntitle: How to deploy\n---\n# Deploy guide\n");
+    expect(await named("pending", edit)).toEqual(["Deploy guide", "knowledge"]);
+    expect((await out(proposals.accept({ id: edit }))).proposal.title).toBe("How to deploy");
+    expect(await named("recent", edit)).toEqual(["How to deploy", "knowledge"]);
+
+    const added = propose("lessons/rg", LESSON.replace("Prefer", "# Search with ripgrep\n\nPrefer"));
+    expect(await named("pending", added)).toEqual(["Search with ripgrep", "lesson"]);
+    const unnamed = propose("lessons/other");
+    expect(await named("pending", unnamed)).toEqual([null, "lesson"]);
+    // A comment in an env file is not a title: nothing of the file is shown.
+    const env = propose("env/staging", "# old key: planted-comment-0008\nTOKEN=x\n");
+    expect(await named("pending", env)).toEqual([null, "env"]);
+
+    // Without an index, the proposal's own text still gives a title.
+    fs.rmSync(getDbPath(), { force: true });
+    expect(await named("pending", added)).toEqual(["Search with ripgrep", "lesson"]);
+  });
+
   test("batch reject records one reason for each proposal and reports each outcome", async () => {
     await seed();
     const first = propose("lessons/one");
@@ -246,6 +305,68 @@ describe("proposal writes", () => {
     // Inside a batch the same failure is reported per id.
     const batch = await out(proposals.acceptMany({ ids: [id] }));
     expect(batch.results[0]).toMatchObject({ ok: false, code: "PROPOSAL_STALE" });
+  });
+
+  test("a person's own archive is told from a suggestion with the same source", async () => {
+    await seed();
+    const ref = "stash//knowledge/guide";
+    const suggested = createProposal(ctx.storage.stashDir, { ref, source: "propose", payload: { content: GUIDE } }).id;
+    const revision = sha256(fs.readFileSync(path.join(ctx.storage.stashDir, "knowledge", "guide.md"), "utf8"));
+    const { proposalId } = await documents.retire({ ref, revision });
+    const own = async (id: string) => {
+      const inImprovement = (await out(assets.improvement({ ref }))).proposals.find((p: Json) => p.id === id);
+      expect((await out(proposals.get({ id }))).proposal.ownChange).toBe(inImprovement.ownChange);
+      return inImprovement.ownChange;
+    };
+    expect(await own(suggested)).toBe(false);
+    expect(await own(proposalId)).toBe(true);
+  });
+
+  test("a pending proposal says that it is stale exactly when its accept would refuse it", async () => {
+    await seed();
+    const stash = ctx.storage.stashDir;
+    const stale = async (id: string) => (await out(proposals.get({ id }))).proposal.stale;
+    const target = { source: "stash", root: stash };
+    const [first, second] = [propose("knowledge/notes", NOTES_REWRITE), propose("knowledge/notes", `${NOTES}More.\n`)];
+    const added = propose("lessons/rg");
+    const removal = createRetireProposal(stash, { ref: "knowledge/more", source: "propose", target }).id;
+    const body = (name: string) => contentHash(fs.readFileSync(path.join(stash, "knowledge", `${name}.md`)), "body");
+    const pair = createRetireProposal(stash, {
+      ref: "knowledge/guide",
+      source: "consolidate-pair",
+      sourceRun: "run-1",
+      target,
+      retirement: {
+        retiredRef: "stash//knowledge/guide",
+        successorRef: "stash//knowledge/later",
+        reason: "duplicate",
+        judgeLabel: "duplicate",
+        judgeReason: "Same text.",
+        cosine: 0.9,
+        retiredContentHash: body("guide"),
+        successorContentHash: body("later"),
+        judgedScope: {},
+      },
+    }).id;
+    for (const id of [first, second, added, removal, pair]) expect(await stale(id)).toBe(false);
+    expect((await out(proposals.get({ id: pair }))).proposal.retirement.successorTitle).toBe("later");
+
+    // Accepting one of two changes to an asset leaves the other out of date; an edit by hand, or a new file, does too.
+    await proposals.accept({ id: first });
+    expect(await stale(second)).toBe(true);
+    fs.mkdirSync(path.dirname(lessonFile("rg")), { recursive: true });
+    fs.writeFileSync(lessonFile("rg"), LESSON.replace("grep.", "grep, always."));
+    fs.appendFileSync(path.join(stash, "knowledge", "more.md"), "More.\n");
+    // A retirement also depends on the asset that stays.
+    fs.appendFileSync(path.join(stash, "knowledge", "later.md"), "Later.\n");
+    for (const id of [added, removal, pair]) expect(await stale(id)).toBe(true);
+    for (const id of [second, added, removal, pair])
+      expect((await out(proposals.acceptMany({ ids: [id] }))).results[0].ok).toBe(false);
+
+    // A target that already holds the proposed text is not out of date: its accept only records it.
+    const held = propose("knowledge/guide", `${GUIDE}Once.\n`);
+    fs.writeFileSync(path.join(stash, "knowledge", "guide.md"), (await out(proposals.get({ id: held }))).diff.after);
+    expect(await stale(held)).toBe(false);
   });
 
   test("unknown ids are not found, decided proposals are conflicts, a held lease is a conflict", async () => {

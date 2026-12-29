@@ -3,41 +3,96 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { PostResult } from "./client";
+import { nameTitle, typeTitle } from "./format.ts";
 import type { Proposal, ProposalDetail, ProposalQueue } from "./types";
 
 export type ReviewQueue = ProposalQueue;
 export type ReviewProposal = Proposal | ProposalDetail["proposal"];
 export const ageBands = {
   underDay: "Under 1 day",
-  underWeek: "1–7 days",
-  older: "7+ days",
-  unknown: "No recorded age",
+  underWeek: "1 to 7 days",
+  older: "Over 7 days",
+  unknown: "Not recorded",
 };
 export const rejectionChoices = ["Wrong", "Stale", "Duplicate", "Style", "Other"];
-/** A concept's canonical parent, not a claim about its physical filesystem path. */
-export function conceptLocation(ref: string): string {
-  const bundle = ref.indexOf("//"),
-    last = ref.lastIndexOf("/");
-  return last > bundle + 1 ? ref.slice(0, last) : bundle >= 0 ? ref.slice(0, bundle + 2) : ref;
+/** The outcome classes a chart in Activity links to. */
+export const outcomeClasses: Record<string, string> = {
+  judge: "Accepted by the judge",
+  you: "Accepted by you",
+  unknown: "Accepted, decider not recorded",
+  rejected: "Rejected",
+  reverted: "Reverted",
+};
+/** The two parts of a ref: "personal//knowledge/laptops/recovery" is that asset in the bundle `personal`. */
+export function refParts(ref: string): { asset: string; bundle: string } {
+  const at = ref.indexOf("//");
+  return at < 0 ? { asset: ref, bundle: "" } : { asset: ref.slice(at + 2), bundle: ref.slice(0, at) };
+}
+/** What an asset is and where, as Library says it: "Knowledge in personal", then its folder where that says more. */
+export function conceptLocation(ref: string, type?: string | null): string {
+  const { asset, bundle } = refParts(ref);
+  const folders = asset.split("/").slice(0, -1);
+  const kind = typeTitle(type || (folders[0] ?? ""));
+  return [[kind, bundle].filter(Boolean).join(" in "), folders.length > 1 ? folders.join("/") : ""]
+    .filter(Boolean)
+    .join(", ");
+}
+/** How a change came to be, from the word akm keeps for it. A word Desktop does not know stays as it is. */
+export function changeSource({ source, ownChange }: { source: string; ownChange?: boolean }): string {
+  // What a person did themselves has the source word of a suggestion.
+  if (ownChange) return source === "feedback" ? "Corrected by hand" : "Archived by hand";
+  return changeSources[source] ?? nameTitle(source);
+}
+const changeSources: Record<string, string> = {
+  propose: "Suggested by an agent",
+  extract: "Found in an agent session",
+  feedback: "Correction from feedback",
+  reflect: "Rewritten in an improve run",
+  distill: "Learned in an improve run",
+  consolidate: "Drawn from a memory in an improve run",
+  "consolidate-pair": "Duplicate found in an improve run",
+  "schema-repair": "Repaired in an improve run",
+};
+/** What became of a decided change, on one line: "Accepted", "Rejected, stale", "Rejected, wrong: the port is 5433". */
+export function outcomeLine(status: string, reason: string): string {
+  if (status !== "rejected" || !reason) return changeStatus(status);
+  const choice = rejectionChoices.find((one) => reason === one || reason.startsWith(`${one}: `));
+  const details = choice ? reason.slice(choice.length + 2) : reason;
+  return [`Rejected${choice && choice !== "Other" ? `, ${choice.toLowerCase()}` : ""}`, details]
+    .filter(Boolean)
+    .join(": ");
+}
+/**
+ * Why akm does not accept a change that is out of date, and whether editing the asset is a way on; null when it is not
+ * out of date.
+ */
+export function outOfDate({ proposal, diff }: ProposalDetail): { why: string; edit: boolean } | null {
+  if (!proposal.stale) return null;
+  const since = "after this change was suggested, so akm does not accept it.";
+  if (proposal.isRetire) return { why: `The asset, or the one that replaces it, was changed ${since}`, edit: false };
+  if (diff?.isNew) return { why: `The asset was removed ${since}`, edit: false };
+  const added = proposal.changes[0]?.op === "create";
+  return { why: `${added ? "An asset with this name was added" : "The asset was changed"} ${since}`, edit: true };
 }
 export function rejectionReason(choice: string, details: string): string {
   return [choice, details.trim()].filter(Boolean).join(": ");
 }
-export function rejectionError(choice: string, details: string): string {
-  if (!details.trim() && (!choice || choice === "Other"))
-    return "Choose a reason or write details. Details are required for Other.";
+/** What a rejection still needs, and at which field; null when it has a reason. */
+export function rejectionError(choice: string, details: string): { field: "choice" | "details"; text: string } | null {
+  if (!choice && !details.trim()) return { field: "choice", text: "Choose a reason, or write one below." };
+  if (choice === "Other" && !details.trim()) return { field: "details", text: "Write the reason." };
   if (rejectionReason(choice, details).length > 2000)
-    return "The combined rejection reason must be at most 2000 characters.";
-  return "";
+    return { field: "details", text: "The reason can be at most 2,000 characters." };
+  return null;
 }
 export function proposalHref(id: string, query: URLSearchParams): string {
   const params = new URLSearchParams(query);
   params.delete("id");
   return `/review${id ? `/${encodeURIComponent(id)}` : ""}${params.size ? `?${params}` : ""}`;
 }
-/** Only in-app analytics locations can be an analytics return destination. */
+/** The page in Activity that a chart's link came from, when the address names one. */
 export function activityReturn(value: string | null): string | null {
-  return value && /^\/activity\/(?:improve|overview)(?:\?|$)/.test(value) ? value : null;
+  return value && /^\/activity\/insights(?:\?|$)/.test(value) ? value : null;
 }
 export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -57,31 +112,24 @@ export function proposalReason(p: ReviewProposal): string {
     (p.gateDecision?.judgeReason ?? "")
   );
 }
-const noCommitSaid: Record<string, string> = {
-  "not-git": "This bundle is not a Git repository, so nothing was saved to Git history.",
-  ignored: "Every written path is ignored by .gitignore, so nothing was saved to Git history.",
-  "nothing-to-commit": "There was nothing to commit, so nothing was saved to Git history.",
-};
-/** What to tell a reviewer about the Git commit an accept made, as akm reports it; empty when akm reported none. */
-export function commitOutcome(value: unknown): string {
+/** What to say when an accept was not saved to Git history although it should have been; "" otherwise. */
+export function commitFailure(value: unknown): string {
   const commit = record(value);
-  if (commit.committed === true && typeof commit.sha === "string")
-    return `Saved to Git history as ${commit.sha.slice(0, 8)}.`;
-  if (commit.committed !== false) return "";
-  if (commit.reason === "failed")
-    return `Not saved to Git history: the commit failed (${text(commit.error, "no error given")}).`;
-  return noCommitSaid[String(commit.reason)] ?? `Not saved to Git history (${text(commit.reason, "no reason given")}).`;
+  return commit.committed === false && commit.reason === "failed"
+    ? `Not saved to Git history: ${text(commit.error, "the commit failed")}.`
+    : "";
 }
-/** The distinct commit outcomes of a batch accept, one sentence each. */
-export function batchCommitOutcome(result: { results?: Array<{ ok: boolean; commit?: unknown }> }): string {
-  return [...new Set((result.results ?? []).filter((r) => r.ok).map((r) => commitOutcome(r.commit)))]
-    .filter(Boolean)
-    .join(" ");
+/** What a reviewer has to know about accepted changes beyond that they were accepted, each said once. */
+export function acceptWarnings(receipts: unknown[]): string[] {
+  const said = receipts.map(record).flatMap((receipt) => {
+    const warnings = Array.isArray(receipt.warnings) ? receipt.warnings.map((warning) => text(warning, "")) : [];
+    return [...warnings, commitFailure(receipt.commit)];
+  });
+  return [...new Set(said.filter(Boolean))];
 }
-/** "1 finding", "2 findings". */
-export function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
+/** What each status is called. */
+export const changeStatus = (status: string): string =>
+  ({ pending: "Waiting", accepted: "Accepted", rejected: "Rejected", reverted: "Reverted" })[status] ?? status;
 /** The text cut to `max` characters with an ellipsis when it is longer. */
 export function clip(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
@@ -91,7 +139,7 @@ export function clip(value: string, max: number): string {
 
 /** What a decision attempt came to: nothing written, or written (with the refresh that followed, which may have failed). */
 export type DecisionOutcome<T> =
-  | { status: "failed"; error: string }
+  | { status: "failed"; error: unknown }
   | { status: "decided"; result: T; refreshError?: string };
 
 /**
@@ -106,8 +154,8 @@ export async function settleDecision<T>(
   let result: T;
   try {
     result = await write();
-  } catch (e) {
-    return { status: "failed", error: errorMessage(e) };
+  } catch (error) {
+    return { status: "failed", error };
   }
   try {
     await refresh(result);
@@ -175,7 +223,7 @@ export function queueState(queue: Pick<ProposalQueue, "proposals" | "totalCount"
 /** What a batch left: the ids it decided, the failures with their reasons, and the selection that remains (the failures). */
 export interface BatchOutcome {
   done: string[];
-  failed: Array<{ id: string; ref?: string; error: string; code?: string }>;
+  failed: Array<{ id: string; error: string; code?: string }>;
   selected: string[];
 }
 /** An id the result does not mention was not reported decided, so it stays selected as a failure. */
@@ -190,11 +238,9 @@ export function batchOutcome(
     const r = byId.get(id);
     if (r?.ok) done.push(id);
     else {
-      const ref = record(r).ref;
       failed.push({
         id,
-        ...(typeof ref === "string" && ref ? { ref } : {}),
-        error: r?.error ?? "The result did not report this proposal.",
+        error: r?.error ?? "akm did not report a result for this change.",
         ...(r?.code ? { code: r.code } : {}),
       });
     }
@@ -202,31 +248,6 @@ export function batchOutcome(
   return { done, failed, selected: failed.map((f) => f.id) };
 }
 
-/** How long ago, in the largest whole unit ("3 days", "5 hours", "just now"); "Not recorded" without a usable date. */
-export function relativeAge(value: unknown, now = Date.now()): string {
-  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
-  if (Number.isNaN(at)) return "Not recorded";
-  const minutes = Math.max(0, Math.floor((now - at) / 60000));
-  const unit = (n: number, name: string) => `${n} ${name}${n === 1 ? "" : "s"}`;
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return unit(minutes, "minute");
-  if (minutes < 1440) return unit(Math.floor(minutes / 60), "hour");
-  if (minutes < 43200) return unit(Math.floor(minutes / 1440), "day");
-  return unit(Math.floor(minutes / 43200), "month");
-}
-
-/** The one-line toast and last-decision text for a decision. */
-export function decisionVerb(action: string): string {
-  return { accept: "Accepted", reject: "Rejected", revert: "Reverted", reopen: "Reopened" }[action] ?? "Decided";
-}
-
-/** What the reviewer decided last in this session, kept so Undo… and Reopen… stay reachable after the queue moves on. */
-export interface LastDecision {
-  action: string;
-  id: string;
-  ref: string;
-  title: string;
-  revertable: boolean;
-  /** What an accept saved to Git history, when it did. */
-  commit?: string;
-}
+/** How a toast names what was done: "restore laptop accepted". */
+export const decided = { accept: "accepted", reject: "rejected", revert: "reverted", reopen: "waiting again" };
+export type Decision = keyof typeof decided;

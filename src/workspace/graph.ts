@@ -5,6 +5,7 @@
 /** The whole library as a graph: every indexed asset, every declared link between them, and how each is used. */
 
 import fs from "node:fs";
+import { entryTitle } from "../core/asset/index-document";
 import { loadConfig } from "../core/config/config";
 import { ConfigError } from "../core/errors";
 import { applyEntryFilters } from "../indexer/search/db-search";
@@ -20,7 +21,7 @@ import {
   countUseByRef,
   usageRetentionSince,
 } from "../storage/repositories/usage-events-repository";
-import { withReadonlyStateDb } from "./readers";
+import { withReadonlyStateDb } from "../storage/state-db";
 
 /** Types never drawn: protected files and session logs, as `assets.related` leaves them out. */
 const HIDDEN_TYPES = ["secret", "env", "session"];
@@ -37,7 +38,7 @@ export function classifyAssetUse(lastShownAt: string | null, modifiedAt: string 
 
 /**
  * Every asset of the enabled bundles and the declared links between them, in column form: node `i` is `nodes.ref[i]`,
- * and its type, bundle and belief state are indexes into `types`, `bundles` (largest first) and `beliefs` (-1: no state
+ * called `nodes.title[i]` (`null` when it gives itself no title), and its type, bundle and belief state are indexes into `types`, `bundles` (largest first) and `beliefs` (-1: no state
  * recorded). `shows`, `lastShownAt` and the feedback counts `positive` and `negative` are read live from the
  * user-attributed usage events within retention (`use` and `feedback` are `null` when the store could not be read, and the counts are then zeros, not measurements); `modifiedAt` is the file's modification time. A link joins two
  * nodes by index and names its kind by index into `kinds`. `nodes.tags[i]` indexes `tags`, the asset's own frontmatter
@@ -76,6 +77,7 @@ function emptyGraph() {
     tags: [] as string[],
     nodes: {
       ref: [] as string[],
+      title: [] as Array<string | null>,
       type: [] as number[],
       bundle: [] as number[],
       belief: [] as number[],
@@ -133,6 +135,7 @@ async function readGraph() {
     result.bundles.push(...[...perBundle.keys()].sort((x, y) => perBundle.get(y)! - perBundle.get(x)!));
     const bundleAt = new Map(result.bundles.map((bundle, i) => [bundle, i]));
     const since = usageRetentionSince();
+    // Without a state.db these stay null: the assets are here, so zeros would say that nobody used them.
     const use = withReadonlyStateDb((state) => countUseByRef(state, since), null);
     const feedback = withReadonlyStateDb(
       (state) =>
@@ -148,6 +151,7 @@ async function readGraph() {
     for (const row of rows) {
       const counts = use?.get(row.itemRef);
       result.nodes.ref.push(row.itemRef);
+      result.nodes.title.push(entryTitle(row.entry) ?? null);
       result.nodes.type.push(typeCode(row.entry.type));
       result.nodes.bundle.push(bundleAt.get(row.bundleId)!);
       result.nodes.belief.push(row.entry.beliefState ? beliefCode(row.entry.beliefState) : -1);

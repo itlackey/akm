@@ -6,613 +6,337 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, apiState, appHref, date } from "./client";
-  import BackupsPrune from "./BackupsPrune.svelte";
+  import { innerHeight } from "svelte/reactivity/window";
+  import Attention from "./Attention.svelte";
+  import { runsHref } from "./activity-address";
+  import { appHref, title } from "./client";
   import Icon from "./Icon.svelte";
-  import { homeConcerns, homeCoverage, pruneSummary, taskOutcomes } from "./home-model";
-  import { refreshContext, workspace } from "./state/workspace.svelte";
-  import type { ActivityOverview, ActivityPulse } from "./activity-types";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import Notice from "./ui/Notice.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Time from "./ui/Time.svelte";
+  import { rowLinks } from "./ui/row-links";
+  import { duration, number, plural } from "./format";
+  import { healthProblems, notRun } from "./health-model";
+  import { conceptLocation } from "./review-model";
+  import Outcome from "./Outcome.svelte";
+  import { OUTCOME_LABEL, type RunRow } from "./run-model";
+  import { forget, knownState, reread } from "./state/answers";
+  import { readHealth } from "./state/health.svelte";
+  import { readRuns } from "./state/runs.svelte";
+  import { workspace } from "./state/workspace.svelte";
+  import type { ActivityHealth } from "./activity-types";
+  import type { ProposalQueue } from "./types";
 
-  let data = $state<ActivityOverview | null>(null);
-  let pulse = $state<ActivityPulse | null>(null);
-  let pulseNote = $state("");
+  /** As many of each as fit one window together. */
+  const CHANGES = 10;
+  const CONCERNS = 6;
+  /** One run's row, and what stands above the first and below the last. */
+  const ROW = 38,
+    AROUND = 160;
+
+  let health = $state.raw<ActivityHealth | null>(null);
+  let runs = $state.raw<RunRow[] | null>(null);
+  let queue = $state<ProposalQueue | null>(null);
   let loading = $state(false);
-  let refreshedAt = $state("");
-  let error = $state("");
-  let pruned = $state("");
+  let loaded = $state(false),
+    checksRead = $state(false);
+  /** When the checks were last read; "" when they could not be. */
+  let checkedAt = $state("");
+  let error = $state<unknown>(null);
   let generation = 0;
   let checkButton = $state<HTMLButtonElement>();
 
-  const concerns = $derived(homeConcerns(data));
-  const coverage = $derived(homeCoverage(data, pulse));
-  const outcomes = $derived(taskOutcomes(data, pulse));
-  const checks = $derived([...(data?.health?.hardChecks ?? []), ...(data?.health?.advisories ?? [])]);
-  const passing = $derived(checks.filter((check) => check.status === "pass").length);
-  const unknown = $derived(checks.filter((check) => check.status === "unknown").length);
-  async function load() {
+  const problems = $derived(healthProblems(health, runs));
+  /** What of the page could not be read. While anything is here, Home does not say that all is well. */
+  const missing = $derived([...(queue ? [] : ["suggested changes"]), ...(runs ? [] : ["runs"])]);
+  const waiting = $derived(notRun(health));
+  /** The list of runs is as long as the window has room for. */
+  const shownRuns = $derived(Math.max(8, Math.floor(((innerHeight.current ?? 0) - AROUND) / ROW)));
+  /** How the week's runs ended, in the order of the bar. */
+  const outcomes = $derived(
+    (["completed", "failed", "running", "waiting", "unknown"] as const)
+      .map((outcome) => ({ outcome, count: runs?.filter((run) => run.outcome === outcome).length ?? 0 }))
+      .filter(({ count }) => count),
+  );
+  /** `quiet`: an answer changed behind the page, which stays as it is until the new ones are here. */
+  async function load(quiet = false) {
     const mine = ++generation;
-    loading = true;
-    error = "";
-    const [overview, weekly] = await Promise.allSettled([
-      api("/overview", { metricsSince: "7d" }),
-      apiState("/overview/pulse"),
-      refreshContext(),
+    if (!quiet) {
+      loading = true;
+      error = null;
+    }
+    // The checks take the longest, so what else the page shows does not wait for them.
+    const [recent, changes] = await Promise.allSettled([
+      readRuns("7d"),
+      knownState("/proposals", { status: "pending", limit: String(CHANGES) }),
     ]);
     if (mine !== generation) return;
-    data = overview.status === "fulfilled" ? overview.value : null;
-    pulse = weekly.status === "fulfilled" ? weekly.value : null;
-    pulseNote = weekly.status === "rejected" && weekly.reason instanceof Error ? weekly.reason.message : "";
-    if (overview.status === "rejected")
-      error = overview.reason instanceof Error ? overview.reason.message : "Could not load the overview.";
-    refreshedAt = new Date().toISOString();
+    runs = recent.status === "fulfilled" ? recent.value.rows : null;
+    queue = changes.status === "fulfilled" ? changes.value : null;
+    workspace.pendingCount = queue?.fullCount ?? null;
+    loaded = true;
+    const [checks] = await Promise.allSettled([readHealth()]);
+    if (mine !== generation) return;
+    health = checks.status === "fulfilled" ? checks.value : null;
+    error = checks.status === "rejected" ? checks.reason : null;
+    checkedAt = health ? new Date().toISOString() : "";
+    checksRead = true;
     loading = false;
   }
   /** A retry button may be gone once the snapshot loads, so focus goes to the refresh control first, not to the page. */
   function retry() {
-    if (loading) return;
     checkButton?.focus();
+    check();
+  }
+  function check() {
+    forget();
     void load();
   }
+  reread(() => load(true));
   onMount(() => {
     void load();
     return () => generation++;
   });
 </script>
 
-<div class="home-page" aria-busy={loading}>
-  <div class="home-heading">
-    <div>
-      <h1>Overview</h1>
-      <!-- A live region: the start and the end of a refresh are heard, not only repainted. -->
-      <p class="muted small" role="status">
-        {loading
-          ? "Refreshing your snapshot…"
-          : refreshedAt
-            ? `Snapshot refreshed ${date(refreshedAt)}`
-            : "Loading your snapshot…"}
-      </p>
-    </div>
-    <!-- Busy, not disabled: a disabled button drops keyboard focus to the page. -->
-    <button
-      class="btn-secondary"
-      bind:this={checkButton}
-      aria-disabled={loading}
-      onclick={() => !loading && load()}
-      aria-describedby="home-probe-help"
-      ><Icon name="refresh" size={16} />{loading ? "Checking…" : "Check health"}</button
-    >
-  </div>
-  <span id="home-probe-help" class="sr-only"
-    >Refreshes local diagnostics and recorded activity. Network checks are available in Health details.</span
+{#snippet checked()}
+  <span class="checked" role="status"
+    >{#if loading}Checking…{:else if checkedAt}Checked <Time value={checkedAt} />{/if}</span
   >
-  {#if error}<div class="notice notice-fail" role="alert">
-      <p>{error}</p>
-      <button class="btn-secondary" aria-disabled={loading} onclick={retry}>Retry overview</button>
-    </div>{/if}
+  <!-- Busy, not disabled: a disabled button drops keyboard focus to the page. -->
+  <button
+    class="btn-quiet icon-button"
+    bind:this={checkButton}
+    aria-label="Check health"
+    aria-disabled={loading}
+    onclick={check}
+    title="Check health. The connections are tested in Activity, Health."><Icon name="refresh" /></button
+  >
+{/snippet}
 
-  <!-- Once loaded, the snapshot stays on screen while it refreshes, so the page does not blank and focus is kept. -->
-  {#if !loading || refreshedAt}
-    <div class="home-columns">
-      <section class="home-attention" aria-labelledby="home-attention-title">
-        {#if workspace.unconfigured}
-          <div class="home-setup">
-            <h2 id="home-attention-title">Set up akm on this computer</h2>
-            <p>
-              Create your library, connect the agents you use, and check that they can reach it. It takes about two
-              minutes, and nothing runs until you press a button.
-            </p>
-            <a class="btn" href={appHref("/setup")}>Start setup<Icon name="arrow-right" size={16} /></a>
-          </div>
-        {:else}
-          <div class="home-section-title">
-            <h2 id="home-attention-title">Needs attention</h2>
-            {#if concerns.length}<span class="home-count"
-                >{concerns.length}<span class="sr-only"
-                  >{` ${concerns.length === 1 ? "item needs" : "items need"} attention`}</span
-                ></span
-              >{/if}
-          </div>
-          {#if pruned}<p class="home-pruned muted small" role="status">Removed {pruned}.</p>{/if}
-          {#if concerns.length}
-            <ul class="home-concerns">
-              {#each concerns.slice(0, 4) as item}
-                <li>
-                  <span
-                    role="img"
-                    class="home-signal"
-                    class:failure={item.tone === "fail"}
-                    aria-label={item.tone === "fail" ? "Failure" : "Warning"}
-                    ><Icon name={item.tone === "fail" ? "alert" : "warning"} size={18} /></span
+<div class="home-page" aria-busy={loading}>
+  <PageHeader title="Home" titleHidden />
+  <!-- Once loaded, the page stays on screen while it refreshes, so the page does not blank and focus is kept. -->
+  {#if !loaded}<Loading label="Loading…" rows={8} />{:else if checksRead && !health && !runs && !queue}<ErrorBlock
+      title="Home could not load"
+      {error}
+      {retry}
+    />{:else}
+    {#if error}<ErrorBlock title={queue ? "akm's health could not load" : "Home could not load"} {error} {retry} />
+    {:else if missing.length}<Notice tone="warn" title="Some of this page could not load">
+        <p>Missing: {missing.join(", ")}.</p>
+        <button class="btn-secondary" aria-disabled={loading} onclick={retry}>Try again</button>
+      </Notice>{/if}
+    <div class="columns">
+      <div class="todo">
+        {#if queue?.fullCount}
+          <section aria-labelledby="home-review-title">
+            <div class="section-head">
+              <h2 id="home-review-title">{plural(queue.fullCount, "suggested change")} to review</h2>
+              <a class="btn" href={appHref("/review")}
+                ><span>Review<span class="sr-only-phone">&nbsp;changes</span></span></a
+              >
+            </div>
+            <ul class="row-list changes" {@attach rowLinks}>
+              {#each queue.proposals as change (change.id)}<li>
+                  <a href={appHref(`/review/${encodeURIComponent(change.id)}`)} title={change.ref}>{title(change)}</a>
+                  <span class="where"
+                    >{change.isRetire ? "Archives the asset" : conceptLocation(change.ref, change.type)}</span
                   >
-                  <div class="home-concern-copy">
-                    <h3>{item.title}</h3>
-                    <p>{item.description}</p>
-                    {#if item.key === "data-dir-usage"}<BackupsPrune
-                        onDone={(result) => {
-                          pruned = pruneSummary(result);
-                          void load();
-                        }}
-                      />{/if}
-                  </div>
-                  <a
-                    href={appHref(item.href)}
-                    class="home-detail-link"
-                    aria-label={`${item.action}: ${item.title}, in ${item.destination}`}
-                    >{item.action}<Icon name="external" size={16} /></a
-                  >
-                </li>
-              {/each}
+                  <Time value={change.waitingSince} />
+                </li>{/each}
             </ul>
-            {#if concerns.length > 4}<a class="home-more" href={appHref("/activity/overview")}
-                >View all health checks and activity <Icon name="arrow-right" size={16} /></a
-              >{/if}
-          {:else}<div class="home-empty">
-              <Icon name={coverage.length ? "warning" : "check"} size={24} />
-              <h3>{coverage.length ? "Some checks are unavailable" : "No issues in the available records"}</h3>
-              <p>
-                {coverage.length
-                  ? "Missing measurements are not an all-clear."
-                  : unknown
-                    ? `${unknown} checks have no result yet. Open health details to review coverage.`
-                    : "Nothing needs attention in this snapshot."}
-              </p>
-              <a href={appHref("/activity/overview")}>View health details <Icon name="arrow-right" size={16} /></a>
-            </div>{/if}
-          {#if coverage.length}<div class="home-coverage" role="status">
-              <strong>Incomplete snapshot</strong>
-              <p>Unavailable: {coverage.join(", ")}.{pulseNote ? ` ${pulseNote}` : ""}</p>
-              {#if !error}<button class="btn-quiet" aria-disabled={loading} onclick={retry}>Retry snapshot</button>{/if}
-            </div>{/if}
+          </section>
         {/if}
-      </section>
-      <aside class="home-sidebar">
-        <h2>Quick actions</h2>
-        <nav class="home-shortcuts" aria-label="Quick actions">
-          <a href={appHref("/library/search")}
-            ><Icon name="search" />Find an asset<Icon name="chevron-right" size={16} /></a
-          >
-          <a href={appHref("/library/files?" + new URLSearchParams({ bundle: workspace.defaultWriteTarget, path: "" }))}
-            ><Icon name="plus" />Create in Files<Icon name="chevron-right" size={16} /></a
-          >
-          <a href={appHref("/settings/bundles")}
-            ><Icon name="folder" />Manage bundles<Icon name="chevron-right" size={16} /></a
-          >
-        </nav>
-        <div class="home-glance">
-          <h3>At a glance</h3>
-          <dl>
-            <div>
-              <dt>Passing checks</dt>
-              <dd>{data?.health ? `${passing} of ${checks.length}` : "Unavailable"}</dd>
+        {#if !checksRead}<section aria-labelledby="home-checking-title">
+            <div class="section-head"><h2 id="home-checking-title">Checking your library…</h2></div>
+            <Loading label="Checking your library…" rows={4} />
+          </section>
+        {:else if problems.length}<Attention {problems} limit={CONCERNS} onchange={load} actions={checked} />
+        {:else if !error && !missing.length}
+          <section aria-labelledby="home-clear-title">
+            <div class="section-head">
+              <h2 id="home-clear-title">Nothing needs attention</h2>
+              {@render checked()}
             </div>
-            <div>
-              <dt>Not measured</dt>
-              <dd>{data?.health ? unknown : "Unavailable"}</dd>
+            {#if waiting}<p class="muted">
+                {plural(waiting, "check has", "checks have")} not run yet.
+                <a href={appHref("/activity/health")}>Run all checks</a>
+              </p>{/if}
+          </section>
+        {:else}{@render checked()}{/if}
+      </div>
+      {#if runs}<section aria-labelledby="home-runs-title">
+          <div class="section-head">
+            <h2 id="home-runs-title">
+              {runs.length ? `${plural(runs.length, "run")} this week` : "No runs this week"}
+            </h2>
+            <a href={appHref("/activity/runs")}>All runs</a>
+          </div>
+          {#if runs.length}
+            <div class="bar" aria-hidden="true">
+              {#each outcomes as { outcome, count } (outcome)}<span data-outcome={outcome} style:flex-grow={count}
+                ></span>{/each}
             </div>
-            <div>
-              <dt>Enabled bundles</dt>
-              <dd>
-                {workspace.bundlesReady
-                  ? `${workspace.bundles.filter((bundle) => bundle.enabled).length} of ${workspace.bundles.length}`
-                  : "Unavailable"}
-              </dd>
-            </div>
-          </dl>
-          <a href={appHref("/activity/overview")} class="home-health-link"
-            >Health details <Icon name="arrow-right" size={16} /></a
-          >
-        </div>
-      </aside>
-    </div>
-    <div class="home-bottom">
-      <section aria-labelledby="home-runs-title">
-        <div class="home-section-title">
-          <h2 id="home-runs-title">Task runs this week</h2>
-          <a href={appHref("/activity/overview?view=runs&window=7d")} class="home-detail-link"
-            >All activity<Icon name="external" size={16} /></a
-          >
-        </div>
-        {#if outcomes && outcomes.total > 0}
-          <figure class="home-runs">
-            <figcaption class="home-run-totals">
-              <span><strong>{outcomes.completed.toLocaleString()}</strong> completed</span><span
-                ><strong>{outcomes.failed.toLocaleString()}</strong> failed</span
-              >{#if outcomes.other}<span><strong>{outcomes.other.toLocaleString()}</strong> other outcomes</span>{/if}
-            </figcaption>
-            <div
-              class="home-run-bar"
-              role="img"
-              aria-label={`${outcomes.completed} completed, ${outcomes.failed} failed, ${outcomes.other} other outcomes. ${outcomes.total} task runs recorded in the past seven days.`}
-            >
-              {#if outcomes.completed}<span class="completed" style:flex={outcomes.completed}
-                ></span>{/if}{#if outcomes.failed}<span class="failed" style:flex={outcomes.failed}
-                ></span>{/if}{#if outcomes.other}<span class="other" style:flex={outcomes.other}></span>{/if}
-            </div>
-            <div class="home-run-legend">
-              <span><i class="completed" aria-hidden="true"></i>Completed</span><span
-                ><i class="failed" aria-hidden="true"></i>Failed</span
-              >{#if outcomes.other}<span><i class="other" aria-hidden="true"></i>Other / unfinished</span>{/if}
-            </div>
-            <p class="muted small">{outcomes.total.toLocaleString()} recorded task runs · Past 7 days</p>
-          </figure>
-        {:else}<p class="home-no-runs">
-            {outcomes
-              ? "No task runs recorded in the past 7 days."
-              : "Task outcomes are unavailable. This is not a zero count."}
-          </p>{/if}
-      </section>
-      <section class="home-review" aria-labelledby="home-review-title">
-        <span class="home-kicker">Ready for your review</span>
-        <h2 id="home-review-title">
-          {workspace.pendingCount === null
-            ? "Review queue unavailable"
-            : workspace.pendingCount === 0
-              ? "No proposals waiting"
-              : `${workspace.pendingCount.toLocaleString()} proposed ${workspace.pendingCount === 1 ? "change" : "changes"}`}
-        </h2>
-        <p>
-          {workspace.pendingCount === null
-            ? "Open Review to check the queue."
-            : workspace.pendingCount === 0
-              ? "New suggestions will appear here."
-              : "Review suggested updates to your knowledge."}
-        </p>
-        <a class:btn-secondary={!workspace.pendingCount} class="btn" href={appHref("/review")}
-          >{workspace.pendingCount ? "Review proposals" : "Open Review"}<Icon name="arrow-right" size={16} /></a
-        >
-      </section>
+            <ul class="plain legend">
+              {#each outcomes as { outcome, count } (outcome)}<li>
+                  <a href={appHref(runsHref({ result: outcome }))}
+                    ><i data-outcome={outcome}></i>{number(count)} {OUTCOME_LABEL[outcome].toLowerCase()}</a
+                  >
+                </li>{/each}
+            </ul>
+            <ul class="row-list runs" {@attach rowLinks}>
+              {#each runs.slice(0, shownRuns) as run (run.key)}<li>
+                  <a href={appHref(run.href)}>{run.name}</a>
+                  <span><Outcome outcome={run.outcome} /></span>
+                  <span class="took num">{run.durationMs === null ? "" : duration(run.durationMs)}</span>
+                  <Time value={run.startedAt} />
+                </li>{/each}
+            </ul>{/if}
+        </section>{/if}
     </div>
   {/if}
 </div>
 
 <style>
-  .home-page {
-    max-width: 1160px;
-    margin: 0 auto;
-    padding: var(--space-2) 0 var(--space-5);
-  }
-  .home-page :is(h2, h3, p, figure) {
+  .home-page section,
+  .todo > :global(section) {
     margin: 0;
   }
-  .home-page section {
-    margin: 0;
-  }
-  .home-page h2 {
-    font-size: var(--text-l);
-    line-height: 1.4;
-    letter-spacing: -0.015em;
-  }
-  .home-page h3 {
-    font-size: var(--text-m);
-    line-height: 1.45;
-    font-weight: 600;
-    letter-spacing: 0;
-  }
-  .home-setup {
+  .columns {
     display: grid;
-    gap: var(--space-4);
-    justify-items: start;
-    padding: var(--space-2) 0;
+    gap: var(--space-6) var(--space-7);
   }
-  .home-setup p {
-    max-width: 60ch;
-    line-height: 1.6;
-  }
-  .home-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    flex-wrap: wrap;
-    margin-bottom: var(--space-6);
-  }
-  .home-heading p {
-    margin-top: var(--space-2);
-  }
-  .home-columns {
+  .todo {
     display: grid;
-    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
-    gap: var(--space-6);
+    align-content: start;
+    gap: var(--space-6) var(--space-7);
+    min-inline-size: 0;
   }
-  .home-attention {
-    padding: var(--space-5);
-    border-radius: var(--radius-large);
-    background: var(--surface);
-    align-self: start;
-  }
-  .home-section-title {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    margin-bottom: var(--space-4);
-  }
-  .home-pruned {
-    margin-bottom: var(--space-4);
-  }
-  .home-count {
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    background: var(--surface-2);
-    padding: 2px 7px;
-    border-radius: 5px;
-  }
-  .home-concerns {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-  }
-  .home-concerns li {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) auto;
-    gap: var(--space-3);
-    align-items: start;
-    padding: var(--space-5) 0;
-    border-top: 1px solid var(--border);
-  }
-  .home-concerns li:last-child {
-    padding-bottom: var(--space-2);
-  }
-  .home-concern-copy p {
-    font-size: var(--text-xs);
-    line-height: 1.55;
+  .checked {
+    margin-inline-start: auto;
     color: var(--muted);
-    margin-top: 6px;
+    font-size: var(--text-xs);
+  }
+  .changes li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 14rem) 7rem;
+    gap: var(--space-1) var(--space-4);
+  }
+  .runs li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5.5rem 5rem 7.5rem;
+    gap: var(--space-1) var(--space-3);
+  }
+  .row-list a {
     overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
+  }
+  .changes a::first-letter {
+    text-transform: uppercase;
+  }
+  .where,
+  .took,
+  .row-list :global(time) {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .row-list :global(time) {
+    text-align: end;
+  }
+  .bar {
+    display: flex;
+    gap: 2px;
+    block-size: var(--space-2);
     overflow: hidden;
+    border-radius: var(--radius-xs);
   }
-  .home-signal {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    color: var(--warn);
-    background: var(--warn-bg);
+  .bar span {
+    min-inline-size: var(--space-1);
   }
-  .home-signal.failure {
-    color: var(--fail);
-    background: var(--fail-bg);
-  }
-  .home-detail-link,
-  .home-more,
-  .home-health-link {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 32px;
-    text-decoration: none;
-    color: var(--text);
-    font-size: var(--text-xs);
-    font-weight: 550;
-  }
-  .home-detail-link {
-    white-space: nowrap;
-    padding: var(--space-1) 0;
-  }
-  .home-page a:hover {
-    color: var(--link);
-    text-decoration: underline;
-  }
-  .home-more {
-    margin-top: 20px;
-  }
-  .home-shortcuts {
-    display: grid;
-    gap: var(--space-1);
-    margin-top: var(--space-4);
-  }
-  .home-shortcuts a {
+  .legend {
     display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-2);
-    min-height: 48px;
-    color: var(--text);
-    text-decoration: none;
-    border-radius: var(--radius);
-  }
-  .home-shortcuts a:hover {
-    background: var(--surface-2);
-  }
-  .home-shortcuts a :global(svg:last-child) {
-    margin-left: auto;
-    color: var(--muted);
-  }
-  .home-glance {
-    border-top: 1px solid var(--border);
-    padding-top: var(--space-5);
-    margin-top: var(--space-5);
-  }
-  .home-glance dl {
-    display: grid;
-    gap: var(--space-4);
-    margin: 20px 0 var(--space-3);
-    font-size: var(--text-xs);
-  }
-  .home-glance dl div {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-4);
-  }
-  .home-glance dt {
-    font-weight: 400;
-  }
-  .home-glance dd {
-    margin: 0;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    color: var(--muted);
-  }
-  .home-bottom {
-    display: grid;
-    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-    gap: var(--space-6);
-    margin-top: 40px;
-  }
-  .home-review {
-    border-left: 1px solid var(--border);
-    padding: var(--space-2) 0 var(--space-2) var(--space-6);
-    display: flex;
-    align-items: flex-start;
-    flex-direction: column;
-    gap: var(--space-3);
-    justify-content: center;
-  }
-  .home-kicker {
-    font-size: var(--text-2xs);
-    color: var(--muted);
-  }
-  .home-review p {
-    color: var(--muted);
-    font-size: var(--text-xs);
-    max-width: 30ch;
-  }
-  .home-review a.btn {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin-top: var(--space-1);
-    text-decoration: none;
-  }
-  .home-review a.btn:not(.btn-secondary):hover {
-    color: var(--on-accent);
-  }
-  .home-runs {
-    padding-top: var(--space-3);
-  }
-  .home-run-totals {
-    display: flex;
-    gap: 20px;
     flex-wrap: wrap;
-    font-size: var(--text-xs);
-    color: var(--muted);
+    gap: 0 var(--space-4);
+    padding-block: var(--space-2) var(--space-3);
+    & a {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-block-size: var(--target-min);
+      color: var(--muted);
+      text-decoration: none;
+      &:hover {
+        color: var(--text);
+        text-decoration: underline;
+      }
+    }
+    & i {
+      inline-size: var(--space-2);
+      block-size: var(--space-2);
+      border-radius: 2px;
+    }
   }
-  .home-run-totals strong {
-    font-size: var(--text-heading);
-    letter-spacing: -0.02em;
-    font-weight: 600;
-    color: var(--text);
-    margin-right: var(--space-1);
-    font-variant-numeric: tabular-nums;
+  [data-outcome] {
+    background: var(--border-strong);
   }
-  .home-run-bar {
-    display: flex;
-    gap: var(--space-1);
-    height: 28px;
-    border-radius: 5px;
-    overflow: hidden;
-    margin: 20px 0 var(--space-4);
-    background: var(--surface-2);
-  }
-  .home-runs .completed {
+  [data-outcome="completed"] {
     background: var(--ok);
   }
-  .home-runs .failed {
+  [data-outcome="failed"] {
     background: var(--fail);
   }
-  .home-runs .other {
-    background: var(--faint);
+  [data-outcome="running"] {
+    background: var(--link);
   }
-  .home-run-legend {
-    display: flex;
-    gap: var(--space-4);
-    flex-wrap: wrap;
-    font-size: var(--text-2xs);
-    color: var(--muted);
-    margin-bottom: var(--space-3);
-  }
-  .home-run-legend span {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .home-run-legend i {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-  }
-  .home-no-runs {
-    color: var(--muted);
-    font-size: var(--text-s);
-    padding: var(--space-5) 0;
-    max-width: 46ch;
-  }
-  .home-empty {
-    padding: var(--space-5) 0;
-  }
-  .home-empty > :global(svg) {
-    color: var(--muted);
-    margin-bottom: var(--space-3);
-  }
-  .home-empty p {
-    font-size: var(--text-s);
-    color: var(--muted);
-    margin: var(--space-2) 0 var(--space-4);
-    max-width: 48ch;
-  }
-  .home-empty a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 32px;
-    font-size: var(--text-s);
-  }
-  .home-coverage {
-    padding-top: 20px;
-    border-top: 1px solid var(--border);
-    margin-top: 20px;
-    font-size: var(--text-xs);
-  }
-  .home-coverage p {
-    color: var(--muted);
-    margin-top: var(--space-1);
-  }
-  .home-coverage button {
-    margin-top: var(--space-2);
-  }
-  @media (max-width: 1050px) {
-    .home-concerns li {
-      grid-template-columns: 32px minmax(0, 1fr);
+  /* What waits for the person, beside what akm did. On a large screen each of the three is a column. */
+  @container page (width >= 60rem) {
+    .columns {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 6fr);
     }
-    .home-concerns .home-detail-link {
-      grid-column: 2;
-      justify-self: start;
+    .runs li {
+      grid-template-columns: minmax(0, 1fr) 5.5rem 6.5rem;
     }
-    .home-columns {
-      grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-      gap: var(--space-5);
+    .runs .took {
+      display: none;
     }
   }
-  @media (max-width: 700px) {
-    .home-columns,
-    .home-bottom {
-      grid-template-columns: 1fr;
-      gap: var(--space-6);
+  @container page (width >= 100rem) {
+    .columns {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
     }
-    .home-heading {
-      align-items: flex-start;
+    .todo {
+      grid-template-columns: repeat(auto-fit, minmax(28rem, 1fr));
     }
-    .home-attention {
-      padding: 20px;
+    .changes li {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 11rem) 6rem;
     }
-    .home-review {
-      padding: var(--space-5) 0 0;
-      border-left: 0;
-      border-top: 1px solid var(--border);
+    .runs li {
+      grid-template-columns: minmax(0, 1fr) 5.5rem 5rem 7.5rem;
     }
-    .home-bottom {
-      margin-top: var(--space-6);
+    .runs .took {
+      display: inline;
     }
-    .home-heading p {
-      font-size: var(--text-2xs);
+  }
+  @media (width < 48rem) {
+    .changes li {
+      grid-template-columns: minmax(0, 1fr) auto;
+      & a {
+        grid-column: 1 / -1;
+      }
     }
-    .home-section-title {
-      gap: var(--space-2);
+    .runs li {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .runs .took {
+      display: none;
+    }
+    .runs :global(time) {
+      text-align: start;
+    }
+    .runs li:nth-child(n + 9) {
+      display: none;
     }
   }
 </style>

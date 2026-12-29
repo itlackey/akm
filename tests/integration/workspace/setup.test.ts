@@ -9,12 +9,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { akmExtract, resolveStandaloneExtractPlan } from "../../../src/commands/improve/extract";
 import { loadConfig } from "../../../src/core/config/config";
-import { getConfigPath } from "../../../src/core/paths";
+import { getConfigPath, getDbPath, getStateDbPathInDataDir } from "../../../src/core/paths";
 import { _resetWarnOnceForTests, _setWarnSinkForTests } from "../../../src/core/warn";
 import { parseTaskSource } from "../../../src/tasks/source/parse-task-source";
 import { setup, tasks } from "../../../src/workspace";
 import { change } from "../../../src/workspace/config";
-import { withEnv } from "../../_helpers/sandbox";
+import { mockHomedir, withEnv } from "../../_helpers/sandbox";
 import { ctx, expectUsage, fakeCrontab, useSandbox, withUnavailableAkm } from "./workspace-behaviour-helpers";
 
 useSandbox();
@@ -60,6 +60,23 @@ describe("setup.apply", () => {
     const before = fs.readFileSync(getConfigPath(), "utf8");
     await setup.apply({ dir });
     expect(fs.readFileSync(getConfigPath(), "utf8")).toBe(before);
+  });
+
+  test("the library alone is indexed too, so every read has its database whatever the person skips", async () => {
+    await setup.apply({ dir: library() });
+    expect(fs.existsSync(getDbPath())).toBe(true);
+    expect(fs.existsSync(getStateDbPathInDataDir())).toBe(true);
+  });
+
+  test("a folder written with ~ is one in the home folder", async () => {
+    const home = mockHomedir();
+    try {
+      const after = (await setup.apply({ dir: "~/notes" })) as Detected;
+      expect(after.stashDir).toBe(path.join(home.dir, "notes"));
+      expect(fs.existsSync(path.join(home.dir, "notes", "knowledge"))).toBe(true);
+    } finally {
+      home.cleanup();
+    }
   });
 
   test("runs without CLI children or probes and keeps the explicit setup directory scoped to the call", async () => {
@@ -148,6 +165,33 @@ describe("setup.apply", () => {
       expect(savedConfig().improve.enabled).toBe(false);
       expect(tasks.list().tasks[0]?.enabled).toBe(true);
       expect(savedConfig().connections.default.apiKey).toBe("$LAB_KEY");
+    } finally {
+      cron.restore();
+    }
+  });
+
+  test("a connection given for learning takes the place of one that no longer exists, and a chosen one stays", async () => {
+    const cron = fakeCrontab();
+    try {
+      const given = { connection: { endpoint: "http://localhost:1234", model: "qwen" }, learning: { on: true } };
+      await setup.apply({ dir: library(), ...given });
+      change({ set: { "improve.connection": "lab" } });
+      // Nothing was given: the name in the config is not replaced.
+      await setup.apply({ dir: library(), learning: { on: true } });
+      expect(savedConfig().improve.connection).toBe("lab");
+      const after = await setup.apply({ dir: library(), ...given });
+      expect(savedConfig().improve.connection).toBe("default");
+      expect(after.modelCalls.description).toContain('connection "default"');
+
+      change({
+        set: {
+          "connections.lab.endpoint": "http://localhost:4321/v1",
+          "connections.lab.models.fast": "m",
+          "improve.connection": "lab",
+        },
+      });
+      await setup.apply({ dir: library(), ...given });
+      expect(savedConfig().improve.connection).toBe("lab");
     } finally {
       cron.restore();
     }

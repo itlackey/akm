@@ -18,8 +18,7 @@ import { isValueBearingType } from "../core/asset/asset-placement";
 import { parseBundleRef } from "../core/asset/asset-ref";
 import { readFrontmatter } from "../core/asset/frontmatter-edit";
 import { parseMarkdownToc, uniqueHeadingSlugs } from "../core/asset/markdown";
-import { markdownLinkTargets } from "../core/asset/markdown-link-targets";
-import { protectedTypeOf } from "../core/assets/files";
+import { isFileOrFileSymlink, protectedTypeOf } from "../core/assets/files";
 import { assetType } from "../core/assets/type";
 import { loadConfig } from "../core/config/config";
 import { defaultExcludedTypes } from "../core/config/schema/search";
@@ -39,11 +38,13 @@ import { countFeedbackBySignal, listFeedbackEventRows } from "../storage/reposit
 import { assetImprove } from "./asset-improve";
 import { bundleFileLocation, listBundleFiles } from "./bundle-files";
 import { bundleWriteBlockers, fileActions } from "./file-actions";
+import { relativeLinks } from "./links";
 import { capSide, clampLimit, DIFF_SIDE_MAX_CHARS, durableRefForPath, withReadonlyStateDb } from "./readers";
 
 export { ruleChoices } from "../commands/read/rules";
 export { copyEntry } from "./copy-entry";
 export { graph } from "./graph";
+export { links } from "./links";
 export { searchMisses } from "./misses";
 export { movedLinks, updateMovedLinks } from "./moved-links";
 
@@ -97,6 +98,7 @@ export async function search(input: SearchInput) {
     prefer,
     include,
     readOnly: true,
+    countAll: true,
   });
   return view ? { ...result, project: view } : result;
 }
@@ -200,28 +202,26 @@ export async function show(input: { ref: string }) {
   const bodyStart = readFrontmatter(shown.content || shown.template || shown.prompt || "").bodyStart;
   const headings = parseMarkdownToc(content).headings;
   const slugs = uniqueHeadingSlugs(headings);
+  const location = shown.path ? bundleFileLocation(shown.path) : null;
   const links: Record<string, string> = {};
+  const brokenLinks: string[] = [];
   if (shown.path && durableRef) {
     const shownDir = path.dirname(shown.path);
     const owner = parseBundleRef(durableRef).bundle;
     readUsableIndex((db) => {
-      for (const raw of markdownLinkTargets(content, false)) {
-        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(raw)) continue;
-        const [file, fragment] = raw.split("#", 2);
-        if (!file?.toLowerCase().endsWith(".md") || file.startsWith("/")) continue;
-        let decoded: string;
-        try {
-          decoded = decodeURIComponent(file);
-        } catch {
-          continue;
-        }
-        const id = getEntryIdByFilePath(db, path.resolve(shownDir, decoded));
+      for (const { raw, file, fragment } of relativeLinks(content)) {
+        const id = getEntryIdByFilePath(db, path.resolve(shownDir, file));
         const target = id === undefined ? undefined : getItemRefById(db, id);
         if (target && parseBundleRef(target).bundle === owner) links[raw] = target + (fragment ? `#${fragment}` : "");
+        else if (
+          location &&
+          !path.posix.join(location.parent, file).startsWith("..") &&
+          !isFileOrFileSymlink(path.resolve(shownDir, file))
+        )
+          brokenLinks.push(raw);
       }
     }, undefined);
   }
-  const location = shown.path ? bundleFileLocation(shown.path) : null;
   return {
     redacted: false as const,
     durableRef,
@@ -247,6 +247,7 @@ export async function show(input: { ref: string }) {
     feedback: feedbackFor(durableRef),
     feedbackRequireReason: loadConfig().feedback?.requireReason !== false,
     links,
+    brokenLinks,
     headings: headings.map((heading, i) => ({ ...heading, slug: slugs[i]! })),
   };
 }

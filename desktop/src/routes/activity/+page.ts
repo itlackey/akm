@@ -5,4 +5,4 @@
 import { redirect } from "@sveltejs/kit";
 import { appHref } from "../../lib/client";
 
-export const load = () => redirect(307, appHref("/activity/overview"));
+export const load = () => redirect(307, appHref("/activity/health"));

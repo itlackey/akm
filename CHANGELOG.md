@@ -6,12 +6,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The workspace SDK reports what Desktop's new pages show. `assets.links` lists the links in an asset's text, both ways. `activity.improveRuns` lists the improve runs of a period. `bundles.status` names the files a commit would record, env and secret files first, and says whether the commit is also pushed. `proposals.get` says whether a change is out of date and what an accepted one changed. Search hits carry their title and the number of matches. Task and workflow runs carry their detail, their bundle and why they failed; a run whose process ended without a result is `interrupted`. `taskHistory` and `recentChanges` take a `bundle`.
+- `bundles.folder` in the workspace SDK gives the folder of a bundle without reading the index or starting git.
+- `documents.createFile` creates a skill: a name given in `skills/` makes that folder with its `SKILL.md`. It also takes the `title` of the new file.
+- `akm search --detail full` also prints each hit's `title`.
+
+### Changed
+
+- AKM Desktop edits Markdown in [aragonite](https://github.com/voithos-labs/aragonite). **Write** draws the document as you type, with tables, highlighted code, Mermaid diagrams, alerts, footnotes and `<details>`, and has a `/` menu, drag handles, find and replace, and undo. **Markdown** is the same editor with the marks showing. An edit still changes only the lines it touches. A row of buttons formats the text and inserts tables, diagrams and other blocks.
+- The AKM Desktop window may read and write the clipboard, so the editor can copy and paste. It refuses every other permission, as before.
+- AKM Desktop has a new look: a column of sections at the window's edge, IBM Plex type, and neutral colours with one blue. Pages lay themselves out for the window, from a phone to a large monitor: an open project, bundle, connection, run or search result has its list beside it, and an asset has its properties beside its text.
+- AKM Desktop is redesigned. Every page has one frame, one set of sizes and one kind of tab, list, form, dialog, error and empty state, in plain words. When akm refuses something, Desktop says why in its own words and keeps akm's text under **Technical details**. Every page works on a phone.
+- Desktop's pages keep their tab, filters and open item in the address, so Back returns to the same place. Old addresses still work. Logging in opens the page you asked for, and an asset's page leads back to the page you opened it from.
+- **Home** starts with the changes to review, then what needs attention, which is the same list as on **Health**. Until a library exists, Desktop opens on **Setup**, which is three steps. Background learning is one menu there.
+- **Review** opens on a change. Accepting a change to an existing asset acts at once and offers **Revert**; rejecting and archiving offer **Undo**. A new asset, a revert and a batch still ask first. A change whose asset was edited since says so, and cannot be accepted.
+- **Activity** has five tabs: Health, Runs, Insights, Replay and Source history. Health lists problems first, every run has its own page, and Insights starts with whether search finds what you need. The charts that answered no question are gone.
+- **Library** search shows titles and how many assets match, compares two assets, and lists the searches that found nothing. An asset has the views Read, Related, History, Source and Details. Related includes the links in an asset's text.
+- **Files** has one **Create asset** form. **Commit** lists the changed files, names the env and secret files among them, and asks for a message; an asset's page has the button too. Commits that wait for `origin` are counted, and **Push** sends them. After a rename Desktop counts the links that still use the old name and updates them when you ask.
+- The editor starts with the document, with its properties folded into one line above it, and shows it as it reads. Tab moves on, except in a list or a code block.
+- **Map** and **Replay** keep their view in the address, work without embeddings, and give way to a list where the drawing would be too small to read. Both follow your text size, and say whether semantic search is off, not working or waits for a refresh of the index.
+- Desktop's views open at once on what they last showed and take in what changed behind it, and pointing at a link reads what it opens. Opening a file no longer asks git about every bundle first.
+- A project, a connection and a bundle open as their form, with a save bar once something changed; there is no **Edit** page in between. **Related** finds similar assets by itself.
+- The sidebar has the theme and **Log out** beside the name at its top. The version at its foot leads to **Software**.
+- **Settings** gives each bundle its own page and shows one group of the configuration at a time. A connection asks for four things, says when its key is missing, and can be checked on its own page. When a connection that is still in use is removed, Home and Health name it and lead to **Background learning**, where you choose another. Adding a connection now needs a model.
+- A person's own archive, and its Undo, no longer count among the accepted and reverted suggestions in `activity.improveImpact`.
+- A workspace read answers as empty where akm has recorded nothing yet. It used to report the missing `state.db` as unavailable.
+
 ### Fixed
 
 - `akm doctor`, `akm doctor info` and `akm migrate` hide the user name and password in a bundle's address, also when the address is malformed, such as `https://user:token@github.com:badport/owner/repo`. 0.10.261213 still showed them there, showed a token written as the user name (`https://token@github.com/owner/repo`) in doctor's list of network destinations, and showed every address in `akm doctor info` unmasked. A message stored by an earlier `akm index` is replaced at the next one.
 - Adding a git bundle at a branch or tag that does not exist says so, instead of "repository not found".
 - `akm lint` no longer stops with exit 70 when a file is deleted while it runs; it reports on the rest (#2011).
 - The daily usage report of a local build is accepted. The service refused it because its long version made one field too long; that field now says only `akm`, and the version is still sent as `appVersion` (#2010).
+- `~` works at the start of a bundle's location, also in quotes: `akm bundle add "~/notes"`.
+- Setting up a library in AKM Desktop also indexes it, so search works straight away whatever you skip.
+- AKM Desktop's copy buttons work in the app window. They worked only in a browser.
+- When a file changes while you edit it in AKM Desktop, the comparison with the newer version no longer covers the editor.
+- Leaving AKM Desktop's configuration with unsaved edits asks first. It used to drop them without a word.
+- Editing a workflow's properties in AKM Desktop no longer damages its steps.
+- Renaming a file in AKM Desktop no longer reports a failure when another file in the bundle has a fault.
+- Setup in AKM Desktop replaces a connection that was removed. It used to keep the name of the removed one.
+- On a phone, AKM Desktop's save buttons are no longer behind the bottom bar, and **Log out** is reachable.
 
 ## [0.10.261213] - 2026-12-22
 

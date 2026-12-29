@@ -57,7 +57,8 @@ async function place(body: unknown, how: "move" | "copy") {
       done: true,
       assets: after?.assets ?? [],
       moves: indexed?.moves,
-      warnings: indexed?.warnings ?? [],
+      // The run reads the whole library. A fault that it met in another file is no part of this answer; that file says it.
+      warnings: (indexed?.warnings ?? []).filter((warning) => warning.startsWith("[index] ")),
       ...(indexError ? { indexError } : {}),
     };
   };
@@ -65,8 +66,8 @@ async function place(body: unknown, how: "move" | "copy") {
     const copied = await assets.copyEntry({ bundle, from, toBundle, folder, name });
     return finish(undefined, copied.indexed ? undefined : "akm could not index the copy.");
   }
-  const source = underRoot((await bundleRoot(bundle)).physicalRoot, from),
-    target = underRoot((await bundleRoot(toBundle)).physicalRoot, to);
+  const source = underRoot(bundleRoot(bundle).physicalRoot, from),
+    target = underRoot(bundleRoot(toBundle).physicalRoot, to);
   if (exists(target))
     throw new UsageError(`There is already a file or folder named ${name} there.`, "RESOURCE_ALREADY_EXISTS");
   try {
@@ -95,7 +96,7 @@ export async function makeFolder(body: unknown) {
     name = segment(value.name, "a name");
   const place = (await listFolder(bundle, folder)).place;
   if (!place.allowed) throw new UsageError(place.reason);
-  const { physicalRoot } = await bundleRoot(bundle);
+  const { physicalRoot } = bundleRoot(bundle);
   const target = underRoot(physicalRoot, folder ? `${folder}/${name}` : name);
   if (exists(target))
     throw new UsageError(`There is already a file or folder named ${name} there.`, "RESOURCE_ALREADY_EXISTS");
@@ -110,7 +111,7 @@ export async function deleteEntry(body: unknown) {
     inside = str(value.path, "path");
   const entry = await entryAt(bundle, inside);
   if (!entry.actions.delete.allowed) throw new UsageError(entry.actions.delete.reason);
-  const { physicalRoot } = await bundleRoot(bundle);
+  const { physicalRoot } = bundleRoot(bundle);
   const target = underRoot(physicalRoot, inside);
   if (fs.lstatSync(target).isDirectory()) fs.rmdirSync(target);
   else fs.unlinkSync(target);
@@ -123,7 +124,7 @@ export async function revealEntry(body: unknown) {
   const bundle = str(value.bundle, "bundle"),
     inside = str(value.path, "path");
   const entry = await entryAt(bundle, inside);
-  const { physicalRoot } = await bundleRoot(bundle);
+  const { physicalRoot } = bundleRoot(bundle);
   await desktopApp("reveal", { path: underRoot(physicalRoot, entry.path) });
   return { bundle, path: inside };
 }

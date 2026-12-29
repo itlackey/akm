@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync, fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
@@ -29,7 +29,7 @@ export function akm(fixture, args, extraEnv = {}) {
 }
 
 /** Queue a pending proposal through the CLI. A stand-in agent returns `content`; no model runs. */
-async function propose(fixture, name, content) {
+export async function propose(fixture, name, content) {
   const reply = path.join(fixture.root, `reply-${name}.json`);
   await writeFile(reply, JSON.stringify({ ref: `knowledge/${name}`, content }));
   return akm(fixture, ["proposal", "new", "knowledge", name, "--task", "synthetic", "--harness", "fake"], {
@@ -69,6 +69,18 @@ function seedUsage(fixture) {
   akm(fixture, ["show", fixture.refs.document]);
   akm(fixture, ["feedback", fixture.refs.document, "--positive"]);
   akm(fixture, ["feedback", fixture.refs.memory, "--negative", "--reason", "Synthetic review evidence"]);
+}
+
+/** A state database akm has not recorded anything in yet: none. */
+export async function noStateDatabase(fixture) {
+  for (const suffix of ["", "-wal", "-shm"])
+    await rm(path.join(fixture.env.AKM_DATA_DIR, `state.db${suffix}`), { force: true });
+}
+/** A state database an older akm wrote: the newest migration has not run on it. */
+export async function oldStateDatabase(fixture) {
+  const db = new DatabaseSync(path.join(fixture.env.AKM_DATA_DIR, "state.db"));
+  db.exec("DELETE FROM schema_migrations WHERE rowid = (SELECT max(rowid) FROM schema_migrations)");
+  db.close();
 }
 
 /**
@@ -147,10 +159,10 @@ function seedRunViews(fixture) {
           ...(detail ? { detail } : {}),
         }),
       );
-  const improve = (id, minutesAgo, ok, report, extra = {}) =>
+  const improve = (id, minutesAgo, ok, report, extra = {}, changed = null) =>
     db
       .prepare(
-        "INSERT INTO improve_runs (id, started_at, completed_at, bundle_id, scope_mode, ok, strategy, result_json) VALUES (?, ?, ?, ?, 'all', ?, 'default', ?)",
+        "INSERT INTO improve_runs (id, started_at, completed_at, bundle_id, scope_mode, ok, strategy, result_json, metrics_json) VALUES (?, ?, ?, ?, 'all', ?, 'default', ?, ?)",
       )
       .run(
         id,
@@ -159,17 +171,32 @@ function seedRunViews(fixture) {
         fixture.env.AKM_BUNDLE_DIR,
         ok ? 1 : 0,
         JSON.stringify({ ...(report ? { usageReport: report } : {}), ...extra }),
+        changed === null ? null : JSON.stringify({ acceptedCount: changed }),
       );
   try {
-    improve("synthetic-improve-a", 60 * 5, true, {
-      byProcessEngineModel: [
-        { process: "reflect", calls: 6, failures: 0 },
-        { process: "triage.judgment", calls: 3, failures: 0 },
-      ],
-    });
-    improve("synthetic-improve-b", 60 * 24 * 2, true, {
-      byProcessEngineModel: [{ process: "reflect", calls: 4, failures: 1 }],
-    });
+    improve(
+      "synthetic-improve-a",
+      60 * 5,
+      true,
+      {
+        byProcessEngineModel: [
+          { process: "reflect", calls: 6, failures: 0 },
+          { process: "triage.judgment", calls: 3, failures: 0 },
+        ],
+      },
+      {},
+      12,
+    );
+    improve(
+      "synthetic-improve-b",
+      60 * 24 * 2,
+      true,
+      {
+        byProcessEngineModel: [{ process: "reflect", calls: 4, failures: 1 }],
+      },
+      {},
+      0,
+    );
     improve(
       runViewIds.failedImprove,
       60 * 24 * 4,
@@ -401,6 +428,56 @@ export function answered(page, pathname) {
     );
   });
 }
+/**
+ * The document editor of `page` (or of a frame), used as a person does: `type` adds a paragraph at the end, `paste`
+ * puts Markdown in place of the body, and `text` reads the whole file from the Text box. `body` is the Markdown editor.
+ */
+export function documentEditor(page) {
+  const body = page.getByRole("group", { name: "Markdown editor", exact: true });
+  const line = page.getByRole("button", { name: /^Properties, / });
+  const box = page.getByRole("textbox", { name: "Markdown, with its properties", exact: true });
+  const last = () => body.getByRole("textbox").last();
+  /** The fields of the properties, which open on their line above the document. */
+  const fields = async () => {
+    if ((await line.getAttribute("aria-expanded")) === "false") await line.click();
+    return page.getByRole("group", { name: "Properties", exact: true });
+  };
+  /** The whole file in one box, properties included. */
+  const asText = async () => {
+    await (await fields()).getByRole("button", { name: "Edit as text", exact: true }).click();
+    await box.waitFor();
+    return box;
+  };
+  return {
+    body,
+    fields,
+    asText,
+    async type(text) {
+      await last().click();
+      await last().press("Control+End");
+      await last().press("Enter");
+      await last().pressSequentially(text);
+    },
+    async paste(markdown) {
+      await last().click();
+      // The first press selects the block, the second the document.
+      await last().press("Control+a");
+      await last().press("Control+a");
+      await body.evaluate((el, text) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", text);
+        const target = el.contains(document.activeElement) ? document.activeElement : el;
+        target.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      }, markdown);
+    },
+    async text() {
+      const text = await (await asText()).inputValue();
+      await page.getByRole("button", { name: "Edit properties as fields" }).click();
+      await body.waitFor();
+      return text;
+    },
+  };
+}
 export function go(page, href) {
   return page.evaluate((href) => {
     const link = document.createElement("a");
@@ -614,4 +691,10 @@ export async function launchFixture({
     await stop();
     throw error;
   }
+}
+
+/** Choose an appearance ("Same as the system", "Light" or "Dark") in the menu behind the icon in the sidebar. */
+export async function pickTheme(page, name) {
+  await page.getByRole("button", { name: /^Appearance/ }).click();
+  await page.locator("#appearance").getByRole("button", { name }).click();
 }

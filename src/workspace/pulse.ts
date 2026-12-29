@@ -14,7 +14,7 @@ import { listStateProposals } from "../commands/proposal/read-records";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { defaultConnection, loadConfig } from "../core/config/config";
-import { proposalWaitingSince } from "../proposals/proposal-types";
+import { isOwnChange, proposalWaitingSince } from "../proposals/proposal-types";
 import { learningStatus } from "../setup/learning";
 import { queryImproveRuns } from "../storage/repositories/improve-runs-repository";
 import { queryTaskHistory } from "../storage/repositories/task-history-repository";
@@ -37,7 +37,9 @@ export function overviewPulse() {
       llm: readLlmRows(db, window),
       runs: queryImproveRuns(db, weekAgo),
       tasks: queryTaskHistory(db, { since: weekAgo }),
-      proposals: listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false }),
+      proposals: listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false }).filter(
+        (proposal) => !isOwnChange(proposal),
+      ),
     }),
     null,
   );

@@ -25,11 +25,12 @@ that.
   through the exported `scrubUrlCredentials` before showing it, which masks credentials inside any URL (userinfo,
   `token=`, `api_key=`, `sig=`, ...); Desktop does this on every response.
 - **Timestamps** are ISO 8601 UTC unless noted. Counts that cannot be computed are `null`, never `NaN`.
-- **Reads.** A read operation opens `state.db` and `index.db` read-only and never creates or migrates them. A missing or
-  behind-on-migrations `state.db` is reported, never read as empty: the operations that need it return
-  `{ "available": false, "reason": "absent" | "needs-migration" }` (`proposals.list`, `activity.pulse`,
-  `assets.improvement`, `assets.searchMisses`, `activity.retrievalTrend`, `activity.improveImpact`, and `taskRuns` and
-  `workflowRuns` with their usual shape). `events` reports `available: false` with its usual shape. `activity.overview`
+- **Reads.** A read operation opens `state.db` and `index.db` read-only and never creates or migrates them. With no
+  `state.db`, nothing has been recorded yet: it reads as an empty one, and `health` passes with one `unknown` check
+  (`reason: "idle"`). A `state.db` that is behind on migrations is reported, never read as empty: the operations that
+  need it return `{ "available": false, "reason": "needs-migration" }` (`proposals.list`, `activity.pulse`,
+  `assets.improvement`, `assets.searchMisses`, `activity.retrievalTrend`, `activity.improveImpact`, and `taskRuns`,
+  `improveRuns` and `workflowRuns` with their usual shape). `events` reports `available: false` with its usual shape. `activity.overview`
   names it in `errors.state` and `health` reports it as a failing check. `activity.pulse` and `assets.improvement` raise the error that names an unresolvable bundle
   directory, and `activity.improveImpact` names it in `errors.proposals`, as `proposals.list` raises it. Searching and showing record no usage events and build no index. Reads write nothing to a bundle, config
   or database.
@@ -145,6 +146,14 @@ Everything an overview needs in one call. Input:
 - A section that fails is `null` (`[]` for `improveRuns`) and named in a top-level `errors` object
   (`{ "errors": { "metrics": "..." } }`); the others still load. `errors` is absent when nothing failed.
 
+## `activity.improveRuns`
+
+Optional `since` (default `30d`). Every real (non-dry-run) improve run that started in the window, newest first:
+`{ available, window, runs: [{ id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated, error, changes }] }`.
+`terminated` says whether the run was stopped; `error` is the reason recorded for it, or the first error of a run that
+did not succeed, else `null`. `changes` is how many assets the run wrote a change for, or `null` when that was not
+recorded. A state.db that needs a migration is `available: false`.
+
 ## `activity.improveRun`
 
 Requires `id`. Returns the one improve run with that id, however old (the overview lists the latest 10), in the shape of
@@ -163,14 +172,15 @@ and never waits on the network for longer than a few seconds. What is sent is li
 
 ## `activity.taskHistory`
 
-Requires `taskId`; optional `since` (default `30d`, same syntax as metrics) and `limit` (default 50, maximum 200).
+Requires `taskId`; optional `since` (default `30d`, same syntax as metrics), `until` (default now) and `limit` (default
+50, maximum 200). A run's own `startedAt` as both `since` and `until` reads that one run, however old.
 Returns `{ available, totalCount, count, runs }`, newest first. Each run has
-recorded `status`, `startedAt`, nullable `durationMs`, nullable `trigger` (`schedule` when the OS scheduler started
+recorded `status` (an `active` run whose process is gone is `interrupted`, as `akm task history` shows it), `startedAt`, nullable `durationMs`, nullable `trigger` (`schedule` when the OS scheduler started
 it, `manual` otherwise; `null` on a run recorded before akm stored it, or one that failed before it was dispatched),
-nullable `targetKind` (`command`, `workflow`, ...), `targetRef` (the workflow's ref) and `engine` (what ran a command or
-prompt task), and nullable decoded `detail` (`reason`, `error`, `exitCode`, `runId` when recorded). Invalid/missing
+nullable `targetKind` (`command`, `workflow`, ...), `targetRef` (the workflow's ref), `engine` (what ran a command or
+prompt task) and `bundle` (the bundle the task was read from), and nullable decoded `detail` (`reason`, `error`, `exitCode`, `runId` when recorded). Invalid/missing
 historical detail stays unknown. No log paths are returned or files read; these are existing state.db records.
-`available: false` means state.db is absent or needs migration, not that this task has never failed. The run's output is
+`available: false` means state.db needs a migration, not that this task has never failed. The run's output is
 [`activity.taskRunLog`](#activitytaskrunlog).
 
 ## `activity.taskRunLog`
@@ -184,16 +194,18 @@ when there is no `logs.db`; nothing is created or migrated.
 
 Optional `since` (default `30d`). Every scheduled-task run that started in the window, for all tasks, newest first:
 `{ available, window, truncated, runs: [{ taskId, status, startedAt, finishedAt, durationMs, trigger, targetKind,
-targetRef }] }`. `trigger` is as in `taskHistory`. At most 20,000 runs; `truncated` says the window held more.
-`taskHistory` has one task's runs with their detail.
+targetRef, detail }] }`. `status`, `trigger` and `detail` are as in `taskHistory`. At most 20,000 runs; `truncated` says
+the window held more. `taskHistory` has one task's runs with their engine and steps.
 
 ## `activity.workflowRuns`
 
 Optional `since` (default `30d`). The workflow runs created in the window, or still active, newest first, as `akm
 workflow list` lists them: `{ available, window, runs: [{ id, workflowRef, title, status, createdAt, updatedAt,
-completedAt, harness, session }] }`. `harness` and `session` are the agent that started the run, when it was recorded.
+completedAt, failureReason, harness, session }] }`. `failureReason` is the reason recorded for the first unit that failed
+in a failed run's failed step (`null` when none was). `harness` and `session` are the agent that started the run, when it
+was recorded.
 Child runs are not listed; they are in their parent's `workflowRun`. Like the other activity reads it uses the read-only
-state connection: an absent state.db, or one that needs a migration, is `available: false`, and nothing is created or
+state connection: a state.db that needs a migration is `available: false`, and nothing is created or
 migrated.
 
 ## `activity.workflowRun`
@@ -232,7 +244,7 @@ them, in column form, so 30,000 assets stay a few megabytes:
   "feedback": { "since": "2026-08-15T08:00:00.000Z", "source": "user" },
   "kinds": ["xref", "links_to"],
   "tags": ["deploy"],
-  "nodes": { "ref": ["team-wiki//knowledge/a"], "type": [0], "bundle": [0], "belief": [-1], "shows": [12],
+  "nodes": { "ref": ["team-wiki//knowledge/a"], "title": ["Deploy the wiki"], "type": [0], "bundle": [0], "belief": [-1], "shows": [12],
              "lastShownAt": ["2026-11-02T09:14:03Z"], "useClass": ["recent"], "modifiedAt": ["2026-03-30T17:02:11.000Z"],
              "positive": [2], "negative": [0], "tags": [[0]] },
   "links": { "from": [0], "to": [3], "kind": [1] },
@@ -243,6 +255,7 @@ them, in column form, so 30,000 assets stay a few megabytes:
 
 Node `i` is index `i` of every `nodes` array; `type`, `bundle`, `belief` and `kind` index `types`, `bundles`, `beliefs`
 and `kinds`, and each entry of `nodes.tags[i]` indexes `tags`, the asset's own frontmatter tags (lower case, once each).
+`title` is the title the asset gives itself, its frontmatter title or else its first heading, and `null` without one.
 `bundles` runs from the bundle with the most assets to the one with the fewest. `belief` is the asset's recorded belief
 state, `-1` when it has none. A link runs from the asset that declares it to its target; links whose target is missing,
 of a type that is not returned, or in a bundle that is not enabled are left out. `shows` is counted from the usage
@@ -388,7 +401,7 @@ after the click:
 
 The result also has `newFile`: `{ "allowed": true, "type": "lesson" }` for the folder shown, where `type` is the type
 akm's directory rules give a new file there (`null`: none, a plain file), or `{ "allowed": false, "reason", "type": null }`
-for a place akm refuses (a nested protected folder, a managed folder, a bundle akm does not write, `skills/` itself). In the top-level
+for a place akm refuses (a nested protected folder, a managed folder, a bundle akm does not write). In the top-level
 `env/` and `secrets/` the new file is `{ "allowed": true, "type": "env" }` or `"secret"` with `"through": "protected-editor"`: it is
 made by `sensitive.save`, not `documents.createFile` (which refuses a protected place). `place`
 (`{ "allowed": true }` or `{ "allowed": false, "reason" }`) is whether a folder may be made in the folder shown, or a file or
@@ -438,8 +451,9 @@ The effective configuration, as `akm config list` shows it, with where each valu
   hold no credentials.
 - `connections` and `harnesses` are `config.connections` and `config.harnesses` as lists, each entry with its `name`
   and the entry's own keys (a connection's `endpoint` and `models`, a harness's `platform`, ...); keys are never
-  included (`apiKey` shows as `[redacted]` or its `$VAR` reference). Reachability is a health probe, not config: use
-  `activity.overview({probe: true})`. When a connection cannot be validated after redaction, `connectionWarnings`
+  included (`apiKey` shows as `[redacted]` or its `$VAR` reference). A connection's `keyState` says how its key is held:
+  `env-set` or `env-unset` for a `$VAR` that is or is not set where the server runs, `credentials` for a stored key, or
+  `none`. Reachability is a health probe, not config: use `activity.health({probe: true})`. When a connection cannot be validated after redaction, `connectionWarnings`
   reports the problem by name and the connection row retains its redacted fields and source.
 - `env` lists the `AKM_*` environment variables set for the server, which override paths and other settings. A
   secret-like name (`...KEY`, `...TOKEN`, ...) has `value: "[redacted]"`.
@@ -469,7 +483,10 @@ It is a current snapshot, not a time-series of historical queue size.
       {
         "id": "d6bb7f94-69aa-48cf-9084-5dba2fa1afb3",
         "source": "consolidate-pair",
+        "ownChange": false,
         "ref": "stash//knowledge/old-note",
+        "title": "Old note",
+        "type": "knowledge",
         "status": "pending",
         "createdAt": "2026-10-16T15:46:41.896Z",
         "updatedAt": "2026-10-16T15:46:41.896Z",
@@ -496,6 +513,12 @@ It is a current snapshot, not a time-series of historical queue size.
 ```
 
 - `totalCount` and `bySource` count the whole selection; `proposals` holds the first `limit`.
+- `title` is what the asset calls itself, as search returns it; for an asset that is not in the index (a new or an
+  archived one) it comes from the text the proposal holds: the frontmatter `title`, else the first top-level heading.
+  It is `null` when there is neither, and always for an env or secret target. `type` is the asset's type, `null` when
+  neither the index nor the ref's folder gives one.
+- `ownChange` is `true` for what a person did themselves and applied at once: an archive by hand, or the typed fix of
+  `akm feedback`. Its `source` (`propose`, `feedback`) alone does not tell it from a suggestion.
 - `waitingSince` is the last reopen, else creation: the age to show. `decidedAt` is `null` while pending, else the
   decision time (a reverted proposal is dated by its accept). `gateDecision` is the drain's or quality gate's
   verdict (`outcome`: `staged`, `auto-rejected`, `deferred`, ...; `reason` is a stable token). `review` is
@@ -522,8 +545,12 @@ pending one, or an asset ref. Unknown: `PROPOSAL_NOT_FOUND`.
     "proposal": {
       "id": "d6bb7f94-69aa-48cf-9084-5dba2fa1afb3",
       "source": "reflect",
+      "ownChange": false,
       "ref": "stash//lessons/rg",
+      "title": null,
+      "type": "lesson",
       "status": "pending",
+      "stale": false,
       "createdAt": "2026-10-16T15:46:41.896Z",
       "updatedAt": "2026-10-16T15:46:41.896Z",
       "waitingSince": "2026-10-16T15:46:41.896Z",
@@ -557,8 +584,10 @@ pending one, or an asset ref. Unknown: `PROPOSAL_NOT_FOUND`.
 
 - `proposal` carries the full metadata (everything `akm proposal show` prints) except content: the proposed text is in
   `diff.unified` and `diff.after`, `payload.content` is omitted, and `changes` lists `{ op, path }` only. The prior content kept for
-  `akm proposal revert` is never returned. The summary fields from the list are repeated, and `retirement` is the full
-  record (with content hashes) on a retire proposal.
+  `akm proposal revert` is returned only as `diff.before`. The summary fields from the list are repeated, and `retirement` is the full
+  record (with content hashes) on a retire proposal, with `successorTitle`: the title of the asset that stays, or `null`.
+- `stale` is `true` on a pending proposal whose target (or, for a retirement, either asset) changed after the proposal
+  was made: `proposals.accept` refuses it with `PROPOSAL_STALE`. The list does not carry it, because it reads each asset.
 - `diff.before` and `diff.after` are the two texts the unified diff compares, read the same way (same target
   resolution as accept): the asset as it is now (`null` when the proposal creates it) and the content accept would
   write. A host lines them up itself, because the unified text pairs lines by position and so shows one inserted
@@ -566,6 +595,9 @@ pending one, or an asset ref. Unknown: `PROPOSAL_NOT_FOUND`.
   `unified` is the fallback. For a retire proposal both are `null` (the file leaves; nothing is proposed). For an
   env or secret target both are `null`, `redacted` is `true` and `unified` is a one-line notice: their content is never
   returned.
+- For an accepted or reverted proposal the diff is what its accept changed: `before` is the content the accept replaced
+  and `after` the content it wrote, both as recorded then. `before` is `null` with `isNew` `false` on an old record that
+  kept no prior content.
 - `diff` is `null` and `diffError` says why when the target cannot be resolved (for example the bundle is no longer
   configured). For a retire proposal `unified` shows the file leaving and `retirement` has the successor.
 - `validation` is the proposal validator's result; it does not run the accept preflight `akm proposal show` adds.
@@ -693,8 +725,8 @@ person, `null` for a decision recorded before `decidedBy` existed).
 
 ## `proposals.recentChanges`
 
-Recent commits of the write-target stash (`defaultWriteTarget`, else the default bundle), from its git log. Input:
-`limit` (default 50).
+Recent commits of one bundle, from its git log. Input: `bundle` (default the write target: `defaultWriteTarget`, else the
+default bundle) and `limit` (default 50).
 
 ```json
 {
@@ -748,11 +780,12 @@ Recent commits of the write-target stash (`defaultWriteTarget`, else the default
       {
         "type": "knowledge",
         "name": "deploy",
+        "title": "Deploy guide",
         "path": "/home/me/akm/knowledge/deploy.md",
         "ref": "knowledge/deploy",
         "origin": "stash",
         "editable": true,
-        "description": "Deploy guide",
+        "description": "How a deploy is run",
         "tags": ["deploy"],
         "size": "small",
         "action": "akm show knowledge/deploy -> read reference material",
@@ -762,6 +795,7 @@ Recent commits of the write-target stash (`defaultWriteTarget`, else the default
         "quality": "generated"
       }
     ],
+    "total": 1,
     "searchMode": "keyword",
     "tip": "...",
     "warnings": ["..."],
@@ -770,6 +804,9 @@ Recent commits of the write-target stash (`defaultWriteTarget`, else the default
 }
 ```
 
+`title` is what the asset calls itself, its frontmatter `title` or else its first top-level heading, as indexed, whatever
+its type; it is absent when the asset has neither. `total` says how many there are when `limit` cuts the list: every eligible asset when
+`q` is empty, and the matches the search ranked (at most 100 by keyword and 100 by meaning) when it is not.
 `tip` and `warnings` appear when there is something to say (an empty index, a stale one). Pass a hit's `ref` to
 `assets.show`. Registry results are never included, and no search is counted as demand.
 
@@ -819,7 +856,8 @@ Recent commits of the write-target stash (`defaultWriteTarget`, else the default
 The response also supplies `location` (`{bundle, path, parent}` relative to the
 resolved bundle root, or null), `feedbackRequireReason`, the owning `bundle`, `headings` with existing AKM fragment
 selectors, and a `links` map for supported relative inline Markdown links. A relative `.md` target must already be
-indexed in the same bundle. Missing/out-of-bundle paths remain text; no arbitrary-file read is added. Explicit
+indexed in the same bundle. `brokenLinks` lists the targets inside the bundle that have no file; an out-of-bundle path
+remains text, and no arbitrary-file read is added. Explicit
 cross-bundle refs remain available. Relative images, uploads, universal title/alias resolution and unsupported
 Markdown extensions are not provided. A host renders basic tables and disabled task-list checkboxes; raw HTML
 is always escaped.
@@ -833,6 +871,17 @@ SHA-256 over raw source bytes, independent of the indexed hash. The same authori
 errors of [workspace actions](#workspace-actions): a read-only bundle is a conflict, not an internal error.
 Source editing is also refused when URL redaction would change its contents, so saving never replaces hidden
 credentials with their displayed redactions. This operation does not prepare a Git boundary, fetch or write anything.
+
+## `assets.links`
+
+Input: `ref` (required). What the asset links to and what links to it:
+`{available, links: [{direction, kind, total, assets: [{ref, title?, type?}]}]}`. `direction` is `incoming`, `outgoing` or
+`unresolved`; an unresolved link's `ref` is the text as written. Beside the declared links that `assets.show` groups by
+kind, it has the links in the text, as kind `links_to`: a relative link to an indexed Markdown asset of the same bundle,
+and a `[[ref]]`. The index keeps no link destinations of a plain Markdown bundle, so this reads the Markdown files of
+every enabled bundle (never an env or secret file); ask for it when the links are shown, not with every asset. One target is listed once
+per direction, under its declared kind when it has one. A kind lists its first 100 assets, and `total` counts them all.
+`available` is `false` when the asset is not indexed and for `env` and `secret` assets.
 
 ## `assets.related`
 
@@ -855,7 +904,7 @@ outside the returned file history are refused. No fetch, restore, rename trackin
 
 What improve proposed for one asset and how the asset has been used since. `ref` (`<bundle>//<type>/<name>`) is required.
 
-- `proposals`: each proposal for the ref, newest first: `id`, `source`, `status`, `outcome` (`judge`, `you`, `unknown`,
+- `proposals`: each proposal for the ref, newest first: `id`, `source`, `ownChange`, `status`, `outcome` (`judge`, `you`, `unknown`,
   `rejected`, `reverted` or `pending`), `createdAt`, `decidedAt`.
 - `usageByWeek`: the last 90 days by ISO week (Monday, UTC): `hits` (searches and shows that returned the asset),
   `positive` and `negative` feedback.
@@ -863,9 +912,12 @@ What improve proposed for one asset and how the asset has been used since. `ref`
 
 ## `activity.improveImpact`
 
-What improve proposed and changed, week by week. `since` `90d` (default) or `365d` (one year). Each store read (`proposals`,
+What improve proposed and changed, week by week. Optional `since` (default `90d`, same syntax as metrics). Each store read (`proposals`,
 `reopened`, `library`, `usage`, `cost`) stands on its own: one that fails reads as empty and is named under `errors`, and the
 rest is still returned. When the state database is unavailable the response is `{ "available": false }`.
+
+Only suggested changes are counted. What a person did themselves and applied at once (an archive by hand, the typed fix of
+`akm feedback`) is in none of the figures, and neither is its undo.
 
 A proposal that was later reverted is dated by its accept (`acceptedAt`) in `outcomes`, `reviewFlow`, `changedAssets` and
 `summary.kept`, and keeps the decider of its accept in `judgeAndYou`. The revert itself is the `reverted` entry of `harm`.
@@ -875,7 +927,7 @@ A proposal that was later reverted is dated by its accept (`acceptedAt`) in `out
 - `outcomes`: per process (`source`), per week, the decisions by class: `judge`, `you`, `unknown`, `rejected`, `reverted`.
 - `reviewFlow`: per week, proposals `created`, `decided`, and `waiting` at the end of the week.
 - `library`: per week, the library size at the last index (`entries`, `null` before the index recorded it).
-- `harm`: the log, newest first: `reverted`, `reopened`, `risky-retirement`, `flag-after-change`.
+- `harm`: the log, newest first: `reverted`, `reopened`, `risky-retirement`, `flag-after-change`, each with the `title` its asset has in the index, or `null`.
 - `cost`: per week, model `calls`, `tokens`, `usageCalls` and calls by process.
 - `changedAssets`: for each accepted change, how often the asset was found and rated in the 28 days before and after
   (`complete` is `false` until 28 days have passed since the change; `beforeComplete` is `false` when the 28 days before it
@@ -895,7 +947,7 @@ The last seven days against the eight weeks before them, the four-week improve l
 - `tiles.negativeFeedback`: `count`, `assets`, `latest`, and a `usual` weekly range (`state: "low-data"` with fewer than
   four weeks of data).
 - `tiles.runs`: improve and task runs that finished ok, and the latest failed tasks.
-- `improveLine`: proposals made in the last four weeks and what became of them.
+- `improveLine`: proposals made in the last four weeks and what became of them, counted as in `activity.improveImpact`.
 - `attention`: `pending` (stash-scoped, not windowed), `misses`, `failedRuns`, `harm`, and `setup` when no model
   connection is configured.
 
@@ -922,7 +974,7 @@ were recorded in the window.
 
 ## `assets.searchMisses`
 
-User searches that found nothing, grouped by normalised query: `query`, `count`, `days` (distinct UTC days),
+User searches that found nothing, grouped by normalised query, the most frequent first and then the latest: `query`, `count`, `days` (distinct UTC days),
 `lastAt` and `repeated` (`true` when it came up on two or more days). `since` is `30d` by default. The response also carries
 `searches` (all user searches in the window) and `foundNothing`. When the state database cannot be read it is
 `{ "available": false, "reason" }`.
@@ -990,14 +1042,15 @@ retry a failed write automatically.
 | Operation | Input and existing behaviour |
 | --- | --- |
 | `feedback.record` | `{ref, signal: "positive"\|"negative", reason?, tags?: string[], fix?: [{replace, with}]}` → `akm feedback`. The ref is resolved as the CLI resolves it; tags follow existing `key:value` validation. Negative feedback requires a reason when `feedback.requireReason` is enabled. Submissions are recorded with source `user` unless `AKM_EVENT_SOURCE` is already set (for example under an improve or task run), which wins as it does for the CLI; they retain existing ranking/utility/event effects. Feedback does not save config, so it works under a config that still holds a literal API key. |
-| `setup.apply` | `{dir?, harness?: string[], connection?: {endpoint, model, apiKeyEnv?}, learning?: {on, harness?}}`. With `harness`: `akm setup --yes --no-probe [--dir=<dir>] --harness=<list>`, which enables the named agent programs (the first becomes the default harness) and creates the library when there is none. Without it: `akm bundle create --dir=<dir>` (`dir` defaults to the configured library, else the default location). `akm setup --yes` alone would enable every agent program it finds, which a host asks for per program. `dir` must be absolute. `connection` writes the default connection (checked as `akm setup --endpoint --api-key-env` checks it: a base URL and the NAME of a variable, never a key). `learning: {on: false}` writes `improve.enabled: false` and nothing else (no placement, no task change). `{on: true}` removes it (and an earlier Desktop's all-seven-off), sets `improve.harness` to the enabled `harness`'s entry, or else `improve.connection` to the default connection unless it already names one, and ensures the `improve` task exists and is enabled, adding it from akm's `core/improve` template when the library has none. A `learning` that cannot be honoured (a harness that is not enabled, or no connection for akm itself) is written off, with a warning. Setup skips endpoint probes and preparation of local embedding assets. With a harness selected, setup also indexes the configured library. Returns `setup.detect` as it reads afterwards. Other fields are ignored with one warning. |
+| `setup.apply` | `{dir?, harness?: string[], connection?: {endpoint, model, apiKeyEnv?}, learning?: {on, harness?}}`. With `harness`: `akm setup --yes --no-probe [--dir=<dir>] --harness=<list>`, which enables the named agent programs (the first becomes the default harness) and creates the library when there is none. Without it: `akm bundle create --dir=<dir>` (`dir` defaults to the configured library, else the default location). `akm setup --yes` alone would enable every agent program it finds, which a host asks for per program. `dir` must be absolute, or start with `~/`. `connection` writes the default connection (checked as `akm setup --endpoint --api-key-env` checks it: a base URL and the NAME of a variable, never a key). `learning: {on: false}` writes `improve.enabled: false` and nothing else (no placement, no task change). `{on: true}` removes it (and an earlier Desktop's all-seven-off), sets `improve.harness` to the enabled `harness`'s entry, or else `improve.connection` to the default connection unless it already names one (a name no connection has gives way to a `connection` given in the same call), and ensures the `improve` task exists and is enabled, adding it from akm's `core/improve` template when the library has none. A `learning` that cannot be honoured (a harness that is not enabled, or no connection for akm itself) is written off, with a warning. Setup skips endpoint probes and preparation of local embedding assets, and indexes the library, which also creates `state.db`; a failed index is a warning, not a failed setup. Returns `setup.detect` as it reads afterwards. Other fields are ignored with one warning. |
 | `tasks.list` | `{}` → `{tasks: [{id, schedule, enabled, description?}]}`: the default bundle's tasks that have a schedule, and whether this host has each enabled (`scheduler.enabled`). Reads only. |
 | `tasks.enable` | `{task}` → `akm task enable --bundle=<default bundle> -- <task>`: schedules the task in this host's scheduler and syncs the OS scheduler (cron, launchd or Task Scheduler). Returns `{ref, enabled, changed, sync}`. An unknown task is `not-found`. |
 | `tasks.disable` | `{task}` → `akm task disable --bundle=<default bundle> -- <task>`: the reverse. |
 | `backups.prune` | `{olderThan?, dryRun?: true, confirm?: true}` → `akm doctor backups prune [--dry-run \| --yes] [--older-than=<duration>]`. Removes entries under the data directory's `backups/` older than `olderThan` (default `30d`) and keeps the newest entry of each folder. A dry run reports `{dryRun, olderThan, cutoff, count, bytes, folders: [{folder, count, bytes, kept}]}` and removes nothing; a real run returns the same and needs `confirm: true`. |
 | `bundles.add` | `{source, name?, writable?}` → `akm bundle add`, including source validation. Existing provider restrictions apply; no insecure-transport bypass is exposed. |
 | `bundles.index` | `{}` → `akm index`, the incremental build. A file renamed or moved on disk (`mv`, `git mv`, a file manager, Desktop) is paired with the asset it was and keeps its history, which the write-path refresh of `documents.createFile` and Desktop's saves does not do. The result is `akm index`'s, with `moves` (`{moved: [{from, to}], unpaired}`) when a file was paired or could not be. |
-| `bundles.status` | `{bundle?, fetch?}` returns the path, changes, branch and last fetched ahead/behind counts. |
+| `bundles.folder` | `{bundle}` → the folder a bundle's files are in, or `null` when it is off or not found. Reads no index and starts no git, so it is the one to call before opening a file. |
+| `bundles.status` | `{bundle?, fetch?}` returns the path, changes, branch and last fetched ahead/behind counts. `uncommittedFiles` lists what `bundles.commit` would commit now as `{path, change}`, where `change` is `added`, `modified` or `deleted`, sorted by path. Env and secret files come first and have `protected: true`. A moved file is the deleted old path and the added new one. The list stops at 500 files; `uncommitted` counts them all, and is `null` when git could not list them. `publishes` is whether `bundles.commit` also pushes: the bundle is writable and has an origin. |
 | `bundles.pull` | `{bundle?, merge?}` refreshes and reindexes without publishing. A divergent branch requires explicit merge on a writable checkout. |
 | `bundles.push` | `{bundle?}` publishes committed history alone. Check `publication` for rejection or failure. Status, pull and push default to the configured default bundle. |
 | `bundles.sync` | Alias of `bundles.commit({bundle, message?, push?})` for one named bundle. Set `push: false` for a local commit only. |
@@ -1009,12 +1062,12 @@ retry a failed write automatically.
 | `bundles.setSettings` | `{bundle?, enabled?, writable?}` → existing schema-walking config setters inside `mutateConfig`. Only changed controls are submitted. Existing validation rejects disabled targets and writable npm/website sources. The default bundle and write target are edited through `config.change`. |
 | `config.change` | `{set?: {key: string}, unset?: string[]}` → `akm config set` / `unset` on each key, in one validated, atomic write. Values are strings, as on the command line, and are coerced and checked against the schema; literal API keys and `configVersion` are refused. An unset is refused with `TARGET_NOT_UPDATABLE` when the key is inherited from an `extends` base or sits inside a connection or harness entry akm ignores, and an unset with no config file writes nothing (`saved: false`), all as `akm config unset` does. |
 | `config.changeProjects` | `{set?: {name: project}, unset?: string[]}` → adds, replaces and removes `projects` entries in one validated, atomic write; a rename sets the new name and unsets the old. Each `set` value is a whole project (`paths`, `from`, `filters`, `prefer`, `write`), written exactly as sent (the reader takes a project whole by name, so an inherited project's unchanged fields are written too, and a malformed local entry is replaced), and checked by akm's config schema. `none`, `__proto__`, `constructor`, `prototype` and empty names are refused. An `unset` (so a rename) of a project `config.json` does not hold, inherited or ignored by akm, is refused with `TARGET_NOT_UPDATABLE`. A set is a no-op (`saved: false`, nothing written or backed up) only when `config.json` already holds exactly that entry; one with parts akm ignores is rewritten. Names are not dotted keys, so they may contain a dot, which `config.change` cannot address. Unrelated config and credential references are kept, as for `config.change`. |
-| `documents.createFile` | `{bundle, folder?, type?, name, content?}` → a new file in `folder` of the bundle (the root when absent; or, with `type` instead of `folder`, the folder akm keeps that type in, `knowledge/` for `knowledge`), for any type, returning `{bundle, file, type, ref, path, stashDir, indexed}` (`type` and `ref` are `null` for a folder with no type). akm types the folder with the indexer's directory rules (`assets.bundleFiles`' `newFile` says the type) and, when `content` is absent, starts the file with the text its type starts with: the workflow template (`akm workflow create`'s), a task as `task add` renders it, the keys the type's validators require (a lesson's `description` and `when_to_use`, a command's `name`), nothing for a script. A folder with no type gets an empty file of the name given. A name with no extension takes the type's (`.md`, `.yml`, `.sh`); a skill is made as `SKILL.md` in its own folder. The write passes the same checks for every type: a writable akm bundle, the name and folder inside the bundle, malformed frontmatter refused, an existing file never overwritten (`RESOURCE_ALREADY_EXISTS`), env, secret and managed (`.git/`, `.akm/`) places refused, the asset-mutation lease (`ASSET_MUTATION_LEASE_HELD`), the Git boundary commit and the index refresh. |
+| `documents.createFile` | `{bundle, folder?, type?, name, title?, content?}` → a new file in `folder` of the bundle (the root when absent; or, with `type` instead of `folder`, the folder akm keeps that type in, `knowledge/` for `knowledge`), for any type, returning `{bundle, file, type, ref, path, stashDir, indexed}` (`type` and `ref` are `null` for a folder with no type). akm types the folder with the indexer's directory rules (`assets.bundleFiles`' `newFile` says the type) and, when `content` is absent, starts the file with the text its type starts with: the workflow template (`akm workflow create`'s), a task as `task add` renders it, the keys the type's validators require (a lesson's `description` and `when_to_use`, a command's `name`) or, for a skill, `name` and `description`, nothing for a script. The first heading is `title`, or `name` as it was given. A folder with no type gets an empty file of the name given. A name with no extension takes the type's (`.md`, `.yml`, `.sh`); what follows a dot is an extension when it is letters and digits that start with a letter, so `Plan v2.0` has none. A skill is a folder with a `SKILL.md`: a name given in `skills/` makes that folder. The write passes the same checks for every type: a writable akm bundle, the name and folder inside the bundle, malformed frontmatter refused, an existing file never overwritten (`RESOURCE_ALREADY_EXISTS`), env, secret and managed (`.git/`, `.akm/`) places refused, the asset-mutation lease (`ASSET_MUTATION_LEASE_HELD`), the Git boundary commit and the index refresh. |
 | `documents.createKnowledge` | `{bundle, name, path?, content}` → `documents.createFile` for the `knowledge/<path>` folder with Markdown content, recording the import as `akm import -` does. Uses the existing writable AKM target, name/path validation, frontmatter preservation, index/Git effects, and no `--force`. Existing files are never overwritten. Fails fast with `ASSET_MUTATION_LEASE_HELD` while another writer holds the asset-mutation lease. |
 | `documents.check` | `{bundle, path, content}` → `{bundle, path, type, findings, warnings, readable, unreadable?}` for text about to be saved at `path` of an akm bundle, without writing it. `findings` and `warnings` are the entries `akm lint` reports for that file (`issue`, `detail`, `line` where the check knows one, `ref`); the file-based lint calls the same function, so the same text in a file lints the same. `readable` says whether akm could still read the asset: `false` with `unreadable: {reason, line?}` for frontmatter that does not parse, a workflow that does not compile or a task that does not validate. `type` is the type the indexer gives the file (`null`: not an asset; nothing is checked). A bundle of another adapter, a path outside the bundle, and protected or managed places are refused. |
 | `documents.frontmatter` | `{bundle, path, content}` → `{bundle, path, type, present, markdown, bodyStart, entries, error?, keys}`: `markdown` says the path is a Markdown file (akm reads frontmatter from it), `bodyStart` the offset in `content` where the body starts (after the closing fence; 0 without frontmatter), the reading is the same in a bundle of any adapter (`type` and `keys` are an akm bundle's); `entries` are the file's frontmatter keys and values in file order as akm's strict YAML reads them (`known` marks a key akm knows for the type); `error` is `{reason, line?}` when the block does not parse (`entries` is then empty); `keys` are the keys akm knows for the type (`key`, `required`, `kind` `text`\|`list`\|`flag`\|`map`, `values` when akm checks a fixed set, `hint`, `stamped` when akm sets it on write). Required means absence is a finding of the check that owns the key: a lesson's `description` and `when_to_use`, a fact's `category`, a command's and an agent's `name` and `type`, a workflow's `steps`, and `updated` for Markdown. |
 | `documents.applyFrontmatter` | `{content, changes: [{key, value}\|{key, remove: true}]}` → `{content, bodyStart}`: the text with each key set or removed in its frontmatter and nothing else changed. A changed key keeps its place, a new key goes before the closing `---`, untouched keys keep their order, quoting, comments and line endings, and the body is not touched. A text with no frontmatter gains a block for the keys set. A change that cannot be made that way (a block that does not parse, a key that is not a plain field name) is refused, never approximated: the host offers the text instead. |
-| `assets.movedLinks` | `{bundle?}` → `{bundles: [{bundle, writable, writeBlocker, links: [{ref, file, from, to}]}], total}`: per akm bundle (a read-only one included), the links that name the old ref of an asset that `akm index` recorded as moved: the asset holding the link (`ref`, `file`), the link as written (`from`) and the ref the asset has now (`to`). It is `akm lint`'s `missing-ref` findings that carry a new ref. Writes nothing. |
+| `assets.movedLinks` | `{bundle?}` → `{bundles: [{bundle, writable, writeBlocker, links: [{ref, file, from, to}]}], total}`: per akm bundle (a read-only one included), the links that name the old ref of an asset that `akm index` recorded as moved: the asset holding the link (`ref`, `file`), the link as written (`from`) and the ref the asset has now (`to`). It is `akm lint`'s `missing-ref` findings that carry a new ref, and the relative links in the text (`[restore](restore.md)`) whose file was moved, or whose document was, which lint does not check. Writes nothing. |
 | `assets.copyEntry` | `{bundle, from, toBundle?, folder?, name}` → `{bundle, from, toBundle, to, indexed}`: copies a file or folder to a folder of a bundle (the same or another; the root when `folder` is absent) as a new file wherever the person puts it. Copying a skill's `SKILL.md` copies the skill's folder, with its support files and modes, and `name` names the folder. It adds to a bare copy what `akm clone` adds: the work is staged beside the destination and renamed into place, file links are copied by content, the asset-mutation lease and the Git boundary commit apply, the copy is indexed, and a Markdown asset (or a skill's `SKILL.md`) records the ref it came from in `sources`. Nothing is overwritten (`RESOURCE_ALREADY_EXISTS`); env and secret files and managed folders are refused, and so is a destination in a protected place or a bundle that is read-only. `akm clone` (`documents.copy`) is the CLI's: it places by type in the target's type folder and takes a ref, including a remote one. |
 | `assets.updateMovedLinks` | `{bundle}` → `{bundle, rewritten, files}`: rewrites exactly those links in one writable akm bundle (`akm lint --fix`'s rewrite, and no other fix), under the asset-mutation lease, and refreshes the index for the files it changed. A read-only bundle, or one that is not an akm bundle, is refused. A second call changes nothing. |
 | `bundles.commit` | `{bundle, message?, push?}` → `{bundle, committed, pushed, skipped, output, reason?, commit?}`: `akm sync` for one bundle (the CLI's own function): commits every unignored change inside it, and pushes when it is writable with a remote configured unless `push` is `false`. `commit` is the new commit; when nothing was committed `output` (and `reason`) say why. A bundle that is not a Git working tree is refused. |

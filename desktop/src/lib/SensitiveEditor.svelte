@@ -5,17 +5,23 @@
 -->
 
 <script lang="ts">
-  import { onMount, onDestroy, tick } from "svelte";
+  import { onMount, onDestroy, tick, untrack } from "svelte";
   import { beforeNavigate } from "$app/navigation";
   import { apiPost, saveContent } from "./client";
   import { navigate } from "./navigation";
   import { setUnsaved } from "./drafts";
+  import ConfirmDialog from "./ui/ConfirmDialog.svelte";
+  import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Field from "./ui/Field.svelte";
+  import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import type { Bundle, SensitiveValue, SensitiveWriteResult } from "./types";
   let {
     bundle = "",
     file = "",
     type = "env",
     creating = false,
+    named = "",
     bundles = [],
     onSaved,
     onCancel,
@@ -24,23 +30,27 @@
     file?: string;
     type?: "env" | "secret";
     creating?: boolean;
+    /** The name the person already gave the new file. */
+    named?: string;
     bundles?: Bundle[];
     onSaved?: (result: SensitiveWriteResult) => void | Promise<void>;
     onCancel?: () => void;
   } = $props();
-  let name = $state(""),
+  let name = $state(untrack(() => named)),
     content = $state(""),
     original = "",
     revision = "",
     busy = $state(false),
     loaded = $state(false),
     dirty = $state(false),
+    asked = $state(false),
     error = $state(""),
     alive = true;
   let pending = $state(""),
     pendingDelta = 0,
     approved = "",
-    dialog = $state<HTMLDialogElement>(),
+    asking = $state(false),
+    form = $state<HTMLFormElement>(),
     editor = $state<HTMLTextAreaElement>();
   const writable = $derived(bundles.filter((item) => item.writeBlocker === null));
   const noun = $derived(type === "env" ? "environment file" : "secret");
@@ -59,16 +69,16 @@
       error = "Wait for the current file operation to finish.";
       return;
     }
-    if (event.to && !event.willUnload && !dialog?.open) {
+    if (event.to && !event.willUnload && !asking) {
       pending = event.to.url.href;
       pendingDelta = event.type === "popstate" ? (event.delta ?? 0) : 0;
-      dialog?.showModal();
+      asking = true;
     }
   });
   function cancel() {
     if (dirty) {
       pending = "";
-      dialog?.showModal();
+      asking = true;
     } else onCancel?.();
   }
   async function discard() {
@@ -76,7 +86,6 @@
     setUnsaved(false);
     content = "";
     original = "";
-    dialog?.close();
     if (pending) {
       approved = pending;
       // Kit restored the cancelled traversal. Retry it, rather than inserting
@@ -86,6 +95,12 @@
     } else onCancel?.();
   }
   async function save() {
+    asked = true;
+    if (creating && (!bundle || !name.trim())) {
+      await tick();
+      form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      return;
+    }
     busy = true;
     setUnsaved(true);
     error = "";
@@ -144,127 +159,98 @@
 </script>
 
 <section class="sensitive-editor" aria-label={creating ? `Create ${noun}` : `Edit ${noun}`}>
-  <header>
-    <h1>{creating ? `New ${noun}` : `Edit ${file.split("/").at(-1)}`}</h1>
-    <p class="muted small">Edits stay in memory only. Saving follows this bundle’s Git policy.</p>
-  </header>
-  {#if error}<p class="notice notice-warn" role="alert">{error}</p>{/if}
+  <PageHeader level={2} title={creating ? `New ${noun}` : `Edit ${file.split("/").at(-1)}`}
+    >Unsaved text is lost if you leave this page.</PageHeader
+  >
+  {#if error}<ErrorBlock title={loaded ? "The file was not saved" : "The file could not open"} {error} />{/if}
   {#if loaded}<form
+      novalidate
+      bind:this={form}
       onsubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      {#if creating}<div class="form-grid">
-          <label
-            >Bundle<select bind:value={bundle} disabled={busy} onchange={changed}
-              >{#each bundles as item}<option value={item.name} disabled={item.writeBlocker !== null}
-                  >{item.name}{item.writeBlocker === null ? "" : ": " + item.writeBlocker}</option
-                >{/each}</select
-            ></label
-          ><label
-            >File name<input
-              bind:value={name}
+      <div class="settings-fields">
+        {#if creating}<Field label="Bundle" error={asked && !bundle ? "No bundle accepts changes." : ""}>
+            {#snippet children(field)}<select {...field} bind:value={bundle} disabled={busy} onchange={changed}
+                >{#each bundles as item}<option value={item.name} disabled={item.writeBlocker !== null}
+                    >{item.name}{item.writeBlocker === null ? "" : " (read only)"}</option
+                  >{/each}</select
+              >{/snippet}
+          </Field>
+          <Field label="File name" error={asked && !name.trim() ? "Enter a name." : ""}>
+            {#snippet children(field)}<input
+                {...field}
+                bind:value={name}
+                oninput={changed}
+                required
+                disabled={busy}
+                autocomplete="off"
+                placeholder={type === "env" ? "service.env" : "api-key"}
+              />{/snippet}
+          </Field>{/if}
+        <Field label="File contents">
+          {#snippet children(field)}<textarea
+              {...field}
+              bind:this={editor}
+              bind:value={content}
               oninput={changed}
-              required
               disabled={busy}
+              spellcheck="false"
               autocomplete="off"
-              placeholder={type === "env" ? "service.env" : "api-key"}
-            /></label
-          >
-        </div>{/if}
-      <label class="field"
-        >File contents<textarea
-          bind:this={editor}
-          bind:value={content}
-          oninput={changed}
-          disabled={busy}
-          spellcheck="false"
-          autocomplete="off"
-          autocapitalize="off"></textarea></label
-      >
-      <footer>
-        <span class="muted small" role="status">{dirty ? "Unsaved changes" : "No unsaved changes"}</span>
+              autocapitalize="off"></textarea>{/snippet}
+        </Field>
+      </div>
+      <div class="settings-footer sticky-footer" data-bottom-bar>
+        <span class="muted sr-only-phone" role="status">{dirty ? "Unsaved changes" : ""}</span>
         <div class="btn-row">
           <button type="button" class="btn-secondary" disabled={busy} onclick={cancel}>Cancel</button><button
-            disabled={busy || !bundle || (creating ? !name.trim() : !dirty)}
-            >{busy ? "Saving…" : creating ? "Create file" : "Save changes"}</button
+            disabled={busy || (!creating && !dirty)}
+            >{busy ? "Saving…" : creating ? `Create ${noun}` : "Save changes"}</button
           >
         </div>
-      </footer>
-    </form>{:else if busy}<p role="status">Opening editor…</p>{:else}<button
+      </div>
+    </form>{:else if busy}<Loading label="Opening the editor…" rows={8} />{:else}<button
       class="btn-secondary"
       onclick={() => onCancel?.()}>Back to file</button
     >{/if}
 </section>
-<dialog bind:this={dialog} aria-labelledby="sensitive-discard-title" oncancel={() => (pending = "")}>
-  <h2 id="sensitive-discard-title">Discard these unsaved changes?</h2>
-  <p>Secret and environment edits are not saved as drafts.</p>
-  <div class="btn-row">
-    <button
-      class="btn-secondary"
-      onclick={() => {
-        dialog?.close();
-        pending = "";
-        editor?.focus();
-      }}>Keep editing</button
-    ><button class="btn-danger" onclick={discard}>Discard changes</button>
-  </div>
-</dialog>
+<ConfirmDialog
+  bind:open={asking}
+  title="Discard unsaved changes?"
+  confirm="Discard changes"
+  cancel="Keep editing"
+  danger
+  onconfirm={discard}
+  oncancel={() => {
+    pending = "";
+    editor?.focus();
+  }}
+/>
 
 <style>
   .sensitive-editor {
-    max-width: 960px;
-  }
-  /* The page's heading, with the line height and spacing it had as a second-level heading. */
-  .sensitive-editor h1 {
-    font-size: var(--text-heading);
-    line-height: inherit;
-    letter-spacing: var(--tracking-snug);
-    margin: 0;
-  }
-  .sensitive-editor header {
-    margin-bottom: var(--space-5);
-  }
-  .sensitive-editor header p {
-    margin-top: 10px;
-  }
-  .sensitive-editor form {
-    display: grid;
-    gap: var(--space-5);
+    max-inline-size: var(--form-max);
+    margin-inline: auto;
   }
   .sensitive-editor textarea {
     font-family: var(--mono);
-    min-height: 320px;
+    min-height: 25vh;
     resize: vertical;
-    line-height: 1.6;
+    line-height: var(--leading);
   }
-  .sensitive-editor footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    flex-wrap: wrap;
-  }
-  .sensitive-editor .btn-row {
-    margin: 0;
-  }
-  dialog {
-    max-width: 460px;
-    width: calc(100vw - 32px);
-    padding: var(--space-5);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    color: var(--text);
-  }
-  dialog::backdrop {
-    background: var(--scrim);
-  }
-  dialog p {
-    line-height: 1.6;
-  }
-  dialog .btn-row {
-    justify-content: flex-end;
+  /* On a phone the page scrolls and not the pane, so the bar stands on the window's edge, as the editor's does. */
+  @media (width < 48rem) {
+    .sensitive-editor {
+      padding-block-end: calc(var(--control-height) + 2 * var(--space-3));
+    }
+    .settings-footer {
+      position: fixed;
+      inset-inline: 0;
+      padding: var(--space-3) var(--page-inset);
+      background: var(--bg);
+      box-shadow: var(--shadow-sticky);
+    }
   }
 </style>

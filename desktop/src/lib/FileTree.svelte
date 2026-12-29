@@ -134,6 +134,7 @@
       event.preventDefault();
       event.stopPropagation();
       onCancelRename?.();
+      void focus(node.key);
     }
   }
 </script>
@@ -142,7 +143,7 @@
   {#each nodes as node (node.key)}
     {#if renaming && !node.root && renaming.bundle === node.bundle && renaming.path === node.path}
       <div class="tree-rename" style:padding-left={`${8 + (node.level - 1) * 14}px`}>
-        <Icon name={node.kind === "directory" ? "folder" : "file"} size={16} /><input
+        <Icon name={node.kind === "directory" ? "folder" : "file"} /><input
           aria-label={`New name for ${node.name}`}
           value={node.name}
           use:enterRename={node}
@@ -152,6 +153,7 @@
       </div>
     {:else}
       <button
+        type="button"
         role="treeitem"
         data-key={node.key}
         class:drop-target={dropKey === node.key}
@@ -185,13 +187,12 @@
         <span class="twisty" data-expander aria-hidden="true"
           >{#if node.kind === "directory"}<Icon
               name={tree.expanded.has(node.key) ? "chevron-down" : "chevron-right"}
-              size={14}
             />{/if}</span
         >
-        <Icon name={node.kind === "directory" ? "folder" : "file"} size={16} />
+        <Icon name={node.kind === "directory" ? "folder" : "file"} />
         <span class="node-name">{node.name}</span>{#if node.unavailable}<span
             class="unavailable-dot"
-            aria-label="Unavailable"
+            aria-label="Not available"
           ></span>{/if}
       </button>
     {/if}
@@ -202,16 +203,15 @@
   [role="treeitem"] {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     width: 100%;
-    min-height: 34px;
-    padding: 5px var(--space-2);
+    min-height: var(--control-height-small);
+    padding: var(--space-1) var(--space-2);
     border: 0;
     background: none;
     color: var(--text);
     text-align: left;
-    font-size: var(--text-2xs);
-    font-weight: 400;
+    font-weight: normal;
     border-radius: var(--radius-xs);
   }
   [role="treeitem"]:hover {
@@ -219,27 +219,25 @@
   }
   [role="treeitem"][aria-selected="true"] {
     background: var(--accent-bg);
-    color: var(--accent);
   }
   [role="treeitem"].drop-target {
     outline: 2px dashed var(--accent);
     outline-offset: -2px;
   }
   [role="treeitem"]:focus-visible {
-    outline: var(--focus-ring-accent);
+    outline: var(--focus-ring);
     outline-offset: -2px;
   }
   .tree-rename {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-height: 34px;
+    gap: var(--space-2);
+    min-height: var(--control-height-small);
     padding: 2px var(--space-2);
   }
   .tree-rename input {
     flex: 1;
     min-width: 0;
-    font-size: var(--text-2xs);
     height: 30px;
   }
   .node-name {
@@ -265,13 +263,10 @@
     background: var(--warn);
     flex: none;
   }
-  @media (max-width: 850px) {
-    [role="treeitem"] {
-      min-height: 44px;
-      font-size: var(--text-s);
-    }
+  @media (width < 48rem) {
+    [role="treeitem"],
     .tree-rename {
-      min-height: 44px;
+      min-height: var(--control-height);
     }
   }
 </style>

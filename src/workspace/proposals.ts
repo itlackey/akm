@@ -4,7 +4,8 @@
 
 /** Proposals: the review queue, one proposal with its capped diff, the decisions, and the recent changes. */
 
-import { diffLoadedProposal } from "../commands/proposal/accept";
+import { diffLoadedProposal, type ProposalDiff } from "../commands/proposal/accept";
+import { formatNewAssetDiff, formatRetireDiff, formatUnifiedDiff } from "../commands/proposal/diff-format";
 import {
   akmProposalAccept,
   akmProposalAcceptMany,
@@ -13,17 +14,31 @@ import {
   akmProposalRevert,
   type ProposalAcceptResult,
 } from "../commands/proposal/proposal";
-import { listStateProposals } from "../commands/proposal/read-records";
+import { getStateProposal, listStateProposals } from "../commands/proposal/read-records";
 import { resolveProposalIdIn } from "../commands/proposal/repository";
+import { isStaleProposal } from "../commands/proposal/revert";
 import { proposalContainsSensitiveContent } from "../commands/proposal/sensitive-content";
 import { validateProposal } from "../commands/proposal/validators/proposals";
+import { typeForStashDir } from "../core/asset/asset-placement";
+import { parseBundleRef } from "../core/asset/asset-ref";
+import { parseFrontmatter } from "../core/asset/frontmatter";
+import { entryTitle, type IndexDocument } from "../core/asset/index-document";
+import { parseMarkdownToc } from "../core/asset/markdown";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
 import { loadConfig } from "../core/config/config";
-import { AkmError, NotFoundError, UsageError } from "../core/errors";
+import { AkmError, ConfigError, NotFoundError, UsageError } from "../core/errors";
 import { resolveWriteTarget } from "../core/write-source";
-import { isRetireProposal, type Proposal, proposalWaitingSince } from "../proposals/proposal-types";
+import { readUsableIndex } from "../indexer/index-readiness";
+import {
+  isOwnChange,
+  isRetireProposal,
+  type Proposal,
+  proposalPreviewContent,
+  proposalWaitingSince,
+} from "../proposals/proposal-types";
 import { readRecentCommits } from "../sources/providers/git-read";
+import { findEntryIdByRef, getEntriesByIds } from "../storage/repositories/index-entries-repository";
 import { classifyOutcome, decidedAt, weekOf } from "./derive";
 import { interactive } from "./lease";
 import { PROPOSAL_AGE_BANDS, proposalAgeBand, proposalBacklog } from "./metrics";
@@ -44,12 +59,56 @@ export interface ListInput {
   limit?: number;
 }
 
-function summary(proposal: Proposal) {
+/** The indexed assets of these refs, by ref. */
+export function indexedAssets(refs: readonly string[]): Map<string, IndexDocument> {
+  const assets = new Map<string, IndexDocument>();
+  try {
+    readUsableIndex((db) => {
+      const found = new Map<number, string>();
+      for (const ref of refs) {
+        const id = parseBundleRef(ref).bundle === undefined ? undefined : findEntryIdByRef(db, ref);
+        if (id !== undefined) found.set(id, ref);
+      }
+      for (const row of getEntriesByIds(db, [...found.keys()])) assets.set(found.get(row.id)!, row.entry);
+    }, undefined);
+  } catch (error) {
+    // An index this akm cannot open only costs the names: the queue and the result of a decision come from state.db.
+    if (!(error instanceof ConfigError)) throw error;
+  }
+  return assets;
+}
+
+/** The title in the text a proposal holds: frontmatter `title`, else the first top-level heading. */
+function proposedTitle(proposal: Proposal): string | null {
+  // A retirement proposes no text; its accept kept the text it archived.
+  const text = isRetireProposal(proposal) ? (proposal.backupContent ?? "") : proposalPreviewContent(proposal);
+  const { title } = parseFrontmatter(text).data;
+  if (typeof title === "string" && title) return title;
+  return parseMarkdownToc(text).headings.find((heading) => heading.level === 1)?.text ?? null;
+}
+
+/**
+ * What the proposal's asset calls itself and its type. The index names an asset as Search does; the proposal's own text
+ * names one that is not there: a new asset, or an archived one. `read` gives the proposal with its text.
+ */
+function assetName(proposal: Proposal, indexed: IndexDocument | undefined, read = () => proposal) {
+  const head = parseBundleRef(proposal.ref).conceptId.split("/")[0] ?? "";
+  return {
+    title: proposalContainsSensitiveContent(proposal)
+      ? null
+      : ((indexed && entryTitle(indexed)) ?? proposedTitle(read())),
+    type: indexed?.type ?? typeForStashDir(head) ?? null,
+  };
+}
+
+function summary(proposal: Proposal, name = assetName(proposal, indexedAssets([proposal.ref]).get(proposal.ref))) {
   const retirement = proposal.retirement;
   return {
     id: proposal.id,
     source: proposal.source,
+    ownChange: isOwnChange(proposal),
     ref: proposal.ref,
+    ...name,
     status: proposal.status,
     createdAt: proposal.createdAt,
     updatedAt: proposal.updatedAt,
@@ -102,7 +161,7 @@ export function list(input: ListInput = {}) {
   const now = Date.now();
   return (
     withReadonlyStateDb((db) => {
-      // A list shows summaries, so the proposed content is not read.
+      // A list shows summaries, so the proposed content is not read, but for the title of an asset that is not indexed.
       const all = listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false });
       const picked =
         status === "pending"
@@ -121,6 +180,8 @@ export function list(input: ListInput = {}) {
           (!week || weekOf(decidedAt(p)) === week) &&
           (!outcome || classifyOutcome(p) === outcome),
       );
+      const shown = filtered.slice(0, limit);
+      const assets = indexedAssets(shown.map((p) => p.ref));
       return {
         available: true as const,
         status,
@@ -128,19 +189,49 @@ export function list(input: ListInput = {}) {
         fullCount: picked.length,
         bySource,
         backlog: proposalBacklog(picked, now),
-        proposals: filtered.slice(0, limit).map(summary),
+        proposals: shown.map((p) =>
+          summary(
+            p,
+            assetName(p, assets.get(p.ref), () => getStateProposal(db, p.id) ?? p),
+          ),
+        ),
       };
     }, null) ?? stateDbUnavailable()
   );
 }
 
 /**
+ * What an accept changed, from the backup and the content it recorded. The file holds the accepted text now, so a
+ * comparison with the file would show no change. `existing` is `null` where the change created the asset (`isNew`), and
+ * where an old record kept no backup.
+ */
+function acceptedDiff(proposal: Proposal): ProposalDiff {
+  const existing = proposal.backupContent ?? null;
+  if (isRetireProposal(proposal)) {
+    const unified = formatRetireDiff(proposal.ref, existing, proposal.retirement?.successorRef);
+    return { existing, proposed: "", unified, isNew: false };
+  }
+  const proposed = proposalPreviewContent(proposal);
+  return {
+    existing,
+    proposed,
+    unified:
+      existing === null
+        ? formatNewAssetDiff(proposal.ref, proposed)
+        : formatUnifiedDiff(existing, proposed, proposal.ref),
+    isNew: existing === null && proposal.changes[0]?.op === "create",
+  };
+}
+
+/**
  * The diff for the detail view: akm's unified text plus both sides, so the client can line them up itself.
- * `before`/`after` come from the same read as `unified` ({@link diffLoadedProposal}); they are `null` for a retire
+ * `before`/`after` come from the same read as `unified`: the asset and the proposal ({@link diffLoadedProposal}), or
+ * what was recorded once it was accepted ({@link acceptedDiff}). They are `null` for a retire
  * proposal (the file leaves, nothing is proposed) and, with `redacted`, for an env or secret target.
  */
 function proposalDiffView(proposal: Proposal, sensitive: boolean) {
-  const result = diffLoadedProposal(loadConfig(), proposal);
+  const accepted = proposal.status === "accepted" || proposal.status === "reverted";
+  const result = accepted ? acceptedDiff(proposal) : diffLoadedProposal(loadConfig(), proposal);
   const base = { isNew: result.isNew, targetPath: result.targetPath ?? null };
   if (sensitive) {
     return {
@@ -174,17 +265,22 @@ export function get(input: { id: string }) {
     const sensitive = proposalContainsSensitiveContent(proposal);
     let diff: ReturnType<typeof proposalDiffView> | null = null;
     let diffError: string | null = null;
+    let stale = false;
     try {
       diff = proposalDiffView(proposal, sensitive);
+      stale = isStaleProposal(loadConfig(), proposal);
     } catch (error) {
       diffError = error instanceof Error ? error.message : String(error);
     }
-    // Content lives in the diff; `backupContent` is "never shown" by contract and the accept intent is internal.
-    const { backupContent: _backup, retireAcceptIntent: _intent, payload, changes, ...rest } = proposal;
+    // Content lives in the diff, the backup of an accepted change included; the accept intent is internal.
+    const { backupContent: _backup, retireAcceptIntent: _intent, payload, changes, retirement, ...rest } = proposal;
+    const successor = retirement && indexedAssets([retirement.successorRef]).get(retirement.successorRef);
     return {
       proposal: {
         ...summary(proposal),
         ...rest,
+        stale,
+        retirement: retirement ? { ...retirement, successorTitle: (successor && entryTitle(successor)) ?? null } : null,
         payload: { frontmatter: sensitive ? null : (payload.frontmatter ?? null) },
         changes: changes.map((change) => ({ op: change.op, ref: change.ref })),
       },
@@ -197,9 +293,9 @@ export function get(input: { id: string }) {
   return detail;
 }
 
-export async function recentChanges(input: { limit?: number } = {}) {
+export async function recentChanges(input: { limit?: number; bundle?: string } = {}) {
   const limit = clampLimit(input.limit);
-  const target = resolveWriteTarget(loadConfig(), undefined, { requireWritable: false });
+  const target = resolveWriteTarget(loadConfig(), input.bundle || undefined, { requireWritable: false });
   const root = target.source.path;
   const read = root === undefined ? null : await readRecentCommits(root, limit);
   return {

@@ -12,3 +12,14 @@
 <div class="review-page-shell">
   <Review id={page.params.id ?? ""} query={new URLSearchParams(page.url.search)} />
 </div>
+
+<style>
+  @media (width >= 48rem) {
+    .review-page-shell {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-block-size: 0;
+    }
+  }
+</style>

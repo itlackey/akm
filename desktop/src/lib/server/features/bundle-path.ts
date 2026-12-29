@@ -20,7 +20,6 @@ export interface Folder {
   entries: ListedEntry[];
   place: Verdict;
 }
-type Listed = { bundles: Array<{ name: string; enabled: boolean; path: string | null }> };
 
 /** The folder of a bundle as akm lists it, hidden entries included: akm says what may be done to each. */
 export async function listFolder(bundle: string, folder: string): Promise<Folder> {
@@ -32,31 +31,35 @@ export const parentOf = (inside: string) => (inside.includes("/") ? inside.slice
 /** The listed entry at a path inside a bundle. No answer about a path is not permission to touch it. */
 export async function entryAt(bundle: string, inside: string): Promise<ListedEntry> {
   const entry = (await listFolder(bundle, parentOf(inside))).entries.find((listed) => listed.path === inside);
-  if (!entry) throw new UsageError("This file is unavailable. Check its location and filesystem permissions.");
+  if (!entry)
+    throw new UsageError(
+      "The file could not be opened. It may have been moved, or you may not have permission to read it.",
+    );
   return entry;
 }
 
 /** The root of an enabled bundle, as a real path. */
-export async function bundleRoot(bundle: string) {
-  const listing = (await bundles.list()) as Listed;
-  const found = listing.bundles.find((entry) => entry.name === bundle && entry.enabled && entry.path);
-  if (!bundle || !found) throw new UsageError("Choose a file in an enabled bundle.");
-  return { root: found.path as string, physicalRoot: fs.realpathSync(found.path as string) };
+export function bundleRoot(bundle: string) {
+  const root = bundles.folder({ bundle });
+  if (!root) throw new UsageError("This file is not in a bundle that akm uses.");
+  return { root, physicalRoot: fs.realpathSync(root) };
 }
 
 /** A path inside a bundle, resolved through its parent folder's real path so no link can lead out of the bundle. */
 export function underRoot(physicalRoot: string, inside: string): string {
-  if (path.isAbsolute(inside) || inside.includes("\0")) throw new UsageError("Use a path relative to the bundle.");
+  if (path.isAbsolute(inside) || inside.includes("\0"))
+    throw new UsageError("Give the path from the bundle's own folder.");
   const wanted = path.resolve(physicalRoot, inside);
   let parent: string;
   try {
     parent = fs.realpathSync(path.dirname(wanted));
   } catch {
-    throw new UsageError("This folder is unavailable. Check its location and filesystem permissions.");
+    throw new UsageError(
+      "The folder could not be opened. It may have been moved, or you may not have permission to read it.",
+    );
   }
   const relative = path.relative(physicalRoot, parent);
-  if (relative.startsWith("..") || path.isAbsolute(relative))
-    throw new UsageError("The path must stay inside its bundle.");
+  if (relative.startsWith("..") || path.isAbsolute(relative)) throw new UsageError("This path is outside its bundle.");
   return path.join(parent, path.basename(wanted));
 }
 

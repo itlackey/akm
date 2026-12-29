@@ -39,3 +39,13 @@ export function markdownLinkTargets(body: string, references: boolean): string[]
   });
   return targets;
 }
+
+/** The refs a document's `[[ref]]` and `[[ref|label]]` links name, in the order written; not those in code. */
+export function wikiLinkTargets(body: string): string[] {
+  const targets: string[] = [];
+  markdown.walkTokens(markdown.lexer(body), (token) => {
+    if (token.type !== "text" || ("tokens" in token && token.tokens)) return;
+    for (const [, ref] of token.raw.matchAll(/\[\[([^\]|\n]+)(?:\|[^\]\n]*)?\]\]/g)) targets.push(ref!.trim());
+  });
+  return targets;
+}

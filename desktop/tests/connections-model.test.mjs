@@ -10,9 +10,11 @@ import {
   connectionDraft,
   connectionEntry,
   connectionErrors,
-  connectionSummary,
   defaultFirst,
   deletionImpact,
+  keyVariable,
+  modelRows,
+  modelsSummary,
   newConnectionDraft,
   optionsText,
 } from "../src/lib/connections-model.ts";
@@ -76,14 +78,15 @@ test("a new connection starts with fast, balanced and reasoning and validates by
   const errors = connectionErrors(draft, { existing: ["default"], creating: true });
   assert.equal(errors.name, "Enter a name.");
   assert.match(errors.endpoint, /http or https/);
+  assert.equal(errors.model, "Enter the model name.");
   assert.equal(errors["model-0"], undefined, "blank alias rows are not checked");
-  Object.assign(draft, { name: "default", endpoint: "https://x.test/v1", apiKey: "sk-secret" });
+  Object.assign(draft, { name: "default", endpoint: "https://x.test/v1", apiKey: "sk-secret", model: "m" });
   for (const row of draft.models) row.model = "m";
   assert.match(connectionErrors(draft, { existing: ["default"], creating: true }).name, /already exists/);
   draft.name = "akm-x";
   assert.match(connectionErrors(draft, { existing: [], creating: true }).name, /lowercase/);
   draft.name = "lab-1";
-  assert.match(connectionErrors(draft, { existing: [], creating: true }).apiKey, /not the key itself/);
+  assert.match(connectionErrors(draft, { existing: [], creating: true }).apiKey, /The key itself is not saved here/);
   draft.apiKey = "$KEY";
   draft.models[1].alias = "fast";
   draft.options = '{"endpoint": "x"}';
@@ -103,24 +106,41 @@ test("a save sends the whole entry under its name", () => {
 });
 
 test("summaries and deletion impact use akm's default rule", () => {
-  assert.equal(connectionSummary(lab), "Models fast, judge, extra · Key $LAB_KEY");
+  assert.equal(modelsSummary(lab), "lab-small and 2 more");
   assert.equal(
-    connectionSummary({ models: { a: "1", b: "2", c: "3", d: "4", e: "5" } }),
-    "Models a, b, c, +2 · No key",
+    modelsSummary({ models: { fast: "one", balanced: "one", reasoning: { model: "one", top_p: 1 } } }),
+    "one",
   );
+  assert.equal(modelsSummary({}), "None");
+  assert.deepEqual(modelRows({ models: { fast: "small", judge: { model: "big", temperature: 0 } } }), [
+    { alias: "fast", model: "small", options: "" },
+    { alias: "judge", model: "big", options: "temperature: 0" },
+  ]);
   assert.equal(optionsText({ top_p: 0.9, t: { a: 1 }, s: "x" }), 'top_p: 0.9, t: {"a":1}, s: "x"');
   const row = { name: "default", usedBy: ["improve.connection"] };
   assert.match(deletionImpact(row, ["default", "lab"], "default").defaultLine, /lab becomes the default/);
-  assert.match(deletionImpact(row, ["default", "a", "b"], "default").defaultLine, /no connection is the default/);
+  assert.match(
+    deletionImpact(row, ["default", "a", "b"], "default").defaultLine,
+    /It is the default connection\. Work that uses the default will run on your agent/,
+  );
   assert.equal(deletionImpact({ name: "lab" }, ["default", "lab"], "default").defaultLine, "");
 });
 
 test("a row from config.get() is stripped to its configured entry before it is edited or shown", async () => {
   const { entryOf, requestOptions } = await import("../src/lib/connections-model.ts");
-  const row = { name: "lab", inherited: false, usedBy: ["improve.connection"], endpoint: "http://x/v1", top_p: 0.9 };
+  const added = { name: "lab", inherited: false, usedBy: ["improve.connection"], keyState: "none" };
+  const row = { ...added, endpoint: "http://x/v1", top_p: 0.9 };
   assert.deepEqual(entryOf(row), { endpoint: "http://x/v1", top_p: 0.9 });
   assert.deepEqual(requestOptions(entryOf(row)), { top_p: 0.9 });
   assert.deepEqual(connectionEntry(connectionDraft("lab", entryOf(row)), entryOf(row)), entryOf(row));
+});
+
+test("a connection names the variable its key should come from only while that is not set", () => {
+  const row = (keyState, apiKey) => ({ name: "lab", keyState, apiKey });
+  assert.equal(keyVariable(row("env-unset", "$LAB_KEY")), "LAB_KEY");
+  assert.equal(keyVariable(row("env-unset", "${LAB_KEY}")), "LAB_KEY");
+  for (const state of ["env-set", "credentials", "none", undefined])
+    assert.equal(keyVariable(row(state, "$LAB_KEY")), "");
 });
 
 test("clearing a model's options writes it back as a plain string; adding them makes it an object again", () => {
@@ -136,10 +156,10 @@ test("alias rows left blank are neither checked nor written", () => {
   const draft = newConnectionDraft();
   Object.assign(draft, { name: "x", endpoint: "https://x.test/v1" });
   draft.models[0].model = "m";
-  assert.deepEqual(connectionErrors(draft, { existing: [], creating: true }), {});
+  assert.deepEqual(connectionErrors(draft, { existing: ["x"], creating: false }), {});
   assert.deepEqual(connectionEntry(draft, {}).models, { fast: "m" });
   draft.models[1].options = "{}";
-  assert.equal(connectionErrors(draft, { existing: [], creating: true })["model-1"], "Enter the model name.");
+  assert.equal(connectionErrors(draft, { existing: [], creating: false })["model-1"], "Enter the model name.");
 });
 
 test("the default connection is listed first", () => {
@@ -147,4 +167,25 @@ test("the default connection is listed first", () => {
     defaultFirst([{ name: "shared" }, { name: "default" }, { name: "lab" }], "default").map((r) => r.name),
     ["default", "shared", "lab"],
   );
+});
+
+test("the one model asked for when adding answers every name that has none of its own", () => {
+  const draft = newConnectionDraft();
+  Object.assign(draft, { name: "x", endpoint: "https://x.test/v1", model: " one " });
+  assert.deepEqual(connectionErrors(draft, { existing: [], creating: true }), {});
+  assert.deepEqual(connectionEntry(draft).models, { fast: "one", balanced: "one", reasoning: "one" });
+  draft.models[2].model = "big";
+  draft.models[1].options = '{"temperature": 0}';
+  draft.models.push({ alias: "", model: "", options: "" });
+  assert.deepEqual(connectionErrors(draft, { existing: [], creating: true }), {});
+  assert.deepEqual(connectionEntry(draft).models, {
+    fast: "one",
+    balanced: { model: "one", temperature: 0 },
+    reasoning: "big",
+  });
+  draft.models[1].alias = "fast";
+  assert.match(connectionErrors(draft, { existing: [], creating: true })["alias-1"], /listed twice/);
+  // With every name removed the model is still saved: akm answers a name it does not find with the first model.
+  draft.models = [];
+  assert.deepEqual(connectionEntry(draft).models, { fast: "one" });
 });

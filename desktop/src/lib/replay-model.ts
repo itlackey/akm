@@ -5,6 +5,7 @@
 /** The event stream `activity.events` returns, made into steps a replay plays over the library mind map. */
 
 import type { GetResult } from "./client";
+import { plural } from "./format.ts";
 
 export type UsageEventRow = GetResult<"/events">["events"][number];
 
@@ -66,30 +67,29 @@ export const foundNothing = (step: ReplayStep) => step.kind === "search" && step
 /** A hit is part of its search, so it is not an event of its own in the totals. */
 const counted = (step: ReplayStep) => step.kind !== "hit";
 
-/** The kinds the timeline stacks, bottom first, with the colour of each. */
+/** The kinds of event, bottom first on the timeline: each has one name and one colour on it, in the lists and on the map. */
 export const KINDS = [
-  { id: "read", label: "Reads", token: "--use-2" },
-  { id: "search", label: "Searches", token: "--accent" },
-  { id: "miss", label: "Searches that found nothing", token: "--fail" },
-  { id: "curate", label: "Curates", token: "--use-1" },
-  { id: "feedback", label: "Feedback", token: "--ok" },
-  { id: "other", label: "Other events", token: "--border-strong" },
+  { id: "read", label: "Reads", token: "--event-read" },
+  { id: "search", label: "Searches", token: "--event-search" },
+  { id: "miss", label: "Searches with no results", token: "--event-miss" },
+  { id: "curate", label: "Curates", token: "--event-curate" },
+  { id: "helpful", label: "Helpful", token: "--event-helpful" },
+  { id: "notRight", label: "Not right", token: "--event-not-right" },
+  { id: "other", label: "Other events", token: "--event-other" },
 ] as const;
 export type KindId = (typeof KINDS)[number]["id"];
-const kindOf = (step: ReplayStep): KindId | null =>
-  step.kind === "show"
-    ? "read"
-    : step.kind === "search"
-      ? foundNothing(step)
-        ? "miss"
-        : "search"
-      : step.kind === "curate"
-        ? "curate"
-        : step.kind === "feedback"
-          ? "feedback"
-          : step.kind === "other"
-            ? "other"
-            : null;
+/** The kind an event is on the timeline, or null for a hit, which is part of its search. */
+export function kindOf(step: ReplayStep): KindId | null {
+  if (step.kind === "hit") return null;
+  if (step.kind === "show") return "read";
+  if (step.kind === "search") return foundNothing(step) ? "miss" : "search";
+  if (step.kind === "feedback" && step.signal) return step.signal === "negative" ? "notRight" : "helpful";
+  return step.kind === "curate" ? "curate" : "other";
+}
+
+/** The kind whose colour an event has in a list: a result has that of its search or curate. */
+export const listedKind = (step: ReplayStep): KindId =>
+  kindOf(step) ?? (step.eventType === "curate" ? "curate" : "search");
 
 /** Events per kind in `bins` equal slices of the window, for the stacked timeline; `max` is the tallest slice. */
 export function kindBins(steps: ReplayStep[], start: number, end: number, bins = 96) {
@@ -132,14 +132,15 @@ export function totalsAt(steps: ReplayStep[], t: number) {
       }
     } else if (step.kind === "curate") totals.curates++;
     else if (step.kind === "show") totals.shows++;
-    else if (step.kind === "feedback") step.signal === "negative" ? totals.negative++ : totals.positive++;
-    else if (step.kind === "other") totals.others++;
+    else if (kindOf(step) === "notRight") totals.negative++;
+    else if (kindOf(step) === "helpful") totals.positive++;
+    else if (kindOf(step) === "other") totals.others++;
     if (step.node >= 0 && counted(step)) totals.used.add(step.node);
   }
   const events = totals.searches + totals.curates + totals.shows + totals.positive + totals.negative + totals.others;
   return { ...totals, events, misses: [...misses].sort((a, b) => b[1] - a[1]) };
 }
-const NO_QUERY = "(no query recorded)";
+export const NO_QUERY = "(no query recorded)";
 
 /** The assets used so far (not hits), most events first, ties by ref: "Used in this period". */
 export function usedList(steps: ReplayStep[], t: number, limit = 10) {
@@ -154,68 +155,54 @@ export function usedList(steps: ReplayStep[], t: number, limit = 10) {
   return [...counts.values()].sort((a, b) => b.count - a.count || (a.ref < b.ref ? -1 : 1)).slice(0, limit);
 }
 
-/** The colour tokens of Replay's pulses, one per event kind: a read, a search hit, positive and negative feedback. */
-export const PULSES = [
-  { id: "read", label: "Read", token: "--pulse-read" },
-  { id: "hit", label: "Returned by a search", token: "--pulse-hit" },
-  { id: "up", label: "Positive feedback", token: "--pulse-up" },
-  { id: "down", label: "Negative feedback", token: "--pulse-down" },
-] as const;
-export type PulseId = (typeof PULSES)[number]["id"];
-/** The pulse an event makes on its asset, or null for an event that has none (a curate or another kind of event). */
-const pulseOf = (step: ReplayStep): PulseId | null =>
-  step.kind === "show"
-    ? "read"
-    : step.kind === "hit" && step.eventType === "search"
-      ? "hit"
-      : step.kind === "feedback"
-        ? step.signal === "negative"
-          ? "down"
-          : "up"
-        : null;
+/** The kind an event rings its asset as, or null for one that rings none (a curate or another kind of event): what a
+ * search returned is ringed as the search. */
+const ringOf = (step: ReplayStep): KindId | null => {
+  if (step.kind === "hit") return step.eventType === "search" ? "search" : null;
+  const kind = kindOf(step);
+  return kind === "read" || kind === "helpful" || kind === "notRight" ? kind : null;
+};
 
 /**
- * The assets events touched in the `windowMs` up to `t`, each with the pulse of its latest event there, for the
- * moment the replay is at. An event that names no asset on the map, or has no pulse, adds none.
+ * The assets events touched in the `windowMs` up to `t`, each with the kind of its latest event there, for the
+ * moment the replay is at. An event that names no asset on the map, or rings none, adds none.
  */
-export function pulsesAt(steps: ReplayStep[], t: number, windowMs: number): Array<{ node: number; pulse: PulseId }> {
-  const latest = new Map<number, PulseId>();
+export function pulsesAt(steps: ReplayStep[], t: number, windowMs: number): Array<{ node: number; kind: KindId }> {
+  const latest = new Map<number, KindId>();
   for (const step of steps) {
     if (step.t > t) break;
     if (step.t <= t - windowMs || step.node < 0) continue;
-    const pulse = pulseOf(step);
-    if (pulse) latest.set(step.node, pulse);
+    const kind = ringOf(step);
+    if (kind) latest.set(step.node, kind);
   }
-  return [...latest].map(([node, pulse]) => ({ node, pulse }));
+  return [...latest].map(([node, kind]) => ({ node, kind }));
 }
 
 /**
- * Events up to `t` that touched an asset with no place on the 3D map: one `onMap` says is not a point, and one akm no
+ * How many events up to `t` were on an asset the map does not draw: one `onMap` says has no place there, or one akm no
  * longer lists (its ref is not in the graph). A hit is part of its search and is not counted, as in the totals.
  */
-export function unplacedEvents(steps: ReplayStep[], t: number, onMap: (node: number) => boolean) {
-  let notOnMap = 0;
-  let notListed = 0;
+export function unplacedEvents(steps: ReplayStep[], t: number, onMap: (node: number) => boolean): number {
+  let count = 0;
   for (const step of steps) {
     if (step.t > t) break;
-    if (!step.ref || !counted(step)) continue;
-    if (step.node < 0) notListed++;
-    else if (!onMap(step.node)) notOnMap++;
+    if (step.ref && counted(step) && (step.node < 0 || !onMap(step.node))) count++;
   }
-  return { notOnMap, notListed };
+  return count;
 }
 
-/** What the ticker says for an event. */
+/** What an event was, in words: "Read", "Searched, no results", "Marked Not right". */
 export function describe(step: ReplayStep): string {
-  const quoted = step.query ? ` “${step.query}”` : "";
   if (step.kind === "search" || step.kind === "curate") {
-    const verb = step.kind === "curate" ? "curated" : "searched";
-    if (step.results === 0) return `${verb}${quoted}, found nothing`;
-    return `${verb}${quoted}${step.results === undefined ? "" : `, ${step.results} result${step.results === 1 ? "" : "s"}`}`;
+    const text = step.kind === "curate" ? "Curated" : "Searched";
+    if (step.results === undefined) return text;
+    return `${text}, ${step.results ? plural(step.results, "result") : "no results"}`;
   }
-  if (step.kind === "show") return `read ${step.ref ?? "an asset"}`;
-  if (step.kind === "feedback") return `${step.signal ?? ""} feedback on ${step.ref ?? "an asset"}`.trim();
-  return `${step.eventType}${quoted}${step.ref ? ` on ${step.ref}` : ""}`;
+  if (step.kind === "hit") return step.eventType === "curate" ? "Curate result" : "Search result";
+  if (step.kind === "show") return "Read";
+  if (step.kind === "feedback" && step.signal)
+    return step.signal === "negative" ? "Marked Not right" : "Marked Helpful";
+  return `${step.eventType.charAt(0).toUpperCase()}${step.eventType.slice(1).replaceAll("_", " ")}`;
 }
 
 // ---- The clock ----
@@ -223,9 +210,9 @@ export function describe(step: ReplayStep): string {
 /** Every period plays in this long at Normal speed, whatever its length. */
 export const REPLAY_SECONDS = 60;
 export const SPEEDS = [
-  { value: 1, label: "Normal" },
-  { value: 4, label: "Fast (4×)" },
-  { value: 16, label: "Fastest (16×)" },
+  { value: 1, label: "1×" },
+  { value: 4, label: "4×" },
+  { value: 16, label: "16×" },
 ];
 /** Where the clock is `dtMs` of real time after `clock`, played at `speed` over the window. */
 export const advance = (clock: number, dtMs: number, start: number, end: number, speed: number) =>
@@ -233,7 +220,7 @@ export const advance = (clock: number, dtMs: number, start: number, end: number,
 /** "Plays the whole period in about 1 minute": how long Play takes at this speed. */
 export function playText(speed: number): string {
   const seconds = Math.round(REPLAY_SECONDS / speed);
-  return `Plays the whole period in about ${seconds >= 60 ? `${Math.round(seconds / 60)} minute${seconds >= 120 ? "s" : ""}` : `${seconds} seconds`}`;
+  return `Plays the whole period in about ${seconds >= 60 ? plural(Math.round(seconds / 60), "minute") : plural(seconds, "second")}`;
 }
 
 // ---- Time on screen ----
@@ -243,28 +230,38 @@ interface Zone {
   locale?: string;
   timeZone?: string;
 }
-const timeText = (t: number, z: Zone) =>
-  new Date(t).toLocaleTimeString(z.locale, { hour: "2-digit", minute: "2-digit", timeZone: z.timeZone });
-const dateTimeText = (t: number, z: Zone) =>
-  new Date(t).toLocaleString(z.locale, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: z.timeZone,
-  });
-/** A moment in the ticker: the time, and the date too when the period is longer than a day. */
-export const stampText = (t: number, spanMs: number, z: Zone = {}) =>
-  spanMs > DAY ? dateTimeText(t, z) : timeText(t, z);
+export const timeText = (t: number, z: Zone = {}) =>
+  new Date(t).toLocaleTimeString(z.locale, { timeStyle: "short", timeZone: z.timeZone });
+const dayText = (t: number, z: Zone = {}) =>
+  new Date(t).toLocaleDateString(z.locale, { month: "short", day: "numeric", timeZone: z.timeZone });
+/** A moment with its day: "Dec 26, 6:01 AM". */
+export const stampText = (t: number, z: Zone = {}) => `${dayText(t, z)}, ${timeText(t, z)}`;
+/** A moment as a list says it: its time, and its day too unless that is today. */
+export const whenText = (t: number, now = Date.now(), z: Zone = {}) =>
+  dayText(t, z) === dayText(now, z) ? timeText(t, z) : stampText(t, z);
 /** The timeline's axis: date and time at the start, the middle and the end of the window. */
 export const axisLabels = (start: number, end: number, z: Zone = {}) =>
-  [start, start + (end - start) / 2, end].map((t) => dateTimeText(t, z));
+  [start, start + (end - start) / 2, end].map((t) => stampText(t, z));
+
+/** Steps in the order given, gathered by day: "Today", "Yesterday", "4 Nov". */
+export function byDay(steps: readonly ReplayStep[], now = Date.now(), z: Zone = {}) {
+  const near = new Map([
+    [dayText(now - DAY, z), "Yesterday"],
+    [dayText(now, z), "Today"],
+  ]);
+  const days: Array<{ name: string; steps: ReplayStep[] }> = [];
+  for (const step of steps) {
+    const name = near.get(dayText(step.t, z)) ?? dayText(step.t, z);
+    if (days.at(-1)?.name !== name) days.push({ name, steps: [] });
+    days.at(-1)!.steps.push(step);
+  }
+  return days;
+}
 
 /** What to say when `activity.events` kept only the latest events: where the replay therefore starts. */
 export function truncationNote(truncated: boolean, firstAt: number | undefined, z: Zone = {}): string {
   if (!truncated) return "";
-  const from =
-    firstAt === undefined ? "" : `, so the replay starts at ${dateTimeText(firstAt, z)}, later than the period`;
+  const from = firstAt === undefined ? "" : `, so the replay starts at ${stampText(firstAt, z)}, later than the period`;
   return `This period held more than ${EVENT_LIMIT.toLocaleString("en-US")} events; the replay keeps the latest ${EVENT_LIMIT.toLocaleString("en-US")}${from}.`;
 }
 

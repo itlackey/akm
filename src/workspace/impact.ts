@@ -11,13 +11,15 @@
 import { metricsWindow, readLlmRows, readUsageRows } from "../commands/metrics/metrics";
 import type { MetricsUsageRow } from "../commands/metrics/types";
 import { listStateProposals } from "../commands/proposal/read-records";
+import { entryTitle } from "../core/asset/index-document";
 import { stateBundleId } from "../core/bundle-at-dir";
 import { resolveStashDir } from "../core/common";
-import { isRetireProposal, type Proposal } from "../proposals/proposal-types";
+import { isOwnChange, isRetireProposal, type Proposal } from "../proposals/proposal-types";
 import { readStateEvents } from "../storage/repositories/events-repository";
 import { listIndexCompletedEvents } from "../storage/repositories/metrics-repository";
 import { USAGE_EVENT_RETENTION_DAYS } from "../storage/repositories/usage-events-repository";
 import { classifyOutcome, decidedAt, deciderOf, weekOf, weekRange } from "./derive";
+import { indexedAssets } from "./proposals";
 import { attempt, withReadonlyStateDb } from "./readers";
 
 const DAY = 86_400_000;
@@ -182,7 +184,7 @@ function judgeAndYou(proposals: Proposal[]) {
 }
 
 export function improveImpact(input: { since?: string } = {}) {
-  const since = input.since === "365d" ? "365d" : "90d";
+  const since = input.since || "90d";
   const now = Date.now();
   const window = metricsWindow(since, now);
   const errors: Record<string, string> = {};
@@ -193,7 +195,11 @@ export function improveImpact(input: { since?: string } = {}) {
       proposals: attempt(
         errors,
         "proposals",
-        () => listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false }),
+        () =>
+          // What a person did themselves was never a suggestion, so neither it nor its undo says how suggestions did.
+          listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false }).filter(
+            (proposal) => !isOwnChange(proposal),
+          ),
         [],
       ),
       reopened: attempt(
@@ -249,7 +255,12 @@ export function improveImpact(input: { since?: string } = {}) {
     week,
     ...(costByWeek.get(week) ?? { calls: 0, tokens: 0, usageCalls: 0, byProcess: {} }),
   }));
-  const harm = harmLog(proposals, usage, state.reopened, window.since);
+  const harmed = harmLog(proposals, usage, state.reopened, window.since);
+  const assets = indexedAssets(harmed.map((item) => item.ref));
+  const harm = harmed.map((item) => {
+    const asset = assets.get(item.ref);
+    return { ...item, title: (asset && entryTitle(asset)) ?? null };
+  });
 
   const decided = proposals.filter((p) => p.status !== "pending" && decidedAt(p) >= window.since);
   const calls = cost.reduce((sum, w) => sum + w.calls, 0);

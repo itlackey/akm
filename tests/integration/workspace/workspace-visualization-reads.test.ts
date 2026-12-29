@@ -10,10 +10,13 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { recordImproveRun } from "../../../src/storage/repositories/improve-runs-repository";
 import { openExistingDatabase } from "../../../src/storage/repositories/index-connection";
 import { deleteEntriesByIds } from "../../../src/storage/repositories/index-entries-repository";
 import { storeLayout } from "../../../src/storage/repositories/index-layout-repository";
@@ -59,7 +62,10 @@ describe("visualization reads", () => {
     const at = (suffix: string) => refs.findIndex((ref) => ref.endsWith(suffix));
     expect(at("knowledge/guide")).toBeGreaterThanOrEqual(0);
     expect(refs.some((ref) => ref.includes("env/") || ref.includes("secrets/"))).toBe(false);
+    // The title it gives itself: here its heading.
+    expect(graph.nodes.title[at("knowledge/index-page")]).toBe("Index page");
     for (const column of [
+      "title",
       "type",
       "bundle",
       "belief",
@@ -365,9 +371,22 @@ describe("visualization reads", () => {
     try {
       upsertTaskHistory(
         db,
-        row("tasks/a", ago(10), "completed", { metadataVersion: 2, durationMs: 5, trigger: "schedule" }),
+        row("tasks/a", ago(10), "completed", {
+          metadataVersion: 2,
+          durationMs: 5,
+          trigger: "schedule",
+          bundle: "stash",
+        }),
       );
-      upsertTaskHistory(db, row("tasks/b", ago(5), "failed", { metadataVersion: 2, durationMs: 7, trigger: "manual" }));
+      upsertTaskHistory(
+        db,
+        row("tasks/b", ago(5), "failed", {
+          metadataVersion: 2,
+          durationMs: 7,
+          trigger: "manual",
+          detail: { reason: "non_zero_exit", exitCode: 3 },
+        }),
+      );
       upsertTaskHistory(db, row("tasks/a", ago(60 * 24 * 40), "completed", { durationMs: 1 }));
       upsertTaskHistory(db, row("tasks/c", ago(2), "completed", { durationMs: 1, trigger: "cron?" }));
     } finally {
@@ -386,9 +405,89 @@ describe("visualization reads", () => {
       durationMs: 7,
       targetKind: "workflow",
       targetRef: "workflows/nightly",
+      detail: { reason: "non_zero_exit", exitCode: 3 },
     });
-    expect((await out(activity.taskHistory({ taskId: "tasks/a" }))).runs[0].trigger).toBe("schedule");
+    expect(result.runs[0].detail).toBeNull();
+    expect((await out(activity.taskHistory({ taskId: "tasks/a" }))).runs[0]).toMatchObject({
+      trigger: "schedule",
+      bundle: "stash",
+    });
+    expect((await out(activity.taskHistory({ taskId: "tasks/b" }))).runs[0].bundle).toBeNull();
+    // A run's own start as both ends of the window reads that run, however many started after it.
+    const [first, last] = (await out(activity.taskHistory({ taskId: "tasks/a", since: "90d" }))).runs;
+    expect(last.startedAt < first.startedAt).toBe(true);
+    const one = await out(activity.taskHistory({ taskId: "tasks/a", since: last.startedAt, until: last.startedAt }));
+    expect(one.runs.map((run: { startedAt: string }) => run.startedAt)).toEqual([last.startedAt]);
+    await expectUsage(() => activity.taskHistory({ taskId: "tasks/a", since: "1d", until: "2d" }));
     await expectUsage(() => activity.taskRuns({ since: "not-a-date" }));
+    expect(dbSnapshot(getStateDbPath())).toBe(before);
+  });
+
+  test("taskRuns and taskHistory: an active run whose process is gone is interrupted, as akm task history says", async () => {
+    await seed();
+    const db = openStateDatabase();
+    const startedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    try {
+      upsertTaskHistory(db, {
+        task_id: "tasks/gone",
+        status: "active",
+        started_at: startedAt,
+        completed_at: null,
+        failed_at: null,
+        log_path: null,
+        target_kind: "command",
+        target_ref: null,
+        metadata_json: JSON.stringify({
+          metadataVersion: 2,
+          durationMs: 0,
+          owner: { pid: 2 ** 22 + 1, host: os.hostname() },
+        }),
+      });
+    } finally {
+      db.close();
+    }
+    expect((await out(activity.taskRuns())).runs[0]).toMatchObject({ taskId: "tasks/gone", status: "interrupted" });
+    expect((await out(activity.taskHistory({ taskId: "tasks/gone" }))).runs[0].status).toBe("interrupted");
+  });
+
+  test("improveRuns: every run of the window, newest first, with the reason of one that did not succeed", async () => {
+    await seed();
+    const db = openStateDatabase();
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const add = (id: string, minutes: number, ok: boolean, result: object) =>
+      recordImproveRun(db, {
+        id,
+        startedAt: ago(minutes),
+        completedAt: ago(minutes - 1),
+        bundleId: stateBundleId(ctx.storage.stashDir),
+        dryRun: false,
+        strategy: "default",
+        scopeMode: "all",
+        scopeValue: null,
+        guidance: null,
+        ok,
+        result: { schemaVersion: 2, ok, dryRun: false, plannedRefs: [], ...result } as never,
+      });
+    const wrote = { ref: "memory:a", mode: "reflect", result: { ok: true } };
+    try {
+      for (let i = 0; i < 12; i++) add(`many-${i}`, 100 + i, true, { actions: i ? [] : [wrote, wrote] });
+      add("stopped", 60, false, { terminated: { reason: "SIGTERM", at: ago(59), errorMessage: "stopped" } });
+      add("refused", 50, false, {
+        actions: [{ ref: "memory:a", mode: "reflect-failed", result: { ok: false, error: "model timed out" } }],
+      });
+      add("old", 60 * 24 * 40, true, {});
+    } finally {
+      db.close();
+    }
+    const before = dbSnapshot(getStateDbPath());
+    const { runs } = await out(activity.improveRuns({ since: "2h" }));
+    const mine = runs.filter((run: { id: string }) => run.id !== "run-1");
+    expect(mine).toHaveLength(14);
+    expect(mine[0]).toMatchObject({ id: "refused", ok: false, terminated: false, error: "model timed out" });
+    expect(mine[1]).toMatchObject({ id: "stopped", ok: false, terminated: true, error: "stopped" });
+    expect(mine[2]).toMatchObject({ id: "many-0", ok: true, durationMs: 60_000, terminated: false, error: null });
+    expect(mine.slice(2, 4).map((run: { changes: number }) => run.changes)).toEqual([2, 0]);
+    await expectUsage(() => activity.improveRuns({ since: "not-a-date" }));
     expect(dbSnapshot(getStateDbPath())).toBe(before);
   });
 
@@ -523,10 +622,19 @@ describe("visualization reads", () => {
         workflowRef: "workflows/demo",
         title: "Demo",
         status: "active",
+        failureReason: null,
         harness: "claude",
         session: "s-9",
       }),
     ]);
+    // Once the run has failed, the list says why, as its page does.
+    const failed = openStateDatabase();
+    failed.prepare("UPDATE workflow_runs SET status = 'failed' WHERE id = ?").run(runId);
+    failed.close();
+    expect((await out(activity.workflowRuns({ since: "7d" }))).runs[0]).toMatchObject({
+      status: "failed",
+      failureReason: "timeout",
+    });
     const trace = await out(activity.workflowRun({ id: runId }));
     expect(trace.run.id).toBe(runId);
     expect(trace.run.params).toBeUndefined();
@@ -542,11 +650,12 @@ describe("visualization reads", () => {
     await expectUsage(() => activity.workflowRun({ id: " " }));
   });
 
-  test("workflow reads never create or migrate state.db: absent is unavailable, behind on migrations is untouched", async () => {
+  test("workflow reads never create or migrate state.db: absent is empty, behind on migrations is untouched", async () => {
     const file = getStateDbPath();
     fs.rmSync(file, { force: true });
-    expect(await out(activity.workflowRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
-    expect(await out(activity.taskRuns())).toMatchObject({ available: false, reason: "absent", runs: [] });
+    expect(await out(activity.workflowRuns())).toMatchObject({ available: true, runs: [] });
+    expect(await out(activity.taskRuns())).toMatchObject({ available: true, runs: [] });
+    expect(await out(activity.improveRuns())).toMatchObject({ available: true, runs: [] });
     await expectAkmError(() => activity.workflowRun({ id: "any" }), { kind: "not-found", code: "WORKFLOW_NOT_FOUND" });
     expect(fs.existsSync(file)).toBe(false);
     // A database no migration has run on yet: read as unavailable, left exactly as it was.
