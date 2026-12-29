@@ -83,7 +83,7 @@ test("native Electron window preserves size, sandbox, isolated data, and server 
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await page.getByRole("link", { name: "Software", exact: true }).click();
     // The fixture turns updates off (AKM_DESKTOP_UPDATES=off), so the test never reaches the network.
-    await expect(page.getByText("To update, download a newer AKM Desktop.")).toBeVisible();
+    await expect(page.getByText("Update checks are turned off.")).toBeVisible();
     assert.deepEqual(await bounds(), initialBounds, "Software must not resize the window");
     await page
       .getByRole("navigation", { name: "Primary navigation" })
