@@ -22,7 +22,7 @@ import type { StateDbFreelistInfo, StateDbIntegrityResult } from "../src/storage
 
 const check = HEALTH_CHECKS.find((c) => c.name === "state-db-integrity");
 
-function run(stateDbIntegrity: StateDbIntegrityResult, stateDbFreelist: StateDbFreelistInfo) {
+function run(stateDbIntegrity: StateDbIntegrityResult | undefined, stateDbFreelist: StateDbFreelistInfo) {
   if (!check) throw new Error("state-db-integrity check not registered");
   return check.run({
     stateDbPath: "/tmp/state.db",
@@ -42,6 +42,11 @@ describe("state-db-integrity check (R0)", () => {
     expect(r.status).toBe("pass");
     expect(r.message).toBe("state.db passed PRAGMA integrity_check.");
     expect(r.evidence?.freelistRatio).toBe(0.01);
+  });
+
+  test("is unknown, not a pass, when the scan was left out", () => {
+    const r = run(undefined, { freelistCount: 0, pageCount: 1000, ratio: 0 });
+    expect(r).toMatchObject({ status: "unknown", reason: "not-probed" });
   });
 
   test("fails and names the repair when integrity_check reports corruption", () => {

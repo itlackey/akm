@@ -9,7 +9,7 @@
   import { innerHeight } from "svelte/reactivity/window";
   import Attention from "./Attention.svelte";
   import { runsHref } from "./activity-address";
-  import { appHref, title } from "./client";
+  import { apiState, appHref, title } from "./client";
   import Icon from "./Icon.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -22,7 +22,6 @@
   import { conceptLocation } from "./review-model";
   import Outcome from "./Outcome.svelte";
   import { OUTCOME_LABEL, type RunRow } from "./run-model";
-  import { forget, knownState, reread } from "./state/answers";
   import { readHealth } from "./state/health.svelte";
   import { readRuns } from "./state/runs.svelte";
   import { workspace } from "./state/workspace.svelte";
@@ -60,17 +59,14 @@
       .map((outcome) => ({ outcome, count: runs?.filter((run) => run.outcome === outcome).length ?? 0 }))
       .filter(({ count }) => count),
   );
-  /** `quiet`: an answer changed behind the page, which stays as it is until the new ones are here. */
-  async function load(quiet = false) {
+  async function load() {
     const mine = ++generation;
-    if (!quiet) {
-      loading = true;
-      error = null;
-    }
+    loading = true;
+    error = null;
     // The checks take the longest, so what else the page shows does not wait for them.
     const [recent, changes] = await Promise.allSettled([
       readRuns("7d"),
-      knownState("/proposals", { status: "pending", limit: String(CHANGES) }),
+      apiState("/proposals", { status: "pending", limit: String(CHANGES) }),
     ]);
     if (mine !== generation) return;
     runs = recent.status === "fulfilled" ? recent.value.rows : null;
@@ -88,13 +84,8 @@
   /** A retry button may be gone once the snapshot loads, so focus goes to the refresh control first, not to the page. */
   function retry() {
     checkButton?.focus();
-    check();
+    if (!loading) void load();
   }
-  function check() {
-    forget();
-    void load();
-  }
-  reread(() => load(true));
   onMount(() => {
     void load();
     return () => generation++;
@@ -111,7 +102,7 @@
     bind:this={checkButton}
     aria-label="Check health"
     aria-disabled={loading}
-    onclick={check}
+    onclick={() => !loading && load()}
     title="Check health. The connections are tested in Activity, Health."><Icon name="refresh" /></button
   >
 {/snippet}

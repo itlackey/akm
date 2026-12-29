@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { appHref } from "./client";
+  import { api, appHref } from "./client";
   import Connections from "./Connections.svelte";
   import Icon from "./Icon.svelte";
   import SettingsBundles from "./SettingsBundles.svelte";
@@ -17,7 +17,6 @@
   import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import type { SettingsBundleResponse, SettingsConfig } from "./settings-presenter";
-  import { known, reread } from "./state/answers";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
 
   let { route = "bundles", query = new URLSearchParams() }: { route?: string; query?: URLSearchParams } = $props();
@@ -41,7 +40,7 @@
     const mine = ++generation;
     error = null;
     try {
-      const [nextConfig, nextListing] = await Promise.all([known("/config"), known("/bundles")]);
+      const [nextConfig, nextListing] = await Promise.all([api("/config"), api("/bundles")]);
       if (mine !== generation) return;
       config = nextConfig;
       listing = nextListing;
@@ -49,7 +48,6 @@
       if (mine === generation) error = cause;
     }
   }
-  reread(load);
   /** After a change here: the lists the rest of the app shows, then this page. */
   async function reload() {
     await refreshBundles();

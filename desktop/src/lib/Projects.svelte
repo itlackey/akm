@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { apiPost, type GetResult, appHref } from "./client";
+  import { api, apiPost, type GetResult, appHref } from "./client";
   import { navigate } from "./navigation";
   import Icon from "./Icon.svelte";
   import ProjectForm from "./ProjectForm.svelte";
@@ -19,7 +19,6 @@
   import { formSource } from "./ui/form-source.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { projectRows, type ProjectRow, type projectChange } from "./projects-model";
-  import { known, reread } from "./state/answers";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
 
@@ -50,14 +49,13 @@
     loading = !config;
     loadError = null;
     try {
-      config = await known("/config");
+      config = await api("/config");
     } catch (cause) {
       loadError = cause;
     } finally {
       loading = false;
     }
   }
-  reread(load);
   onMount(() => {
     void load();
     void refreshBundles(true).catch(() => {});

@@ -64,6 +64,27 @@ describe("type-directory-disagreement advisory (#831, end-to-end)", () => {
     }
   });
 
+  test("a row an older akm wrote for an asset no file holds is not checked", async () => {
+    setUpStash();
+    try {
+      writeFile(path.join(storage.stashDir, "memories", "plain.md"), "Just a plain note.\n");
+      await akmIndex({ stashDir: storage.stashDir, full: true });
+      const db = openIndexDatabase(getDbPath());
+      const advisory = async () =>
+        findAdvisory((await akmHealth({ since: "7d" })).advisories, "type-directory-disagreement");
+      try {
+        db.exec("UPDATE entries SET type = 'command'");
+        expect(await advisory()).toBeDefined();
+        db.exec("UPDATE entries SET document_json = json_set(document_json, '$.fileless', json('true'))");
+        expect(await advisory()).toBeUndefined();
+      } finally {
+        db.close();
+      }
+    } finally {
+      storage.cleanup();
+    }
+  });
+
   test("only explicit frontmatter overrides a document's directory, without hard-failing", async () => {
     setUpStash();
     try {

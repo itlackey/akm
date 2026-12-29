@@ -23,7 +23,6 @@
   import PageHeader from "../lib/ui/PageHeader.svelte";
   import { explain } from "../lib/messages";
   import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
-  import { readAhead, readSections } from "../lib/state/answers";
   import { showToast } from "../lib/state/toasts.svelte";
   import "@fontsource-variable/ibm-plex-sans/wght.css";
   import "@fontsource-variable/ibm-plex-sans/wght-italic.css";
@@ -177,7 +176,6 @@
     if (bundles.status === "rejected") error = bundles.reason;
     else ready = true;
     void refreshPending();
-    if (ready && !workspace.unconfigured) setTimeout(() => void readSections(), 1000);
   }
   /** The login form stands at every address, and comes back to it. */
   function logIn() {
@@ -229,14 +227,6 @@
       }
     }
   }
-  let aimed: ReturnType<typeof setTimeout> | undefined;
-  /** The pointer rests on a link: what the link opens is read now. Moving across a list reads nothing. */
-  function aim(event: PointerEvent) {
-    clearTimeout(aimed);
-    const link = event.target instanceof Element && event.target.closest("a[href]");
-    if (!ready || !(link instanceof HTMLAnchorElement) || link.origin !== location.origin) return;
-    aimed = setTimeout(() => void readAhead(appPath(link.pathname), new URL(link.href).searchParams), 60);
-  }
   function unload(event: BeforeUnloadEvent) {
     if (!leaving && (hasUnsaved() || hasStoredDrafts() || discards(undefined))) {
       event.preventDefault();
@@ -281,7 +271,7 @@
     content="light dark"
   /></svelte:head
 >
-<svelte:window onpointerover={aim} onkeydown={shortcuts} onbeforeunload={unload} />
+<svelte:window onkeydown={shortcuts} onbeforeunload={unload} />
 <a
   href="#main"
   class="skip-link"

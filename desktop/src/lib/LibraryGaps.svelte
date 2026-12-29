@@ -8,8 +8,7 @@
   import { onMount } from "svelte";
   import { appHref, type StateResult, STATE_UNAVAILABLE } from "./client";
   import { number, plural } from "./format";
-  import { searchHref } from "./library-model";
-  import { known, reread } from "./state/answers";
+  import { libraryRead, searchHref } from "./library-model";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -30,14 +29,13 @@
   async function load() {
     error = null;
     try {
-      const read = await known("/search/misses", { since: "30d" });
+      const read = await libraryRead("/search/misses", { since: "30d" }, controller.signal);
       if (!read.available) throw new Error(STATE_UNAVAILABLE);
       found = read;
     } catch (cause) {
       if (!controller.signal.aborted) error = cause;
     }
   }
-  reread(load);
   onMount(() => {
     void load();
     return () => controller.abort();

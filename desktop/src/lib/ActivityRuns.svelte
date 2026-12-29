@@ -14,7 +14,6 @@
   import { navigate } from "./navigation";
   import Outcome from "./Outcome.svelte";
   import { KIND_LABEL, OUTCOME_LABEL, type Outcome as Result } from "./run-model";
-  import { reread } from "./state/answers";
   import { readRuns, runList } from "./state/runs.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -85,7 +84,6 @@
     void period;
     untrack(() => void load());
   });
-  reread(load);
   $effect(() => {
     runList.href = runsHref({ window: period, kind, result, q });
     runList.listed = rows;

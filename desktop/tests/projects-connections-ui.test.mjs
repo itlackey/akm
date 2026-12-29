@@ -271,6 +271,8 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   await expect(page.getByRole("button", { name: "Save connection" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Options for judge" }).fill("");
   await page.getByRole("button", { name: "Save connection" }).click();
+  // The message of the save before can still be there, so the bar that goes is what says this one is done.
+  await expect(page.getByRole("button", { name: "Save connection" })).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "Connection “lab” saved" })).toBeVisible();
   await expect(page).toHaveURL(/\/settings\/connections\?name=lab$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);

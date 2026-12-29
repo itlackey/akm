@@ -14,7 +14,6 @@
   import ActivityRuns from "./ActivityRuns.svelte";
   import Icon from "./Icon.svelte";
   import { sectionHead } from "./page-title";
-  import { forget } from "./state/answers";
   import PageHeader from "./ui/PageHeader.svelte";
 
   let { view, query }: { view: string; query: URLSearchParams } = $props();
@@ -46,7 +45,6 @@
   async function refresh() {
     refreshing = true;
     said = `Refreshing ${current.toLowerCase()}…`;
-    forget();
     await tab?.load();
     refreshing = false;
     said = `${current} refreshed.`;

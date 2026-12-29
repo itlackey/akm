@@ -12,7 +12,6 @@
   import { attentionTitle, healthGroups, healthProblems } from "./health-model";
   import { checkLabel, healthCheckAnchor } from "./health-words";
   import type { RunRow } from "./run-model";
-  import { reread } from "./state/answers";
   import { lastRun, readHealth } from "./state/health.svelte";
   import { readRuns } from "./state/runs.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -54,7 +53,6 @@
     }
   }
   void load();
-  reread(load);
   async function probe() {
     if (probing) return;
     const mine = generation;

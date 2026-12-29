@@ -16,6 +16,7 @@
 
 import type { IndexDocument } from "../../core/asset/index-document";
 import { warn } from "../../core/warn";
+import type { Database } from "../database";
 import type { DbIndexedEntry } from "./index-entry-types";
 
 /**
@@ -54,6 +55,19 @@ export type EntryRow = {
 export function storedFilePath(filePath: string, document: unknown): string {
   // asset-io: deprecated a layout-26 row from before 4f.2, read until `akm index` rewrites it
   return (document as { fileless?: unknown } | null)?.fileless === true ? "" : filePath;
+}
+
+/**
+ * Where every entry that has a file is ({@link storedFilePath}), and which type it has. The document, most of a row, is
+ * not parsed.
+ */
+export function listEntryLocations(db: Database) {
+  return db
+    .prepare<{ ref: string; filePath: string; type: string; adapterId: string }>(
+      `SELECT item_ref AS ref, file_path AS filePath, type, adapter_id AS adapterId
+         FROM entries WHERE document_json NOT LIKE '%"fileless":true%'`,
+    )
+    .all();
 }
 
 /**

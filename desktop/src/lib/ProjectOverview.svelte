@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { appHref } from "./client";
+  import { api, appHref } from "./client";
   import Icon from "./Icon.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import Empty from "./ui/Empty.svelte";
@@ -15,7 +15,6 @@
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
-  import { known, reread } from "./state/answers";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import { number, plural } from "./format";
   import {
@@ -46,13 +45,12 @@
   async function load() {
     error = null;
     try {
-      overview = await known("/projects/overview", { project: row.name });
+      overview = await api("/projects/overview", { project: row.name });
     } catch (cause) {
       error = cause;
     }
   }
   void load();
-  reread(load);
 
   const filters = $derived(scopeLines(entry.filters));
   /** The bundles akm reads: one that is not added or turned off is skipped. */

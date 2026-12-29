@@ -62,8 +62,15 @@ export const attentionTitle = (count: number): string =>
   count ? `${plural(count, "thing")} ${count === 1 ? "needs" : "need"} attention` : "Nothing needs attention";
 
 const CONNECTIONS = "connections-and-harnesses";
-/** The checks whose answer comes from the network or from a program, so that only a run of all checks has it. */
-const ASKED = [CONNECTIONS, "cli-version", "scheduler-binary", "opencode-major"];
+/** The checks whose answer comes from the network, a program or all of state.db, so that only a run of all checks has it. */
+const ASKED = [
+  CONNECTIONS,
+  "cli-version",
+  "scheduler-binary",
+  "opencode-major",
+  "state-db-integrity",
+  "index-state-generation",
+];
 /** What the last run of all checks found where a plain read does not look. */
 export interface LastRun {
   at: string;
@@ -122,7 +129,7 @@ export interface CheckGroup {
 }
 const GROUPS: Array<[key: string, label: string, note: string]> = [
   ["pass", "passing", ""],
-  ["not-probed", "not checked", "These need the network, or start a program. Run all checks includes them."],
+  ["not-probed", "not checked", "These need the network, start a program or take long. Run all checks includes them."],
   ["blocked", "could not be checked", "Something these checks depend on is not working."],
   ["off", "turned off", "These belong to parts of akm that are turned off."],
   ["idle", "with nothing to check yet", "akm has not recorded what these checks look at."],

@@ -70,7 +70,7 @@ Everything an overview needs in one call. Input:
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `metricsSince` | `30d` | Metrics window start, as `akm doctor metrics --since`. |
-| `probe` | off | `true` probes whether each connection's endpoint answers and what each harness's `--version` prints, and checks for a newer akm release (network). Off by default so loading an overview makes no outbound calls. |
+| `probe` | off | `true` probes whether each connection's endpoint answers and what each harness's `--version` prints, checks for a newer akm release (network), and runs the two checks that read all of `state.db`, which take seconds on a large one. Off by default, so loading an overview is quick and makes no outbound calls. |
 
 ```json
 {
@@ -119,7 +119,7 @@ Everything an overview needs in one call. Input:
 ```
 
 - `health` is what `akm doctor --report --group-by run` returns (`--no-probe` unless `probe` is set), minus the write: the
-  `state-db-round-trip` check reports itself skipped. See [CLI: health](cli.md#health) for the check list. The window is the last 24 hours, compared with the 24
+  `state-db-round-trip` check reports itself skipped, and so do `state-db-integrity` and `index-state-generation` unless `probe` is set. See [CLI: health](cli.md#health) for the check list. The window is the last 24 hours, compared with the 24
   hours before it. A metric with nothing to measure is `null` (unknown), not `0`: `taskFailRate` when no task ran in the
   window, `agentFailureRate` when no agent was dispatched. When `state.db` cannot be read, `metrics` holds `null` in
   every field and `improve` is `null`. `0` means there were runs and none failed.

@@ -91,20 +91,11 @@ export function api(path: string, query: Record<string, string> = {}, signal?: A
   }).then((response) => readResponse(response, path));
 }
 
-/** Requests with a body that change nothing a view shows. */
-const READS = new Set(["/desktop/usage/page", "/desktop/preferences", "/documents/check", "/documents/frontmatter"]);
-let written = 0;
-/** How many changes were asked for so far: what was read before the last one may be out of date (`state/answers.ts`). */
-export const writes = () => written;
-
 export function apiPost<Path extends keyof PostResponses>(path: Path, body: unknown): Promise<PostResult<Path>>;
 export function apiPost(path: string, body: unknown): Promise<unknown> {
-  // Counted when it starts and when it ends, since what is read in between may be from before it.
-  const count = () => void (READS.has(path) || written++);
-  count();
-  return request(`/api${path}`, { method: "POST", body: JSON.stringify(body) ?? "{}" })
-    .then((response) => readResponse(response, path))
-    .finally(count);
+  return request(`/api${path}`, { method: "POST", body: JSON.stringify(body) ?? "{}" }).then((response) =>
+    readResponse(response, path),
+  );
 }
 
 async function readResponse(response: Response, path: string): Promise<unknown> {
@@ -151,7 +142,7 @@ export type StateUnavailable = { available: false; reason: "needs-migration" };
 export const STATE_UNAVAILABLE = "akm's state database needs a migration first: run `akm migrate apply`.";
 export type StateResult<Path extends keyof GetResponses> = Exclude<GetResult<Path>, StateUnavailable>;
 
-export function requireState<T>(data: T): asserts data is Exclude<T, StateUnavailable> {
+function requireState<T>(data: T): asserts data is Exclude<T, StateUnavailable> {
   if (
     data &&
     typeof data === "object" &&

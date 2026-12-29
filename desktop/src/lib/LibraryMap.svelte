@@ -19,7 +19,7 @@
   // the same map. Where there is no room for the mind map, the same types and tags are a list.
   import { onDestroy, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { type GetResult, appHref } from "./client";
+  import { api, type GetResult, appHref } from "./client";
   import Icon from "./Icon.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -60,7 +60,6 @@
   import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
   import { semanticGap } from "./settings-presenter";
-  import { known, reread } from "./state/answers";
   import { workspace } from "./state/workspace.svelte";
 
   /**
@@ -156,7 +155,7 @@
   async function load() {
     error = null;
     try {
-      const payload = await known("/graph");
+      const payload = await api("/graph");
       if (payload.available) o = buildOverview(payload);
       notice = payload.available ? "" : payload.note;
     } catch (cause) {
@@ -164,7 +163,6 @@
     }
   }
   void load();
-  reread(load);
 
   /** The assets in the bundle chosen, or in all of them. */
   const bundleScope = $derived(o ? o.ref.map((_, i) => i).filter((i) => bundle < 0 || o!.bundle[i] === bundle) : []);

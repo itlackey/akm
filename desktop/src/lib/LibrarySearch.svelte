@@ -14,7 +14,6 @@
   import { navigate } from "./navigation";
   import type { Bundle } from "./types";
   import Icon from "./Icon.svelte";
-  import { reread } from "./state/answers";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -71,7 +70,6 @@
     words = asked;
     resetFilters();
   });
-  reread(() => search.refresh());
   // Back from an asset: the list is where it was, with focus on the asset that was opened.
   $effect(() => {
     if (search.opened && search.hits && !search.loading) void returnFocus();

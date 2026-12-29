@@ -13,7 +13,7 @@
   import { afterNavigate } from "$app/navigation";
   import { onDestroy, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { ApiError, apiPost, appHref, title, toggleSelection } from "./client";
+  import { api, ApiError, apiPost, apiState, appHref, title, toggleSelection } from "./client";
   import { plural } from "./format";
   import Icon from "./Icon.svelte";
   import { explain } from "./messages";
@@ -41,7 +41,6 @@
     type ReviewQueue,
   } from "./review-model";
   import { sectionHead } from "./page-title";
-  import { forget, known, knownState, reread } from "./state/answers";
   import { showToast } from "./state/toasts.svelte";
   import { refreshPending, workspace } from "./state/workspace.svelte";
   import type { ProposalDetail } from "./types";
@@ -162,11 +161,6 @@
       }
     });
   });
-  reread(() => {
-    if (busy) return;
-    void load();
-    if (openId) void open(openId);
-  });
   // A link to a change, the row of the open one included, leads to its title and from there to its buttons; so do Back
   // and Forward.
   afterNavigate(({ type }) => {
@@ -179,7 +173,7 @@
   });
 
   function fetchQueue(): Promise<ReviewQueue> {
-    return knownState("/proposals", { ...Object.fromEntries(new URLSearchParams(listed)), limit: "200" });
+    return apiState("/proposals", { ...Object.fromEntries(new URLSearchParams(listed)), limit: "200" });
   }
   async function load() {
     const generation = ++queueGeneration;
@@ -198,7 +192,7 @@
     const generation = ++detailGeneration;
     detailError = null;
     try {
-      const next = await known(`/proposals/${encodeURIComponent(proposal)}`);
+      const next = await api(`/proposals/${encodeURIComponent(proposal)}`);
       if (generation !== detailGeneration) return;
       detail = next;
       follow(next.proposal.status !== "pending");
@@ -229,7 +223,6 @@
   async function refresh() {
     refreshed = "";
     const opened = openId;
-    forget();
     await load();
     if (opened && opened === openId) await open(opened);
     if (!queueError) refreshed = "Updated just now";

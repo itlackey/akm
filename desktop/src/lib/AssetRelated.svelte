@@ -17,7 +17,6 @@
   import Segmented from "./ui/Segmented.svelte";
   import { linkLabel } from "./link-kinds";
   import { semanticGap } from "./settings-presenter";
-  import { known, reread } from "./state/answers";
   import { workspace } from "./state/workspace.svelte";
   let {
     ref,
@@ -50,12 +49,11 @@
   async function readLinks() {
     linksError = null;
     try {
-      connections = await known("/asset/links", { ref });
+      connections = await libraryRead("/asset/links", { ref }, reading.signal);
     } catch (cause) {
       if (!reading.signal.aborted) linksError = cause;
     }
   }
-  reread(readLinks);
   const groups = $derived(
     [
       { title: "Linked from", direction: "incoming" },

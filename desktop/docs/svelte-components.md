@@ -56,10 +56,8 @@ does both. The save bar of a long form is `.settings-footer.sticky-footer`, and 
 scrolls clear of it. A part that sticks or scrolls into view keeps clear of the
 bars with `--top-inset` and `--bottom-inset`.
 
-A view reads akm with `known()` (`src/lib/state/answers.ts`), which gives the last answer at once and asks again behind it;
-`reread()` runs the view's load again when the new answer is another one. A write, **Refresh** and **Try again** forget what
-is kept. Resting the pointer on a link reads what it leads to. What must be true at that moment, such as the files a commit
-would record, is asked with `api()`. Never read a protected file with `known()`.
+A view reads akm with `api()` when it is opened and draws the answer. Nothing keeps an answer for the next view, so a view
+never shows what is no longer so. A view that is slow to open needs a faster read on the server.
 
 `+layout.svelte` draws the header of an address (`pageHead` in `src/lib/page-title.ts`, which holds the title and the tabs of
 every section) until the library is read, and says under it when it cannot be. So a page never shows its own guess for

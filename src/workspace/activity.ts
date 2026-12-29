@@ -47,9 +47,11 @@ const IMPROVE_RUNS_SHOWN = 10;
 /**
  * The read-only health report. Where akm has not recorded anything yet there is nothing to check, which is no failure
  * to show a person; `akm health --read-only` still fails there, for a script that expects a state.db.
+ * A page waits for this, and the host answers nothing else meanwhile, so what reads all of state.db runs only with the
+ * probes, when someone asks for all checks.
  */
 async function readHealth(options: AkmHealthOptions): Promise<AkmHealthResult> {
-  const report = await akmHealth({ ...options, readOnly: true });
+  const report = await akmHealth({ ...options, readOnly: true, scanStateDb: options.probe === true });
   if (hasStateDb()) return report;
   const hardChecks = report.hardChecks.map((check) => ({
     ...check,

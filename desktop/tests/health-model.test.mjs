@@ -114,25 +114,33 @@ test("what a run of all checks found stays, with its time, until something it wa
   const version = (over) => check("cli-version", "unknown", { reason: "not-probed", ...over });
   const ran = read(
     [connection({ reachable: false, error: "bad port" }), connection({ name: "fast", reachable: true })],
-    [version({ status: "warn", reason: undefined, evidence: { installedVersion: "1.0" } }), check("disk", "warn")],
+    [
+      version({ status: "warn", reason: undefined, evidence: { installedVersion: "1.0" } }),
+      check("disk", "warn"),
+      check("state-db-integrity", "fail"),
+    ],
   );
   const last = JSON.parse(JSON.stringify(lastRunOf(ran, "2026-11-12T10:00:00.000Z")));
   // Only what a plain read cannot decide is kept.
   assert.deepEqual(
     last.checks.map((one) => one.name),
-    ["connections-and-harnesses", "cli-version"],
+    ["connections-and-harnesses", "cli-version", "state-db-integrity"],
   );
   const plain = read(
     [connection(), connection({ name: "fast" }), connection({ name: "new" })],
-    [version({ evidence: { installedVersion: "1.0" } })],
+    [
+      version({ evidence: { installedVersion: "1.0" } }),
+      check("state-db-integrity", "unknown", { reason: "not-probed" }),
+    ],
   );
-  const [checked, akm] = withLastRun(plain, last).advisories;
+  const [checked, akm, scanned] = withLastRun(plain, last).advisories;
   assert.equal(checked.status, "warn");
   assert.deepEqual(
     checked.evidence.rows.map((row) => row.reachable),
     [false, true, undefined],
   );
   assert.equal(akm.status, "warn");
+  assert.equal(scanned.status, "fail");
   assert.deepEqual(lastAnswer(last, "lab", "http://a/v1"), {
     reachable: false,
     error: "bad port",

@@ -44,6 +44,8 @@ export interface HealthCheckContext {
   stateDb: Database;
   /** The working stash dir the caller chose; checks that need one resolve the default themselves. */
   stashDir: string | undefined;
+  /** Whether the checks that read all of state.db run ({@link notScanned}). */
+  scanStateDb: boolean;
   /** `--probe`: checks may run binaries and reach the network. */
   probeEndpoints: boolean;
   /** Sorted names of the state.db tables that exist among the required set. */
@@ -52,8 +54,8 @@ export interface HealthCheckContext {
   missingTables: string[];
   /** Result of the append/read round-trip probe. */
   probe: { ok: boolean; durationMs: number | null; error?: string; skipped?: boolean };
-  /** R0: `PRAGMA integrity_check` result, read-only, computed once for `state-db-integrity`. */
-  stateDbIntegrity: StateDbIntegrityResult;
+  /** R0: `PRAGMA integrity_check` result, read-only, computed once for `state-db-integrity`; undefined when the scan was left out. */
+  stateDbIntegrity: StateDbIntegrityResult | undefined;
   /** R0: freelist/page-count reading, computed once for `state-db-integrity`'s reclaimable-space report. */
   stateDbFreelist: StateDbFreelistInfo;
   /** What this run's own state.db open applied (every open applies pending migrations). */
@@ -232,6 +234,16 @@ function describeTaskRuns(counts: TaskRunCounts): string {
   return `${noun(counts.runs, "run")} of ${noun(counts.tasks, "task")}${byTrigger.length > 0 ? ` (${byTrigger.join(", ")})` : ""}`;
 }
 
+/** A check that reads all of state.db, in a run that leaves those out because a page waits for it. */
+const notScanned = (name: string): HealthCheckResult => ({
+  name,
+  kind: "deterministic",
+  status: "unknown",
+  reason: "not-probed",
+  confidence: "high",
+  message: "Not checked: it reads all of state.db.",
+});
+
 /**
  * The ordered health-check registry. ORDER IS LOAD-BEARING: {@link runHealthChecks} appends to hardChecks/advisories
  * in sequence, so the declaration order below is exactly the emission order (hard checks in their array, advisories
@@ -283,6 +295,7 @@ export const HEALTH_CHECKS: readonly HealthCheck[] = [
     name: "state-db-integrity",
     channel: "hard",
     run: (ctx) => {
+      if (!ctx.stateDbIntegrity) return notScanned("state-db-integrity");
       const { ok, lines, error } = ctx.stateDbIntegrity;
       const { ratio: freelistRatio, error: freelistError } = ctx.stateDbFreelist;
       if (!ok) {
@@ -400,7 +413,8 @@ export const HEALTH_CHECKS: readonly HealthCheck[] = [
   {
     name: "index-state-generation",
     channel: "advisory",
-    run: (ctx) => collectIndexStateGenerationAdvisory(ctx.stateDb),
+    run: (ctx) =>
+      ctx.scanStateDb ? collectIndexStateGenerationAdvisory(ctx.stateDb) : notScanned("index-state-generation"),
   },
   { name: "binary-config-skew", channel: "advisory", run: () => collectConfigSkewAdvisory(getConfigPath()) },
   { name: "egress-endpoints", channel: "advisory", run: () => collectEgressAdvisory(loadEgressConfigView()) },

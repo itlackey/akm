@@ -7,10 +7,9 @@
 <script lang="ts">
   // Source history: the commits of one bundle's Git repository.
   import { onDestroy, tick, untrack } from "svelte";
-  import { appHref, type GetResult } from "./client";
+  import { api, appHref, type GetResult } from "./client";
   import { plural } from "./format";
   import { navigate } from "./navigation";
-  import { known, reread } from "./state/answers";
   import { workspace } from "./state/workspace.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -47,7 +46,7 @@
     const mine = ++generation;
     error = null;
     try {
-      const next = await known("/changes", { limit: String(LIMIT), ...(asked ? { bundle: asked } : {}) });
+      const next = await api("/changes", { limit: String(LIMIT), ...(asked ? { bundle: asked } : {}) });
       if (mine !== generation) return;
       const first = !changes;
       changes = next;
@@ -68,7 +67,6 @@
       void load();
     });
   });
-  reread(load);
   onDestroy(() => {
     generation++;
   });

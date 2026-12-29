@@ -16,7 +16,6 @@
   import { nameTitle, plural, typeTitle } from "./format";
   import { explain } from "./messages";
   import { navigate } from "./navigation";
-  import { known, reread } from "./state/answers";
   import { showToast } from "./state/toasts.svelte";
   import { nameOpened } from "./state/workspace.svelte";
   import Markdown from "./Markdown.svelte";
@@ -142,8 +141,6 @@
     previous = ref;
     untrack(() => void load());
   });
-  // The file, or what akm knows of it, turned out to be another one than what the page opened on.
-  reread(() => data && load(true));
   // The section the address names is scrolled to once the asset is on screen.
   $effect(() => {
     const section = query.get("section");
@@ -157,20 +154,18 @@
     return `${appPath(page.url.pathname)}?${search}`;
   }
   /** Everything the page needs is read before any of it is drawn, so what is on screen does not move. */
-  async function load(again = false) {
+  async function load() {
     controller?.abort();
     controller = new AbortController();
     const { signal } = controller;
     loads++;
     error = null;
     archiveError = null;
-    if (!again) {
-      data = null;
-      improve = null;
-      improveNote = "";
-    }
+    data = null;
+    improve = null;
+    improveNote = "";
     try {
-      const read = await known("/asset", { ref });
+      const read = await libraryRead("/asset", { ref }, signal);
       const opened = read.redacted || !read.location ? null : await readFile(read.durableRef ?? ref, read.location);
       if (signal.aborted) return;
       file = opened?.file ?? null;
@@ -185,7 +180,7 @@
       error = cause;
     }
     await tick();
-    if (again || signal.aborted || query.get("section")) return;
+    if (signal.aborted || query.get("section")) return;
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "nearest" });
   }
@@ -197,7 +192,7 @@
       propertiesFailure: string;
     };
     try {
-      opened.file = await known("/desktop/file", { ref: selected });
+      opened.file = await libraryRead("/desktop/file", { ref: selected });
     } catch (cause) {
       return { ...opened, failure: cause };
     }
@@ -210,7 +205,7 @@
   }
   async function readImprovement(signal: AbortSignal) {
     try {
-      const read = await known("/asset/improve", { ref: canonical });
+      const read = await libraryRead("/asset/improve", { ref: canonical }, signal);
       if ("reason" in read) improveNote = STATE_UNAVAILABLE;
       else improve = read;
     } catch (cause) {

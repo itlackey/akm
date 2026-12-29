@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { apiPost, type GetResult, appHref } from "./client";
+  import { api, apiPost, type GetResult, appHref } from "./client";
   import { navigate } from "./navigation";
   import { duration, number, plural } from "./format";
   import ConnectionCheck from "./ConnectionCheck.svelte";
@@ -23,7 +23,6 @@
   import { rowLinks } from "./ui/row-links";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import { learningSettings } from "./settings-presenter";
-  import { known, reread } from "./state/answers";
   import { showToast } from "./state/toasts.svelte";
   import {
     connectionChange,
@@ -72,14 +71,13 @@
     loading = !config;
     loadError = null;
     try {
-      config = await known("/config");
+      config = await api("/config");
     } catch (cause) {
       loadError = cause;
     } finally {
       loading = false;
     }
   }
-  reread(load);
   onMount(load);
   $effect(() => {
     none = !!config && !config.connections?.length;

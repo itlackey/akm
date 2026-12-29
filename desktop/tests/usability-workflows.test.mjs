@@ -191,7 +191,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       const health = page.getByRole("region", { name: "Other checks", exact: true });
       await expect(health.getByText(/^\d+ passing$/)).toBeVisible();
       await expect(health.getByText("3 turned off", { exact: true })).toBeVisible();
-      await expect(health.getByText("2 not checked", { exact: true })).toBeVisible();
+      await expect(health.getByText("4 not checked", { exact: true })).toBeVisible();
       await expect(health.getByText("1 checked only in a terminal", { exact: true })).toBeVisible();
       // akm's own text is offered once, for all of them.
       await page.getByText("Technical details", { exact: true }).click();
