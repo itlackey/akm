@@ -53,7 +53,6 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
   await t.test(
     "Copy to… opens the folder picker; a copy over the original is refused; cancel returns focus",
     async () => {
-      await workspace.getByRole("button", { name: "More", exact: true }).click();
       await workspace.getByRole("button", { name: "Copy to…", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Copy restore-laptop.md" });
       await expect(dialog.getByRole("tree", { name: "Folders" })).toBeVisible();
@@ -67,7 +66,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       await expect(dialog.getByRole("alert")).toBeVisible();
       assert.equal(await readFile(app.documentPath, "utf8"), original);
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(workspace.getByRole("button", { name: "More", exact: true })).toBeFocused();
+      await expect(workspace.getByRole("button", { name: "Copy to…", exact: true })).toBeFocused();
       assert.equal(await readFile(app.documentPath, "utf8"), original);
     },
   );
@@ -95,7 +94,6 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await expect(workspace.locator(".document-body")).toContainText("Verify the checksum");
     // Edit was pressed on the search result, so that is where Cancel goes.
     await expect(page).toHaveURL(/\/library\/search\?/);
-    await workspace.getByRole("button", { name: "More", exact: true }).click();
     await workspace.getByRole("link", { name: "View in folder", exact: true }).click();
     await expect(page).toHaveURL(/\/library\/files\?/);
     await page.getByRole("link", { name: "Back to the asset", exact: true }).click();
@@ -389,9 +387,9 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await audit("filter panel open");
     await page.keyboard.press("Escape");
     await navigate(`/library/search?ref=${encodeURIComponent(app.refs.document)}`);
-    await page.getByRole("button", { name: "More", exact: true }).click();
-    await expect(page.locator("#asset-actions")).toBeVisible();
-    await audit("asset menu open");
+    await page.getByRole("button", { name: "Copy to…", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await audit("copy dialog open");
     await page.keyboard.press("Escape");
     await navigate("/library/files?bundle=personal&path=knowledge");
     await page.getByRole("button", { name: "Folders", exact: true }).click();

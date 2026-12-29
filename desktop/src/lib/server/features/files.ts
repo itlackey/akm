@@ -5,9 +5,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { assets, bundles, indexFiles, UsageError } from "akm-cli/workspace";
+import { assets, indexFiles, UsageError } from "akm-cli/workspace";
 import { fields } from "../input.js";
-import { entryAt } from "./bundle-path.js";
+import { bundleRoot, entryAt } from "./bundle-path.js";
 
 /**
  * Plain file editing for the human owner: any text file inside a configured bundle (an asset, a skill's support
@@ -20,17 +20,10 @@ import { entryAt } from "./bundle-path.js";
 
 const MAX_BYTES = 8 * 1_048_576;
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-type Bundle = {
-  name: string;
-  enabled: boolean;
-  writable: boolean;
-  path: string | null;
-};
 type Selector = { ref?: string; bundle?: string; file?: string };
 
 /** `action` is what the route is about to do: akm's verdict for it on the file decides, and gives the reason. */
 async function selection(input: Selector, action: "read" | "edit") {
-  const listing = (await bundles.list()) as { bundles: Bundle[] };
   let bundle = input.bundle,
     file = input.file,
     ref: string | undefined,
@@ -49,11 +42,9 @@ async function selection(input: Selector, action: "read" | "edit") {
     ref = shown.durableRef ?? input.ref;
     type = shown.asset?.type;
   }
-  const found = listing.bundles.find((entry) => entry.name === bundle && entry.enabled && entry.path);
-  if (!bundle || !file || !found) throw new UsageError("This file is not in a bundle that akm uses.");
+  if (!bundle || !file) throw new UsageError("This file is not in a bundle that akm uses.");
   if (path.isAbsolute(file) || file.includes("\0")) throw new UsageError("Give the path from the bundle's own folder.");
-  const root = found.path!;
-  const physicalRoot = fs.realpathSync(root);
+  const { root, physicalRoot } = bundleRoot(bundle);
   let real: string;
   try {
     real = fs.realpathSync(path.resolve(physicalRoot, file));

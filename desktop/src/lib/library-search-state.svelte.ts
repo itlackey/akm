@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { libraryRead, type SearchHit } from "./library-model";
+import type { SearchHit } from "./library-model";
+import { known } from "./state/answers";
 
 /** The filters under "More filters": who made an asset, as akm records it. */
 export const SCOPES = [
@@ -60,7 +61,7 @@ export class SearchState {
     this.loading = true;
     this.error = null;
     try {
-      const read = await libraryRead("/search", asked, signal);
+      const read = await known("/search", asked);
       if (signal.aborted) return;
       this.hits = read.hits.filter((hit) => "ref" in hit);
       this.total = Math.max(read.total ?? 0, this.hits.length);

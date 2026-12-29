@@ -11,13 +11,13 @@
   import { kindIn } from "./format";
   import { libraryRead } from "./library-model";
   import AssetMap from "./AssetMap.svelte";
-  import Icon from "./Icon.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import { linkLabel } from "./link-kinds";
   import { semanticGap } from "./settings-presenter";
+  import { known, reread } from "./state/answers";
   import { workspace } from "./state/workspace.svelte";
   let {
     ref,
@@ -50,12 +50,12 @@
   async function readLinks() {
     linksError = null;
     try {
-      connections = await libraryRead("/asset/links", { ref }, reading.signal);
+      connections = await known("/asset/links", { ref });
     } catch (cause) {
       if (!reading.signal.aborted) linksError = cause;
     }
   }
-  void readLinks();
+  reread(readLinks);
   const groups = $derived(
     [
       { title: "Linked from", direction: "incoming" },
@@ -83,6 +83,8 @@
       if (!signal.aborted) loading = false;
     }
   }
+  // The comparison takes longer than the links, so it does not hold them up.
+  void readLinks().then(() => (reading.signal.aborted ? undefined : findSimilar()));
   onDestroy(() => {
     controller?.abort();
     reading.abort();
@@ -140,9 +142,7 @@
 <section aria-label="Similar assets" aria-busy={loading}>
   <svelte:element this={`h${level}`}>Similar assets</svelte:element>
   {#if error}<ErrorBlock title="Similar assets could not load" {error} retry={findSimilar} />
-  {:else if !similar}{#if loading}<Loading label="Finding similar assets…" />{:else}<div class="find">
-        <button type="button" class="btn-secondary" onclick={findSimilar}><Icon name="search" />Find similar</button>
-      </div>{/if}
+  {:else if !similar}<Loading label="Finding similar assets…" />
   {:else if !similar.available}
     <!-- With semantic search on, the index leaves this asset out until it is refreshed. -->
     {@const gap = semanticGap("", workspace.semantic === "ready" ? "waiting" : workspace.semantic)}<Empty
@@ -193,12 +193,6 @@
   .about,
   .missing {
     color: var(--muted);
-  }
-  .find {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-4);
   }
   p {
     margin: 0;

@@ -20,7 +20,6 @@ export interface Folder {
   entries: ListedEntry[];
   place: Verdict;
 }
-type Listed = { bundles: Array<{ name: string; enabled: boolean; path: string | null }> };
 
 /** The folder of a bundle as akm lists it, hidden entries included: akm says what may be done to each. */
 export async function listFolder(bundle: string, folder: string): Promise<Folder> {
@@ -40,11 +39,10 @@ export async function entryAt(bundle: string, inside: string): Promise<ListedEnt
 }
 
 /** The root of an enabled bundle, as a real path. */
-export async function bundleRoot(bundle: string) {
-  const listing = (await bundles.list()) as Listed;
-  const found = listing.bundles.find((entry) => entry.name === bundle && entry.enabled && entry.path);
-  if (!bundle || !found) throw new UsageError("This file is not in a bundle that akm uses.");
-  return { root: found.path as string, physicalRoot: fs.realpathSync(found.path as string) };
+export function bundleRoot(bundle: string) {
+  const root = bundles.folder({ bundle });
+  if (!root) throw new UsageError("This file is not in a bundle that akm uses.");
+  return { root, physicalRoot: fs.realpathSync(root) };
 }
 
 /** A path inside a bundle, resolved through its parent folder's real path so no link can lead out of the bundle. */

@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { api, apiPost, type GetResult, appHref } from "./client";
+  import { apiPost, type GetResult, appHref } from "./client";
   import { navigate } from "./navigation";
   import Icon from "./Icon.svelte";
   import ProjectForm from "./ProjectForm.svelte";
@@ -16,12 +16,14 @@
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
+  import { formSource } from "./ui/form-source.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { projectRows, type ProjectRow, type projectChange } from "./projects-model";
+  import { known, reread } from "./state/answers";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
 
-  let { name = "", sub = "", query }: { name?: string; sub?: string; query: URLSearchParams } = $props();
+  let { name = "", query }: { name?: string; query: URLSearchParams } = $props();
 
   let config = $state<GetResult<"/config"> | null>(null);
   let loadError = $state<unknown>(null),
@@ -32,43 +34,41 @@
 
   const rows = $derived(projectRows(config?.config.projects, config?.localProjects ?? []));
   const row = $derived<ProjectRow | undefined>(rows.find((r) => r.name === name));
+  const source = formSource(() => row);
   const adding = $derived(!name && query.has("add"));
   const bundleInfo = $derived(workspace.bundles.map((b) => ({ name: b.name, writeBlocker: b.writeBlocker })));
-  const view = $derived(adding ? "add" : !name ? "list" : !row ? "missing" : sub || "overview");
+  const view = $derived(adding ? "add" : !name ? "list" : row ? "project" : "missing");
   const enc = encodeURIComponent;
   const all = { label: "Projects", href: appHref("/projects") };
-  const own = $derived({ label: name, href: appHref(`/projects/${enc(name)}`) });
   const heading = $derived({
     level: 2 as const,
-    title: adding ? "Add a project" : sub ? `Edit ${name}` : name,
-    crumbs: sub ? [all, own] : [all],
+    title: adding ? "Add a project" : name,
+    crumbs: [all],
   });
 
   async function load() {
-    loading = true;
+    loading = !config;
     loadError = null;
     try {
-      config = await api("/config");
+      config = await known("/config");
     } catch (cause) {
       loadError = cause;
     } finally {
       loading = false;
     }
   }
+  reread(load);
   onMount(() => {
     void load();
     void refreshBundles(true).catch(() => {});
   });
-  // Moving between list, overview and form puts keyboard focus on the new heading, or on the filters a link asked for.
+  // Moving between the list and a project puts keyboard focus on the new heading.
   $effect(() => {
     void view;
     void name;
-    const filters = location.hash === "#filters";
     if (!loading)
       void tick().then(() =>
-        root
-          ?.querySelector<HTMLElement>(filters ? "#filters input" : view === "list" ? "h1" : "h2")
-          ?.focus({ preventScroll: !filters }),
+        root?.querySelector<HTMLElement>(view === "list" ? "h1" : "h2")?.focus({ preventScroll: true }),
       );
   });
 
@@ -86,10 +86,10 @@
       busy = false;
     }
   }
-  async function save(body: ReturnType<typeof projectChange>, saved: string): Promise<boolean> {
+  async function save(body: ReturnType<typeof projectChange>, saved: string) {
     const old = row?.name;
     const outcome = await write(body);
-    if (outcome === "failed") return false;
+    if (outcome === "failed") return;
     // Back to the old name's pages lands on the renamed project, not on "Project not found".
     if (old && old !== saved) workspace.renamedProjects[old] = saved;
     showToast(
@@ -104,7 +104,10 @@
           },
     );
     await navigate(`/projects/${enc(saved)}`, true);
-    return true;
+    // The save bar goes once there is nothing to save, and the focus with it.
+    await tick();
+    if (document.activeElement === document.body)
+      root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }
   /** Throws when akm refuses, so that the dialog that asked shows why. */
   async function remove() {
@@ -124,7 +127,7 @@
 
 <div bind:this={root}>
   <PageHeader title="Projects">
-    {#snippet actions()}{#if rows.length && !adding && !sub}<a class="btn" href={appHref("/projects?add")}
+    {#snippet actions()}{#if rows.length && !adding}<a class="btn" href={appHref("/projects?add")}
           ><Icon name="plus" /> <span class="sr-only-phone">Add project</span></a
         >{/if}{/snippet}
   </PageHeader>
@@ -153,26 +156,24 @@
           defaultTarget={workspace.defaultWriteTarget}
           {busy}
           {failure}
-          cancelHref="/projects"
-          save={(body, saved) => save(body, saved)}
+          {save}
         />
       {:else if view === "missing"}
         <PageHeader level={2} title="Project not found" crumbs={[all]} />
         <Empty text={`There is no project named “${name}”. It may have been renamed or removed.`} />
-      {:else if row && view === "edit"}
-        <PageHeader {...heading} />
-        {#key row.name}<ProjectForm
-            original={row}
-            bundles={bundleInfo}
-            existing={rows.map((r) => r.name)}
-            defaultTarget={workspace.defaultWriteTarget}
-            {busy}
-            {failure}
-            cancelHref={`/projects/${enc(row.name)}`}
-            save={(body, saved) => save(body, saved)}
-          />{/key}
       {:else if row}
-        {#key row.name}<ProjectOverview {row} {remove} />{/key}
+        {#key row.name}<ProjectOverview {row} {remove}>
+            {#snippet form(about)}{#key source.value}{#if source.value}<ProjectForm
+                    original={source.value}
+                    bundles={bundleInfo}
+                    existing={rows.map((r) => r.name)}
+                    defaultTarget={workspace.defaultWriteTarget}
+                    {busy}
+                    {failure}
+                    {about}
+                    {save}
+                  />{/if}{/key}{/snippet}
+          </ProjectOverview>{/key}
       {/if}
     </Beside>
   {/if}

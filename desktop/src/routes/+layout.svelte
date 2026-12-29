@@ -23,6 +23,7 @@
   import PageHeader from "../lib/ui/PageHeader.svelte";
   import { explain } from "../lib/messages";
   import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
+  import { readAhead, readSections } from "../lib/state/answers";
   import { showToast } from "../lib/state/toasts.svelte";
   import "@fontsource-variable/ibm-plex-sans/wght.css";
   import "@fontsource-variable/ibm-plex-sans/wght-italic.css";
@@ -116,7 +117,7 @@
       approved = "";
     }
     if (section.prefix) workspace.sectionHref[section.name] = path + page.url.search;
-    if (section.name === "Review" || section.name === "Home") void refreshPending();
+    if (section.name === "Review") void refreshPending();
     if (navigation.type !== "enter" && navigation.from) void focusHeading(navigation.from.url);
   });
   /**
@@ -176,6 +177,7 @@
     if (bundles.status === "rejected") error = bundles.reason;
     else ready = true;
     void refreshPending();
+    if (ready && !workspace.unconfigured) setTimeout(() => void readSections(), 1000);
   }
   /** The login form stands at every address, and comes back to it. */
   function logIn() {
@@ -227,6 +229,14 @@
       }
     }
   }
+  let aimed: ReturnType<typeof setTimeout> | undefined;
+  /** The pointer rests on a link: what the link opens is read now. Moving across a list reads nothing. */
+  function aim(event: PointerEvent) {
+    clearTimeout(aimed);
+    const link = event.target instanceof Element && event.target.closest("a[href]");
+    if (!ready || !(link instanceof HTMLAnchorElement) || link.origin !== location.origin) return;
+    aimed = setTimeout(() => void readAhead(appPath(link.pathname), new URL(link.href).searchParams), 60);
+  }
   function unload(event: BeforeUnloadEvent) {
     if (!leaving && (hasUnsaved() || hasStoredDrafts() || discards(undefined))) {
       event.preventDefault();
@@ -271,7 +281,7 @@
     content="light dark"
   /></svelte:head
 >
-<svelte:window onkeydown={shortcuts} onbeforeunload={unload} />
+<svelte:window onpointerover={aim} onkeydown={shortcuts} onbeforeunload={unload} />
 <a
   href="#main"
   class="skip-link"
@@ -283,17 +293,16 @@
 <div class="shell" class:workspace-active={workspaceActive}>
   <header class="sidebar">
     <div class="identity">
-      <a
-        class="brand"
-        href={appHref("/")}
-        aria-label="akm, go to Home"
-        title={metadata
-          ? `AKM Desktop ${metadata.version ?? ""}${metadata.commit ? `, build ${metadata.commit}` : ""}`
-          : undefined}>akm<span aria-hidden="true">.</span></a
-      >
-      <span class="host" title="The computer this library is on">{metadata?.hostname ?? ""}</span>
+      <a class="brand" href={appHref("/")} aria-label="akm, go to Home">akm<span aria-hidden="true">.</span></a>
+      <span class="host" title="The computer this library is on: {metadata?.hostname}">{metadata?.hostname ?? ""}</span>
+      <div class="session">
+        <ThemeMenu value={workspace.theme} onchange={saveTheme} />
+        {#if session}<button class="btn-quiet icon-button" aria-label="Log out" title="Log out" onclick={logout}
+            ><Icon name="log-out" size={18} /></button
+          >{/if}
+      </div>
     </div>
-    <nav aria-label="Primary navigation">
+    <nav aria-label="Primary navigation" data-sveltekit-preload-code="eager">
       {#each sections as item (item.name)}
         {@const blocked = needsLibrary(item.prefix)}
         <a
@@ -317,12 +326,12 @@
         >
       {/each}
     </nav>
-    <div class="session">
-      <ThemeMenu value={workspace.theme} onchange={saveTheme} />
-      {#if session}<button class="btn-quiet icon-button" aria-label="Log out" title="Log out" onclick={logout}
-          ><Icon name="log-out" size={18} /></button
-        >{/if}
-    </div>
+    {#if metadata?.version}<a
+        class="version"
+        href={appHref("/settings/software")}
+        title={`AKM Desktop ${metadata.version}${metadata.commit ? `, build ${metadata.commit}` : ""}. Opens Software, where updates are.`}
+        ><span class="word">Version&nbsp;</span>{metadata.version}</a
+      >{/if}
   </header>
   <main id="main" tabindex="-1" bind:this={main}>
     {#if opens}{@render children()}
@@ -394,9 +403,18 @@
     background: var(--surface-2);
     overflow-y: auto;
   }
+  /* The name with the computer under it, and at the end of the same line how the window looks. */
   .identity {
-    padding-inline: var(--space-3);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-inline-start: var(--space-3);
     line-height: var(--leading-tight);
+  }
+  .session {
+    --control-height: 2.25rem;
+    display: flex;
+    grid-area: 1 / 2 / span 2;
   }
   .brand {
     color: var(--text);
@@ -409,7 +427,7 @@
     color: var(--link);
   }
   .host {
-    display: block;
+    grid-column: 1;
     overflow: hidden;
     color: var(--muted);
     font-size: var(--text-xs);
@@ -430,17 +448,17 @@
     min-block-size: 2.25rem;
     padding-inline: var(--space-3);
     border-radius: var(--radius-small);
-    color: var(--muted);
+    color: var(--text);
     font-weight: var(--weight-medium);
     text-decoration: none;
   }
+  /* The words look the same whether their section is open or not: only what is behind them changes. */
   nav a:hover {
-    color: var(--text);
+    background: var(--border);
   }
   nav a[aria-current="page"] {
     background: var(--bg);
     box-shadow: 0 0 0 1px var(--border);
-    color: var(--text);
   }
   .nav-icon {
     display: flex;
@@ -453,10 +471,14 @@
     color: var(--on-accent);
     font-size: var(--text-xs);
   }
-  .session {
-    --control-height: 2.25rem;
-    display: flex;
-    justify-content: space-between;
+  .version {
+    padding-inline: var(--space-3);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-decoration: none;
+  }
+  .version:hover {
+    text-decoration: underline;
   }
   main {
     min-inline-size: 0;
@@ -473,13 +495,24 @@
     }
   }
   /* A narrow window: each section is its icon with the name under it. */
-  @media (width <= 80rem) {
+  @media (width < 64rem) {
     .sidebar {
       padding-inline: var(--space-1);
       text-align: center;
     }
     .identity {
-      padding-inline: 0;
+      grid-template-columns: minmax(0, 1fr);
+      padding: 0;
+    }
+    .session {
+      grid-area: auto;
+      justify-content: center;
+    }
+    .version {
+      padding: 0;
+    }
+    .version .word {
+      display: none;
     }
     nav a {
       position: relative;
@@ -498,12 +531,8 @@
       padding: 0 var(--space-1);
       line-height: var(--leading-tight);
     }
-    .session {
-      flex-direction: column;
-      align-items: center;
-    }
   }
-  /* Phones: the name and the appearance at the top, and the six sections in a bar at the bottom, in reach of a thumb. */
+  /* Phones: the name, the version and the appearance at the top, and the six sections in a bar at the bottom, in reach of a thumb. */
   @media (width < 48rem) {
     .shell {
       display: block;
@@ -520,15 +549,17 @@
       text-align: start;
     }
     .identity {
-      display: flex;
-      flex: 1;
-      align-items: baseline;
-      gap: var(--space-2);
+      display: contents;
+    }
+    .host {
       min-inline-size: 0;
+    }
+    .version {
+      margin-inline-start: auto;
     }
     .session {
       --control-height: 2.75rem;
-      flex-direction: row;
+      order: 1;
     }
     nav {
       position: fixed;
@@ -549,7 +580,6 @@
     nav a[aria-current="page"] {
       background: none;
       box-shadow: inset 0 2px 0 var(--accent);
-      color: var(--link);
     }
     nav a:focus-visible {
       outline-offset: -2px;

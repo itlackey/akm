@@ -219,7 +219,6 @@
   }
   [role="treeitem"][aria-selected="true"] {
     background: var(--accent-bg);
-    color: var(--accent);
   }
   [role="treeitem"].drop-target {
     outline: 2px dashed var(--accent);

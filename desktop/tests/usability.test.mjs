@@ -73,11 +73,9 @@ async function sweep(browser, app, theme, output) {
     { id: "bundles", route: "/settings/bundles", ready: "#configured-bundles" },
     { id: "bundle", route: "/settings/bundles?manage=personal", ready: "main dl" },
     { id: "projects", route: "/projects", ready: "main table" },
-    { id: "project", route: "/projects/docs", ready: "main table" },
-    { id: "project-edit", route: "/projects/docs/edit", ready: ".project-form" },
+    { id: "project", route: "/projects/docs", ready: ".project-form" },
     { id: "connections", route: "/settings/connections", ready: "main table" },
-    { id: "connection", route: "/settings/connections?name=lab", ready: "main dl" },
-    { id: "connection-edit", route: "/settings/connections?name=lab&edit", ready: ".connection-form" },
+    { id: "connection", route: "/settings/connections?name=lab", ready: ".connection-form" },
     { id: "config", route: "/settings/config", ready: "#library-settings" },
     { id: "setup", route: "/setup", ready: "#setup-try" },
   ];

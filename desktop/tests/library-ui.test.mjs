@@ -275,7 +275,6 @@ test("an asset's page", async (t) => {
     await visit("/library/search?q=backup");
     const row = rows(page).filter({ hasText: "Restore a laptop" });
     await row.getByRole("link").click();
-    await page.getByRole("button", { name: "More", exact: true }).click();
     await Promise.all([answered(page, "/api/asset/retire"), page.getByRole("button", { name: "Archive" }).click()]);
     await expect(page).toHaveURL(/\/library\/search\?q=backup$/);
     await expect(row).toHaveCount(0);
@@ -295,7 +294,6 @@ test("an asset's page", async (t) => {
     await expect(heading(page, "Restore a laptop")).toBeVisible();
     await expect(page.getByRole("link", { name: "Search results" })).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link")).toHaveText(["Map"]);
-    await page.getByRole("button", { name: "More", exact: true }).click();
     await Promise.all([answered(page, "/api/asset/retire"), page.getByRole("button", { name: "Archive" }).click()]);
     await expect(page).toHaveURL(/\/library\/map\?view=use$/);
     await Promise.all([

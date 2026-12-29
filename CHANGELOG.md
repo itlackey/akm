@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - The workspace SDK reports what Desktop's new pages show. `assets.links` lists the links in an asset's text, both ways. `activity.improveRuns` lists the improve runs of a period. `bundles.status` names the files a commit would record, env and secret files first, and says whether the commit is also pushed. `proposals.get` says whether a change is out of date and what an accepted one changed. Search hits carry their title and the number of matches. Task and workflow runs carry their detail, their bundle and why they failed; a run whose process ended without a result is `interrupted`. `taskHistory` and `recentChanges` take a `bundle`.
+- `bundles.folder` in the workspace SDK gives the folder of a bundle without reading the index or starting git.
 - `documents.createFile` creates a skill: a name given in `skills/` makes that folder with its `SKILL.md`. It also takes the `title` of the new file.
 - `akm search --detail full` also prints each hit's `title`.
 
@@ -26,6 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Files** has one **Create asset** form. **Commit** lists the changed files, names the env and secret files among them, and asks for a message; an asset's page has the button too. Commits that wait for `origin` are counted, and **Push** sends them. After a rename Desktop counts the links that still use the old name and updates them when you ask.
 - The editor starts with the document, with its properties folded into one line above it, and shows it as it reads. Tab moves on, except in a list or a code block.
 - **Map** and **Replay** keep their view in the address, work without embeddings, and give way to a list where the drawing would be too small to read. Both follow your text size, and say whether semantic search is off, not working or waits for a refresh of the index.
+- Desktop's views open at once on what they last showed and take in what changed behind it, and pointing at a link reads what it opens. Opening a file no longer asks git about every bundle first.
+- A project, a connection and a bundle open as their form, with a save bar once something changed; there is no **Edit** to press first. What can be done with them, and with an asset, is on the page and no longer in a **More** menu. **Related** finds similar assets by itself.
+- The sidebar shows the version, which leads to **Software**, with the theme and **Log out** beside the name at its top. What is chosen in the sidebar, in tabs and in lists keeps the font of the rest.
 - **Settings** gives each bundle its own page and shows one group of the configuration at a time. A connection asks for four things, says when its key is missing, and can be checked on its own page. When a connection that is still in use is removed, Home and Health name it and lead to **Background learning**, where you choose another. Adding a connection now needs a model.
 - A person's own archive, and its Undo, no longer count among the accepted and reverted suggestions in `activity.improveImpact`.
 - A workspace read answers as empty where akm has recorded nothing yet. It used to report the missing `state.db` as unavailable.

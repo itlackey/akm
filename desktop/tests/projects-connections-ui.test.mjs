@@ -54,16 +54,21 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   const none = page.locator(".notice").filter({ hasText: "No assets match the filters" });
   await expect(none).toContainText(/The filter “project is none-here” leaves out all \d+ assets/);
   await expect(page.getByRole("link", { name: "Browse assets" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveClass(/btn-secondary/);
-  await expect(page.locator("dl")).toContainText("personal (default)");
+  // The page is its form: the fields as configured, and a save bar only once something changed.
+  await expect(page.getByRole("checkbox", { name: "personal" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "shared" })).not.toBeChecked();
+  const save = page.getByRole("button", { name: "Save project" });
+  await expect(save).toHaveCount(0);
   await none.getByRole("link", { name: "Change the filter" }).click();
   await expect(page.getByRole("textbox", { name: "Filters label 1" })).toBeFocused();
 
   // Browse: Library search over what the project finds, or over one of its bundles.
   await page.goto(`${server.origin}/projects/notes`);
-  await expect(page.getByRole("columnheader", { name: "All bundles" })).toBeVisible();
-  await page.getByRole("link", { name: "personal", exact: true }).click();
-  await expect(page).toHaveURL(/\/library\/search\?project=notes&bundle=personal$/);
+  await page
+    .getByRole("link", { name: /^\d+ assets$/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/library\/search\?project=notes&bundle=\w+$/);
   await expect(page.getByRole("link", { name: "Restore a laptop", exact: true })).toBeVisible();
   await page.goBack();
   await page.getByRole("link", { name: "Browse assets" }).click();
@@ -78,11 +83,9 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await page.goto(`${server.origin}/projects/notes/asset?ref=${encodeURIComponent(server.refs.document)}`);
   await expect(page).toHaveURL(/\/library\/search\?project=notes&ref=/);
 
-  // A project that reads several bundles and filters opens in the editor with its fields as configured.
+  // The address of the form this page replaces.
   await page.goto(`${server.origin}/projects/docs/edit`);
-  await expect(page.getByRole("checkbox", { name: "personal" })).toBeChecked();
-  await expect(page.getByRole("checkbox", { name: "shared" })).not.toBeChecked();
-  await expect(page.getByRole("button", { name: "Save project" })).toBeDisabled();
+  await expect(page).toHaveURL(/\/projects\/docs$/);
 
   // Add: validation is inline, a save toasts and opens the overview.
   await page.goto(`${server.origin}/projects?add`);
@@ -105,18 +108,17 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect(page).toHaveURL(/\/projects\/fresh$/);
   assert.deepEqual((await configOf(server)).projects.fresh, { paths: ["/work/fresh"] });
 
-  // Saving an existing project finishes: overview, toast, no "Discard unsaved changes?" and a clean guard.
-  await page.goto(`${server.origin}/projects/docs/edit`);
+  // Saving an existing project finishes: a toast, no save bar, no "Discard unsaved changes?" and a clean guard.
+  await page.goto(`${server.origin}/projects/docs`);
   await page.getByLabel(/^Channel/).fill("synthetic-channel");
   await page.getByRole("button", { name: "Save project" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Project “docs” saved" })).toBeVisible();
-  await expect(page).toHaveURL(/\/projects\/docs$/);
+  await expect(save).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   assert.equal((await configOf(server)).projects.docs.write.channel, "synthetic-channel");
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
   await page.getByLabel(/^Channel/).fill("again");
   await page.getByRole("button", { name: "Save project" }).click();
-  await expect(page).toHaveURL(/\/projects\/docs$/);
+  await expect(save).toHaveCount(0);
   await page.goto(`${server.origin}/projects?add`);
   await page.getByLabel(/^Name/).fill("rel");
   await page.getByLabel(/^Folders/).fill("relative/path");
@@ -129,10 +131,13 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
 
   // A dirty form asks before it is left; Keep editing stays.
   await page.goto(`${server.origin}/projects/fresh`);
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
-  await page.getByLabel(/^Folders/).fill("/work/changed");
+  await page.getByLabel(/^Folders/).fill("/work/undone");
   await expect(page.getByText("1 unsaved change")).toBeVisible();
-  await page.getByRole("link", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await expect(page.getByLabel(/^Folders/)).toHaveValue("/work/fresh");
+  await expect(save).toHaveCount(0);
+  await page.getByLabel(/^Folders/).fill("/work/changed");
+  await nav.getByRole("link", { name: "Home" }).click();
   const dialog = page.getByRole("dialog", { name: "Discard unsaved changes?" });
   await expect(dialog).toContainText("Your changes to “fresh” have not been saved.");
   await dialog.getByRole("button", { name: "Keep editing" }).click();
@@ -141,28 +146,24 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await page.getByLabel(/^Name/).fill("fresh-2");
   await page.getByRole("button", { name: "Save project" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Project “fresh” renamed to “fresh-2”" })).toBeVisible();
-  // A rename lands on the new name's overview, not its edit form.
   await expect(page).toHaveURL(/\/projects\/fresh-2$/);
   await expect(page.getByRole("heading", { name: "fresh-2", level: 2 })).toBeVisible();
   const renamed = (await configOf(server)).projects;
   assert.deepEqual([renamed.fresh, renamed["fresh-2"]], [undefined, { paths: ["/work/changed"] }]);
-  // Back to the old overview opens the renamed project instead of "Project not found".
+  // The old name is not left behind in the history: Back never leads to "Project not found".
   await page.goBack();
-  await expect(page).toHaveURL(/\/projects\/fresh-2$/);
-  await expect(page.getByRole("heading", { name: "fresh-2", level: 2 })).toBeVisible();
+  await expect(page).toHaveURL(/\/projects\/rel$/);
   await page.goto(`${server.origin}/projects/fresh`);
   await expect(page.getByRole("heading", { name: "Project not found" })).toBeVisible();
 
   // Remove only the entry, after a confirmation.
   await page.goto(`${server.origin}/projects/fresh-2`);
-  const more = page.getByRole("button", { name: "More", exact: true });
-  await more.click();
-  await page.getByRole("button", { name: "Remove project…" }).click();
+  const remove = page.getByRole("button", { name: "Remove project…" });
+  await remove.click();
   await expect(page.getByRole("button", { name: "Keep project" })).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(more).toBeFocused();
-  await more.click();
-  await page.getByRole("button", { name: "Remove project…" }).click();
+  await expect(remove).toBeFocused();
+  await remove.click();
   await page.getByRole("button", { name: "Remove project", exact: true }).click();
   await expect(page).toHaveURL(/\/projects$/);
   assert.equal((await configOf(server)).projects["fresh-2"], undefined);
@@ -242,10 +243,7 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   await expect(listed.filter({ hasText: "lab" })).toContainText("mid and 1 more");
   await page.getByRole("link", { name: "lab", exact: true }).click();
   await expect(page.getByRole("heading", { name: "lab", level: 2 })).toBeFocused();
-  await expect(page.getByText("temperature: 0")).toBeVisible();
-  // Only what is set is listed.
-  assert.deepEqual(await page.getByRole("term").allInnerTexts(), ["Endpoint", "Request options", "Used by"]);
-  await expect(page.getByRole("definition").filter({ hasText: "Improve runs improve.connection" })).toBeVisible();
+  await expect(page.getByText("Used by: Improve runs")).toBeVisible();
   // The check runs here and says what it found of this connection, and a reload still knows it.
   const checked = page.getByRole("status").filter({ hasText: /answer|checked/i });
   await expect(checked).toHaveText("Not checked yet.");
@@ -261,8 +259,7 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
 
   // Edit one alias: everything untouched is written back as it was (object model, other options).
   const before = (await configOf(server)).connections.lab;
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Save connection" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save connection" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Model 1" }).fill("mid-2");
   await expect(page.getByText("1 unsaved change")).toBeVisible();
   await page.getByRole("button", { name: "Save connection" }).click();
@@ -271,7 +268,7 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   assert.deepEqual(after, { ...before, models: { ...before.models, summarize: "mid-2" } });
 
   // Clearing a model's options removes them from the file, and saving an existing connection finishes.
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save connection" })).toHaveCount(0);
   await page.getByRole("textbox", { name: "Options for judge" }).fill("");
   await page.getByRole("button", { name: "Save connection" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Connection “lab” saved" })).toBeVisible();
@@ -281,11 +278,9 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
 
   // An inherited connection names the config that defines it, not this computer's file.
   await page.goto(`${server.origin}/settings/connections?name=shared`);
-  const more = page.getByRole("button", { name: "More", exact: true });
   const remove = page.getByRole("button", { name: "Remove connection…" });
-  await more.click();
   await expect(remove).toHaveAttribute("aria-disabled", "true");
-  await expect(remove).toHaveAccessibleDescription(/^It comes from .*base-config\.json\. Remove it there\.$/);
+  await expect(remove).toHaveAccessibleDescription(/^From .*base-config\.json, which is where it can be removed$/);
   await remove.click({ force: true });
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -331,7 +326,6 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
 
   // The dialog says what names it; afterwards the setting is reported, and unrelated settings stay.
   await page.goto(`${server.origin}/settings/connections?name=lab`);
-  await more.click();
   await remove.click();
   const dialog = page.getByRole("dialog", { name: "Remove connection “lab”?" });
   await expect(dialog).toContainText("Improve runs improve.connection");
@@ -380,8 +374,13 @@ test("a long form on a small phone keeps the control that has the focus above it
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 700 } });
-  for (const address of ["/settings/connections?name=lab&edit", "/projects/docs/edit"]) {
+  for (const [address, field] of [
+    ["/settings/connections?name=lab", /^Endpoint/],
+    ["/projects/docs", /^Folders/],
+  ]) {
     await open(page, server, address);
+    // The save bar is there once something changed.
+    await page.getByLabel(field).fill("/changed");
     const form = page.locator("form:has(.sticky-footer)");
     await form.locator("input, textarea").first().focus();
     let seen = 0;
@@ -438,13 +437,8 @@ test("Project rules: choose, reorder with buttons, save the refs, see what no lo
   await open(page, server, "/projects");
   await expect(page.getByRole("row").filter({ hasText: "ruled" })).toContainText("3 rules");
   await page.goto(`${server.origin}/projects/ruled`);
-  const rules = page.getByRole("definition").filter({ hasText: "rules/shared" }).getByRole("listitem");
-  await expect(rules).toHaveCount(3);
-  await expect(rules.nth(0)).toContainText("Synthetic common rule");
-  await expect(rules.nth(2)).toContainText("Not found");
 
-  // The form lists the choices, marks the chosen ones, and flags the ref that resolves to nothing.
-  await page.goto(`${server.origin}/projects/ruled/edit`);
+  // The page lists the choices, marks the chosen ones, and flags the ref that resolves to nothing.
   await expect(page.getByRole("checkbox", { name: /^rules\/shared / })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: /^shared\/\/rules\/review / })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: /^rules\/acme\/development / })).not.toBeChecked();
@@ -476,13 +470,11 @@ test("Project rules: choose, reorder with buttons, save the refs, see what no lo
   ]);
 
   // Clearing the list removes the key, and the form says automatic selection is back.
-  await page.goto(`${server.origin}/projects/ruled/edit`);
   for (const name of [/^rules\/acme\/development /, /^rules\/shared /, /^shared\/\/rules\/review /])
     await page.getByRole("checkbox", { name }).uncheck();
   await expect(page.getByText("With none chosen, the project loads its own rules and the shared ones.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Load order" })).toHaveCount(0);
   await page.getByRole("button", { name: "Save project" }).click();
-  await expect(page).toHaveURL(/\/projects\/ruled$/);
-  assert.equal("rules" in (await configOf(server)).projects.ruled, false);
+  await expect.poll(async () => "rules" in (await configOf(server)).projects.ruled).toBe(false);
   assert.deepEqual(errors, []);
 });

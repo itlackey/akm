@@ -5,6 +5,7 @@
 -->
 
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { apiPost, appHref } from "./client";
   import { number, plural } from "./format";
   import Icon from "./Icon.svelte";
@@ -13,22 +14,21 @@
   import { showToast } from "./state/toasts.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import MoreMenu from "./ui/MoreMenu.svelte";
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import Time from "./ui/Time.svelte";
 
   let {
     bundle,
-    href,
     crumbs,
     reload,
+    children,
   }: {
     bundle: SettingsBundle;
-    /** This page. */
-    href: string;
     crumbs: { label: string; href: string }[];
     reload: () => Promise<void>;
+    /** Its settings. */
+    children: Snippet;
   } = $props();
   let updating = $state(false),
     failure = $state<unknown>(null),
@@ -70,18 +70,21 @@
 
 <PageHeader level={2} title={bundle.name} {crumbs}>
   {#snippet actions()}
-    <a class="btn btn-secondary" href={appHref(`${href}&edit`)}><Icon name="edit" />Edit</a>
-    <MoreMenu label="Bundle actions">
-      <button type="button" aria-disabled={updating} aria-describedby="bundle-update-hint" onclick={update}
-        >{updating ? "Updating…" : "Update"}</button
-      ><span class="menu-reason" id="bundle-update-hint">Gets the latest files and refreshes search.</span>
-      <button type="button" class="btn-delete" onclick={() => (removing = true)}>Remove bundle…</button>
-    </MoreMenu>
+    <button
+      type="button"
+      class="btn-secondary"
+      aria-disabled={updating}
+      title="Gets the latest files and refreshes search"
+      onclick={update}><Icon name="refresh" />{updating ? "Updating…" : "Update"}</button
+    >
+    <button type="button" class="btn-quiet btn-delete" onclick={() => (removing = true)}
+      ><Icon name="trash" />Remove bundle…</button
+    >
   {/snippet}
   {#if bundle.default && bundle.name !== "default"}<span class="badge">Default</span>{/if}
   {#if !bundle.enabled}<span class="badge" data-tone="warn">Turned off</span>{/if}
   {#if bundle.exists && !bundle.writable}<span class="badge">Read only</span>{/if}
-  {#if updating}<span role="status">Updating…</span>{/if}
+  {#if updating}<span role="status" class="sr-only">Updating…</span>{/if}
 </PageHeader>
 {#if failure}<ErrorBlock title="The bundle was not updated" error={failure} retry={update} />{/if}
 
@@ -89,6 +92,8 @@
     ><p>akm cannot read this bundle until the folder is back, or you remove the bundle and add it again.</p></Notice
   >{/if}
 {#if bundle.git?.error}<ErrorBlock title="Git could not be read" error={bundle.git.error} />{/if}
+
+{@render children()}
 
 <dl class="kv">
   <dt>Folder</dt>
@@ -155,6 +160,9 @@
 </ConfirmDialog>
 
 <style>
+  .kv {
+    margin-block-start: var(--space-6);
+  }
   .counts {
     display: block;
   }

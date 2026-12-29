@@ -56,6 +56,8 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     await page.route("**/api/graph", (route) => route.fulfill({ json: { ok: true, data: payload } }));
+    // A link the pointer rests on is read ahead, and the fixture's library does not hold this test's own assets.
+    await page.route("**/api/asset?*", (route) => route.fulfill({ json: { ok: true, data: { redacted: true } } }));
     return { page, errors };
   };
   /** Move over the 3D map, outward from its middle, until a point is under the pointer, and say where. */

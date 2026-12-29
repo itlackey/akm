@@ -23,7 +23,7 @@
     /** The list's name, for a screen reader. */
     label: string;
     items: { href: string; title: string; note?: string; current: boolean; /** Said of a dot. */ mark?: string }[];
-    /** The item uses all the room it gets, so the list comes only on a large screen. Without it the item is one centred column. */
+    /** The item uses all the room it gets, so the list comes only on a large screen. Without it the item is one column. */
     wide?: boolean;
     /** The section's bar stands above. */
     under?: boolean;
@@ -58,7 +58,6 @@
   .beside:not(.wide) > .open {
     inline-size: 100%;
     max-inline-size: var(--form-max);
-    margin-inline: auto;
   }
   /* The pane goes from the bar to the bottom of the window, at the edge of the page. */
   .beside {
@@ -92,6 +91,10 @@
       }
       & > .open {
         padding-block: var(--space-5) var(--space-7);
+        /* The list it leads back to stands beside it. */
+        & :global(.crumbs) {
+          display: none;
+        }
       }
     }
   }
@@ -115,6 +118,7 @@
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-small);
     color: var(--text);
+    font-weight: var(--weight-medium);
     overflow-wrap: anywhere;
     text-decoration: none;
     &:hover {
@@ -122,7 +126,6 @@
     }
     &[aria-current="page"] {
       background: var(--accent-bg);
-      font-weight: var(--weight-medium);
     }
   }
   .note {

@@ -69,9 +69,9 @@ breakpoints are written out. `tests/style-tokens.test.mjs` fails on any other te
 padding, gap, inset or radius.
 
 The sections stand in a column at the window's edge, `--sidebar` wide: names beside icons, the names under them in a
-window of 80rem or less, and a bar at the bottom of a phone. A page fills the rest, `--page-inset` from its edges. Tables,
+window narrower than 64rem, and a bar at the bottom of a phone. A page fills the rest, `--page-inset` from its edges. Tables,
 lists and panes use all of it. An item that was opened from a list has the list beside it (`ui/Beside.svelte`). A form and a
-page of facts stop at `--form-max` and a document's lines at `--text-max`, in the middle of the room they have.
+page of facts stop at `--form-max` and a document's lines at `--text-max`.
 
 A page lays itself out by the room it has, and not by the window: `main` is the container `page`, so
 `@container page (width >= 60rem)` is true wherever two columns fit.

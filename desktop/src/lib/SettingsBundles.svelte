@@ -25,6 +25,7 @@
   import Beside from "./ui/Beside.svelte";
   import Empty from "./ui/Empty.svelte";
   import Notice from "./ui/Notice.svelte";
+  import { formSource } from "./ui/form-source.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
   import Time from "./ui/Time.svelte";
@@ -43,8 +44,8 @@
 
   const adding = $derived(query.has("add"));
   const name = $derived(query.get("manage") ?? "");
-  const editing = $derived(!!name && query.has("edit"));
   const bundle = $derived(listing.bundles.find((entry) => entry.name === name));
+  const source = formSource(() => bundle && [bundle.name, bundle.enabled, bundle.writableSetting]);
   const index = $derived(listing.index);
   /** Why search has nothing to read, or cannot read it; empty while the index is fine. */
   const indexProblem = $derived(
@@ -52,10 +53,10 @@
   );
   const semantic = $derived(semanticState(index));
 
-  // The list, a bundle and the forms are views of one page: moving between them puts the keyboard on the new heading.
-  let shown = untrack(() => `${adding}/${editing}/${name}`);
+  // The list, a bundle and the form that adds one are views of one page: moving between them puts the keyboard on the new heading.
+  let shown = untrack(() => `${adding}/${name}`);
   $effect(() => {
-    const next = `${adding}/${editing}/${name}`;
+    const next = `${adding}/${name}`;
     if (next === shown) return;
     shown = next;
     void tick().then(() => root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }));
@@ -181,18 +182,6 @@
       {#if adding}
         <PageHeader level={2} title="Add a bundle" crumbs={all} />
         <SettingsBundleAdd source={query.get("source") ?? ""} {listing} {reload} />
-      {:else if bundle && editing}
-        <PageHeader
-          level={2}
-          title="Edit {bundle.name}"
-          crumbs={[...all, { label: bundle.name, href: appHref(manageHref(bundle.name)) }]}
-        />
-        {#key bundle.name}<SettingsBundleEdit
-            {bundle}
-            href={manageHref(bundle.name)}
-            {reload}
-            rename={(to: string) => rename(bundle.name, to)}
-          />{/key}
       {:else if bundle}
         {#if leftover?.to === name && (leftover.files.length || leftover.schedules)}<Notice
             tone="warn"
@@ -206,7 +195,13 @@
                 {#each leftover.files as file}<li class="mono">{file}</li>{/each}
               </ul>{/if}
           </Notice>{/if}
-        {#key bundle.name}<SettingsBundle {bundle} href={manageHref(bundle.name)} crumbs={all} {reload} />{/key}
+        {#key bundle.name}<SettingsBundle {bundle} crumbs={all} {reload}
+            >{#key source.value}<SettingsBundleEdit
+                {bundle}
+                {reload}
+                rename={(to: string) => rename(bundle.name, to)}
+              />{/key}</SettingsBundle
+          >{/key}
       {:else if name && !renaming}
         <PageHeader level={2} title="Bundle not found" crumbs={all} />
         <Empty text={`There is no bundle named “${name}”. It may have been removed or renamed.`} />

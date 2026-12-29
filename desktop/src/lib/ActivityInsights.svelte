@@ -10,11 +10,12 @@
   import { onDestroy, untrack } from "svelte";
   import { type Window, WINDOWS } from "./activity-address";
   import type { ActivityImpact } from "./activity-types";
-  import { api, apiState, appHref, type StateResult } from "./client";
+  import { api, appHref, type StateResult } from "./client";
   import { nameTitle, number, plural, shortDate } from "./format";
   import { changesVerdict, HARM, searchVerdict, whole } from "./insights-model";
   import { navigate, openAsset } from "./navigation";
   import { conceptLocation } from "./review-model";
+  import { knownState, reread } from "./state/answers";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -49,11 +50,11 @@
     const [search, changes] = await Promise.allSettled([
       // akm keeps 90 days of searches, so the longest period has none before it to compare with.
       Promise.all([
-        apiState("/search/misses", { since }),
-        keep ? apiState("/search/misses", { since: keep }) : null,
-        apiState("/retrieval", { since }),
+        knownState("/search/misses", { since }),
+        keep ? knownState("/search/misses", { since: keep }) : null,
+        knownState("/retrieval", { since }),
       ]),
-      apiState("/improve/impact", { since }),
+      knownState("/improve/impact", { since }),
     ]);
     if (mine !== generation) return;
     if (search.status === "fulfilled") [misses, twice, trend] = search.value;
@@ -69,6 +70,7 @@
     void period;
     untrack(() => void load());
   });
+  reread(load);
   onDestroy(() => {
     generation++;
   });

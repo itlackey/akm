@@ -175,11 +175,9 @@ test("every view has a document title of its own, most specific part first", () 
   assert.equal(title("/settings/bundles?manage=personal"), "personal · Settings · AKM Desktop");
   assert.equal(title("/settings/bundles?add"), "Add a bundle · Settings · AKM Desktop");
   assert.equal(title("/settings/connections?name=lab"), "lab · Settings · AKM Desktop");
-  assert.equal(title("/settings/connections?name=lab&edit"), "Edit lab · Settings · AKM Desktop");
   assert.equal(title("/settings/connections?add"), "Add a connection · Settings · AKM Desktop");
   assert.equal(title("/projects"), "Projects · AKM Desktop");
   assert.equal(title("/projects/docs"), "docs · Projects · AKM Desktop");
-  assert.equal(title("/projects/docs/edit"), "Edit docs · Projects · AKM Desktop");
   // An address holds a ref or an id; once the page has read the thing, its own name is in the title.
   assert.equal(title("/review/8f0c", "Restore a laptop"), "Restore a laptop · Review · AKM Desktop");
   assert.equal(title("/activity/run?workflow=w1", "Release"), "Release · Activity · AKM Desktop");

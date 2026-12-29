@@ -3,15 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { Window } from "../activity-address";
-import { apiState } from "../client";
 import { type RunRow, runRows } from "../run-model";
+import { knownState } from "./answers";
 
 /** The runs of a window, of every kind, newest first. `cut` says that the oldest task runs are missing. */
 export async function readRuns(since: Window): Promise<{ rows: RunRow[]; cut: boolean }> {
   const [tasks, workflows, improve] = await Promise.all([
-    apiState("/tasks/runs", { since }),
-    apiState("/workflows/runs", { since }),
-    apiState("/improve/runs", { since }),
+    knownState("/tasks/runs", { since }),
+    knownState("/workflows/runs", { since }),
+    knownState("/improve/runs", { since }),
   ]);
   return {
     rows: runRows({ tasks: tasks.runs, workflows: workflows.runs, improve: improve.runs }),

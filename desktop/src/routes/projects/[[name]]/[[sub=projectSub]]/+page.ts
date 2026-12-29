@@ -5,9 +5,10 @@
 import { redirect } from "@sveltejs/kit";
 import { appHref } from "../../../../lib/client";
 
-/** Links from before the move: a project's assets, and one opened from them, are in Library search. */
+/** Addresses from before: a project is changed on its own page, and its assets, or one opened from them, are in Library search. */
 export const load = ({ params, url }: { params: { name?: string; sub?: string }; url: URL }) => {
-  if (!params.name || !params.sub || params.sub === "edit") return;
+  if (!params.name || !params.sub) return;
+  if (params.sub === "edit") redirect(307, appHref(`/projects/${encodeURIComponent(params.name)}`));
   const query = new URLSearchParams({ project: params.name });
   for (const key of ["q", "bundle", "type", "ref"]) {
     const value = url.searchParams.get(key);

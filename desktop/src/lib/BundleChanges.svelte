@@ -15,6 +15,7 @@
   import { explain } from "./messages";
   import PushFailed from "./PushFailed.svelte";
   import { pushCommits } from "./push";
+  import { known as answered, reread } from "./state/answers";
   import { showToast } from "./state/toasts.svelte";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
   let {
@@ -59,9 +60,10 @@
   });
   onDestroy(() => (gone = true));
 
+  reread(() => bundle && git && !git.error && read());
   async function read() {
     const asked = ++reads;
-    const found = await api("/bundles/status", { bundle }).catch(() => null);
+    const found = await answered("/bundles/status", { bundle }).catch(() => null);
     // An answer that an older question gets late says what was true before a commit.
     if (found && asked === reads) status = found;
   }

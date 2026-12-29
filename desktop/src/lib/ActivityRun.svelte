@@ -9,7 +9,7 @@
   // models it called and the record akm keeps.
   import { onDestroy, untrack } from "svelte";
   import { improveRunHref, runsHref, taskRunHref, workflowRunHref } from "./activity-address";
-  import { ApiError, api, apiState, appHref, type GetResult, type StateResult } from "./client";
+  import { ApiError, api, appHref, type GetResult, type StateResult } from "./client";
   import { duration, exactDate, number, plural, shortDate } from "./format";
   import Icon from "./Icon.svelte";
   import Outcome from "./Outcome.svelte";
@@ -25,6 +25,7 @@
   } from "./run-model";
   import { taskTimeline, type Timeline, workflowTimeline } from "./run-timeline";
   import RunTimeline from "./RunTimeline.svelte";
+  import { forget, known, knownState, reread } from "./state/answers";
   import { readRuns, runList } from "./state/runs.svelte";
   import { nameOpened } from "./state/workspace.svelte";
   import type { ImproveRun, TaskRun, WorkflowTrace } from "./activity-types";
@@ -67,14 +68,14 @@
     error = null;
     try {
       if (workflow) {
-        const trace = await api("/workflows/run", { id: workflow });
+        const trace = await known("/workflows/run", { id: workflow });
         [view, timeline, record] = [workflowView(trace), workflowTimeline(trace), trace];
       } else if (improve) {
-        const run = await api("/improve/run", { id: improve });
+        const run = await known("/improve/run", { id: improve });
         [view, record] = [improveView(run), run];
       } else {
         // A task run is named by its task and its start.
-        const found = task && at ? await apiState("/tasks/history", { taskId: task, since: at, until: at }) : null;
+        const found = task && at ? await knownState("/tasks/history", { taskId: task, since: at, until: at }) : null;
         const run = found?.runs[0];
         missing = !run;
         if (run) {
@@ -104,9 +105,10 @@
   }
   async function loadOthers() {
     // The other runs only put this one in context, so the page says nothing when they cannot be read.
-    others = await apiState("/tasks/history", { taskId: task, since: "30d", limit: "200" }).catch(() => null);
+    others = await knownState("/tasks/history", { taskId: task, since: "30d", limit: "200" }).catch(() => null);
   }
   void load();
+  reread(load);
   // Opened by its address: the newest runs stand beside it. Without them the run has the page.
   if (!runList.window)
     readRuns("7d").then(

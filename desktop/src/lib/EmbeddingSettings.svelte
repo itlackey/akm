@@ -18,12 +18,12 @@
     type EmbeddingDraft,
     type EmbeddingSource,
   } from "./embedding-model";
-  import { plural } from "./format";
   import RefreshIndex from "./RefreshIndex.svelte";
   import { semanticState, type SettingsBundleResponse, type SettingsConfig } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Field from "./ui/Field.svelte";
+  import FormFooter from "./ui/FormFooter.svelte";
   import Notice from "./ui/Notice.svelte";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
 
@@ -187,13 +187,7 @@
     {/if}
   </div>
   {#if failure}<ErrorBlock title="The change was not saved" error={failure} />{/if}
-  <div class="settings-footer">
-    <span class="muted small">{changes ? plural(changes, "unsaved change") : ""}</span>
-    <div class="btn-row">
-      {#if changes}<button class="btn-secondary" type="button" onclick={reset}>Reset changes</button>{/if}
-      <button aria-disabled={busy || !changes}>{busy ? "Saving…" : "Save changes"}</button>
-    </div>
-  </div>
+  <FormFooter save="Save changes" {changes} {busy} discard={reset} />
 </form>
 
 <style>

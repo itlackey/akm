@@ -29,10 +29,7 @@
     /** The words are its name and its tooltip, and only the icon is drawn. */
     iconOnly?: boolean;
     trigger?: HTMLButtonElement | undefined;
-    /**
-     * Links and buttons, one a line. What removes or deletes comes last, as `.btn-delete`. One that is refused stays,
-     * with `aria-disabled` and its reason after it in a `.menu-reason`.
-     */
+    /** Links and buttons, one a line. */
     children: Snippet;
   } = $props();
   let menu = $state<HTMLElement>();
@@ -106,12 +103,6 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: var(--shadow-menu);
-  }
-  .menu :global(.menu-reason) {
-    display: block;
-    padding: 0 var(--space-3) var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--muted);
   }
   .menu :global(:is(a, button)) {
     --control-height: var(--control-height-small);

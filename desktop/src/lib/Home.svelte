@@ -9,7 +9,7 @@
   import { innerHeight } from "svelte/reactivity/window";
   import Attention from "./Attention.svelte";
   import { runsHref } from "./activity-address";
-  import { apiState, appHref, title } from "./client";
+  import { appHref, title } from "./client";
   import Icon from "./Icon.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -22,6 +22,7 @@
   import { conceptLocation } from "./review-model";
   import Outcome from "./Outcome.svelte";
   import { OUTCOME_LABEL, type RunRow } from "./run-model";
+  import { forget, knownState, reread } from "./state/answers";
   import { readHealth } from "./state/health.svelte";
   import { readRuns } from "./state/runs.svelte";
   import { workspace } from "./state/workspace.svelte";
@@ -39,7 +40,8 @@
   let runs = $state.raw<RunRow[] | null>(null);
   let queue = $state<ProposalQueue | null>(null);
   let loading = $state(false);
-  let loaded = $state(false);
+  let loaded = $state(false),
+    checksRead = $state(false);
   /** When the checks were last read; "" when they could not be. */
   let checkedAt = $state("");
   let error = $state<unknown>(null);
@@ -58,38 +60,48 @@
       .map((outcome) => ({ outcome, count: runs?.filter((run) => run.outcome === outcome).length ?? 0 }))
       .filter(({ count }) => count),
   );
-  async function load() {
+  /** `quiet`: an answer changed behind the page, which stays as it is until the new ones are here. */
+  async function load(quiet = false) {
     const mine = ++generation;
-    loading = true;
-    error = null;
-    const [checks, recent, changes] = await Promise.allSettled([
-      readHealth(),
+    if (!quiet) {
+      loading = true;
+      error = null;
+    }
+    // The checks take the longest, so what else the page shows does not wait for them.
+    const [recent, changes] = await Promise.allSettled([
       readRuns("7d"),
-      apiState("/proposals", { status: "pending", limit: String(CHANGES) }),
+      knownState("/proposals", { status: "pending", limit: String(CHANGES) }),
     ]);
     if (mine !== generation) return;
-    health = checks.status === "fulfilled" ? checks.value : null;
-    if (checks.status === "rejected") error = checks.reason;
     runs = recent.status === "fulfilled" ? recent.value.rows : null;
     queue = changes.status === "fulfilled" ? changes.value : null;
     workspace.pendingCount = queue?.fullCount ?? null;
-    checkedAt = health ? new Date().toISOString() : "";
     loaded = true;
+    const [checks] = await Promise.allSettled([readHealth()]);
+    if (mine !== generation) return;
+    health = checks.status === "fulfilled" ? checks.value : null;
+    error = checks.status === "rejected" ? checks.reason : null;
+    checkedAt = health ? new Date().toISOString() : "";
+    checksRead = true;
     loading = false;
   }
   /** A retry button may be gone once the snapshot loads, so focus goes to the refresh control first, not to the page. */
   function retry() {
-    if (loading) return;
     checkButton?.focus();
+    check();
+  }
+  function check() {
+    forget();
     void load();
   }
+  reread(() => load(true));
   onMount(() => {
     void load();
     return () => generation++;
   });
 </script>
 
-{#snippet check()}
+{#snippet checked()}
   <span class="checked" role="status"
     >{#if loading}Checking…{:else if checkedAt}Checked <Time value={checkedAt} />{/if}</span
   >
@@ -99,7 +111,7 @@
     bind:this={checkButton}
     aria-label="Check health"
     aria-disabled={loading}
-    onclick={() => !loading && load()}
+    onclick={check}
     title="Check health. The connections are tested in Activity, Health."><Icon name="refresh" /></button
   >
 {/snippet}
@@ -107,7 +119,7 @@
 <div class="home-page" aria-busy={loading}>
   <PageHeader title="Home" titleHidden />
   <!-- Once loaded, the page stays on screen while it refreshes, so the page does not blank and focus is kept. -->
-  {#if !loaded}<Loading label="Loading…" rows={8} />{:else if !health && !runs && !queue}<ErrorBlock
+  {#if !loaded}<Loading label="Loading…" rows={8} />{:else if checksRead && !health && !runs && !queue}<ErrorBlock
       title="Home could not load"
       {error}
       {retry}
@@ -123,7 +135,9 @@
           <section aria-labelledby="home-review-title">
             <div class="section-head">
               <h2 id="home-review-title">{plural(queue.fullCount, "suggested change")} to review</h2>
-              <a class="btn" href={appHref("/review")}>Review changes</a>
+              <a class="btn" href={appHref("/review")}
+                ><span>Review<span class="sr-only-phone">&nbsp;changes</span></span></a
+              >
             </div>
             <ul class="row-list changes" {@attach rowLinks}>
               {#each queue.proposals as change (change.id)}<li>
@@ -136,19 +150,23 @@
             </ul>
           </section>
         {/if}
-        {#if problems.length}<Attention {problems} limit={CONCERNS} onchange={load} actions={check} />
+        {#if !checksRead}<section aria-labelledby="home-checking-title">
+            <div class="section-head"><h2 id="home-checking-title">Checking your library…</h2></div>
+            <Loading label="Checking your library…" rows={4} />
+          </section>
+        {:else if problems.length}<Attention {problems} limit={CONCERNS} onchange={load} actions={checked} />
         {:else if !error && !missing.length}
           <section aria-labelledby="home-clear-title">
             <div class="section-head">
               <h2 id="home-clear-title">Nothing needs attention</h2>
-              {@render check()}
+              {@render checked()}
             </div>
             {#if waiting}<p class="muted">
                 {plural(waiting, "check has", "checks have")} not run yet.
                 <a href={appHref("/activity/health")}>Run all checks</a>
               </p>{/if}
           </section>
-        {:else}{@render check()}{/if}
+        {:else}{@render checked()}{/if}
       </div>
       {#if runs}<section aria-labelledby="home-runs-title">
           <div class="section-head">
@@ -278,7 +296,7 @@
       grid-template-columns: minmax(0, 7fr) minmax(0, 6fr);
     }
     .runs li {
-      grid-template-columns: minmax(0, 1fr) 5.5rem 7.5rem;
+      grid-template-columns: minmax(0, 1fr) 5.5rem 6.5rem;
     }
     .runs .took {
       display: none;
@@ -290,6 +308,9 @@
     }
     .todo {
       grid-template-columns: repeat(auto-fit, minmax(28rem, 1fr));
+    }
+    .changes li {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 11rem) 6rem;
     }
     .runs li {
       grid-template-columns: minmax(0, 1fr) 5.5rem 5rem 7.5rem;

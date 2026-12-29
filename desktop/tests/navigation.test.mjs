@@ -238,3 +238,71 @@ test("what is opened from a list has the focus on its heading and its name in th
   await expect(page.getByRole("heading", { level: 2, name: change, exact: true })).toBeFocused();
   await expect(page).toHaveTitle(`${change} · Review · AKM Desktop`);
 });
+
+test("what is chosen in a menu, in tabs and in a list keeps the font of the others", { timeout: 90000 }, async (t) => {
+  const server = await launchFixture({ configureFixture: projectsAndConnections });
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  await open(page, server, "/settings/connections?name=lab");
+  for (const links of ['nav[aria-label="Primary navigation"] a', ".tabs a", ".beside > nav a"]) {
+    await expect(page.locator(`${links}[aria-current]`)).toHaveCount(1);
+    const fonts = await page.locator(links).evaluateAll((all) =>
+      all.map((e) => {
+        const { fontFamily, fontSize, fontWeight, fontStyle, letterSpacing, color } = getComputedStyle(e);
+        return [fontFamily, fontSize, fontWeight, fontStyle, letterSpacing, color].join();
+      }),
+    );
+    assert.ok(fonts.length > 2, links);
+    assert.equal(new Set(fonts).size, 1, `${links}: ${fonts}`);
+  }
+});
+
+test("the sidebar names the version, which leads to Software", { timeout: 60000 }, async (t) => {
+  const server = await launchFixture();
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  await open(page, server, "/");
+  const version = page.locator(".version");
+  await expect(version).toHaveText(/^Version\s\d+\.\d+\.\d+/);
+  await expect(version).toBeInViewport({ ratio: 1 });
+  await version.click();
+  await expect(page).toHaveURL(/\/settings\/software$/);
+});
+
+test("a view that was open before shows what it knew at once, and then what changed", { timeout: 90000 }, async (t) => {
+  const server = await launchFixture({ configureFixture: projectsAndConnections });
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  // What the sections open on is read ahead once, and stands for two seconds.
+  const readAhead = page.waitForResponse((response) => response.url().includes("/api/search?"));
+  await open(page, server, "/projects");
+  const section = (name) => page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name });
+  const row = page.getByRole("table", { name: "Projects" }).getByRole("link", { name: "docs", exact: true });
+  await expect(row).toBeVisible();
+  await section("Settings").click();
+  await expect(page.locator("#configured-bundles")).toBeVisible();
+
+  // From here akm does not answer until it is let go, and what it says then has another project in it.
+  await readAhead;
+  await page.waitForTimeout(2100);
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  await page.route("**/api/config", async (route) => {
+    await released;
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: JSON.parse(JSON.stringify(body).replaceAll("docs", "handbook")) });
+  });
+  await section("Projects").click();
+  await expect(row).toBeVisible();
+  await expect(page.locator("main .loading")).toHaveCount(0);
+  release();
+  await expect(page.getByRole("table", { name: "Projects" }).getByRole("link", { name: "handbook" })).toBeVisible();
+  await expect(row).toHaveCount(0);
+});

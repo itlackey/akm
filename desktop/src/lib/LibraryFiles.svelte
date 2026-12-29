@@ -610,8 +610,8 @@
           >
         </section>
       {:else}<section class="folder-content" aria-label="Folder contents" aria-busy={tree.loading.has(key)}>
-          <!-- The path above names the folder; a phone's path has room only for the way back. -->
-          <h2 class="folder-title">{here}</h2>
+          <!-- The path above names the folder; where it has room only for the way back, the page does. -->
+          <h2 class={["folder-title", { "sr-only": crumbs.length < 2 }]}>{here}</h2>
           <div class="folder-bar">
             <button
               aria-disabled={newFile?.allowed === false ? "true" : undefined}
@@ -910,7 +910,7 @@
   }
   .folder-find {
     display: flex;
-    flex: 1 1 24rem;
+    flex: 1 1 14rem;
     min-inline-size: 0;
     align-items: center;
     justify-content: flex-end;
@@ -1015,12 +1015,9 @@
     display: none;
   }
   @container folder (width < 44rem) {
-    .folder-find {
-      flex-basis: 100%;
-      & input {
-        flex: 1;
-        min-inline-size: 0;
-      }
+    .folder-find input {
+      flex: 1;
+      min-inline-size: 0;
     }
     .folder-table :is(.kind, .size) {
       display: none;
@@ -1037,7 +1034,7 @@
   }
   /* The way back is the folder above; the page's own title says what is open. */
   @container location (width < 36rem) {
-    .file-breadcrumbs > :global(:not(.parent)) {
+    .file-breadcrumbs:has(.parent) > :global(:not(.parent)) {
       display: none;
     }
     .file-breadcrumbs button.parent :global(svg) {
@@ -1045,7 +1042,7 @@
     }
   }
   /* Heard, and seen where there is room. */
-  @container (width < 36rem) {
+  @container (width < 44rem) {
     .if-room {
       position: absolute;
       inline-size: 1px;

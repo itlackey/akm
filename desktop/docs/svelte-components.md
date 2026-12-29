@@ -10,7 +10,8 @@ colours come from the tokens in [theming.md](theming.md).
 | [`PageHeader`](../src/lib/ui/PageHeader.svelte) | The top of every page: `title`, `crumbs` (the way back), `actions` (a snippet, at most one filled button), `children` (facts in one muted line), `tabs` with `tabsLabel` and `current`. `level={2}` for an item opened in a pane beside a list. `titleHidden` where the open tab above says the title already. |
 | [`AssetHeader`](../src/lib/ui/AssetHeader.svelte) | The same header for an asset or a file, on its own page (`level={1}`) and in the Files pane (`level={2}`): `title`, `type` and `bundle` (written "Knowledge in personal"), `description`, `crumbs`, `edit` (`href`, `allowed`, `reason`), `actions` (what follows Edit, or Save and Cancel in the editor), `children` (further facts), `tabs`. |
 | [`Tabs`](../src/lib/ui/Tabs.svelte) | Links between the views of a section: `label`, `tabs` (`name`, `href`, `count`, `mark` for a dot and the words a screen reader hears), `current`. `PageHeader` draws it from `tabs`; use it alone only under a level 2 header. |
-| [`MoreMenu`](../src/lib/ui/MoreMenu.svelte) | The rest of what a detail page can do, after its outlined Edit in `actions`: `label`, `children` (links and buttons, what removes or deletes last as `.btn-delete`; one that is refused stays, with `aria-disabled` and its reason in a `.menu-reason`). |
+| [`MoreMenu`](../src/lib/ui/MoreMenu.svelte) | A menu of links and buttons behind one button: `label`, `children`. For a choice among many of one kind (what to insert, the theme). A page's own actions are buttons on the page, never in a menu. |
+| [`FormFooter`](../src/lib/ui/FormFooter.svelte) | The save bar of a form: `save`, `changes`, `busy`, `discard`. It shows once something changed; a form that adds something passes `cancelHref` and always has it. |
 | [`Crumbs`](../src/lib/ui/Crumbs.svelte) | The way back, without the page itself: `crumbs`. `PageHeader` draws it. |
 | [`Segmented`](../src/lib/ui/Segmented.svelte) | A choice between a few views of the same thing: `label`, `options` (`value`, `label`, `title` for its tooltip), `bind:value`, `onchange`. |
 | [`Loading`](../src/lib/ui/Loading.svelte) | In place of content that is on its way: `label`, `rows`. Nothing shows for 300ms, and the space is kept. |
@@ -55,6 +56,11 @@ does both. The save bar of a long form is `.settings-footer.sticky-footer`, and 
 scrolls clear of it. A part that sticks or scrolls into view keeps clear of the
 bars with `--top-inset` and `--bottom-inset`.
 
+A view reads akm with `known()` (`src/lib/state/answers.ts`), which gives the last answer at once and asks again behind it;
+`reread()` runs the view's load again when the new answer is another one. A write, **Refresh** and **Try again** forget what
+is kept. Resting the pointer on a link reads what it leads to. What must be true at that moment, such as the files a commit
+would record, is asked with `api()`. Never read a protected file with `known()`.
+
 `+layout.svelte` draws the header of an address (`pageHead` in `src/lib/page-title.ts`, which holds the title and the tabs of
 every section) until the library is read, and says under it when it cannot be. So a page never shows its own guess for
 data that did not arrive. A page that shows one thing gives its name with `nameOpened(() => …)`, for the window's title. After
@@ -63,7 +69,8 @@ a link inside a section, the heading of what it opened has the focus when the li
 The page frame is in `base.css` and `+layout.svelte`: every page fills the room beside the sections, `--page-inset` from its
 edges, and `workspace-active` makes a page of panes fill the window. A section's page starts with one bar, from
 `PageHeader`: its tabs, or its title where it has none, with its buttons at the end. `Beside` shows an open item with its list
-at its side where there is room for both, and puts a form or a page of facts in the middle. A page of its own columns asks how
+at its side where there is room for both. A project, a connection and a bundle open as their form: there is no page to read
+first and no Edit. A page of its own columns asks how
 wide it is with `@container page`.
 
 ## Rules for new controls

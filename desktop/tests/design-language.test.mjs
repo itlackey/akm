@@ -205,7 +205,6 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
   for (const [route, name] of [
     ["/activity/runs", "Refresh"],
     ["/library/search", "Searches with no results"],
-    [`/library/search?ref=${encodeURIComponent(app.refs.document)}`, "More"],
   ]) {
     await go(route, "main .btn-quiet");
     const ends = await page
@@ -215,15 +214,13 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
       .evaluate((e) => {
         const words = document.createRange();
         words.selectNodeContents(e);
-        // An asset's header ends where its text does, in the middle of the page.
-        const edge = e.closest(".page-header:not(.section)")?.getBoundingClientRect().right ?? innerWidth - 32;
-        return words.getBoundingClientRect().right - edge;
+        return words.getBoundingClientRect().right - (innerWidth - 32);
       });
     assert.ok(Math.abs(ends) <= 1, `${name} on ${route} ends ${-ends}px from the edge`);
   }
 });
 
-// One way to end a form: Cancel, then the main action, at the form's right edge. What is missing is said at its field when
+// One way to end a form: what leaves it as it was, then the main action, at the form's right edge. What is missing is said at its field when
 // the form is sent, and never by a main button that is off without a word.
 test("every form ends alike and says at the field what is missing", { timeout: 120000 }, async (t) => {
   const app = await launchFixture({ git: true });
@@ -251,7 +248,7 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
     ["Apply filters", "/library/search", [], () => page.locator(".search-filters > summary").click()],
     [
       "Save changes",
-      "/settings/bundles?manage=personal&edit",
+      "/settings/bundles?manage=personal",
       ["Enter a name."],
       () => page.getByLabel("Name", { exact: true }).fill(""),
     ],
@@ -281,7 +278,9 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
             .map((b) => b.textContent.trim()),
         };
       });
-    const alike = { last: true, gap: true, before: "Cancel", filled: [action] };
+    // A page that is its own form has nowhere to go back to: it takes the changes back.
+    const before = action === "Save changes" ? "Discard changes" : "Cancel";
+    const alike = { last: true, gap: true, before, filled: [action] };
     await expect.poll(end, `${route}: ${action}`).toEqual(alike);
     if (!missing.length) continue;
     await main.click();
@@ -431,17 +430,18 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   }
   await page.setViewportSize({ width: 900, height: 593 });
 
-  // The asset menu fits the native minimum window without a scrollbar of its own.
+  // What can be done with an asset is one line of buttons at the native minimum window, each with a name and a tooltip.
   await open(`/library/search?ref=${encodeURIComponent(app.refs.document)}`, ".markdown");
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  const menu = await page.locator("#asset-actions").evaluate((e) => ({
-    scrolls: e.scrollHeight - e.clientHeight,
-    bottom: Math.round(e.getBoundingClientRect().bottom),
-    viewport: innerHeight,
-  }));
+  const tools = await page
+    .locator(".page-header .tools > :is(a, button)")
+    .evaluateAll((all) =>
+      all.map((e) => ({ top: Math.round(e.getBoundingClientRect().top), title: e.title, name: e.ariaLabel })),
+    );
+  assert.equal(tools.length, 5);
+  assert.equal(new Set(tools.map(({ top }) => top)).size, 1, JSON.stringify(tools));
   assert.ok(
-    menu.scrolls <= 0 && menu.bottom <= menu.viewport,
-    `the asset menu must fit the window without scrolling: ${JSON.stringify(menu)}`,
+    tools.every(({ title, name }) => title && name),
+    JSON.stringify(tools),
   );
 });
 
@@ -543,10 +543,9 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(filters).not.toContainText("(1)");
   await expect(filters, "Clear filters hands focus back to Filters").toBeFocused();
 
-  // The asset menu: Escape hands focus back to More; tabbing out of it closes it.
-  await open(`/library/search?ref=${encodeURIComponent(app.refs.document)}`, ".markdown");
-  const more = page.getByRole("button", { name: "More", exact: true });
-  const menu = page.locator("#asset-actions");
+  // The theme menu: Escape hands focus back to its button; tabbing out of it closes it.
+  const more = page.getByRole("button", { name: /^Appearance/ });
+  const menu = page.locator("#appearance");
   await more.focus();
   await page.keyboard.press("Enter");
   await expect(menu).toBeVisible();
@@ -555,13 +554,9 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(menu).toBeHidden();
   await expect(more).toBeFocused();
   await page.keyboard.press("Enter");
-  // Archive, the last button, is enabled by a request of its own. Enabled between the focus and the Tab, it would be the
-  // next stop and the menu would stay open, so the menu is settled before its last button is chosen.
-  const lastAction = menu.locator("button").last();
-  await expect(lastAction).toBeEnabled();
-  await lastAction.focus();
+  await menu.locator("button").last().focus();
   await page.keyboard.press("Tab");
-  await expect(menu, "tabbing out of the asset menu closes it").toBeHidden();
+  await expect(menu, "tabbing out of the menu closes it").toBeHidden();
 
   // A view change keeps focus on the tab that made it; a section link shows the section it moves focus to.
   await open("/activity/health", "#attention-title");

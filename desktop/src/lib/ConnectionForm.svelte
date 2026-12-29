@@ -9,8 +9,8 @@
   import { onDestroy, tick } from "svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Field from "./ui/Field.svelte";
+  import FormFooter from "./ui/FormFooter.svelte";
   import Notice from "./ui/Notice.svelte";
-  import { plural } from "./format";
   import { workspace } from "./state/workspace.svelte";
   import {
     connectionChanges,
@@ -29,7 +29,6 @@
     inherited,
     busy,
     failure,
-    cancelHref,
     save,
   }: {
     /** The connection being edited; empty when creating. */
@@ -40,9 +39,8 @@
     busy: boolean;
     /** What akm said when it refused the save. */
     failure: unknown;
-    cancelHref: string;
-    /** Resolves to false when the save failed, so the form is dirty again. */
-    save: (name: string, entry: ConnectionEntry) => Promise<boolean> | void;
+    /** Settles when the save is over, also one that failed. */
+    save: (name: string, entry: ConnectionEntry) => Promise<void>;
   } = $props();
 
   // The form is keyed by the connection, so what it starts from never changes while it is open.
@@ -87,8 +85,8 @@
       return;
     }
     saving = true;
-    if ((await save(creating ? draft.name.trim() : name, connectionEntry(draft, original ?? {}))) === false)
-      saving = false;
+    await save(creating ? draft.name.trim() : name, connectionEntry(draft, original ?? {}));
+    saving = false;
   }
   const shown = (key: string) => (submitted ? errors[key] : undefined);
 </script>
@@ -240,19 +238,17 @@
     </div>
   </details>
   {#if failure}<ErrorBlock title="The connection was not saved" error={failure} />{/if}
-  <div class="settings-footer sticky-footer" data-bottom-bar>
-    {#if submitted && problems}<p class="field-error" role="alert">Fix {plural(problems, "problem")} before saving.</p>
-    {:else if changes && !creating}<span class="muted sr-only-phone">{plural(changes, "unsaved change")}</span>{/if}
-    <div class="btn-row">
-      <a class="btn btn-secondary" href={appHref(cancelHref)}>Cancel</a><button
-        type="submit"
-        disabled={busy || (!creating && !changes)}
-        >{#if busy}<span class="spinner" aria-hidden="true"></span> Saving…{:else}{creating
-            ? "Add connection"
-            : "Save connection"}{/if}</button
-      >
-    </div>
-  </div>
+  <FormFooter
+    save={creating ? "Add connection" : "Save connection"}
+    {changes}
+    problems={submitted ? problems : 0}
+    {busy}
+    cancelHref={creating ? appHref("/settings/connections") : undefined}
+    discard={() => {
+      draft = $state.snapshot(base);
+      submitted = false;
+    }}
+  />
 </form>
 
 <style>

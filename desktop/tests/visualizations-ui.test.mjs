@@ -866,6 +866,8 @@ test("visualizations survive late responses, a changed library and a narrow wind
     for (const width of [1920, 1440, 1280, 1024, 900, 768]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(types.getByRole("button", { name: /^Knowledge \d/ })).toBeVisible();
+      // The page measures its new width in the frame after the window has it.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       // The smallest text of the drawing, in pixels on the screen; the list's is the page's own.
       const smallest = await page.locator(".map-stage").evaluate((stage) => {
         const drawing = stage.querySelector(".mind-map");

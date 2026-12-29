@@ -23,6 +23,15 @@ export const VIEWS: Array<{ id: View; label: string; question: string }> = [
 ];
 
 export const DAY = 86_400_000;
+
+/** Narrower than this, in pixels, a drawing has its panel under it and not beside it, so that it stays a drawing. */
+export const PANEL_BESIDE = 1060;
+/** The width of the panel beside a drawing, with the gap, and of the drawing's own border and padding, in pixels. */
+const PANEL = 284;
+const FRAME = 28;
+/** The room a drawing has in a page this wide, whether its panel is open or not. A phone lists the tags instead. */
+export const drawingRoom = (width: number) => (width < 640 ? 0 : width - FRAME - (width < PANEL_BESIDE ? 0 : PANEL));
+
 export type UseClass = NonNullable<OverviewPayload["nodes"]["useClass"][number]>;
 const USE_CLASSES = [
   { id: "recent", token: "--use-2" },

@@ -19,7 +19,7 @@
   // the same map. Where there is no room for the mind map, the same types and tags are a list.
   import { onDestroy, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { api, type GetResult, appHref } from "./client";
+  import { type GetResult, appHref } from "./client";
   import Icon from "./Icon.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -38,12 +38,14 @@
     type Grouping,
     regroup,
     groupFacts,
+    drawingRoom,
     groupJoins,
     groupsOf,
     mindMap,
     OUTDATED_LINKS,
     type Overview,
     type Pair,
+    PANEL_BESIDE,
     PROBLEMS,
     relations,
     tally,
@@ -58,6 +60,7 @@
   import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
   import { semanticGap } from "./settings-presenter";
+  import { known, reread } from "./state/answers";
   import { workspace } from "./state/workspace.svelte";
 
   /**
@@ -153,14 +156,15 @@
   async function load() {
     error = null;
     try {
-      const payload = await api("/graph");
+      const payload = await known("/graph");
       if (payload.available) o = buildOverview(payload);
-      else notice = payload.note;
+      notice = payload.available ? "" : payload.note;
     } catch (cause) {
       error = cause;
     }
   }
   void load();
+  reread(load);
 
   /** The assets in the bundle chosen, or in all of them. */
   const bundleScope = $derived(o ? o.ref.map((_, i) => i).filter((i) => bundle < 0 || o!.bundle[i] === bundle) : []);
@@ -645,7 +649,7 @@
   });
   /** The room the mind map has beside the open panel, in pixels: it does not change with what is chosen. */
   let width = $state(0);
-  const room = $derived(phone.current ? 0 : width - 312);
+  const room = $derived(phone.current ? 0 : drawingRoom(width));
   const mapLabel = $derived(
     o
       ? `${question} ${showing} in ${scopeName}, ${plural((all?.assets ?? scope).length, "asset")}: asset types and the tags their assets carry most. Choosing one draws what it is linked to and lists its assets.`
@@ -821,7 +825,10 @@
           text={view === "problems" && !chosenIds.length ? "No problems recorded." : "No assets match."}
         />{/if}
     {/snippet}
-    <div class="map-body" class:alone={phone.current || !panel.open || !beside} bind:clientWidth={width}>
+    <div
+      class={["map-body", { alone: phone.current || !panel.open || !beside, under: width < PANEL_BESIDE }]}
+      bind:clientWidth={width}
+    >
       {#if phone.current}
         {#if !narrowed}{@render tags()}{/if}
       {:else}<div class="map-stage">
@@ -1109,7 +1116,7 @@
     gap: var(--space-3);
     align-items: start;
   }
-  .map-body.alone {
+  .map-body:is(.alone, .under) {
     grid-template-columns: minmax(0, 1fr);
   }
   /* The map stays in view while a long list beside it is scrolled with the page: one scroller, not two. */
@@ -1418,14 +1425,8 @@
     padding-inline-start: var(--space-3);
     border-inline-start: 2px solid var(--accent);
   }
-  /* Below this the panel goes under the map. */
-  @media (width < 64rem) {
-    .map-body {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .map-stage {
-      position: static;
-    }
+  .map-body.under .map-stage {
+    position: static;
   }
   @media (width < 80rem) {
     .show {

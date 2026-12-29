@@ -111,8 +111,9 @@ Three drawings of the same assets, switched in the row of controls (Tags, 2D, 3D
 An index without embeddings has no groups by meaning. 2D and 3D then group the assets by type, Meaning cannot be
 chosen, and a line under the map says so with a link to where embeddings are set up.
 
-No text of the mind map is smaller than 12 px. Where it would be, beside the panel, the types and their tags are buttons
-in a list with the same figures. A window narrower than 48rem always has that list, and in its place the assets of the
+No text of the mind map is smaller than 12 px. Where it would be, the types and their tags are buttons
+in a list with the same figures. A page with less than 1060 px for both has the panel under the map, so that the map is
+still drawn at the window's default size. A window narrower than 48rem always has that list, and in its place the assets of the
 one chosen or of the filters ticked; the controls that only change a drawing are not there.
 
 **Group by**, in the row of controls in 2D and 3D, chooses what the points are gathered by:
@@ -277,7 +278,8 @@ searches that is), each a link that searches again, where the asset can be creat
 with its asset and when; the assets used most; and the latest events by day. A time of an earlier day has its day
 beside it. A list shows its first four rows, then Show more.
 Choosing a point, a group or a tag replaces these with what was chosen and its events, each linking to its asset. The
-lists scroll with the page and the map stays in view beside them; below 64rem they go under it.
+lists scroll with the page and the map stays in view beside them; a page with less than 1060 px for both has
+them under it.
 
 A window narrower than 48rem has no room to play it on: it lists the period's events by day, the latest first, each with
 a link to its asset.

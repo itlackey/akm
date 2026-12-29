@@ -27,6 +27,7 @@
   import Beside from "./ui/Beside.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Field from "./ui/Field.svelte";
+  import FormFooter from "./ui/FormFooter.svelte";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
 
   let {
@@ -192,14 +193,7 @@
               title="The change was not saved"
               error={failure.error}
             />{/if}
-          <div class="settings-footer">
-            <span class="muted small">{count ? plural(count, "unsaved change") : ""}</span>
-            <div class="btn-row">
-              {#if count}<button class="btn-secondary" type="button" onclick={() => reset(group)}>Reset changes</button
-                >{/if}
-              <button aria-disabled={busy || !count}>{busy ? "Saving…" : "Save changes"}</button>
-            </div>
-          </div>
+          <FormFooter save="Save changes" changes={count} {busy} discard={() => reset(group)} />
         </form>
       </section>
     {/if}

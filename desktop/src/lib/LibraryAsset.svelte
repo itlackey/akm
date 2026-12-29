@@ -16,6 +16,7 @@
   import { nameTitle, plural, typeTitle } from "./format";
   import { explain } from "./messages";
   import { navigate } from "./navigation";
+  import { known, reread } from "./state/answers";
   import { showToast } from "./state/toasts.svelte";
   import { nameOpened } from "./state/workspace.svelte";
   import Markdown from "./Markdown.svelte";
@@ -25,7 +26,6 @@
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
-  import MoreMenu from "./ui/MoreMenu.svelte";
   import Properties from "./Properties.svelte";
   import { propertyName } from "./property-names";
   import PropertyValue from "./PropertyValue.svelte";
@@ -83,7 +83,7 @@
     archiveError = $state<unknown>(null),
     busy = $state(false);
   let copyRequest = $state<FileRequest | null>(null);
-  let moreTrigger = $state<HTMLButtonElement>();
+  let copyButton = $state<HTMLButtonElement>();
   let heading = $state<HTMLElement>();
   let wide = $state(false),
     outlineOpen = $state(false),
@@ -142,6 +142,8 @@
     previous = ref;
     untrack(() => void load());
   });
+  // The file, or what akm knows of it, turned out to be another one than what the page opened on.
+  reread(() => data && load(true));
   // The section the address names is scrolled to once the asset is on screen.
   $effect(() => {
     const section = query.get("section");
@@ -155,18 +157,20 @@
     return `${appPath(page.url.pathname)}?${search}`;
   }
   /** Everything the page needs is read before any of it is drawn, so what is on screen does not move. */
-  async function load() {
+  async function load(again = false) {
     controller?.abort();
     controller = new AbortController();
     const { signal } = controller;
     loads++;
     error = null;
     archiveError = null;
-    data = null;
-    improve = null;
-    improveNote = "";
+    if (!again) {
+      data = null;
+      improve = null;
+      improveNote = "";
+    }
     try {
-      const read = await libraryRead("/asset", { ref }, signal);
+      const read = await known("/asset", { ref });
       const opened = read.redacted || !read.location ? null : await readFile(read.durableRef ?? ref, read.location);
       if (signal.aborted) return;
       file = opened?.file ?? null;
@@ -181,7 +185,7 @@
       error = cause;
     }
     await tick();
-    if (signal.aborted || query.get("section")) return;
+    if (again || signal.aborted || query.get("section")) return;
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "nearest" });
   }
@@ -193,7 +197,7 @@
       propertiesFailure: string;
     };
     try {
-      opened.file = await libraryRead("/desktop/file", { ref: selected });
+      opened.file = await known("/desktop/file", { ref: selected });
     } catch (cause) {
       return { ...opened, failure: cause };
     }
@@ -206,7 +210,7 @@
   }
   async function readImprovement(signal: AbortSignal) {
     try {
-      const read = await libraryRead("/asset/improve", { ref: canonical }, signal);
+      const read = await known("/asset/improve", { ref: canonical });
       if ("reason" in read) improveNote = STATE_UNAVAILABLE;
       else improve = read;
     } catch (cause) {
@@ -262,7 +266,7 @@
     copyRequest = null;
     if (done && destination) showToast({ title: `${done.name} copied to ${destination.path || destination.bundle}` });
     await tick();
-    moreTrigger?.focus();
+    copyButton?.focus();
   }
   async function changed() {
     await navigate(viewHref(""));
@@ -298,32 +302,50 @@
       revision={loads}
       onDone={() => heading?.focus()}
     />{/if}
-  <MoreMenu id="asset-actions" label="Asset actions" bind:trigger={moreTrigger}>
-    {#if mode === "search" && filesHref}<a class="btn" href={appHref(filesHref)}><Icon name="folder" />View in folder</a
+  <div class="tools">
+    {#if mode === "search" && filesHref}<a
+        class="btn btn-quiet icon-button"
+        href={appHref(filesHref)}
+        aria-label="View in folder"
+        title="View in folder"><Icon name="folder" size={18} /></a
       >{/if}
-    {#if onCompare}<button type="button" onclick={() => onCompare(canonical)}
-        ><Icon name="compare" />Compare with another asset</button
+    {#if onCompare}<button
+        type="button"
+        class="btn-quiet icon-button"
+        aria-label="Compare with another asset"
+        title="Compare with another asset"
+        onclick={() => onCompare(canonical)}><Icon name="compare" size={18} /></button
       >{/if}
-    <button type="button" onclick={copyId}><Icon name="link" />Copy ID</button>
+    <button
+      type="button"
+      class="btn-quiet icon-button"
+      aria-label="Copy ID"
+      title="Copy ID: {canonical}"
+      onclick={copyId}><Icon name="link" size={18} /></button
+    >
     {#if allowed}
+      {@const refusal = allowed.copy.allowed ? "" : explain(allowed.copy.reason).message}
       <button
         type="button"
+        class="btn-quiet icon-button"
+        bind:this={copyButton}
+        aria-label="Copy to…"
+        title={refusal ? `Copy to… ${refusal}` : "Copy to…"}
         onclick={beginCopy}
-        aria-disabled={allowed.copy.allowed ? undefined : "true"}
-        aria-describedby={allowed.copy.allowed ? undefined : "copy-reason"}><Icon name="copy" />Copy to…</button
-      >{#if !allowed.copy.allowed}<span class="menu-reason" id="copy-reason"
-          >{explain(allowed.copy.reason).message}</span
-        >{/if}
+        aria-disabled={refusal ? "true" : undefined}
+        aria-describedby={refusal ? "copy-reason" : undefined}><Icon name="copy" size={18} /></button
+      >{#if refusal}<span class="sr-only" id="copy-reason">{refusal}</span>{/if}
+      {@const kept = allowed.retire.allowed ? "" : explain(allowed.retire.reason).message}
       <button
         type="button"
+        class="btn-quiet icon-button"
+        aria-label="Archive"
+        title={kept ? `Archive. ${kept}` : "Archive: takes it out of the library. You can restore it."}
         onclick={archive}
-        aria-disabled={busy || !allowed.retire.allowed || !file ? "true" : undefined}
-        aria-describedby={allowed.retire.allowed ? undefined : "retire-reason"}
-        title="Takes it out of the library. You can restore it."><Icon name="archive" />Archive</button
-      >{#if !allowed.retire.allowed}<span class="menu-reason" id="retire-reason"
-          >{explain(allowed.retire.reason).message}</span
-        >{/if}{/if}
-  </MoreMenu>
+        aria-disabled={busy || kept || !file ? "true" : undefined}
+        aria-describedby={kept ? "retire-reason" : undefined}><Icon name="archive" size={18} /></button
+      >{#if kept}<span class="sr-only" id="retire-reason">{kept}</span>{/if}{/if}
+  </div>
 {/snippet}
 
 {#snippet contents()}
@@ -470,6 +492,12 @@
   />{/if}
 
 <style>
+  /* The small buttons stay together when the line is too short for all. */
+  .tools {
+    display: flex;
+    /* The last icon, and not the unseen box around it, ends on the margin. */
+    margin-inline-end: calc(-1 * var(--space-3));
+  }
   /* The lines that arrive with the asset: its description, and what kind it is and where. A result has told those, so
      only the tags are missing, which stand beside the kind; on a phone each of the three wraps. */
   .held {

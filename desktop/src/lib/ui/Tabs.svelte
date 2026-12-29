@@ -66,16 +66,16 @@
     align-items: center;
     gap: var(--space-2);
     min-block-size: var(--control-height);
-    color: var(--muted);
+    color: var(--text);
     font-weight: var(--weight-medium);
     text-decoration: none;
     white-space: nowrap;
   }
+  /* The words look the same in every tab: the line under them says which is open. */
   a:hover {
-    color: var(--text);
+    box-shadow: inset 0 -2px 0 var(--border-strong);
   }
   a[aria-current="page"] {
-    color: var(--text);
     box-shadow: inset 0 -2px 0 var(--accent);
   }
   /* The row scrolls, so a ring outside it would be cut. */

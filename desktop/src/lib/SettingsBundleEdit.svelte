@@ -9,22 +9,19 @@
   import { apiPost, appHref, type PostResult } from "./client";
   import { plural } from "./format";
   import { explain } from "./messages";
-  import { navigate } from "./navigation";
   import type { SettingsBundle } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
   import { workspace } from "./state/workspace.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import FormFooter from "./ui/FormFooter.svelte";
 
   let {
     bundle,
-    href,
     reload,
     rename,
   }: {
     bundle: SettingsBundle;
-    /** The bundle's page, where this form leads back to. */
-    href: string;
     reload: () => Promise<void>;
     /** Renames the bundle and opens its page under the new name. */
     rename: (name: string) => Promise<void>;
@@ -60,6 +57,11 @@
     bundle.settingsSource?.startsWith("extends:") ? bundle.settingsSource.slice("extends:".length) : "",
   );
 
+  function discard() {
+    name = bundle.name;
+    ({ enabled, writable } = saved);
+    nameError = "";
+  }
   async function save() {
     if (settings)
       await apiPost("/bundles/settings", { bundle: bundle.name, enabled, ...(canWrite ? { writable } : {}) });
@@ -76,9 +78,9 @@
       return;
     }
     await reload();
-    done = true;
     showToast({ title: `Bundle “${bundle.name}” saved` });
-    await navigate(href, true);
+    // The save bar goes once there is nothing to save, and the focus with it.
+    input?.focus();
   }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -118,7 +120,7 @@
         aria-invalid={nameError ? "true" : undefined}
         aria-describedby={nameError ? "bundle-name-error" : "bundle-name-hint"}
       />
-      <p class="field-hint" id="bundle-name-hint">The folder keeps its name.</p>
+      <p class="field-hint" id="bundle-name-hint">{renamed ? "The folder keeps its name." : ""}</p>
       {#if nameError}<p class="field-error" id="bundle-name-error">{nameError}</p>{/if}
     </div>
     <div>
@@ -150,13 +152,7 @@
     {#if inherited}<p class="field-hint">These come from {inherited}. Saving makes a copy of them here.</p>{/if}
   </div>
   {#if failure}<ErrorBlock title="The change was not saved" error={failure} />{/if}
-  <div class="settings-footer">
-    <span class="muted small">{changes ? plural(changes, "unsaved change") : ""}</span>
-    <div class="btn-row">
-      <a class="btn btn-secondary" href={appHref(href)}>Cancel</a>
-      <button aria-disabled={busy || !changes}>{busy ? "Saving…" : "Save changes"}</button>
-    </div>
-  </div>
+  <FormFooter save="Save changes" {changes} {busy} {discard} />
 </form>
 {#if plan}<ConfirmDialog
     bind:open={asking}

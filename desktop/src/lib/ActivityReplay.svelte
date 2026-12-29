@@ -30,11 +30,21 @@
   import { exactDate, nameTitle, plural } from "./format";
   import { api, appHref, appPath } from "./client";
   import { FAMILIES } from "./graph-model";
-  import { buildOverview, clusterPlace, groupsOf, mindMap, type Overview, regroup } from "./library-overview";
+  import {
+    buildOverview,
+    clusterPlace,
+    drawingRoom,
+    groupsOf,
+    mindMap,
+    type Overview,
+    PANEL_BESIDE,
+    regroup,
+  } from "./library-overview";
   import MindMap from "./MindMap.svelte";
   import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
   import { semanticGap } from "./settings-presenter";
+  import { known } from "./state/answers";
   import { workspace } from "./state/workspace.svelte";
   import {
     advance,
@@ -275,7 +285,7 @@
   let generation = 0;
   let overviewOnce: Promise<Overview | null> | null = null;
   async function readOverview(): Promise<Overview | null> {
-    const payload = await api("/graph");
+    const payload = await known("/graph");
     if (!payload.available) {
       unavailable = payload.note;
       return null;
@@ -356,7 +366,6 @@
   /** Each list beside the map shows its first few rows, so all four are in view; how many more is kept by list. */
   const SHORT = 4;
   let shown = $state<Record<string, number>>({});
-  /** The room the mind map has beside the open panel, in pixels: it does not change when the panel is hidden. */
   let width = $state(0);
   /** An asset an event was on: its title, and what it is. One the index does not list goes by its name. */
   const titleOf = (step: ReplayStep) => (step.node >= 0 ? o!.title[step.node]! : nameTitle(step.ref ?? ""));
@@ -435,7 +444,10 @@
     {@render more("log", log.length, 30, "event")}
     {#if cutNote}<p class="muted small">{cutNote}</p>{/if}
   {:else}
-    <div class="replay-body" class:alone={!panel.open} class:stale={loading} bind:clientWidth={width}>
+    <div
+      class={["replay-body", { alone: !panel.open, under: width < PANEL_BESIDE, stale: loading }]}
+      bind:clientWidth={width}
+    >
       <div class="stage">
         <div class="player">
           <div class="picture">
@@ -472,7 +484,7 @@
               </SimilarityMap>
             {:else}
               <MindMap
-                room={width - 312}
+                room={drawingRoom(width)}
                 {branches}
                 rootLabel="Library"
                 rootFigure={eventsText(branches.reduce((sum, b) => sum + (counts.get(b.key) ?? 0), 0))}
@@ -672,7 +684,7 @@
     gap: var(--space-3);
     align-items: start;
   }
-  .replay-body.alone {
+  .replay-body:is(.alone, .under) {
     grid-template-columns: minmax(0, 1fr);
   }
   /* Another period is being read: what is drawn is still the last one's. */
@@ -977,13 +989,8 @@
     margin: var(--space-2) 0 0;
   }
   /* Below this the map needs the whole width, and the lists go under it. */
-  @media (width < 64rem) {
-    .replay-body {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .stage {
-      position: static;
-    }
+  .replay-body.under .stage {
+    position: static;
   }
   @media (width < 48rem) {
     .replay-tools {

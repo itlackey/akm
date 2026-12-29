@@ -343,14 +343,12 @@ test("a rename that worked is no failure: a fault in another file is not told, a
   await expect(page.locator("main")).not.toContainText("That did not work");
 });
 
-test("the page has no move form: More offers no rename or move, and Edit and Archive come from akm's verdicts", async (t) => {
+test("the page has no move form: its header offers no rename or move, and Edit and Archive come from akm's verdicts", async (t) => {
   const { app, page } = await session(t);
   await go(page, opened(app.refs.document, "knowledge", "knowledge/restore-laptop.md"));
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  const menu = page.locator("#asset-actions");
-  await expect(menu.getByRole("button", { name: /Rename or move/ })).toHaveCount(0);
-  await expect(menu.getByRole("button", { name: "Archive" })).not.toHaveAttribute("aria-disabled", "true");
-  await page.keyboard.press("Escape");
+  const header = page.locator(".page-header");
+  await expect(header.getByRole("button", { name: "Archive" })).not.toHaveAttribute("aria-disabled", "true");
+  await expect(header.getByRole("button", { name: /Rename or move/ })).toHaveCount(0);
   await go(
     page,
     opened(app.refs.vendor, "knowledge", "knowledge/vendor-backup.md").replace("bundle=personal", "bundle=vendor"),
@@ -358,10 +356,9 @@ test("the page has no move form: More offers no rename or move, and Edit and Arc
   const edit = page.getByRole("button", { name: "Edit", exact: true });
   await expect(edit).toHaveAttribute("aria-disabled", "true");
   await expect(page.locator(".page-header .facts")).toContainText("This bundle is read only.");
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  const retire = page.locator("#asset-actions").getByRole("button", { name: "Archive" });
+  const retire = header.getByRole("button", { name: "Archive" });
   await expect(retire).toHaveAttribute("aria-disabled", "true");
-  await expect(page.locator("#asset-actions")).toContainText("This bundle is read only.");
+  await expect(retire).toHaveAccessibleDescription("This bundle is read only.");
 });
 
 /** Files' one way to create: opens the form in `folder` of `bundle` and gives the dialog. */
@@ -974,7 +971,6 @@ test("a skill copies as its folder, from its page and from the tree, and the dia
       `&ref=${encodeURIComponent(app.refs.skill)}`,
     ),
   );
-  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Copy to…", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Copy SKILL.md" });
   await expect(dialog).toContainText("copies the whole folder skills/backup-check");

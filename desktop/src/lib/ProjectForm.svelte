@@ -7,11 +7,11 @@
 <script lang="ts">
   import { appHref } from "./client";
   import ProjectRules from "./ProjectRules.svelte";
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, tick, type Snippet } from "svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Field from "./ui/Field.svelte";
+  import FormFooter from "./ui/FormFooter.svelte";
   import Notice from "./ui/Notice.svelte";
-  import { plural } from "./format";
   import { workspace } from "./state/workspace.svelte";
   import {
     draftChanges,
@@ -30,7 +30,7 @@
     defaultTarget,
     busy,
     failure,
-    cancelHref,
+    about,
     save,
   }: {
     /** The project being edited; null when adding. */
@@ -43,9 +43,10 @@
     busy: boolean;
     /** What akm said when it refused the save. */
     failure: unknown;
-    cancelHref: string;
-    /** Resolves to false when the save failed, so the form is dirty again. */
-    save: (body: ReturnType<typeof projectChange>, name: string) => Promise<boolean> | void;
+    /** What stands at the end of a bundle's line: what it holds, or why akm does not read it. */
+    about?: Snippet<[string]>;
+    /** Settles when the save is over, also one that failed. */
+    save: (body: ReturnType<typeof projectChange>, name: string) => Promise<void>;
   } = $props();
 
   // The form is keyed by the project, so what it starts from never changes while it is open.
@@ -78,8 +79,8 @@
       : "",
   );
   const listErrors = $derived(draftErrors(draft));
-  /** Everything but the name and the folders is folded, until the project sets some of it. */
-  let advanced = $state(draftChanges({ ...base, name: "", paths: "" }, projectDraft("")) > 0);
+  /** Everything but the name, the folders and the bundles is folded, until the project sets some of it. */
+  let advanced = $state(draftChanges({ ...base, name: "", paths: "", from: [] }, projectDraft("")) > 0);
   const nameProblem = $derived(inherited ? "" : nameError(draft.name, existing, original?.name ?? ""));
   const problems = $derived(listErrors.length + (nameProblem ? 1 : 0) + (pathsProblem ? 1 : 0));
   const changes = $derived(draftChanges(draft, base));
@@ -104,7 +105,8 @@
       return;
     }
     saving = true;
-    if ((await save(projectChange(draft, original), draft.name.trim())) === false) saving = false;
+    await save(projectChange(draft, original), draft.name.trim());
+    saving = false;
   }
   function toggle(bundle: string, on: boolean) {
     draft.from = on ? [...draft.from, bundle] : draft.from.filter((name) => name !== bundle);
@@ -176,28 +178,35 @@
         placeholder={"~/code/my-project\n/work/my-project"}
         spellcheck="false"></textarea>{/snippet}
   </Field>
+  <fieldset class="field">
+    <legend class="field-label">Bundles</legend>
+    <p class="field-hint">With none chosen, akm reads them all.</p>
+    {#each choices as bundle (bundle)}
+      <div class="bundle">
+        <label class="check-label"
+          ><input
+            type="checkbox"
+            checked={draft.from.includes(bundle)}
+            disabled={busy}
+            onchange={(event) => toggle(bundle, event.currentTarget.checked)}
+          />
+          {bundle}{#if note(bundle)}<span class="muted">{note(bundle)}</span>{/if}</label
+        >{@render about?.(bundle)}
+      </div>
+    {/each}
+  </fieldset>
   <details bind:open={advanced}>
     <summary>Advanced</summary>
     <div class="fields">
       <h3>What akm reads</h3>
-      <fieldset class="field">
-        <legend class="field-label">Bundles</legend>
-        <p class="field-hint">With none chosen, akm reads them all.</p>
-        {#each choices as bundle (bundle)}
-          <label class="check-label"
-            ><input
-              type="checkbox"
-              checked={draft.from.includes(bundle)}
-              disabled={busy}
-              onchange={(event) => toggle(bundle, event.currentTarget.checked)}
-            />
-            {bundle}{#if note(bundle)}<span class="muted">{note(bundle)}</span>{/if}</label
-          >
-        {/each}
-      </fieldset>
       {@render scope(draft.filters, "Filters", "Only read assets with these labels", "Add filter", "filters")}
       {@render scope(draft.prefer, "Preference", "Show assets with these labels first", "Add preference")}
-      <ProjectRules bind:rules={draft.rules} project={original?.name ?? ""} name={draft.name} {busy} />
+      {#if advanced}<ProjectRules
+          bind:rules={draft.rules}
+          project={original?.name ?? ""}
+          name={draft.name}
+          {busy}
+        />{/if}
       <h3>What akm saves</h3>
       <label class="field">
         <span class="field-label">Save new content in</span>
@@ -249,19 +258,17 @@
   </details>
   {#if failure}<ErrorBlock title="The project was not saved" error={failure} />{/if}
   {#each submitted ? listErrors : [] as message}<p class="field-error" role="alert">{message}</p>{/each}
-  <div class="settings-footer sticky-footer" data-bottom-bar>
-    {#if submitted && problems}<p class="field-error" role="alert">Fix {plural(problems, "problem")} before saving.</p>
-    {:else if changes && original}<span class="muted sr-only-phone">{plural(changes, "unsaved change")}</span>{/if}
-    <div class="btn-row">
-      <a class="btn btn-secondary" href={appHref(cancelHref)}>Cancel</a><button
-        type="submit"
-        disabled={busy || (!!original && !changes)}
-        >{#if busy}<span class="spinner" aria-hidden="true"></span> Saving…{:else}{original
-            ? "Save project"
-            : "Add project"}{/if}</button
-      >
-    </div>
-  </div>
+  <FormFooter
+    save={original ? "Save project" : "Add project"}
+    {changes}
+    problems={submitted ? problems : 0}
+    {busy}
+    cancelHref={original ? undefined : appHref("/projects")}
+    discard={() => {
+      draft = $state.snapshot(base);
+      submitted = false;
+    }}
+  />
 </form>
 
 <style>
@@ -282,6 +289,12 @@
   }
   fieldset.field {
     gap: var(--space-2);
+  }
+  .bundle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
   }
   .scope-row {
     display: grid;

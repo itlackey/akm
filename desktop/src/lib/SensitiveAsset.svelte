@@ -17,7 +17,6 @@
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
-  import MoreMenu from "./ui/MoreMenu.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import type { SensitiveInfo, SensitiveValue } from "./types";
   let {
@@ -142,21 +141,19 @@
               bundle={info.bundle}
               onDone={() => heading?.focus()}
             />{/key}{/if}
-        <MoreMenu label="File actions">
-          <button
-            type="button"
-            class="btn-delete"
-            aria-disabled={info?.actions.delete.allowed ? undefined : "true"}
-            aria-describedby={info?.actions.delete.allowed ? undefined : "protected-delete-reason"}
-            onclick={() => {
-              if (!info?.actions.delete.allowed) return;
-              hide();
-              deleting = true;
-            }}>Delete file…</button
-          >{#if info && !info.actions.delete.allowed}<span class="menu-reason" id="protected-delete-reason"
-              >{explain(info.actions.delete.reason).message}</span
-            >{/if}
-        </MoreMenu>
+        {@const kept = !info || info.actions.delete.allowed ? "" : explain(info.actions.delete.reason).message}
+        <button
+          type="button"
+          class="btn-quiet btn-delete"
+          title={kept || undefined}
+          aria-disabled={kept ? "true" : undefined}
+          aria-describedby={kept ? "protected-delete-reason" : undefined}
+          onclick={() => {
+            if (kept) return;
+            hide();
+            deleting = true;
+          }}><Icon name="trash" />Delete file…</button
+        >{#if kept}<span class="sr-only" id="protected-delete-reason">{kept}</span>{/if}
       {/snippet}
       <span>{info.type === "env" ? "Environment file" : "Secret"} in {info.bundle}</span>
       {#if !info.actions.edit.allowed}<span id="protected-reason">{explain(info.actions.edit.reason).message}</span

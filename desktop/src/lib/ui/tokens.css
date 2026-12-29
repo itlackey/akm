@@ -65,8 +65,7 @@
     --backdrop: rgb(0 0 0 / 0.4);
     --target-min: 24px;
     /* The page frame. The sections stand in a column at the window's edge, --sidebar wide, and a page fills the rest of the
-       window, --page-inset from it. A form and a page of facts stop at
-       --form-max, in the middle of the room they have, and a document's lines at --text-max.
+       window, --page-inset from it. A form and a page of facts stop at --form-max, and a document's lines at --text-max.
        --top-inset and --bottom-inset are what the bars that stay on screen cover, for sticky parts and scroll offsets. */
     --sidebar: 13rem;
     --topbar-h: 0px;
@@ -133,7 +132,7 @@
   }
 
   /* A narrow window: the sections keep their icon with the name under it. */
-  @media (width <= 80rem) {
+  @media (width < 64rem) {
     #akm-web {
       --sidebar: 5rem;
       --page-inset: var(--space-5);

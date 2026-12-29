@@ -23,11 +23,6 @@ async function session(t, options) {
   return { server, page, errors };
 }
 const said = (page, text) => page.getByRole("status").filter({ hasText: text });
-/** One of the actions a detail page keeps under More. */
-async function more(page, name) {
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("button", { name, exact: true }).click();
-}
 
 test("Bundles: a row each, one bundle on its own page, and add, update, rename and remove from there", {
   timeout: 240000,
@@ -103,15 +98,13 @@ test("Bundles: a row each, one bundle on its own page, and add, update, rename a
   await expect(page.getByRole("main").getByText("personal", { exact: true })).toHaveCount(0);
 
   // Update has an answer.
-  await more(page, "Update");
+  await page.getByRole("button", { name: "Update", exact: true }).click();
   await expect(said(page, `Bundle “${notes}” updated`)).toBeVisible();
 
-  // Edit: nothing to save yet, a name that is taken is said at the name, and a rename first says what it changes.
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
-  await expect(page.getByRole("heading", { name: `Edit ${notes}` })).toBeFocused();
+  // The fields are on the page: nothing to save yet, a name that is taken is said at the name, and a rename first says what it changes.
   const save = page.getByRole("button", { name: "Save changes" });
   const name = page.getByLabel("Name", { exact: true });
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
   await name.fill("shared");
   await save.click();
   await expect(name).toBeFocused();
@@ -128,7 +121,7 @@ test("Bundles: a row each, one bundle on its own page, and add, update, rename a
   assert.equal((await configOf(server)).bundles[notes], undefined);
 
   // Remove: asks first, and says that the files stay.
-  await more(page, "Remove bundle…");
+  await page.getByRole("button", { name: "Remove bundle…", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Remove journal?" });
   await expect(dialog).toContainText("Your files stay where they are.");
   await dialog.getByRole("button", { name: "Remove bundle" }).click();
@@ -138,7 +131,7 @@ test("Bundles: a row each, one bundle on its own page, and add, update, rename a
   assert.match(await readFile(path.join(server.root, notes, "knowledge/first.md"), "utf8"), /First note/);
 
   // The default bundle cannot be turned off here, and says what to do; an unknown name says so.
-  await page.goto(`${server.origin}/settings/bundles?manage=personal&edit`);
+  await page.goto(`${server.origin}/settings/bundles?manage=personal`);
   const uses = page.getByRole("checkbox", { name: "akm uses this bundle" });
   await expect(uses).toBeDisabled();
   await expect(uses).toHaveAccessibleDescription(/Choose another one before you turn it off/);
@@ -180,8 +173,7 @@ test("Configuration: a group is saved alone, the edits of the others stay, and t
   await open(page, server, "/settings/config");
   const sections = page.getByRole("navigation", { name: "Configuration sections" });
   const save = page.getByRole("button", { name: "Save changes" });
-  await expect(save).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Reset changes" })).toHaveCount(0);
+  await expect(save).toHaveCount(0);
   // Not set in this config, and on in akm: the box is ticked, and nothing waits to be saved.
   await expect(page.getByRole("checkbox", { name: "Require a reason for Not right" })).toBeChecked();
   // One edit in one group, one in another, and a look at another section of Settings.
@@ -202,9 +194,9 @@ test("Configuration: a group is saved alone, the edits of the others stay, and t
   assert.equal(config.archiveRetentionDays, undefined, "the other group was not saved with it");
   await sections.getByRole("link", { name: "Library defaults" }).click();
   await expect(page.getByLabel("Archive undecided changes after (days)")).toHaveValue("30");
-  await page.getByRole("button", { name: "Reset changes" }).click();
+  await page.getByRole("button", { name: "Discard changes" }).click();
   await expect(page.getByLabel("Archive undecided changes after (days)")).toHaveValue("");
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Require a reason for Not right" }).uncheck();
   await save.click();
   await expect.poll(async () => (await configOf(server)).feedback?.requireReason).toBe(false);
@@ -319,7 +311,6 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await page.goto(`${server.origin}/settings/bundles`);
   await page.getByRole("link", { name: "shared", exact: true }).click();
   const files = page.getByRole("checkbox", { name: "akm can change files in this bundle" });
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
   await files.uncheck();
   await page.getByLabel("Name", { exact: true }).fill("renamed");
   await expect(page.getByText("2 unsaved changes", { exact: true })).toBeVisible();
@@ -329,14 +320,14 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await page.goBack();
   await expect(question).toBeVisible();
   await question.getByRole("button", { name: "Keep editing" }).click();
-  await expect(page).toHaveURL(/manage=shared&edit$/);
+  await expect(page).toHaveURL(/manage=shared$/);
   await expect(files).not.toBeChecked();
   await page.goBack();
   await question.getByRole("button", { name: "Discard changes" }).click();
-  await expect(page).toHaveURL(/manage=shared$/);
+  await expect(page.locator("#configured-bundles")).toBeVisible();
   assert.equal((await configOf(server)).bundles.shared.writable, true);
   // Both changes at once: the settings, then the name, with no question about what is being saved.
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await page.getByRole("link", { name: "shared", exact: true }).click();
   await files.uncheck();
   await page.getByLabel("Name", { exact: true }).fill("renamed");
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -349,7 +340,6 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await expect(question, "what was saved has no changes to lose").toHaveCount(0);
   const { bundles } = await configOf(server);
   assert.deepEqual([bundles.shared, bundles.renamed.writable], [undefined, false]);
-  await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Bundles" }).click();
 
   // The form for a new bundle, too.
   await page.getByRole("link", { name: "Add bundle" }).click();
@@ -369,12 +359,11 @@ test("Semantic search: the link where it is missing leads to its switch, and the
     route.fulfill({ json: { ok: true, data: { available: false, matches: [] } } }),
   );
   await open(page, server, `/library/search?ref=${encodeURIComponent(server.refs.document)}&view=related`);
-  await page.getByRole("button", { name: "Find similar" }).click();
   await page.getByRole("link", { name: "Set up semantic search" }).click();
   await expect(page.getByRole("heading", { name: "Semantic search", exact: true })).toBeFocused();
   await expect(page.getByLabel("Where the model runs")).toHaveCount(0);
   const save = page.getByRole("button", { name: "Save changes" });
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
 
   // A model that is not complete is not saved, and says so at the field.
   await page.getByRole("checkbox", { name: "Use semantic search" }).check();

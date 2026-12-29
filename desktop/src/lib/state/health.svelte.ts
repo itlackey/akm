@@ -5,6 +5,7 @@
 import type { ActivityHealth } from "../activity-types";
 import { api, appHref } from "../client";
 import { type LastRun, lastRunOf, withLastRun } from "../health-model";
+import { known } from "./answers";
 
 /** One key for each place Desktop is served from: hosts behind one proxy have one origin and are told apart by path. */
 const key = () => `akm-ui-checks ${appHref("/")}`;
@@ -21,7 +22,7 @@ export function lastRun(): LastRun | null {
 
 /** akm's checks. `run` also asks what needs the network; without it the answers of the last run stand, with their time. */
 export async function readHealth(run = false): Promise<ActivityHealth> {
-  if (!run) return withLastRun(await api("/health"), lastRun());
+  if (!run) return withLastRun(await known("/health"), lastRun());
   const health = await api("/health", { probe: "1" });
   try {
     localStorage.setItem(key(), JSON.stringify(lastRunOf(health, new Date().toISOString())));

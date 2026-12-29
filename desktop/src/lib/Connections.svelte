@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { api, apiPost, type GetResult, appHref } from "./client";
+  import { apiPost, type GetResult, appHref } from "./client";
   import { navigate } from "./navigation";
   import { duration, number, plural } from "./format";
   import ConnectionCheck from "./ConnectionCheck.svelte";
@@ -17,12 +17,13 @@
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
-  import MoreMenu from "./ui/MoreMenu.svelte";
   import Notice from "./ui/Notice.svelte";
+  import { formSource } from "./ui/form-source.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
   import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import { learningSettings } from "./settings-presenter";
+  import { known, reread } from "./state/answers";
   import { showToast } from "./state/toasts.svelte";
   import {
     connectionChange,
@@ -61,23 +62,24 @@
 
   const adding = $derived(query.has("add"));
   const name = $derived(query.get("name") ?? "");
-  const editing = $derived(!!name && query.has("edit"));
   const rows = $derived(defaultFirst(config?.connections ?? [], config?.defaultConnection ?? null));
   const names = $derived(rows.map((row) => row.name));
   const row = $derived(rows.find((r) => r.name === name));
-  const view = $derived(adding ? "add" : name ? (editing ? "edit" : "detail") : "list");
+  const source = formSource(() => row);
+  const view = $derived(adding ? "add" : name ? "detail" : "list");
 
   async function load() {
-    loading = true;
+    loading = !config;
     loadError = null;
     try {
-      config = await api("/config");
+      config = await known("/config");
     } catch (cause) {
       loadError = cause;
     } finally {
       loading = false;
     }
   }
+  reread(load);
   onMount(load);
   $effect(() => {
     none = !!config && !config.connections?.length;
@@ -91,7 +93,7 @@
       untrack(() => void tick().then(() => root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true })));
   });
 
-  async function save(connection: string, entry: ConnectionEntry): Promise<boolean> {
+  async function save(connection: string, entry: ConnectionEntry) {
     busy = true;
     failure = null;
     const creating = adding;
@@ -106,10 +108,12 @@
             },
       );
       await navigate(detailHref(connection), true);
-      return true;
+      // The save bar goes once there is nothing to save, and the focus with it.
+      await tick();
+      if (document.activeElement === document.body)
+        root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     } catch (cause) {
       failure = cause;
-      return false;
     } finally {
       busy = false;
     }
@@ -140,27 +144,17 @@
     if (config?.defaultConnection === r.name) work.unshift("Work that names no connection");
     return work.join(", ") || "Not used";
   };
+  const usersOf = (r: ConnectionRow) => (users(r) === "Not used" ? "Not used" : `Used by: ${users(r)}`);
   /** The config this one extends that defines it, as AKM reports it (`extends:<ref>`). */
   const inheritedFrom = (r: ConnectionRow) =>
     r.source?.startsWith("extends:") ? r.source.slice("extends:".length) : "a config this one extends";
-  /** What the connection sets beyond its address, key and models. */
-  const limits = $derived.by(() => {
-    if (!row) return [];
-    const options = optionsText(requestOptions(entryOf(row)));
-    return [
-      ["Context length", row.contextLength === undefined ? "" : `${number(row.contextLength)} tokens`],
-      ["Timeout", row.timeoutMs === null ? "None" : row.timeoutMs === undefined ? "" : duration(row.timeoutMs)],
-      ["Requests at once", row.concurrency === undefined ? "" : number(row.concurrency)],
-      ["Request options", options],
-    ].filter(([, value]) => value);
-  });
   const all = [{ label: "Connections", href: appHref(LIST) }];
   // The title and the way back do not wait for the config, so they keep their place when it arrives.
   const heading = $derived({
     level: 2 as const,
     titleHidden: !adding && !name,
-    title: adding ? "Add a connection" : !name ? "Connections" : editing ? `Edit ${name}` : name,
-    crumbs: adding ? all : !name ? [] : editing ? [...all, { label: name, href: appHref(detailHref(name)) }] : all,
+    title: adding ? "Add a connection" : name || "Connections",
+    crumbs: adding || name ? all : [],
   });
 </script>
 
@@ -219,89 +213,41 @@
     >
       {#if view === "add"}
         <PageHeader {...heading} />
-        <ConnectionForm
-          name=""
-          original={null}
-          existing={names}
-          inherited={false}
-          {busy}
-          {failure}
-          cancelHref={LIST}
-          {save}
-        />
+        <ConnectionForm name="" original={null} existing={names} inherited={false} {busy} {failure} {save} />
       {:else if row && config?.connectionWarnings?.[row.name]}
         <PageHeader level={2} title={row.name} crumbs={all} />
         <Notice tone="warn" title="akm cannot use this connection"><p>{config.connectionWarnings[row.name]}</p></Notice>
         <TechnicalDetails text={row.inherited ? inheritedFrom(row) : config.path} />
-      {:else if view === "edit" && row}
-        <PageHeader {...heading} />
-        {#key row.name}<ConnectionForm
-            name={row.name}
-            original={entryOf(row)}
-            existing={names}
-            inherited={!!row.inherited}
-            {busy}
-            {failure}
-            cancelHref={detailHref(row.name)}
-            {save}
-          />{/key}
-      {:else if view === "detail" && row}
+      {:else if row}
         <PageHeader level={2} title={row.name} crumbs={all}>
           {#snippet actions()}
-            <a class="btn btn-secondary" href={appHref(`${detailHref(row.name)}&edit`)}><Icon name="edit" />Edit</a>
-            <MoreMenu label="Connection actions">
-              <button
-                type="button"
-                class="btn-delete"
-                aria-disabled={!!row.inherited}
-                aria-describedby={row.inherited ? "connection-remove-reason" : undefined}
-                onclick={() => !row.inherited && (removing = true)}>Remove connection…</button
-              >{#if row.inherited}<span class="menu-reason" id="connection-remove-reason"
-                  >It comes from {inheritedFrom(row)}. Remove it there.</span
-                >{/if}
-            </MoreMenu>
+            <button
+              type="button"
+              class="btn-quiet btn-delete"
+              aria-disabled={!!row.inherited}
+              aria-describedby={row.inherited ? "connection-remove-reason" : undefined}
+              onclick={() => !row.inherited && (removing = true)}><Icon name="trash" />Remove connection…</button
+            >
           {/snippet}
           {#if marksDefault(row)}<span class="badge">Default</span>{/if}
-          {#if row.inherited}<span>From a config file this one extends</span>{/if}
+          <span>{usersOf(row)}</span>
+          {#if row.inherited}<span id="connection-remove-reason"
+              >From {inheritedFrom(row)}, which is where it can be removed</span
+            >{/if}
         </PageHeader>
         {#key row.name}<ConnectionCheck {row} />{/key}
-        <dl class="kv">
-          <dt>Endpoint</dt>
-          <dd class={{ mono: row.endpoint }}>{row.endpoint ?? "Not recorded"}</dd>
-          {#if row.apiKey}<dt>API key</dt>
-            <dd class="mono">{row.apiKey}</dd>{/if}
-          {#each limits as [label, value]}<dt>{label}</dt>
-            <dd>{value}</dd>{/each}
-          <dt>Used by</dt>
-          <dd>
-            {#if config?.defaultConnection === row.name}<div>
-                Work that names no connection
-              </div>{:else if !row.usedBy?.length}Not used{/if}
-            {#each row.usedBy ?? [] as key}<div>
-                {usedFor(key)} <span class="mono muted">{key}</span>
-              </div>{/each}
-          </dd>
-        </dl>
-        {#if modelRows(entryOf(row)).length}<div class="table-wrap models">
-            <table>
-              <caption>Models</caption>
-              <thead><tr><th scope="col">Name</th><th scope="col">Model</th></tr></thead>
-              <tbody>
-                {#each modelRows(entryOf(row)) as { alias, model, options } (alias)}<tr>
-                    <th scope="row">{alias}</th>
-                    <td
-                      >{model}{#if options}<span class="row-more">{options}</span>{/if}</td
-                    >
-                  </tr>{/each}
-              </tbody>
-            </table>
-          </div>{:else}<Notice tone="warn" title="This connection has no model">
-            <p>
-              Work that does not name an exact model fails. <a href={appHref(`${detailHref(row.name)}&edit`)}
-                >Add a model</a
-              >
-            </p>
+        {#if !modelRows(entryOf(row)).length}<Notice tone="warn" title="This connection has no model">
+            <p>Work that does not name an exact model fails. Add one below.</p>
           </Notice>{/if}
+        {#key source.value}{#if source.value}<ConnectionForm
+              name={source.value.name}
+              original={entryOf(source.value)}
+              existing={names}
+              inherited={!!source.value.inherited}
+              {busy}
+              {failure}
+              {save}
+            />{/if}{/key}
         <ConfirmDialog
           bind:open={removing}
           title={`Remove connection “${row.name}”?`}
@@ -326,9 +272,6 @@
 <style>
   table {
     table-layout: fixed;
-  }
-  .models {
-    margin-block-start: var(--space-5);
   }
   .wide {
     display: none;

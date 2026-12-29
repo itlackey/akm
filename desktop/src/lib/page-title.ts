@@ -102,7 +102,7 @@ const fileName = (path: string) => path.split("/").at(-1) ?? "";
  * of the thing the page shows, once the page has read it (`nameOpened`): an address holds only a ref or an id.
  */
 export function viewTitle(url: Address, opened = ""): string {
-  const [section = "", first = "", second = ""] = url.pathname.split("/").slice(1).map(decodeURIComponent);
+  const [section = "", first = ""] = url.pathname.split("/").slice(1).map(decodeURIComponent);
   const query = url.searchParams;
   const ref = query.get("ref") ?? "";
   const asset = opened || nameTitle(ref);
@@ -127,11 +127,11 @@ export function viewTitle(url: Address, opened = ""): string {
     if (query.has("add") && first === "bundles") return "Add a bundle";
     if (query.has("add") && first === "connections") return "Add a connection";
     const name = query.get(first === "bundles" ? "manage" : "name");
-    if (name && first !== "software") return first === "connections" && query.has("edit") ? `Edit ${name}` : name;
+    if (name && first !== "software") return name;
   }
   if (section === "projects") {
     if (!first) return query.has("add") ? "Add a project" : "";
-    return second === "edit" ? `Edit ${first}` : first;
+    return first;
   }
   return openView(section, tabPath(url))?.name ?? "";
 }

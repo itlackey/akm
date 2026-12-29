@@ -90,7 +90,6 @@ test("a new secret says that it was made, and deleting it goes back to its folde
   await page.getByRole("button", { name: "Create secret" }).click();
   await expect(said("one-key created")).toBeAttached();
   await expect(page.getByRole("heading", { name: "one-key", exact: true })).toBeFocused();
-  await page.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("button", { name: "Delete file…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete file" }).click();
   await expect(said("one-key deleted")).toBeAttached();
@@ -180,7 +179,6 @@ test("in a read-only bundle the protected view shows Edit and Delete disabled, w
     page,
     `/library/files?${new URLSearchParams({ bundle: "vendor", path: "env", file: "env/ro.env", open: "1" })}`,
   );
-  await page.getByRole("button", { name: "More", exact: true }).click();
   for (const name of ["Delete file…", "Edit"]) {
     const control = page.getByRole("button", { name, exact: true });
     await expect(control).toHaveAttribute("aria-disabled", "true");

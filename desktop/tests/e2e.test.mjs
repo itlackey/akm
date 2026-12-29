@@ -46,9 +46,12 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
     await expect(page.locator(".host")).not.toBeEmpty();
     await page.screenshot({ path: path.join(screenshots, "home-desktop.png"), fullPage: true });
-    await refuse("**/api/health", 500, "INTERNAL_ERROR", "The checks failed.");
+    // Until it is asked again: what changed behind the page is read again on its own.
+    const failed = { status: 500, json: { ok: false, code: "INTERNAL_ERROR", error: "The checks failed." } };
+    await page.route("**/api/health", (route) => route.fulfill(failed));
     await page.getByRole("button", { name: "Check health", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "The checks failed." })).toBeVisible();
+    await page.unroute("**/api/health");
     await page.getByRole("button", { name: "Try again", exact: true }).click();
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
@@ -85,8 +88,9 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
         const json = await (await route.fetch()).json();
         await route.fulfill({ json: { ok: true, data: { ...json.data, totalCount: 0, fullCount: 0, proposals: [] } } });
       });
-      // Home reads when it opens, so the answers stand ready first.
+      // akm's checks stand for half a minute, unless they are asked for.
       await go(page, "/");
+      await page.getByRole("button", { name: "Check health", exact: true }).click();
       await expect(clear).toContainText(/^Nothing needs attention/);
       await expect(clear).toContainText(/1 check has not run yet\.\s+Run all checks$/);
       await expect(main.getByRole("heading", { level: 2 })).toHaveText([
@@ -94,22 +98,20 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
         "No runs this week",
       ]);
       // A queue that could not be read is not an empty one.
-      await page.unroute("**/api/proposals?*");
       await page.route("**/api/proposals?*", (route) => route.abort());
       await main.getByRole("button", { name: "Check health", exact: true }).click();
       await expect(main).toContainText("Missing: suggested changes.");
       await expect(clear).toHaveCount(0);
       await page.unroute("**/api/proposals?*");
       // Nor is a list of runs that could not be read a list with no failures.
-      await page.unroute("**/api/*/runs?*", noRuns);
       await page.route("**/api/tasks/runs?*", (route) => route.abort());
       await main.getByRole("button", { name: "Check health", exact: true }).click();
       await expect(main).toContainText("Missing: runs.");
       await expect(clear).toHaveCount(0);
       await go(page, "/activity/health");
       await expect(main).toContainText("Missing: runs.");
-      await page.unroute("**/api/tasks/runs?*");
-      await page.unroute("**/api/health", healthy);
+      // A view reads again behind what it shows, so an answer can still be on its way.
+      await page.unrouteAll({ behavior: "wait" });
     },
   );
 
@@ -118,7 +120,6 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     async () => {
       await go(page, `/library/asset?ref=${encodeURIComponent(server.refs.document)}`);
       await page.getByRole("link", { name: "Related", exact: true }).click();
-      await page.getByRole("button", { name: "Find similar", exact: true }).click();
       const match = page
         .getByRole("region", { name: "Similar assets" })
         .getByRole("listitem")
@@ -221,7 +222,6 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       /synthetic note written/,
     );
     const copyToShared = async () => {
-      await page.getByRole("button", { name: "More", exact: true }).click();
       await page.getByRole("button", { name: "Copy to…", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Copy restore-laptop.md" });
       await dialog.getByRole("treeitem", { name: "shared", exact: true }).click();
@@ -456,10 +456,9 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await page.screenshot({ path: path.join(screenshots, "settings-desktop.png"), fullPage: true });
     await page.getByRole("table", { name: "Bundles" }).getByRole("link", { name: "shared", exact: true }).click();
     await expect(page.getByRole("heading", { name: "shared", exact: true })).toBeFocused();
-    await page.getByRole("link", { name: "Edit", exact: true }).click();
     const uses = page.getByRole("checkbox", { name: "akm uses this bundle", exact: true });
     const save = page.getByRole("button", { name: "Save changes", exact: true });
-    await expect(save).toBeDisabled();
+    await expect(save).toHaveCount(0);
     await uses.uncheck();
     await refuse("**/api/bundles/settings", 409, "CONFIG_CONFLICT", "The configuration changed. Reload it.");
     await save.click();
@@ -467,7 +466,7 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await expect(uses).not.toBeChecked();
     await save.click();
     await expect(page.getByRole("status").filter({ hasText: "Bundle “shared” saved" })).toBeVisible();
-    // Back on the bundle's page, which says what was saved.
+    // The page says what was saved.
     await expect(page).toHaveURL(/manage=shared$/);
     await expect(page.getByText("Turned off", { exact: true })).toBeVisible();
     const config = JSON.parse(await readFile(path.join(server.root, "config/config.json"), "utf8"));
