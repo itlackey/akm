@@ -444,19 +444,11 @@ async function validate(c: Bundle, changes: FileChange[], ctx: FileValidateConte
 
 export class AkmAdapter extends AkmFormatAdapterBase {
   readonly id = "akm";
-  // Bump when a change to the matchers (or `describe`) can retype or re-ref a
-  // file that has not changed, or when the document records new fields from it
-  // (0.9.4: frontmatter dates, #1228; 0.9.5: path refs, #1432; 0.9.7: selection frontmatter, #1453; 0.10.0: a wiki's
-  // raw/ is no longer wiki-source; 0.10.1: a loose .md is typed by its content again; 0.10.2: the notes
-  // in a nested skills folder and every file under secrets/): the version is
-  // folded into each directory's freshness, so the next incremental `akm index`
-  // re-drains it and re-files those rows, including old command refs inferred
-  // from body placeholders and loose files' type-folder refs. Vectors are kept
-  // when the search text is unchanged. Every akm that indexes the same data directory re-drains each directory
-  // another version stamped, so while an older akm (a harness plugin's bundled copy) may share the index, a fix that
-  // must re-file unchanged files goes through a migration step instead of a bump.
-  readonly version = "0.10.2";
-  readonly describesDirectory = PACKAGE_FILE;
+  // Part of every directory's fingerprint in the index, which every akm on the machine shares (the `akm` on PATH, the
+  // copy each harness plugin bundles). Do not raise it: an akm reads again every directory whose fingerprint another
+  // version wrote, so two versions that disagree read the whole library after each other at every index. When a
+  // release files unchanged files differently, raise `INDEX_CONTENT_VERSION` (indexer/index-persist.ts) instead.
+  readonly version = "0.10.1";
   override readonly writes = placementTypes();
 
   contentType(b: Bundle, entry: AssetEntry): string | undefined {

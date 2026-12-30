@@ -79,11 +79,6 @@ export class AssetBundle {
     return `${this.#adapter.id}@${this.#adapter.version}+`;
   }
 
-  /** The file its adapter reads for every asset in the same directory (`BundleAdapter.describesDirectory`). */
-  get describesDirectory(): string | undefined {
-    return this.#adapter.describesDirectory;
-  }
-
   /** Whether this bundle's adapter writes assets of `type`: it holds them as its own, not as files it reads. */
   writes(type: string): boolean {
     return this.#adapter.writes.includes(type);

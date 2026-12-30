@@ -133,9 +133,12 @@ When one concept is spelled by more than one file (`skills/x.md` and
 the adapter's order is the asset for every reader, and `akm lint` reports the
 ignored files as `shadowed-spelling`.
 
-Classification changes bump the AKM adapter version, which participates in
-directory freshness. The next ordinary `akm index` reclassifies unchanged
-documents and replaces stale refs; no full reset or source-file edit is needed.
+A classification change raises `INDEX_CONTENT_VERSION`
+(`src/indexer/index-persist.ts`). The next ordinary `akm index` is then a full
+run, once: it reclassifies unchanged documents and replaces stale refs. The AKM
+adapter version, which participates in directory freshness, is not raised:
+every akm on a machine shares the index, and two that stamp it differently
+read the whole library after each other.
 A file that gets another ref takes its history along (see "Moved files" in
 [Indexing](indexing.md)).
 

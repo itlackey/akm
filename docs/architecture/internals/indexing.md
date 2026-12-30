@@ -26,7 +26,7 @@ The command returns the entry count, per-phase timings, warnings, the `--clean` 
 
 ## Modes
 
-- **Incremental** (default). A run is incremental when the index was built before for the same bundle directory. A directory is skipped when its file-set fingerprint, mtimes, and adapter variant (`<adapter id>@<version>`) match the stored `index_dir_state` row. In a drained directory a file whose content hash, path, and adapter are unchanged keeps its stored row, vector, and enrichment.
+- **Incremental** (default). A run is incremental when the index was built before for the same bundle directory, and its last full run recorded this akm's `INDEX_CONTENT_VERSION` (`index_meta.contentVersion`) or a higher one. An index an akm before 0.10.261214 built records none, so the first `akm index` after an upgrade is a full run, once. A directory is skipped when its file-set fingerprint, mtimes, and adapter variant (`<adapter id>@<version>`) match the stored `index_dir_state` row. In a drained directory a file whose content hash, path, and adapter are unchanged keeps its stored row, vector, and enrichment.
 - **Full** (`--full`, or the first run for a bundle directory). Drains every directory and upserts every entry. Upserts preserve `entries.id`, so vectors, utility scores, and usage links stay attached to unchanged entries.
 - `--reembed` discards every stored vector and re-embeds all entries.
 - `akm index` never waits for another build: when one holds the rebuild lock it prints that it skipped, reports `skipped` and exits 0. `--skip-if-locked` is accepted, warned once as deprecated, and ignored.

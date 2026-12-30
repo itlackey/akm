@@ -306,8 +306,6 @@ export interface BundleScan {
   readonly variantPrefix: string;
   /** Whether the bundle's entries are files in directories, which the scan groups and keeps per-directory state for; not a keyring's or a vault's. */
   readonly inDirectories: boolean;
-  /** The file the adapter reads for every asset in the same directory (`BundleAdapter.describesDirectory`). */
-  readonly describesDirectory: string | undefined;
   /** Every asset the adapter holds, one per concept, with whether the listing is complete. Throws `BUNDLE_UNREACHABLE` for a store it cannot reach. */
   list(): BundleListing;
   /** What the adapter says about one of its entries for the index; null: the adapter abstains on it. */
@@ -332,7 +330,6 @@ export function scanBundle(source: SearchSource, bundle = source.bundleId): Bund
     adapterId: held.adapterId,
     variantPrefix: held.variantPrefix,
     inDirectories: !held.isStore,
-    describesDirectory: held.describesDirectory,
     list: () => held.list(),
     recognize: (entry) => held.recognize(entry),
     fileContext: (entry) => {

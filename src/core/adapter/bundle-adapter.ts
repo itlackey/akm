@@ -174,11 +174,6 @@ export interface BundleAdapter {
    */
   recognize(b: Bundle, entry: AssetEntry): IndexDocument | null;
   /**
-   * The name of a file that `recognize` reads for every asset in the same directory, besides the asset itself. The index
-   * describes the directory's assets again when it changes. Absent: `recognize` reads the asset alone.
-   */
-  readonly describesDirectory?: string;
-  /**
    * The type the entry's bytes give it, as `recognize` would say it, without describing the rest (a check that holds the
    * bytes and must change nothing asks this). Absent: the adapter has no cheaper answer; undefined: it types nothing.
    */

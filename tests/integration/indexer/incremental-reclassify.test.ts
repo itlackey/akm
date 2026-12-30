@@ -7,9 +7,13 @@
  *
  * An incremental index skips a directory whose files and adapter variant are
  * unchanged, so a row written by an older matcher kept its old type and ref
- * until `akm index --full`. The adapter version is folded into that variant; a
- * bump makes the next incremental index re-drain the directory and re-file the
- * row through the same diff-persist path as `--full`.
+ * until `akm index --full`. The adapter version is folded into that variant, so
+ * an index stamped by an older adapter is re-drained and its rows re-filed
+ * through the same diff-persist path as `--full`. The version is no longer
+ * raised: every akm on a machine shares the index, and two that stamp
+ * differently re-drain every directory after each other. An index whose last
+ * full run was by an akm with a lower `INDEX_CONTENT_VERSION` is rebuilt in
+ * full by the next `akm index`, once.
  */
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
@@ -121,16 +125,16 @@ test("an incremental index re-files an unchanged file the older matcher typed as
   }
 });
 
-test("an index leaves alone what this release indexed", async () => {
+test("an index leaves alone what a published akm indexed", async () => {
   for (const dir of ["skills/demo", "knowledge"]) fs.mkdirSync(path.join(storage.stashDir, dir), { recursive: true });
   fs.writeFileSync(path.join(storage.stashDir, "skills", "demo", "SKILL.md"), "---\nname: demo\n---\n# Demo\n");
   fs.writeFileSync(path.join(storage.stashDir, "knowledge", "note.md"), "---\ndescription: Note.\n---\n# Note\n");
   await akmIndex({ stashDir: storage.stashDir, full: true });
 
-  // The literal is what akm 0.10.261214 stamps; it must not be built from akmAdapter.version. When this build stamps
-  // another one, an akm 0.10.261214 that shares the index re-drains every directory, and so does this one after it.
-  // Up to 0.10.261213 it was content3: 0.10.261214 reads every file again once, for the links in its text.
-  const SHIPPED_VARIANT = "akm@0.10.2+content4";
+  // The literal is what akm 0.10.261205 to 0.10.261213 stamp; it must not be built from akmAdapter.version or
+  // CONTENT_PROJECTION_VERSION. A harness plugin's bundled akm is such a version and shares the index: when this
+  // build stamps anything else, that akm re-drains every directory, and so does this one after it, at every index.
+  const SHIPPED_VARIANT = "akm@0.10.1+content3";
   const db = openIndexDatabase(getDbPath());
   try {
     const stamp = db.prepare("UPDATE index_dir_state SET index_variant = ?, file_set_hash = ? WHERE dir_path = ?");
@@ -159,4 +163,23 @@ test("an index leaves alone what this release indexed", async () => {
   } finally {
     check.close();
   }
+});
+
+test("the next index rebuilds in full, once, an index an akm before 0.10.261214 built", async () => {
+  fs.mkdirSync(path.join(storage.stashDir, "knowledge"), { recursive: true });
+  fs.writeFileSync(path.join(storage.stashDir, "knowledge", "note.md"), "---\ndescription: Note.\n---\n# Note\n");
+  await akmIndex({ stashDir: storage.stashDir });
+  expect((await akmIndex({ stashDir: storage.stashDir })).mode).toBe("incremental");
+
+  // Such an akm stamps what this one stamps and records no content version. A full run by it leaves the record be.
+  const db = openIndexDatabase(getDbPath());
+  db.prepare("DELETE FROM index_meta WHERE key = 'contentVersion'").run();
+  db.close();
+
+  const first = await akmIndex({ stashDir: storage.stashDir });
+  expect(first.mode).toBe("full");
+  expect(first.directoriesScanned).toBeGreaterThan(0);
+  const second = await akmIndex({ stashDir: storage.stashDir });
+  expect(second.mode).toBe("incremental");
+  expect(second.directoriesScanned).toBe(0);
 });

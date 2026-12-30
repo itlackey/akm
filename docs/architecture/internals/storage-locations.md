@@ -70,7 +70,8 @@ Vector search is an exact scan of `embeddings` (`src/storage/repositories/index-
 
 #### `index_meta`
 
-`key` TEXT PRIMARY KEY, `value` TEXT NOT NULL. Keys: `version`, `builtAt`,
+`key` TEXT PRIMARY KEY, `value` TEXT NOT NULL. Keys: `version`, `builtAt`, `contentVersion` (the
+`INDEX_CONTENT_VERSION` of the last full run; absent in an index an akm before 0.10.261214 built),
 vectors were made under), `hasEmbeddings` (`"0"` or `"1"`), `semanticSearch` (what the
 last `akm index` found about semantic search; `akm doctor` reads it), `vacuumPending`,
 and `ftsTotalsStale` (set when a SQLite before 3.54 removed a row from a contentless

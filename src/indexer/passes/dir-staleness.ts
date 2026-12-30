@@ -117,22 +117,6 @@ export function unchangedFileRefs(
   return unchanged;
 }
 
-/**
- * `indexVariant` for one directory. The file the adapter reads for every asset in it (`describesDirectory`) bears on
- * each of their rows as the adapter's own version does, so its stat is part of the variant when it is there.
- */
-export function directoryVariant(indexVariant: string, dirPath: string, describesDirectory: string | undefined) {
-  if (describesDirectory === undefined) return indexVariant;
-  try {
-    // asset-io: state the directory scan's incremental state (principled exception 6)
-    const stat = fs.statSync(path.join(dirPath, describesDirectory), { bigint: true });
-    return `${indexVariant}+${describesDirectory}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
-  } catch {
-    // None there, or none the adapter could read either.
-    return indexVariant;
-  }
-}
-
 export function computeDirFingerprint(_dirPath: string, files: string[], indexVariant = ""): DirFingerprint {
   // One stat per file (a second for a symbolic link, to look at its target), and
   // every field it returns that can witness a change is kept, per file, instead

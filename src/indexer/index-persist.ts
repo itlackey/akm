@@ -102,6 +102,28 @@ export function servesLibrary(stored: string | undefined, stashDir: string): boo
 }
 
 /**
+ * Raise when a release gives a file that did not change another row: another type or ref, other search text, more
+ * fields. 1 (0.10.261214): a note in a nested `skills` folder has its own ref, every file under `secrets/` is a secret,
+ * and Markdown is read by a parser with the links in its text.
+ *
+ * A full run records it, and an index that records a lower one is not updated incrementally: the next `akm index`,
+ * which `akm upgrade` runs, is a full run, once. An older akm that shares the index neither reads nor writes it.
+ */
+export const INDEX_CONTENT_VERSION = 1;
+
+/**
+ * Whether `akm index` updates the index in place: a build of this library completed, and its last full run was by an
+ * akm that indexes unchanged files as this one does. Otherwise the run is a full one.
+ */
+export function updatesInPlace(db: Database, stashDir: string): boolean {
+  return (
+    servesLibrary(getMeta(db, "stashDir"), stashDir) &&
+    getMeta(db, "builtAt") !== undefined &&
+    Number(getMeta(db, "contentVersion") ?? 0) >= INDEX_CONTENT_VERSION
+  );
+}
+
+/**
  * Phase 2 (sync): write all pre-generated scan records inside a single transaction.
  *
  * The same transaction records which library the persisted keyword data is for
@@ -334,6 +356,7 @@ export function persistDirRecords(
     }
     // The rows this build did not write: those of a source it could not scan.
     if (full) fillFts(db);
+    if (full) setMeta(db, "contentVersion", String(INDEX_CONTENT_VERSION));
     for (const [bundleId, variant] of library.variants) setMeta(db, bundleVariantKey(bundleId), variant);
     clearIndexOnMissRefs(db, scannedRefs);
     // Atomicity observation point: the new generation is fully written but
