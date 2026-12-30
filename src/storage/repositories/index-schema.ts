@@ -31,17 +31,16 @@ import type { Database } from "../database";
 import {
   CANONICAL_ENTRY_SCHEMA_SQL,
   CANONICAL_INDEX_DB_VERSION,
-  entriesFtsDdl,
   isContentlessFtsDdl,
+  keepsContentlessTotals,
   missingEntryColumns,
   readTableSql,
   retiredEntryColumns,
-  supportsContentlessDelete,
   tableExists,
 } from "./index-entry-schema";
 import { rebuildFts } from "./index-fts-repository";
 import { rebuildAllEntryLinks } from "./index-links-repository";
-import { getMeta, setMeta } from "./index-meta-repository";
+import { deleteMeta, getMeta, setMeta } from "./index-meta-repository";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -173,30 +172,38 @@ function replaceSearchTextWithHash(db: Database): void {
   })();
 }
 
+/** The layout from which akm writes `entries_fts` contentless, without a second copy of the text. */
+const CONTENTLESS_LAYOUT = 24;
+
+/** `index_meta` key an earlier 0.10 set when a SQLite before 3.54 had left deleted rows in the totals of `entries_fts`. */
+const FTS_TOTALS_STALE_META = "ftsTotalsStale";
+
 /**
- * Bring `entries_fts` to the contentless layout, rebuilding it from `entries`
- * when it is missing or still carries the content-bearing layout older
- * releases wrote (the one-time v23→v24 migration). One transaction: a crash
- * mid-rebuild leaves the old table in place and the next writable open
- * retries. A SQLite without `contentless_delete` keeps (or gets) the
- * content-bearing layout instead.
+ * Rebuild `entries_fts` from `entries` when it is missing, is a contentless one whose totals the linked SQLite does not
+ * keep ({@link keepsContentlessTotals}) or an earlier one left wrong, or is from before akm wrote it contentless. A
+ * content-bearing table is otherwise left as it is, whichever SQLite opens it: every one of them keeps it up to date, so
+ * two akms with different SQLites (Desktop's and a macOS Bun's) do not each rebuild the other's; `akm index --full`
+ * writes the layout that suits the SQLite it runs on. One transaction: a crash mid-rebuild leaves the old table in place
+ * and the next writable open retries.
  */
-function ensureFtsLayout(db: Database): void {
-  const contentless = supportsContentlessDelete(db);
+function ensureFtsLayout(db: Database, storedVersion: number): void {
   const sql = readTableSql(db, "entries_fts");
-  if (sql !== null && isContentlessFtsDdl(sql) === contentless) return;
-  const entryCount = Number((db.prepare("SELECT COUNT(*) AS n FROM entries").get() as { n: number }).n);
-  if (entryCount > 0) {
-    warn(
-      `Rebuilding the full-text index for ${entryCount} entr${entryCount === 1 ? "y" : "ies"} ` +
-        "(embeddings, utility scores, and the LLM enrichment cache are kept).",
-    );
-  }
-  db.transaction(() => {
-    db.exec("DROP TABLE IF EXISTS entries_fts");
-    db.exec(entriesFtsDdl(contentless));
+  const contentless = keepsContentlessTotals(db);
+  const stale = getMeta(db, FTS_TOTALS_STALE_META) !== undefined;
+  const current = isContentlessFtsDdl(sql)
+    ? contentless && !stale
+    : sql !== null && (!contentless || storedVersion >= CONTENTLESS_LAYOUT);
+  if (!current) {
+    const entryCount = Number((db.prepare("SELECT COUNT(*) AS n FROM entries").get() as { n: number }).n);
+    if (entryCount > 0) {
+      warn(
+        `Rebuilding the full-text index for ${entryCount} entr${entryCount === 1 ? "y" : "ies"} ` +
+          "(embeddings, utility scores, and the LLM enrichment cache are kept).",
+      );
+    }
     rebuildFts(db);
-  })();
+  }
+  if (stale) deleteMeta(db, FTS_TOTALS_STALE_META);
 }
 
 /**
@@ -421,7 +428,7 @@ function applySchema(db: Database): void {
 
   db.exec(REGISTRY_INDEX_CACHE_DDL);
 
-  ensureFtsLayout(db);
+  ensureFtsLayout(db, storedVersion);
 
   // An index that had no fragment source table (v22 and earlier) has no safe
   // Markdown for `akm show` to resolve fragment selectors from until each

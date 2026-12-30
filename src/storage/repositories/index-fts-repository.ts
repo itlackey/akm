@@ -12,9 +12,8 @@
  * `entries_fts` is contentless (`content=''`, see index-entry-schema.ts): the
  * text lives once in `entries`, and an FTS row is addressed only by its rowid
  * (`entries.id`). The `COALESCE(f.entry_id, f.rowid)` join below also reads
- * the content-bearing table older releases wrote (where the UNINDEXED column
- * is populated), so a read-only open of a not-yet-migrated index still
- * answers correctly.
+ * the content-bearing table older releases and older SQLites write (where the
+ * UNINDEXED column is populated).
  */
 
 import { entryTitle, type IndexDocument } from "../../core/asset/index-document";
@@ -22,43 +21,17 @@ import { splitMarkdownFragments } from "../../core/asset/markdown-fragments";
 import { warn } from "../../core/warn";
 import { ftsOrMatch, ftsQueryTokens } from "../../indexer/search/fts-query";
 import { buildSearchFields } from "../../indexer/search/search-fields";
-import type { Database, RunResult, SqlValue } from "../database";
-import { isContentlessFtsDdl, readTableSql, sqliteIsAtLeast, tableExists } from "./index-entry-schema";
+import type { Database, SqlValue } from "../database";
+import { entriesFtsDdl, keepsContentlessTotals, tableExists } from "./index-entry-schema";
 import type { CandidateFilter } from "./index-entry-types";
-import { deleteMeta, getMeta } from "./index-meta-repository";
 import { SQLITE_CHUNK_SIZE } from "./index-sql";
 
 // `entries_fts.rowid = entries.id`, so a per-entry delete is a rowid lookup.
 const INSERT_FTS_SQL =
   "INSERT INTO entries_fts (rowid, entry_id, name, description, tags, hints, content) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
-/**
- * `index_meta` key stamped when a SQLite before 3.54.0 deleted a row of
- * `entries_fts`.
- *
- * Those leave the row in a contentless table's BM25 totals (its row count, and
- * the token counts the average document length comes from), so an updated index
- * would score differently from a fresh one (#1048). They have no command that
- * recomputes them (`delete` and `rebuild` are refused on a contentless table),
- * so the next `akm index`, under any SQLite, rebuilds the table from `entries`
- * ({@link rebuildFtsIfTotalsStale}). SQLite 3.54.0 subtracts the row itself.
- *
- * The SQLite akm installs for Node does. Bun has it from 1.4.5, except on
- * macOS, where Bun loads the system's library. Once akm needs a SQLite of 3.54
- * everywhere, delete this key, {@link noteRemoval} and
- * {@link rebuildFtsIfTotalsStale}.
- */
-const FTS_TOTALS_STALE_META = "ftsTotalsStale";
-
-/** The content-bearing table older SQLite gets subtracts a deleted row itself. */
-function isContentlessFts(db: Database): boolean {
-  return isContentlessFtsDdl(readTableSql(db, "entries_fts"));
-}
-
 interface FtsMutationStatements {
   deleteOne: ReturnType<Database["prepare"]>;
-  /** Absent where the linked SQLite keeps the totals right. */
-  markTotalsStale: ReturnType<Database["prepare"]> | undefined;
   insert: ReturnType<Database["prepare"]>;
   upsertFragmentSource: ReturnType<Database["prepare"]>;
   deleteFragmentSource: ReturnType<Database["prepare"]>;
@@ -71,9 +44,6 @@ function getFtsMutationStatements(db: Database): FtsMutationStatements {
   if (existing) return existing;
   const statements = {
     deleteOne: db.prepare("DELETE FROM entries_fts WHERE rowid = ?"),
-    markTotalsStale: sqliteIsAtLeast(db, 54)
-      ? undefined
-      : db.prepare(`INSERT OR IGNORE INTO index_meta (key, value) VALUES ('${FTS_TOTALS_STALE_META}', '1')`),
     insert: db.prepare(INSERT_FTS_SQL),
     upsertFragmentSource: db.prepare(
       "INSERT INTO entry_fragments (entry_id, safe_markdown) VALUES (?, ?) ON CONFLICT(entry_id) DO UPDATE SET safe_markdown = excluded.safe_markdown",
@@ -82,11 +52,6 @@ function getFtsMutationStatements(db: Database): FtsMutationStatements {
   };
   ftsMutationStatementsByDb.set(db, statements);
   return statements;
-}
-
-/** Under a SQLite before 3.54, a delete that removed a row leaves the table's BM25 totals too high until it is rebuilt. */
-function noteRemoval(statements: FtsMutationStatements, removed: RunResult): void {
-  if (removed.changes > 0) statements.markTotalsStale?.run();
 }
 
 /**
@@ -101,7 +66,7 @@ export function replaceFtsEntry(
 ): void {
   const fields = buildSearchFields(entry);
   const statements = getFtsMutationStatements(db);
-  noteRemoval(statements, statements.deleteOne.run(entryId));
+  statements.deleteOne.run(entryId);
   statements.insert.run(entryId, entryId, fields.name, fields.description, fields.tags, fields.hints, fields.content);
   if (fragmentContent === undefined) {
     // Metadata-only re-upserts and re-keys deserialize the public document
@@ -118,10 +83,7 @@ export function deleteFtsEntries(db: Database, entryIds: readonly number[]): voi
   for (let i = 0; i < entryIds.length; i += SQLITE_CHUNK_SIZE) {
     const chunk = entryIds.slice(i, i + SQLITE_CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(",");
-    noteRemoval(
-      getFtsMutationStatements(db),
-      db.prepare(`DELETE FROM entries_fts WHERE rowid IN (${placeholders})`).run(...chunk),
-    );
+    db.prepare(`DELETE FROM entries_fts WHERE rowid IN (${placeholders})`).run(...chunk);
     db.prepare(`DELETE FROM entry_fragments WHERE entry_id IN (${placeholders})`).run(...chunk);
   }
 }
@@ -268,13 +230,10 @@ export function rebuildFts(db: Database): void {
   })();
 }
 
-/** Take every row out of `entries_fts`, inside the caller's transaction. */
+/** Start `entries_fts` anew, empty and in the layout the linked SQLite keeps up to date, inside the caller's transaction. */
 export function emptyFts(db: Database): void {
-  // `delete-all` also resets the BM25 totals, which a plain DELETE leaves as they were before SQLite 3.54 (#1048).
-  db.exec(
-    isContentlessFts(db) ? "INSERT INTO entries_fts(entries_fts) VALUES('delete-all')" : "DELETE FROM entries_fts",
-  );
-  deleteMeta(db, FTS_TOTALS_STALE_META);
+  db.exec("DROP TABLE IF EXISTS entries_fts");
+  db.exec(entriesFtsDdl(keepsContentlessTotals(db)));
 }
 
 /** Write the `entries_fts` row of every entry that has none, inside the caller's transaction. */
@@ -307,21 +266,6 @@ export function fillFts(db: Database): void {
   if (skipped > 0) {
     warn(`[db] rebuildFts: skipped ${skipped} entr${skipped === 1 ? "y" : "ies"} with invalid document_json`);
   }
-}
-
-/**
- * Rebuild `entries_fts` from `entries` when a SQLite before 3.54 took rows out
- * of it since its BM25 totals were last taken (#1048): about a second at 25,000
- * entries. Returns whether it did.
- */
-export function rebuildFtsIfTotalsStale(db: Database): boolean {
-  if (getMeta(db, FTS_TOTALS_STALE_META) === undefined) return false;
-  if (!isContentlessFts(db)) {
-    deleteMeta(db, FTS_TOTALS_STALE_META);
-    return false;
-  }
-  rebuildFts(db);
-  return true;
 }
 
 /**

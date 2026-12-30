@@ -3,16 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * `entries_fts` is contentless, and FTS5 before SQLite 3.54.0 leaves a deleted
- * row in a contentless table's BM25 totals (the row count and the token counts
- * the average document length comes from). Every removed or replaced row left
- * them one row too high, so an index that had been updated scored differently
- * from a fresh index of the same files, and `akm index --full` doubled them
- * (#1048). SQLite has no command that recomputes them (`delete` and `rebuild`
- * are refused on such a table), so after a delete by such a SQLite, `akm index`
- * rebuilds the table from `entries`; a newer one needs no rebuild. The tests ask
- * the linked SQLite which it is. A build that writes every entry empties the table
- * first, which resets the totals, and so writes each row once.
+ * The BM25 totals of `entries_fts` (its row count, and the token counts the average document length comes from) are
+ * those of the entries it holds, so an index that was updated scores like a fresh index of the same files (#1048).
+ *
+ * FTS5 before SQLite 3.54.0 leaves a deleted row in the totals of a contentless table, so there akm writes the
+ * content-bearing layout, whose totals every SQLite keeps. An edit then writes the row of its own file with each of them.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -21,26 +16,13 @@ import path from "node:path";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { type Database, openDatabase } from "../../../src/storage/database";
+import { isContentlessFtsDdl, readTableSql } from "../../../src/storage/repositories/index-entry-schema";
+import { ensureSchema } from "../../../src/storage/repositories/index-schema";
 import { recordSql } from "../../_helpers/db-reads";
 import { indexWrittenAssets } from "../../_helpers/index-written-files";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
 const QUERIES = ["topic3", "widget7", "note", "words", "twice"];
-const REBUILT = "Rebuilt the full-text search index to recompute its totals.";
-const CURRENT = "Full-text search index is current.";
-
-/** What `akm index` says after a row was removed: nothing to do where the linked SQLite takes it out of the totals. */
-const AFTER_REMOVAL = (() => {
-  const db = openDatabase(":memory:");
-  try {
-    db.exec("CREATE VIRTUAL TABLE t USING fts5(a, content='', contentless_delete=1)");
-    db.exec("INSERT INTO t(rowid, a) VALUES (1, 'one'), (2, 'two'); DELETE FROM t WHERE rowid = 1;");
-    return rowTotal(db, "t") === 1 ? CURRENT : REBUILT;
-  } finally {
-    db.close();
-  }
-})();
-
 let storage: IsolatedAkmStorage;
 
 function notePath(i: number): string {
@@ -56,17 +38,44 @@ function writeNote(i: number, extra = ""): void {
   );
 }
 
-/** Index and report what the "fts" phase said, so a rebuild can be told from a no-op. */
-async function index(options: { full?: boolean } = {}): Promise<string> {
-  let ftsMessage = "";
-  await akmIndex({
-    stashDir: storage.stashDir,
-    ...options,
-    onProgress: (event) => {
-      if (event.phase === "fts") ftsMessage = event.message;
+async function index(options: { full?: boolean } = {}): Promise<void> {
+  await akmIndex({ stashDir: storage.stashDir, ...options });
+}
+
+/** Index, and how many rows of the search table that wrote. */
+async function rowsWritten(options: { full?: boolean } = {}): Promise<number> {
+  const { calls } = await recordSql(() => index(options));
+  return calls.filter(({ sql }) => sql.startsWith("INSERT INTO entries_fts (rowid")).length;
+}
+
+/** The handle as a SQLite of `version` answers: it says which it is, and works as the linked one. */
+function linkedTo(version: string, db: Database): Database {
+  return new Proxy(db, {
+    get(target, key) {
+      if (key === "prepare") return (sql: string) => target.prepare(sql.replace("sqlite_version()", `'${version}'`));
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  return ftsMessage;
+}
+
+/** Open the index for writing as akm does, with a SQLite of `version`. */
+function openWith(version: string): void {
+  const db = openDatabase(getDbPath());
+  try {
+    ensureSchema(linkedTo(version, db));
+  } finally {
+    db.close();
+  }
+}
+
+function contentless(): boolean {
+  const db = openDatabase(getDbPath(), { readonly: true });
+  try {
+    return isContentlessFtsDdl(readTableSql(db, "entries_fts"));
+  } finally {
+    db.close();
+  }
 }
 
 /** FTS5's own row total for a table: the first varint of its averages record. */
@@ -149,40 +158,52 @@ beforeEach(() => {
 
 afterEach(() => storage.cleanup());
 
+/** Edits, removes and adds a note, which keeps the number of them. */
+function change(): void {
+  writeNote(3, "Words added to one note.");
+  fs.rmSync(notePath(5));
+  writeNote(31, "A note added later, with words.");
+}
+
 describe("the BM25 totals of entries_fts", () => {
   test("an index updated in place scores like a fresh index of the same files", async () => {
     await index();
     expect(ftsRowTotal()).toBe(30);
-
-    writeNote(3, "Words added to one note.");
-    fs.rmSync(notePath(5));
-    writeNote(31, "A note added later, with words.");
-    expect(await index()).toBe(AFTER_REMOVAL);
-
+    change();
+    await index();
     expect(entryCount()).toBe(30);
-    expect(ftsRowTotal()).toBe(30);
-    const updated = scores();
-    expectSameScores(updated, await freshScores());
-  });
-
-  test("`akm index --full` over an existing index does not add its rows to the totals again", async () => {
-    await index();
-    writeNote(3, "Words added to one note.");
-    await index();
-
-    // Nothing is left to settle: the build emptied the table before it wrote the rows.
-    expect(await index({ full: true })).toBe(CURRENT);
     expect(ftsRowTotal()).toBe(30);
     expectSameScores(scores(), await freshScores());
   });
 
-  test("a full build writes each search row once, over an existing index too", async () => {
-    const written = async (options: { full?: boolean }) => {
-      const { calls } = await recordSql(() => index(options));
-      return calls.filter(({ sql }) => sql.startsWith("INSERT INTO entries_fts (rowid")).length;
-    };
-    expect(await written({})).toBe(30);
-    expect(await written({ full: true })).toBe(30);
+  test("an older SQLite gets a table whose totals it keeps, once, and an edit there writes one row too", async () => {
+    await index();
+    const fresh = scores();
+    openWith("3.51.0");
+    expect(contentless()).toBe(false);
+    expectSameScores(scores(), fresh);
+
+    // A SQLite that would write it contentless leaves it: two akms on one machine do not undo each other's.
+    openWith("3.54.1");
+    expect(contentless()).toBe(false);
+    writeNote(7, "Words added to one note.");
+    expect(await rowsWritten()).toBe(1);
+    change();
+    await index();
+    expect(contentless()).toBe(false);
+    expect(ftsRowTotal()).toBe(30);
+    expectSameScores(scores(), await freshScores());
+  });
+
+  test("`akm index --full` writes the rows once, in the layout that suits the SQLite it runs on", async () => {
+    expect(await rowsWritten()).toBe(30);
+    const layout = contentless();
+    openWith("3.51.0");
+    writeNote(3, "Words added to one note.");
+    expect(await rowsWritten({ full: true })).toBe(30);
+    expect(contentless()).toBe(layout);
+    expect(ftsRowTotal()).toBe(30);
+    expectSameScores(scores(), await freshScores());
   });
 
   test("a full build that cannot scan a source keeps that source's rows searchable", async () => {
@@ -201,24 +222,20 @@ describe("the BM25 totals of entries_fts", () => {
     expectSameScores(scores(), before);
   });
 
-  test("a row replaced by the write-path index is settled by the next `akm index`", async () => {
+  test("a row replaced by the write-path index is out of the totals", async () => {
     await index();
-    expect(ftsRowTotal()).toBe(30);
-
     // `akm remember`, `akm proposal accept` and the like index the file they wrote in a process of their own.
     writeNote(7, "Words added to one note.");
     expect(await indexWrittenAssets(storage.stashDir, [notePath(7)])).toBe(true);
-
-    // Nothing else changed, so this run replaces no row itself.
-    expect(await index()).toBe(AFTER_REMOVAL);
     expect(ftsRowTotal()).toBe(30);
+    expect(await rowsWritten()).toBe(0);
     expectSameScores(scores(), await freshScores());
   });
 
-  test("totals an older SQLite left too high are settled by the next `akm index`, whichever SQLite runs it", async () => {
+  test("totals an earlier akm left too high are put right when the index is next opened for writing", async () => {
     await index();
     const before = scores();
-    // The totals an older SQLite leaves count a row that is no longer there; akm then sets this mark.
+    // The totals an older SQLite left count a row that is no longer there; akm then set this mark.
     const db = openDatabase(getDbPath());
     db.exec("INSERT INTO entries_fts (rowid, content) VALUES (1000, 'a replaced row of six words')");
     db.exec("INSERT INTO index_meta (key, value) VALUES ('ftsTotalsStale', '1')");
@@ -226,25 +243,9 @@ describe("the BM25 totals of entries_fts", () => {
     expect(ftsRowTotal()).toBe(31);
     expect(scores()).not.toEqual(before);
 
-    expect(await index()).toBe(REBUILT);
+    expect(await rowsWritten()).toBe(30);
     expect(ftsRowTotal()).toBe(30);
     expectSameScores(scores(), before);
-    expect(await index()).toBe(CURRENT);
-  });
-
-  test("after an edit only the row of that file is written, where SQLite keeps the totals", async () => {
-    await index();
-    writeNote(3, "Words added to one note.");
-    const { calls } = await recordSql(() => index());
-    const written = calls.filter(({ sql }) => sql.startsWith("INSERT INTO entries_fts (rowid")).length;
-    expect(written).toBe(AFTER_REMOVAL === CURRENT ? 1 : 31);
-  });
-
-  test("a run that removed or replaced no row leaves the table alone", async () => {
-    expect(await index()).toBe(CURRENT);
-    writeNote(31, "A note added later.");
-    expect(await index()).toBe(CURRENT);
-    expect(ftsRowTotal()).toBe(31);
-    expect(await index()).toBe(CURRENT);
+    expect(await rowsWritten()).toBe(0);
   });
 });

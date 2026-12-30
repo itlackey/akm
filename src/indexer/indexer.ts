@@ -53,7 +53,6 @@ import {
   getEntryCount,
   relinkUsageEvents,
 } from "../storage/repositories/index-entries-repository";
-import { rebuildFtsIfTotalsStale } from "../storage/repositories/index-fts-repository";
 import { storeLayout } from "../storage/repositories/index-layout-repository";
 import { clearStaleCacheEntries } from "../storage/repositories/index-llm-cache-repository";
 import { deleteMeta, getMeta, setMeta } from "../storage/repositories/index-meta-repository";
@@ -283,14 +282,7 @@ function finalizeIndex(args: {
   onProgress: (event: IndexProgressEvent) => void;
 }): { tFtsEnd: number } {
   const { db, sources, signal, onProgress } = args;
-  // A SQLite before 3.54 leaves replaced and removed rows in the table's BM25 totals; recompute them (#1048).
-  const rebuilt = rebuildFtsIfTotalsStale(db);
-  onProgress({
-    phase: "fts",
-    message: rebuilt
-      ? "Rebuilt the full-text search index to recompute its totals."
-      : "Full-text search index is current.",
-  });
+  onProgress({ phase: "fts", message: "Full-text search index is current." });
   const tFtsEnd = Date.now();
 
   // Re-link state.db usage events to the regenerated index and recompute the
