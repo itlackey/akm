@@ -928,7 +928,7 @@ test("the editor has one status and leaves committing to the folder", async (t) 
   await expect(page.locator(".markdown-editor")).toBeVisible();
   await expect(commitButton(page)).toHaveCount(0);
   await expect(page.locator(".document-head")).toHaveText(/^\s*restore-laptop\s*Knowledge in personal\s*$/);
-  await expect(page.locator(".editor-bar")).toHaveText(/^\s*Write\s*Markdown\s*Cancel\s*Save changes\s*$/);
+  await expect(page.locator(".editor-bar")).toHaveText(/^\s*Write\s*Markdown\s*Close\s*Save changes\s*$/);
 });
 
 test("an address that names only the asset opens its draft, and does not ask about leaving it", async (t) => {
