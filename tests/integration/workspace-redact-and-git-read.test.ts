@@ -146,6 +146,32 @@ describe("a git read that fails is reported, not read as a pristine repository",
     expect((await readFileRevision(dir, "big.md", sha))?.after).toBe(big);
   });
 
+  test("one status names the branch beside its upstream, and counts what a sync commits: no nested repository, no ignored file", async () => {
+    const dir = repo();
+    fs.writeFileSync(`${dir}/tracked.log`, "x\n");
+    fs.writeFileSync(`${dir}/.gitignore`, "*.log\n");
+    git(dir, ["add", "-f", "tracked.log", ".gitignore"]);
+    git(dir, ["commit", "-q", "-m", "a tracked file the rules ignore"]);
+    git(dir, ["checkout", "-q", "-b", "work"]);
+    git(dir, ["update-ref", "refs/remotes/origin/work", "HEAD~1"]);
+    git(dir, ["config", "remote.origin.url", dir]);
+    git(dir, ["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
+    git(dir, ["branch", "-q", "--set-upstream-to=origin/work"]);
+    fs.writeFileSync(`${dir}/tracked.log`, "changed\n");
+    fs.writeFileSync(`${dir}/ignored.log`, "x\n");
+    fs.writeFileSync(`${dir}/new.md`, "x\n");
+    git(dir, ["init", "-q", "nested"]);
+    fs.writeFileSync(`${dir}/nested/inside.md`, "x\n");
+    expect(await readBundleGitStatus(dir)).toMatchObject({
+      error: null,
+      branch: "work",
+      upstream: "origin/work",
+      ahead: 1,
+      behind: 0,
+      uncommitted: 1,
+    });
+  });
+
   test("a detached HEAD and a repository with no commits are answers, not failures", async () => {
     const dir = repo();
     git(dir, ["checkout", "-q", "--detach"]);

@@ -6,14 +6,14 @@ import { akmUpdate } from "../commands/sources/installed-stashes";
 import { resolveBundleTarget } from "../commands/sources/source-manage";
 import { getSources, loadConfig } from "../core/config/config";
 import { NotFoundError, UsageError } from "../core/errors";
-import { findGitRepoRoot, isGitBackedStash, listGitChangedPaths } from "../core/git-path-safety";
+import { findGitRepoRoot, isGitBackedStash } from "../core/git-path-safety";
 import { getCacheDir } from "../core/paths";
 import { resolveWritable } from "../core/write-source";
 import { gitBundleCheckout } from "../sources/providers/entry-content";
 import { pullTargetOf } from "../sources/providers/git-checkout";
 import { publishesCommits } from "../sources/providers/git-policy";
 import { fetchBundle, GitStashPushError, pushBundle } from "../sources/providers/git-pull";
-import { readBundleGitStatus, readUncommittedFiles } from "../sources/providers/git-read";
+import { readCheckout, readUncommittedFiles } from "../sources/providers/git-read";
 
 function selectedBundle(selector?: string) {
   const config = loadConfig();
@@ -48,16 +48,16 @@ export async function status(input: { bundle?: string; fetch?: boolean } = {}) {
     const result = fetchBundle(remote());
     if ("skipped" in result) throw new UsageError(`Cannot fetch "${target.name}": ${result.skipped}.`);
   }
-  const git = await readBundleGitStatus(target.repoDir);
-  if (!git) throw new UsageError(`Cannot read Git checkout for "${target.name}".`);
+  const read = await readCheckout(target.repoDir);
+  if (!read) throw new UsageError(`Cannot read Git checkout for "${target.name}".`);
   return {
     name: target.name,
     path: target.repoDir,
-    ...git,
-    ...readUncommittedFiles(target),
+    ...read.git,
+    ...readUncommittedFiles(target, read.changed),
     // Whether `commit` also pushes what it records.
     publishes: publishesCommits(target.repoDir, target.writable),
-    changes: listGitChangedPaths(target.repoDir),
+    changes: read.changed?.paths ?? [],
   };
 }
 

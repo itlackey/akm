@@ -66,8 +66,11 @@ const UNFINISHED_OPERATIONS = {
  * State paths come from `git rev-parse --git-path`, so a linked worktree is read correctly.
  */
 export function operationInProgress(repoDir: string): string | undefined {
-  for (const [file, operation] of Object.entries(UNFINISHED_OPERATIONS)) {
-    const statePath = runGit(["-C", repoDir, "rev-parse", "--git-path", file]).stdout.trim();
+  const operations = Object.entries(UNFINISHED_OPERATIONS);
+  const asked = operations.flatMap(([file]) => ["--git-path", file]);
+  const statePaths = runGit(["-C", repoDir, "rev-parse", ...asked]).stdout.split("\n");
+  for (const [i, [, operation]] of operations.entries()) {
+    const statePath = statePaths[i];
     // asset-io: bundle-root git operation state probe
     if (statePath && fs.existsSync(path.resolve(repoDir, statePath))) {
       return `a ${operation} is in progress; finish it, then run the command again`;
@@ -88,6 +91,42 @@ export interface GitPathQueryResult {
 export interface GitChangedPaths extends GitPathQueryResult {
   /** Those of `paths` the last commit does not hold: untracked, staged as new, or the new name of a staged rename. */
   added: ReadonlySet<string>;
+  /** Those of `paths` git does not track; it lists none that a `.gitignore` rule matches. */
+  untracked: ReadonlySet<string>;
+  /** The branch HEAD is on, also before its first commit; absent when HEAD is detached. */
+  branch?: string;
+}
+
+/** The one `git status` akm reads: every changed path, and the branch. */
+export const GIT_STATUS_ARGS: readonly string[] = [
+  "status",
+  "--porcelain",
+  "--branch",
+  "--no-ahead-behind",
+  "-z",
+  "--untracked-files=all",
+];
+
+/** What the output of {@link GIT_STATUS_ARGS} says. */
+export function parseGitStatus(output: string): GitChangedPaths {
+  const added = new Set<string>();
+  const untracked = new Set<string>();
+  const paths: string[] = [];
+  const [header = "", ...records] = output.split("\0");
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    if (!record) continue;
+    const status = record.slice(0, 2);
+    paths.push(record.slice(3));
+    if (/[?ARC]/.test(status)) added.add(record.slice(3));
+    if (status === "??") untracked.add(record.slice(3));
+    if (status.includes("R") || status.includes("C")) {
+      const previousPath = records[++i];
+      if (previousPath) paths.push(previousPath);
+    }
+  }
+  const branch = /^## (?:No commits yet on |Initial commit on )?(\S+?)(?:\.\.\.|$)/.exec(header)?.[1];
+  return { paths, added, untracked, ok: true, ...(branch === undefined ? {} : { branch }) };
 }
 
 /**
@@ -99,23 +138,16 @@ export interface GitChangedPaths extends GitPathQueryResult {
  * cannot, and the archive purge sweep, which can and does).
  */
 export function tryListGitChangedPaths(repoDir: string): GitChangedPaths {
-  const result = runGit(["-C", repoDir, "status", "--porcelain", "-z", "--untracked-files=all"]);
-  const added = new Set<string>();
-  if (result.status !== 0) return { paths: [], added, ok: false, error: result.error?.message || result.stderr.trim() };
-  const records = result.stdout.split("\0");
-  const paths: string[] = [];
-  for (let i = 0; i < records.length; i++) {
-    const record = records[i];
-    if (!record) continue;
-    const status = record.slice(0, 2);
-    paths.push(record.slice(3));
-    if (/[?ARC]/.test(status)) added.add(record.slice(3));
-    if (status.includes("R") || status.includes("C")) {
-      const previousPath = records[++i];
-      if (previousPath) paths.push(previousPath);
-    }
-  }
-  return { paths, added, ok: true };
+  const result = runGit(["-C", repoDir, ...GIT_STATUS_ARGS]);
+  if (result.status === 0) return parseGitStatus(result.stdout);
+  const none = new Set<string>();
+  return {
+    paths: [],
+    added: none,
+    untracked: none,
+    ok: false,
+    error: result.error?.message || result.stderr.trim(),
+  };
 }
 
 /** Return repo-relative dirty/staged paths without changing the index. `[]` on any git failure — see {@link tryListGitChangedPaths} for a caller that must tell that apart from "nothing is dirty". */

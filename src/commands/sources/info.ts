@@ -135,18 +135,8 @@ export function assembleInfo(options?: { dbPath?: string }): InfoResponse {
   // re-throwing) `getDataDir()` a second time.
   const resolvedDbPath = options?.dbPath ?? (dataDir ? path.join(dataDir, "index.db") : undefined);
   const indexStats: InfoResponse["indexStats"] = resolvedDbPath
-    ? readIndexStats(resolvedDbPath)
+    ? readIndexStats(resolvedDbPath, { links: true })
     : { entryCount: 0, byType: {}, lastBuiltAt: null, hasEmbeddings: false, unavailable: dataDirError };
-
-  // Semantic status is what the index recorded at its last run, read now — not a cached
-  // verdict. A failed embed attempt at search time falls back to FTS and reports that in
-  // the search response; it never disables the mode here.
-  const semanticState = semanticSearchStatus(
-    readSemanticSearchState(config.semanticSearchMode, {
-      ...(resolvedDbPath ? { dbPath: resolvedDbPath } : {}),
-      busyTimeoutMs: INFO_INDEX_BUSY_TIMEOUT_MS,
-    }),
-  );
   const searchModes: string[] = ["fts"];
   if (config.semanticSearchMode !== "off" && indexStats.hasEmbeddings) {
     searchModes.push("semantic", "hybrid");
@@ -165,17 +155,28 @@ export function assembleInfo(options?: { dbPath?: string }): InfoResponse {
     stateDir: safePath(getStateDir),
     assetTypes,
     searchModes,
-    semanticSearch: {
-      mode: config.semanticSearchMode,
-      status: semanticState.status,
-      ...(semanticState.reason ? { reason: semanticState.reason } : {}),
-    },
+    semanticSearch: readSemanticSearch(config, resolvedDbPath),
     registries,
     connectionsAndHarnesses: safeTargets(config),
     learning: safeLearning(config),
     sourceProviders,
     indexStats,
   };
+}
+
+/**
+ * Semantic status is what the index recorded at its last run, read now — not a cached
+ * verdict. A failed embed attempt at search time falls back to FTS and reports that in
+ * the search response; it never disables the mode here.
+ */
+export function readSemanticSearch(config: AkmConfig, dbPath?: string): InfoResponse["semanticSearch"] {
+  const { status, reason } = semanticSearchStatus(
+    readSemanticSearchState(config.semanticSearchMode, {
+      ...(dbPath ? { dbPath } : {}),
+      busyTimeoutMs: INFO_INDEX_BUSY_TIMEOUT_MS,
+    }),
+  );
+  return { mode: config.semanticSearchMode, status, ...(reason ? { reason } : {}) };
 }
 
 /** The connections, harnesses and work table, or none when it cannot be built: `akm info` never throws. */
@@ -205,7 +206,8 @@ function safePath(fn: () => string): string {
   }
 }
 
-function readIndexStats(resolvedPath: string): InfoResponse["indexStats"] {
+/** What the index holds. `links` also counts its links, which resolves the target of every one of them. */
+export function readIndexStats(resolvedPath: string, options: { links?: boolean } = {}): InfoResponse["indexStats"] {
   const EMPTY: InfoResponse["indexStats"] = {
     entryCount: 0,
     byType: {},
@@ -235,7 +237,7 @@ function readIndexStats(resolvedPath: string): InfoResponse["indexStats"] {
     // already true of this opener.
     db = openReadonlyExistingDatabase(resolvedPath, { busyTimeoutMs: INFO_INDEX_BUSY_TIMEOUT_MS });
     if (!db) return EMPTY; // raced away (deleted) between the access check above and here
-    const links = countLinksByKind(db);
+    const links = options.links ? countLinksByKind(db) : {};
     return {
       entryCount: getEntryCount(db),
       byType: getEntryCountByType(db),

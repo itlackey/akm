@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 import { setConfigValue } from "../commands/config";
-import { assembleInfo } from "../commands/sources/info";
+import { readIndexStats, readSemanticSearch } from "../commands/sources/info";
 import { akmListSources } from "../commands/sources/installed-stashes";
 import { syncOne } from "../commands/sources/sync";
 import { loadConfig, mutateConfig } from "../core/config/config";
@@ -75,12 +75,15 @@ export async function list() {
   );
 
   const stashDir = workingStashDir(config);
-  const workingStash = stashDir ? { path: stashDir, git: await readBundleGitStatus(stashDir) } : null;
+  const listed = cards.find((card) => card.path === stashDir);
+  const workingStash = stashDir
+    ? { path: stashDir, git: listed ? listed.git : await readBundleGitStatus(stashDir) }
+    : null;
 
   // The default bundle is the working stash when one is configured: list it first.
   cards.sort((a, b) => Number(b.default) - Number(a.default));
 
-  const info = assembleInfo();
+  const indexStats = readIndexStats(getDbPath());
   let embeddingCount: number | null = null;
   let embeddableCount = 0;
   try {
@@ -97,7 +100,6 @@ export async function list() {
   } catch {
     // An index without an embeddings table (older layout) has none.
   }
-  const { entryCount } = info.indexStats;
   return {
     defaultBundle: config.defaultBundle ?? null,
     defaultWriteTarget: config.defaultWriteTarget ?? null,
@@ -107,16 +109,16 @@ export async function list() {
     bundles: cards,
     workingStash,
     index: {
-      entryCount,
-      byType: info.indexStats.byType,
-      lastBuiltAt: info.indexStats.lastBuiltAt,
-      hasEmbeddings: info.indexStats.hasEmbeddings,
+      entryCount: indexStats.entryCount,
+      byType: indexStats.byType,
+      lastBuiltAt: indexStats.lastBuiltAt,
+      hasEmbeddings: indexStats.hasEmbeddings,
       embeddingCount,
       embeddingCoverage:
         embeddingCount !== null && embeddableCount > 0 ? Math.min(1, embeddingCount / embeddableCount) : null,
-      semanticSearch: info.semanticSearch,
-      ...(info.indexStats.unavailable ? { unavailable: info.indexStats.unavailable } : {}),
-      ...(info.indexStats.unreadable ? { unreadable: info.indexStats.unreadable } : {}),
+      semanticSearch: readSemanticSearch(config, getDbPath()),
+      ...(indexStats.unavailable ? { unavailable: indexStats.unavailable } : {}),
+      ...(indexStats.unreadable ? { unreadable: indexStats.unreadable } : {}),
     },
   };
 }

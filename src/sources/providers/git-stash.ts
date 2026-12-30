@@ -113,10 +113,13 @@ export function commitBundle(
 /**
  * The paths an explicit sync of the target would commit: every changed path inside its content root that is not a directory
  * (a nested repository) or ignored. `ok` is false when git could not list the changes, and the paths are then not to be trusted.
+ * `changed`: what git's status said, from a caller that has read it.
  */
-export function pathsSyncWouldCommit({ repoDir, contentRoot }: GitTarget): GitChangedPaths {
+export function pathsSyncWouldCommit(
+  { repoDir, contentRoot }: GitTarget,
+  changed: GitChangedPaths = tryListGitChangedPaths(repoDir),
+): GitChangedPaths {
   const managedRelativeRoot = contentRoot ? path.relative(repoDir, contentRoot).replaceAll(path.sep, "/") : "";
-  const changed = tryListGitChangedPaths(repoDir);
   if (!changed.ok) return changed;
   const inside =
     managedRelativeRoot && managedRelativeRoot !== ".." && !managedRelativeRoot.startsWith("../")
@@ -124,7 +127,13 @@ export function pathsSyncWouldCommit({ repoDir, contentRoot }: GitTarget): GitCh
           (changedPath) => changedPath === managedRelativeRoot || changedPath.startsWith(`${managedRelativeRoot}/`),
         )
       : changed.paths;
-  return { ...changed, paths: withoutIgnoredPaths(repoDir, withoutDirectories(repoDir, inside)) };
+  // Git names an untracked directory (a nested repository) with a `/` at its end, and no untracked file that is ignored.
+  const tracked = inside.filter((file) => !changed.untracked.has(file));
+  const held = new Set(withoutIgnoredPaths(repoDir, withoutDirectories(repoDir, tracked)));
+  return {
+    ...changed,
+    paths: inside.filter((file) => (changed.untracked.has(file) ? !file.endsWith("/") : held.has(file))),
+  };
 }
 
 /** Git lists a nested repository as a bare directory; it is not a file sync can publish, so it is left out. */
