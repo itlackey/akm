@@ -25,7 +25,6 @@
   import Field from "./ui/Field.svelte";
   import FormFooter from "./ui/FormFooter.svelte";
   import Notice from "./ui/Notice.svelte";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
 
   let {
     config,
@@ -118,7 +117,7 @@
 {:else if readiness === "broken"}<Notice tone="warn" title="Semantic search is not working">
     <p>Search still finds assets by their words. Check the model below, then refresh the index.</p>
     <div class="btn-row"><RefreshIndex {reload} /></div>
-    {#if index.semanticSearch?.reason}<TechnicalDetails text={index.semanticSearch.reason} />{/if}
+    {#if index.semanticSearch?.reason}<pre class="original">{index.semanticSearch.reason}</pre>{/if}
   </Notice>{/if}
 
 <form bind:this={form} novalidate onsubmit={save}>

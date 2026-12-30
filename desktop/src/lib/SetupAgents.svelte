@@ -12,7 +12,6 @@
   import SetupRow from "./SetupRow.svelte";
   import SetupStep from "./SetupStep.svelte";
   import AgentMark from "./ui/AgentMark.svelte";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import Loading from "./ui/Loading.svelte";
   import { plural } from "./format";
   import {
@@ -365,7 +364,7 @@
             {#if software.data?.host.consent}<p>
                 <a href={appHref("/settings/software")}>Choose how to install it in Software</a>
               </p>{/if}
-            {#if outcome.errorDetail}<TechnicalDetails text={outcome.errorDetail} />{/if}
+            {#if outcome.errorDetail}<pre class="original">{outcome.errorDetail}</pre>{/if}
           </div>
         {:else}<p class="result">
             <span class="ok" aria-hidden="true"><Icon name="check" /></span>

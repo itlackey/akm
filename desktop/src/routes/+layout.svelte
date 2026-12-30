@@ -24,9 +24,9 @@
   import { explain } from "../lib/messages";
   import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
   import { showToast } from "../lib/state/toasts.svelte";
-  import "@fontsource-variable/ibm-plex-sans/wght.css";
-  import "@fontsource-variable/ibm-plex-sans/wght-italic.css";
-  import "@fontsource/ibm-plex-mono/400.css";
+  import "@fontsource-variable/inter/opsz.css";
+  import "@fontsource-variable/inter/opsz-italic.css";
+  import "@fontsource-variable/jetbrains-mono/wght.css";
   import "../lib/ui/tokens.css";
   import "../lib/ui/base.css";
   import "../lib/ui/components.css";

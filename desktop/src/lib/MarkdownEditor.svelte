@@ -337,7 +337,7 @@
     flex-direction: column;
     padding-inline: var(--gutter);
     min-block-size: 320px;
-    line-height: var(--leading);
+    line-height: var(--leading-text);
   }
   /* The empty page under the text is aragonite's "Add a line below", so a click there starts a new line and does not write
      into the last block. */

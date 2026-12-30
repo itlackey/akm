@@ -5,6 +5,8 @@
     "": {
       "name": "akm-desktop",
       "dependencies": {
+        "@fontsource-variable/inter": "6.0.1",
+        "@fontsource-variable/jetbrains-mono": "6.0.1",
         "akm-cli": "file:.core",
         "electron-updater": "6.8.12",
         "three": "0.188.0",
@@ -12,8 +14,6 @@
       "devDependencies": {
         "@axe-core/playwright": "4.14.1",
         "@electron/packager": "20.3.1",
-        "@fontsource-variable/ibm-plex-sans": "6.0.1",
-        "@fontsource/ibm-plex-mono": "6.0.1",
         "@playwright/test": "1.66.1",
         "@sveltejs/adapter-node": "6.0.8",
         "@sveltejs/kit": "3.6.0",
@@ -104,9 +104,9 @@
 
     "@electron/windows-sign": ["@electron/windows-sign@2.1.0", "", { "dependencies": { "debug": "^4.3.4", "graceful-fs": "^4.2.11", "postject": "^1.0.0-alpha.6" }, "bin": { "electron-windows-sign": "bin/electron-windows-sign.mjs" } }, "sha512-hyRE175pWNxU3R0k7B7Zwm4KpSgK/Ql+7yqUPRfnYc9K06uVPJDLvXH6oXpl/RAKbLu0Y114xuH6BdjDhF/pKA=="],
 
-    "@fontsource-variable/ibm-plex-sans": ["@fontsource-variable/ibm-plex-sans@6.0.1", "", {}, "sha512-1JKylNcfUTqACAuvHqRrbdDrBOzDWximB7Ja8hkjTccIbOTi71I98LIet5qVmV0UO7HZ7D3r+lc7Yyy+Wo0WCQ=="],
+    "@fontsource-variable/inter": ["@fontsource-variable/inter@6.0.1", "", {}, "sha512-VFakf7imBMTVCdtuReS2pq/Bg7oD+aN6iEl50LgA9Xtw8+IiI94JDRfTNhzbtSrOB5a30GddSB0xLOxqvaa8Hw=="],
 
-    "@fontsource/ibm-plex-mono": ["@fontsource/ibm-plex-mono@6.0.1", "", {}, "sha512-toZqdB27XPNgxVFgI9Tb+plJW+bYpppIKFObbFZCG31Vf5RC3e5xvRK1n7vxTTVGf3Z7qfHvFmTZ/GaawWpY5w=="],
+    "@fontsource-variable/jetbrains-mono": ["@fontsource-variable/jetbrains-mono@6.0.1", "", {}, "sha512-pEUszzkFWBr/FrxImOcZTdfCiTFD1iZZzgQUfz78UpTJdCBpvJvixxseHjzBzlwPRW31JtKlJ8xT7jCurnUqOg=="],
 
     "@huggingface/tokenizers": ["@huggingface/tokenizers@0.1.3", "", {}, "sha512-8rF/RRT10u+kn7YuUbUg0OF30K8rjTc78aHpxT+qJ1uWSqxT1MHi8+9ltwYfkFYJzT/oS+qw3JVfHtNMGAdqyA=="],
 

@@ -76,7 +76,7 @@
     /* What a section's tabs take, for a view that fills the rest of the window. */
     --frame-h: calc(var(--topbar-h) + var(--tabs-h) + var(--space-5));
     --form-max: 45rem;
-    --text-max: 44rem;
+    --text-max: 46rem;
     /* Buttons, inputs and selects have one height; those in tables and toolbars have the small one.
        On a phone all of them are as high as a thumb needs. */
     --control-height: 2.5rem;
@@ -101,7 +101,8 @@
     --text-title: 1.375rem;
     --text-stat: 2rem;
     --leading: 1.5;
-    --leading-tight: 1.25;
+    --leading-text: 1.65;
+    --leading-tight: 1.3;
     --tracking-snug: -0.02em;
     --weight-medium: 500;
     --weight-strong: 600;
@@ -119,8 +120,8 @@
     --focus-ring: 2px solid var(--link);
     --focus-offset: 2px;
     --focus-halo: 0 0 0 3px color-mix(in srgb, var(--link) 30%, transparent);
-    --font: "IBM Plex Sans Variable", system-ui, sans-serif;
-    --mono: "IBM Plex Mono", ui-monospace, monospace;
+    --font: "Inter Variable", system-ui, sans-serif;
+    --mono: "JetBrains Mono Variable", ui-monospace, monospace;
   }
 
   #akm-web[data-theme="light"] {

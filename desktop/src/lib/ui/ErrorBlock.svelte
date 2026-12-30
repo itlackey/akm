@@ -8,7 +8,6 @@
   import type { Snippet } from "svelte";
   import { appHref } from "../client";
   import { explain } from "../messages";
-  import TechnicalDetails from "./TechnicalDetails.svelte";
 
   let {
     title,
@@ -35,7 +34,7 @@
       {#if retry}<button type="button" class="btn-secondary" onclick={retry}>Try again</button
         >{/if}{#if children}{@render children()}{:else if said.href}<a href={appHref(said.href)}>{said.action}</a>{/if}
     </div>{/if}
-  {#if said.original}<TechnicalDetails text={said.original} />{/if}
+  {#if said.original}<pre class="original">{said.original}</pre>{/if}
 </div>
 
 <style>

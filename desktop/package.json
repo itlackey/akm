@@ -29,6 +29,8 @@
     "format": "prettier --write \"src/**/*.svelte\""
   },
   "dependencies": {
+    "@fontsource-variable/inter": "6.0.1",
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
     "akm-cli": "file:.core",
     "electron-updater": "6.8.12",
     "three": "0.188.0"
@@ -36,8 +38,6 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@electron/packager": "20.3.1",
-    "@fontsource-variable/ibm-plex-sans": "6.0.1",
-    "@fontsource/ibm-plex-mono": "6.0.1",
     "@playwright/test": "1.66.1",
     "@sveltejs/adapter-node": "6.0.8",
     "@sveltejs/kit": "3.6.0",

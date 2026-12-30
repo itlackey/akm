@@ -4,7 +4,7 @@
 
 /**
  * AKM Desktop's words for what akm says to a terminal: the one place that turns an error or a tip into a sentence for a
- * person and, where there is one, the place to go next. akm's own text goes under "Technical details". A message that is
+ * person and, where there is one, the place to go next. akm's own text stands under it, quietly. A message that is
  * not here is shown as akm wrote it.
  */
 export type Said = {

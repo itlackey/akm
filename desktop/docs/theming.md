@@ -18,7 +18,7 @@ An app sets the tokens it wants with its own CSS on `#akm-web`, added to the UI'
   --accent: light-dark(#0a7f5a, #5fd3a6);
   --accent-hover: light-dark(#086848, #86e0bd);
   --link: light-dark(#086848, #86e0bd);
-  --font: "Inter", system-ui, sans-serif;
+  --font: "Atkinson Hyperlegible", system-ui, sans-serif;
   --radius: 4px;
   --radius-small: 4px;
 }
@@ -146,7 +146,7 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--page-inset` | From the window to the left edge of every page | `var(--space-6)`; `var(--space-5)` at 80rem and below; `var(--space-4)` below 48rem | same |
 | `--frame-h` | What stands above a view: bar, tabs and page padding. A pane of a whole-window page is `calc(100dvh - var(--frame-h))` tall | `calc(var(--topbar-h) + var(--tabs-h) + var(--space-5))` | same |
 | `--form-max` | Widest a form or a page of facts grows | `45rem` | same |
-| `--text-max` | Widest the lines of a document grow | `44rem` | same |
+| `--text-max` | Widest the lines of a document grow | `46rem` | same |
 | `--control-height` | Buttons, inputs, selects | `2.5rem`; `2.75rem` below 48rem | same |
 | `--control-height-small` | Buttons and selects in tables and toolbars | `2rem`; `2.75rem` below 48rem | same |
 | `--space-1` | Spacing scale | `4px` | same |
@@ -167,8 +167,9 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--text-l` | Section headings (h2) | `1.125rem` | same |
 | `--text-title` | Page titles (h1) | `1.375rem` | same |
 | `--text-stat` | The one big number of a page | `2rem` | same |
-| `--leading` | Line height of text | `1.5` | same |
-| `--leading-tight` | Line height of headings | `1.25` | same |
+| `--leading` | Line height of the interface | `1.5` | same |
+| `--leading-text` | Line height of a document | `1.65` | same |
+| `--leading-tight` | Line height of headings | `1.3` | same |
 | `--tracking-snug` | Letter spacing of headings | `-0.02em` | same |
 | `--weight-medium` | Field labels, buttons, the names of things | `500` | same |
 | `--weight-strong` | Headings and strong text | `600` | same |
@@ -182,5 +183,5 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--focus-ring` | Keyboard focus outline | `2px solid var(--link)` | same |
 | `--focus-offset` | Gap between a control and its focus outline | `2px` | same |
 | `--focus-halo` | Keyboard focus on text fields | `0 0 0 3px color-mix(in srgb, var(--link) 30%, transparent)` | same |
-| `--font` | Interface font | `"IBM Plex Sans Variable", system-ui, sans-serif` | same |
-| `--mono` | Code, paths and IDs | `"IBM Plex Mono", ui-monospace, monospace` | same |
+| `--font` | Interface font | `"Inter Variable", system-ui, sans-serif` | same |
+| `--mono` | Code, paths and IDs | `"JetBrains Mono Variable", ui-monospace, monospace` | same |

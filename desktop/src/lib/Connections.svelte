@@ -21,7 +21,6 @@
   import { formSource } from "./ui/form-source.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import { learningSettings } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
   import {
@@ -215,7 +214,7 @@
       {:else if row && config?.connectionWarnings?.[row.name]}
         <PageHeader level={2} title={row.name} crumbs={all} />
         <Notice tone="warn" title="akm cannot use this connection"><p>{config.connectionWarnings[row.name]}</p></Notice>
-        <TechnicalDetails text={row.inherited ? inheritedFrom(row) : config.path} />
+        <pre class="original">{row.inherited ? inheritedFrom(row) : config.path}</pre>
       {:else if row}
         <PageHeader level={2} title={row.name} crumbs={all}>
           {#snippet actions()}

@@ -10,7 +10,6 @@
   import { explain } from "./messages";
   import { pushCommits } from "./push";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   let {
     bundle,
     error,
@@ -54,5 +53,5 @@
 >
   <!-- Made anew for each answer, so that the same one is read out again. -->
   {#key failure}<p role="alert">{said.message}</p>{/key}
-  {#if said.original}<TechnicalDetails text={said.original} />{/if}
+  {#if said.original}<pre class="original">{said.original}</pre>{/if}
 </ConfirmDialog>

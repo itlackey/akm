@@ -252,6 +252,16 @@
     margin-block-start: 0;
   }
 
+  /* What akm or the system wrote, under Desktop's own sentence. In the open, and quiet: nothing is folded away. */
+  pre.original {
+    max-block-size: 12rem;
+    margin: var(--space-1) 0 0;
+    overflow: auto;
+    color: var(--muted);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .notice-ok {
     background: var(--ok-bg);
   }
@@ -510,6 +520,7 @@
   .md {
     overflow-wrap: anywhere;
     font-size: var(--text-m);
+    line-height: var(--leading-text);
     & :is(h1, h2, h3, h4, h5, h6) {
       margin: 0;
       padding-block: var(--space-3) var(--space-2);

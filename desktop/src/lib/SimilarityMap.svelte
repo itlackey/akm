@@ -16,7 +16,6 @@
   // be turned.
   import Icon from "./Icon.svelte";
   import Notice from "./ui/Notice.svelte";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import { LEVEL_STYLES } from "./link-levels";
   import { untrack, type Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
@@ -994,7 +993,7 @@
 >
   {#if failed}<Notice tone="warn" title="This drawing could not start">
       <p>It needs WebGL, which this window does not have. Choose another drawing.</p>
-      <TechnicalDetails text={failed} />
+      <pre class="original">{failed}</pre>
     </Notice>{/if}
   {#snippet name(g: Group)}{g.label}{#if groupFigure(g)}<span>{groupFigure(g)}</span>{/if}{/snippet}
   {#each failed ? [] : groups as g (g.key)}

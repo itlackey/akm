@@ -17,7 +17,6 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import Time from "./ui/Time.svelte";
 
   let { query, onload }: { query: URLSearchParams; onload: () => void } = $props();
@@ -130,7 +129,7 @@
                 </li>{/each}
             </ul>
           </details>{/each}
-        <TechnicalDetails text={technical.join("\n")} />
+        <pre class="original">{technical.join("\n")}</pre>
       </section>
     </div>
   {/if}

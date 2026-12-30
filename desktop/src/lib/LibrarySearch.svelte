@@ -19,7 +19,6 @@
   import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import { rowLinks } from "./ui/row-links";
   let {
     search,
@@ -253,7 +252,7 @@
       The search index is not complete or not up to date, so an asset can be missing here.
       <a href={appHref("/settings/bundles")}>Open Bundles</a>
     </p>
-    <TechnicalDetails text={search.warnings.join("\n")} />
+    <pre class="original">{search.warnings.join("\n")}</pre>
   </Notice>{/if}
 <section aria-label="Search results" aria-busy={search.loading} tabindex="-1" bind:this={list}>
   {#if search.error}<ErrorBlock title="The search did not work" error={search.error} retry={() => search.load()} />

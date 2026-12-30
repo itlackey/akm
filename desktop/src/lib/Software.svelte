@@ -152,7 +152,7 @@
                 <a href={releases}>Check the releases page</a>{/if}
             </p>
           </div>
-          {#if update?.state === "error" && update.error}<TechnicalDetails text={update.error} />{/if}
+          {#if update?.state === "error" && update.error}<pre class="original">{update.error}</pre>{/if}
         </section>
         {#if data.desktop.menu?.supported}
           <section class="program" aria-labelledby="desktop-menu">
@@ -238,7 +238,7 @@
             </div>
           </div>
           {#if data.host.error}<p class="notice notice-warn" role="alert">{data.host.error}</p>
-            {#if data.host.errorDetail}<TechnicalDetails text={data.host.errorDetail} />{/if}{/if}
+            {#if data.host.errorDetail}<pre class="original">{data.host.errorDetail}</pre>{/if}{/if}
           {#if data.host.cli?.installed && !data.host.cli.runnable && !data.host.cliManaged}<p
               class="notice notice-warn"
             >
@@ -322,7 +322,7 @@
                     {#if plan && planned}{planText(plan)}{/if}
                   </p>
                   {#if harness.plugin?.note}<p class="field-hint">{harness.plugin.note}</p>{/if}
-                  {#if harness.plugin?.detail}<TechnicalDetails text={harness.plugin.detail} />{/if}
+                  {#if harness.plugin?.detail}<pre class="original">{harness.plugin.detail}</pre>{/if}
                 </div>
                 <div class="btn-row">
                   {#if harness.plugin?.state === "missing"}<button

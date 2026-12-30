@@ -15,7 +15,6 @@
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import { number, plural } from "./format";
   import {
     assetCounts,
@@ -103,7 +102,7 @@
     </Notice>{/if}
   {#if saves?.name && saves.writeBlocker !== null}<Notice tone="warn" title="Nothing new can be saved for this project">
       <p>The bundle {saves.name} does not accept changes. Choose another one under “Save new content in”.</p>
-      <TechnicalDetails text={saves.writeBlocker} />
+      <pre class="original">{saves.writeBlocker}</pre>
     </Notice>{/if}
   {#if error}<ErrorBlock title="The bundles of this project could not load" {error} retry={load} />{/if}
   {@render form(about)}

@@ -11,7 +11,6 @@
   import { lastRun, readHealth } from "./state/health.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Notice from "./ui/Notice.svelte";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import Time from "./ui/Time.svelte";
 
   let { row }: { row: ConnectionRow } = $props();
@@ -57,7 +56,7 @@
     {error}
     retry={check}
   />{:else if answer && !answer.reachable && !checking}
-  <TechnicalDetails text={answer.error} />{/if}
+  <pre class="original">{answer.error}</pre>{/if}
 
 <style>
   .check {
