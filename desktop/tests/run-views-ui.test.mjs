@@ -184,7 +184,9 @@ test("the list of runs: filters in the address, more on request, and Back to the
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  const at = (index) => new Date(Date.now() - (index + 1) * 60_000).toISOString();
+  // A run keeps its start time, which tells it from the others, each time the list is read.
+  const now = Date.now();
+  const at = (index) => new Date(now - (index + 1) * 60_000).toISOString();
   await page.route("**/api/tasks/runs*", async (route) => {
     const response = await route.fetch();
     const body = await response.json();

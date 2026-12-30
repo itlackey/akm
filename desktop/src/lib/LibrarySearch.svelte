@@ -158,7 +158,9 @@
   async function showMore(limit: number) {
     const before = hits.length;
     await navigate(href({ limit: String(limit) }), true);
-    // The button goes when everything is listed, and focus moves on to the first asset it brought.
+    // The button goes when everything is listed, and focus moves on to the first asset it brought. The page opens before
+    // a slow answer is there.
+    await results.shown();
     await tick();
     if (document.activeElement === document.body)
       list?.querySelectorAll<HTMLElement>(".library-hit-content")[before]?.focus();
