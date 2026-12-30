@@ -8,6 +8,7 @@
  *
  * FTS5 before SQLite 3.54.0 leaves a deleted row in the totals of a contentless table, so there akm writes the
  * content-bearing layout, whose totals every SQLite keeps. An edit then writes the row of its own file with each of them.
+ * akms with different SQLites share one index: neither rebuilds the other's table, and one that spoils its totals says so.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -17,6 +18,11 @@ import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { type Database, openDatabase } from "../../../src/storage/database";
 import { isContentlessFtsDdl, readTableSql } from "../../../src/storage/repositories/index-entry-schema";
+import {
+  rebuildFts,
+  rebuildFtsIfTotalsStale,
+  replaceFtsEntry,
+} from "../../../src/storage/repositories/index-fts-repository";
 import { ensureSchema } from "../../../src/storage/repositories/index-schema";
 import { recordSql } from "../../_helpers/db-reads";
 import { indexWrittenAssets } from "../../_helpers/index-written-files";
@@ -59,11 +65,33 @@ function linkedTo(version: string, db: Database): Database {
   });
 }
 
-/** Open the index for writing as akm does, with a SQLite of `version`. */
-function openWith(version: string): void {
-  const db = openDatabase(getDbPath());
+/** Open the index for writing as akm does with a SQLite of `version`, and `run` what it does there. */
+function openWith(version: string, run: (db: Database) => void = () => {}): void {
+  const real = openDatabase(getDbPath());
   try {
-    ensureSchema(linkedTo(version, db));
+    const db = linkedTo(version, real);
+    ensureSchema(db);
+    run(db);
+  } finally {
+    real.close();
+  }
+}
+
+/** The content-bearing table an older SQLite writes. */
+const writeAnew = (): void => openWith("3.51.0", rebuildFts);
+
+/** Writes the row of one entry again, as a save of its file does. */
+function saveAgain(db: Database): void {
+  const { id, document_json } = db
+    .prepare<{ id: number; document_json: string }>("SELECT id, document_json FROM entries LIMIT 1")
+    .get() as { id: number; document_json: string };
+  replaceFtsEntry(db, id, JSON.parse(document_json));
+}
+
+function marked(): boolean {
+  const db = openDatabase(getDbPath(), { readonly: true });
+  try {
+    return db.prepare("SELECT 1 FROM index_meta WHERE key = 'ftsTotalsStale'").get() != null;
   } finally {
     db.close();
   }
@@ -176,16 +204,37 @@ describe("the BM25 totals of entries_fts", () => {
     expectSameScores(scores(), await freshScores());
   });
 
-  test("an older SQLite gets a table whose totals it keeps, once, and an edit there writes one row too", async () => {
+  test("opening the index leaves either layout, whichever SQLite opens it", async () => {
+    await index();
+    const layout = contentless();
+    for (const version of ["3.51.0", "3.54.1"]) openWith(version);
+    expect(contentless()).toBe(layout);
+    writeAnew();
+    for (const version of ["3.51.0", "3.54.1"]) openWith(version);
+    expect(contentless()).toBe(false);
+  });
+
+  test("a row an older SQLite takes out of a contentless table is put right by the next `akm index`, once", async () => {
+    await index();
+    // This run's SQLite may be an older one, whose table is not contentless.
+    openWith("3.54.1", rebuildFts);
+    openWith("3.54.1", saveAgain);
+    expect(marked()).toBe(false);
+    openWith("3.51.0", saveAgain);
+    expect(marked()).toBe(true);
+
+    openWith("3.51.0", (db) => expect(rebuildFtsIfTotalsStale(db)).toBe(true));
+    expect(contentless()).toBe(false);
+    openWith("3.51.0", saveAgain);
+    expect(marked()).toBe(false);
+    openWith("3.51.0", (db) => expect(rebuildFtsIfTotalsStale(db)).toBe(false));
+  });
+
+  test("an edit writes one row in the layout of an older SQLite too, and scores like a fresh index", async () => {
     await index();
     const fresh = scores();
-    openWith("3.51.0");
-    expect(contentless()).toBe(false);
+    writeAnew();
     expectSameScores(scores(), fresh);
-
-    // A SQLite that would write it contentless leaves it: two akms on one machine do not undo each other's.
-    openWith("3.54.1");
-    expect(contentless()).toBe(false);
     writeNote(7, "Words added to one note.");
     expect(await rowsWritten()).toBe(1);
     change();
@@ -198,7 +247,7 @@ describe("the BM25 totals of entries_fts", () => {
   test("`akm index --full` writes the rows once, in the layout that suits the SQLite it runs on", async () => {
     expect(await rowsWritten()).toBe(30);
     const layout = contentless();
-    openWith("3.51.0");
+    writeAnew();
     writeNote(3, "Words added to one note.");
     expect(await rowsWritten({ full: true })).toBe(30);
     expect(contentless()).toBe(layout);
@@ -232,10 +281,10 @@ describe("the BM25 totals of entries_fts", () => {
     expectSameScores(scores(), await freshScores());
   });
 
-  test("totals an earlier akm left too high are put right when the index is next opened for writing", async () => {
+  test("totals an older SQLite left too high are put right by the next `akm index`", async () => {
     await index();
     const before = scores();
-    // The totals an older SQLite left count a row that is no longer there; akm then set this mark.
+    // The totals count a row that is no longer there, and akm set this mark when it was taken out.
     const db = openDatabase(getDbPath());
     db.exec("INSERT INTO entries_fts (rowid, content) VALUES (1000, 'a replaced row of six words')");
     db.exec("INSERT INTO index_meta (key, value) VALUES ('ftsTotalsStale', '1')");

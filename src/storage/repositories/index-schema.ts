@@ -32,15 +32,15 @@ import {
   CANONICAL_ENTRY_SCHEMA_SQL,
   CANONICAL_INDEX_DB_VERSION,
   isContentlessFtsDdl,
-  keepsContentlessTotals,
   missingEntryColumns,
   readTableSql,
   retiredEntryColumns,
+  supportsContentlessDelete,
   tableExists,
 } from "./index-entry-schema";
 import { rebuildFts } from "./index-fts-repository";
 import { rebuildAllEntryLinks } from "./index-links-repository";
-import { deleteMeta, getMeta, setMeta } from "./index-meta-repository";
+import { getMeta, setMeta } from "./index-meta-repository";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -175,35 +175,26 @@ function replaceSearchTextWithHash(db: Database): void {
 /** The layout from which akm writes `entries_fts` contentless, without a second copy of the text. */
 const CONTENTLESS_LAYOUT = 24;
 
-/** `index_meta` key an earlier 0.10 set when a SQLite before 3.54 had left deleted rows in the totals of `entries_fts`. */
-const FTS_TOTALS_STALE_META = "ftsTotalsStale";
-
 /**
- * Rebuild `entries_fts` from `entries` when it is missing, is a contentless one whose totals the linked SQLite does not
- * keep ({@link keepsContentlessTotals}) or an earlier one left wrong, or is from before akm wrote it contentless. A
- * content-bearing table is otherwise left as it is, whichever SQLite opens it: every one of them keeps it up to date, so
- * two akms with different SQLites (Desktop's and a macOS Bun's) do not each rebuild the other's; `akm index --full`
- * writes the layout that suits the SQLite it runs on. One transaction: a crash mid-rebuild leaves the old table in place
- * and the next writable open retries.
+ * Rebuild `entries_fts` from `entries` when it is missing, is one the linked SQLite cannot write to, or is from before
+ * akm wrote it contentless (the one-time v23→v24 migration). Either layout is otherwise left as it is: akms with
+ * different SQLites, or an older akm, share the index, and none of them should rebuild the table on every open only to
+ * have it the other way. `akm index` puts right what an older SQLite leaves wrong in a contentless one
+ * (`rebuildFtsIfTotalsStale`). One transaction: a crash mid-rebuild leaves the old table in place and the next writable
+ * open retries.
  */
 function ensureFtsLayout(db: Database, storedVersion: number): void {
   const sql = readTableSql(db, "entries_fts");
-  const contentless = keepsContentlessTotals(db);
-  const stale = getMeta(db, FTS_TOTALS_STALE_META) !== undefined;
-  const current = isContentlessFtsDdl(sql)
-    ? contentless && !stale
-    : sql !== null && (!contentless || storedVersion >= CONTENTLESS_LAYOUT);
-  if (!current) {
-    const entryCount = Number((db.prepare("SELECT COUNT(*) AS n FROM entries").get() as { n: number }).n);
-    if (entryCount > 0) {
-      warn(
-        `Rebuilding the full-text index for ${entryCount} entr${entryCount === 1 ? "y" : "ies"} ` +
-          "(embeddings, utility scores, and the LLM enrichment cache are kept).",
-      );
-    }
-    rebuildFts(db);
+  if (sql !== null && (isContentlessFtsDdl(sql) ? supportsContentlessDelete(db) : storedVersion >= CONTENTLESS_LAYOUT))
+    return;
+  const entryCount = Number((db.prepare("SELECT COUNT(*) AS n FROM entries").get() as { n: number }).n);
+  if (entryCount > 0) {
+    warn(
+      `Rebuilding the full-text index for ${entryCount} entr${entryCount === 1 ? "y" : "ies"} ` +
+        "(embeddings, utility scores, and the LLM enrichment cache are kept).",
+    );
   }
-  if (stale) deleteMeta(db, FTS_TOTALS_STALE_META);
+  rebuildFts(db);
 }
 
 /**

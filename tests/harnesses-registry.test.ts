@@ -22,7 +22,7 @@ import {
   HARNESS_REGISTRY,
   SESSION_LOG_HARNESSES,
 } from "../src/integrations/harnesses";
-import { VALID_HARNESS_IDS } from "../src/integrations/harnesses/ids";
+import { SHIPPED_HARNESS_MODELS, VALID_HARNESS_IDS } from "../src/integrations/harnesses/ids";
 
 const HARNESS_DIR = path.resolve(import.meta.dir, "..", "src", "integrations", "harnesses");
 
@@ -108,6 +108,14 @@ describe("derived lists", () => {
 
   it("HARNESS_NATIVE_AGENT_IDS = harnesses that run a named agent of their own", () => {
     expect([...HARNESS_NATIVE_AGENT_IDS].sort()).toEqual(["claude", "opencode"]);
+  });
+});
+
+describe("shipped models", () => {
+  it("are the ones the config reads, which loads no harness", () => {
+    expect(HARNESS_REGISTRY.map(({ models }) => models)).toEqual(
+      VALID_HARNESS_IDS.map((id) => SHIPPED_HARNESS_MODELS[id]),
+    );
   });
 });
 

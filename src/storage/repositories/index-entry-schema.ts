@@ -80,7 +80,7 @@ export const CANONICAL_ENTRY_SCHEMA_SQL = `
 // they stay declared so the insert statements and the readers'
 // `COALESCE(f.entry_id, f.rowid)` joins are valid against both this layout
 // and the content-bearing one, which older releases wrote and which a SQLite
-// before 3.54 gets ({@link keepsContentlessTotals}).
+// before 3.54 writes ({@link keepsContentlessTotals}).
 const CONTENTLESS_OPTIONS = "content='', contentless_delete=1,";
 
 export function entriesFtsDdl(contentless: boolean): string {
@@ -91,18 +91,27 @@ export function entriesFtsDdl(contentless: boolean): string {
   );`;
 }
 
+/** Whether the linked SQLite is release 3.`minor` or later. */
+function sqliteIsAtLeast(db: EntrySchemaInspectionDatabase, minor: number): boolean {
+  const version = (db.prepare("SELECT sqlite_version() AS version").get() as { version: string }).version;
+  const [major = 0, linked = 0] = version.split(".").map(Number);
+  return major > 3 || (major === 3 && linked >= minor);
+}
+
+/** Whether the linked SQLite's FTS5 can open and delete from a contentless table (`contentless_delete`, 3.43). */
+export function supportsContentlessDelete(db: EntrySchemaInspectionDatabase): boolean {
+  return sqliteIsAtLeast(db, 43);
+}
+
 /**
  * Whether the linked SQLite's FTS5 takes a row it deletes from a contentless table out of the table's BM25 totals (its
  * row count, and the token counts the average document length comes from): 3.54.0 and later. An earlier one leaves the
- * row in them, so an updated index would score differently from a fresh one (#1048), and before 3.43 it deletes from no
- * such table. It gets the content-bearing layout, whose totals every SQLite keeps, at the cost of a second copy of the
- * text. The SQLite akm installs for Node is new enough, and Bun's from 1.4.5, except on macOS, where Bun loads the
- * system's library.
+ * row in them, so an updated index would score differently from a fresh one (#1048). The table it writes is the
+ * content-bearing one, whose totals every SQLite keeps, at the cost of a second copy of the text. The SQLite akm
+ * installs for Node is new enough, and Bun's from 1.4.5, except on macOS, where Bun loads the system's library.
  */
 export function keepsContentlessTotals(db: EntrySchemaInspectionDatabase): boolean {
-  const version = (db.prepare("SELECT sqlite_version() AS version").get() as { version: string }).version;
-  const [major = 0, minor = 0] = version.split(".").map(Number);
-  return major > 3 || (major === 3 && minor >= 54);
+  return sqliteIsAtLeast(db, 54);
 }
 
 /** Minimal read-only statement surface shared by bun:sqlite and AKM's runtime-neutral handle. */

@@ -21,17 +21,34 @@ import { splitMarkdownFragments } from "../../core/asset/markdown-fragments";
 import { warn } from "../../core/warn";
 import { ftsOrMatch, ftsQueryTokens } from "../../indexer/search/fts-query";
 import { buildSearchFields } from "../../indexer/search/search-fields";
-import type { Database, SqlValue } from "../database";
-import { entriesFtsDdl, keepsContentlessTotals, tableExists } from "./index-entry-schema";
+import type { Database, RunResult, SqlValue } from "../database";
+import {
+  entriesFtsDdl,
+  isContentlessFtsDdl,
+  keepsContentlessTotals,
+  readTableSql,
+  tableExists,
+} from "./index-entry-schema";
 import type { CandidateFilter } from "./index-entry-types";
+import { deleteMeta, getMeta } from "./index-meta-repository";
 import { SQLITE_CHUNK_SIZE } from "./index-sql";
 
 // `entries_fts.rowid = entries.id`, so a per-entry delete is a rowid lookup.
 const INSERT_FTS_SQL =
   "INSERT INTO entries_fts (rowid, entry_id, name, description, tags, hints, content) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
+/**
+ * `index_meta` key set when a SQLite before 3.54 took a row out of a contentless `entries_fts`, whose BM25 totals then
+ * still count it. Such a table comes from an akm with a newer SQLite, or from an akm that wrote no other. No command
+ * recomputes the totals, so the next `akm index`, under any SQLite, writes the table anew
+ * ({@link rebuildFtsIfTotalsStale}): with the older SQLite as the layout that needs none of this, so once.
+ */
+const FTS_TOTALS_STALE_META = "ftsTotalsStale";
+
 interface FtsMutationStatements {
   deleteOne: ReturnType<Database["prepare"]>;
+  /** Absent where a deleted row leaves the totals. */
+  markTotalsStale: ReturnType<Database["prepare"]> | undefined;
   insert: ReturnType<Database["prepare"]>;
   upsertFragmentSource: ReturnType<Database["prepare"]>;
   deleteFragmentSource: ReturnType<Database["prepare"]>;
@@ -44,6 +61,10 @@ function getFtsMutationStatements(db: Database): FtsMutationStatements {
   if (existing) return existing;
   const statements = {
     deleteOne: db.prepare("DELETE FROM entries_fts WHERE rowid = ?"),
+    markTotalsStale:
+      keepsContentlessTotals(db) || !isContentlessFtsDdl(readTableSql(db, "entries_fts"))
+        ? undefined
+        : db.prepare(`INSERT OR IGNORE INTO index_meta (key, value) VALUES ('${FTS_TOTALS_STALE_META}', '1')`),
     insert: db.prepare(INSERT_FTS_SQL),
     upsertFragmentSource: db.prepare(
       "INSERT INTO entry_fragments (entry_id, safe_markdown) VALUES (?, ?) ON CONFLICT(entry_id) DO UPDATE SET safe_markdown = excluded.safe_markdown",
@@ -52,6 +73,10 @@ function getFtsMutationStatements(db: Database): FtsMutationStatements {
   };
   ftsMutationStatementsByDb.set(db, statements);
   return statements;
+}
+
+function noteRemoval(statements: FtsMutationStatements, removed: RunResult): void {
+  if (removed.changes > 0) statements.markTotalsStale?.run();
 }
 
 /**
@@ -66,7 +91,7 @@ export function replaceFtsEntry(
 ): void {
   const fields = buildSearchFields(entry);
   const statements = getFtsMutationStatements(db);
-  statements.deleteOne.run(entryId);
+  noteRemoval(statements, statements.deleteOne.run(entryId));
   statements.insert.run(entryId, entryId, fields.name, fields.description, fields.tags, fields.hints, fields.content);
   if (fragmentContent === undefined) {
     // Metadata-only re-upserts and re-keys deserialize the public document
@@ -83,7 +108,10 @@ export function deleteFtsEntries(db: Database, entryIds: readonly number[]): voi
   for (let i = 0; i < entryIds.length; i += SQLITE_CHUNK_SIZE) {
     const chunk = entryIds.slice(i, i + SQLITE_CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(",");
-    db.prepare(`DELETE FROM entries_fts WHERE rowid IN (${placeholders})`).run(...chunk);
+    noteRemoval(
+      getFtsMutationStatements(db),
+      db.prepare(`DELETE FROM entries_fts WHERE rowid IN (${placeholders})`).run(...chunk),
+    );
     db.prepare(`DELETE FROM entry_fragments WHERE entry_id IN (${placeholders})`).run(...chunk);
   }
 }
@@ -234,6 +262,16 @@ export function rebuildFts(db: Database): void {
 export function emptyFts(db: Database): void {
   db.exec("DROP TABLE IF EXISTS entries_fts");
   db.exec(entriesFtsDdl(keepsContentlessTotals(db)));
+  deleteMeta(db, FTS_TOTALS_STALE_META);
+  // Whether a removal is noted follows from the layout.
+  ftsMutationStatementsByDb.delete(db);
+}
+
+/** Write `entries_fts` anew when a removal left its BM25 totals wrong ({@link FTS_TOTALS_STALE_META}). Returns whether it did. */
+export function rebuildFtsIfTotalsStale(db: Database): boolean {
+  if (getMeta(db, FTS_TOTALS_STALE_META) === undefined) return false;
+  rebuildFts(db);
+  return true;
 }
 
 /** Write the `entries_fts` row of every entry that has none, inside the caller's transaction. */

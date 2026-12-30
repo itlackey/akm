@@ -72,7 +72,9 @@ Vector search is an exact scan of `embeddings` (`src/storage/repositories/index-
 
 `key` TEXT PRIMARY KEY, `value` TEXT NOT NULL. Keys: `version`, `builtAt`,
 vectors were made under), `hasEmbeddings` (`"0"` or `"1"`), `semanticSearch` (what the
-last `akm index` found about semantic search; `akm doctor` reads it), and `vacuumPending`.
+last `akm index` found about semantic search; `akm doctor` reads it), `vacuumPending`,
+and `ftsTotalsStale` (set when a SQLite before 3.54 removed a row from a contentless
+`entries_fts`; cleared when `akm index` rebuilds that table).
 
 #### `entries`
 
@@ -102,8 +104,10 @@ Columns `entry_id` (UNINDEXED), `name`, `description`, `tags`, `hints`,
 Before SQLite 3.54.0, FTS5 leaves a deleted row in the BM25 totals of a contentless
 table, so there akm writes the content-bearing layout, which holds a second copy of the
 text and keeps its totals under every SQLite. akm installs a newer SQLite for Node, and
-Bun has one from 1.4.5; on macOS Bun loads the system's. Readers handle both layouts, and
-a newer SQLite leaves a content-bearing table as it is until `akm index --full`.
+Bun has one from 1.4.5; on macOS Bun loads the system's. akms that share the index leave
+each other's layout as it is, and `akm index --full` writes the one that suits its own
+SQLite. When an older SQLite removes a row from a contentless table, it sets
+`index_meta.ftsTotalsStale`, and the next `akm index` writes the table anew.
 
 #### `entry_fragments`
 

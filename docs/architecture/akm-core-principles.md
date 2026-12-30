@@ -73,7 +73,8 @@ where, or under what file name: a new storage mechanism is one adapter class and
 no change elsewhere. Access outside it fails `bun run lint`.
 Every agent harness registers once in `HARNESS_REGISTRY`
 (`src/integrations/harnesses/index.ts`) and core imports the registry, not
-a harness. Runtime-specific APIs (`bun:sqlite`, `Bun.*`) are reached only
+a harness. What reading the config needs, the ids and the shipped models, is in
+`ids.ts` beside it, which loads no harness. Runtime-specific APIs (`bun:sqlite`, `Bun.*`) are reached only
 through `src/storage/database.ts` and `src/runtime.ts`.
 
 Report facts from the component that owns them. A valid decision deferred by a
