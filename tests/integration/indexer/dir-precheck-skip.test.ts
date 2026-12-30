@@ -50,15 +50,28 @@ async function indexWithDrainObserver(): Promise<{
   return { drainedDirs, result };
 }
 
-/** Index once, and which files of `dir` were read for it. */
-async function indexRecordingReads(dir: string) {
-  const spy = spyOn(fs, "readFileSync");
+/**
+ * Index once, and what it took: the files of `dir` that were read, how often they were looked at, how many stored
+ * documents were parsed, and how often the recorded stats of a directory were.
+ */
+async function indexCounting(dir: string) {
+  const read = spyOn(fs, "readFileSync");
+  const looks = [spyOn(fs, "statSync"), spyOn(fs, "lstatSync")];
+  const parse = spyOn(JSON, "parse");
   try {
     const result = await akmIndex({ stashDir: storage.stashDir });
-    const paths = spy.mock.calls.map(([file]) => String(file)).filter((file) => path.dirname(file) === dir);
-    return { result, read: [...new Set(paths.map((file) => path.basename(file)))].sort() };
+    const ofDir = (calls: unknown[][]) =>
+      calls.map(([file]) => String(file)).filter((file) => path.dirname(file) === dir && file.endsWith(".md"));
+    const parsed = parse.mock.calls.map(([text]) => String(text));
+    return {
+      result,
+      read: [...new Set(ofDir(read.mock.calls).map((file) => path.basename(file)))].sort(),
+      stats: looks.flatMap((spy) => ofDir(spy.mock.calls)).length,
+      documents: parsed.filter((text) => text.includes('"filename":')).length,
+      directoryStats: parsed.filter((text) => text.startsWith('{"note-')).length,
+    };
   } finally {
-    spy.mockRestore();
+    for (const spy of [read, ...looks, parse]) spy.mockRestore();
   }
 }
 
@@ -192,7 +205,7 @@ describe("#900 pre-drain freshness gate", () => {
     write("added.md", "A new file.");
     fs.rmSync(path.join(dir, "note-5.md"));
     fs.renameSync(path.join(dir, "note-7.md"), path.join(dir, "renamed.md"));
-    const { result, read } = await indexRecordingReads(dir);
+    const { result, read } = await indexCounting(dir);
     expect(read).toEqual(["added.md", "note-3.md", "renamed.md"]);
     expect(result.directoriesScanned).toBe(1);
     expect(result.generatedMetadata).toBe(20);
@@ -210,7 +223,25 @@ describe("#900 pre-drain freshness gate", () => {
 
     // The next edit reads one file again: the state it left names every file.
     write("note-0.md", "Edited later.");
-    expect((await indexRecordingReads(dir)).read).toEqual(["note-0.md"]);
+    expect((await indexCounting(dir)).read).toEqual(["note-0.md"]);
+  });
+
+  test("a changed directory costs one look at each file and no parse of the other documents", async () => {
+    const dir = path.join(storage.stashDir, "knowledge");
+    const write = (i: number, body: string) =>
+      fs.writeFileSync(path.join(dir, `note-${i}.md`), `---\ndescription: Note ${i}\n---\n\n${body}\n`, "utf8");
+    fs.mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 40; i++) write(i, "Body.");
+    await akmIndex({ stashDir: storage.stashDir });
+
+    const idle = await indexCounting(dir);
+    expect(idle).toMatchObject({ read: [], stats: 40, documents: 0, directoryStats: 1 });
+    write(3, "An edited body.");
+    const edited = await indexCounting(dir);
+    expect(edited).toMatchObject({ read: ["note-3.md"], directoryStats: 1 });
+    // The edited file is looked at again when its row is written, and its stored document is compared with the new one.
+    expect(edited.stats).toBe(41);
+    expect(edited.documents).toBe(1);
   });
 
   test("a file with no row is read again with its directory, so its warning is given again", async () => {

@@ -64,4 +64,10 @@ test("an invocation opens the usage store once, to record its start, its end and
   );
   expect(opened).toHaveLength(1);
   expect(calls.some(({ sql }) => sql.startsWith("UPDATE cli_usage_aggregates SET completed"))).toBe(true);
+  const describes = (all: SqlCall[]) => all.filter(({ sql }) => /^INSERT .*INTO cli_usage_meta/.test(sql)).length;
+  expect(describes(calls)).toBe(1);
+
+  // The store describes itself once, when it is made.
+  const next = await recordSql(async () => (await startUsage(tree, ["hints"], 0, "0.10.0"))());
+  expect(describes(next.calls)).toBe(0);
 });

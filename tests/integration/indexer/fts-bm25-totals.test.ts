@@ -3,14 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /**
- * `entries_fts` is contentless, and FTS5 cannot take a deleted row out of a
- * contentless table's BM25 totals (the row count and the token counts the
- * average document length comes from). Every removed or replaced row left them
- * one row too high, so an index that had been updated scored differently from a
- * fresh index of the same files, and `akm index --full` doubled them (#1048).
- * SQLite has no command that recomputes them (`delete` and `rebuild` are
- * refused on such a table), so `akm index` rebuilds the table from `entries`
- * when rows have left it. A build that writes every entry empties the table
+ * `entries_fts` is contentless, and FTS5 before SQLite 3.54.0 leaves a deleted
+ * row in a contentless table's BM25 totals (the row count and the token counts
+ * the average document length comes from). Every removed or replaced row left
+ * them one row too high, so an index that had been updated scored differently
+ * from a fresh index of the same files, and `akm index --full` doubled them
+ * (#1048). SQLite has no command that recomputes them (`delete` and `rebuild`
+ * are refused on such a table), so after a delete by such a SQLite, `akm index`
+ * rebuilds the table from `entries`; a newer one needs no rebuild. The tests ask
+ * the linked SQLite which it is. A build that writes every entry empties the table
  * first, which resets the totals, and so writes each row once.
  */
 
@@ -19,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
-import { openDatabase } from "../../../src/storage/database";
+import { type Database, openDatabase } from "../../../src/storage/database";
 import { recordSql } from "../../_helpers/db-reads";
 import { indexWrittenAssets } from "../../_helpers/index-written-files";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
@@ -27,6 +28,18 @@ import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } f
 const QUERIES = ["topic3", "widget7", "note", "words", "twice"];
 const REBUILT = "Rebuilt the full-text search index to recompute its totals.";
 const CURRENT = "Full-text search index is current.";
+
+/** What `akm index` says after a row was removed: nothing to do where the linked SQLite takes it out of the totals. */
+const AFTER_REMOVAL = (() => {
+  const db = openDatabase(":memory:");
+  try {
+    db.exec("CREATE VIRTUAL TABLE t USING fts5(a, content='', contentless_delete=1)");
+    db.exec("INSERT INTO t(rowid, a) VALUES (1, 'one'), (2, 'two'); DELETE FROM t WHERE rowid = 1;");
+    return rowTotal(db, "t") === 1 ? CURRENT : REBUILT;
+  } finally {
+    db.close();
+  }
+})();
 
 let storage: IsolatedAkmStorage;
 
@@ -56,19 +69,23 @@ async function index(options: { full?: boolean } = {}): Promise<string> {
   return ftsMessage;
 }
 
-/** FTS5's own row total for `entries_fts`: the first varint of its averages record. */
+/** FTS5's own row total for a table: the first varint of its averages record. */
+function rowTotal(db: Database, table: string): number {
+  const row = db.prepare(`SELECT block FROM ${table}_data WHERE id = 1`).get() as { block: Uint8Array } | null;
+  let total = 0;
+  let shift = 0;
+  for (const byte of row ? new Uint8Array(row.block) : []) {
+    total += (byte & 0x7f) * 2 ** shift;
+    shift += 7;
+    if (!(byte & 0x80)) break;
+  }
+  return total;
+}
+
 function ftsRowTotal(): number {
   const db = openDatabase(getDbPath(), { readonly: true });
   try {
-    const row = db.prepare("SELECT block FROM entries_fts_data WHERE id = 1").get() as { block: Uint8Array } | null;
-    let total = 0;
-    let shift = 0;
-    for (const byte of row ? new Uint8Array(row.block) : []) {
-      total += (byte & 0x7f) * 2 ** shift;
-      shift += 7;
-      if (!(byte & 0x80)) break;
-    }
-    return total;
+    return rowTotal(db, "entries_fts");
   } finally {
     db.close();
   }
@@ -140,7 +157,7 @@ describe("the BM25 totals of entries_fts", () => {
     writeNote(3, "Words added to one note.");
     fs.rmSync(notePath(5));
     writeNote(31, "A note added later, with words.");
-    expect(await index()).toBe(REBUILT);
+    expect(await index()).toBe(AFTER_REMOVAL);
 
     expect(entryCount()).toBe(30);
     expect(ftsRowTotal()).toBe(30);
@@ -193,9 +210,34 @@ describe("the BM25 totals of entries_fts", () => {
     expect(await indexWrittenAssets(storage.stashDir, [notePath(7)])).toBe(true);
 
     // Nothing else changed, so this run replaces no row itself.
-    expect(await index()).toBe(REBUILT);
+    expect(await index()).toBe(AFTER_REMOVAL);
     expect(ftsRowTotal()).toBe(30);
     expectSameScores(scores(), await freshScores());
+  });
+
+  test("totals an older SQLite left too high are settled by the next `akm index`, whichever SQLite runs it", async () => {
+    await index();
+    const before = scores();
+    // The totals an older SQLite leaves count a row that is no longer there; akm then sets this mark.
+    const db = openDatabase(getDbPath());
+    db.exec("INSERT INTO entries_fts (rowid, content) VALUES (1000, 'a replaced row of six words')");
+    db.exec("INSERT INTO index_meta (key, value) VALUES ('ftsTotalsStale', '1')");
+    db.close();
+    expect(ftsRowTotal()).toBe(31);
+    expect(scores()).not.toEqual(before);
+
+    expect(await index()).toBe(REBUILT);
+    expect(ftsRowTotal()).toBe(30);
+    expectSameScores(scores(), before);
+    expect(await index()).toBe(CURRENT);
+  });
+
+  test("after an edit only the row of that file is written, where SQLite keeps the totals", async () => {
+    await index();
+    writeNote(3, "Words added to one note.");
+    const { calls } = await recordSql(() => index());
+    const written = calls.filter(({ sql }) => sql.startsWith("INSERT INTO entries_fts (rowid")).length;
+    expect(written).toBe(AFTER_REMOVAL === CURRENT ? 1 : 31);
   });
 
   test("a run that removed or replaced no row leaves the table alone", async () => {

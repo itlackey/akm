@@ -8,15 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Every `akm` command starts faster, because it loads its own code and no other command's: `akm hints` takes about a fifth of the time it took. `akm doctor metrics`, Desktop's **Home** and **Activity** read only the rows their figures are made of, and a command records its usage in one write.
-- `akm index` reads only the files that changed, not every file of their folder, and `akm index --full` writes the search table once.
+- Every `akm` command starts faster, because it loads its own code and no other command's: `akm hints` takes about a fifth of the time it took. `akm doctor metrics`, Desktop's **Home** and **Activity** read only the rows their figures are made of. A search records its results in one write, not one for each, and a command opens the usage store once.
+- `akm index` reads only the files that changed, not every file of their folder, and looks at each other file once. With SQLite 3.54 or later it also writes only their rows of the search table; before, one edit wrote the whole table again. `akm index --full` writes the table once. On Node, akm now installs `better-sqlite3` 13.2.0, which has that SQLite. Bun has it from 1.4.5, except on macOS, where Bun uses the system's.
 - On a bundle in a git repository, `akm improve` (a dry run too), `akm bundle rename --dry-run` and a list of proposals filtered by ref ask git once which files it ignores, not once per asset. With 2,800 assets a dry run takes seconds in place of about half a minute.
 - `akm improve --dry-run`, `akm improve extract --dry-run`, `akm doctor metrics` and the readers of agent session logs read a database in place, through a connection that refuses writes, and no longer copy the whole file first. Only a `state.db` with a pending migration is copied.
 - `akm lint` reads each file once. `akm env list` asks the index once for every asset's type. The task list and `akm secret list` walk only their own folder.
 
 ### Fixed
 
-- `akm toString`, and any other name JavaScript gives every object, is an unknown command. It printed nothing and exited 0.
+- `akm toString`, and any other name JavaScript gives every object, is an unknown command, also after `akm help`, `akm doctor` and the other groups. Some printed nothing or the help and exited 0.
+- A program akm stops, because it took too long or Desktop closes, no longer holds akm up when it cannot stop, on a dead network mount for instance, or when a program it started keeps its output open. akm goes on at once and kills what still runs two seconds later.
+- `activity.health` in the workspace SDK has its `schemaVersion` again.
 
 ## [0.10.261214] - 2026-12-29
 

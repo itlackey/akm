@@ -529,6 +529,23 @@ describe("R-032: citty CLIError family exits 2, not 1", () => {
     expect(stderr).toContain("wiki");
   });
 
+  // citty takes any name `in` the subcommands for one of them, and every object has these.
+  test.each([
+    "toString",
+    "help toString",
+    "help constructor",
+    "help __proto__",
+    "help hasOwnProperty",
+    "doctor toString",
+    "task constructor",
+  ])("akm %s, a name every object has, is an unknown command", (command) => {
+    const words = command.split(" ");
+    const { status, stdout, stderr } = spawnCli(words, { cwd: repoRoot });
+    expect(status).toBe(2);
+    expect(stdout).toBe("");
+    expect(JSON.parse(stderr)).toMatchObject({ code: "UNKNOWN_COMMAND", error: `Unknown command ${words.at(-1)}` });
+  });
+
   // C4: `config enable`/`config disable` (a hardcoded skills.sh registry
   // toggle) were removed in 0.9.0 — use `akm registry add|remove`. Real
   // subprocess required: the in-process harness does not reproduce citty's
