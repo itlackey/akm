@@ -5,9 +5,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { assets, indexFiles, UsageError } from "akm-cli/workspace";
+import { AkmError, assets, documents, indexFiles, scrubUrlCredentials, UsageError } from "akm-cli/workspace";
 import { fields } from "../input.js";
-import { bundleRoot, entryAt } from "./bundle-path.js";
+import { type Action, bundleRoot, entryAt, type Verdict } from "./bundle-path.js";
 
 /**
  * Plain file editing for the human owner: any text file inside a configured bundle (an asset, a skill's support
@@ -22,26 +22,30 @@ const MAX_BYTES = 8 * 1_048_576;
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 type Selector = { ref?: string; bundle?: string; file?: string };
 
+type Shown = Awaited<ReturnType<typeof assets.show>>;
+
+/** The file akm says an asset is in, with akm's verdicts on it. */
+function fileOf(shown: Shown, asked: string) {
+  if (shown.redacted) throw new UsageError("Environment files and secrets open on their own page.");
+  if (!shown.location) throw new UsageError("This asset has no file on this computer.");
+  const { bundle, path: file } = shown.location;
+  return { bundle, file, ref: shown.durableRef ?? asked, type: shown.asset.type, actions: shown.actions };
+}
+type Chosen = {
+  bundle?: string;
+  file?: string;
+  ref?: string;
+  type?: string;
+  /** akm's verdicts on `file`, where the caller has them already. */
+  actions?: Record<Action, Verdict> | null;
+};
+
 /** `action` is what the route is about to do: akm's verdict for it on the file decides, and gives the reason. */
 async function selection(input: Selector, action: "read" | "edit") {
-  let bundle = input.bundle,
-    file = input.file,
-    ref: string | undefined,
-    type: string | undefined;
-  if (input.ref) {
-    const shown = (await assets.show({ ref: input.ref })) as {
-      redacted?: boolean;
-      durableRef?: string;
-      asset?: { type?: string };
-      location?: { bundle: string; path: string } | null;
-    };
-    if (shown.redacted) throw new UsageError("Environment files and secrets open on their own page.");
-    if (!shown.location) throw new UsageError("This asset has no file on this computer.");
-    bundle = shown.location.bundle;
-    file = shown.location.path;
-    ref = shown.durableRef ?? input.ref;
-    type = shown.asset?.type;
-  }
+  return select(input.ref ? fileOf(await assets.show({ ref: input.ref }), input.ref) : input, action);
+}
+
+function select({ bundle, file, ref, type, actions }: Chosen, action: "read" | "edit") {
   if (!bundle || !file) throw new UsageError("This file is not in a bundle that akm uses.");
   if (path.isAbsolute(file) || file.includes("\0")) throw new UsageError("Give the path from the bundle's own folder.");
   const { root, physicalRoot } = bundleRoot(bundle);
@@ -58,20 +62,12 @@ async function selection(input: Selector, action: "read" | "edit") {
     throw new UsageError("This file is outside its bundle.");
   if (!fs.statSync(real).isFile()) throw new UsageError("This is a folder. Choose a file.");
   // akm's own answer for the real path, so neither `knowledge/../env/x.env` nor a link into an env/ or secrets/ folder
-  // at any depth gets past it.
-  const listed = await entryAt(bundle, inside.split(path.sep).join("/"));
-  const verdict = listed.actions[action];
+  // at any depth gets past it: the verdicts the caller has count only when they are for that same path.
+  const listed = inside.split(path.sep).join("/");
+  const verdicts = actions && listed === file ? actions : entryAt(bundle, listed).actions;
+  const verdict = verdicts[action];
   if (!verdict.allowed) throw new UsageError(verdict.reason);
-  return {
-    bundle,
-    file,
-    ref,
-    type,
-    real,
-    indexable: path.join(root, inside),
-    root,
-    actions: listed.actions,
-  };
+  return { bundle, file, ref, type, real, indexable: path.join(root, inside), root, actions: verdicts };
 }
 
 function text(bytes: Buffer) {
@@ -82,7 +78,10 @@ function text(bytes: Buffer) {
 }
 
 export async function readFile(query: Selector) {
-  const chosen = await selection(query, "read");
+  return contentOf(await selection(query, "read"));
+}
+
+function contentOf(chosen: ReturnType<typeof select>) {
   const bytes = fs.readFileSync(chosen.real);
   return {
     ref: chosen.ref,
@@ -92,6 +91,43 @@ export async function readFile(query: Selector) {
     content: text(bytes),
     revision: digest(bytes),
     actions: chosen.actions,
+  };
+}
+
+/** `run`, or why akm refused it. Any other failure is thrown. */
+function attempt<T>(run: () => T): { value: T } | { value: null; error: { code: string; message: string } } {
+  try {
+    return { value: run() };
+  } catch (error) {
+    if (!(error instanceof AkmError)) throw error;
+    return { value: null, error: { code: error.code, message: scrubUrlCredentials(error.message) as string } };
+  }
+}
+
+/**
+ * Everything a page needs to open one document, by its ref or its place in a bundle: the asset as `/api/asset` gives it
+ * (null: the file is no asset), the file as `/api/desktop/file` gives it, and its properties as
+ * `/api/documents/frontmatter` gives them. An env file or a secret is its redacted asset and nothing else. The file's
+ * text is what it holds; the rest is scrubbed as every akm answer is.
+ */
+export async function readDocument(query: Selector) {
+  const place =
+    query.ref || !query.bundle || !query.file ? null : attempt(() => entryAt(query.bundle!, query.file!)).value;
+  const ref = query.ref?.trim() || place?.assets[0]?.ref;
+  const shown = ref ? await assets.show({ ref }) : null;
+  const asset = scrubUrlCredentials(shown) as typeof shown;
+  if (shown?.redacted) return { asset, file: null, properties: null };
+  const file = attempt(() =>
+    contentOf(select(shown ? fileOf(shown, ref!) : { ...query, actions: place?.actions }, "read")),
+  );
+  if (file.value === null) return { asset, file: null, fileError: file.error, properties: null };
+  const { bundle, file: at, content } = file.value;
+  const properties = attempt(() => documents.frontmatter({ bundle, path: at, content }));
+  return {
+    asset,
+    file: file.value,
+    properties: scrubUrlCredentials(properties.value) as typeof properties.value,
+    ...(properties.value === null ? { propertiesError: properties.error.message } : {}),
   };
 }
 

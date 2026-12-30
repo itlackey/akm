@@ -49,6 +49,10 @@ arbitrary filesystem mutation is exposed by the app beyond plain file editing in
 
 Related content is AKM's `assets.related`, which reads only stored vectors
 (never a provider or a second vector store) through search's own entry filter.
+An opened document is one read, `GET /api/desktop/document`, by `ref` or by `bundle` and
+`file`: the asset (null for a file that is no asset), the file and its properties, or why
+the file or the properties cannot be read.
+
 Desktop is a convenience tool for the human owner of the instance, so it edits
 files with plain file operations (`features/files.ts`, `GET /api/desktop/file`
 and `POST /api/desktop/file/save`): any UTF-8 text file inside an enabled bundle,

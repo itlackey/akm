@@ -10,7 +10,7 @@ import { resetConfigCache } from "../../../src/core/config/config";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { assets, bundles } from "../../../src/workspace";
-import { bundleFileLocation, listBundleFiles } from "../../../src/workspace/bundle-files";
+import { bundleFileEntry, bundleFileLocation, listBundleFiles } from "../../../src/workspace/bundle-files";
 import { makeConfig } from "../../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
@@ -161,4 +161,26 @@ test("a symlinked bundle root keeps its configured identity when browsing intern
   expect(listBundleFiles("stash", "shortcut").entries[0]?.assets).toEqual([
     { ref: "stash//knowledge/guide", type: "knowledge" },
   ]);
+});
+
+test("one entry is what the listing of its folder says, and only for a path the listing names", async () => {
+  const dir = storage.stashDir;
+  fs.writeFileSync(path.join(dir, "knowledge", "guide.md"), "---\ndescription: A guide\n---\n# A guide\n");
+  await akmIndex({ stashDir: dir, full: true });
+  fs.mkdirSync(path.join(dir, "secrets"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "secrets", "token"), "synthetic");
+  fs.writeFileSync(path.join(dir, "knowledge", ".hidden"), "");
+  fs.writeFileSync(path.join(dir, "knowledge", "image.png"), Buffer.from([0, 1, 2]));
+  fs.symlinkSync(path.join(dir, "knowledge"), path.join(dir, "shortcut"));
+  fs.symlinkSync(path.join(dir, "secrets", "token"), path.join(dir, "knowledge", "token-link.md"));
+  fs.symlinkSync(storage.dataDir, path.join(dir, "outside"));
+  fs.symlinkSync(path.join(dir, "missing"), path.join(dir, "broken"));
+  for (const folder of ["", "knowledge", "secrets", "shortcut"])
+    for (const entry of listBundleFiles("stash", folder, true).entries)
+      expect(bundleFileEntry("stash", entry.path)).toEqual(entry);
+  expect(bundleFileEntry("stash", "knowledge/token-link.md").protected).toBe(true);
+  expect(() => bundleFileEntry("stash", "knowledge/missing.md")).toThrow("no longer exists");
+  for (const relative of ["../x", path.join(storage.dataDir, "x"), "outside/x"])
+    expect(() => bundleFileEntry("stash", relative)).toThrow();
+  expect(() => bundleFileEntry("unknown", "knowledge/guide.md")).toThrow("disabled or unavailable");
 });

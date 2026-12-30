@@ -19,7 +19,7 @@ import {
 } from "akm-cli/workspace";
 import { USAGE_PAGES } from "../page-names.js";
 import { copyEntry, deleteEntry, makeFolder, moveEntry, revealEntry } from "./features/file-operations.js";
-import { readFile, saveFile } from "./features/files.js";
+import { readDocument, readFile, saveFile } from "./features/files.js";
 import {
   preferencesView,
   readPreferences,
@@ -225,6 +225,7 @@ export const routes = [
       );
     }
   }),
+  get("/api/desktop/document", (query) => readDocument(Object.fromEntries(query)), true),
   get("/api/desktop/file", (query) => readFile(Object.fromEntries(query)), true),
   post("/api/desktop/file/save", (value) => saveFile(value), { limit: "document" }),
   post("/api/desktop/files/move", (value) => moveEntry(value)),

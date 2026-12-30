@@ -41,7 +41,7 @@ async function place(body: unknown, how: "move" | "copy") {
     folder = str(value.folder ?? "", "folder"),
     name = segment(value.name, "a name");
   const to = folder ? `${folder}/${name}` : name;
-  const entry = await entryAt(bundle, from);
+  const entry = entryAt(bundle, from);
   const verdict = entry.actions[how];
   if (!verdict.allowed) throw new UsageError(verdict.reason);
   if (how === "move" && to === from && toBundle === bundle) return { bundle, from, toBundle, to, done: false };
@@ -109,7 +109,7 @@ export async function deleteEntry(body: unknown) {
   const value = fields<Record<string, unknown>>(body, ["bundle", "path"], "file delete");
   const bundle = str(value.bundle, "bundle"),
     inside = str(value.path, "path");
-  const entry = await entryAt(bundle, inside);
+  const entry = entryAt(bundle, inside);
   if (!entry.actions.delete.allowed) throw new UsageError(entry.actions.delete.reason);
   const { physicalRoot } = bundleRoot(bundle);
   const target = underRoot(physicalRoot, inside);
@@ -123,7 +123,7 @@ export async function revealEntry(body: unknown) {
   const value = fields<Record<string, unknown>>(body, ["bundle", "path"], "file reveal");
   const bundle = str(value.bundle, "bundle"),
     inside = str(value.path, "path");
-  const entry = await entryAt(bundle, inside);
+  const entry = entryAt(bundle, inside);
   const { physicalRoot } = bundleRoot(bundle);
   await desktopApp("reveal", { path: underRoot(physicalRoot, entry.path) });
   return { bundle, path: inside };

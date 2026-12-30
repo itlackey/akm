@@ -894,6 +894,8 @@ async function lookupBundleRefWithResolutionUsing(
   borrowed = false,
   /** Record the row an asset the index lacks (a file added outside akm); otherwise the index is left as it is. */
   persist = false,
+  /** The asset `ref` names, from a caller that has looked it up. */
+  found?: Asset,
 ): Promise<BundleRefLookupResolution> {
   const sources = await resolveLookupSources();
   if (sources.length === 0) return { entry: null };
@@ -920,7 +922,7 @@ async function lookupBundleRefWithResolutionUsing(
   };
   try {
     // An asset the walk does not reach is not in the bundle: `findAsset` does not find it.
-    const asset = lookupAsset(makeBundleRef(ref.bundle, ref.conceptId));
+    const asset = found ?? lookupAsset(makeBundleRef(ref.bundle, ref.conceptId));
     if (!asset) return resolved(null);
     const bundleId = asset.bundle;
     const source = sourceOfBundle(sources, bundleId);
@@ -991,9 +993,15 @@ export async function lookupBundleRefWithResolution(
  */
 export async function lookupBundleRefWithResolutionReadonly(
   ref: BundleRef,
-  options?: { isolatedSnapshot: boolean },
+  options?: { isolatedSnapshot?: boolean; found?: Asset },
 ): Promise<BundleRefLookupResolution> {
-  return lookupBundleRefWithResolutionUsing(ref, (dbPath) => openReadonlyIndexOrRefuse(dbPath, options));
+  return lookupBundleRefWithResolutionUsing(
+    ref,
+    (dbPath) => openReadonlyIndexOrRefuse(dbPath, options),
+    false,
+    false,
+    options?.found,
+  );
 }
 
 /** Resolve an adapter-owned `[bundle//]conceptId` without interpreting its path as an AKM type. */

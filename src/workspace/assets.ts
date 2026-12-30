@@ -36,7 +36,7 @@ import { readFileRevision, readRecentCommits } from "../sources/providers/git-re
 import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/index-entries-repository";
 import { countFeedbackBySignal, listFeedbackEventRows } from "../storage/repositories/metrics-repository";
 import { assetImprove } from "./asset-improve";
-import { bundleFileLocation, listBundleFiles } from "./bundle-files";
+import { bundleFileEntry, bundleFileLocation, listBundleFiles } from "./bundle-files";
 import { bundleWriteBlockers, fileActions } from "./file-actions";
 import { relativeLinks } from "./links";
 import { capSide, clampLimit, DIFF_SIDE_MAX_CHARS, durableRefForPath, withReadonlyStateDb } from "./readers";
@@ -195,14 +195,15 @@ export async function show(input: { ref: string }) {
     // Values never leave the machine's own files through the UI, whatever the renderers would show.
     return { redacted: true as const, type, ref, note: "Env and secret values are never shown in the UI." };
   }
-  const shown = await akmShowUnified({ ref, readOnly: true });
+  const config = loadConfig();
+  const shown = await akmShowUnified({ ref, readOnly: true, found: owner });
   const durableRef = shown.path ? durableRefForPath(shown.path) : null;
   const content = shown.content ?? "";
   // Where the body starts in the text an asset is read from (content, a command's template, an agent's prompt).
   const bodyStart = readFrontmatter(shown.content || shown.template || shown.prompt || "").bodyStart;
   const headings = parseMarkdownToc(content).headings;
   const slugs = uniqueHeadingSlugs(headings);
-  const location = shown.path ? bundleFileLocation(shown.path) : null;
+  const location = shown.path ? bundleFileLocation(shown.path, config) : null;
   const links: Record<string, string> = {};
   const brokenLinks: string[] = [];
   if (shown.path && durableRef) {
@@ -241,11 +242,11 @@ export async function show(input: { ref: string }) {
               protected: protectedTypeOf(location.path) !== undefined,
               assets: durableRef ? [{ ref: durableRef, type: shown.type }] : [],
             },
-            bundleWriteBlockers(loadConfig(), location.bundle),
+            bundleWriteBlockers(config, location.bundle),
           )
         : null,
     feedback: feedbackFor(durableRef),
-    feedbackRequireReason: loadConfig().feedback?.requireReason !== false,
+    feedbackRequireReason: config.feedback?.requireReason !== false,
     links,
     brokenLinks,
     headings: headings.map((heading, i) => ({ ...heading, slug: slugs[i]! })),
@@ -294,6 +295,11 @@ export async function related(input: { ref: string; scope?: "all" | "bundle" }) 
 
 /** What improve proposed for one asset, how it was decided, and how the asset has been used since. */
 export const improvement = assetImprove;
+
+/** The entry at one path of a bundle, as `bundleFiles` lists it, without listing its folder. */
+export function bundleFile(input: { bundle: string; path: string }) {
+  return bundleFileEntry(input.bundle ?? "", input.path ?? "");
+}
 
 export function bundleFiles(input: { bundle: string; path?: string; hidden?: boolean }) {
   return listBundleFiles(input.bundle ?? "", input.path ?? "", input.hidden === true);

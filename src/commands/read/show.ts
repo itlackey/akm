@@ -39,7 +39,7 @@ import { projectMarkdownFragmentContent } from "../../core/asset/markdown-projec
 import { displayDefaultBundle, displayRef, displayRefForConceptId } from "../../core/asset/resolve-ref";
 import { META_DIR, type MetaRef, parseMetaRef, readMetaFile } from "../../core/asset/stash-meta";
 import { adapterWrites } from "../../core/assets/gate";
-import { fileContextOf, findAsset } from "../../core/assets/read";
+import { type Asset, fileContextOf, findAsset } from "../../core/assets/read";
 import { presentationOf } from "../../core/assets/type";
 import { asNonEmptyString, isContainedResolvedPath } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
@@ -113,6 +113,8 @@ export async function akmShowUnified(input: {
    * `index.db` or `state.db`. Implies `skipLogging`.
    */
   readOnly?: boolean;
+  /** The asset `ref` names, from a caller that has looked it up: a read-only show does not find it again. */
+  found?: Asset;
 }): Promise<ShowResponse> {
   const ref = input.ref.trim();
   if (input.maxTokens !== undefined) {
@@ -310,6 +312,7 @@ export async function showLocal(input: {
   maxContextChars?: number;
   contextFlag?: string;
   readOnly?: boolean;
+  found?: Asset;
 }): Promise<ShowResponse> {
   validateFragmentContextRequest(input);
   const parsed = parseBundleRef(input.ref);
@@ -320,7 +323,7 @@ export async function showLocal(input: {
   const allSourceDirs = sourcePaths(searchSources);
 
   const resolution = input.readOnly
-    ? await lookupBundleRefWithResolutionReadonly(parsed)
+    ? await lookupBundleRefWithResolutionReadonly(parsed, { found: input.found })
     : await lookupBundleRefWithResolution(parsed, true);
   // The index is not needed to find the asset: an absent, locked, corrupt or
   // still-building index just means no row. Only a refusal that names a remedy

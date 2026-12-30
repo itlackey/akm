@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { assets, bundles, UsageError } from "akm-cli/workspace";
+import { assets, bundles, NotFoundError, UsageError } from "akm-cli/workspace";
 
 /** What akm accepts doing to a file or folder: allowed, or the sentence why not. */
 export type Verdict = { allowed: true } | { allowed: false; reason: string };
@@ -28,14 +28,16 @@ export async function listFolder(bundle: string, folder: string): Promise<Folder
 
 export const parentOf = (inside: string) => (inside.includes("/") ? inside.slice(0, inside.lastIndexOf("/")) : "");
 
-/** The listed entry at a path inside a bundle. No answer about a path is not permission to touch it. */
-export async function entryAt(bundle: string, inside: string): Promise<ListedEntry> {
-  const entry = (await listFolder(bundle, parentOf(inside))).entries.find((listed) => listed.path === inside);
-  if (!entry)
+/** What akm says of the entry at a path inside a bundle. No answer about a path is not permission to touch it. */
+export function entryAt(bundle: string, inside: string): ListedEntry {
+  try {
+    return assets.bundleFile({ bundle, path: inside }) as ListedEntry;
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error;
     throw new UsageError(
       "The file could not be opened. It may have been moved, or you may not have permission to read it.",
     );
-  return entry;
+  }
 }
 
 /** The root of an enabled bundle, as a real path. */
