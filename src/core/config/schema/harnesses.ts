@@ -9,7 +9,7 @@
  * `{ "claude-work": { "platform": "claude", "bin": "/opt/claude-work/bin/claude" } }`.
  */
 import { z } from "zod";
-import { HARNESS_CONFIG_PLATFORMS } from "../../../integrations/harnesses";
+import { VALID_HARNESS_IDS } from "../../../integrations/harnesses/ids";
 import { ModelAliasesSchema, timeoutMsField } from "./connections";
 import { engineName, nonEmptyString } from "./primitives";
 
@@ -17,10 +17,10 @@ export const HarnessSchema = z
   .object({
     // Zod 4's message for a value outside an enum no longer quotes the value; the warning for a dropped harness should.
     platform: z
-      .enum(HARNESS_CONFIG_PLATFORMS, {
+      .enum(VALID_HARNESS_IDS, {
         error: (issue) =>
           issue.code === "invalid_value"
-            ? `${JSON.stringify(issue.input)} is not one of ${HARNESS_CONFIG_PLATFORMS.join(", ")}`
+            ? `${JSON.stringify(issue.input)} is not one of ${VALID_HARNESS_IDS.join(", ")}`
             : undefined,
       })
       .optional(),
@@ -39,9 +39,8 @@ export const HarnessSchema = z
 
 /** Why a harness parsed from this entry cannot be run: it names no platform and its name is not one. */
 export function harnessNameProblem(name: string, harness: { platform?: string | undefined }): string | undefined {
-  if (harness.platform !== undefined || (HARNESS_CONFIG_PLATFORMS as readonly string[]).includes(name))
-    return undefined;
-  return `harness "${name}" is not a platform name; set platform to one of ${HARNESS_CONFIG_PLATFORMS.join(", ")}`;
+  if (harness.platform !== undefined || (VALID_HARNESS_IDS as readonly string[]).includes(name)) return undefined;
+  return `harness "${name}" is not a platform name; set platform to one of ${VALID_HARNESS_IDS.join(", ")}`;
 }
 
 export const HarnessesSchema = z.record(engineName, HarnessSchema).superRefine((harnesses, ctx) => {

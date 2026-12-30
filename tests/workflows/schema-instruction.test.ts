@@ -12,7 +12,8 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { AkmConfig } from "../../src/core/config/config";
-import { getHarness, HARNESS_CONFIG_PLATFORMS } from "../../src/integrations/harnesses";
+import { getHarness } from "../../src/integrations/harnesses";
+import { VALID_HARNESS_IDS } from "../../src/integrations/harnesses/ids";
 import { buildUnitPrompt, computeStepWorkList } from "../../src/workflows/exec/step-work";
 import { prepareWorkflowExecution } from "../../src/workflows/exec/unit-dispatch";
 import { canonicalPlanJson } from "../../src/workflows/ir/plan-hash";
@@ -34,7 +35,7 @@ const TARGETS: Record<string, { key: "connection" | "harness"; config: Record<st
     config: { connections: { connection: { endpoint: "http://127.0.0.1:1/v1", models: { fast: "test-model" } } } },
   },
   ...Object.fromEntries(
-    HARNESS_CONFIG_PLATFORMS.map((id) => [id, { key: "harness" as const, config: { harnesses: { [id]: {} } } }]),
+    VALID_HARNESS_IDS.map((id) => [id, { key: "harness" as const, config: { harnesses: { [id]: {} } } }]),
   ),
 };
 

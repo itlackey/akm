@@ -17,6 +17,7 @@ import {
   modelFromArgs,
   withoutModelFlag,
 } from "../harness";
+import { SHIPPED_HARNESS_MODELS } from "../ids";
 import { ClaudeCodeProvider } from "./session-log";
 
 export { ClaudeCodeProvider } from "./session-log";
@@ -56,11 +57,7 @@ export class ClaudeHarness implements AkmHarness {
   // session-log provider, so offering it as a stash source is functional.
   readonly setupDetectionDir = ".claude";
   readonly profile = { bin: "claude", args: [] };
-  readonly models = {
-    fast: "claude-haiku-4-5-20251001",
-    balanced: "claude-sonnet-4-6",
-    reasoning: "claude-opus-4-7",
-  };
+  readonly models = SHIPPED_HARNESS_MODELS.claude;
   // Claude Code exports its session id to the commands it runs. Only a concrete id
   // attributes a run to this harness, not the bare "running under Claude Code" fact.
   readonly identityEnv = ["CLAUDE_CODE_SESSION_ID"] as const;

@@ -14,7 +14,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { checkHarnessDocsDrift } from "../scripts/gen-config-schema";
 import { validateConfigShape } from "../src/core/config/config-schema";
-import { VALID_HARNESS_IDS as CONFIG_VALID_HARNESS_IDS } from "../src/core/config/config-types";
 import { getBuiltinAgentProfile } from "../src/integrations/agent/profiles";
 import {
   getHarness,
@@ -22,8 +21,8 @@ import {
   HARNESS_NATIVE_AGENT_IDS,
   HARNESS_REGISTRY,
   SESSION_LOG_HARNESSES,
-  VALID_HARNESS_IDS,
 } from "../src/integrations/harnesses";
+import { VALID_HARNESS_IDS } from "../src/integrations/harnesses/ids";
 
 const HARNESS_DIR = path.resolve(import.meta.dir, "..", "src", "integrations", "harnesses");
 
@@ -46,9 +45,8 @@ describe("HARNESS_REGISTRY membership", () => {
     for (const h of HARNESS_REGISTRY) expect(HARNESS_BY_ID.get(h.id)).toBe(h);
   });
 
-  it("VALID_HARNESS_IDS derives exactly from the registry, and config-types re-exports the same list", () => {
+  it("the registry holds one harness for each id, in the order of the ids", () => {
     expect([...VALID_HARNESS_IDS] as string[]).toEqual(HARNESS_REGISTRY.map((h) => h.id));
-    expect([...CONFIG_VALID_HARNESS_IDS]).toEqual([...VALID_HARNESS_IDS]);
   });
 
   it("ids are unique and every harness folder is registered", () => {

@@ -10,7 +10,7 @@
  */
 import { ENGINE_NAME_PATTERN_SOURCE } from "../core/config/engine-semantics";
 import { UsageError } from "../core/errors";
-import { HARNESS_CONFIG_PLATFORMS } from "../integrations/harnesses";
+import { VALID_HARNESS_IDS } from "../integrations/harnesses/ids";
 import { normalizeEndpoint } from "./endpoint";
 
 /** The flags as the command line gives them. */
@@ -79,11 +79,11 @@ export function parseSetupFlags(raw: RawSetupFlags): SetupFlags {
       .split(",")
       .map((entry) => entry.trim())
       .filter(Boolean);
-    const unknown = harness.filter((platform) => !(HARNESS_CONFIG_PLATFORMS as readonly string[]).includes(platform));
+    const unknown = harness.filter((platform) => !(VALID_HARNESS_IDS as readonly string[]).includes(platform));
     if (harness.length === 0 || unknown.length > 0) {
       bad(
         "harness",
-        `${unknown.length > 0 ? `unknown platform ${unknown.join(", ")}; ` : ""}use a comma-separated list of ${HARNESS_CONFIG_PLATFORMS.join(", ")}`,
+        `${unknown.length > 0 ? `unknown platform ${unknown.join(", ")}; ` : ""}use a comma-separated list of ${VALID_HARNESS_IDS.join(", ")}`,
       );
     }
   }

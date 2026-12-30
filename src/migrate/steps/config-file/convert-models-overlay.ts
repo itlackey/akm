@@ -10,7 +10,7 @@
 import { isRecord } from "../../../core/common";
 import { modelForEveryAlias } from "../../../core/config/model-aliases";
 import type { LlmInference } from "../../../core/llm-inference";
-import { getHarness } from "../../../integrations/harnesses";
+import { type HarnessId, SHIPPED_HARNESS_MODELS } from "../../../integrations/harnesses/ids";
 import { type Conversion, type Dict, type Entries, str, wireFieldsOf } from "./convert-engines-shared";
 
 const allAliases = (model: string | undefined): Dict | undefined =>
@@ -163,7 +163,7 @@ export function foldModelsOverlay(modelsOverlay: unknown, fold: ModelsFold): voi
       folded = true;
     }
     for (const name of harnessNames) {
-      const model = str(p.model) ?? str(getHarness(platformOf(name))?.models?.[alias]);
+      const model = str(p.model) ?? str(SHIPPED_HARNESS_MODELS[platformOf(name) as HarnessId]?.[alias]);
       if (model === undefined) continue;
       mergedHarnesses[name] ??= {};
       modelsOf(mergedHarnesses[name] as Dict)[alias] = model;

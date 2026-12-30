@@ -41,7 +41,7 @@ import { buildExecution, currentLayer, resolveExecution } from "../../src/integr
 import type { RunnerSpec } from "../../src/integrations/agent/runner";
 import { runExecution } from "../../src/integrations/agent/runner-dispatch";
 import type { AgentRunResult } from "../../src/integrations/agent/spawn";
-import { HARNESS_CONFIG_PLATFORMS } from "../../src/integrations/harnesses";
+import { VALID_HARNESS_IDS } from "../../src/integrations/harnesses/ids";
 import { clearLlmUsageSink, type LlmUsageRecord, setLlmUsageSink, withLlmStage } from "../../src/llm/usage-telemetry";
 import { serveLlmStub } from "../_helpers/engine-stubs";
 import {
@@ -175,7 +175,7 @@ const CHAT: Transport = {
   },
 };
 
-const CLI_HARNESSES: Transport[] = HARNESS_CONFIG_PLATFORMS.map((platform) => ({
+const CLI_HARNESSES: Transport[] = VALID_HARNESS_IDS.map((platform) => ({
   name: platform,
   modelWork: false,
   selects: { harness: "contract" },

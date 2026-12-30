@@ -9,8 +9,8 @@
  *
  * The bug it pins: a harness descriptor that imports (directly or through a
  * barrel) a module reaching `core/config` makes the registry initialise while
- * `core/config` is still loading, because `core/config/config-types` derives
- * `VALID_HARNESS_IDS` back from `harnesses/index.ts`. Importing that module
+ * `core/config` is still loading, because `core/config/config-types` then derived
+ * `VALID_HARNESS_IDS` back from `harnesses/index.ts` (it is in `harnesses/ids.ts` now). Importing that module
  * first (as the workflow-exec subprocess entry does: `run-workflow` →
  * `native-executor`/`runner-dispatch` → the harness) then ran
  * `new <Harness>()` while the descriptor's class binding was still
@@ -52,5 +52,18 @@ describe("harness registry module load order (TDZ regression)", () => {
     expect(stderr).not.toContain("before initialization");
     expect(status).toBe(0);
     expect(stdout).toContain("ok");
+  });
+
+  test("reading the config loads no harness: every command reads it, and it needs only their ids and models", () => {
+    const code = [
+      `const { loadConfig } = await import(${JSON.stringify(path.join(REPO_ROOT, "src", "core", "config", "config.ts"))});`,
+      `if (typeof loadConfig !== "function") throw new Error("loadConfig missing");`,
+      `console.log(JSON.stringify(Object.keys(require.cache).filter((file) => file.includes("/harnesses/"))));`,
+    ].join("\n");
+    const { status, stdout } = runBun(code);
+    expect(status).toBe(0);
+    expect(JSON.parse(stdout).map((file: string) => path.relative(REPO_ROOT, file))).toEqual([
+      path.join("src", "integrations", "harnesses", "ids.ts"),
+    ]);
   });
 });
