@@ -43,8 +43,8 @@ export function bundleHolding(asset: Asset): AssetBundle {
 }
 
 /** The asset `conceptId` names in one bundle, as its adapter reads it, with no other spelling tried. */
-export function readExact(bundle: AssetBundle, conceptId: string): Asset | undefined {
-  const found = bundle.read(conceptId);
+export function readExact(bundle: AssetBundle, conceptId: string, asIndexed = false): Asset | undefined {
+  const found = bundle.read(conceptId, asIndexed);
   return found ? assetOf(bundle, found) : undefined;
 }
 

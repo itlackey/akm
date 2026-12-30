@@ -116,8 +116,26 @@ export class AssetBundle {
   list(type?: string): BundleListing {
     return this.#adapter.list(this.#bundle, type);
   }
-  read(conceptId: string): BundleAsset | undefined {
-    return this.#adapter.read(this.#bundle, conceptId, this.#locator(conceptId));
+  /**
+   * The asset `conceptId` names. `asIndexed`: for a reader that shows what the index holds. A file the index has a row
+   * for was reached by the last listing, so git is not asked again, in a process of its own, whether it ignores it.
+   */
+  read(conceptId: string, asIndexed = false): BundleAsset | undefined {
+    return this.#adapter.read(
+      this.#bundle,
+      conceptId,
+      this.#locator(conceptId),
+      asIndexed ? (file) => this.#indexes(file) : undefined,
+    );
+  }
+  #indexes(file: string): boolean {
+    return readUsableIndex(
+      (db) =>
+        (db.prepare("SELECT bundle_id FROM entries WHERE file_path = ?").all(file) as { bundle_id: string }[]).some(
+          (row) => row.bundle_id === this.name,
+        ),
+      false,
+    );
   }
   /** What the index recorded of a store's entry for its adapter to find it by; a directory's entries need none. */
   #locator(conceptId: string): unknown {

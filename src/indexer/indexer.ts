@@ -1000,7 +1000,7 @@ export async function lookupBundleRefWithResolutionReadonly(
     (dbPath) => openReadonlyIndexOrRefuse(dbPath, options),
     false,
     false,
-    options?.found,
+    options?.found ?? lookupAsset(makeBundleRef(ref.bundle, ref.conceptId), undefined, { asIndexed: true }),
   );
 }
 

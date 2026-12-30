@@ -47,13 +47,22 @@ export function qualifyRef(input: string, from?: { bundle: BundleAddress }): str
 
 /**
  * {@link qualifyRef} and {@link findAsset} in one pass: the asset an input ref names, as `qualifyRef` would qualify it
- * (the same bundle order, the same warning), read once. Undefined when no bundle holds it.
+ * (the same bundle order, the same warning), read once. Undefined when no bundle holds it. `asIndexed`: for a reader of
+ * the index ({@link AssetBundle.read}).
  */
-export function lookupAsset(input: string, from?: { bundle: BundleAddress }): Asset | undefined {
-  return resolveInput(input, from).asset;
+export function lookupAsset(
+  input: string,
+  from?: { bundle: BundleAddress },
+  options: { asIndexed?: boolean } = {},
+): Asset | undefined {
+  return resolveInput(input, from, options.asIndexed).asset;
 }
 
-function resolveInput(input: string, from?: { bundle: BundleAddress }): { ref: string; asset?: Asset } {
+function resolveInput(
+  input: string,
+  from?: { bundle: BundleAddress },
+  asIndexed = false,
+): { ref: string; asset?: Asset } {
   const parsed = parseBundleRef(input);
   const all = lookupBundles(from?.bundle);
   const fromName = from && bundleNameOf(from.bundle);
@@ -61,7 +70,7 @@ function resolveInput(input: string, from?: { bundle: BundleAddress }): { ref: s
   const candidates = parsed.bundle === undefined ? order : order.filter((bundle) => bundle.name === parsed.bundle);
   const find = (conceptId: string): Asset | undefined => {
     for (const bundle of candidates) {
-      const found = readExact(bundle, conceptId);
+      const found = readExact(bundle, conceptId, asIndexed);
       if (found) return found;
     }
     return undefined;

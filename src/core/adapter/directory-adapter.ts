@@ -241,8 +241,8 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
    * The asset `conceptId` names, found without reading any file: the first of its `spellings` that exists inside the
    * root, that a full listing reaches and that `identify` gives a concept id. The asset comes back under that id.
    */
-  read(b: Bundle, conceptId: string): BundleAsset | undefined {
-    const held = this.holders(liveView(b), conceptId);
+  read(b: Bundle, conceptId: string, _locator?: unknown, listed?: (file: string) => boolean): BundleAsset | undefined {
+    const held = this.holders(liveView(b, "file", false, listed), conceptId);
     const first = held?.files[0];
     const file = first === undefined ? undefined : buildFileContext(rootOf(b), path.join(rootOf(b), first));
     return held && file && { conceptId: held.conceptId, entry: file };
@@ -722,7 +722,12 @@ interface FileView {
  * may reach; `"walk"`, for a check of many assets, walks the bundle once, the first time it is asked, and answers every
  * file from that walk (one `git check-ignore` per file costs far more than one walk).
  */
-function liveView(b: Bundle, reached: "file" | "walk" = "file", includeDanglingLinks = false): FileView {
+function liveView(
+  b: Bundle,
+  reached: "file" | "walk" = "file",
+  includeDanglingLinks = false,
+  listed?: (file: string) => boolean,
+): FileView {
   const walks = new Map<boolean, Set<string>>();
   return {
     rootExists() {
@@ -753,7 +758,7 @@ function liveView(b: Bundle, reached: "file" | "walk" = "file", includeDanglingL
       }
     },
     isWalked(relPath, options) {
-      if (reached === "file") return isWalkedFile(rootOf(b), path.join(rootOf(b), relPath), options);
+      if (reached === "file") return isWalkedFile(rootOf(b), path.join(rootOf(b), relPath), options, listed);
       let walked = walks.get(options.includeAllDirectories);
       if (walked === undefined) {
         walked = new Set(walkStashFlatWithStatus(rootOf(b), options).files.map((file) => file.relPath));

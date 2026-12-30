@@ -164,9 +164,9 @@ export interface BundleAdapter {
    * none). When storage holds the concept under more than one spelling the adapter picks the first by its spelling
    * order, the same for every caller and without reading content; `validate` reports the rest. `locator`: the entry's
    * locator as the index recorded it, which the facade hands back to an adapter that lists one; the adapter never reads
-   * the index itself.
+   * the index itself. `listed`: whether the last listing reached the file at a path, where the caller takes its word.
    */
-  read(b: Bundle, conceptId: string, locator?: unknown): BundleAsset | undefined;
+  read(b: Bundle, conceptId: string, locator?: unknown, listed?: (file: string) => boolean): BundleAsset | undefined;
   /**
    * An entry's metadata for the index, the only place a type is given; null when it is no asset. The concept id is the
    * one the entry's storage key names. May read content.

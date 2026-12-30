@@ -62,9 +62,15 @@ function isExcludedPath(relPath: string, options: WalkStashFlatOptions): boolean
  * The files of `files` a full walk of `root` would list: the one rule write-through and show-from-files use so
  * they never return what the index would not hold. Adds to {@link isExcludedPath} the two rules a walk applies
  * structurally: a directory symlink on the way is never descended, and files `.gitignore` ignores are not listed
- * (the akm bundle's `env/` and `secrets/` excepted, as in the walk). One `git check-ignore` process covers the list.
+ * (the akm bundle's `env/` and `secrets/` excepted, as in the walk). One `git check-ignore` process covers the list,
+ * less the files a caller knows a listing reached (`listed`).
  */
-export function walkedFiles(root: string, files: readonly string[], options: WalkStashFlatOptions = {}): string[] {
+export function walkedFiles(
+  root: string,
+  files: readonly string[],
+  options: WalkStashFlatOptions = {},
+  listed?: (file: string) => boolean,
+): string[] {
   const resolvedRoot = path.resolve(root);
   const candidates: Array<{ file: string; relPath: string; checkIgnore: boolean }> = [];
   for (const file of files) {
@@ -76,7 +82,7 @@ export function walkedFiles(root: string, files: readonly string[], options: Wal
     const keptDespiteIgnore = !options.includeAllDirectories && (top === "env" || top === "secrets");
     candidates.push({ file, relPath, checkIgnore: !keptDespiteIgnore });
   }
-  const toCheck = candidates.filter((candidate) => candidate.checkIgnore);
+  const toCheck = candidates.filter((candidate) => candidate.checkIgnore && !listed?.(candidate.file));
   if (toCheck.length === 0 || !findGitRepoRoot(resolvedRoot)) return candidates.map((candidate) => candidate.file);
 
   // The paths go in on stdin, NUL-separated (`-z` needs `--stdin`), so a long list has no argument-size limit.
@@ -102,8 +108,13 @@ function underSymlinkedDirectory(resolvedRoot: string, file: string): boolean {
 }
 
 /** Whether a full walk of `root` would list `file`. */
-export function isWalkedFile(root: string, file: string, options: WalkStashFlatOptions = {}): boolean {
-  return walkedFiles(root, [file], options).length === 1;
+export function isWalkedFile(
+  root: string,
+  file: string,
+  options: WalkStashFlatOptions = {},
+  listed?: (file: string) => boolean,
+): boolean {
+  return walkedFiles(root, [file], options, listed).length === 1;
 }
 
 export interface WalkStashFlatResult {

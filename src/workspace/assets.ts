@@ -20,10 +20,10 @@ import { parseBundleRef } from "../core/asset/asset-ref";
 import { readFrontmatter } from "../core/asset/frontmatter-edit";
 import { parseMarkdownToc, uniqueHeadingSlugs } from "../core/asset/markdown";
 import { isFileOrFileSymlink, protectedTypeOf } from "../core/assets/files";
+import { lookupAsset } from "../core/assets/read";
 import { assetType } from "../core/assets/type";
 import { loadConfig } from "../core/config/config";
 import { defaultExcludedTypes } from "../core/config/schema/search";
-import { resolveRefOwner } from "../core/env-secret-ref";
 import { UsageError } from "../core/errors";
 import { type IncludeSelectors, includedTypes, includesProposed } from "../core/include";
 import { projectView, resolveProject } from "../core/projects";
@@ -197,7 +197,7 @@ function feedbackFor(durableRef: string | null) {
 export async function show(input: { ref: string }) {
   const ref = (input.ref ?? "").trim();
   if (!ref) throw new UsageError("An asset ref is required.", "MISSING_REQUIRED_ARGUMENT");
-  const owner = resolveRefOwner(ref);
+  const owner = lookupAsset(ref, undefined, { asIndexed: true });
   const type = owner ? assetType(owner) : undefined;
   if (isValueBearingType(type)) {
     // Values never leave the machine's own files through the UI, whatever the renderers would show.
