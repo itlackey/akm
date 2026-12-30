@@ -17,11 +17,13 @@
  * pre-drain gate skips never fires it.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { _setDrainObserverForTests } from "../../../src/indexer/source-scan";
+import { openDatabase } from "../../../src/storage/database";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 import { withSeam } from "../../_helpers/seams";
 
@@ -46,6 +48,31 @@ async function indexWithDrainObserver(): Promise<{
     () => akmIndex({ stashDir: storage.stashDir }),
   );
   return { drainedDirs, result };
+}
+
+/** Index once, and which files of `dir` were read for it. */
+async function indexRecordingReads(dir: string) {
+  const spy = spyOn(fs, "readFileSync");
+  try {
+    const result = await akmIndex({ stashDir: storage.stashDir });
+    const paths = spy.mock.calls.map(([file]) => String(file)).filter((file) => path.dirname(file) === dir);
+    return { result, read: [...new Set(paths.map((file) => path.basename(file)))].sort() };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+function indexedRows() {
+  const db = openDatabase(getDbPath(), { readonly: true });
+  try {
+    return db
+      .prepare(
+        "SELECT id, item_ref, type, bundle_id, adapter_id, file_path, content_hash, document_json FROM entries ORDER BY item_ref",
+      )
+      .all() as Array<{ id: number; item_ref: string }>;
+  } finally {
+    db.close();
+  }
 }
 
 beforeEach(() => {
@@ -150,5 +177,53 @@ describe("#900 pre-drain freshness gate", () => {
     expect(result.directoriesSkipped).toBe(1);
     expect(drainedDirs).toHaveLength(1);
     expect(path.resolve(drainedDirs[0]!)).toBe(path.resolve(path.dirname(alphaPath)));
+  });
+
+  test("in a changed directory only the files that changed are read, and the index is that of a build from nothing", async () => {
+    const dir = path.join(storage.stashDir, "knowledge");
+    const write = (name: string, body: string) =>
+      fs.writeFileSync(path.join(dir, name), `---\ndescription: ${name}\n---\n\n# ${name}\n\n${body}\n`, "utf8");
+    fs.mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 20; i++) write(`note-${i}.md`, `Body ${i}.`);
+    await akmIndex({ stashDir: storage.stashDir });
+    const ids = indexedRows().map(({ id, item_ref }) => [item_ref, id]);
+
+    write("note-3.md", "An edited body.");
+    write("added.md", "A new file.");
+    fs.rmSync(path.join(dir, "note-5.md"));
+    fs.renameSync(path.join(dir, "note-7.md"), path.join(dir, "renamed.md"));
+    const { result, read } = await indexRecordingReads(dir);
+    expect(read).toEqual(["added.md", "note-3.md", "renamed.md"]);
+    expect(result.directoriesScanned).toBe(1);
+    expect(result.generatedMetadata).toBe(20);
+    expect(result.totalEntries).toBe(20);
+    // The rows of files left alone keep their ids, and with them their vectors.
+    const kept = new Map(indexedRows().map(({ id, item_ref }) => [item_ref, id]));
+    for (const [ref, id] of ids) {
+      if (!/note-[57]$/.test(String(ref))) expect(kept.get(ref as string)).toBe(id as number);
+    }
+
+    const updated = indexedRows().map(({ id: _id, ...row }) => row);
+    for (const suffix of ["", "-wal", "-shm"]) fs.rmSync(`${getDbPath()}${suffix}`, { force: true });
+    await akmIndex({ stashDir: storage.stashDir });
+    expect(updated).toEqual(indexedRows().map(({ id: _id, ...row }) => row));
+
+    // The next edit reads one file again: the state it left names every file.
+    write("note-0.md", "Edited later.");
+    expect((await indexRecordingReads(dir)).read).toEqual(["note-0.md"]);
+  });
+
+  test("a file with no row is read again with its directory, so its warning is given again", async () => {
+    const dir = path.join(storage.stashDir, "workflows");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "broken.md"), "---\ndescription: broken\n---\n\nNo steps.\n", "utf8");
+    const good = path.join(dir, "good.md");
+    const source = (body: string) => `---\ndescription: good\n---\n\n# Good\n\n## Step: One\n\n${body}\n`;
+    fs.writeFileSync(good, source("Do it."), "utf8");
+    const first = await akmIndex({ stashDir: storage.stashDir });
+    fs.writeFileSync(good, source("Do it twice."), "utf8");
+    const second = await akmIndex({ stashDir: storage.stashDir });
+    expect(second.warnings).toEqual(first.warnings);
+    expect(second.warnings?.join()).toContain("broken.md");
   });
 });

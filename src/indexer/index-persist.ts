@@ -20,6 +20,7 @@ import {
   upsertEntry,
 } from "../storage/repositories/index-entries-repository";
 import type { EntryProvenance } from "../storage/repositories/index-entry-types";
+import { emptyFts, fillFts } from "../storage/repositories/index-fts-repository";
 import { rekeyLlmCache } from "../storage/repositories/index-llm-cache-repository";
 import {
   bundleVariantKey,
@@ -139,7 +140,7 @@ export function persistDirRecords(
     for (const record of dirRecords) {
       const bundle = bundleOwners.get(record.bundleId);
       if (record.skip || record.rows !== undefined || !bundle) continue;
-      const kept = new Set<string>();
+      const kept = new Set<string>(record.unchangedRefs);
       for (const entry of record.remove ? [] : (record.stash?.entries ?? [])) {
         const found = identifyEntry(record.dirPath, bundle, entry, record.conceptIdByFile);
         if ("problem" in found) continue;
@@ -177,6 +178,9 @@ export function persistDirRecords(
     setMeta(db, "stashDirs", JSON.stringify(library.sourceDirs));
     if (library.storeBundleIds.length > 0) setMeta(db, "stashBundles", JSON.stringify(library.storeBundleIds));
     else deleteMeta(db, "stashBundles");
+    // A full build writes every row again, so the search table starts empty and takes each once, with its totals right.
+    const full = dirRecords.some(({ reason }) => reason?.kind === "full-rebuild");
+    if (full) emptyFts(db);
     pairing = pairMoves();
     for (const pair of pairing.pairs) {
       // The row index-on-miss wrote for the moved file gives way to the vanished entry's, which keeps its history.
@@ -227,6 +231,7 @@ export function persistDirRecords(
       }
       const { dirPath, files, fingerprint, stash, skip, persistedRowCount, hashByFile, conceptIdByFile, remove } =
         record;
+      const unchangedRefs = record.unchangedRefs ?? [];
       if (remove) {
         const removed = deleteEntriesByDirAndBundle(db, dirPath, bundle.bundleId, {
           cleanupUsageEvents: false,
@@ -256,10 +261,11 @@ export function persistDirRecords(
       // usage stay attached to unchanged rows), tracking every upserted
       // durable `item_ref`, then prune only the departed rows below. Replaces the old
       // `deleteEntriesByDir` truncate-and-reinsert (which discarded ids).
-      const keptItemRefs = new Set<string>();
+      const keptItemRefs = new Set<string>(unchangedRefs);
+      for (const ref of unchangedRefs) scannedRefs.add(ref);
 
-      // Per-file cursor: a directory is drained whole (one changed file
-      // re-reads its siblings), but on an incremental run a sibling whose
+      // Per-file cursor: a file whose stat is unchanged was not read at all
+      // (`unchangedRefs`). One that was read (it was touched, say) but whose
       // content hash, path and adapter are unchanged since the last drain
       // under the same adapter variant is already persisted exactly as this
       // drain would persist it — including any metadata layered onto its row
@@ -270,7 +276,7 @@ export function persistDirRecords(
         indexVariant !== undefined &&
         getIndexDirState(db, dirPath)?.indexVariant === indexVariant;
 
-      let persistedRows = 0;
+      let persistedRows = unchangedRefs.length;
 
       if (stash) {
         for (const entry of stash.entries) {
@@ -338,6 +344,8 @@ export function persistDirRecords(
       });
       if (persistedRows === 0) warnVerbose(`[index] zero-row ${dirPath}: ${persistedReason}`);
     }
+    // The rows this build did not write: those of a source it could not scan.
+    if (full) fillFts(db);
     for (const [bundleId, variant] of library.variants) setMeta(db, bundleVariantKey(bundleId), variant);
     clearIndexOnMissRefs(db, scannedRefs);
     // Atomicity observation point: the new generation is fully written but

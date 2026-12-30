@@ -185,6 +185,13 @@ calling `sync()`.
 could not be walked completely keeps its previously indexed rows and the index
 run warns; a bundle whose adapter id is unknown is skipped with a warning.
 
+An incremental run stats every file and reads the ones that changed: a directory whose files all have the size, mtime
+and ctime of its last scan is skipped, and in one that changed only the files that differ are read, together with those
+that have no row (`index_dir_state`, `src/indexer/passes/dir-staleness.ts`). `akm index --full` reads every file. It
+empties the search table first and writes each row once. After an edit, `akm index` writes the whole search table again
+from `entries`, without reading files: SQLite cannot take a replaced row out of the table's BM25 totals, and with those
+off, scores differ from a fresh index of the same files (`src/storage/repositories/index-fts-repository.ts`).
+
 ---
 
 ## Refs

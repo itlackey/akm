@@ -378,7 +378,7 @@ akm's own agent runtime; its first agent run does.
 Build or refresh the search index.
 
 ```sh
-akm index            # Incremental (only changed directories)
+akm index            # Incremental (only changed files)
 akm index --full     # Re-drain every directory (keeps unchanged embeddings — see below)
 akm index --verbose  # Print phase progress to stderr
 akm index --clean    # Normal index + remove stale entries from the DB
@@ -447,7 +447,7 @@ which entries would be removed without modifying the database.
 re-persists every directory, but entry ids are kept, so a vector stays
 attached to its entry and only entries whose embedded text (the search text
 cut to `embedding.maxInputTokens`) changed go back to the embedding provider.
-An incremental run re-persists only the files that changed.
+An incremental run reads and re-persists only the files that changed.
 
 **Embedding model changes:** every stored vector records the embedding model
 it was generated under (`embedding.model` plus dimension for a remote
@@ -1922,7 +1922,7 @@ still publishes and skips the build, reporting `index.skipped`. If the build fai
 that the bundle was updated but its index was not refreshed, then fails with the
 original error; `akm index` or the next scheduled build indexes it.
 
-An update reindexes incrementally: only directories whose files changed are
+An update reindexes incrementally: only files that changed are
 re-read, and `akm index --full` is the explicit full pass. `--force` never skips
 a refusal over local work.
 

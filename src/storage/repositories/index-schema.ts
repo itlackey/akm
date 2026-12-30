@@ -368,14 +368,16 @@ function applySchema(db: Database): void {
       reason            TEXT NOT NULL,
       updated_at        TEXT NOT NULL,
       row_count         INTEGER,
-      index_variant     TEXT
+      index_variant     TEXT,
+      file_stats        TEXT
     );
   `);
-  // #900 (`row_count`) and the adapter variant were added after the table's
+  // #900 (`row_count`), the adapter variant and the per-file stats were added after the table's
   // first release. Pre-existing rows keep NULL until their directory is next
   // drained.
   ensureColumn(db, "index_dir_state", "row_count", "INTEGER");
   ensureColumn(db, "index_dir_state", "index_variant", "TEXT");
+  ensureColumn(db, "index_dir_state", "file_stats", "TEXT");
 
   // LLM enrichment result cache, keyed by a stable asset_ref string (the
   // absolute file path of the memory-inference pass) plus the body hash the

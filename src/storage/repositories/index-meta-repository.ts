@@ -52,7 +52,7 @@ export function setStoreFindings(db: Database, bundleId: string, findings: reado
 export function getIndexDirState(db: Database, dirPath: string): IndexDirState | undefined {
   const row = db
     .prepare(
-      "SELECT dir_path, file_set_hash, file_mtime_max_ms, reason, updated_at, row_count, index_variant FROM index_dir_state WHERE dir_path = ?",
+      "SELECT dir_path, file_set_hash, file_mtime_max_ms, reason, updated_at, row_count, index_variant, file_stats FROM index_dir_state WHERE dir_path = ?",
     )
     .get(dirPath) as
     | {
@@ -63,6 +63,7 @@ export function getIndexDirState(db: Database, dirPath: string): IndexDirState |
         updated_at: string;
         row_count: number | null;
         index_variant: string | null;
+        file_stats: string | null;
       }
     | undefined;
   if (!row) return undefined;
@@ -74,23 +75,22 @@ export function getIndexDirState(db: Database, dirPath: string): IndexDirState |
     updatedAt: row.updated_at,
     rowCount: row.row_count ?? undefined,
     indexVariant: row.index_variant ?? undefined,
+    fileStats: row.file_stats === null ? undefined : (JSON.parse(row.file_stats) as Record<string, string>),
   };
 }
 
-export function upsertIndexDirState(
-  db: Database,
-  state: Pick<IndexDirState, "dirPath" | "fileSetHash" | "fileMtimeMaxMs" | "reason" | "rowCount" | "indexVariant">,
-): void {
+export function upsertIndexDirState(db: Database, state: Omit<IndexDirState, "updatedAt">): void {
   db.prepare(
-    `INSERT INTO index_dir_state (dir_path, file_set_hash, file_mtime_max_ms, reason, updated_at, row_count, index_variant)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO index_dir_state (dir_path, file_set_hash, file_mtime_max_ms, reason, updated_at, row_count, index_variant, file_stats)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(dir_path) DO UPDATE SET
        file_set_hash = excluded.file_set_hash,
        file_mtime_max_ms = excluded.file_mtime_max_ms,
        reason = excluded.reason,
        updated_at = excluded.updated_at,
        row_count = excluded.row_count,
-       index_variant = excluded.index_variant`,
+       index_variant = excluded.index_variant,
+       file_stats = excluded.file_stats`,
   ).run(
     state.dirPath,
     state.fileSetHash,
@@ -99,6 +99,7 @@ export function upsertIndexDirState(
     new Date().toISOString(),
     state.rowCount ?? null,
     state.indexVariant ?? null,
+    state.fileStats ? JSON.stringify(state.fileStats) : null,
   );
 }
 
