@@ -117,14 +117,20 @@ test("the links are the index's: a file changed since shows the links it had unt
   expect(await lines("knowledge/b")).toEqual([]);
 });
 
-test("a protected file is not read for links, and an asset the index does not have has none to show", async () => {
+test("a protected file is not read for links, and an asset new since the index is indexed when it is asked for", async () => {
   write("knowledge/a.md", "# A\n");
   write("secrets/note.md", "[A](../knowledge/a.md)\n");
   await index();
   expect(await assets.links({ ref: "knowledge/a" })).toEqual({ available: true, links: [] });
   expect(await assets.links({ ref: "secrets/note.md" })).toEqual({ available: false, links: [] });
+  // The answer does not depend on whether the asset was opened first.
   write("knowledge/new.md", "# New\n\n[A](a.md)\n");
-  expect(await assets.links({ ref: "knowledge/new" })).toEqual({ available: false, links: [] });
+  expect(await lines("knowledge/new")).toEqual(["outgoing links_to A"]);
+});
+
+test("with no index there are no links to show", async () => {
+  write("knowledge/a.md", "# A\n");
+  expect(await assets.links({ ref: "knowledge/a" })).toEqual({ available: false, links: [] });
 });
 
 test("a kind with many links lists the first 100 and counts them all", async () => {

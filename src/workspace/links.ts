@@ -2,11 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/** What one asset links to and what links to it, as the index holds it. */
+/** What one asset links to and what links to it, as the index holds it; an asset with no row is indexed first. */
 
 import { isValueBearingType } from "../core/asset/asset-placement";
 import { heldAssetRef } from "../core/asset/asset-ref";
 import { lookupAsset, qualifyRef } from "../core/assets/read";
+import { assetType } from "../core/assets/type";
 import { assetNotFound, UsageError } from "../core/errors";
 import { readUsableIndex } from "../indexer/index-readiness";
 import { findEntryIdByRef, getEntryById } from "../storage/repositories/index-entries-repository";
@@ -23,16 +24,17 @@ type Linked = { ref: string; title?: string; type?: string };
 export async function links(input: { ref: string }) {
   const ref = (input.ref ?? "").trim();
   if (!ref) throw new UsageError("An asset ref is required.", "MISSING_REQUIRED_ARGUMENT");
-  const self = lookupAsset(ref, undefined, { asIndexed: true })?.ref;
-  if (self === undefined) throw assetNotFound(qualifyRef(ref));
+  const asset = lookupAsset(ref, undefined, { asIndexed: true });
+  if (!asset) throw assetNotFound(qualifyRef(ref));
+  const self = asset.ref;
   const unavailable = { available: false, links: [] };
+  if (isValueBearingType(assetType(asset))) return unavailable;
   return readUsableIndex((db) => {
     const entryOf = (target: string) => {
       const id = findEntryIdByRef(db, target);
       return id === undefined ? undefined : getEntryById(db, id)?.entry;
     };
-    const own = entryOf(self);
-    if (!own || isValueBearingType(own.type)) return unavailable;
+    if (!entryOf(self)) return unavailable;
     const groups: Array<{ direction: Direction; kind: string; total: number; assets: Linked[] }> = [];
     const add = (direction: Direction, kind: string, asset: () => Linked) => {
       let group = groups.find((found) => found.direction === direction && found.kind === kind);
