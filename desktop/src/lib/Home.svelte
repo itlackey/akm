@@ -42,7 +42,10 @@
   const runs = $derived(week.rows);
   const problems = $derived(healthProblems(health.current, runs));
   /** What of the page could not be read now. While anything is here, Home does not say that all is well. */
-  const missing = $derived([...(waiting.error ? ["suggested changes"] : []), ...(week.error ? ["runs"] : [])]);
+  const unread = $derived([
+    ...(waiting.error ? [{ name: "suggested changes", kept: queue !== undefined }] : []),
+    ...(week.error ? [{ name: "runs", kept: runs !== undefined }] : []),
+  ]);
   /** The list of runs is as long as the window has room for. */
   const shownRuns = $derived(Math.max(8, Math.floor(((innerHeight.current ?? 0) - AROUND) / ROW)));
   /** How the week's runs ended, in the order of the bar. */
@@ -54,7 +57,8 @@
   let checkButton = $state<HTMLButtonElement>();
   /** Reads what is missing again. The button that asked goes away when it works: the one beside it has the focus then. */
   async function retry() {
-    await Promise.all([waiting, week, health].map((one) => one.refresh()));
+    // A failure of the checks is kept too: only a new run can put it right.
+    await Promise.all([waiting.refresh(), week.refresh(), health.error ? health.check() : health.refresh()]);
     await tick();
     if (document.activeElement === document.body) checkButton?.focus();
   }
@@ -83,8 +87,8 @@
       {retry}
     />{:else}
     {#if health.error}<ErrorBlock title="akm's health could not load" error={health.error} {retry} />
-    {:else if missing.length}<Notice tone="warn" title="Some of this page could not load">
-        <p>Missing: {missing.join(", ")}.</p>
+    {:else if unread.length}<Notice tone="warn" title="Some of this page could not load">
+        {#each unread as { name, kept } (name)}<p>{kept ? "Not up to date" : "Missing"}: {name}.</p>{/each}
         <button class="btn-secondary" onclick={retry}>Try again</button>
       </Notice>{/if}
     <div class="columns">
@@ -118,7 +122,7 @@
             onchange={() => health.refresh()}
             actions={checked}
           />
-        {:else if !health.error && !missing.length && queue && runs}
+        {:else if !health.error && !unread.length && queue && runs}
           <section aria-labelledby="home-clear-title">
             <div class="section-head">
               <h2 id="home-clear-title">Nothing needs attention</h2>

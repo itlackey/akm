@@ -50,7 +50,7 @@
     <Unread answer={health} title="The checks could not run" label="Checking your library…" rows={14} />
   {:else}
     {#if runs.error}<Notice tone="warn" title="Some of this page could not load">
-        <p>Missing: runs.</p>
+        <p>{runs.rows ? "Not up to date" : "Missing"}: runs.</p>
       </Notice>{/if}
     <div class="columns">
       <Attention {problems} onchange={() => health.refresh()} />
