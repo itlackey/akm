@@ -290,7 +290,9 @@ function describe(file: FileContext, relPath: string): IndexMetadata {
     confidence: 0.55,
     source: "filename",
   };
-  applyPreContributorFields(entry, file.absPath, file, extractPackageMetadata(dirPath));
+  // A package.json that is a secret itself describes nothing.
+  const packageIsSecret = placeTypeOf(path.posix.join(path.posix.dirname(relPath), PACKAGE_FILE)) === "secret";
+  applyPreContributorFields(entry, file.absPath, file, packageIsSecret ? undefined : extractPackageMetadata(dirPath));
   applyFoldedMetadata(entry, foldRecognizedMetadata(match.renderer, file));
   applyPostContributorFields(entry, file.absPath, canonicalName, dirPath);
 

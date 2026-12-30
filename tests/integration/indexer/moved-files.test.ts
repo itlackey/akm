@@ -22,6 +22,8 @@ import { computeDirFingerprint } from "../../../src/indexer/passes/dir-staleness
 import { insertUsageEvent } from "../../../src/indexer/usage/usage-events";
 import { appendEvent, readEvents } from "../../../src/storage/events";
 import { closeDatabase, openIndexDatabase } from "../../../src/storage/repositories/index-connection";
+import { upsertLlmCacheEntry } from "../../../src/storage/repositories/index-llm-cache-repository";
+import { bundleVariantKey, setMeta } from "../../../src/storage/repositories/index-meta-repository";
 import { openStateDatabase } from "../../../src/storage/state-db";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
 
@@ -129,6 +131,22 @@ function storeVector(id: number): void {
       id,
       new Uint8Array(new Float32Array([0.25, 0.5, 0.75, 1]).buffer),
     );
+  } finally {
+    closeDatabase(db);
+  }
+}
+
+/** Stamps the directories and the bundle as an akm before 0.10.261214 did, so the next index reads every file again. */
+function stampAsOlderAkm(): void {
+  const variant = "akm@0.10.1+content3";
+  const db = openIndexDatabase(getDbPath());
+  try {
+    setMeta(db, bundleVariantKey("stash"), variant);
+    const stamp = db.prepare("UPDATE index_dir_state SET index_variant = ?, file_set_hash = ? WHERE dir_path = ?");
+    for (const { dir_path } of db.prepare("SELECT dir_path FROM index_dir_state").all() as { dir_path: string }[]) {
+      const files = fs.readdirSync(dir_path).map((name) => path.join(dir_path, name));
+      stamp.run(variant, computeDirFingerprint(dir_path, files, variant).fileSetHash, dir_path);
+    }
   } finally {
     closeDatabase(db);
   }
@@ -284,6 +302,18 @@ describe("a read that indexes an asset on a miss does not hide its move", () => 
     });
   }
 
+  test("an asset an older akm indexed is not new to the next index because a read typed it again", async () => {
+    put("knowledge/alpha.md", doc("same"));
+    put("knowledge/twin.md", doc("same"));
+    await indexWithHistory("stash//knowledge/alpha");
+    stampAsOlderAkm();
+    listEnvsRecursive();
+    fs.rmSync(path.join(storage.stashDir, "knowledge/twin.md"));
+
+    expect((await akmIndex({ stashDir: storage.stashDir })).moves).toBeUndefined();
+    expect(historyAt("stash//knowledge/alpha")).toEqual(SEEDED);
+  });
+
   test("a new file indexed on a miss, with content no deleted file had, is no move", async () => {
     put("knowledge/alpha.md", doc("alpha"));
     await indexWithHistory("stash//knowledge/alpha");
@@ -380,9 +410,8 @@ describe("a move the index cannot be sure of is a new asset", () => {
 });
 
 describe("a file whose ref changed where it is", () => {
-  /** Files the row of the file at `rel` under `ref`, and the directories as an akm before 0.10.261214 stamped them. */
+  /** Files the row of the file at `rel` under `ref`, as an akm before 0.10.261214 did. */
   function asOlderAkmLeftIt(rel: string, ref: string): void {
-    const variant = "akm@0.10.1+content3";
     const db = openIndexDatabase(getDbPath());
     try {
       db.prepare("UPDATE entries SET item_ref = ?, concept_id = ?, type = 'skill' WHERE file_path = ?").run(
@@ -390,14 +419,10 @@ describe("a file whose ref changed where it is", () => {
         ref.split("//")[1] as string,
         path.join(storage.stashDir, rel),
       );
-      const stamp = db.prepare("UPDATE index_dir_state SET index_variant = ?, file_set_hash = ? WHERE dir_path = ?");
-      for (const { dir_path } of db.prepare("SELECT dir_path FROM index_dir_state").all() as { dir_path: string }[]) {
-        const files = fs.readdirSync(dir_path).map((name) => path.join(dir_path, name));
-        stamp.run(variant, computeDirFingerprint(dir_path, files, variant).fileSetHash, dir_path);
-      }
     } finally {
       closeDatabase(db);
     }
+    stampAsOlderAkm();
   }
 
   test("the next index files it under its own ref, with its history and nothing derived under the old one", async () => {
@@ -442,13 +467,14 @@ describe("a file whose ref changed where it is", () => {
   });
 
   test("a secret an older akm indexed as a skill leaves none of its text in the index", async () => {
-    put("secrets/skills/token.md", "zebra-value\n");
+    const file = put("secrets/skills/token.md", "zebra-value\n");
     await akmIndex({ stashDir: storage.stashDir });
     asOlderAkmLeftIt("secrets/skills/token.md", "stash//secrets/skills");
     const db = openIndexDatabase(getDbPath());
     db.prepare("INSERT INTO entry_fragments (entry_id, safe_markdown) VALUES (?, 'zebra-value')").run(
       entry("stash//secrets/skills")?.id as number,
     );
+    upsertLlmCacheEntry(db, file, "hash", '{"facts":["zebra-value"]}', "v1");
     closeDatabase(db);
 
     await akmIndex({ stashDir: storage.stashDir });
@@ -457,9 +483,23 @@ describe("a file whose ref changed where it is", () => {
     const after = openIndexDatabase(getDbPath());
     try {
       expect(after.prepare("SELECT * FROM entry_fragments").all()).toEqual([]);
+      expect(after.prepare("SELECT * FROM llm_enrichment_cache").all()).toEqual([]);
     } finally {
       closeDatabase(after);
     }
+  });
+
+  test("a vector an older akm kept for a note moved into secrets/ goes", async () => {
+    put("secrets/token.md", "zebra-value\n");
+    await akmIndex({ stashDir: storage.stashDir });
+    asOlderAkmLeftIt("secrets/token.md", "stash//secrets/token.md");
+    const id = entry("stash//secrets/token.md")?.id as number;
+    storeVector(id);
+
+    await akmIndex({ stashDir: storage.stashDir });
+
+    expect(entry("stash//secrets/token.md")?.id).toBe(id);
+    expect(vectorOf(id)).toBeUndefined();
   });
 
   test("a write by akm before the next index takes the history along too", async () => {

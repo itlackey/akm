@@ -110,15 +110,22 @@ describe("secret indexer safety", () => {
       ["token", "t"],
     ] as const)
       writeSecretFile(path.join(currentStashDir, "secrets", "vendor", name), Buffer.from(text));
-    fs.mkdirSync(path.join(currentStashDir, "knowledge"), { recursive: true });
-    fs.writeFileSync(path.join(currentStashDir, "knowledge", "note.md"), "# Note\n");
+    // A note beside a secret package.json: `knowledge/` holds this `secrets` folder, so the note is a note.
+    const notes = path.join(currentStashDir, "knowledge", "secrets", "a");
+    writeSecretFile(path.join(notes, "package.json"), Buffer.from(`{"description":"${SECRET_VALUE}"}`));
+    fs.writeFileSync(path.join(notes, "rotation.md"), "# Rotation\n");
     await akmIndex({ stashDir: currentStashDir, full: true });
 
     const db = openIndexDatabase();
     try {
       const secrets = getAllEntries(db, "secret");
-      expect(secrets.map(({ entry }) => entry.name).sort()).toEqual(["vendor/package.json", "vendor/token"]);
-      expect(JSON.stringify(secrets).toLowerCase()).not.toContain(SECRET_VALUE.toLowerCase());
+      expect(secrets.map(({ filePath }) => path.relative(currentStashDir, filePath)).sort()).toEqual([
+        "knowledge/secrets/a/package.json",
+        "secrets/vendor/package.json",
+        "secrets/vendor/token",
+      ]);
+      expect(getAllEntries(db, "knowledge")).toHaveLength(1);
+      expect(JSON.stringify(getAllEntries(db)).toLowerCase()).not.toContain(SECRET_VALUE.toLowerCase());
     } finally {
       closeDatabase(db);
     }

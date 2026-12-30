@@ -31,6 +31,7 @@ import {
   setMeta,
   upsertIndexDirState,
 } from "../storage/repositories/index-meta-repository";
+import { deleteEntryVectors } from "../storage/repositories/index-vec-repository";
 import { withImmediateTransaction } from "../storage/sqlite-transaction";
 import { reclassifyIndexDbContention } from "./index-db-contention";
 import type { IndexMoves } from "./indexer";
@@ -126,7 +127,9 @@ export function persistDirRecords(
   },
 ): IndexMoves | undefined {
   const deletedEntries = new Map<number, DeletedEntry>();
+  // Old-style refs: those whose row was re-keyed, and those history may still be under without a row.
   const legacyMoves: RefMove[] = [];
+  const legacyOrphans: RefMove[] = [];
   const findPersisted = db.prepare("SELECT id, content_hash, file_path, adapter_id FROM entries WHERE item_ref = ?");
   // Files renamed or moved on disk since the last run: each vanished entry whose content is now at another path.
   let pairing: MovePairing = { pairs: [], refiled: new Map(), unpaired: [] };
@@ -145,13 +148,17 @@ export function persistDirRecords(
         const found = identifyEntry(record.dirPath, bundle, entry, record.conceptIdByFile);
         if ("problem" in found) continue;
         kept.add(found.provenance.itemRef);
+        // A row under the file's old-style ref takes the new one before another file's row can take its place.
+        const legacy = legacyRefMove(bundle.bundleId, entry.type, found.provenance.conceptId);
+        if (legacy && rekeyLegacyEntry(db, legacy, found.provenance.conceptId, found.entryPath))
+          legacyMoves.push(legacy);
         const contentHash = record.hashByFile?.get(found.entryPath);
         // A row index-on-miss wrote since the last scan is a new file too: it may be a vanished entry's move.
         if (
           contentHash !== undefined &&
           (!findPersisted.get(found.provenance.itemRef) || onMissRefs.has(found.provenance.itemRef))
         )
-          fresh.push({ filePath: found.entryPath, type: entry.type, provenance: found.provenance, contentHash });
+          fresh.push({ filePath: found.entryPath, provenance: found.provenance, contentHash });
       }
       stored.push(
         ...getStoredEntriesInDirectory(db, record.dirPath, bundle.bundleId).filter((row) => !kept.has(row.itemRef)),
@@ -189,7 +196,7 @@ export function persistDirRecords(
         : null;
       if (onMiss) deleteEntriesByIds(db, [onMiss.id]);
       repointEntry(db, pair.id, pair.entry);
-      if (!isValueBearingType(pair.entry.type)) rekeyLlmCache(db, pair.oldFilePath, pair.entry.filePath);
+      rekeyLlmCache(db, pair.oldFilePath, pair.entry.filePath);
       movedRefs.add(pair.entry.provenance.itemRef);
     }
     for (const record of dirRecords) {
@@ -291,14 +298,12 @@ export function persistDirRecords(
           }
 
           const legacy = legacyRefMove(bundle.bundleId, entry.type, provenance.conceptId);
-          if (legacy) {
-            rekeyLegacyEntry(db, legacy, provenance.conceptId, entryPath);
-            legacyMoves.push(legacy);
-          }
-          // A file moved to where it is a secret value keeps nothing made from its text.
-          const keepVector = moved && !isValueBearingType(entry.type);
+          if (legacy) legacyOrphans.push(legacy);
           const row = withFileStat(entry, entryPath);
-          upsertEntry(db, entryPath, row, provenance, contentHash, maxInputTokens, keepVector);
+          const id = upsertEntry(db, entryPath, row, provenance, contentHash, maxInputTokens, moved);
+          // A secret value's vector is made from its name: one from what the file was before (a note moved into
+          // `secrets/`) goes.
+          if (isValueBearingType(entry.type)) deleteEntryVectors(db, id);
         }
       }
 
@@ -349,8 +354,8 @@ export function persistDirRecords(
     }),
     ...pairing.pairs.map((pair) => ({ from: pair.oldItemRef, to: pair.entry.provenance.itemRef })),
   ];
-  // An old-style ref another file holds is that file's own.
-  const carriedOver = legacyMoves.filter((move) => refStillIndexed.get(move.oldItemRef) == null);
+  // What an old-style ref holds is another file's own when that file is indexed under it.
+  const carriedOver = [...legacyMoves, ...legacyOrphans.filter((move) => refStillIndexed.get(move.oldItemRef) == null)];
   try {
     rekeyStateRefs([...carriedOver, ...movedAssets.map(({ from, to }) => ({ oldItemRef: from, newItemRef: to }))]);
   } catch (error) {

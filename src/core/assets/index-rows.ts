@@ -128,6 +128,8 @@ function write(documents: ReadonlyMap<Asset, IndexDocument>, onMiss: boolean): b
             continue;
           }
           const file = indexedPathOf(asset);
+          // A row that is only typed again (an older akm wrote it) is no new asset to the next index.
+          const isNew = onMiss && !db.prepare("SELECT 1 FROM entries WHERE item_ref = ?").get(asset.ref);
           if (
             onMiss &&
             file !== "" &&
@@ -148,9 +150,9 @@ function write(documents: ReadonlyMap<Asset, IndexDocument>, onMiss: boolean): b
             ],
             cap,
           );
-          if (onMiss) written.push(asset.ref);
+          if (isNew) written.push(asset.ref);
           // akm's own write: its vector is made after the lease is released (`embedPendingWrites`).
-          else addPendingEmbedding(held.name, indexLibraryOf(held), asset.ref);
+          if (!onMiss) addPendingEmbedding(held.name, indexLibraryOf(held), asset.ref);
         }
         addIndexOnMissRefs(db, written);
       })();

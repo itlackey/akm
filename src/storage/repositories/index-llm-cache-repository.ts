@@ -114,7 +114,7 @@ export function upsertLlmCacheEntry(
 
 /**
  * Delete LLM cache entries whose asset_ref is no longer present in the
- * `entries` table. Should be called during the cleanup phase of each index
+ * `entries` table, or is an env or secret file now (its text is a value). Should be called during the cleanup phase of each index
  * run to prevent the cache from growing unboundedly as assets are removed.
  *
  * Cache refs are absolute file paths (memory inference).
@@ -122,7 +122,7 @@ export function upsertLlmCacheEntry(
 export function clearStaleCacheEntries(db: Database): void {
   db.exec(`
     DELETE FROM llm_enrichment_cache
-    WHERE asset_ref NOT IN (SELECT file_path FROM entries)
+    WHERE asset_ref NOT IN (SELECT file_path FROM entries WHERE type NOT IN ('env', 'secret'))
   `);
 }
 
