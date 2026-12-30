@@ -5,10 +5,11 @@
 -->
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
   import { apiPost, appHref } from "./client";
   import { number, plural } from "./format";
   import Icon from "./Icon.svelte";
+  import { explain } from "./messages";
   import { wayOn } from "./navigation";
   import type { SettingsBundle } from "./settings-presenter";
   import type { gitOf } from "./state/library.svelte";
@@ -51,16 +52,21 @@
   /** Commits that origin does not have yet, where akm may push them. */
   const toPush = $derived((bundle.writable && git?.ahead) || 0);
 
+  let left = false;
+  onDestroy(() => (left = true));
   async function update() {
     if (updating) return;
+    const { name } = bundle;
     updating = true;
     failure = null;
     try {
-      await apiPost("/bundles/update", { bundle: bundle.name });
-      showToast({ title: `Bundle “${bundle.name}” updated` });
+      await apiPost("/bundles/update", { bundle: name });
+      showToast({ title: `Bundle “${name}” updated` });
       await reload();
     } catch (error) {
-      failure = error;
+      // A download takes long enough to go elsewhere meanwhile.
+      if (left) showToast({ kind: "error", title: `Bundle “${name}” not updated`, detail: explain(error).message });
+      else failure = error;
     } finally {
       updating = false;
     }

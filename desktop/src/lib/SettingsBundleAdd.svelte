@@ -36,7 +36,9 @@
     workspace.guard.dirty = !busy && (source !== given || name !== "" || writable);
     workspace.guard.what = "This bundle has not been added.";
   });
+  let left = false;
   onDestroy(() => {
+    left = true;
     workspace.guard.dirty = false;
   });
   async function add() {
@@ -55,7 +57,9 @@
       await goOn("/settings/bundles");
     } catch (error) {
       const { about, message } = explain(error);
-      if (about === "location" || about === "name") problems = { [about]: message };
+      // A download takes long enough to go elsewhere meanwhile.
+      if (left) showToast({ kind: "error", title: "The bundle was not added", detail: message });
+      else if (about === "location" || about === "name") problems = { [about]: message };
       else failure = { title: "The bundle was not added", error };
     } finally {
       busy = false;

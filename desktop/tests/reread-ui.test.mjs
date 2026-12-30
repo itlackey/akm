@@ -411,6 +411,39 @@ test("Settings: what was saved is saved, also when it cannot be read again", asy
   }
 });
 
+test("Settings: a bundle that could not be downloaded after its page was left is still said", async (t) => {
+  for (const [address, act, write, message] of [
+    [
+      "/settings/bundles?add",
+      async (page) => {
+        await page.getByLabel("Location").fill("github:some/repository");
+        await button(page, "Add bundle").click();
+      },
+      "/bundles/add",
+      "The bundle was not added",
+    ],
+    [
+      "/settings/bundles?manage=shared",
+      (page) => button(page, "Update").click(),
+      "/bundles/update",
+      "Bundle “shared” not updated",
+    ],
+  ]) {
+    const page = await visit(t, address);
+    let fail;
+    const wait = new Promise((resolve) => (fail = resolve));
+    await page.route(api(write), async (route) => {
+      await wait;
+      await route.fulfill(REFUSED);
+    });
+    await act(page);
+    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+    fail();
+    await expect(said(page, message), address).toContainText("The disk is full.");
+  }
+});
+
 test("Configuration: whichever answer is missing says why, and Try again opens the page", async (t) => {
   for (const missing of ["/bundles", "/config"]) {
     const page = await visit(t, "/settings/config", (page) =>
