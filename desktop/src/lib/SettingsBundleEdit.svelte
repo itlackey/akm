@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { stillHere } from "./navigation";
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { apiPost, appHref, type PostResult } from "./client";
   import { plural } from "./format";
   import { explain } from "./messages";
@@ -16,6 +16,7 @@
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import FormFooter from "./ui/FormFooter.svelte";
+  import { focusAfterSave } from "./ui/focus";
 
   let {
     bundle,
@@ -84,8 +85,6 @@
       return;
     }
     showToast({ title: `Bundle “${saving}” saved` });
-    // The save bar goes once there is nothing to save, and the focus with it.
-    input?.focus();
   }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -109,8 +108,10 @@
       else showToast({ kind: "error", title: `Bundle “${old}” not saved`, detail: explain(cause).message });
     } finally {
       busy = false;
-      if (nameError) input?.focus();
     }
+    if (!nameError) return focusAfterSave(() => input);
+    await tick();
+    input?.focus();
   }
 </script>
 
@@ -122,6 +123,7 @@
         id="bundle-name"
         bind:this={input}
         bind:value={name}
+        disabled={busy}
         oninput={() => (nameError = "")}
         autocomplete="off"
         spellcheck="false"
@@ -136,7 +138,7 @@
         <input
           type="checkbox"
           bind:checked={enabled}
-          disabled={bundle.default && bundle.enabled}
+          disabled={busy || (bundle.default && bundle.enabled)}
           aria-describedby={bundle.default ? "bundle-enabled-hint" : undefined}
         /> akm uses this bundle</label
       >
@@ -149,7 +151,7 @@
         <input
           type="checkbox"
           bind:checked={writable}
-          disabled={!canWrite}
+          disabled={busy || !canWrite}
           aria-describedby={canWrite ? undefined : "bundle-writable-hint"}
         /> akm can change files in this bundle</label
       >

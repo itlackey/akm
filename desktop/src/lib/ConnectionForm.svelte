@@ -53,7 +53,8 @@
     saving = $state(false);
   let form = $state<HTMLFormElement>();
 
-  const errors = $derived(connectionErrors(draft, { existing, creating }));
+  // A new connection is in the list as soon as it is saved, while this form is still open.
+  const errors = $derived(saving ? {} : connectionErrors(draft, { existing, creating }));
   const problems = $derived(Object.keys(errors).length);
   const changes = $derived(connectionChanges(draft, base) + (creating && draft.name.trim() ? 1 : 0));
   $effect(() => {

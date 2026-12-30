@@ -22,7 +22,7 @@
   } from "./settings-presenter";
   import { gitOf, gitOnPage } from "./state/library.svelte";
   import { showToast } from "./state/toasts.svelte";
-  import { bundleRenamed, workspace } from "./state/workspace.svelte";
+  import { bundleRenamed, bundlesSaved, workspace } from "./state/workspace.svelte";
   import Beside from "./ui/Beside.svelte";
   import Empty from "./ui/Empty.svelte";
   import Notice from "./ui/Notice.svelte";
@@ -91,10 +91,9 @@
       schedules: result.taskSync?.ok === false,
     };
     bundleRenamed(result.oldId, result.newId);
+    if (result.bundles) bundlesSaved(result.bundles);
     showToast({ title: `Bundle “${result.oldId}” renamed to “${result.newId}”` });
-    await reload();
-    if (here() && workspace.bundles.some((entry) => entry.name === result.newId))
-      await navigate(manageHref(result.newId), true);
+    if (here()) await navigate(manageHref(result.newId), true);
   }
 </script>
 

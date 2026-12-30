@@ -13,11 +13,12 @@
     count?: number | null;
     /** Something in the tab waits, in words for a screen reader: "unsaved changes". Drawn as a dot. */
     mark?: string | undefined;
+    /** Asks for the tab's answer when the tab is pointed at or focused: for one that takes longer than a page waits. */
+    ahead?: () => void;
   }
 </script>
 
 <script lang="ts">
-  import { preloadData } from "$app/navigation";
   import { number } from "../format";
   import { scrollEdges } from "./scroll-edges";
 
@@ -42,19 +43,12 @@
   });
 </script>
 
-<!-- A view is read when its tab is pointed at or focused, so that it opens whole also the first time. -->
-<nav
-  class="tabs"
-  aria-label={label}
-  bind:this={nav}
-  data-sveltekit-reset="false"
-  data-sveltekit-preload-data="hover"
-  onfocusin={({ target }) => {
-    if (target instanceof HTMLAnchorElement) void preloadData(target.href);
-  }}
-  {@attach scrollEdges}
->
-  {#each tabs as tab (tab.name)}<a href={tab.href} aria-current={tab.name === current ? "page" : undefined}
+<nav class="tabs" aria-label={label} bind:this={nav} data-sveltekit-reset="false" {@attach scrollEdges}>
+  {#each tabs as tab (tab.name)}<a
+      href={tab.href}
+      aria-current={tab.name === current ? "page" : undefined}
+      onpointerenter={tab.ahead}
+      onfocus={tab.ahead}
       >{tab.name}{#if tab.count}<span class="count num">{number(tab.count)}</span>{/if}{#if tab.mark}<span
           class="dot"
           aria-hidden="true"

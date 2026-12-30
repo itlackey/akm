@@ -83,7 +83,8 @@
       : "",
   );
   const listErrors = $derived(draftErrors(draft));
-  const nameProblem = $derived(inherited ? "" : nameError(draft.name, existing, original?.name ?? ""));
+  // A new project is in the list as soon as it is saved, while this form is still open.
+  const nameProblem = $derived(inherited || saving ? "" : nameError(draft.name, existing, original?.name ?? ""));
   const problems = $derived(listErrors.length + (nameProblem ? 1 : 0) + (pathsProblem ? 1 : 0));
   const changes = $derived(draftChanges(draft, base));
   $effect(() => {

@@ -118,6 +118,11 @@ const saveBundleSettings = async (input: Parameters<typeof bundles.setSettings>[
   bundles: await bundles.list({ git: false }),
 });
 
+const renameBundle = async (input: Parameters<typeof bundles.rename>[0]) => ({
+  ...(await bundles.rename(input)),
+  bundles: input.dryRun ? null : await bundles.list({ git: false }),
+});
+
 /** A typed fix travels as two parallel lists; the operation takes pairs. */
 function fix(value: { replace?: unknown; with?: unknown }) {
   const { replace, with: replacement } = value;
@@ -390,7 +395,7 @@ export const routes = [
   post("/api/bundles/index", () => bundles.index()),
   post("/api/bundles/remove", body(bundles.remove, ["bundle", "confirm"], "bundle remove")),
   post("/api/bundles/update", body(bundles.update, ["bundle"], "bundle update")),
-  post("/api/bundles/rename", body(bundles.rename, ["bundle", "name", "dryRun"], "bundle rename")),
+  post("/api/bundles/rename", body(renameBundle, ["bundle", "name", "dryRun"], "bundle rename")),
   post("/api/bundles/settings", body(saveBundleSettings, ["bundle", "enabled", "writable"], "bundle settings")),
   post("/api/setup/apply", body(setup.apply, ["dir", "harness", "connection", "learning"], "setup apply")),
   post("/api/config/set", body(withConfig(config.change), ["set", "unset"], "config")),

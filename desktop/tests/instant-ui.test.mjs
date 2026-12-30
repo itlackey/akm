@@ -151,26 +151,29 @@ test("the change next to the open one opens without waiting for the server", asy
   await expect(rows).not.toHaveCount(0);
 });
 
-test("a tab opens whole the first time, also when its answer takes longer than a page waits", async (t) => {
+test("Map and Related open whole the first time", async (t) => {
   const link = (page, name) => main(page).getByRole("link", { name, exact: true });
-  for (const [tab, from, read, reach] of [
-    ["Map", "/library/search", "**/api/graph*", "hover"],
-    ["Map", "/library/search", "**/api/graph*", "focus"],
-    ["Related", ASSET, "**/api/asset/related*", "hover"],
+  // The map's answer takes longer than a page waits, so it is asked for when its tab is pointed at or focused.
+  for (const [tab, from, read, takes, reach] of [
+    ["Map", "/library/search", "**/api/graph*", 400, "hover"],
+    ["Map", "/library/search", "**/api/graph*", 400, "focus"],
+    ["Related", ASSET, "**/api/asset/related*", 60, undefined],
   ])
-    await t.test(`${tab}, by ${reach}`, async (t) => {
+    await t.test(reach ? `${tab}, by ${reach}` : tab, async (t) => {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       t.after(() => page.close());
       await page.goto(server.url);
       await page.goto(server.origin + from);
       await page.waitForLoadState("networkidle");
       await page.route(read, async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        await new Promise((resolve) => setTimeout(resolve, takes));
         await route.continue();
       });
-      const answered = page.waitForResponse(read);
-      await link(page, tab)[reach]();
-      await answered;
+      if (reach) {
+        const answered = page.waitForResponse(read);
+        await link(page, tab)[reach]();
+        await answered;
+      }
       // Every place that is kept for an answer still to come, however short it is there.
       const placeholders = await page.evaluateHandle(() => {
         const drawn = [];
@@ -188,6 +191,26 @@ test("a tab opens whole the first time, also when its answer takes longer than a
       await page.waitForLoadState("networkidle");
       assert.deepEqual(await placeholders.jsonValue(), []);
     });
+});
+
+test("pointing at the other tabs asks akm for nothing", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  await page.goto(server.url);
+  for (const address of ["/review", "/activity/health", "/settings/bundles", ASSET]) {
+    await page.goto(server.origin + address);
+    await page.waitForLoadState("networkidle");
+    const asked = [];
+    const note = (request) => request.url().includes("/api/") && asked.push(request.url());
+    page.on("request", note);
+    for (const tab of await page.locator("nav.tabs a").all()) {
+      await tab.hover();
+      await tab.focus();
+      await page.waitForTimeout(100);
+    }
+    page.off("request", note);
+    assert.deepEqual(asked, [], address);
+  }
 });
 
 test("opening a page starts no program", { timeout: 120000 }, async (t) => {

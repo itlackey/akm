@@ -44,7 +44,8 @@
     saved: (now: SettingsConfig) => Promise<void>;
   } = $props();
   const ADVANCED = "advanced-settings";
-  let busy = $state(false),
+  let /** The section being saved; empty while none is. */
+    saving = $state(""),
     /** Values typed and not saved, by key. */
     edits = $state<Record<string, string>>({}),
     semanticChanges = $state(0),
@@ -56,6 +57,8 @@
     asked = $state(false),
     advanced = $state<HTMLFormElement>(),
     words = $state("");
+
+  const busy = $derived(saving !== "");
 
   const valueText = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
   const listed = $derived(
@@ -86,21 +89,23 @@
   const refusedField = $derived(group?.fields.find((field) => field.key === refused?.about)?.key);
   const sourceMap = $derived(new Map(config.entries.map((entry) => [entry.path, entry.source])));
   const typedInAdvanced = $derived(key.trim() !== "" || value !== "" || unset);
-  /** The number of unsaved changes in a section of the list. */
+  /** The number of unsaved changes in a section of the list. What is being saved is not one: a refusal brings it back. */
   const unsaved = $derived(
     Object.fromEntries(
       sections.map(({ id }) => [
         id,
-        id === SEMANTIC_SEARCH
-          ? semanticChanges
-          : id === ADVANCED
-            ? Number(typedInAdvanced)
-            : editCount(groups.find((entry) => entry.id === id)),
+        id === saving
+          ? 0
+          : id === SEMANTIC_SEARCH
+            ? semanticChanges
+            : id === ADVANCED
+              ? Number(typedInAdvanced)
+              : editCount(groups.find((entry) => entry.id === id)),
       ]),
     ),
   );
   $effect(() => {
-    workspace.guard.configuration = !busy && Object.values(unsaved).some(Boolean);
+    workspace.guard.configuration = Object.values(unsaved).some(Boolean);
   });
   onDestroy(() => {
     workspace.guard.configuration = false;
@@ -114,8 +119,8 @@
 
   async function save(change: { set?: Record<string, string>; unset?: string[] }) {
     if (busy) return false;
-    const here = stillHere();
-    busy = true;
+    const [here, at] = [stillHere(), selected];
+    saving = at;
     failure = null;
     try {
       const result = await apiPost("/config/set", change);
@@ -128,11 +133,11 @@
       return true;
     } catch (error) {
       if (!here()) showToast({ kind: "error", title: "Settings not saved", detail: explain(error).message });
-      failure = { at: selected, error };
+      failure = { at, error };
       if (refusedField) void tick().then(() => form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return false;
     } finally {
-      busy = false;
+      saving = "";
       void focusAfterSave(() => document.getElementById(selected));
     }
   }

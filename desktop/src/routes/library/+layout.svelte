@@ -8,6 +8,7 @@
   import { onMount, tick, type Snippet } from "svelte";
   import { onNavigate } from "$app/navigation";
   import { page } from "$app/state";
+  import { ahead } from "../../lib/answers.svelte";
   import { appHref, appPath } from "../../lib/client";
   import CommitDialog from "../../lib/CommitDialog.svelte";
   import { filesHref } from "../../lib/library-files-model";
@@ -56,7 +57,7 @@
     tabs: [
       { name: "Search", href: appHref(open.search) },
       { name: "Files", href: appHref(open.files) },
-      { name: "Map", href: appHref(open.map) },
+      { name: "Map", href: appHref(open.map), ahead: () => ahead("/graph") },
     ],
   });
 

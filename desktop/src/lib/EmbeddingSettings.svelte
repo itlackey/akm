@@ -79,7 +79,7 @@
   const modelChanges = $derived(on ? embeddingChanges(draft, base) : 0);
   const changes = $derived(modelChanges + Number(on !== wasOn));
   $effect(() => {
-    unsaved = changes;
+    unsaved = busy ? 0 : changes;
   });
   const sources: Array<[EmbeddingSource, string]> = [
     ["local", "Built in, on this computer"],

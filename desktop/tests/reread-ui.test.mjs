@@ -697,6 +697,115 @@ test("Projects and Settings: a form shows what it saved as saved, also when akm 
   }
 });
 
+test("Settings: a renamed bundle shows its new name, also when the list cannot be read again", async (t) => {
+  const page = await visit(t, "/settings/bundles?manage=shared");
+  t.after(() =>
+    browser.newPage().then(async (other) => {
+      await other.goto(server.url);
+      await other.evaluate(() =>
+        fetch("/api/bundles/rename", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ bundle: "team", name: "shared" }),
+        }),
+      );
+      await other.close();
+    }),
+  );
+  await page.route(api("/bundles"), (route) => route.fulfill(REFUSED));
+  const release = await hold(page, api("/bundles/rename"));
+  const name = page.getByLabel("Name", { exact: true });
+  await name.fill("team");
+  await button(page, "Save changes").click();
+  // What akm is asked to plan is what the dialog asks about: the name cannot change in between.
+  await expect(name).toBeDisabled();
+  release();
+  await expect(page.getByRole("heading", { name: "Rename shared to team?" })).toBeVisible();
+  await button(page, "Rename bundle").click();
+  await expect(page).toHaveURL(url("/settings/bundles?manage=team"));
+  await expect(name).toHaveValue("team");
+  await expect(button(page, "Save changes")).toHaveCount(0);
+});
+
+test("Settings: a bundle's fields cannot change while they are being saved", async (t) => {
+  const page = await visit(t, "/settings/bundles?manage=shared");
+  const release = await hold(page, api("/bundles/settings"), async (route) => route.fulfill(await saved(page)));
+  const fields = [page.getByLabel("Name", { exact: true }), page.getByLabel("akm uses this bundle")];
+  await fields[1].click();
+  await button(page, "Save changes").click();
+  for (const field of fields) await expect(field).toBeDisabled();
+  release();
+  for (const field of fields) await expect(field).toBeEnabled();
+});
+
+test("Configuration: a section being saved hides neither another one's changes nor its own refusal", async (t) => {
+  const page = await visit(t, "/settings/config?section=library-settings");
+  const days = page.getByLabel("Archive undecided changes after (days)");
+  const section = (name) => page.locator("main").getByRole("link", { name, exact: false });
+  const refusal = page.getByText("The change was not saved");
+  const typed = String(Number(await days.inputValue()) + 1);
+  await days.fill(typed);
+  await section("All settings").click();
+  const release = await hold(page, api("/config/set"), (route) => route.fulfill(REFUSED));
+  const form = page.locator('section[aria-labelledby="advanced-settings"] form');
+  await form.locator("input").nth(0).fill("output.format");
+  await form.locator("input").nth(1).fill("text");
+  await form.getByRole("button", { name: "Save setting" }).click();
+  const projects = page
+    .getByRole("navigation", { name: "Primary navigation" })
+    .getByRole("link", { name: /^Projects/ });
+  await projects.click();
+  await expect(page.locator("dialog[open]")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.goBack();
+  await expect(days).toHaveValue(typed);
+  release();
+  await expect(section("All settings")).toContainText("unsaved change");
+  await expect(refusal).toHaveCount(0);
+  await section("All settings").click();
+  await expect(refusal).toBeVisible();
+});
+
+test("Projects and Settings: adding one says nothing about its name once it is saved", async (t) => {
+  for (const [address, add, fill] of [
+    [
+      "/projects?add",
+      "Add project",
+      async (page) => {
+        await page.getByLabel("Name", { exact: true }).fill("later");
+        await page.getByLabel("Folders", { exact: true }).fill("/work/later");
+      },
+    ],
+    [
+      "/settings/connections?add",
+      "Add connection",
+      async (page) => {
+        await page.getByLabel("Name", { exact: true }).fill("later");
+        await page.getByLabel("Endpoint", { exact: true }).fill("http://127.0.0.1:9/v1");
+        await page.getByLabel("Model", { exact: true }).fill("m");
+      },
+    ],
+  ]) {
+    const page = await visit(t, address);
+    const alerts = await page.evaluateHandle(() => {
+      const said = [];
+      new MutationObserver(() => {
+        for (const one of document.querySelectorAll("main [role=alert], main .field-error")) said.push(one.textContent);
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+      return said;
+    });
+    // The form stays while the page of what was added is on its way.
+    await page.route(api("/projects/overview"), async (route) => {
+      await pause(300);
+      await route.continue();
+    });
+    await fill(page);
+    await button(page, add).click();
+    await expect(page.getByRole("heading", { level: 2, name: "later", exact: true })).toBeVisible();
+    assert.deepEqual(await alerts.jsonValue(), [], address);
+  }
+});
+
 test("on a first run nothing is read for Home before Setup opens", { timeout: 60000 }, async (t) => {
   const empty = await launchFixture({
     empty: true,
