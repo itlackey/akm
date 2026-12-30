@@ -14,7 +14,6 @@
     background: var(--bg);
     color: var(--text);
     font: var(--text-s) / var(--leading) var(--font);
-    -webkit-font-smoothing: antialiased;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -47,7 +46,6 @@
 
   h1 {
     font-size: var(--text-title);
-    letter-spacing: var(--tracking-snug);
   }
 
   h2 {

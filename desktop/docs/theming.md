@@ -161,8 +161,8 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--radius` | Cards, panels, menus | `8px` | same |
 | `--radius-large` | Dialogs | `12px` | same |
 | `--radius-pill` | Counts | `999px` | same |
-| `--text-xs` | Badges, table heads, the least important text | `0.75rem` | same |
-| `--text-s` | Buttons, tables, field labels, notes | `0.875rem` | same |
+| `--text-xs` | Badges, table heads, the least important text | `0.8125rem` | same |
+| `--text-s` | Buttons, tables, field labels, notes | `0.9375rem` | same |
 | `--text-m` | Body text, inputs on phones | `1rem` | same |
 | `--text-l` | Section headings (h2) | `1.125rem` | same |
 | `--text-title` | Page titles (h1) | `1.375rem` | same |
@@ -170,7 +170,6 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--leading` | Line height of the interface | `1.5` | same |
 | `--leading-text` | Line height of a document | `1.65` | same |
 | `--leading-tight` | Line height of headings | `1.3` | same |
-| `--tracking-snug` | Letter spacing of headings | `-0.02em` | same |
 | `--weight-medium` | Field labels, buttons, the names of things | `500` | same |
 | `--weight-strong` | Headings and strong text | `600` | same |
 | `--shadow-menu` | Menus and popovers | `0 8px 24px rgb(0 0 0 / 0.16)` | same |
@@ -183,5 +182,5 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--focus-ring` | Keyboard focus outline | `2px solid var(--link)` | same |
 | `--focus-offset` | Gap between a control and its focus outline | `2px` | same |
 | `--focus-halo` | Keyboard focus on text fields | `0 0 0 3px color-mix(in srgb, var(--link) 30%, transparent)` | same |
-| `--font` | Interface font | `"Inter Variable", system-ui, sans-serif` | same |
+| `--font` | Interface font | `system-ui, sans-serif`: the desktop's own, as its other apps use | same |
 | `--mono` | Code, paths and IDs | `"JetBrains Mono Variable", ui-monospace, monospace` | same |

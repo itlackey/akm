@@ -29,7 +29,6 @@
     "format": "prettier --write \"src/**/*.svelte\""
   },
   "dependencies": {
-    "@fontsource-variable/inter": "6.0.1",
     "@fontsource-variable/jetbrains-mono": "6.0.1",
     "akm-cli": "file:.core",
     "electron-updater": "6.8.12",

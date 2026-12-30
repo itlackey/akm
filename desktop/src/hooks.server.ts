@@ -32,7 +32,7 @@ reporting.__akmUsageReport.unref?.();
 const loginStyle = `${tokens}${base}
 body{display:grid;place-items:center;min-block-size:100dvh;padding:var(--page-inset)}
 main{inline-size:min(22rem,100%)}
-.brand{margin:0 0 var(--space-5);font-size:var(--text-title);font-weight:var(--weight-strong);letter-spacing:var(--tracking-snug)}
+.brand{margin:0 0 var(--space-5);font-size:var(--text-title);font-weight:var(--weight-strong)}
 .brand span{color:var(--accent)}
 h1{font-size:var(--text-l);letter-spacing:normal}
 form{display:grid;gap:var(--space-2);margin-block-start:var(--space-4)}

@@ -118,8 +118,8 @@ Everything an overview needs in one call. Input:
 }
 ```
 
-- `health` is what `akm doctor --report --group-by run` returns (`--no-probe` unless `probe` is set), minus the write: the
-  `state-db-round-trip` check reports itself skipped, and so do `state-db-integrity` and `index-state-generation` unless `probe` is set. See [CLI: health](cli.md#health) for the check list. The window is the last 24 hours, compared with the 24
+- `health` is what `akm doctor --read-only --group-by run` returns (`--no-probe` unless `probe` is set). The bundled CLI
+  runs it in a process of its own, so the host goes on answering meanwhile. See [CLI: health](cli.md#health) for the check list. The window is the last 24 hours, compared with the 24
   hours before it. A metric with nothing to measure is `null` (unknown), not `0`: `taskFailRate` when no task ran in the
   window, `agentFailureRate` when no agent was dispatched. When `state.db` cannot be read, `metrics` holds `null` in
   every field and `improve` is `null`. `0` means there were runs and none failed.
@@ -161,7 +161,9 @@ an `improveRuns` entry above. An unknown id throws `NotFoundError` (`IMPROVE_RUN
 
 ## `activity.health`
 
-The `health` part of `activity.overview` on its own, with the same `probe` parameter. A host calls it with `probe` set to run all checks.
+The `health` part of `activity.overview` on its own, with the same `probe` parameter.
+The checks start programs and read all of `state.db`, so a host keeps the report and does not ask for one per page. `signal`
+(an `AbortSignal`) ends the process.
 
 ## `activity.reportUsage`
 

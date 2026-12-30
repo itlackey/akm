@@ -35,7 +35,7 @@
   /** As many concerns as fit one window with the rest. */
   const CONCERNS = 6;
   /** One run's row, and what stands above the first and below the last. */
-  const ROW = 38,
+  const ROW = 40,
     AROUND = 160;
 
   const queue = $derived(waiting.current);
@@ -183,15 +183,22 @@
     color: var(--muted);
     font-size: var(--text-xs);
   }
-  .changes li {
+  /* The columns of a list are as wide as the longest text in them, in whatever font the desktop has. */
+  .changes,
+  .runs {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 11rem 7rem;
-    gap: var(--space-1) var(--space-4);
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: var(--space-4);
   }
+  .runs {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+  .changes li,
   .runs li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 5.5rem 5rem 7.5rem;
-    gap: var(--space-1) var(--space-3);
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    row-gap: var(--space-1);
   }
   /* One line for each: a name too long for its column ends in dots. */
   .changes li > *,
@@ -261,8 +268,8 @@
     .columns {
       grid-template-columns: minmax(0, 7fr) minmax(0, 6fr);
     }
-    .runs li {
-      grid-template-columns: minmax(0, 1fr) 5.5rem 6.5rem;
+    .runs {
+      grid-template-columns: minmax(0, 1fr) auto auto;
     }
     .runs .took {
       display: none;
@@ -275,25 +282,20 @@
     .todo {
       grid-template-columns: repeat(auto-fit, minmax(28rem, 1fr));
     }
-    .changes li {
-      grid-template-columns: minmax(0, 1fr) 11rem 7rem;
-    }
-    .runs li {
-      grid-template-columns: minmax(0, 1fr) 5.5rem 5rem 7.5rem;
+    .runs {
+      grid-template-columns: minmax(0, 1fr) auto auto auto;
     }
     .runs .took {
       display: inline;
     }
   }
   @media (width < 48rem) {
-    .changes li {
+    .changes,
+    .runs {
       grid-template-columns: minmax(0, 1fr) auto;
-      & a {
-        grid-column: 1 / -1;
-      }
     }
-    .runs li {
-      grid-template-columns: minmax(0, 1fr) auto;
+    .changes a {
+      grid-column: 1 / -1;
     }
     .runs .took {
       display: none;

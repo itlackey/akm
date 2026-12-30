@@ -425,7 +425,6 @@
       line-height: var(--leading-tight);
     }
     .heading-1 {
-      letter-spacing: var(--tracking-snug);
     }
     strong {
       font-weight: var(--weight-strong);

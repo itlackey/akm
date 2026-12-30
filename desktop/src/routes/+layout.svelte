@@ -24,8 +24,6 @@
   import { explain } from "../lib/messages";
   import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
   import { showToast } from "../lib/state/toasts.svelte";
-  import "@fontsource-variable/inter/opsz.css";
-  import "@fontsource-variable/inter/opsz-italic.css";
   import "@fontsource-variable/jetbrains-mono/wght.css";
   import "../lib/ui/tokens.css";
   import "../lib/ui/base.css";
@@ -410,7 +408,6 @@
     color: var(--text);
     font-size: var(--text-title);
     font-weight: var(--weight-strong);
-    letter-spacing: var(--tracking-snug);
     text-decoration: none;
   }
   .brand span {

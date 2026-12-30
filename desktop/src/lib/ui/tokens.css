@@ -94,8 +94,8 @@
     --radius-large: 12px;
     --radius-pill: 999px;
     /* Type: metadata, interface text, document text and h3, h2, the page title, one headline figure. No other size. */
-    --text-xs: 0.75rem;
-    --text-s: 0.875rem;
+    --text-xs: 0.8125rem;
+    --text-s: 0.9375rem;
     --text-m: 1rem;
     --text-l: 1.125rem;
     --text-title: 1.375rem;
@@ -103,7 +103,6 @@
     --leading: 1.5;
     --leading-text: 1.65;
     --leading-tight: 1.3;
-    --tracking-snug: -0.02em;
     --weight-medium: 500;
     --weight-strong: 600;
     /* Elevation: a menu or popover, a bar that floats over the page, and the edge a sticky footer casts over the content
@@ -120,7 +119,7 @@
     --focus-ring: 2px solid var(--link);
     --focus-offset: 2px;
     --focus-halo: 0 0 0 3px color-mix(in srgb, var(--link) 30%, transparent);
-    --font: "Inter Variable", system-ui, sans-serif;
+    --font: system-ui, sans-serif;
     --mono: "JetBrains Mono Variable", ui-monospace, monospace;
   }
 
