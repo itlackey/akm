@@ -25,14 +25,17 @@ export interface MetricsQueryFilter {
   untilIso: string;
   /** `usage_events.source`; omit for every source. */
   source?: string;
+  /** Only the rows of this asset (`entry_ref`). */
+  ref?: string;
   /** Return only the newest `newest` rows (still oldest first). */
   newest?: number;
 }
 
 /** Usage rows (search / show / curate / feedback) in the window, oldest first. */
 export function listUsageEventRows(db: Database, filter: MetricsQueryFilter): UsageEventRow[] {
-  const sourceSql = filter.source === undefined ? "" : " AND source = ?";
-  const sourceParams = filter.source === undefined ? [] : [filter.source];
+  // `+source` leaves SQLite the asset's index: a person's own events are most of them.
+  const sourceSql = `${filter.source === undefined ? "" : " AND +source = ?"}${filter.ref === undefined ? "" : " AND entry_ref = ?"}`;
+  const sourceParams = [filter.source, filter.ref].filter((value) => value !== undefined);
   // `created_at` has whole-second resolution, so a row written during the
   // bound's own second (e.g. `--until` defaulting to now) is still inside the
   // half-open window: round a fractional bound up to the next second.
