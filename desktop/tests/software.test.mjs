@@ -49,7 +49,7 @@ async function hostFixture({
   installerVersion,
   latestVersion = "0.10.261105",
   checkFails = false,
-  currentChannel = "latest",
+  cliVersion = "0.10.261104",
   upgradeResult,
   marketplace = false,
   extra,
@@ -61,7 +61,6 @@ async function hostFixture({
     installed = new Set(),
     configured = new Set(marketplace ? ["claude", "codex"] : []);
   let cli = !absent;
-  let cliVersion = "0.10.261104";
   let hasBun = bun;
   const env = {
     HOME: home,
@@ -109,10 +108,10 @@ async function hostFixture({
             stderr: `${"x".repeat(900)}CAUSE-SENTINEL\n`,
           });
         return JSON.stringify({
-          currentVersion: "0.10.261104",
+          currentVersion: cliVersion,
           latestVersion,
           updateAvailable: true,
-          currentChannel,
+          currentChannel: cliVersion.includes("-") ? "next" : "latest",
           plugins: [],
           migration: { status: "current" },
         });
@@ -412,8 +411,7 @@ test("the CLI upgrade asks akm for its target right before it runs and refuses o
   ok.manager.start("upgrade-cli", undefined, undefined, { checkUpgrade });
   await ok.manager.pending;
   const order = ok.calls.filter((call) => call.args[0] === "upgrade").map((call) => call.args.join(" "));
-  assert.deepEqual(order.slice(0, 3), [
-    "upgrade --check --format json",
+  assert.deepEqual(order.slice(0, 2), [
     "upgrade --check --channel latest --format json",
     "upgrade --channel latest --format json",
   ]);
@@ -643,40 +641,40 @@ test("Check and Update run akm's one plan for the chosen channel: --check --chan
   assert.throws(() => f.manager.start("upgrade-cli", undefined, "beta"), /Invalid software action/);
 });
 
-test("with no saved choice the channel is the one akm reports the CLI follows, learned by a check that names none", async () => {
+test("with no saved choice the channel is the one the installed akm follows, and no command is run to learn it", async () => {
   const calls = (f) => f.calls.filter((call) => call.args[0] === "upgrade").map((call) => call.args.join(" "));
-  const f = await hostFixture({ currentChannel: "next" });
+  const f = await hostFixture({ cliVersion: "0.10.261104-beta" });
   f.manager.start("check");
   await f.manager.pending;
-  assert.deepEqual(calls(f), ["upgrade --check --format json", "upgrade --check --channel next --format json"]);
+  assert.deepEqual(calls(f), ["upgrade --check --channel next --format json"]);
   f.calls.length = 0;
   f.manager.start("upgrade-cli");
   await f.manager.pending;
-  assert.deepEqual(calls(f), [
-    "upgrade --check --format json",
-    "upgrade --channel next --format json",
-    "upgrade --check --channel next --format json",
-  ]);
+  assert.deepEqual(calls(f), ["upgrade --channel next --format json", "upgrade --check --channel next --format json"]);
   // A stable CLI is followed the same way.
-  const stable = await hostFixture({ currentChannel: "latest" });
+  const stable = await hostFixture();
   stable.manager.start("check");
   await stable.manager.pending;
-  assert.deepEqual(calls(stable), ["upgrade --check --format json", "upgrade --check --channel latest --format json"]);
-  // No host CLI: there is nothing to ask and nothing to install a plugin into, so no akm command runs.
+  assert.deepEqual(calls(stable), ["upgrade --check --channel latest --format json"]);
+  // No host CLI: there is nothing to follow and nothing to install a plugin into, so no akm command runs.
   const bare = await hostFixture({ absent: true });
   bare.manager.start("install-plugin", "claude");
   await bare.manager.pending;
   assert.match(bare.manager.snapshot().error, /Install akm and the agent first/);
   assert.deepEqual(calls(bare), []);
-  // Installing the CLI makes it a host CLI to ask, so the check that follows uses the channel akm reports for it.
+  // Installing the CLI makes it a host CLI to follow, so the check after it is for the channel of the new one.
   bare.manager.start("install-cli");
   await bare.manager.pending;
-  assert.deepEqual(calls(bare), ["upgrade --check --format json", "upgrade --check --channel latest --format json"]);
-  // A CLI that does not say which channel it follows leaves nothing to choose from.
-  const silent = await hostFixture({ extra: (args) => (args[0] === "upgrade" ? "{}" : undefined) });
-  silent.manager.start("check");
-  await silent.manager.pending;
-  assert.match(silent.manager.snapshot().error, /did not say which releases it follows, so nothing was changed/);
+  assert.deepEqual(calls(bare), ["upgrade --check --channel latest --format json"]);
+});
+
+test("a check runs each program once", async () => {
+  const f = await hostFixture();
+  f.manager.start("check");
+  await f.manager.pending;
+  const run = f.calls.map((call) => [path.basename(call.file), ...call.args].join(" "));
+  assert.deepEqual(run, [...new Set(run)], "no program is asked the same thing twice");
+  assert.equal(run.filter((call) => call.startsWith("akm upgrade")).length, 1);
 });
 
 test("a prerelease CLI with Claude and Codex on stable and the channel on Prerelease: the plan shows both moving, and Update runs --channel next", async () => {
