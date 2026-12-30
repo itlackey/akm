@@ -121,6 +121,34 @@ test("upstream diff retains alignment, changed-word marks, escaping and safety f
   assert.match(truncated.markup.text, /plain diff is shown/);
 });
 
+test("in prose an edited line is one line with its words struck out and put in; a rewritten one is the old and the new", () => {
+  const section = (before, after, prose = true) =>
+    diffSection({ before, after }, undefined, "inline", new Set(), prose).markup.text;
+  const edit = ["Readers open the page and see the plan.", "Readers open the page and see the <b>new plan."];
+  const one = section(...edit);
+  assert.equal(one.split('class="drow').length - 1, 1);
+  assert.match(one, /class="drow mod"/);
+  assert.match(one, /<ins><span class="sr-only">Added: <\/span>[^<]*&lt;b&gt;new/);
+  // Taking the marks out gives each version back, whatever was struck out or put in.
+  const plain = (text) =>
+    text.replace(/<span class="(?:ln|sign|sr-only)"[^>]*>[^<]*<\/span>/g, "").replace(/<[^>]*>/g, "");
+  for (const [before, after] of [
+    edit,
+    ["The key is kept for a day; known fault.", "The key is kept for two days. The fault is fixed."],
+    ["a b c d e f g h", "a x c d e f y h"],
+  ]) {
+    const markup = section(before, after);
+    if (!markup.includes("drow mod")) continue;
+    assert.equal(plain(markup.replace(/<ins>.*?<\/ins>/g, "")).trim(), before);
+    assert.equal(
+      plain(markup.replace(/<del>.*?<\/del>/g, "")).trim(),
+      after.replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+    );
+  }
+  assert.doesNotMatch(section("Nothing here is like it.", "Completely other words."), /drow mod/);
+  assert.doesNotMatch(section(...edit, false), /drow mod/);
+});
+
 test("queue locations say type and bundle as Library does, and tell same-named concepts apart by folder", () => {
   assert.equal(conceptLocation("personal//knowledge/recovery", "knowledge"), "Knowledge in personal");
   assert.equal(conceptLocation("personal//memories/recovery", "memory"), "Memory in personal");

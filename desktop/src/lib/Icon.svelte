@@ -49,6 +49,7 @@
       | "bullets"
       | "numbers"
       | "quote"
+      | "keyboard"
       | "log-out";
     size?: number;
   } = $props();
@@ -91,6 +92,7 @@
     moon: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z",
     monitor: "M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M12 17v4M8 21h8",
     terminal: "m5 7 5 5-5 5M12 18h7",
+    keyboard: "M3 6h18v12H3ZM7 10h.01M11 10h.01M15 10h.01M18 10h.01M8 14h8",
     "log-out": "M15 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9M11 12h10m-4-4 4 4-4 4",
   };
 </script>

@@ -30,7 +30,7 @@ function unifiedView(unified, note) {
 }
 
 /** The lines of a file that leaves, from the unified text akm gives for one; null for any other diff. */
-function leavingLines(unified) {
+export function leavingLines(unified) {
   const [from = "", to = "", hunk = "", ...lines] = (unified ?? "").split("\n");
   const leaves = from.startsWith("--- ") && to.startsWith("+++ /dev/null") && hunk.startsWith("@@ ");
   return leaves && lines.every((line) => line.startsWith("-")) ? lines.map((line) => line.slice(1)) : null;
@@ -38,14 +38,22 @@ function leavingLines(unified) {
 
 // ---- rows ------------------------------------------------------------------
 
-function code(cell) {
+function code({ cell, edit }) {
+  if (edit)
+    return edit.map(([text, kind]) =>
+      kind === "del"
+        ? html`<del><span class="sr-only">Removed: </span>${text}</del>`
+        : kind === "add"
+          ? html`<ins><span class="sr-only">Added: </span>${text}</ins>`
+          : text,
+    );
   return cell.marks
     ? cell.marks.map(([text, changed]) => (changed ? html`<mark class="w">${text}</mark>` : text))
     : cell.text;
 }
 
-const SIGN = { ctx: " ", del: "-", add: "+" };
-const SPOKEN = { ctx: "", del: "Removed: ", add: "Added: " };
+const SIGN = { ctx: " ", del: "-", add: "+", mod: "~" };
+const SPOKEN = { ctx: "", del: "Removed: ", add: "Added: ", mod: "Edited: " };
 
 /** The sign drawn for the eye, and the word said for a screen reader (a lone "+" or "-" is read as nothing or "dash"). */
 function sign(kind) {
@@ -76,7 +84,7 @@ function gapButton(item) {
 function sideRow(cell, kind, revealed = false) {
   if (!cell)
     return html`<div class="drow fill" aria-hidden="true"><span class="ln"></span><span class="sign"></span><span class="code"></span></div>`;
-  return html`<div class="drow ${kind}" ${revealed ? html`data-revealed tabindex="-1"` : ""}><span class="ln">${cell.n}</span>${sign(kind)}<span class="code">${code(cell)}</span></div>`;
+  return html`<div class="drow ${kind}" ${revealed ? html`data-revealed tabindex="-1"` : ""}><span class="ln">${cell.n}</span>${sign(kind)}<span class="code">${code({ cell })}</span></div>`;
 }
 
 function sidePane(title, list, side) {
@@ -98,13 +106,62 @@ function sideBySide(list, labels) {
   return html`<div class="sbs" style="--rows: ${list.length + 1}">${sidePane(labels.before, list, "left")}${sidePane(labels.after, list, "right")}</div>`;
 }
 
-/** Inline order: a changed block lists its removed lines, then its added lines. */
-function inlineList(list) {
+/** Below this share of text in common, an edited line reads better as the old line and then the new one. */
+const MIN_EDIT = 0.6;
+
+/** An edited line of prose as one line, `[text, "same" | "del" | "add"]` in reading order; null when too little is the same. */
+function edited({ left, right }) {
+  if (!left?.marks || !right?.marks) return null;
+  const from = left.marks.map((run) => [...run]);
+  const to = right.marks.map((run) => [...run]);
+  const out = [];
+  let same = 0;
+  while (from.length || to.length) {
+    const [a, b] = [from[0], to[0]];
+    if (a?.[1] || !b) out.push([from.shift()[0], "del"]);
+    else if (b[1] || !a) out.push([to.shift()[0], "add"]);
+    else {
+      let shared = 0;
+      while (shared < a[0].length && a[0][shared] === b[0][shared]) shared++;
+      if (!shared) {
+        // A space between two changed words is marked with them, and not always on both sides.
+        const side = /^\s/.test(a[0]) ? a : b;
+        out.push([side[0][0], side === a ? "del" : "add"]);
+        side[0] = side[0].slice(1);
+      } else {
+        out.push([a[0].slice(0, shared), "same"]);
+        same += shared;
+        a[0] = a[0].slice(shared);
+        b[0] = b[0].slice(shared);
+      }
+      if (!a[0]) from.shift();
+      if (!b[0]) to.shift();
+    }
+  }
+  return (2 * same) / (left.text.length + right.text.length) < MIN_EDIT ? null : out;
+}
+
+/** Inline order: a changed block lists its removed lines, then its added lines; in prose an edited line is one line. */
+function inlineList(list, prose = false) {
   const out = [];
   let pending = [];
   const flush = () => {
-    for (const row of pending) if (row.left) out.push({ kind: "del", old: row.left.n, now: null, cell: row.left });
-    for (const row of pending) if (row.right) out.push({ kind: "add", old: null, now: row.right.n, cell: row.right });
+    let apart = [];
+    const lines = () => {
+      for (const row of apart) if (row.left) out.push({ kind: "del", old: row.left.n, now: null, cell: row.left });
+      for (const row of apart) if (row.right) out.push({ kind: "add", old: null, now: row.right.n, cell: row.right });
+      apart = [];
+    };
+    for (const row of pending) {
+      const edit = prose ? edited(row) : null;
+      if (!edit) {
+        apart.push(row);
+        continue;
+      }
+      lines();
+      out.push({ kind: "mod", old: row.left.n, now: row.right.n, edit });
+    }
+    lines();
     pending = [];
   };
   for (const item of list) {
@@ -136,7 +193,7 @@ function inlineView(list) {
   const rows = list.map((line) =>
     line.gap !== undefined
       ? html`<div class="drow gap">${gapButton(line)}</div>`
-      : html`<div class="drow ${line.kind}" ${line.revealed ? html`data-revealed tabindex="-1"` : ""}>${numbers(line)}${sign(line.kind)}<span class="code">${code(line.cell)}</span></div>`,
+      : html`<div class="drow ${line.kind}" ${line.revealed ? html`data-revealed tabindex="-1"` : ""}>${numbers(line)}${sign(line.kind)}<span class="code">${code(line)}</span></div>`,
   );
   return html`<div class="dcol inline">${rows}</div>`;
 }
@@ -146,7 +203,8 @@ function inlineView(list) {
 /**
  * The diff block for `{ before, after, unified, truncated, redacted }`: `markup`, the count of lines `added` and
  * `removed`, and `wire(root)` for the unchanged runs, once `markup` is mounted in `root`. The counts are absent where the
- * two versions could not be lined up; only a `compared` diff has two layouts. `expanded` holds the runs that are open.
+ * two versions could not be lined up; only a `compared` diff has two layouts. `expanded` holds the runs that are open. `prose`
+ * is text for reading: inline, an edited line is shown once, with its words struck out and put in.
  *
  * @returns {{ markup: any, compared: boolean, added?: number, removed?: number, wire?: (root: HTMLElement) => void }}
  */
@@ -155,6 +213,7 @@ export function diffSection(
   labels = { before: "Current", after: "Suggested" },
   layout = "inline",
   expanded = new Set(),
+  prose = false,
 ) {
   const plain = (note) => ({ markup: unifiedView(diff.unified, note), compared: false });
   const tooLarge = "This file is too large to line up here, so the plain diff is shown.";
@@ -181,7 +240,7 @@ export function diffSection(
   }
   const view = (opened) => {
     const list = items(model.parts, expanded, opened);
-    return layout === "side" ? sideBySide(list, labels) : inlineView(inlineList(list));
+    return layout === "side" ? sideBySide(list, labels) : inlineView(inlineList(list, prose));
   };
   return {
     markup: html`<div data-diffview>${view()}</div>`,

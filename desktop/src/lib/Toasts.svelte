@@ -10,6 +10,8 @@
   import { dismissToast, holdToast, releaseToast, toasts } from "./state/toasts.svelte";
   import { toastRole, type Toast } from "./toast-model";
 
+  /** On the Review page, where they keep clear of the buttons that decide. */
+  let { review = false }: { review?: boolean } = $props();
   const narrow = new MediaQuery("width < 48rem");
   // Narrow screens show one success or info toast at a time (the newest); warnings and errors all stay.
   const polite = $derived.by(() => {
@@ -96,7 +98,7 @@
 {/snippet}
 
 <!-- The live regions are always in the page, so a toast added to an empty one is announced. Nothing here takes focus. -->
-<section class="toasts" aria-label="Notifications" style:--lift="{lift}px">
+<section class={["toasts", { review }]} aria-label="Notifications" style:--lift="{lift}px">
   <div role="status" aria-live="polite" aria-atomic="false">{@render list(polite)}</div>
   <div role="alert" aria-atomic="false">{@render list(urgent)}</div>
 </section>
@@ -201,6 +203,20 @@
       max-width: none;
       bottom: calc(var(--lift, 0px) + var(--bottom-inset) + 12px + env(safe-area-inset-bottom));
       align-items: stretch;
+    }
+  }
+  /* What a decision came to is never said over the next change's buttons or its text: on a phone it is over the
+     navigation, and beside the queue it is at the foot of the queue. */
+  @media (width < 48rem) {
+    .toasts.review {
+      inset-block: calc(var(--space-1) + env(safe-area-inset-top)) auto;
+      margin: 0;
+    }
+  }
+  @media (width >= 64rem) {
+    .toasts.review {
+      inset-inline: calc(var(--sidebar) + var(--space-4)) auto;
+      inline-size: 20rem;
     }
   }
 </style>

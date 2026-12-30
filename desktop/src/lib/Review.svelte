@@ -97,6 +97,7 @@
   let region = $state<HTMLElement>();
   let heading = $state<HTMLElement>();
   let scroller = $state<HTMLElement>();
+  let shortcutList = $state<HTMLDialogElement>();
   let queueGeneration = 0;
   let detailGeneration = 0;
   let destroyed = false;
@@ -465,7 +466,7 @@
       event.preventDefault();
     if (!shortcuts || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
     if (target.closest('textarea, select, input:not([type="checkbox"]), [contenteditable="true"]')) return;
-    if (!region?.contains(target)) return;
+    if (!region?.contains(target) || shortcutList?.open) return;
     const key = event.key.toLowerCase();
     if (asking) {
       // Accept, then once more to confirm, without leaving the key.
@@ -544,6 +545,12 @@
       {#snippet actions()}
         {#if !phone.current}{@render filters()}{/if}
         {#if filtered}<a href={appHref(`/review?status=${recent ? "recent" : "pending"}`)}>Clear filters</a>{/if}
+        {#if !phone.current}<button
+            type="button"
+            class="btn-quiet"
+            aria-haspopup="dialog"
+            onclick={() => shortcutList?.showModal()}><Icon name="keyboard" /> Shortcuts</button
+          >{/if}
         <button type="button" class="btn-quiet" aria-disabled={busy || loading} onclick={refresh}
           ><Icon name="refresh" /> Refresh</button
         ><span class="sr-only" role="status">{refreshed}</span>
@@ -597,15 +604,7 @@
               {busy}
               bind:selected
               ondecide={(action) => begin(action, true)}
-            />
-            {#if !phone.current}<details class="shortcuts">
-                <summary>Keyboard shortcuts</summary>
-                <label class="check-label"><input type="checkbox" bind:checked={shortcuts} />Use single keys</label>
-                <dl class="keys">
-                  {#each keys as [key, does] (key)}<dt><kbd>{key.toUpperCase()}</kbd></dt>
-                    <dd>{does}</dd>{/each}
-                </dl>
-              </details>{/if}{/if}
+            />{/if}
         </div>{/if}
       {#if openId}<section class="review-pane" aria-label="Selected change">
           <ReviewDetail
@@ -638,6 +637,17 @@
     onconfirm={confirm}
     oncancel={() => (asking = null)}
   />
+  <dialog bind:this={shortcutList} aria-labelledby="shortcuts-title">
+    <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+    <label class="check-label"><input type="checkbox" bind:checked={shortcuts} />Use single keys</label>
+    <dl class="keys">
+      {#each keys as [key, does] (key)}<dt><kbd>{key.toUpperCase()}</kbd></dt>
+        <dd>{does}</dd>{/each}
+    </dl>
+    <div class="btn-row at-end">
+      <button type="button" class="btn-secondary" onclick={() => shortcutList?.close()}>Close</button>
+    </div>
+  </dialog>
 </div>
 
 <style>
@@ -655,6 +665,9 @@
     grid-auto-flow: column;
     gap: var(--space-3);
   }
+  .filters:empty {
+    display: none;
+  }
   .filter select {
     max-inline-size: 14rem;
   }
@@ -668,15 +681,12 @@
     font-size: var(--text-s);
     margin: 0;
   }
-  .shortcuts {
-    padding-block: var(--space-3);
-  }
   .keys {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     align-items: center;
     gap: var(--space-1) var(--space-3);
-    margin: var(--space-2) 0 0;
+    margin: var(--space-3) 0 var(--space-5);
   }
   .keys dd {
     margin: 0;
@@ -685,8 +695,8 @@
     min-inline-size: 0;
     margin: 0;
   }
-  /* The window holds the list and the change, and each scrolls by itself. A scroller clips what is outside its padding, so
-     each keeps room at its edges for a focus ring. */
+  /* The window holds the list and the change, and each scrolls by itself. The change's scroller reaches the window's edge
+     and has the page's margin inside it; a scroller clips what is outside its padding, so it keeps room for a focus ring. */
   @media (width >= 48rem) {
     .review-page {
       display: flex;
@@ -713,23 +723,9 @@
     .review-pane > :global(.review-scroll) {
       flex: 1;
       min-block-size: 0;
-      margin-inline: calc(-1 * var(--space-1));
-      padding: 0 var(--space-1) var(--space-5);
+      margin: calc(-1 * var(--space-1)) calc(-1 * var(--page-inset)) 0 calc(-1 * var(--space-1));
+      padding: var(--space-1) var(--page-inset) var(--space-7) var(--space-1);
       overflow-y: auto;
-    }
-  }
-  /* What a decision came to is never said over the next change's buttons or its text: on a phone it is over the
-     navigation, and beside the queue it is at the foot of the queue. */
-  @media (width < 48rem) {
-    :global(body:has(.review-page) .toasts) {
-      inset-block: calc(var(--space-1) + env(safe-area-inset-top)) auto;
-      margin: 0;
-    }
-  }
-  @media (width >= 64rem) {
-    :global(body:has(.review-page) .toasts) {
-      inset-inline: calc(var(--sidebar) + var(--space-4)) auto;
-      inline-size: 20rem;
     }
   }
   /* However long the title is, the decision keeps its place. */
@@ -745,8 +741,7 @@
   @media (width >= 64rem) {
     /* Both reach the bar, as in every list that stands beside its open item. */
     .review-workspace {
-      grid-template-columns: 20rem minmax(0, 1fr);
-      gap: var(--space-5);
+      grid-template-columns: clamp(20rem, 26vw, 27rem) minmax(0, 1fr);
       margin-block-start: calc(-1 * var(--space-5));
     }
     .review-side {

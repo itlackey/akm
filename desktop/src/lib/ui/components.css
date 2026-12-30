@@ -230,6 +230,22 @@
     gap: var(--space-2);
   }
 
+  /* A list whose rows are one line each: what is too long for its column ends in dots, and its page has it whole. */
+  @container page (width >= 60rem) {
+    .one-line :is(td, th) {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .one-line .badges {
+      flex-wrap: nowrap;
+      & > a {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+
   /* ---- notices: one flat block, coloured by what it means ---- */
   .notice {
     margin: var(--space-4) 0;
@@ -456,6 +472,28 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
+  }
+
+  /* The fields of a long form under a heading each. With room, the headings stand in a column of their own. */
+  .form-group {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+    padding-block-start: var(--space-5);
+    border-block-start: 1px solid var(--border);
+    & > h3 {
+      margin: 0;
+      font-size: var(--text-m);
+    }
+    & > div {
+      display: grid;
+      gap: var(--space-5);
+      min-inline-size: 0;
+    }
+    @container page (width >= 80rem) {
+      grid-template-columns: 11rem minmax(0, 1fr);
+      gap: var(--space-6);
+    }
   }
 
   .settings-footer {
@@ -718,6 +756,16 @@
         background: var(--del-strong);
       }
     }
+    /* An edited line of prose: what went is struck out where it stood, and what came is beside it. */
+    &.mod :is(del, ins) {
+      border-radius: var(--radius-xs);
+      background: var(--del-strong);
+      text-decoration: line-through;
+    }
+    &.mod ins {
+      background: var(--add-strong);
+      text-decoration: none;
+    }
     &.fill {
       background: var(--surface-2);
     }
@@ -725,6 +773,23 @@
       align-items: center;
       padding: var(--space-1) var(--space-3);
       background: var(--surface-2);
+    }
+  }
+
+  /* Text for reading keeps the reading font and size, and one version of it a document's width. */
+  .change-preview.prose {
+    & :is(.dcol, .sbs-pane) {
+      padding-block: var(--space-2);
+      font: var(--text-m) / var(--leading) var(--font);
+    }
+    & .dcol {
+      max-inline-size: calc(var(--text-max) + 6rem);
+    }
+    & .ln {
+      font: var(--text-xs) / 1.5rem var(--mono);
+    }
+    & .drow.gap {
+      margin-block: var(--space-2);
     }
   }
 

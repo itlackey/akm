@@ -280,10 +280,15 @@ test("Review: single keys are off until they are turned on, and then decide the 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(opened(page, "Restore a laptop")).toBeFocused();
   await expect(accept).not.toHaveAttribute("aria-busy", "true");
-  await page.getByText("Keyboard shortcuts", { exact: true }).click();
+  await button(page, "Shortcuts").click();
+  const shortcuts = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   const single = page.getByRole("checkbox", { name: "Use single keys" });
   await expect(single).not.toBeChecked();
   await single.check();
+  // The list is over the change: its keys do nothing there until it is closed.
+  await page.keyboard.press("j");
+  await shortcuts.getByRole("button", { name: "Close" }).click();
+  await expect(opened(page, "Restore a laptop")).toBeVisible();
   await expect(accept.locator("kbd")).toHaveText("A");
   await expect(accept).toHaveAttribute("aria-keyshortcuts", "a");
 
@@ -291,7 +296,8 @@ test("Review: single keys are off until they are turned on, and then decide the 
   await expect(opened(page, "Recovery checklist")).toBeFocused();
   await page.keyboard.press("k");
   await expect(opened(page, "Restore a laptop")).toBeFocused();
-  await expect(page.getByText("checksum and available space", { exact: false })).toBeVisible();
+  // The line it changes is one line, with what comes in marked.
+  await expect(page.locator(".drow.mod ins")).toHaveText("Added:  and available space");
 
   await Promise.all([answered(page, decision("accept")), page.keyboard.press("a")]);
   await expect(opened(page, "Recovery checklist")).toBeFocused();
@@ -346,8 +352,8 @@ test("Review: a decided change says who decided and shows what it changed then",
   await expect(opened(page, "Restore a laptop")).toBeVisible();
   await expect(change).toContainText("Accepted by you, just now");
   await expect(change).not.toContainText("Waiting");
-  await expect(change.getByRole("region", { name: "Before compared with After" })).toContainText(
-    "checksum and available space",
+  await expect(change.getByRole("region", { name: "Before compared with After" }).locator(".drow.mod ins")).toHaveText(
+    "Added:  and available space",
   );
   await expect(button(page, "Accept change")).toHaveCount(0);
 
@@ -361,7 +367,7 @@ test("Review: a decided change says who decided and shows what it changed then",
     page.getByRole("dialog").getByRole("button", { name: "Revert change" }).click(),
   ]);
   await expect(change).toContainText("Reverted, just now");
-  await expect(change).toContainText("checksum and available space");
+  await expect(change.locator(".drow.mod ins")).toHaveText("Added:  and available space");
   await expect(opened(page, "Restore a laptop")).toBeFocused();
   assert.deepEqual(page.failures, []);
 });

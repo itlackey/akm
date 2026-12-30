@@ -9,6 +9,7 @@
   import { ApiError, appHref, title } from "./client";
   import Diff from "./Diff.svelte";
   import { age, exactDate, percent, plural } from "./format";
+  import ReviewDocument from "./ReviewDocument.svelte";
   import ReviewEvidence from "./ReviewEvidence.svelte";
   import {
     activityReturn,
@@ -27,7 +28,9 @@
   import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import Segmented from "./ui/Segmented.svelte";
   import Time from "./ui/Time.svelte";
+  import { leavingLines } from "./ui/diff-view.js";
   import type { ProposalDetail } from "./types";
 
   let {
@@ -115,6 +118,17 @@
       unchecked ? `${plural(unchecked, "search", "searches")} could not be checked` : "",
     ].filter(Boolean),
   );
+  const markdown = $derived(!detail?.diff?.targetPath || detail.diff.targetPath.endsWith(".md"));
+  /** The whole text of an asset the change adds or archives: it has one version, so it is read and not compared. */
+  const whole = $derived.by(() => {
+    const diff = detail?.diff;
+    if (!diff || diff.redacted || diff.truncated) return null;
+    if (proposal?.isRetire) return leavingLines(diff.unified)?.join("\n") ?? null;
+    return diff.isNew && typeof diff.after === "string" ? diff.after : null;
+  });
+  let view = $state<"document" | "text">("document");
+  const judge = $derived(proposal?.gateDecision?.outcome ?? text(record(proposal?.retirement).judgeLabel, ""));
+  const changes = $derived(rows(detail?.proposal.changes));
   const analytics = $derived(activityReturn(query.get("returnTo")));
 </script>
 
@@ -185,13 +199,33 @@
         <h3>Why akm suggested this</h3>
         <p class="reason">{reason}</p>
       </section>{/if}
+    <ReviewEvidence {detail} />
     <section class="change">
       {#if detail.diffError}<Notice tone="warn" title="The change could not be shown.">
           <p>{detail.diffError}</p>
         </Notice>
       {:else if happened && !proposal.isRetire && detail.diff && !detail.diff.isNew && !detail.diff.redacted && detail.diff.before === null}
         <p class="muted">akm kept no earlier version of this asset, so what changed cannot be shown.</p>
+      {:else if whole !== null}
+        <div class="diff-bar">
+          <span class="muted">{plural(whole.trimEnd().split("\n").length, "line")}</span>
+          {#if markdown}<Segmented
+              label="Show as"
+              options={[
+                { value: "document", label: "Document" },
+                { value: "text", label: "Text" },
+              ]}
+              bind:value={view}
+            />{/if}
+        </div>
+        {#if markdown && view === "document"}{#key proposal.id}<ReviewDocument
+              ref={proposal.ref}
+              type={proposal.type ?? ""}
+              title={title(proposal)}
+              content={whole}
+            />{/key}{:else}<pre class="code whole">{whole}</pre>{/if}
       {:else if detail.diff}<Diff
+          prose={markdown}
           before={detail.diff.before}
           after={detail.diff.after}
           beforeLabel={happened ? "Before" : "Current"}
@@ -202,7 +236,13 @@
           bind:layout
         />{/if}
     </section>
-    {#key proposal.id}<ReviewEvidence {detail} />{/key}
+    <dl class="kv">
+      {#if changes.length > 1}{#each changes as change}<dt>Change</dt>
+          <dd class="mono">{text(change.op)} {text(change.ref)}</dd>{/each}{:else}<dt>Saved as</dt>
+        <dd class="mono">{proposal.ref}</dd>{/if}
+      {#if judge}<dt>Judge</dt>
+        <dd>{judge}{proposal.gateDecision?.reason ? ` (${proposal.gateDecision.reason})` : ""}</dd>{/if}
+    </dl>
   {/if}
 </div>
 
@@ -229,5 +269,16 @@
   }
   .change {
     min-inline-size: 0;
+    container: change / inline-size;
+  }
+  .whole {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .kv {
+    padding-block-start: var(--space-4);
+    border-block-start: 1px solid var(--border);
+    color: var(--muted);
   }
 </style>
