@@ -497,7 +497,7 @@ export function applyPreContributorFields(
       entry.source = "package";
       entry.confidence = 0.8;
     }
-    if (pkgMeta.keywords && pkgMeta.keywords.length > 0) entry.tags = normalizeTerms(pkgMeta.keywords);
+    if (pkgMeta.keywords?.length) entry.tags = normalizeTerms(pkgMeta.keywords);
   }
 
   // Priority 2: Frontmatter (for .md files -- overrides package.json description)
