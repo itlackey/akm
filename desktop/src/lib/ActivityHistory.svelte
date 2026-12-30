@@ -6,72 +6,47 @@
 
 <script lang="ts">
   // Source history: the commits of one bundle's Git repository.
-  import { onDestroy, tick, untrack } from "svelte";
-  import { api, appHref, type GetResult } from "./client";
+  import { tick, untrack } from "svelte";
+  import type { ReadonlyURLSearchParams } from "$app/state";
+  import { HISTORY_LIMIT } from "./activity-address";
+  import type { Answer } from "./answers.svelte";
+  import { appHref, type StateResult } from "./client";
   import { plural } from "./format";
   import { navigate } from "./navigation";
   import { workspace } from "./state/workspace.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
+  import Unread from "./ui/Unread.svelte";
 
-  let { query, onload }: { query: URLSearchParams; onload: () => void } = $props();
+  let { changes, query }: { changes: Answer<StateResult<"/changes">>; query: ReadonlyURLSearchParams } = $props();
   const STEP = 50;
-  /** The most commits akm gives at once. */
-  const LIMIT = 200;
   const asked = $derived(query.get("bundle") ?? "");
   const q = $derived(query.get("q") ?? "");
   /** The files of a commit that are listed before the rest is counted. */
   const FILES = 3;
   /** The commits whose files are all listed: the address has them, so a reload and Back find them so. */
   const opened = $derived(query.getAll("commit"));
-  let changes = $state.raw<GetResult<"/changes"> | null>(null),
-    error = $state<unknown>(null),
-    typed = $state(""),
-    shown = $state(STEP),
-    list = $state<HTMLOListElement>(),
-    generation = 0;
-  $effect(() => {
-    typed = q;
-    shown = STEP;
-  });
+  const found = $derived(changes.current);
   const words = $derived(q.trim().toLowerCase());
   const commits = $derived(
-    (changes?.commits ?? []).filter((commit) =>
+    (found?.commits ?? []).filter((commit) =>
       [commit.subject, commit.author, commit.sha, ...commit.paths].some((value) => value.toLowerCase().includes(words)),
     ),
   );
+  // Another search starts both again; reading the list again changes neither.
+  let typed = $derived(q),
+    shown = $derived.by(() => (void q, STEP));
 
-  export async function load() {
-    const mine = ++generation;
-    error = null;
-    try {
-      const next = await api("/changes", { limit: String(LIMIT), ...(asked ? { bundle: asked } : {}) });
-      if (mine !== generation) return;
-      const first = !changes;
-      changes = next;
-      onload();
-      const at = commits.findIndex((commit) => opened.includes(commit.sha));
-      if (!first || at < 0) return;
-      shown = Math.max(shown, at + 1);
-      await tick();
-      list?.children[at]?.scrollIntoView({ block: "nearest" });
-    } catch (cause) {
-      if (mine === generation) error = cause;
-    }
-  }
-  $effect(() => {
-    void asked;
+  /** The list opens at the commit the address has open. */
+  const openAt = (list: HTMLOListElement) =>
     untrack(() => {
-      changes = null;
-      void load();
+      const at = commits.findIndex((commit) => opened.includes(commit.sha));
+      if (at < 0) return;
+      shown = Math.max(shown, at + 1);
+      void tick().then(() => list.children[at]?.scrollIntoView({ block: "nearest" }));
     });
-  });
-  onDestroy(() => {
-    generation++;
-  });
   function show(change: { bundle?: string; q?: string }) {
     const params = new URLSearchParams(
       Object.entries({ bundle: asked, q: typed.trim(), ...change }).filter(([, value]) => value),
@@ -80,14 +55,14 @@
   }
   /** Listing all the files of a commit is no step of its own, so the address changes in place. */
   function listAll(sha: string) {
-    const params = new URLSearchParams(query);
+    const params = new URLSearchParams(query.toString());
     params.append("commit", sha);
     void navigate(`/activity/history${params.size ? `?${params}` : ""}`, true);
   }
 </script>
 
 <div>
-  <h2 class="sr-only">{changes ? `History of ${changes.bundle}` : asked ? `History of ${asked}` : "History"}</h2>
+  <h2 class="sr-only">{found ? `History of ${found.bundle}` : asked ? `History of ${asked}` : "History"}</h2>
   <form
     class="toolbar"
     role="search"
@@ -99,12 +74,12 @@
   >
     {#if workspace.bundles.length > 1}<label
         ><span class="sr-only">Bundle</span><select
-          value={asked || (changes?.bundle ?? "")}
+          value={asked || (found?.bundle ?? "")}
           onchange={(event) => show({ bundle: event.currentTarget.value })}
           >{#each workspace.bundles as bundle (bundle.name)}<option>{bundle.name}</option>{/each}</select
         ></label
       >{/if}
-    {#if changes?.git !== false}<label class="words"
+    {#if found?.git !== false}<label class="words"
         ><span class="sr-only">Subject, author or file</span><input
           type="search"
           placeholder="Subject, author or file"
@@ -112,50 +87,49 @@
         /></label
       ><button class="btn-secondary">Search</button>{/if}
   </form>
-  {#if error}<ErrorBlock title="The history could not load" {error} retry={load} />{:else if !changes}<Loading
-      label="Loading the history…"
-      rows={12}
-    />{:else if !changes.git}<Empty
-      text="This bundle is not in Git, so past versions are not kept."
-    />{:else if changes.error}<ErrorBlock
+  {#if found && (changes.error || found.error)}<ErrorBlock
       title="The history could not load"
-      error={changes.error}
-      retry={load}
-    />{:else if !commits.length}<Empty
-      text={changes.commits.length ? `No commit matches “${q}”.` : "There are no commits yet."}
+      error={changes.error ?? found.error}
+      retry={() => changes.refresh()}
+    />{/if}
+  {#if !found}<Unread answer={changes} title="The history could not load" label="Loading the history…" rows={12} />
+  {:else if !found.git}<Empty
+      text="This bundle is not in Git, so past versions are not kept."
+    />{:else if !found.error && !commits.length}<Empty
+      text={found.commits.length ? `No commit matches “${q}”.` : "There are no commits yet."}
       >{#if q}<button type="button" class="btn-secondary" onclick={() => show({ q: "" })}>Show all commits</button
         >{/if}</Empty
-    >{:else}
-    <ol class="row-list" bind:this={list}>
-      {#each commits.slice(0, shown) as commit (commit.sha)}<li>
-          <div>
-            <h3>{commit.subject}</h3>
-            <p class="row-more">by {commit.author} <code title={commit.sha}>{commit.shortSha}</code></p>
-          </div>
-          {#if commit.pathCount}{@const all = opened.includes(commit.sha)}
-            <div class="files">
-              <ul class="plain" aria-label={plural(commit.pathCount, "file")}>
-                {#each all ? commit.paths : commit.paths.slice(0, FILES) as path (path)}<li class="mono" title={path}>
-                    {path}
-                  </li>{/each}
-              </ul>
-              {#if !all && commit.paths.length > FILES}<button
-                  type="button"
-                  class="btn-link"
-                  aria-label={`and ${commit.pathCount - FILES} more files of ${commit.subject}`}
-                  onclick={() => listAll(commit.sha)}>and {commit.pathCount - FILES} more</button
-                >{:else if commit.pathCount > commit.paths.length}<p class="muted">
-                  and {commit.pathCount - commit.paths.length} more
-                </p>{/if}
-            </div>{/if}
-          <Time value={commit.time} />
-        </li>{/each}
-    </ol>
+    >{:else if !found.error}
+    {#key asked}<ol class="row-list" {@attach openAt}>
+        {#each commits.slice(0, shown) as commit (commit.sha)}<li>
+            <div>
+              <h3>{commit.subject}</h3>
+              <p class="row-more">by {commit.author} <code title={commit.sha}>{commit.shortSha}</code></p>
+            </div>
+            {#if commit.pathCount}{const all = $derived(opened.includes(commit.sha))}
+              <div class="files">
+                <ul class="plain" aria-label={plural(commit.pathCount, "file")}>
+                  {#each all ? commit.paths : commit.paths.slice(0, FILES) as path (path)}<li class="mono" title={path}>
+                      {path}
+                    </li>{/each}
+                </ul>
+                {#if !all && commit.paths.length > FILES}<button
+                    type="button"
+                    class="btn-link"
+                    aria-label={`and ${commit.pathCount - FILES} more files of ${commit.subject}`}
+                    onclick={() => listAll(commit.sha)}>and {commit.pathCount - FILES} more</button
+                  >{:else if commit.pathCount > commit.paths.length}<p class="muted">
+                    and {commit.pathCount - commit.paths.length} more
+                  </p>{/if}
+              </div>{/if}
+            <Time value={commit.time} />
+          </li>{/each}
+      </ol>{/key}
     <ShowMore bind:shown total={commits.length} step={STEP} one="commit" />
-    {#if changes.commits.length === LIMIT}<p class="muted">
-        This is the newest {LIMIT} commits.
-        <a href={appHref(`/library/files?${new URLSearchParams({ bundle: changes.bundle })}`)}
-          >Open the files of {changes.bundle}</a
+    {#if found.commits.length === HISTORY_LIMIT}<p class="muted">
+        This is the newest {HISTORY_LIMIT} commits.
+        <a href={appHref(`/library/files?${new URLSearchParams({ bundle: found.bundle })}`)}
+          >Open the files of {found.bundle}</a
         > to see the history of one file.
       </p>{/if}
   {/if}

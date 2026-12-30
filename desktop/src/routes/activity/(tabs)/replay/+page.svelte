@@ -6,6 +6,9 @@
 
 <script lang="ts">
   import ActivityReplay from "../../../../lib/ActivityReplay.svelte";
+  import type { PageProps } from "./$types";
+
+  let { data }: PageProps = $props();
 </script>
 
-<ActivityReplay onload={() => {}} />
+<ActivityReplay {...data} />

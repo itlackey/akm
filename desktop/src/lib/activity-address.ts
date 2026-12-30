@@ -13,6 +13,14 @@ export const windowIn = (params: Pick<URLSearchParams, "get">, otherwise: Window
   return Object.hasOwn(WINDOWS, window) ? (window as Window) : otherwise;
 };
 
+/** The periods of Insights: a day says too little about search. */
+export const INSIGHTS_PERIODS = ["7d", "30d", "90d"] as const;
+export const insightsPeriod = (params: Pick<URLSearchParams, "get">) =>
+  INSIGHTS_PERIODS.find((one) => one === params.get("window")) ?? "30d";
+
+/** The most commits akm gives at once, which is how many Source history reads. */
+export const HISTORY_LIMIT = 200;
+
 const query = (values: Record<string, string>) => {
   const params = new URLSearchParams(Object.entries(values).filter(([, value]) => value));
   return params.size ? `?${params}` : "";

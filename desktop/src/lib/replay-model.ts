@@ -7,6 +7,19 @@
 import type { GetResult } from "./client";
 import { plural } from "./format.ts";
 
+/** The periods offered, each a duration `activity.events` takes as `since`. */
+export const PERIODS = [
+  ["1h", "Last hour"],
+  ["6h", "Last 6 hours"],
+  ["24h", "Last 24 hours"],
+  ["3d", "Last 3 days"],
+  ["7d", "Last 7 days"],
+  ["30d", "Last 30 days"],
+] as const;
+/** The period an address names, or the last day. */
+export const replayPeriod = (params: Pick<URLSearchParams, "get">) =>
+  PERIODS.find(([value]) => value === params.get("period"))?.[0] ?? "24h";
+
 export type UsageEventRow = GetResult<"/events">["events"][number];
 
 export type ReplayStep = {

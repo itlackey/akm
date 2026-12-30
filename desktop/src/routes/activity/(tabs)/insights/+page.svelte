@@ -7,6 +7,9 @@
 <script lang="ts">
   import { page } from "$app/state";
   import ActivityInsights from "../../../../lib/ActivityInsights.svelte";
+  import type { PageProps } from "./$types";
+
+  let { data }: PageProps = $props();
 </script>
 
-<ActivityInsights query={new URLSearchParams(page.url.search)} onload={() => {}} />
+<ActivityInsights {...data} query={page.url.searchParams} />

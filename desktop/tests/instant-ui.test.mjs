@@ -32,9 +32,17 @@ after(async () => {
   await server?.stop();
 });
 
-const PAGES = ["/", "/activity/health", "/activity/runs"];
+const PAGES = [
+  "/",
+  "/activity/health",
+  "/activity/runs",
+  "/activity/insights",
+  "/activity/replay?period=30d&by=all",
+  "/activity/history",
+  "/library/map",
+];
 /** What a page that asks git about a bundle may start. */
-const GIT = {};
+const GIT = { "/activity/history": ["git log"] };
 
 const main = (page) => page.locator("main");
 /** The page's text without the times, which go on. */
@@ -96,6 +104,7 @@ test("opening a page starts no program", { timeout: 120000 }, async (t) => {
       await page.goto(server.origin + address);
       await page.waitForLoadState("networkidle");
       const ran = (await readFile(startedFile, "utf8")).slice(before).split("\n").filter(Boolean);
-      assert.deepEqual(ran, GIT[address] ?? []);
+      const commands = ran.map((line) => line.replace(/^git -C \S+ -c \S+ (\S+).*/, "git $1")).sort();
+      assert.deepEqual(commands, GIT[address] ?? []);
     });
 });

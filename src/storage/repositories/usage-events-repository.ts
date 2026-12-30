@@ -162,42 +162,33 @@ export function countShownByRef(db: Database, project?: string): Map<string, num
   return new Map(rows.map((row) => [row.entry_ref, row.shown]));
 }
 
-/** When {@link USAGE_EVENT_RETENTION_DAYS} reaches back to now, as an ISO timestamp. */
+/**
+ * When {@link USAGE_EVENT_RETENTION_DAYS} reaches back to now, as an ISO timestamp. It is the start of an hour, so that
+ * two reads of an unchanged library say the same.
+ */
 export function usageRetentionSince(): string {
-  return new Date(Date.now() - USAGE_EVENT_RETENTION_DAYS * 86_400_000).toISOString();
+  const hour = 3_600_000;
+  return new Date(Math.floor(Date.now() / hour) * hour - USAGE_EVENT_RETENTION_DAYS * 86_400_000).toISOString();
 }
 
 /**
- * How many times each asset was shown, how many searches returned it, and when it was last shown, by durable
- * `entry_ref`: user-attributed events at or after `sinceIso`, in one pass. The same definition of use as the utility aggregation in the indexer,
- * read live instead of as of the last index.
+ * How many times each asset was shown and when last, by durable `entry_ref`: user-attributed `show` events at or after
+ * `sinceIso`. The same definition of use as the utility aggregation in the indexer, read live instead of as of the last
+ * index.
  */
-export function countUseByRef(
-  db: Database,
-  sinceIso: string,
-): Map<string, { shows: number; searches: number; lastShownAt: string | null }> {
+export function countUseByRef(db: Database, sinceIso: string): Map<string, { shows: number; lastShownAt: string }> {
   const rows = db
     .prepare(
-      `SELECT entry_ref,
-              SUM(CASE WHEN event_type = 'show' THEN 1 ELSE 0 END) AS shows,
-              SUM(CASE WHEN event_type = 'search' THEN 1 ELSE 0 END) AS searches,
-              MAX(CASE WHEN event_type = 'show' THEN datetime(created_at) END) AS last_shown
+      `SELECT entry_ref, COUNT(*) AS shows, MAX(datetime(created_at)) AS last_shown
        FROM usage_events
-       WHERE event_type IN ('show', 'search') AND source = 'user' AND entry_ref IS NOT NULL
+       WHERE event_type = 'show' AND source = 'user' AND entry_ref IS NOT NULL
          AND datetime(created_at) >= datetime(?)
        GROUP BY entry_ref`,
     )
-    .all(sinceIso) as Array<{ entry_ref: string; shows: number; searches: number; last_shown: string | null }>;
+    .all(sinceIso) as Array<{ entry_ref: string; shows: number; last_shown: string }>;
+  // SQLite's datetime() is UTC without a zone: say so, so it parses as UTC everywhere.
   return new Map(
-    rows.map((row) => [
-      row.entry_ref,
-      {
-        shows: row.shows,
-        searches: row.searches,
-        // SQLite's datetime() is UTC without a zone: say so, so it parses as UTC everywhere.
-        lastShownAt: row.last_shown ? `${row.last_shown.replace(" ", "T")}Z` : null,
-      },
-    ]),
+    rows.map((row) => [row.entry_ref, { shows: row.shows, lastShownAt: `${row.last_shown.replace(" ", "T")}Z` }]),
   );
 }
 

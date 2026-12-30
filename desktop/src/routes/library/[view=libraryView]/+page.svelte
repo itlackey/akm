@@ -9,7 +9,6 @@
   import { appHref, appPath } from "../../../lib/client";
   import Library from "../../../lib/Library.svelte";
   import { filesHref } from "../../../lib/library-files-model";
-  import LibraryMap from "../../../lib/LibraryMap.svelte";
   import { workspace } from "../../../lib/state/workspace.svelte";
   import PageHeader from "../../../lib/ui/PageHeader.svelte";
 
@@ -51,13 +50,13 @@
       ]}
       current={inFiles ? "Files" : view === "map" ? "Map" : "Search"}
     />{/if}
-  {#if view === "map"}<LibraryMap {query} />{:else}<Library
-      route={view}
-      {query}
-      bundles={workspace.bundles}
-      defaultWriteTarget={workspace.defaultWriteTarget}
-      bundleRevision={workspace.bundleRevision}
-    />{/if}
+  <Library
+    route={view}
+    {query}
+    bundles={workspace.bundles}
+    defaultWriteTarget={workspace.defaultWriteTarget}
+    bundleRevision={workspace.bundleRevision}
+  />
 </div>
 
 <style>

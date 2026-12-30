@@ -263,8 +263,8 @@ state, `-1` when it has none. A link runs from the asset that declares it to its
 of a type that is not returned, or in a bundle that is not enabled are left out. With `links: false` none is read, for a
 view that shows none. `shows` is counted from the usage
 events when the operation is called: events of source `user` (people and their agent sessions, not scheduled tasks or
-Improve) at or after `use.since`, the start of the usage retention window. It is zero, and the note says so, when no
-usage history is available. `lastShownAt` is the latest of those shows (UTC), `null` when there is none in the window.
+Improve) at or after `use.since`, the start of the usage retention window, on the hour, so that two reads of an unchanged
+library are the same. It is zero, and the note says so, when no usage history is available. `lastShownAt` is the latest of those shows (UTC), `null` when there is none in the window.
 `positive` and `negative` count feedback from people inside the retention window, as search ranks by it (a negative
 answered by an accepted fix does not count). `feedback` is `null`, and every count zero, when the state store could not
 be read: zeros then are not measurements, and a reader shows feedback as unavailable. `modifiedAt` is the file's modification time as the last `akm index` that read

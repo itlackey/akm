@@ -205,6 +205,56 @@ test("visualizations survive late responses, a changed library and a narrow wind
     await page.close();
   });
 
+  await t.test(
+    "Replay: reading it again leaves the playhead where it is, and a replay that plays plays on",
+    async () => {
+      // Each read has one more search, and ends a little later, as in an akm that is in use.
+      let reads = 0;
+      const { page, errors } = await fresh((page) =>
+        page.route("**/api/events?since=24h", (route) => {
+          const until = Date.now() + reads++ * 1000;
+          const events = Array.from({ length: reads }, (_, k) => ({
+            id: k + 1,
+            at: new Date(until - (k + 1) * 3_600_000).toISOString(),
+            eventType: "search",
+            query: `search ${k + 1}`,
+            source: "user",
+            byPerson: true,
+            resultCount: 0,
+          })).reverse();
+          const window = { since: new Date(until - 86_400_000).toISOString(), until: new Date(until).toISOString() };
+          return route.fulfill({ json: { ok: true, data: { available: true, truncated: false, window, events } } });
+        }),
+      );
+      await open(page, server, "/activity/replay");
+      const replay = page.getByRole("region", { name: "Activity replay", exact: true });
+      const again = async () => {
+        const read = reads;
+        await page.getByRole("button", { name: "Refresh" }).click();
+        await expect(page.locator("#activity-status")).toHaveText("Replay refreshed.");
+        assert.equal(reads, read + 1);
+      };
+      // At the end, the end is what is shown: the new search is in.
+      await expect(replay).toContainText("search 1");
+      await again();
+      await expect(replay).toContainText("search 2");
+      // Elsewhere, the playhead stays.
+      const track = await page.locator(".scrub").boundingBox();
+      await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
+      const at = Number(await slider(page).inputValue());
+      await again();
+      assert.ok(Math.abs(Number(await slider(page).inputValue()) - at) <= 60_000);
+      await page.getByRole("button", { name: /^Play/ }).click();
+      await again();
+      await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+      const then = Number(await slider(page).inputValue());
+      assert.ok(then >= at - 60_000);
+      await expect.poll(async () => Number(await slider(page).inputValue())).toBeGreaterThan(then);
+      assert.deepEqual(errors, []);
+      await page.close();
+    },
+  );
+
   await t.test("Replay: a graph that is not available shows its note, not an empty map", async () => {
     const { page, errors } = await fresh((page) =>
       page.route("**/api/graph*", (route) =>

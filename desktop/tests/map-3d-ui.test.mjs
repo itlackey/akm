@@ -617,6 +617,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
       await replay.getByRole("button", { name: "Pause" }).click();
       // The choice is kept for the session: leave the page and come back inside the app.
       await go(page, "/activity");
+      await expect(replay).toHaveCount(0);
       await go(page, "/activity/replay");
       await expect(replay.locator(".stage-3d canvas")).toBeVisible();
       await drawing.getByRole("button", { name: "Tags" }).click();

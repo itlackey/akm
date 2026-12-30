@@ -163,6 +163,8 @@ describe("visualization reads", () => {
     resetConfigCache();
 
     const graph = await out(assets.graph());
+    // Nothing changed, so nothing in the answer does: a page that reads it again has nothing to draw again.
+    expect(await out(assets.graph())).toEqual(graph);
     const refs: string[] = graph.nodes.ref;
     const at = (ref: string) => refs.indexOf(ref);
     // Largest bundle first, and the node column follows it.

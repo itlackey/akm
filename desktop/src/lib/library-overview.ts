@@ -232,11 +232,13 @@ export function clusterPlace(o: Overview, dims: 2 | 3): Float32Array {
     if (!touching) break;
   }
   for (const c of clusters) {
-    const out = (i: number) =>
-      far([o.place[i * 3]!, o.place[i * 3 + 1]!, dims === 2 ? 0 : o.place[i * 3 + 2]!], c.middle);
-    [...c.list]
-      .sort((p, q) => out(p) - out(q) || p - q)
-      .forEach((i, k) => {
+    c.list
+      .map((i) => ({
+        i,
+        out: far([o.place[i * 3]!, o.place[i * 3 + 1]!, dims === 2 ? 0 : o.place[i * 3 + 2]!], c.middle),
+      }))
+      .sort((p, q) => p.out - q.out || p.i - q.i)
+      .forEach(({ i }, k) => {
         // Each next asset a little farther out, so the disc or the ball fills evenly: round the disc by the golden
         // angle; over the ball by two steps that never fall into step with each other.
         const r = spread * root(k + 0.5);
@@ -250,6 +252,15 @@ export function clusterPlace(o: Overview, dims: 2 | 3): Float32Array {
   }
   return place;
 }
+
+const made = new WeakMap<OverviewPayload, Overview>();
+/** The overview of an answer, made once: a page that opens again on the answer it had does not make it again. */
+export function overviewOf(payload: OverviewPayload): Overview {
+  const o = made.get(payload) ?? buildOverview(payload);
+  made.set(payload, o);
+  return o;
+}
+
 export function buildOverview(payload: OverviewPayload, now = Date.now()): Overview {
   const n = payload.nodes.ref.length;
   const useDays = payload.use ? Math.round((now - Date.parse(payload.use.since)) / DAY) : null;
@@ -534,11 +545,12 @@ export function mindMap(
     .filter((f) => f.members.length)
     .sort((x, y) => y.members.length - x.members.length);
   const weight = families.reduce((sum, f) => sum + Math.sqrt(f.members.length), 0);
+  const subject = o.tagNames.map(isSubject);
   return families.map(({ family, members }) => {
     const carriers = new Map<number, number[]>();
     for (const i of members)
       for (const t of o.tags[i] ?? [])
-        if (isSubject(o.tagNames[t] ?? "")) {
+        if (subject[t]) {
           if (!carriers.has(t)) carriers.set(t, []);
           carriers.get(t)!.push(i);
         }
@@ -585,11 +597,11 @@ export function groupsOf(o: Overview, scope: readonly number[]): Group[] {
   for (const i of scope) if (o.group[i]! >= 0) members[o.group[i]!]!.push(i);
   const everywhere = new Map<number, number>();
   for (const i of scope) for (const t of o.tags[i] ?? []) everywhere.set(t, (everywhere.get(t) ?? 0) + 1);
+  const subject = o.tagNames.map(isSubject);
   const found = members
     .map((list, id) => {
       const here = new Map<number, number>();
-      for (const i of list)
-        for (const t of o.tags[i] ?? []) if (isSubject(o.tagNames[t] ?? "")) here.set(t, (here.get(t) ?? 0) + 1);
+      for (const i of list) for (const t of o.tags[i] ?? []) if (subject[t]) here.set(t, (here.get(t) ?? 0) + 1);
       const named = [...here]
         .filter(([, n]) => n >= Math.max(2, list.length * 0.05))
         .map(([t, n]) => ({ t, score: n * Math.log(scope.length / everywhere.get(t)!) }))

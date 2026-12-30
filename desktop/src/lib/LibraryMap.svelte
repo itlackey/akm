@@ -19,18 +19,19 @@
   // the same map. Where there is no room for the mind map, the same types and tags are a list.
   import { onDestroy, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { api, type GetResult, appHref } from "./client";
+  import { navigating, type ReadonlyURLSearchParams } from "$app/state";
+  import { type Answer, ask } from "./answers.svelte";
+  import { appHref, type StateResult } from "./client";
   import Icon from "./Icon.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { plural } from "./format";
   import { FAMILIES } from "./graph-model";
   import {
-    buildOverview,
     DAY,
     firstProblem,
     clusterPlace,
@@ -43,8 +44,8 @@
     groupsOf,
     mindMap,
     OUTDATED_LINKS,
-    type Overview,
     type Pair,
+    overviewOf,
     PANEL_BESIDE,
     PROBLEMS,
     relations,
@@ -54,33 +55,31 @@
     VIEWS,
   } from "./library-overview";
   import { joinsOf, LEVEL_CAP, LEVEL_STYLES, reach } from "./link-levels";
-  import { libraryRead } from "./library-model";
   import MindMap, { type Segment } from "./MindMap.svelte";
   import { explain } from "./messages";
   import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
   import { semanticGap } from "./settings-presenter";
   import { workspace } from "./state/workspace.svelte";
+  import { steady } from "./steady";
 
   /**
    * The map's address. `view` is the question, `bundle` whose assets, `drawing` and `by` how they are drawn and gathered,
    * `show` the filters, `in` the chosen type, tag or group, `asset` the chosen asset and `q` what is typed. What is not
    * there is at its default. `select=<ref>` opens the map at an asset: the asset itself, or on Tags the tag it is under.
    */
-  let { query }: { query: URLSearchParams } = $props();
+  let { graph, query }: { graph: Answer<StateResult<"/graph">>; query: ReadonlyURLSearchParams } = $props();
 
-  type Similar = GetResult<"/asset/related">["matches"][number];
-
-  let o = $state.raw<Overview | null>(null);
-  let error = $state<unknown>(null);
-  let notice = $state("");
+  /** The library as akm last answered it. It is read again behind the page: what is drawn and chosen stays, and what has
+   * not changed is not made again. */
+  const o = $derived(graph.current?.available ? overviewOf(graph.current) : null);
   const phone = new MediaQuery("width < 48rem");
 
   /** Go to the same map with `changes`. Each is a step Back undoes, but for typing and stepping, which `replace`. */
   function set(changes: Record<string, string | null>, replace = false) {
     clearTimeout(typing);
     written = filter.trim();
-    const next = new URLSearchParams(query);
+    const next = new URLSearchParams(query.toString());
     next.delete("select");
     for (const [name, value] of Object.entries({ ...changes, q: written || null }))
       if (value === null) next.delete(name);
@@ -94,9 +93,10 @@
   /** What was typed when it last went into the address, so only an address from elsewhere (Back) changes the field. */
   let written = untrack(() => filter);
   let typing: ReturnType<typeof setTimeout> | undefined;
+  /** What was typed goes into the address after a pause, but not in the way of another page opening. */
   function typed() {
     clearTimeout(typing);
-    typing = setTimeout(() => set({}, true), 300);
+    typing = setTimeout(() => !navigating.to && set({}, true), 300);
   }
   onDestroy(() => clearTimeout(typing));
   $effect(() => {
@@ -133,7 +133,7 @@
   const og = $derived(regrouped?.o ?? null);
   const groupWord = $derived(GROUPINGS.find((g) => g.id === groupBy)!.label.toLowerCase());
   /** Each group is a cluster of its assets, a disc in the plane and a ball in space, and no cluster overlaps another. */
-  const place = $derived(og ? clusterPlace(og, flat ? 2 : 3) : new Float32Array(0));
+  const place = $derived.by(steady(() => (og ? clusterPlace(og, flat ? 2 : 3) : new Float32Array(0))));
   /** The asset the address asks the map to open at, by its place in the index; -1 when there is none. */
   const wanted = $derived(query.get("select") ?? "");
   const wantedAt = $derived(o && wanted ? o.ref.indexOf(wanted) : -1);
@@ -143,7 +143,7 @@
     return o && ref && (points || phone.current) ? o.ref.indexOf(ref) : -1;
   });
   /** The asset whose closest content is open, and what was found. */
-  let near = $state<{ ref: string; matches: Similar[] | null; error: string } | null>(null);
+  let near = $state.raw<{ ref: string; found: Answer<StateResult<"/asset/related">> } | null>(null);
 
   const compare = (a: string, b: string) =>
     `/library/search?${new URLSearchParams([
@@ -151,18 +151,6 @@
       ["compare", b],
       ["returnTo", `/library/map?${query}`],
     ])}`;
-
-  async function load() {
-    error = null;
-    try {
-      const payload = await api("/graph");
-      if (payload.available) o = buildOverview(payload);
-      notice = payload.available ? "" : payload.note;
-    } catch (cause) {
-      error = cause;
-    }
-  }
-  void load();
 
   /** The assets in the bundle chosen, or in all of them. */
   const bundleScope = $derived(o ? o.ref.map((_, i) => i).filter((i) => bundle < 0 || o!.bundle[i] === bundle) : []);
@@ -191,8 +179,10 @@
     o ? mindMap(o, 44, all?.assets ?? scope, view === "use" && !all && o.useKnown ? readsOf : undefined) : [],
   );
   /** The groups the points are gathered in, named by their tags (by meaning) or by the property's value. */
-  const groups = $derived(
-    og ? groupsOf(og, bundleScope).map((g) => (regrouped!.names ? { ...g, label: regrouped!.names[g.id]! } : g)) : [],
+  const groups = $derived.by(
+    steady(() =>
+      og ? groupsOf(og, bundleScope).map((g) => (regrouped!.names ? { ...g, label: regrouped!.names[g.id]! } : g)) : [],
+    ),
   );
   /** A key on the map taken apart: a type (`f2`), a tag under one (`f2:deploy`) or a group of points (`g:4`). */
   function partOf(key: string) {
@@ -512,19 +502,8 @@
     return p.group || p.type ? (p.type ? `${p.name} · ${p.type}` : p.name) : `${p.name}, under no tag on the map`;
   };
 
-  async function similar(ref: string) {
-    if (near?.ref === ref) {
-      near = null;
-      return;
-    }
-    near = { ref, matches: null, error: "" };
-    try {
-      const result = await libraryRead("/asset/related", { ref, scope: "all" });
-      if (near?.ref === ref) near = { ref, matches: result.matches.slice(0, 6), error: "" };
-    } catch (cause) {
-      if (near?.ref === ref) near = { ref, matches: [], error: explain(cause).message };
-    }
-  }
+  const similar = (ref: string) =>
+    (near = near?.ref === ref ? null : { ref, found: ask("/asset/related", { ref, scope: "all" }) });
 
   // ---- The 3D map ----
   /** Contents colours a point by its type, Use by its use, Problems by its problem. */
@@ -718,9 +697,14 @@
   }}
 />
 <div class="map-page">
-  {#if error}<ErrorBlock title="The map could not load" {error} retry={load} />
-  {:else if notice}<p class="notice" role="status">{notice}</p>
-  {:else}
+  {#if graph.error && graph.current}<ErrorBlock
+      title="The map could not load"
+      error={graph.error}
+      retry={() => graph.refresh()}
+    />{/if}
+  {#if !graph.current}<Unread answer={graph} title="The map could not load" label="Loading the map…" rows={8} />
+  {:else if !graph.current.available}<p class="notice" role="status">{graph.current.note}</p>
+  {:else if o}
     <!-- What is asked and of which assets, then how it is drawn: one row, every control the same height. -->
     <div class="toolbar map-tools">
       <Segmented
@@ -728,76 +712,73 @@
         options={VIEWS.map((v) => ({ value: v.id, label: v.label, title: v.question }))}
         bind:value={() => view, (v) => set({ view: v === "contents" ? null : v, show: null })}
       />
-      {#if o}
-        {#if o.bundles.length > 1}<select
-            class="bundle-pick"
-            aria-label="Bundle"
-            bind:value={() => bundle, (b) => set({ bundle: o!.bundles[b] ?? null, in: null, asset: null })}
-            ><option value={-1}>All bundles</option>{#each o.bundles as name, b}<option value={b}>{name}</option
-              >{/each}</select
-          >{/if}
-        <details class="show" bind:this={showMenu}>
-          <summary title={finding?.label ?? showing} aria-haspopup="true"
-            ><span class="sr-only">Show:</span>
-            <span class="shown"
-              >{finding ? `${showing} (${(finding.pairs ?? finding.assets).length.toLocaleString()})` : showing}</span
-            ><Icon name="chevron-down" /></summary
-          >
-          <div class="show-menu" role="group" aria-label="Show on the map">
-            {#if part}<p class="muted small">In {part.name}</p>{/if}
-            {#each findings as f (f.id)}<label class:none={!f.assets.length}
-                ><input
-                  type="checkbox"
-                  checked={chosenIds.includes(f.id)}
-                  disabled={!f.assets.length}
-                  onchange={() =>
-                    show(chosenIds.includes(f.id) ? chosenIds.filter((x) => x !== f.id) : [...chosenIds, f.id])}
-                />{f.label}<span class="count">{(f.pairs ?? f.assets).length.toLocaleString()}</span></label
-              >{/each}
-            <button class="btn-quiet" disabled={!chosenIds.length} onclick={() => show([])}
-              >Show all {view === "problems" ? "problems" : "assets"}</button
-            >
-          </div>
-        </details>
-        <label class="map-filter"
-          ><span class="sr-only">Filter</span><input
-            type="search"
-            bind:value={filter}
-            oninput={typed}
-            placeholder="Find assets"
-            title="Find by name or tag"
-            autocomplete="off"
-          />{#if matching}<span class="muted small num" role="status"
-              >{matching.size.toLocaleString()} of {bundleScope.length.toLocaleString()}<span class="sr-only"
-                >{" "}assets</span
-              ></span
-            >{/if}</label
+      {#if o.bundles.length > 1}<select
+          class="bundle-pick"
+          aria-label="Bundle"
+          bind:value={() => bundle, (b) => set({ bundle: o!.bundles[b] ?? null, in: null, asset: null })}
+          ><option value={-1}>All bundles</option>{#each o.bundles as name, b}<option value={b}>{name}</option
+            >{/each}</select
+        >{/if}
+      <details class="show" bind:this={showMenu}>
+        <summary title={finding?.label ?? showing} aria-haspopup="true"
+          ><span class="sr-only">Show:</span>
+          <span class="shown"
+            >{finding ? `${showing} (${(finding.pairs ?? finding.assets).length.toLocaleString()})` : showing}</span
+          ><Icon name="chevron-down" /></summary
         >
-        {#if !phone.current}<div class="toolbar how">
-            {#if points}<select
-                aria-label="Group by"
-                title="What the points are gathered by"
-                bind:value={() => groupBy, (by) => set({ by, in: null, asset: null })}
-                >{#each groupings as g}<option value={g.id} disabled={g.off}>By {g.label.toLowerCase()}</option
-                  >{/each}</select
-              >{/if}
-            <Segmented
-              label="Drawing"
-              options={[...DRAWINGS]}
-              bind:value={() => drawing, (value) => set({ drawing: value })}
-            />
-            <button
-              class="btn-secondary panel-toggle"
-              disabled={!beside}
-              aria-expanded={beside && panel.open}
-              aria-label={panel.open && beside ? "Hide panel" : "Show panel"}
-              title={beside ? (panel.open ? "Hide panel" : "Show panel") : "The panel lists what you choose on the map"}
-              onclick={() => (panel.open = !panel.open)}><Icon name="panel-right" /></button
-            >
-          </div>{/if}
-      {/if}
+        <div class="show-menu" role="group" aria-label="Show on the map">
+          {#if part}<p class="muted small">In {part.name}</p>{/if}
+          {#each findings as f (f.id)}<label class={{ none: !f.assets.length }}
+              ><input
+                type="checkbox"
+                checked={chosenIds.includes(f.id)}
+                disabled={!f.assets.length}
+                onchange={() =>
+                  show(chosenIds.includes(f.id) ? chosenIds.filter((x) => x !== f.id) : [...chosenIds, f.id])}
+              />{f.label}<span class="count">{(f.pairs ?? f.assets).length.toLocaleString()}</span></label
+            >{/each}
+          <button class="btn-quiet" disabled={!chosenIds.length} onclick={() => show([])}
+            >Show all {view === "problems" ? "problems" : "assets"}</button
+          >
+        </div>
+      </details>
+      <label class="map-filter"
+        ><span class="sr-only">Filter</span><input
+          type="search"
+          bind:value={filter}
+          oninput={typed}
+          placeholder="Find assets"
+          title="Find by name or tag"
+          autocomplete="off"
+        />{#if matching}<span class="muted small num" role="status"
+            >{matching.size.toLocaleString()} of {bundleScope.length.toLocaleString()}<span class="sr-only"
+              >{" "}assets</span
+            ></span
+          >{/if}</label
+      >
+      {#if !phone.current}<div class="toolbar how">
+          {#if points}<select
+              aria-label="Group by"
+              title="What the points are gathered by"
+              bind:value={() => groupBy, (by) => set({ by, in: null, asset: null })}
+              >{#each groupings as g}<option value={g.id} disabled={g.off}>By {g.label.toLowerCase()}</option
+                >{/each}</select
+            >{/if}
+          <Segmented
+            label="Drawing"
+            options={[...DRAWINGS]}
+            bind:value={() => drawing, (value) => set({ drawing: value })}
+          />
+          <button
+            class="btn-secondary panel-toggle"
+            disabled={!beside}
+            aria-expanded={beside && panel.open}
+            aria-label={panel.open && beside ? "Hide panel" : "Show panel"}
+            title={beside ? (panel.open ? "Hide panel" : "Show panel") : "The panel lists what you choose on the map"}
+            onclick={() => (panel.open = !panel.open)}><Icon name="panel-right" /></button
+          >
+        </div>{/if}
     </div>
-    {#if o === null}<Loading label="Loading the map…" rows={8} />{/if}
   {/if}
   {#if o && facts}
     {#if wanted && wantedAt < 0}<p class="notice" role="status">No asset “{wanted}” is in the library.</p>{/if}
@@ -866,7 +847,7 @@
           bind:this={side}
         >
           {#if picked >= 0}
-            {@const i = picked}
+            {const i = $derived(picked)}
             <header class="side-head">
               <div>
                 <h2 title={o.ref[i]}>{o.title[i]}</h2>
@@ -898,7 +879,7 @@
                       <strong>Marked Not right</strong>
                       {plural(o.negative[i]!, "time")}. Open it to fix what readers found wrong.
                     </li>{/if}
-                  {#each pairsOf(i) as d}{@const other = d.a === i ? d.b : d.a}
+                  {#each pairsOf(i) as d}{const other = $derived(d.a === i ? d.b : d.a)}
                     <li>
                       <strong>Nearly the same as</strong>
                       <button class="btn-link" onclick={() => pick(other)} title={o.ref[other]}>{o.title[other]}</button
@@ -922,11 +903,12 @@
                   <dd>{feedbackOf(i)}</dd>{/if}
               </dl>
               {#if near?.ref === o.ref[i]}<div class="near">
-                  {#if near.error}<p class="muted">{near.error}</p>
-                  {:else if !near.matches}<p class="muted">Finding the most similar assets…</p>
-                  {:else if !near.matches.length}<p class="muted">Nothing similar was found.</p>
-                  {:else}<ul class="rows">
-                      {#each near.matches as m}<li>
+                  {const matches = $derived(near.found.current?.matches.slice(0, 6))}
+                  {#if near.found.error}<p class="muted">{explain(near.found.error).message}</p>
+                  {:else if !matches}<p class="muted">Finding the most similar assets…</p>{/if}
+                  {#if matches?.length === 0}<p class="muted">Nothing similar was found.</p>
+                  {:else if matches}<ul class="rows">
+                      {#each matches as m (m.ref)}<li>
                           <a class="name" href={openAsset(m.ref)} title={m.ref}>{m.title}</a><span class="count"
                             >{Math.round(m.cosine * 100)}% alike</span
                           ><a class="compare" href={appHref(compare(o.ref[i]!, m.ref))}>Compare</a>
@@ -938,9 +920,11 @@
                 <h3>Linked to</h3>
                 {#if points && levelFigures}<ul class="levels">
                     {#each LEVEL_STYLES as style, k}
-                      {@const f = levelFigures[k]!}
+                      {const f = $derived(levelFigures[k]!)}
                       {#if f.shown.length || f.off || f.cut}
-                        {@const colour = `color-mix(in srgb, var(--map-highlight) ${Math.round(100 - 100 * style.mute)}%, var(--bg))`}
+                        {const colour = $derived(
+                          `color-mix(in srgb, var(--map-highlight) ${Math.round(100 - 100 * style.mute)}%, var(--bg))`,
+                        )}
                         <li>
                           <svg class="level-key" width="46" height="26" viewBox="0 0 46 26" aria-hidden="true">
                             <line

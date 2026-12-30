@@ -5,9 +5,7 @@
 -->
 
 <script module lang="ts">
-  /** The view as it was left this session: the Replay tab, whose address names none, returns to it. */
-  let left = "";
-  /** Whether the panel beside the map is open, kept the same way. */
+  /** Whether the panel beside the map is open: as it was left, until the app closes. */
   const panel = $state({ open: true });
 </script>
 
@@ -20,31 +18,25 @@
   // on: it lists the same events by day.
   import { onDestroy, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { page } from "$app/state";
+  import { navigating, page } from "$app/state";
+  import type { Answer } from "./answers.svelte";
   import Icon from "./Icon.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { exactDate, nameTitle, plural } from "./format";
-  import { api, appHref, appPath } from "./client";
+  import { appHref, appPath, type StateResult } from "./client";
   import { FAMILIES } from "./graph-model";
-  import {
-    buildOverview,
-    clusterPlace,
-    drawingRoom,
-    groupsOf,
-    mindMap,
-    type Overview,
-    PANEL_BESIDE,
-    regroup,
-  } from "./library-overview";
+  import { clusterPlace, drawingRoom, groupsOf, mindMap, overviewOf, PANEL_BESIDE, regroup } from "./library-overview";
   import MindMap from "./MindMap.svelte";
   import { navigate, openAsset } from "./navigation";
   import SimilarityMap from "./SimilarityMap.svelte";
   import { semanticGap } from "./settings-presenter";
+  import { replay } from "./state/replay";
   import { workspace } from "./state/workspace.svelte";
+  import { steady } from "./steady";
   import {
     advance,
     axisLabels,
@@ -55,9 +47,11 @@
     type KindId,
     listedKind,
     NO_QUERY,
+    PERIODS,
     playText,
     pulsesAt,
     REPLAY_SECONDS,
+    replayPeriod,
     replaySteps,
     type ReplayStep,
     SCRUB_STEP,
@@ -73,18 +67,7 @@
     whenText,
   } from "./replay-model";
 
-  let { onload }: { onload: () => void } = $props();
-
-  /** The periods offered, each a duration `activity.events` takes as `since`. */
-  const PERIODS = [
-    ["1h", "Last hour"],
-    ["6h", "Last 6 hours"],
-    ["24h", "Last 24 hours"],
-    ["3d", "Last 3 days"],
-    ["7d", "Last 7 days"],
-    ["30d", "Last 30 days"],
-  ] as const;
-  type Period = (typeof PERIODS)[number][0];
+  let { graph, events }: { graph: Answer<StateResult<"/graph">>; events: Answer<StateResult<"/events">> } = $props();
   const phone = new MediaQuery("width < 48rem");
 
   /** The replay's address: `period`, `by=all` for every source's events, `drawing=3d`, and `at` the playhead's time.
@@ -95,7 +78,7 @@
     if (appPath(page.url.pathname) === "/activity/replay") own = page.url.searchParams;
     return own;
   });
-  const period = $derived<Period>(PERIODS.find(([value]) => value === query.get("period"))?.[0] ?? "24h");
+  const period = $derived(replayPeriod(query));
   /** Whose events play: the person's, as Insights counts them, or every source including agents, improve and tasks. */
   const everyone = $derived(query.get("by") === "all");
   /** The map drawn as the mind map of types and tags, or in 3D, as points. */
@@ -106,53 +89,69 @@
   let keeping: ReturnType<typeof setTimeout> | undefined;
   /** The playhead for the address; none while it is at the period's end or playing, where a reload would not find it. */
   const playhead = () =>
-    !range ? query.get("at") : playing || clock >= end ? null : new Date(clock).toISOString().replace(/\.\d+Z$/, "Z");
-  /** Go to the same replay with `changes`: a step Back undoes, but for the playhead's own moves, which `replace`. */
+    !range ? query.get("at") : playing || head === null ? null : new Date(clock).toISOString().replace(/\.\d+Z$/, "Z");
+  /** Go to the same replay with `changes`: a step Back undoes, but for the playhead's own moves, which `replace`. A
+   * choice made before the one before it has opened adds to it. */
   function set(changes: Record<string, string | null>, replace = false) {
     clearTimeout(keeping);
-    const next = new URLSearchParams(query.toString());
+    const opening = navigating.to?.url;
+    const from = opening?.pathname === page.url.pathname ? opening.searchParams : query;
+    const next = new URLSearchParams(from.toString());
     for (const [name, value] of Object.entries({ at: playhead(), ...changes }))
       if (value === null) next.delete(name);
       else next.set(name, value);
     written = next.get("at") ?? "";
     void navigate(`/activity/replay${next.size ? `?${next}` : ""}`, replace);
   }
-  /** The playhead's time goes into the address once it has come to rest. */
+  /** The playhead's time goes into the address once it has come to rest, but not in the way of another page opening. */
   function keep() {
     clearTimeout(keeping);
-    keeping = setTimeout(() => (playhead() ?? "") !== written && set({}, true), 300);
+    keeping = setTimeout(() => !navigating.to && (playhead() ?? "") !== written && set({}, true), 300);
   }
-  if (untrack(() => !query.size) && left) void navigate(`/activity/replay?${left}`, true);
-  $effect(() => {
-    left = query.toString();
-  });
+  replay.left = "";
+  onDestroy(() => (replay.left = query.toString()));
   $effect(() => {
     const at = query.get("at") ?? "";
     if (at === written) return;
     written = at;
     untrack(() => {
       pause();
-      clock = opensAt();
+      head = opensAt();
     });
   });
 
-  let o = $state.raw<Overview | null>(null);
-  let allSteps = $state.raw<ReplayStep[]>([]);
+  /** The answers in hand. They are read again behind the page, which goes on from where it is: what is drawn, what is
+   * chosen and the playhead stay, and what has not changed is not made again. */
+  const o = $derived(graph.current?.available ? overviewOf(graph.current) : null);
+  const allSteps = $derived.by(
+    steady(() =>
+      o && events.current ? replaySteps(events.current.events, new Map(o.ref.map((ref, i) => [ref, i]))) : [],
+    ),
+  );
   const steps = $derived(stepsOf(allSteps, everyone));
-  let range = $state<{ since: string; until: string } | null>(null);
-  let truncated = $state(false);
+  const range = $derived(events.current?.window ?? null);
+  const truncated = $derived(events.current?.truncated ?? false);
   /** What the server said when it has nothing to replay: no index, or no usage history. */
-  let unavailable = $state("");
-  let error = $state<unknown>(null);
-  let loading = $state(true);
-  let clock = $state(0);
-  let playing = $state(false);
+  const unavailable = $derived(
+    graph.current?.available === false
+      ? graph.current.note
+      : events.current?.available === false
+        ? "There is nothing to replay yet."
+        : "",
+  );
+  const error = $derived(graph.error ?? events.error);
+  /** Each period is an answer of its own: another one starts at its end, or where the address says. */
+  const asked = $derived(range && events);
+  /** Where the playhead was put; null when it is at the period's end, which moves on as the events are read again. */
+  let head = $derived.by(() => (void asked, untrack(opensAt)));
+  let playing = $derived.by(() => (void asked, false));
   let speed = $state(1);
   let selected = $state("");
 
   const start = $derived(range ? Date.parse(range.since) : 0);
   const end = $derived(range ? Date.parse(range.until) : 0);
   const span = $derived(end - start);
+  const clock = $derived(head === null ? end : Math.min(end, Math.max(start, head)));
   const totals = $derived(totalsAt(steps, clock));
   const axis = $derived(axisLabels(start, end));
   const timeline = $derived(kindBins(steps, start, end));
@@ -213,18 +212,22 @@
   const grouping = $derived(o?.groupCount ? "meaning" : "type");
   const regrouped = $derived(o ? regroup(o, grouping) : null);
   const og = $derived(regrouped?.o ?? null);
-  const groups = $derived(
-    og ? groupsOf(og, everyAsset).map((g) => (regrouped!.names ? { ...g, label: regrouped!.names[g.id]! } : g)) : [],
+  const groups = $derived.by(
+    steady(() =>
+      og ? groupsOf(og, everyAsset).map((g) => (regrouped!.names ? { ...g, label: regrouped!.names[g.id]! } : g)) : [],
+    ),
   );
-  const place = $derived(og ? clusterPlace(og, 3) : new Float32Array(0));
+  const place = $derived.by(steady(() => (og ? clusterPlace(og, 3) : new Float32Array(0))));
   /** A point's size is the events on its asset over the whole period, so it does not change as the replay plays. */
   const size = $derived.by(() => {
     const values = new Float32Array(o?.count ?? 0);
     for (const s of log) if (s.node >= 0) values[s.node]!++;
     return { label: "events in the period", values, largest: values.reduce((most, v) => Math.max(most, v), 0) };
   });
-  /** The asset chosen on the points, or -1; what is chosen replaces the lists beside the map with its own events. */
-  let picked = $state(-1);
+  /** The asset chosen on the points, by its ref, for its place can change when the library is read again. */
+  let pickedRef = $state("");
+  /** Its place, or -1; what is chosen replaces the lists beside the map with its own events. */
+  const picked = $derived(o && pickedRef ? o.ref.indexOf(pickedRef) : -1);
   /** The type, tag or group chosen, with its assets; an asset chosen on the points comes first. */
   const chosen = $derived.by(() => {
     if (picked >= 0) return null;
@@ -243,7 +246,7 @@
     return members ? steps.filter((s) => s.t <= clock && members.has(s.node)).reverse() : [];
   });
   const choose = (key: string) => {
-    picked = -1;
+    pickedRef = "";
     selected = selected === key ? "" : key;
   };
   /** The feedback given so far: the negative first, for it is what to act on, and the latest first in each. */
@@ -280,71 +283,30 @@
       : [],
   );
 
-  /** The latest load: a response to an earlier one (an earlier Period) changes nothing. */
-  let generation = 0;
-  let overviewOnce: Promise<Overview | null> | null = null;
-  async function readOverview(): Promise<Overview | null> {
-    const payload = await api("/graph", { links: "false" });
-    if (!payload.available) {
-      unavailable = payload.note;
-      return null;
-    }
-    return buildOverview(payload);
-  }
   /** The time in the address, when it is in the period; or the period's end, with every figure full. */
   function opensAt() {
     const at = Date.parse(query.get("at") ?? "");
-    return at > start && at < end ? at : end;
+    return at > start && at < end ? at : null;
   }
-  /** Everything read again, for Refresh and after an error. */
-  export async function load() {
-    overviewOnce = null;
-    await read(period);
-  }
-  async function read(since: Period) {
-    const mine = ++generation;
-    loading = true;
-    error = null;
-    pause();
-    try {
-      overviewOnce ??= readOverview();
-      const [built, events] = await Promise.all([overviewOnce, api("/events", { since })]);
-      if (mine !== generation) return;
-      if (!built) return;
-      unavailable = events.available === false ? "There is nothing to replay yet." : "";
-      o = built;
-      allSteps = replaySteps(events.events, new Map(built.ref.map((ref, i) => [ref, i])));
-      range = events.window;
-      truncated = events.truncated;
-      clock = opensAt();
-      onload();
-    } catch (cause) {
-      overviewOnce = null;
-      if (mine === generation) error = cause;
-    } finally {
-      if (mine === generation) loading = false;
-    }
-  }
-  $effect(() => {
-    const since = period;
-    untrack(() => void read(since));
-  });
 
   let ticking = 0;
   let lastTick = 0;
   function tick(now: number) {
+    if (!playing) return;
     const dt = Math.min(64, now - lastTick);
     lastTick = now;
-    clock = advance(clock, dt, start, end, speed);
-    if (clock >= end) {
-      playing = false;
-      keep();
+    head = advance(clock, dt, start, end, speed);
+    if (head < end) {
+      ticking = requestAnimationFrame(tick);
+      return;
     }
-    ticking = playing ? requestAnimationFrame(tick) : 0;
+    head = null;
+    playing = false;
+    keep();
   }
   /** Play starts from the beginning when the playhead is at the end, which is where the replay opens. */
   function play() {
-    if (clock >= end) clock = start;
+    if (clock >= end) head = start;
     playing = true;
     cancelAnimationFrame(ticking);
     lastTick = performance.now();
@@ -399,7 +361,7 @@
       </ol>
     </div>{/each}
 {/snippet}
-<section class="replay" aria-label="Activity replay" aria-busy={loading}>
+<section class="replay" aria-label="Activity replay" aria-busy={graph.loading || events.loading}>
   <div class="toolbar replay-tools">
     <select
       aria-label="Period"
@@ -409,7 +371,7 @@
     <select aria-label="Events by" bind:value={() => everyone, (all) => set({ by: all ? "all" : null })}
       ><option value={false}>My events</option><option value={true}>All events</option></select
     >
-    {#if log.length && !error && !unavailable && !phone.current}<div class="toolbar how">
+    {#if log.length && !unavailable && !phone.current}<div class="toolbar how">
         <Segmented
           label="Map drawing"
           options={[
@@ -427,26 +389,32 @@
         >
       </div>{/if}
   </div>
-  {#if error}<ErrorBlock title="The replay could not load" {error} retry={load} />
-  {:else if unavailable}<p class="notice" role="status">{unavailable}</p>
-  {:else if !o || !range}<Loading label="Loading activity…" rows={8} />
-  {:else if !log.length}{#if !loading}<Empty
-        text={everyone || !allSteps.length
-          ? "No searches, reads or feedback in this period."
-          : "None of the events in this period are yours."}
-        >{#if !everyone && allSteps.length}<button class="btn-secondary" onclick={() => set({ by: "all" })}
-            >Show all events</button
-          >{/if}</Empty
-      >{/if}
+  {#if error && o && range}<ErrorBlock
+      title="The replay could not load"
+      {error}
+      retry={() => Promise.all([graph.refresh(), events.refresh()])}
+    />{/if}
+  {#if unavailable}<p class="notice" role="status">{unavailable}</p>
+  {:else if !o || !range}<Unread
+      answer={graph.current ? events : graph}
+      title="The replay could not load"
+      label="Loading activity…"
+      rows={8}
+    />
+  {:else if !log.length}<Empty
+      text={everyone || !allSteps.length
+        ? "No searches, reads or feedback in this period."
+        : "None of the events in this period are yours."}
+      >{#if !everyone && allSteps.length}<button class="btn-secondary" onclick={() => set({ by: "all" })}
+          >Show all events</button
+        >{/if}</Empty
+    >
   {:else if phone.current}
     {@render days(latest(log.length, shown.log ?? 30), "h2")}
     {@render more("log", log.length, 30, "event")}
     {#if cutNote}<p class="muted small">{cutNote}</p>{/if}
   {:else}
-    <div
-      class={["replay-body", { alone: !panel.open, under: width < PANEL_BESIDE, stale: loading }]}
-      bind:clientWidth={width}
-    >
+    <div class={["replay-body", { alone: !panel.open, under: width < PANEL_BESIDE }]} bind:clientWidth={width}>
       <div class="stage">
         <div class="player">
           <div class="picture">
@@ -465,7 +433,7 @@
                 {selected}
                 onPick={(i) => {
                   selected = "";
-                  picked = picked === i ? -1 : i;
+                  pickedRef = picked === i ? "" : o.ref[i]!;
                 }}
                 onGroup={choose}
                 emphasis={pulses}
@@ -503,7 +471,6 @@
               <button
                 class="btn-primary"
                 title={playing ? undefined : `${playText(speed)}. Click or drag the timeline to move the playhead.`}
-                disabled={loading}
                 onclick={() => {
                   if (!playing) return play();
                   pause();
@@ -523,11 +490,11 @@
             <div class="scrub">
               <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
                 {#each timeline.counts as bin, b}
-                  {@const x = (b / timeline.counts.length) * W}
-                  {@const bw = W / timeline.counts.length - 1}
-                  {@const played = start + (b + 1) * timeline.width <= clock}
+                  {const x = $derived((b / timeline.counts.length) * W)}
+                  {const bw = $derived(W / timeline.counts.length - 1)}
+                  {const played = $derived(start + (b + 1) * timeline.width <= clock)}
                   {#each KINDS as k, n}
-                    {@const below = KINDS.slice(0, n).reduce((s, q) => s + bin[q.id], 0)}
+                    {const below = $derived(KINDS.slice(0, n).reduce((s, q) => s + bin[q.id], 0))}
                     {#if bin[k.id]}<rect
                         {x}
                         y={H - ((below + bin[k.id]) / timeline.max) * (H - 4)}
@@ -550,7 +517,8 @@
                 aria-valuetext={stampText(clock)}
                 oninput={(event) => {
                   pause();
-                  clock = scrubTime(Number(event.currentTarget.value), end);
+                  const at = scrubTime(Number(event.currentTarget.value), end);
+                  head = at < end ? at : null;
                   keep();
                 }}
               />
@@ -562,7 +530,9 @@
             {plural(offMap, "event")}
             {offMap === 1 ? "is" : "are"} not on this map.
           </p>{/if}
-        {#if points && grouping === "type"}{@const gap = semanticGap("Grouping by meaning", workspace.semantic)}
+        {#if points && grouping === "type"}{const gap = $derived(
+            semanticGap("Grouping by meaning", workspace.semantic),
+          )}
           <p class="muted small caveat">
             {gap.text}
             {#if gap.href}<a href={appHref(gap.href)}>{gap.action}</a>{/if}
@@ -583,7 +553,7 @@
                 aria-label="Close"
                 title="Back to the lists"
                 onclick={() => {
-                  picked = -1;
+                  pickedRef = "";
                   selected = "";
                 }}><Icon name="close" /></button
               >
@@ -685,10 +655,6 @@
   }
   .replay-body:is(.alone, .under) {
     grid-template-columns: minmax(0, 1fr);
-  }
-  /* Another period is being read: what is drawn is still the last one's. */
-  .replay-body.stale {
-    opacity: 0.5;
   }
   /* The map and its timeline are one card. It stays in view while the lists beside it scroll with the page. */
   .stage {

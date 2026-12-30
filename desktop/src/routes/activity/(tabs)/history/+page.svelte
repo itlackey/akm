@@ -7,6 +7,9 @@
 <script lang="ts">
   import { page } from "$app/state";
   import ActivityHistory from "../../../../lib/ActivityHistory.svelte";
+  import type { PageProps } from "./$types";
+
+  let { data }: PageProps = $props();
 </script>
 
-<ActivityHistory query={new URLSearchParams(page.url.search)} onload={() => {}} />
+<ActivityHistory {...data} query={page.url.searchParams} />
