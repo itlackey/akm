@@ -136,15 +136,13 @@ async function readGraph() {
     const bundleAt = new Map(result.bundles.map((bundle, i) => [bundle, i]));
     const since = usageRetentionSince();
     // Without a state.db these stay null: the assets are here, so zeros would say that nobody used them.
-    const use = withReadonlyStateDb((state) => countUseByRef(state, since), null);
-    const feedback = withReadonlyStateDb(
-      (state) =>
-        countFeedbackSignalsByRef(
-          state,
-          rows.map((row) => row.itemRef),
-        ),
-      null,
-    );
+    const { use, feedback } = withReadonlyStateDb<{
+      use: ReturnType<typeof countUseByRef> | null;
+      feedback: ReturnType<typeof countFeedbackSignalsByRef> | null;
+    }>((state) => ({ use: countUseByRef(state, since), feedback: countFeedbackSignalsByRef(state) }), {
+      use: null,
+      feedback: null,
+    });
     if (use) result.use = { since, source: "user" };
     if (feedback) result.feedback = { since, source: "user" };
     const now = Date.now();

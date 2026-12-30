@@ -275,11 +275,15 @@ export function listPendingStateMigrations(dbPath: string = getStateDbPath()): s
   const db = openDatabase(dbPath, { readonly: true, create: false });
   try {
     applyReadonlyPragmas(db);
-    const ledger = assertStateLedger(db, dbPath);
-    return STATE_MIGRATIONS.slice(ledger.migrationIds.length).map((migration) => migration.id);
+    return pendingMigrations(db, dbPath);
   } finally {
     db.close();
   }
+}
+
+function pendingMigrations(db: Database, dbPath: string): string[] {
+  const ledger = assertStateLedger(db, dbPath);
+  return STATE_MIGRATIONS.slice(ledger.migrationIds.length).map((migration) => migration.id);
 }
 
 /**
@@ -290,10 +294,11 @@ export function listPendingStateMigrations(dbPath: string = getStateDbPath()): s
 export function withReadonlyStateDb<T>(fn: (db: Database) => T, fallback: T): T {
   const dbPath = getStateDbPath();
   try {
-    if (!fs.existsSync(dbPath) || listPendingStateMigrations(dbPath).length > 0) return fallback;
+    if (!fs.existsSync(dbPath)) return fallback;
     let db = openDatabase(dbPath, { readonly: true, create: false });
     try {
       applyReadonlyPragmas(db);
+      if (pendingMigrations(db, dbPath).length > 0) return fallback;
       // Rows still filed under a directory are read re-filed under their bundle, in a private copy; the file is not changed.
       // A table that cannot be read is left to the reader that asks it, which degrades on its own.
       let pathValued = false;

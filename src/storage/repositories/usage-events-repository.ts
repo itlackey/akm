@@ -105,16 +105,16 @@ export function iterateLinkedUsageEvents(db: Database): Iterable<{ entry_id: num
  * `feedback` proposal for the asset exists at or after it (the rule `akm
  * improve` uses for a fix already acted on); reverting that proposal makes it
  * count again. Refs with no user feedback are absent from the map. Read in one
- * query per chunk of refs.
+ * query per chunk of `refs`, or in one over the feedback events for every asset (`refs` absent).
  */
 export function countFeedbackSignalsByRef(
   db: Database,
-  refs: readonly string[],
+  refs?: readonly string[],
 ): Map<string, { pos: number; neg: number }> {
   const counts = new Map<string, { pos: number; neg: number }>();
   const cutoff = new Date(Date.now() - USAGE_EVENT_RETENTION_DAYS * 86_400_000).toISOString();
-  for (let i = 0; i < refs.length; i += SQLITE_CHUNK_SIZE) {
-    const chunk = refs.slice(i, i + SQLITE_CHUNK_SIZE);
+  const read = (among: string, chunk: readonly string[]) => {
+    // `+u.source` leaves SQLite the event type's index: feedback is few of the events, a person's own are most of them.
     const rows = db
       .prepare(
         `SELECT u.entry_ref,
@@ -126,13 +126,19 @@ export function countFeedbackSignalsByRef(
                  AND julianday(p.created_at) >= julianday(u.created_at))
            ) THEN 1 ELSE 0 END) AS neg
          FROM usage_events u
-         WHERE u.event_type = 'feedback' AND u.source = 'user' AND u.entry_ref IN (${chunk.map(() => "?").join(",")})
+         WHERE u.event_type = 'feedback' AND +u.source = 'user' AND ${among}
            AND datetime(u.created_at) >= datetime(?)
          GROUP BY u.entry_ref`,
       )
       .all(...chunk, cutoff) as Array<{ entry_ref: string; pos: number; neg: number }>;
     for (const row of rows) counts.set(row.entry_ref, { pos: row.pos, neg: row.neg });
-  }
+  };
+  if (refs === undefined) read("u.entry_ref IS NOT NULL", []);
+  else
+    for (let i = 0; i < refs.length; i += SQLITE_CHUNK_SIZE) {
+      const chunk = refs.slice(i, i + SQLITE_CHUNK_SIZE);
+      read(`u.entry_ref IN (${chunk.map(() => "?").join(",")})`, chunk);
+    }
   return counts;
 }
 
