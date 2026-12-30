@@ -213,11 +213,18 @@ test("Configuration: a group is saved alone, the edits of the others stay, and t
   await days.fill("");
   await expect(days).not.toHaveAttribute("aria-invalid");
 
-  // Advanced: every setting in use is a closed list, and nothing on the page is wider than it.
-  await sections.getByRole("link", { name: "Advanced" }).click();
-  await expect(page.getByRole("table", { name: "All current settings" })).toBeHidden();
-  await page.getByText("All current settings").first().click();
-  await expect(page.getByRole("row", { name: /^feedback\.requireReason false config\.json/ })).toBeVisible();
+  // All settings: every one in use is listed and can be filtered, and nothing on the page is wider than it.
+  await sections.getByRole("link", { name: "All settings" }).click();
+  const inUse = page.getByRole("table", { name: "All settings in use" }).locator("tbody tr");
+  const reason = inUse.filter({ hasText: /^feedback\.requireReason\s*false\s*config\.json/ });
+  await expect(reason).toBeVisible();
+  const filter = page.getByRole("searchbox", { name: "Filter the settings" });
+  await filter.fill("requirereason");
+  await expect(inUse).toHaveCount(1);
+  await expect(reason).toBeVisible();
+  await filter.fill("no such setting");
+  await expect(inUse).toHaveText("No setting matches “no such setting”.");
+  await filter.fill("");
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px`);
@@ -251,7 +258,7 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await page.getByRole("checkbox", { name: "Use semantic search" }).check();
   await page.getByLabel("Where the model runs").selectOption({ label: "Another endpoint" });
   await page.getByLabel("Model", { exact: true }).fill("synthetic-model");
-  await sections.getByRole("link", { name: "Advanced" }).click();
+  await sections.getByRole("link", { name: "All settings" }).click();
   await page.getByLabel("Key", { exact: true }).fill("improve.enabled");
 
   // Another group and another part of Settings lose nothing, so nothing is asked, and each group says it has changes.
@@ -262,12 +269,12 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
   await tab("Configuration").click();
   await expect(question).toHaveCount(0);
   await expect(days).toHaveValue("30");
-  for (const name of ["Library defaults", "Semantic search", "Advanced"])
+  for (const name of ["Library defaults", "Semantic search", "All settings"])
     await expect(sections.getByRole("link", { name: new RegExp(`^${name}.*unsaved change`) })).toBeVisible();
   await expect(sections.getByRole("link", { name: "Usage reports", exact: true })).toBeVisible();
   await sections.getByRole("link", { name: /^Semantic search/ }).click();
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("synthetic-model");
-  await sections.getByRole("link", { name: /^Advanced/ }).click();
+  await sections.getByRole("link", { name: /^All settings/ }).click();
   await expect(page.getByLabel("Key", { exact: true })).toHaveValue("improve.enabled");
   await sections.getByRole("link", { name: /^Library defaults/ }).click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -277,7 +284,7 @@ test("Settings: leaving unsaved changes asks first, and moving inside Settings k
     "Background learning",
     "Command output",
     "Usage reports",
-    "Advanced (unsaved)",
+    "All settings (unsaved)",
   ]);
   await page.setViewportSize({ width: 1280, height: 900 });
 
@@ -408,7 +415,7 @@ test("Configuration: the address of every section opens it", { timeout: 60000 },
     ["learning-settings", "Background learning"],
     ["output-settings", "Command output"],
     ["usage-report-settings", "Usage reports"],
-    ["advanced-settings", "Advanced"],
+    ["advanced-settings", "All settings"],
   ]) {
     await page.goto(`${server.origin}/settings/config?section=${id}`);
     await expect(page.getByRole("heading", { name, exact: true, level: 2 })).toBeFocused();

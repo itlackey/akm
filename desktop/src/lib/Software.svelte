@@ -10,7 +10,6 @@
   import { holdReason, skewAdvice, UNVERIFIED_RELEASE } from "./engine-skew";
   import Icon from "./Icon.svelte";
   import AgentMark from "./ui/AgentMark.svelte";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import { harnessLabel, pluginChannel, pluginLine, pluginPlan } from "./setup-model";
@@ -305,65 +304,67 @@
             </p>{/if}
         </section>
       </div>
-      <section aria-labelledby="harness-plugins" aria-busy={hostBusy}>
-        <div class="section-head"><h2 id="harness-plugins">Agent plugins</h2></div>
-        <!-- A list: each item is one agent, named first, then its plugin's state and what akm's plan does with it. -->
-        {#if agents.length}<ul class="plugin-list" aria-labelledby="harness-plugins">
-            {#each agents as harness (harness.id)}
-              {@const plan = pluginPlan(harness, upgrade?.plugins)}
-              {@const followed = plan?.channel === channel ? "" : channelWords(plan?.channel)}
-              <li class="program row">
-                <h3 id="plugin-{harness.id}" tabindex="-1">
-                  <AgentMark agent={harness.id} name={harnessLabel(harness)} />
-                </h3>
-                <div>
-                  <p>
-                    {pluginLine(harness)}{followed ? `, ${followed}` : ""}.
-                    {#if plan && planned}{planText(plan)}{/if}
-                  </p>
-                  {#if harness.plugin?.note}<p class="field-hint">{harness.plugin.note}</p>{/if}
-                  {#if harness.plugin?.detail}<pre class="original">{harness.plugin.detail}</pre>{/if}
-                </div>
-                <div class="btn-row">
-                  {#if harness.plugin?.state === "missing"}<button
-                      class="btn-secondary"
-                      aria-disabled={hostBusy}
-                      onclick={() => run("install-plugin", { harness: harness.id }, `plugin-${harness.id}`)}
-                      >Install plugin for {harnessLabel(harness)}</button
-                    >{/if}
-                  {#if data.host.consent === harness.id}<button
-                      class="btn-secondary"
-                      aria-disabled={hostBusy}
-                      onclick={() =>
-                        run("install-plugin", { harness: harness.id, consent: true }, `plugin-${harness.id}`)}
-                      >Install from the marketplace you have</button
-                    >{/if}
-                </div>
-              </li>
-            {/each}
-          </ul>{/if}
-        {#if absent.length}<p class="muted absent">Not on this computer: {absent.join(", ")}.</p>{/if}
-      </section>
-    </div>
-
-    <div class="end">
-      <TechnicalDetails label="Installation details">
-        <dl class="kv">
-          <dt>akm in AKM Desktop</dt>
-          <dd>{data.engine}</dd>
-          {#if update?.state === "unsupported" && whyUnchecked[update.reason ?? ""]}<dt>Update checks</dt>
-            <dd>{whyUnchecked[update.reason ?? ""]}</dd>{/if}
-          <dt>akm on this computer</dt>
-          <dd class="mono">{data.host.cli?.path ?? `${data.host.cliDirectory} (new installations)`}</dd>
-          <dt>Installed by</dt>
-          <dd>{upgrade?.installMethod ?? "akm's own installer"}</dd>
-          {#if upgrade?.currentChannel}<dt>Follows</dt>
-            <dd>{upgrade.currentChannel === "next" ? "Prerelease" : "Stable"}</dd>{/if}
-          <dt>Last command</dt>
-          <dd class="mono">{data.host.command ?? "Not run"}</dd>
-        </dl>
-      </TechnicalDetails>
-      <a href={appHref("/setup")}>Run setup again</a>
+      <div>
+        <section aria-labelledby="harness-plugins" aria-busy={hostBusy}>
+          <div class="section-head"><h2 id="harness-plugins">Agent plugins</h2></div>
+          <!-- A list: each item is one agent, named first, then its plugin's state and what akm's plan does with it. -->
+          {#if agents.length}<ul class="plugin-list" aria-labelledby="harness-plugins">
+              {#each agents as harness (harness.id)}
+                {@const plan = pluginPlan(harness, upgrade?.plugins)}
+                {@const followed = plan?.channel === channel ? "" : channelWords(plan?.channel)}
+                <li class="program row">
+                  <h3 id="plugin-{harness.id}" tabindex="-1">
+                    <AgentMark agent={harness.id} name={harnessLabel(harness)} />
+                  </h3>
+                  <div>
+                    <p>
+                      {pluginLine(harness)}{followed ? `, ${followed}` : ""}.
+                      {#if plan && planned}{planText(plan)}{/if}
+                    </p>
+                    {#if harness.plugin?.note}<p class="field-hint">{harness.plugin.note}</p>{/if}
+                    {#if harness.plugin?.detail}<pre class="original">{harness.plugin.detail}</pre>{/if}
+                  </div>
+                  <div class="btn-row">
+                    {#if harness.plugin?.state === "missing"}<button
+                        class="btn-secondary"
+                        aria-disabled={hostBusy}
+                        onclick={() => run("install-plugin", { harness: harness.id }, `plugin-${harness.id}`)}
+                        >Install plugin for {harnessLabel(harness)}</button
+                      >{/if}
+                    {#if data.host.consent === harness.id}<button
+                        class="btn-secondary"
+                        aria-disabled={hostBusy}
+                        onclick={() =>
+                          run("install-plugin", { harness: harness.id, consent: true }, `plugin-${harness.id}`)}
+                        >Install from the marketplace you have</button
+                      >{/if}
+                  </div>
+                </li>
+              {/each}
+            </ul>{/if}
+          {#if absent.length}<p class="muted absent">Not on this computer: {absent.join(", ")}.</p>{/if}
+        </section>
+        <section class="group" aria-labelledby="installation">
+          <div class="section-head">
+            <h2 id="installation">Installation</h2>
+            <a href={appHref("/setup")}>Run setup again</a>
+          </div>
+          <dl class="kv">
+            <dt>akm in AKM Desktop</dt>
+            <dd>{data.engine}</dd>
+            {#if update?.state === "unsupported" && whyUnchecked[update.reason ?? ""]}<dt>Update checks</dt>
+              <dd>{whyUnchecked[update.reason ?? ""]}</dd>{/if}
+            <dt>akm on this computer</dt>
+            <dd class="mono">{data.host.cli?.path ?? `${data.host.cliDirectory} (new installations)`}</dd>
+            <dt>Installed by</dt>
+            <dd>{upgrade?.installMethod ?? "akm's own installer"}</dd>
+            {#if upgrade?.currentChannel}<dt>Follows</dt>
+              <dd>{upgrade.currentChannel === "next" ? "Prerelease" : "Stable"}</dd>{/if}
+            <dt>Last command</dt>
+            <dd class="mono">{data.host.command ?? "Not run"}</dd>
+          </dl>
+        </section>
+      </div>
     </div>
   {/if}
 </div>
@@ -451,17 +452,6 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
     gap: var(--space-4) var(--space-5);
     margin-block: var(--space-3) var(--space-4);
-  }
-  .end {
-    display: grid;
-    justify-items: start;
-    gap: var(--space-4);
-    margin-block-start: var(--space-6);
-    padding-block-start: var(--space-4);
-    border-block-start: 1px solid var(--border);
-  }
-  .end :global(details) {
-    justify-self: stretch;
   }
   @media (width < 48rem) {
     .row {

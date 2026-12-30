@@ -28,7 +28,6 @@
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Field from "./ui/Field.svelte";
   import FormFooter from "./ui/FormFooter.svelte";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
 
   let {
     config,
@@ -52,10 +51,21 @@
     unset = $state(false),
     form = $state<HTMLFormElement>(),
     asked = $state(false),
-    advanced = $state<HTMLFormElement>();
+    advanced = $state<HTMLFormElement>(),
+    words = $state("");
+
+  const valueText = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+  const listed = $derived(
+    config.entries.filter((entry) =>
+      `${entry.path} ${valueText(entry.value)}`.toLowerCase().includes(words.trim().toLowerCase()),
+    ),
+  );
 
   const groups = $derived(configurationGroups(config, listing));
-  const sections = $derived([...groups.map(({ id, title }) => ({ id, title })), { id: ADVANCED, title: "Advanced" }]);
+  const sections = $derived([
+    ...groups.map(({ id, title }) => ({ id, title })),
+    { id: ADVANCED, title: "All settings" },
+  ]);
   const selected = $derived(sections.find((section) => section.id === query.get("section"))?.id ?? "library-settings");
   const group = $derived(groups.find((entry) => entry.id === selected));
   /** The saved values as the form shows them. What is typed is kept apart, so saving one group leaves the others alone. */
@@ -140,6 +150,7 @@
 
 <Beside
   label="Configuration sections"
+  roomy={selected === ADVANCED}
   items={sections.map((section) => ({
     href: appHref(`/settings/config?section=${section.id}`),
     title: section.title,
@@ -205,8 +216,10 @@
     </section>
     {#if selected === ADVANCED}
       <section aria-labelledby={ADVANCED}>
-        <h2 id={ADVANCED} tabindex="-1">Advanced</h2>
-        <p class="muted">Change one setting by its key. akm checks the value before it saves it.</p>
+        <h2 id={ADVANCED} tabindex="-1">All settings</h2>
+        <p class="muted">
+          {config.exists ? "Saved in" : "Saving creates"} <span class="mono wrap">{config.path}</span>
+        </p>
         <form
           bind:this={advanced}
           novalidate
@@ -215,7 +228,7 @@
             void saveAdvanced();
           }}
         >
-          <div class="settings-fields">
+          <div class="settings-fields one">
             <Field label="Key" error={asked && !key.trim() ? "Enter a key." : ""}>
               {#snippet children(field)}<input
                   {...field}
@@ -255,43 +268,47 @@
             </div>
           </div>
         </form>
-        <p class="muted path">
-          {config.exists ? "Settings are saved in" : "Saving creates"} <span class="mono">{config.path}</span>.
-        </p>
-        <TechnicalDetails label="All current settings">
+        <div class="section-head all">
+          <h3>{plural(config.entries.length, "setting")} in use</h3>
+          <input
+            type="search"
+            aria-label="Filter the settings"
+            placeholder="Filter by key or value"
+            bind:value={words}
+          />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption>All settings in use</caption>
+            <thead><tr><th>Key</th><th>Value</th><th>Set by</th></tr></thead>
+            <tbody>
+              {#each listed as entry (entry.path)}<tr>
+                  <!-- A long key wraps after a dot. -->
+                  <th scope="row" class="mono"
+                    >{#each entry.path.split(".") as part, position}{#if position}.<wbr />{/if}{part}{/each}</th
+                  >
+                  <td class="mono wrap">{valueText(entry.value)}</td>
+                  <td class="muted set-by" title={provenance(entry.source)}
+                    >{provenance(entry.source).replace(/\S*[\\/]/, "")}</td
+                  >
+                </tr>{:else}<tr><td colspan="3" class="muted">No setting matches “{words.trim()}”.</td></tr>{/each}
+            </tbody>
+          </table>
+        </div>
+        {#if config.env.length}
+          <h3 class="env">Set by environment variables</h3>
           <div class="table-wrap">
             <table>
-              <caption>All current settings</caption>
-              <thead><tr><th>Key</th><th>Value</th><th>Set by</th></tr></thead>
+              <caption>Set by environment variables</caption>
+              <thead><tr><th>Name</th><th>Value</th></tr></thead>
               <tbody>
-                {#each config.entries as entry}<tr>
-                    <!-- A long key wraps after a dot. -->
-                    <th scope="row" class="mono"
-                      >{#each entry.path.split(".") as part, position}{#if position}.<wbr />{/if}{part}{/each}</th
-                    >
-                    <td class="mono wrap"
-                      >{typeof entry.value === "string" ? entry.value : JSON.stringify(entry.value)}</td
-                    >
-                    <td>{provenance(entry.source)}</td>
+                {#each config.env as entry}<tr>
+                    <th scope="row" class="mono wrap">{entry.name}</th>
+                    <td class="mono wrap">{entry.value}</td>
                   </tr>{/each}
               </tbody>
             </table>
-          </div>
-        </TechnicalDetails>
-        {#if config.env.length}<TechnicalDetails label="Set by environment variables">
-            <div class="table-wrap">
-              <table>
-                <caption>Set by environment variables</caption>
-                <thead><tr><th>Name</th><th>Value</th></tr></thead>
-                <tbody>
-                  {#each config.env as entry}<tr>
-                      <th scope="row" class="mono wrap">{entry.name}</th>
-                      <td class="mono wrap">{entry.value}</td>
-                    </tr>{/each}
-                </tbody>
-              </table>
-            </div>
-          </TechnicalDetails>{/if}
+          </div>{/if}
       </section>
     {/if}
   </div>
@@ -327,8 +344,22 @@
       display: none;
     }
   }
-  .path {
-    margin-block: var(--space-6) var(--space-4);
-    overflow-wrap: anywhere;
+  /* A key and its value stand side by side, and what goes with both under them. */
+  @container page (width >= 48rem) {
+    .set-by {
+      white-space: nowrap;
+    }
+    .one {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+  }
+  .all,
+  .env {
+    margin-block-start: var(--space-7);
+  }
+  h3 {
+    margin-block-end: 0;
   }
 </style>

@@ -106,7 +106,7 @@
       >
     {:else}
       <div class="table-wrap">
-        <table {@attach rowLinks}>
+        <table class="one-line" {@attach rowLinks}>
           <caption>Bundles</caption>
           <thead
             ><tr
@@ -117,7 +117,7 @@
           <tbody>
             {#each listing.bundles as row (row.name)}<tr>
                 <th scope="row">
-                  <span class="name">
+                  <span class="badges">
                     <a href={appHref(manageHref(row.name))}>{row.name}</a>
                     {#if row.default && row.name !== "default"}<span class="badge">Default</span>{/if}
                     {#if !row.enabled}<span class="badge" data-tone="warn">Turned off</span>{/if}
@@ -126,7 +126,7 @@
                     {#if row.git?.error}<span class="badge" data-tone="fail">Git error</span>{/if}
                   </span>
                 </th>
-                <td class="muted mono wide wrap">{row.path ?? "Not recorded"}</td>
+                <td class="muted mono wide">{row.path ?? "Not recorded"}</td>
                 <td class="num">{number(row.itemCount)}</td>
                 <td class="num" class:muted={!row.git?.uncommitted && !toPush(row)}>{toCommit(row)}</td>
               </tr>{/each}
@@ -218,17 +218,13 @@
     table {
       table-layout: fixed;
     }
+    .num {
+      inline-size: 16%;
+    }
     .wide {
       display: table-cell;
-      inline-size: 40%;
+      inline-size: 36%;
     }
-  }
-  .name {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-2);
-    overflow-wrap: anywhere;
   }
   .index {
     display: flex;

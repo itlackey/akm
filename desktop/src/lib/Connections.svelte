@@ -168,7 +168,7 @@
     {#if !rows.length}<Empty text="No connections yet."
         ><a class="btn" href={appHref(`${LIST}?add`)}><Icon name="plus" /> Add connection</a></Empty
       >{:else}<div class="table-wrap">
-        <table {@attach rowLinks}>
+        <table class="one-line" {@attach rowLinks}>
           <caption>Connections</caption>
           <thead
             ><tr
@@ -187,12 +187,13 @@
                     {#if r.inherited}<span class="badge">Inherited</span>{/if}
                     {#if config?.connectionWarnings?.[r.name]}<span class="badge" data-tone="fail">Cannot be used</span
                       >{/if}
-                    {#if keyVariable(r)}<span class="badge" data-tone="warn">No key: {keyVariable(r)} is not set</span
+                    {#if keyVariable(r)}<span class="badge" data-tone="warn" title="{keyVariable(r)} is not set"
+                        >No key</span
                       >{/if}</span
                   >
                   <span class="row-more mono under">{r.endpoint ?? ""}</span>
                 </th>
-                <td class="muted mono wide wrap">{r.endpoint ?? "Not recorded"}</td>
+                <td class="muted mono wide">{r.endpoint ?? "Not recorded"}</td>
                 <td class="muted">{modelsSummary(entryOf(r))}</td>
                 <td class="muted wide">{users(r)}</td>
               </tr>{/each}
@@ -201,6 +202,7 @@
       </div>{/if}
   {:else}<Beside
       label="Connections"
+      roomy
       items={rows.map((r) => ({
         href: appHref(detailHref(r.name)),
         title: r.name,
@@ -214,7 +216,7 @@
       {:else if row && config?.connectionWarnings?.[row.name]}
         <PageHeader level={2} title={row.name} crumbs={all} />
         <Notice tone="warn" title="akm cannot use this connection"><p>{config.connectionWarnings[row.name]}</p></Notice>
-        <pre class="original">{row.inherited ? inheritedFrom(row) : config.path}</pre>
+        <p>It is defined in <span class="mono wrap">{row.inherited ? inheritedFrom(row) : config.path}</span>.</p>
       {:else if row}
         <PageHeader level={2} title={row.name} crumbs={all}>
           {#snippet actions()}
@@ -272,6 +274,11 @@
   }
   .wide {
     display: none;
+  }
+  .under {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   @container page (width >= 60rem) {
     .under {

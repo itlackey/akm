@@ -11,9 +11,17 @@
   import Empty from "./ui/Empty.svelte";
   import Notice from "./ui/Notice.svelte";
   import { rowLinks } from "./ui/row-links";
-  import { projectFacts, type ProjectRow } from "./projects-model";
+  import { projectReads, type ProjectRow } from "./projects-model";
 
-  let { projects, warnings }: { projects: ProjectRow[]; warnings: string[] } = $props();
+  let {
+    projects,
+    warnings,
+    defaultTarget,
+  }: {
+    projects: ProjectRow[];
+    warnings: string[];
+    /** Where a project saves that names no bundle. */ defaultTarget: string;
+  } = $props();
 </script>
 
 {#snippet folder(path: string | undefined, more: number)}{#if path}<span class="mono">{path}</span
@@ -27,10 +35,14 @@
 {#if !projects.length}<Empty text="No projects yet. A project tells akm what to read and write in a folder you work in."
     ><a class="btn" href={appHref("/projects?add")}><Icon name="plus" /> Add project</a></Empty
   >{:else}<div class="table-wrap">
-    <table {@attach rowLinks}>
+    <table class="one-line" {@attach rowLinks}>
       <caption>Projects</caption>
       <thead
-        ><tr><th scope="col">Project</th><th scope="col" class="folder">Folder</th><th scope="col">Own settings</th></tr
+        ><tr
+          ><th scope="col">Project</th><th scope="col" class="folder">Folder</th><th scope="col">Reads</th><th
+            scope="col"
+            class="saves">Saves to</th
+          ></tr
         ></thead
       >
       <tbody>
@@ -45,7 +57,8 @@
               <span class="row-more under">{@render folder(first, more.length)}</span>
             </th>
             <td class="muted folder">{@render folder(first, more.length)}</td>
-            <td class="muted">{projectFacts(entry)}</td>
+            <td class="muted">{projectReads(entry)}</td>
+            <td class="muted saves">{entry.write?.bundle ?? defaultTarget}</td>
           </tr>
         {/each}
       </tbody>
@@ -56,15 +69,28 @@
   table {
     table-layout: fixed;
   }
-  .folder {
+  .folder,
+  .saves {
     display: none;
+  }
+  .under {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   @container page (width >= 60rem) {
     .under {
       display: none;
     }
-    .folder {
+    .folder,
+    .saves {
       display: table-cell;
+    }
+    tr > :first-child {
+      inline-size: 28%;
+    }
+    .saves {
+      inline-size: 18%;
     }
   }
 </style>

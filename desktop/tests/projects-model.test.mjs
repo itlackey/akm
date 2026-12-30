@@ -13,7 +13,7 @@ import {
   projectChange,
   projectDraft,
   projectEntry,
-  projectFacts,
+  projectReads,
   projectRows,
   scopeLines,
 } from "../src/lib/projects-model.ts";
@@ -195,21 +195,21 @@ test("moving a rule swaps it with its neighbour and stops at the ends", () => {
   assert.deepEqual(list, ["a", "b", "c"]);
 });
 
-test("a project's row lists only what it changes from akm's defaults", () => {
-  assert.equal(projectFacts({}), "");
-  assert.equal(projectFacts({ paths: ["/a"], from: [], filters: {}, write: { channel: "x" } }), "");
-  assert.equal(projectFacts({ filters: { a: "1" } }), "1 filter");
+test("a project's row says what akm reads for it, and all bundles where it chooses none", () => {
+  assert.equal(projectReads({}), "All bundles");
+  assert.equal(projectReads({ paths: ["/a"], from: [], filters: {}, write: { channel: "x" } }), "All bundles");
+  assert.equal(projectReads({ filters: { a: "1" } }), "All bundles, 1 filter");
   assert.equal(
-    projectFacts({
+    projectReads({
       from: "docs",
       filters: { a: "1", b: "2" },
       prefer: { channel: ["w", "x"] },
       rules: ["rules/a"],
       write: { bundle: "personal" },
     }),
-    "Reads docs, 2 filters, 1 preference, 1 rule, saves to personal",
+    "docs, 2 filters, 1 preference, 1 rule",
   );
-  assert.equal(projectFacts({ from: ["docs", "shared"] }), "Reads 2 bundles");
+  assert.equal(projectReads({ from: ["docs", "shared"] }), "docs, shared");
 });
 
 test("filters read as sentences, and a missing label is not set", () => {

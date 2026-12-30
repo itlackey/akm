@@ -36,16 +36,19 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   ]);
   await nav.getByRole("link", { name: "Projects" }).click();
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
-  // A row says where the project applies and what it changes; what is left at its default is not there.
+  // A row says where the project applies, what akm reads for it and where it saves.
   const listed = page.getByRole("table", { name: "Projects" }).locator("tbody tr");
   await expect(listed).toHaveCount(2);
-  await expect(listed.filter({ hasText: "docs" })).toContainText("Reads 2 bundles, 1 filter");
+  await expect(listed.filter({ hasText: "docs" })).toContainText("personal, vendor, 1 filter");
   assert.deepEqual((await listed.filter({ hasText: "notes" }).innerText()).split(/\s+/).filter(Boolean), [
     "notes",
     "~/notes",
+    "All",
+    "bundles",
+    "personal",
   ]);
   // The whole row opens the project.
-  await listed.filter({ hasText: "docs" }).getByText("Reads 2 bundles").click();
+  await listed.filter({ hasText: "docs" }).getByText("personal, vendor").click();
   await expect(page).toHaveURL(/\/projects\/docs$/);
   await expect(nav.getByRole("link", { name: "Projects" })).toHaveAttribute("aria-current", "page");
 
@@ -89,9 +92,9 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
 
   // Add: validation is inline, a save toasts and opens the overview.
   await page.goto(`${server.origin}/projects?add`);
-  // A name and folders are enough; the rest is folded, and a new form has nothing to say about unsaved changes.
+  // A name and folders are enough, every other field is there too, and a new form has nothing to say about unsaved changes.
   await expect(page.getByLabel(/^Folders/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add filter" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Add filter" })).toBeVisible();
   await expect(page.getByText("No unsaved changes")).toHaveCount(0);
   await page.getByRole("button", { name: "Add project" }).click();
   await expect(page.getByLabel("Name", { exact: true })).toHaveAccessibleDescription("Enter a name.");
@@ -185,7 +188,7 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
     "Background learning",
     "Command output",
     "Usage reports",
-    "Advanced",
+    "All settings",
   ]);
 
   // Usage reports: on while the key is unset; switching it off writes `usage.report: false`.
@@ -197,8 +200,8 @@ test("Projects: list, overview with counts, add, edit, rename, remove; unsaved e
   await expect.poll(async () => (await configOf(server)).usage?.report).toBe(false);
   await expect(report).not.toBeChecked();
 
-  // Advanced: a key inside a plugin's own setting takes a value, and asking for it removes the key again.
-  await sections.getByRole("link", { name: "Advanced" }).click();
+  // All settings: a key inside a plugin's own setting takes a value, and asking for it removes the key again.
+  await sections.getByRole("link", { name: "All settings" }).click();
   const apply = page.getByRole("button", { name: "Save setting" });
   await apply.click();
   await expect(page.getByText("Enter a key.")).toBeVisible();
@@ -288,7 +291,7 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
 
   // Add: a name, an address, a key and one model. The key must be a reference; a literal one never reaches akm.
   await page.goto(`${server.origin}/settings/connections?add`);
-  await expect(page.getByRole("textbox")).toHaveCount(4);
+  await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Service", "Models", "Requests"]);
   const name = page.getByRole("textbox", { name: "Name", exact: true });
   await name.fill("Bad Name");
   await page.getByLabel(/^Endpoint/).fill("nope");
@@ -311,7 +314,6 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   await page.getByLabel(/^API key/).fill("$EXTRA_KEY");
   await page.getByRole("textbox", { name: /^Model(?! \d)/ }).fill("m1");
   // The one model answers every name akm asks for, unless a name gets its own.
-  await page.getByText("Advanced", { exact: true }).click();
   await page.getByRole("textbox", { name: "Model 3" }).fill("m3");
   await page.getByRole("button", { name: "Add connection" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Connection “extra” added" })).toBeVisible();
@@ -323,7 +325,8 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   // Its variable is not set: the page says so and names it, and so does its row.
   await expect(page.getByText("akm reads it from the variable EXTRA_KEY, which is not set.")).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: "Connections" }).last().click();
-  await expect(listed.filter({ hasText: "extra" })).toContainText("No key: EXTRA_KEY is not set");
+  await expect(listed.filter({ hasText: "extra" })).toContainText("No key");
+  await expect(listed.getByTitle("EXTRA_KEY is not set")).toHaveText("No key");
   await expect(listed.filter({ hasText: "lab" })).not.toContainText("No key");
 
   // The dialog says what names it; afterwards the setting is reported, and unrelated settings stay.

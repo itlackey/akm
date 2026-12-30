@@ -220,7 +220,6 @@ test("Software says why a build does not check for updates, and its Desktop upda
       await expect(page.locator("#desktop-update-status"), run.reason).toHaveText(
         `${run.says} Check the releases page`,
       );
-      await page.getByText("Installation details", { exact: true }).click();
       await expect(page.getByText(run.why, { exact: true })).toBeVisible();
       if (run.reason === "development") {
         // electron-updater's own updater in the main process: the one electron/main.mjs configures.

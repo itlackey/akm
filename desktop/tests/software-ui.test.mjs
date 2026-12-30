@@ -60,10 +60,8 @@ else {process.exitCode=1}
     "href",
     "https://github.com/itlackey/akm/releases",
   );
-  // Paths, installers and commands wait behind one disclosure, with the akm that Desktop itself runs.
+  // Paths, installers and commands are listed, with the akm that Desktop itself runs.
   const engineLine = page.getByRole("definition").filter({ hasText: new RegExp(`^\\s*${escaped}\\s*$`) });
-  await expect(engineLine).toBeHidden();
-  await page.getByText("Installation details", { exact: true }).click();
   await expect(engineLine).toBeVisible();
   await expect(page.getByRole("button", { name: "Add to application menu", exact: true })).toHaveCount(0);
   assert.equal((await server.call("/api/desktop/software", { action: "desktop-menu-install" })).status, 400);
@@ -243,7 +241,6 @@ else {process.exitCode=1}
   });
   const version = "0.10.261106";
   // Why this copy does not check is a detail, and it is there.
-  await page.getByText("Installation details", { exact: true }).click();
   const why = {
     off: "Turned off by AKM_DESKTOP_UPDATES=off",
     "not-appimage": "On Linux, only the AppImage checks for updates",

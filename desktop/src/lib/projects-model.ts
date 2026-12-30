@@ -257,23 +257,21 @@ export function projectAssetsHref(project: string, bundle = ""): string {
   return `/library/search?${new URLSearchParams({ project, ...(bundle ? { bundle } : {}) })}`;
 }
 
-/** What a project changes from akm's defaults, for its row in the list: "Reads docs, 1 filter, saves to personal". */
-export function projectFacts(entry: ProjectEntry): string {
+/** What akm reads for a project, for its row in the list: "docs, 1 filter"; without choices of its own, "All bundles". */
+export function projectReads(entry: ProjectEntry): string {
   const from = list(entry.from);
   const counted = (set: object | undefined, one: string) => {
     const count = Object.keys(set ?? {}).length;
     return count ? plural(count, one) : "";
   };
-  const facts = [
-    from.length ? `reads ${from.length === 1 ? from[0] : plural(from.length, "bundle")}` : "",
+  return [
+    from.length ? from.join(", ") : "All bundles",
     counted(entry.filters, "filter"),
     counted(entry.prefer, "preference"),
     counted(entry.rules, "rule"),
-    entry.write?.bundle ? `saves to ${entry.write.bundle}` : "",
   ]
     .filter(Boolean)
     .join(", ");
-  return facts.charAt(0).toUpperCase() + facts.slice(1);
 }
 
 /** What `GET /api/projects/overview` returns: a project's effective read and write bundles with their counts. */
