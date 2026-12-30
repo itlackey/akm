@@ -187,16 +187,13 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
         check.getByRole("heading", { level: 3, name: "1 run failed in the last 7 days", exact: true }),
       ).toBeVisible();
       await expect(check.getByRole("link", { name: /^See failed runs/ })).toBeVisible();
-      // The checks that need nothing are closed, under a line that says how many and why.
+      // The checks that need nothing are listed too, under a line that says how many and why.
       const health = page.getByRole("region", { name: "Other checks", exact: true });
       await expect(health.getByText(/^\d+ passing$/)).toBeVisible();
       await expect(health.getByText("3 turned off", { exact: true })).toBeVisible();
       await expect(health.getByText("4 not checked", { exact: true })).toBeVisible();
       await expect(health.getByText("1 checked only in a terminal", { exact: true })).toBeVisible();
-      // akm's own text is offered once, for all of them.
-      await page.getByText("Technical details", { exact: true }).click();
-      await expect(health).toContainText("task-fail-rate:");
-      await expect(page.locator("#health-check-state-db-schema")).toBeHidden();
+      await expect(page.locator("#health-check-state-db-schema")).toHaveText("State database schema");
       // Run all checks from the keyboard: its note is its description, the section is busy, one status line says the
       // start and the result, and focus stays on the button.
       const run = page.getByRole("button", { name: "Run all checks", exact: true });

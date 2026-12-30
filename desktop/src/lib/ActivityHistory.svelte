@@ -23,7 +23,9 @@
   const LIMIT = 200;
   const asked = $derived(query.get("bundle") ?? "");
   const q = $derived(query.get("q") ?? "");
-  /** The commits whose files are open: the address has them, so a reload and Back find them open. */
+  /** The files of a commit that are listed before the rest is counted. */
+  const FILES = 3;
+  /** The commits whose files are all listed: the address has them, so a reload and Back find them so. */
   const opened = $derived(query.getAll("commit"));
   let changes = $state.raw<GetResult<"/changes"> | null>(null),
     error = $state<unknown>(null),
@@ -76,12 +78,10 @@
     );
     void navigate(`/activity/history${params.size ? `?${params}` : ""}`);
   }
-  /** Opening a commit is no step of its own, so the address changes in place. */
-  function keep(sha: string, open: boolean) {
-    if (open === opened.includes(sha)) return;
+  /** Listing all the files of a commit is no step of its own, so the address changes in place. */
+  function listAll(sha: string) {
     const params = new URLSearchParams(query);
-    params.delete("commit");
-    for (const one of open ? [...opened, sha] : opened.filter((other) => other !== sha)) params.append("commit", one);
+    params.append("commit", sha);
     void navigate(`/activity/history${params.size ? `?${params}` : ""}`, true);
   }
 </script>
@@ -128,23 +128,27 @@
     >{:else}
     <ol class="row-list" bind:this={list}>
       {#each commits.slice(0, shown) as commit (commit.sha)}<li>
-          <div class="commit-head">
+          <div>
             <h3>{commit.subject}</h3>
-            <Time value={commit.time} />
+            <p class="row-more">by {commit.author} <code title={commit.sha}>{commit.shortSha}</code></p>
           </div>
-          <p class="row-more">by {commit.author} <code title={commit.sha}>{commit.shortSha}</code></p>
-          {#if commit.pathCount}<details
-              open={opened.includes(commit.sha)}
-              ontoggle={(event) => keep(commit.sha, event.currentTarget.open)}
-            >
-              <summary>{plural(commit.pathCount, "file")}</summary>
-              <ul class="plain">
-                {#each commit.paths as path (path)}<li class="mono wrap">{path}</li>{/each}
+          {#if commit.pathCount}{@const all = opened.includes(commit.sha)}
+            <div class="files">
+              <ul class="plain" aria-label={plural(commit.pathCount, "file")}>
+                {#each all ? commit.paths : commit.paths.slice(0, FILES) as path (path)}<li class="mono" title={path}>
+                    {path}
+                  </li>{/each}
               </ul>
-              {#if commit.pathCount > commit.paths.length}<p class="muted">
-                  And {plural(commit.pathCount - commit.paths.length, "more file", "more files")}.
+              {#if !all && commit.paths.length > FILES}<button
+                  type="button"
+                  class="btn-link"
+                  aria-label={`and ${commit.pathCount - FILES} more files of ${commit.subject}`}
+                  onclick={() => listAll(commit.sha)}>and {commit.pathCount - FILES} more</button
+                >{:else if commit.pathCount > commit.paths.length}<p class="muted">
+                  and {commit.pathCount - commit.paths.length} more
                 </p>{/if}
-            </details>{/if}
+            </div>{/if}
+          <Time value={commit.time} />
         </li>{/each}
     </ol>
     <ShowMore bind:shown total={commits.length} step={STEP} one="commit" />
@@ -161,47 +165,51 @@
   .toolbar {
     margin-block-end: var(--space-3);
   }
+  .toolbar :is(label, select) {
+    max-inline-size: 100%;
+  }
   .words input {
     inline-size: 16rem;
   }
-  .commit-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-1) var(--space-3);
+  .row-list > li {
+    display: grid;
+    gap: var(--space-1) var(--space-6);
   }
-  .commit-head :global(time) {
+  .row-list > li > * {
+    min-inline-size: 0;
+  }
+  .row-list > li > :global(time) {
     color: var(--muted);
   }
-  /* One line for each commit: what, who, which files, when. The files open in their own column. */
-  @container page (width >= 60rem) {
-    .row-list li:has(> .commit-head) {
-      display: grid;
-      grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr) 8rem;
-      align-items: baseline;
-      gap: var(--space-4);
+  .files li {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-s);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .files p {
+    margin: 0;
+  }
+  .files button {
+    min-block-size: var(--target-min);
+  }
+  /* What was done and by whom, the files, and when. */
+  @container page (width >= 48rem) {
+    .row-list > li {
+      grid-template-columns: minmax(0, 6fr) minmax(0, 5fr) 6.5rem;
+      padding-block: var(--space-3);
     }
-    .commit-head {
-      display: contents;
-    }
-    .commit-head :global(time) {
-      grid-area: 1 / 4;
+    .row-list > li > :global(time) {
+      grid-column: 3;
+      grid-row: 1;
       text-align: end;
     }
-    .row-more {
-      grid-area: 1 / 2;
-      margin: 0;
-    }
-    details {
-      grid-area: 1 / 3;
-      margin: 0;
-    }
-  }
-  details li {
-    font-size: var(--text-s);
   }
   @media (width < 48rem) {
+    .files button {
+      min-block-size: var(--control-height);
+    }
     .words {
       flex: 1 1 6rem;
     }

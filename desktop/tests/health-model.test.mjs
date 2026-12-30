@@ -254,7 +254,7 @@ test("every connection and agent that needs care is a problem of its own, before
   );
   assert.equal(asked[1].detail, "Check its address, and that it runs. Checked 3 days ago.");
   assert.equal(asked[1].href, "/settings/connections?name=lab");
-  // akm's own words stay under Technical details.
+  // akm's own words are not repeated here.
   assert.doesNotMatch(JSON.stringify(asked), /harness|fetch failed|bad port/);
 });
 test("work whose settings lead nowhere is said once for each fault", () => {

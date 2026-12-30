@@ -84,7 +84,6 @@ test("the list of runs and the page of a run say what failed, and guess no link 
     // A task run that started within minutes of it (the fixture has one) is not offered as its cause.
     await expect(main.getByRole("link", { name: /akm-improve-frequent/ })).toHaveCount(0);
     await expect(main).not.toContainText("Synthetic: the connection refused the request");
-    await page.getByText("Raw record", { exact: true }).click();
     await expect(main).toContainText("no_signal");
   });
 
@@ -106,7 +105,6 @@ test("the list of runs and the page of a run say what failed, and guess no link 
       await expect(page).toHaveURL(new RegExp(`/activity/run\\?improve=${runViewIds.terminatedImprove}$`));
       await expect(failure).toContainText("It was stopped before it finished");
       await expect(failure).toContainText("Synthetic: stopped by the scheduler timeout");
-      await page.getByText("Raw record", { exact: true }).click();
       await expect(page.getByRole("main")).toContainText("SIGTERM");
     },
   );

@@ -180,7 +180,7 @@
             </ul>
             <ul class="row-list runs" {@attach rowLinks}>
               {#each runs.slice(0, shownRuns) as run (run.key)}<li>
-                  <a href={appHref(run.href)}>{run.name}</a>
+                  <a href={appHref(run.href)} title={run.name}>{run.name}</a>
                   <span><Outcome outcome={run.outcome} /></span>
                   <span class="took num">{run.durationMs === null ? "" : duration(run.durationMs)}</span>
                   <Time value={run.startedAt} />
@@ -213,7 +213,7 @@
   }
   .changes li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 14rem) 7rem;
+    grid-template-columns: minmax(0, 1fr) 11rem 7rem;
     gap: var(--space-1) var(--space-4);
   }
   .runs li {
@@ -221,8 +221,12 @@
     grid-template-columns: minmax(0, 1fr) 5.5rem 5rem 7.5rem;
     gap: var(--space-1) var(--space-3);
   }
-  .row-list a {
-    overflow-wrap: anywhere;
+  /* One line for each: a name too long for its column ends in dots. */
+  .changes li > *,
+  .runs li > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .changes a::first-letter {
     text-transform: uppercase;
@@ -231,7 +235,6 @@
   .took,
   .row-list :global(time) {
     color: var(--muted);
-    overflow-wrap: anywhere;
   }
   .row-list :global(time) {
     text-align: end;
@@ -301,7 +304,7 @@
       grid-template-columns: repeat(auto-fit, minmax(28rem, 1fr));
     }
     .changes li {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 11rem) 6rem;
+      grid-template-columns: minmax(0, 1fr) 11rem 7rem;
     }
     .runs li {
       grid-template-columns: minmax(0, 1fr) 5.5rem 5rem 7.5rem;
