@@ -34,7 +34,7 @@
   import { showToast } from "./state/toasts.svelte";
   import { refreshBundles } from "./state/workspace.svelte";
   import { navigate } from "./navigation";
-  import { ownPage, wayBack } from "./page-title";
+  import { editedIn, editedName, ownPage, wayBack } from "./page-title";
   import { assetHref } from "./ui/lib.js";
   let {
     route = "/search",
@@ -90,6 +90,8 @@
   const readingHref = $derived(ownPage(query.get("readingFrom") || fileQuery.get("readingFrom")));
   /** The page outside Files that Edit was pressed on. */
   const editedFrom = $derived(editing ? ownPage(query.get("readingFrom")) : "");
+  /** The editor is a page of its own, wherever Edit was pressed: a document and its properties need the room. */
+  const inFolders = $derived(inFiles && !editing);
   const reviewHref = $derived(ownPage(query.get("reviewFrom") || fileQuery.get("reviewFrom")));
   const back = $derived(wayBack({ pathname: "/library/" + normalizedRoute, searchParams: query }));
   const returnTo = $derived(
@@ -97,7 +99,16 @@
       ? filesHref({ bundle: fileBundle, path: filePath, file: selectedFilePath, ref, open: !!ref }, readingHref)
       : back.href || searchHref(resultContext(query)),
   );
-  const crumbs = $derived([{ label: back.label, href: appHref(returnTo) }]);
+  const crumbs = $derived.by(() => {
+    if (editing && !editedFrom) {
+      const { label, href } = editedIn({ pathname: "", searchParams: query });
+      return [{ label, href: appHref(href) }];
+    }
+    if (!editedFrom) return [{ label: back.label, href: appHref(returnTo) }];
+    const from = new URL(editedFrom, location.origin);
+    const { label, href } = wayBack(from);
+    return [{ label, href: appHref(href || searchHref(resultContext(from.searchParams))) }];
+  });
   const currentHref = $derived("/library/" + normalizedRoute + (query.size ? "?" + query : ""));
   const activeLocation = $derived(locatedRef === ref ? loadedAsset?.location : null);
   const folderHref = $derived(
@@ -382,15 +393,30 @@
       />{/key}{/if}
 </div>
 
-{#if inFiles}
+{#snippet editor()}
+  <!-- Until the address names the file's folder: an editor with a restored draft would ask about leaving it. -->
+  {#if resolvingLocation}<Loading label="Opening the editor…" />
+  {:else}{#key normalizedRoute + ":" + ref + ":" + query.get("file")}<LibraryEditor
+        {ref}
+        file={!ref && query.get("file") ? { bundle: fileBundle, path: query.get("file")! } : undefined}
+        returnTo={withReview(returnTo)}
+        cancelHref={editedFrom || (query.get("file") && ownPage(query.get("returnTo"))) || withReview(returnTo)}
+        {readingHref}
+        {crumbs}
+        name={editedName({ pathname: "", searchParams: query })}
+        onSaved={savedAsset}
+      />{/key}{/if}
+{/snippet}
+
+{#if inFolders}
   <LibraryFiles
     {bundles}
     viewState={filesViewState}
     bundleName={fileBundle}
     path={filePath}
     file={selectedFilePath}
-    writing={editing || newSensitive}
-    documentOpen={editing || newSensitive || !!ref || fileQuery.get("open") === "1"}
+    writing={newSensitive}
+    documentOpen={newSensitive || !!ref || fileQuery.get("open") === "1"}
     revision={bundleRevision + localFileRevision + mutationRevision}
     onNavigate={navigateFiles}
     onSearch={(name) => navigate(searchHref(new URLSearchParams({ bundle: name })))}
@@ -410,7 +436,6 @@
       </div>{/snippet}
     {#snippet children({ selectedFile, loading: folderLoading, error: folderError })}<section
         class="inspector files-inspector"
-        class:editing
         aria-label="Asset workspace"
       >
         {#if newSensitive}
@@ -423,20 +448,7 @@
               onSaved={savedSensitive}
               onCancel={() => navigate(ownPage(query.get("returnTo")) || "/library/files")}
             />{/key}
-        {:else if editing && resolvingLocation}
-          <!-- The address is about to name the file's folder. An editor with a restored draft would ask about leaving it. -->
-          <Loading label="Opening the editor…" />
-        {:else if editing}
-          {#key normalizedRoute + ":" + ref + ":" + query.get("file")}<LibraryEditor
-              {ref}
-              file={normalizedRoute === "edit" && !ref && query.get("file")
-                ? { bundle: fileBundle, path: query.get("file")! }
-                : undefined}
-              returnTo={withReview(returnTo)}
-              cancelHref={editedFrom || (query.get("file") && ownPage(query.get("returnTo"))) || withReview(returnTo)}
-              {readingHref}
-              onSaved={savedAsset}
-            />{/key}
+        {:else if editing}{@render editor()}
         {:else if ref}
           {#key bundleRevision + ":" + localFileRevision}<LibraryAsset
               {ref}
@@ -504,7 +516,7 @@
   </LibraryFiles>
 {:else if normalizedRoute === "asset" && query.get("view") === "files"}
   {#if resolvingLocation}<Loading label="Opening the asset’s folder…" />{/if}
-{:else if ref}
+{:else if ref || editing}
   <Beside
     label="Search results"
     wide
@@ -519,20 +531,22 @@
       : []}
   >
     <section class="inspector" aria-label="Asset workspace">
-      <LibraryAsset
-        {ref}
-        {returnTo}
-        {crumbs}
-        {bundles}
-        mode="search"
-        filesHref={folderHref}
-        {editHref}
-        onLoaded={receiveAsset}
-        onCompare={(chosen) => compare([chosen])}
-        onComparePair={compare}
-        onChanged={changed}
-        match={search.hits?.find((hit) => matchesAssetRef(hit, ref, defaultBundle)) ?? null}
-      />
+      {#if editing}{@render editor()}{:else}
+        <LibraryAsset
+          {ref}
+          {returnTo}
+          {crumbs}
+          {bundles}
+          mode="search"
+          filesHref={folderHref}
+          {editHref}
+          onLoaded={receiveAsset}
+          onCompare={(chosen) => compare([chosen])}
+          onComparePair={compare}
+          onChanged={changed}
+          match={search.hits?.find((hit) => matchesAssetRef(hit, ref, defaultBundle)) ?? null}
+        />
+      {/if}
     </section>
   </Beside>
 {:else if compareRefs.length > 1}
@@ -584,14 +598,6 @@
   }
   .files-inspector {
     padding: var(--space-5) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);
-  }
-  @media (width >= 48rem) {
-    .files-inspector.editing {
-      display: flex;
-      flex-direction: column;
-      box-sizing: border-box;
-      block-size: 100%;
-    }
   }
   .files-actions {
     display: flex;

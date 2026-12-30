@@ -87,7 +87,7 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
     await workspace.getByRole("button", { name: "Discard draft…", exact: true }).click();
     await workspace.getByRole("button", { name: "Discard draft", exact: true }).click();
     await expect(editor.body).not.toContainText("Unsaved review fixture.");
-    await expect(workspace.getByRole("heading", { name: "restore-laptop.md" })).toBeFocused();
+    await expect(workspace.getByRole("heading", { name: "restore-laptop" })).toBeFocused();
     await expect(workspace.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled();
     assert.equal(await readFile(app.documentPath, "utf8"), original);
     await workspace.getByRole("link", { name: "Cancel", exact: true }).click();
@@ -493,18 +493,17 @@ test("Files by keyboard: rename, move, new folder, properties and commit are rea
     await Promise.all([answered(page, "/api/bundles/commit"), page.keyboard.press("Enter")]);
     await expect(page.getByRole("status").filter({ hasText: /files? committed/ })).toBeVisible();
     await accessible("files after the operations");
-    // Properties: the line above the document, its fields and the text of the file are reachable by keyboard; a change is applied through akm.
+    // The properties' fields and the text of the file are reachable by keyboard; a change is applied through akm.
     await go(page, `/library/edit?${new URLSearchParams({ ref: app.refs.memory })}`);
-    await page.getByRole("button", { name: /^Properties, / }).focus();
-    await page.keyboard.press("Enter");
+    await expect(page.getByRole("group", { name: "Properties", exact: true })).toBeVisible();
     await accessible("properties fields");
     const description = page.getByRole("textbox", { name: "Description" });
     await description.focus();
     await page.keyboard.press("Control+a");
     await page.keyboard.type("Edited from the keyboard");
     await page.keyboard.press("Tab");
-    await page.getByRole("button", { name: "Edit as text", exact: true }).focus();
-    await page.keyboard.press("Enter");
+    await page.getByRole("tab", { name: "Write", exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("textbox", { name: "Markdown, with its properties" })).toHaveValue(
       /description: Edited from the keyboard/,
     );

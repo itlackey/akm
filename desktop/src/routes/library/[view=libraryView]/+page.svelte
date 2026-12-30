@@ -15,12 +15,12 @@
 
   const view = $derived(page.params.view ?? "search");
   const query = $derived(new URLSearchParams(page.url.search));
-  const inFiles = $derived(["files", "edit", "new-sensitive"].includes(view));
-  // An asset being read, a comparison and the searches with no results are pages of their own, with a way back.
+  const inFiles = $derived(["files", "new-sensitive"].includes(view));
+  // An asset being read or edited, a comparison and the searches with no results are pages of their own, with a way back.
   const section = $derived(
     inFiles ||
       view === "map" ||
-      (view !== "asset" &&
+      (!["asset", "edit"].includes(view) &&
         !query.has("ref") &&
         query.getAll("compare").filter(Boolean).length !== 2 &&
         query.get("tab") !== "misses"),

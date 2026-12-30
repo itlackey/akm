@@ -8,6 +8,7 @@ import path from "node:path";
 import { akmRelated } from "../commands/read/related";
 import {
   akmSearch,
+  duplicateConceptWarnings,
   narrowSourcesToName,
   normalizeScopeFilters,
   parseBeliefFilterMode,
@@ -100,7 +101,14 @@ export async function search(input: SearchInput) {
     readOnly: true,
     countAll: true,
   });
-  return view ? { ...result, project: view } : result;
+  // How a ref without its bundle resolves is for whoever types refs: every hit here opens by its own.
+  const forRefs = duplicateConceptWarnings(
+    result.hits.filter((hit) => "ref" in hit),
+    loadConfig().defaultBundle,
+  );
+  const warnings = result.warnings?.filter((warning) => !forRefs.includes(warning)) ?? [];
+  const found = { ...result, warnings: warnings.length ? warnings : undefined };
+  return view ? { ...found, project: view } : found;
 }
 
 /**

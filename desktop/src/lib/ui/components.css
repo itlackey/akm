@@ -323,6 +323,68 @@
     }
   }
 
+  /* ---- a document, read or edited: its header and text in one column, and what is known about it beside them where there
+     is room. Without the room the rail goes between the two, or is not shown (`.rail-if-room`). ---- */
+  .document-page {
+    container: document / inline-size;
+    min-inline-size: 0;
+  }
+  .document-columns {
+    display: grid;
+    grid-template: "head" auto "bar" auto "rail" auto "text" 1fr / minmax(0, 1fr);
+    max-inline-size: var(--text-max);
+    margin-inline: auto;
+    & > .document-head {
+      grid-area: head;
+      min-inline-size: 0;
+    }
+    & > .document-text {
+      grid-area: text;
+      min-inline-size: 0;
+    }
+    & > .rail {
+      grid-area: rail;
+      min-inline-size: 0;
+      margin-block-end: var(--space-5);
+    }
+    & > .rail-if-room {
+      display: none;
+    }
+  }
+  /* As wide with a rail as without, so that nothing moves between an asset's views. */
+  @container document (width >= 60rem) {
+    .document-columns {
+      grid-template: "head" auto "bar" auto "text" 1fr / minmax(0, 1fr);
+      max-inline-size: calc(var(--text-max) + var(--space-7) + 24rem);
+    }
+    .document-columns.with-rail {
+      grid-template: "head head" auto "bar bar" auto "text rail" 1fr / minmax(0, var(--text-max)) minmax(18rem, 1fr);
+      column-gap: clamp(var(--space-6), 4cqi, var(--space-7));
+      & > .rail {
+        --rail-top: calc(var(--top-inset) + var(--bar-h, 0px) + var(--space-4));
+        display: block;
+        position: sticky;
+        inset-block-start: var(--rail-top);
+        align-self: start;
+        max-block-size: calc(100dvh - var(--rail-top) - var(--space-5));
+        overflow-y: auto;
+        margin: 0;
+        & .kv {
+          display: block;
+          & > dt {
+            color: var(--text);
+            font-weight: var(--weight-medium);
+          }
+          & > dd {
+            margin-block-end: var(--space-4);
+            color: var(--muted);
+            overflow-wrap: break-word;
+          }
+        }
+      }
+    }
+  }
+
   .plain {
     margin: 0;
     padding: 0;
@@ -491,10 +553,11 @@
   }
 
   /*
-   * What gets the focus, or is opened by a link, scrolls clear of the bar, which can take two lines on a phone. Room at
+   * What gets the focus, or is opened by a link, scrolls clear of the bar, which can take two lines on a phone. It holds
+   * for every page: a rule that asks if the page has such a bar has the whole page styled again on each change to it. Room at
    * the page's edge and not a margin on each control: Chrome heeds no margin when it brings a text area's caret into view.
    */
-  :is(html, .files-content):has(form > .sticky-footer) {
+  :is(html, .files-content) {
     scroll-padding-block-end: calc(var(--bottom-inset) + 2 * var(--space-7) + var(--space-5));
   }
   /* The bar's own buttons are always in view, so reaching one moves nothing. */
@@ -554,9 +617,6 @@
     & :is(code, pre.code) {
       font-size: var(--text-s);
     }
-    & :is(h1, h2, h3, h4, h5, h6) code {
-      font-size: inherit;
-    }
     & :not(pre) > code {
       padding: 1px var(--space-1);
       border-radius: var(--radius-xs);
@@ -564,6 +624,7 @@
     }
     & pre.code {
       margin-block-end: var(--space-3);
+      line-height: var(--leading);
     }
     & ul,
     & ol {

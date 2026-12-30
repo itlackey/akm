@@ -21,7 +21,6 @@
   import MoreMenu from "./ui/MoreMenu.svelte";
   let {
     value,
-    mode = "live",
     theme,
     disabled = false,
     onChange,
@@ -29,8 +28,6 @@
   }: {
     /** The Markdown to edit. A value that differs from what the editor holds replaces the document and its undo. */
     value: string;
-    /** `live` draws the document as it reads; `source` shows its Markdown markers. */
-    mode?: "live" | "source";
     theme: "light" | "dark";
     disabled?: boolean;
     /** `held`: a box in the editor holds text that `value` does not have yet. */
@@ -203,7 +200,7 @@
         onclick={format.run}
         >{#if format.icon}<Icon name={format.icon} />{:else}<span class={format.text}>{format.text}</span>{/if}</button
       >{/each}
-    <MoreMenu label="Insert a block" text="Insert" icon="plus">
+    <MoreMenu label="Insert a block" text="Insert" icon="plus" start>
       {#each inserts as row (row.id)}<button type="button" onclick={() => insert(row)}>{row.label}</button>{/each}
     </MoreMenu>
   </div>
@@ -211,7 +208,8 @@
   <Editor
     bind:this={editor}
     source={value}
-    presentationMode={mode}
+    presentationMode="live"
+    selectionToolbar={false}
     {theme}
     {plugins}
     scrollMode="host"
@@ -231,6 +229,8 @@
   .markdown-editor {
     --font-editor: var(--font);
     --font-code: var(--mono);
+    /* What is typed is what is shown: "=>" is no arrow. */
+    font-variant-ligatures: none;
     --font-ui: var(--font);
     --editor-font-size: var(--text-m);
     --radius-ui: var(--radius-small);
@@ -264,9 +264,6 @@
   }
   .formats {
     --control-height: var(--control-height-small);
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 2;
     display: flex;
     align-items: center;
     gap: var(--space-1);
@@ -325,6 +322,26 @@
   /* Its 13px is not a size of the type scale. */
   .markdown-editor :global(:is(.code-rail, .code-lang-search input)) {
     font-size: var(--text-s);
+  }
+  /* aragonite's own menus look as the application's do (`MoreMenu`). */
+  .markdown-editor :global(.md-menu) {
+    min-inline-size: 14rem;
+    padding: var(--space-1);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow-menu);
+    font: var(--text-s) / var(--leading) var(--font);
+    --menu-item-hover: var(--surface-2);
+  }
+  .markdown-editor :global(.md-menu-item) {
+    gap: var(--space-3);
+    min-block-size: var(--control-height-small);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-small);
+  }
+  .markdown-editor :global(.md-menu-icon > svg) {
+    inline-size: 16px;
+    block-size: 16px;
   }
   /* The gutter holds the drag handles; a click in it, or below the last line, is the editor's. */
   .markdown-editor {
@@ -425,7 +442,7 @@
       font-size: var(--text-s);
     }
     [class*="heading-"] .inline-code-content {
-      font-size: inherit;
+      font-size: var(--text-s);
     }
     .list-block,
     .blockquote-block {

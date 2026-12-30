@@ -724,31 +724,20 @@ test("visualizations survive late responses, a changed library and a narrow wind
     await page.close();
   });
 
-  await t.test("Files editor: it uses the pane's width and scrolls in one place", async () => {
+  await t.test("The editor: the page is what scrolls, and its lines are as long as the reader's", async () => {
     const { page } = await fresh();
     await open(page, server, `/library/edit?${new URLSearchParams({ ref: server.refs.document })}`);
     const editor = documentEditor(page);
     const long = Array.from({ length: 150 }, (_, n) => `Line ${n} of a long note`).join("\n");
-    // The document grows, and what scrolls is the one place below the title and Save.
     await editor.paste(long);
-    assert.deepEqual(
-      (await innerScrollers(page, ".files-content")).map((s) => s.split(" ")[0]),
-      ["div.editor-body"],
-    );
+    assert.deepEqual(await innerScrollers(page, ".document-editor"), []);
     await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeInViewport();
-    // What scrolls fills the pane, so its scrollbar is at the edge; the lines are as long as the reader's.
-    const box = async (selector) => (await page.locator(selector).boundingBox()).width;
-    assert.ok((await box(".editor-body")) >= (await box(".files-content")) - 1, "what scrolls fills the pane");
     const { width } = await editor.body.locator(".block-host").first().boundingBox();
     await page.getByRole("tab", { name: "Preview", exact: true }).click();
     assert.equal((await page.locator("#editor-preview .md > *").first().boundingBox()).width, width);
-    await page.getByRole("tab", { name: "Write", exact: true }).click();
-    // As text the box takes the pane's height and scrolls its own text.
+    // As text the box is as high as its text.
     await (await editor.asText()).fill(long);
-    assert.deepEqual(
-      (await innerScrollers(page, ".files-content")).map((s) => s.split(" ")[0]),
-      ["textarea.source-editor"],
-    );
+    assert.deepEqual(await innerScrollers(page, ".document-editor"), []);
     await page.close();
   });
 

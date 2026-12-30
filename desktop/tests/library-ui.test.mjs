@@ -91,7 +91,7 @@ test("the search", async (t) => {
     assert.deepEqual(inAddress(page, "q"), ["backup"], "the words stay");
   });
 
-  await t.test("an index that needs attention is said in Desktop's words, with akm's beneath", async () => {
+  await t.test("an index that needs attention is said, with akm's words", async () => {
     await page.route(
       "**/api/search?*",
       async (route) => {
@@ -103,8 +103,9 @@ test("the search", async (t) => {
       { times: 1 },
     );
     await visit("/library/search?q=backup");
-    await expect(page.getByText("an asset can be missing here")).toBeVisible();
-    await expect(page.getByText("run `akm index`")).toBeHidden();
+    const notice = page.locator(".notice").filter({ hasText: "These results can be incomplete" });
+    await expect(notice).toContainText("run `akm index`");
+    await expect(notice.getByRole("link", { name: "Open Bundles" })).toBeVisible();
   });
 
   await t.test("a search opened from a project says so, and can leave it", async () => {
@@ -112,11 +113,6 @@ test("the search", async (t) => {
     await visit("/library/search?q=backup&project=docs");
     await expect(page.getByText("Showing only the assets that the project docs uses.")).toBeVisible();
     await expect(page.getByText("No assets match “backup”.")).toBeVisible();
-    const filters = page.locator(".search-filters > summary");
-    await expect(filters).toHaveText("Filters (1)");
-    await filters.click();
-    await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("docs");
-    await page.keyboard.press("Escape");
     // The words and the project stay together: a new search is still the project's.
     await page.getByRole("searchbox", { name: "Search library" }).fill("restore");
     await page.keyboard.press("Enter");
@@ -127,14 +123,13 @@ test("the search", async (t) => {
     await expect(page.getByText("Showing only the assets")).toHaveCount(0);
 
     await visit("/library/search?q=backup&project=notes&bundle=personal");
-    await expect(filters).toHaveText("Filters (2)");
+    const bundle = page.getByRole("combobox", { name: "Bundle" });
+    await expect(bundle).toHaveValue("personal");
     await expect(rows(page).filter({ hasText: "Restore a laptop" })).toBeVisible();
     await expect(rows(page).filter({ hasText: "Shared backup" })).toHaveCount(0);
     await page.getByRole("link", { name: "Search the whole library" }).click();
-    await expect(filters).toHaveText("Filters (1)");
+    await expect(bundle).toHaveValue("personal");
     assert.deepEqual(inAddress(page, "bundle"), ["personal"], "only the project is left");
-    await filters.click();
-    await expect(page.getByRole("combobox", { name: "Project" })).toHaveCount(0);
   });
 
   await t.test("two assets are chosen in the list and compared, and the address holds both", async () => {

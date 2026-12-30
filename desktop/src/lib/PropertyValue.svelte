@@ -5,45 +5,87 @@
 -->
 
 <script lang="ts">
-  import { propertySummary } from "./property-names";
+  import { propertyName, propertySummary } from "./property-names";
   import PropertyValue from "./PropertyValue.svelte";
-  let { value }: { value: unknown } = $props();
+  let {
+    value,
+    href,
+  }: {
+    value: unknown;
+    /** The value is a ref, or a list of them: where each opens. */
+    href?: ((ref: string) => string) | undefined;
+  } = $props();
   const scalar = (item: unknown) => item === null || typeof item !== "object";
-  const text = (item: unknown) => (item === null || item === undefined ? "empty" : String(item));
+  const text = (item: unknown) =>
+    item === null || item === undefined || item === ""
+      ? "Empty"
+      : typeof item === "boolean"
+        ? item
+          ? "Yes"
+          : "No"
+        : String(item);
   /** akm's record of who did something, and when: `{by, at}`, alone or the only one of a list. */
   const signed = $derived.by(() => {
     const item = Array.isArray(value) && value.length === 1 ? value[0] : value;
     return !scalar(item) && typeof item.by === "string" && Object.keys(item).every((key) => ["by", "at"].includes(key));
   });
+  /** Words, as tags are, stand side by side; anything longer has a line of its own. */
+  const words = $derived(
+    Array.isArray(value) && value.every((item) => scalar(item) && /^[^/:]{0,24}$/.test(text(item))),
+  );
 </script>
+
+{#snippet one(item: unknown)}{#if href && typeof item === "string"}<a href={href(item)} title={item}
+      >{item.replace(/^.*\/\//, "")}</a
+    >{:else}{text(item)}{/if}{/snippet}
 
 {#if signed}{propertySummary(value)}
 {:else if Array.isArray(value)}
-  {#if value.every(scalar)}{value.map(text).join(", ")}{:else}<ol class="property-list">
+  {#if !value.length}Empty
+  {:else if value.every(scalar)}<ul class={["plain", words && !href ? "words" : "lines"]}>
+      {#each value as item}<li title={text(item)}>{@render one(item)}</li>{/each}
+    </ul>{:else}<ol class="items">
       {#each value as item}<li><PropertyValue value={item} /></li>{/each}
     </ol>{/if}
 {:else if value && typeof value === "object"}
-  <dl class="property-map">
-    {#each Object.entries(value) as [name, item]}<dt>{name}</dt>
+  <dl>
+    {#each Object.entries(value) as [name, item]}<dt>{propertyName(name)}</dt>
       <dd><PropertyValue value={item} /></dd>{/each}
   </dl>
-{:else}{text(value)}{/if}
+{:else}{@render one(value)}{/if}
 
 <style>
-  .property-list {
-    margin: 0;
-    padding-left: var(--space-4);
+  .words {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    & li {
+      padding: 2px var(--space-2);
+      border-radius: var(--radius-xs);
+      background: var(--surface-2);
+    }
   }
-  .property-map {
+  /* A ref or a session's id is one line: broken in the middle nobody can read it. */
+  .lines li {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .items {
+    margin: 0;
+    padding-inline-start: var(--space-4);
+  }
+  dl {
     display: grid;
-    grid-template-columns: max-content 1fr;
+    grid-template-columns: max-content minmax(0, 1fr);
     gap: 2px var(--space-3);
     margin: 0;
   }
-  .property-map dd {
-    margin: 0;
-  }
-  .property-map dt {
+  dt {
     color: var(--muted);
+  }
+  dd {
+    min-inline-size: 0;
+    margin: 0;
   }
 </style>

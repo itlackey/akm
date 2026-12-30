@@ -17,6 +17,7 @@
     icon = "more",
     text = "More",
     iconOnly = false,
+    start = false,
     trigger = $bindable(),
     children,
   }: {
@@ -28,6 +29,8 @@
     text?: string;
     /** The words are its name and its tooltip, and only the icon is drawn. */
     iconOnly?: boolean;
+    /** The menu starts where the button does: for one at the start of its line. */
+    start?: boolean;
     trigger?: HTMLButtonElement | undefined;
     /** Links and buttons, one a line. */
     children: Snippet;
@@ -64,7 +67,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (a key presses the items) -->
 <div
   {id}
-  class="menu"
+  class={["menu", { start }]}
   popover="auto"
   role="group"
   aria-label={label}
@@ -103,6 +106,11 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: var(--shadow-menu);
+  }
+  .menu.start {
+    position-area: bottom span-right;
+    justify-self: start;
+    margin-inline: 0;
   }
   .menu :global(:is(a, button)) {
     --control-height: var(--control-height-small);

@@ -45,7 +45,7 @@ import { searchRegistry } from "./registry-search";
 
 const DEFAULT_LIMIT = 20;
 
-function duplicateConceptWarnings(hits: SourceSearchHit[], defaultBundle?: string): string[] {
+export function duplicateConceptWarnings(hits: SourceSearchHit[], defaultBundle?: string): string[] {
   const ownersByConcept = new Map<string, string[]>();
   for (const hit of hits) {
     const displayRef = hit.ref.split("#", 1)[0] ?? hit.ref;

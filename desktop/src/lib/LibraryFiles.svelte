@@ -135,12 +135,15 @@
       (entry) => !filter || entry.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()),
     ),
   );
-  const showStatus = $derived(
-    listing?.entries.some(
-      (entry) =>
-        entry.unavailable || (entry.kind !== "directory" && (!listing.indexAvailable || entry.assets.length !== 1)),
-    ) ?? false,
-  );
+  /** What a row says beside its name: only what is not as expected of a file here. */
+  const remark = (entry: FileEntry) =>
+    entry.unavailable
+      ? "Not available"
+      : entry.kind === "directory" || !listing?.indexAvailable || entry.assets.length === 1
+        ? ""
+        : entry.assets.length
+          ? plural(entry.assets.length, "asset")
+          : "Not indexed";
   // A column that says the same on every row, or nothing, is not shown.
   const showKind = $derived(new Set(listing?.entries.map(entryKind)).size > 1);
   const showSize = $derived(listing?.entries.some((entry) => entry.kind === "file") ?? false);
@@ -646,14 +649,15 @@
                 The search index could not be read, so akm cannot say which files are assets.
               </p>{/if}
             {#if listing.entries.length}
-              <table class="folder-table" class:with-status={showStatus}>
+              <table class="folder-table">
                 <caption>Files in {here}</caption>
                 <thead
                   ><tr
                     ><th>Name</th>{#if showKind}<th class="kind">Kind</th>{/if}{#if showSize}<th class="size num"
                         >Size</th
-                      >{/if}<th class="modified">Modified</th>{#if showStatus}<th class="entry-status">Status</th
-                      >{/if}<th class="row-actions"><span class="sr-only">Actions</span></th></tr
+                      >{/if}<th class="modified">Modified</th><th class="row-actions"
+                      ><span class="sr-only">Actions</span></th
+                    ></tr
                   ></thead
                 ><tbody>
                   {#each visibleEntries as entry (entry.path)}<tr
@@ -693,19 +697,16 @@
                               class="file-link"
                               data-path={entry.path}
                               onclick={() => open(bundleName, entry)}
-                              ><Icon name={entry.kind === "directory" ? "folder" : "file"} /><span>{entry.name}</span
+                              ><Icon name={entry.kind === "directory" ? "folder" : "file"} /><span title={entry.name}
+                                >{entry.name}</span
                               >{#if entry.symlink}<Icon name="external" />{/if}</button
-                            >{/if}
+                            >{#if remark(entry)}<span class="badge">{remark(entry)}</span>{/if}{/if}
                         </div>
                       </td>{#if showKind}<td class="kind">{entryKind(entry)}</td>{/if}{#if showSize}<td class="size num"
                           >{bytes(entry.size)}</td
                         >{/if}<td class="modified"
                         >{#if entry.modified}<Time value={entry.modified} />{/if}</td
-                      >{#if showStatus}<td class="entry-status"
-                          >{#if entry.unavailable}Not available{:else if entry.kind !== "directory"}{#if !listing?.indexAvailable}Not
-                              checked{:else if entry.assets.length > 1}{entry.assets.length} assets{:else if !entry.assets.length}Not
-                              indexed{:else}<span class="sr-only">Indexed</span>{/if}{/if}</td
-                        >{/if}<td class="row-actions"
+                      ><td class="row-actions"
                         ><button
                           class="btn-quiet"
                           aria-haspopup="menu"
@@ -933,19 +934,17 @@
     width: 100%;
     table-layout: fixed;
   }
+  /* The name has all the width that the short facts leave. */
   .folder-table .kind {
-    width: max(9rem, 18%);
+    width: 8rem;
   }
   .folder-table .size {
-    width: 6rem;
+    width: 5rem;
   }
   .folder-table .modified {
-    width: max(9rem, 18%);
-    white-space: nowrap;
-  }
-  .folder-table .entry-status {
     width: 8rem;
     color: var(--muted);
+    white-space: nowrap;
   }
   .folder-table .row-actions {
     width: 48px;
@@ -971,7 +970,7 @@
   }
   .folder-table td {
     position: relative;
-    padding-block: 2px;
+    padding-block: var(--space-1);
     vertical-align: middle;
   }
   .folder-table tbody tr {
@@ -994,19 +993,21 @@
   }
   .file-link {
     display: flex;
+    flex: 0 1 auto;
     align-items: center;
     gap: var(--space-3);
-    width: 100%;
+    min-width: 0;
     padding: 0;
     border: 0;
     background: none;
     color: var(--text);
     text-align: left;
-    overflow-wrap: anywhere;
   }
   .file-link span {
-    flex: 1;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .file-link:hover {
     text-decoration: underline;
@@ -1027,9 +1028,6 @@
     .folder-table .modified {
       width: 6rem;
       padding-inline: var(--space-2) 0;
-    }
-    .folder-table.with-status .modified {
-      display: none;
     }
   }
   /* The way back is the folder above; the page's own title says what is open. */
@@ -1100,6 +1098,10 @@
     .file-link {
       min-block-size: 2.75rem;
       padding-block: var(--space-1);
+      & > span {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
     }
   }
 </style>

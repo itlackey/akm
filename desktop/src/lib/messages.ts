@@ -144,6 +144,9 @@ const byText: Array<[RegExp, Said | ((found: RegExpExecArray) => Said)]> = [
   ],
   [/^(not pushed|git push failed): /, { message: "Git could not push the commits." }],
   [/^Invalid value for ([\w.-]+):([\s\S]+)/, ([, about, why = ""]) => ({ about, message: valueWanted(why) })],
+  // akm's check of a text, beside the editor.
+  [/^missing ref: (\S+) \(.*moved to (\S+)\)$/, ([, ref, now]) => ({ message: `${ref} is now ${now}.` })],
+  [/^missing ref: (\S+)/, ([, ref]) => ({ message: `There is no asset ${ref}.` })],
   [/^akm returned an invalid/, { message: "AKM Desktop gave an answer that could not be read." }],
 ];
 

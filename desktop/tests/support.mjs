@@ -430,21 +430,18 @@ export function answered(page, pathname) {
 }
 /**
  * The document editor of `page` (or of a frame), used as a person does: `type` adds a paragraph at the end, `paste`
- * puts Markdown in place of the body, and `text` reads the whole file from the Text box. `body` is the Markdown editor.
+ * puts Markdown in place of the body, and `text` reads the whole file from the Markdown view. `body` is the Markdown editor.
  */
 export function documentEditor(page) {
   const body = page.getByRole("group", { name: "Markdown editor", exact: true });
-  const line = page.getByRole("button", { name: /^Properties, / });
   const box = page.getByRole("textbox", { name: "Markdown, with its properties", exact: true });
   const last = () => body.getByRole("textbox").last();
-  /** The fields of the properties, which open on their line above the document. */
-  const fields = async () => {
-    if ((await line.getAttribute("aria-expanded")) === "false") await line.click();
-    return page.getByRole("group", { name: "Properties", exact: true });
-  };
+  const view = (name) => page.getByRole("tab", { name, exact: true }).click();
+  /** The fields of the properties, beside the document. */
+  const fields = () => page.getByRole("group", { name: "Properties", exact: true });
   /** The whole file in one box, properties included. */
   const asText = async () => {
-    await (await fields()).getByRole("button", { name: "Edit as text", exact: true }).click();
+    await view("Markdown");
     await box.waitFor();
     return box;
   };
@@ -472,7 +469,7 @@ export function documentEditor(page) {
     },
     async text() {
       const text = await (await asText()).inputValue();
-      await page.getByRole("button", { name: "Edit properties as fields" }).click();
+      await view("Write");
       await body.waitFor();
       return text;
     },

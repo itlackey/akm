@@ -43,6 +43,7 @@
   const asked = $derived(search.params.get("q") ?? "");
   const hits = $derived(search.hits ?? []);
   const active = $derived(FILTERS.filter((key) => search.params.get(key) && !isDefault(key, search.params.get(key)!)));
+  const made = $derived(active.filter((key) => key.startsWith("scope_")).length);
   const project = $derived(search.params.get("project") ?? "");
   const defaultBundle = $derived(bundles.find((bundle) => bundle.default)?.name ?? "");
   const types = $derived(
@@ -102,6 +103,9 @@
   const clearHref = $derived(appHref(href(Object.fromEntries(FILTERS.map((key) => [key, ""])))));
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    apply();
+  }
+  function apply() {
     if (details?.open) {
       // Applied from inside the panel: focus goes back to Filters instead of being dropped with the panel.
       const inside = details.contains(document.activeElement);
@@ -142,11 +146,17 @@
     }
   }
   const bundleOf = (hit: SearchHit) => hit.origin || (hit.ref.includes("//") ? hit.ref.split("//")[0] : "this library");
+  const path = (hit: SearchHit) => hit.ref.split("//").at(-1) ?? "";
   /** Its folder, where that says more than its type does: "knowledge/postgres". */
   const folder = (hit: SearchHit) => {
-    const parts = (hit.ref.split("//").at(-1) ?? "").split("/").slice(0, -1);
+    const parts = path(hit).split("/").slice(0, -1);
     return parts.length > 1 ? parts.join("/") : "";
   };
+  /** Titles that several of these assets have: each then says its own file name as well. */
+  const shared = $derived.by(() => {
+    const seen = new Set<string>();
+    return new Set(hits.map((hit) => title(hit)).filter((name) => seen.size === seen.add(name).size));
+  });
   /** The asset's description, unless it only repeats the title. */
   const about = (hit: SearchHit) =>
     hit.description?.toLowerCase() === title(hit).toLowerCase() ? "" : (hit.description ?? "");
@@ -165,62 +175,41 @@
       <input type="search" bind:value={words} placeholder="Search the library" aria-label="Search library" />
       <button class="btn-quiet icon-button" aria-label="Search" title="Search"><Icon name="search" /></button>
     </div>
-    <details class="search-filters" bind:open={filtering} bind:this={details} onfocusout={leaveFilters}>
-      <summary
-        class="btn btn-secondary"
-        bind:this={trigger}
-        onclick={() => {
-          if (details?.open) resetFilters();
-        }}><Icon name="sliders" />Filters{active.length ? ` (${active.length})` : ""}</summary
+    <div class="filters" role="group" aria-label="Filters">
+      <select aria-label="Bundle" bind:value={filters.bundle} onchange={apply}
+        ><option value="">All bundles</option>{#each bundles as bundle}<option value={bundle.name}
+            >{bundle.name}{bundle.writable ? "" : " (read only)"}</option
+          >{/each}</select
       >
-      <div class="filter-panel" role="group" aria-label="Filters">
-        <div class="library-filters">
-          <label class="field"
-            ><span class="field-label">Bundle</span><select bind:value={filters.bundle}
-              ><option value="">All bundles</option>{#each bundles as bundle}<option value={bundle.name}
-                  >{bundle.name}{bundle.writable ? "" : " (read only)"}</option
-                >{/each}</select
-            ></label
-          >
-          <label class="field"
-            ><span class="field-label">Type</span><select bind:value={filters.type}
-              ><option value="">All types</option>{#each types as type}<option value={type}>{typeTitle(type)}</option
-                >{/each}</select
-            ></label
-          >
-          <label class="field"
-            ><span class="field-label">Status</span><select bind:value={filters.belief}
-              ><option value="current">Current</option><option value="historical">Outdated</option><option value="all"
-                >All</option
-              ></select
-            ></label
-          >
-          {#if project}<label class="field"
-              ><span class="field-label">Project</span><select bind:value={filters.project}
-                ><option value={project}>{project}</option><option value="">Any project</option></select
-              ></label
-            >{/if}
-        </div>
-        <details open={SCOPES.some(({ key }) => search.params.get(key))}>
-          <summary>More filters</summary>
-          <div class="library-filters two">
-            {#each SCOPES as { key, label } (key)}<label class="field"
-                ><span class="field-label">{label}</span><input bind:value={filters[key]} placeholder="Any" /></label
-              >{/each}
+      <select aria-label="Type" bind:value={filters.type} onchange={apply}
+        ><option value="">All types</option>{#each types as type}<option value={type}>{typeTitle(type)}</option
+          >{/each}</select
+      >
+      <select aria-label="Status" bind:value={filters.belief} onchange={apply}
+        ><option value="current">Current</option><option value="historical">Outdated</option><option value="all"
+          >Current and outdated</option
+        ></select
+      >
+      <details class="search-filters" bind:open={filtering} bind:this={details} onfocusout={leaveFilters}>
+        <summary
+          class="btn btn-secondary"
+          bind:this={trigger}
+          onclick={() => {
+            if (details?.open) resetFilters();
+          }}>Made by{made ? ` (${made})` : ""}</summary
+        >
+        <div class="filter-panel" role="group" aria-label="Made by">
+          {#each SCOPES as { key, label } (key)}<label class="field"
+              ><span class="field-label">{label}</span><input bind:value={filters[key]} placeholder="Any" /></label
+            >{/each}
+          <div class="btn-row at-end">
+            <button type="button" class="btn-secondary" onclick={closeFilters}>Cancel</button><button type="submit"
+              >Apply</button
+            >
           </div>
-        </details>
-        <div class="btn-row at-end">
-          {#if active.length}<a
-              class="btn btn-quiet"
-              href={clearHref}
-              data-sveltekit-reset="false"
-              onclick={closeFilters}>Clear filters</a
-            >{/if}<button type="button" class="btn-secondary" onclick={closeFilters}>Cancel</button><button
-            type="submit">Apply filters</button
-          >
         </div>
-      </div>
-    </details>
+      </details>
+    </div>
   </form>
 
   <div class="toolbar">
@@ -228,6 +217,10 @@
     <span class="count" role="status"
       >{#if search.loading}<span class="searching">Searching…</span>{:else if !search.error}{count}{/if}</span
     >
+    {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false" onclick={closeFilters}
+        >Clear filters</a
+      >{/if}
+    <span class="space"></span>
     {#if !choosing}<a class="btn btn-quiet" href={choose("")} data-sveltekit-reset="false">Compare assets</a>{/if}
     <a class="btn btn-quiet" href={appHref("/library/search?tab=misses")}>Searches with no results</a>
   </div>
@@ -247,12 +240,9 @@
     >
     <a class="btn btn-quiet" href={appHref(searchHref(search.params))} data-sveltekit-reset="false">Cancel</a>
   </div>{/if}
-{#if search.warnings.length && !search.error}<Notice>
-    <p>
-      The search index is not complete or not up to date, so an asset can be missing here.
-      <a href={appHref("/settings/bundles")}>Open Bundles</a>
-    </p>
-    <pre class="original">{search.warnings.join("\n")}</pre>
+{#if search.warnings.length && !search.error}<Notice tone="warn" title="These results can be incomplete">
+    {#each search.warnings as warning}<p>{warning}</p>{/each}
+    <p><a href={appHref("/settings/bundles")}>Open Bundles</a></p>
   </Notice>{/if}
 <section aria-label="Search results" aria-busy={search.loading} tabindex="-1" bind:this={list}>
   {#if search.error}<ErrorBlock title="The search did not work" error={search.error} retry={() => search.load()} />
@@ -277,7 +267,7 @@
               class="library-hit-content"
               href={appHref(searchHref(search.params, hit.ref))}
               onclick={() => (search.scroll = window.scrollY)}>{title(hit)}</a
-            >
+            >{#if shared.has(title(hit))}<span class="file" title={path(hit)}>{path(hit).split("/").at(-1)}</span>{/if}
           </h2>
           <p class="row-more">{about(hit)}</p>
           <div class="where">
@@ -310,22 +300,19 @@
 
 <style>
   .bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-5);
+    display: grid;
+    gap: var(--space-2);
     margin-block-end: var(--space-3);
   }
   form {
     position: relative;
     display: flex;
-    flex: 1 1 24rem;
+    flex-wrap: wrap;
     gap: var(--space-2);
-    max-inline-size: 44rem;
   }
   .words {
     position: relative;
-    flex: 1;
+    flex: 1 1 18rem;
     min-inline-size: 0;
     & > input {
       inline-size: 100%;
@@ -335,6 +322,13 @@
       position: absolute;
       inset: 0 auto 0 0;
       background: none;
+    }
+  }
+  .filters {
+    display: flex;
+    gap: var(--space-2);
+    & > select {
+      max-inline-size: 11rem;
     }
   }
   .search-filters {
@@ -349,23 +343,17 @@
     z-index: 20;
     inset-block-start: calc(100% + var(--space-2));
     inset-inline-end: 0;
-    inline-size: 40rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    inline-size: 28rem;
     padding: var(--space-5);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
     box-shadow: var(--shadow-menu);
-  }
-  .filter-panel > details {
-    margin-block-start: var(--space-3);
-  }
-  .library-filters {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3) var(--space-4);
-    &.two {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      padding-block: var(--space-2);
+    & > .btn-row {
+      grid-column: 1 / -1;
     }
   }
   .scope {
@@ -393,7 +381,11 @@
     }
   }
   .toolbar {
-    margin-inline-start: auto;
+    --control-height: var(--control-height-small);
+    gap: var(--space-2) var(--space-5);
+    & > .space {
+      flex: 1;
+    }
     /* Its words, and not its unseen box, end on the margin. */
     & > .btn {
       padding-inline: 0;
@@ -432,6 +424,24 @@
     &:empty {
       display: none;
     }
+  }
+  .search-result h2 {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    & > a {
+      min-inline-size: 0;
+    }
+  }
+  .file {
+    flex: 0 99 auto;
+    min-inline-size: 6rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: normal;
   }
   .where {
     grid-row: 1 / span 2;
@@ -486,25 +496,31 @@
     color: var(--muted);
   }
   @media (width < 48rem) {
-    form {
+    /* The panel spans the search form, which is the page column, so no field is cut at the edge. */
+    .search-filters {
+      position: static;
+      & > summary {
+        inline-size: 100%;
+      }
+    }
+    .words {
       flex-basis: 100%;
     }
-    .search-filters {
-      /* The panel spans the search form, which is the page column, so no field is cut at the edge. */
-      position: static;
+    .filters {
+      display: grid;
+      flex: 1;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      & > select {
+        max-inline-size: none;
+      }
     }
     .filter-panel {
       inset-inline: 0;
       inline-size: auto;
       padding: var(--space-4);
     }
-    .library-filters,
-    .library-filters.two {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .toolbar {
-      gap: 0 var(--space-5);
-      margin-inline-start: 0;
+    .toolbar > .space {
+      display: none;
     }
     .count {
       flex-basis: 100%;

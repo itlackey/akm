@@ -245,7 +245,7 @@ test("every form ends alike and says at the field what is missing", { timeout: 1
       () => page.getByRole("link", { name: "Correct a mistake" }).click(),
     ],
     ["Send feedback", asset, [], () => press("Not right")],
-    ["Apply filters", "/library/search", [], () => page.locator(".search-filters > summary").click()],
+    ["Apply", "/library/search", [], () => page.locator(".search-filters > summary").click()],
     [
       "Save changes",
       "/settings/bundles?manage=personal",
@@ -334,7 +334,6 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   // when its rows are.
   for (const [route, ready] of [
     ["/library/files?bundle=personal&path=knowledge", ".folder-table tbody tr"],
-    [`/library/edit?ref=${longRef}`, ".markdown-editor"],
     [`/review/${app.proposals.fresh}`, ".change-preview"],
   ]) {
     await open(route, ready);
@@ -395,11 +394,11 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   await open("/library/search", ".library-hit-content");
   await page.locator(".search-filters > summary").click();
   const apply = await page
-    .getByRole("button", { name: "Apply filters", exact: true })
+    .getByRole("button", { name: "Apply", exact: true })
     .evaluate((e) => ({ bottom: Math.round(e.getBoundingClientRect().bottom), viewport: innerHeight }));
-  assert.ok(apply.bottom <= apply.viewport, `Apply filters must be inside the window: ${JSON.stringify(apply)}`);
+  assert.ok(apply.bottom <= apply.viewport, `Apply must be inside the window: ${JSON.stringify(apply)}`);
 
-  // A long title wraps inside the editor pane; the return link keeps one line and stays in view.
+  // A long title wraps in the editor; Cancel keeps one line and stays in view.
   for (const viewport of [
     { width: 900, height: 593 },
     { width: 1024, height: 600 },
@@ -407,8 +406,8 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
     await page.setViewportSize(viewport);
     await open(`/library/edit?ref=${longRef}`, ".markdown-editor");
     const header = await page.evaluate(() => {
-      const pane = document.querySelector(".files-content");
-      const link = document.querySelector(".files-content .page-header .actions a");
+      const pane = document.documentElement;
+      const link = document.querySelector(".document-editor .editor-actions a");
       const words = document.createRange();
       words.selectNodeContents(link.lastChild);
       return {
@@ -418,10 +417,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
         viewport: innerWidth,
       };
     });
-    assert.ok(
-      header.sideways <= 0,
-      `${viewport.width}: the editor pane must not scroll sideways (${header.sideways}px)`,
-    );
+    assert.ok(header.sideways <= 0, `${viewport.width}: the editor must not scroll sideways (${header.sideways}px)`);
     assert.ok(
       header.linkRight <= header.viewport,
       `${viewport.width}: Cancel must be on screen: ${JSON.stringify(header)}`,
@@ -514,7 +510,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     await page.keyboard.press("Enter");
   };
   await openFilters();
-  await expect(page.getByRole("group", { name: "Filters", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Made by", exact: true })).toBeVisible();
   const unlabelled = await page.evaluate(
     () =>
       [...document.querySelectorAll(".filter-panel :is(select, input)")].filter(
@@ -527,21 +523,20 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   await expect(filters).toBeFocused();
   await expect(filterPanel).not.toHaveAttribute("open", "");
   await openFilters();
-  await page.getByRole("button", { name: "Apply filters", exact: true }).focus();
+  await page.getByRole("button", { name: "Apply", exact: true }).focus();
   await page.keyboard.press("Tab");
   await expect(filterPanel, "tabbing out of the filter panel closes it").not.toHaveAttribute("open", "");
   await openFilters();
-  await page.locator(".library-filters select").first().selectOption("personal");
-  await page.getByRole("button", { name: "Apply filters", exact: true }).focus();
+  await page.locator(".filter-panel input").first().fill("nobody");
+  await page.getByRole("button", { name: "Apply", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(filters, "Apply filters hands focus back to Filters").toBeFocused();
+  await expect(filters, "Apply hands focus back to its button").toBeFocused();
   await expect(filters).toContainText("(1)");
-  await openFilters();
-  await page.getByRole("link", { name: "Clear filters", exact: true }).focus();
+  await page.getByRole("link", { name: "Clear filters", exact: true }).first().focus();
   await page.keyboard.press("Enter");
   await page.waitForURL((url) => !url.search);
   await expect(filters).not.toContainText("(1)");
-  await expect(filters, "Clear filters hands focus back to Filters").toBeFocused();
+  await expect(filters, "Clear filters hands focus back to the filters").toBeFocused();
 
   // The theme menu: Escape hands focus back to its button; tabbing out of it closes it.
   const more = page.getByRole("button", { name: /^Appearance/ });

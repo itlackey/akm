@@ -7,6 +7,8 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Icon from "./Icon.svelte";
+  import MoreMenu from "./ui/MoreMenu.svelte";
+  import PropertyList from "./PropertyList.svelte";
   import { propertyName, propertySummary } from "./property-names";
   import type { FrontmatterRead, Json, PropertyChange } from "./types";
   let {
@@ -29,11 +31,11 @@
     hint?: string;
   }
   let form = $state<HTMLElement>(),
-    adding = $state(false),
     customName = $state(""),
     // Fields asked for, or emptied here: they stay while the person is in the form.
     kept = $state<string[]>([]);
   const present = $derived(new Map(properties.entries.map((entry) => [entry.key, entry.value])));
+  const automatic = $derived(new Set(properties.entries.filter((entry) => entry.automatic).map((entry) => entry.key)));
   // The keys in use and the ones akm requires. What akm writes itself is not asked for.
   const fields = $derived<Field[]>(
     [
@@ -41,7 +43,7 @@
         (known) => kept.includes(known.key) || (!known.stamped && (known.required || present.has(known.key))),
       ),
       ...[...new Set([...present.keys(), ...kept])]
-        .filter((key) => !properties.keys.some((known) => known.key === key))
+        .filter((key) => !automatic.has(key) && !properties.keys.some((known) => known.key === key))
         .map((key) => ({ key, kind: Array.isArray(present.get(key)) ? "list" : "text", required: false })),
     ].sort((a, b) => Number(b.key === "title") - Number(a.key === "title")),
   );
@@ -49,31 +51,32 @@
     properties.keys.filter((known) => !known.stamped && !fields.some((field) => field.key === known.key)),
   );
   const scalar = (value: unknown) => value === null || value === undefined || typeof value !== "object";
-  /** A value one field can hold and give back as it was: text, a number, a flag, or a list whose items have no comma. */
+  /** A value the form can hold and give back as it was: text, a number, a flag, or a list of those. */
   const expressible = (kind: string, value: unknown) =>
-    value === undefined || value === null
-      ? kind !== "map"
-      : Array.isArray(value)
-        ? value.every((item) => scalar(item) && !String(item).includes(","))
-        : scalar(value);
-  const text = (value: unknown) => (Array.isArray(value) ? value.join(", ") : String(value ?? ""));
+    value === undefined || value === null ? kind !== "map" : Array.isArray(value) ? value.every(scalar) : scalar(value);
+  const text = (value: unknown) => String(value ?? "");
+  const listed = (value: unknown): Json[] =>
+    Array.isArray(value) ? (value as Json[]) : text(value) ? [value as Json] : [];
   /** The value to set for what was typed; a number stays a number. */
   function typed(raw: string, before: unknown): Json {
     return typeof before === "number" && raw.trim() !== "" && Number.isFinite(Number(raw)) ? Number(raw) : raw;
   }
-  function change({ key, kind }: Field, raw: string) {
+  function change({ key }: Field, raw: string) {
     keep(key);
     if (!raw.trim()) onChange({ key, remove: true });
-    else if (kind === "list")
-      onChange({
-        key,
-        value: raw
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean),
-      });
     else onChange({ key, value: typed(raw, present.get(key)) });
   }
+  function changeList(key: string, items: string[]) {
+    const before = listed(present.get(key));
+    keep(key);
+    lists[key] = items;
+    if (!items.length) onChange({ key, remove: true });
+    // An item that was not touched stays what it was: a number, or a date.
+    else onChange({ key, value: items.map((item) => before.find((old) => text(old) === item) ?? item) });
+  }
+  // What a list holds until akm has written it: the chip is there at once.
+  let lists = $state<Record<string, string[]>>({});
+  const shownList = (key: string) => lists[key] ?? present.get(key);
   function keep(key: string) {
     if (!kept.includes(key)) kept.push(key);
   }
@@ -81,42 +84,32 @@
   async function add(key: string) {
     if (!key) return;
     keep(key);
-    adding = false;
     customName = "";
     await tick();
     control(key)?.focus();
   }
   async function remove(key: string) {
     kept = kept.filter((entry) => entry !== key);
+    delete lists[key];
     onChange({ key, remove: true });
     await tick();
-    form?.querySelector<HTMLElement>(".add-property")?.focus();
-  }
-  async function ask() {
-    adding = !adding;
-    if (!adding) return;
-    await tick();
-    form?.querySelector<HTMLElement>(".choices :is(button, input)")?.focus();
-  }
-  function choicesKey(event: KeyboardEvent) {
-    if (event.key !== "Escape") return;
-    adding = false;
-    form?.querySelector<HTMLElement>(".add-property")?.focus();
+    form?.querySelector<HTMLElement>(".add-property button")?.focus();
   }
   /** What is in the box stays as it is typed; akm's reading of it is shown once the person is elsewhere. */
-  const shows = (value: string) => (input: HTMLInputElement) => {
+  const shows = (value: string) => (input: HTMLTextAreaElement) => {
     if (document.activeElement !== input) input.value = value;
   };
 </script>
 
-<div class="properties-form" role="group" aria-label="Properties" id="editor-properties" bind:this={form}>
+<div class="properties-form" role="group" aria-label="Properties" bind:this={form}>
   {#each fields as field (field.key)}
     {@const value = present.get(field.key)}
     {@const id = `prop-${field.key}`}
     {@const name = propertyName(field.key)}
-    {@const hint = text(value) === "" ? (field.hint ?? "") : ""}
+    {@const list = field.kind === "list" || Array.isArray(value)}
+    {@const hint = text(value) === "" && !lists[field.key]?.length ? (field.hint ?? "") : ""}
     <div class="property">
-      <label class="field-label" for={id}>{name}</label>
+      <label class="field-label" for={id} title={field.key}>{name}</label>
       <div class="value">
         {#if !expressible(field.kind, value)}<span class="structured" {id} tabindex="-1"
             >{propertySummary(value)}<button
@@ -141,15 +134,21 @@
                 value={option}
                 selected={value === option}>{option}</option
               >{/each}</select
-          >{:else}<input
+          >{:else if list}<PropertyList
             {id}
+            {name}
+            items={listed(shownList(field.key)).map(text)}
+            describedby={hint ? `${id}-hint` : undefined}
+            onchange={(items) => changeList(field.key, items)}
+          />{:else}<textarea
+            {id}
+            rows="1"
             autocomplete="off"
             aria-describedby={hint ? `${id}-hint` : undefined}
             {@attach shows(text(value))}
-            oninput={(event) => change(field, event.currentTarget.value)}
-          />{/if}
+            oninput={(event) => change(field, event.currentTarget.value)}></textarea>{/if}
         {#if hint}<p class="field-hint" id="{id}-hint">
-            {field.required ? "Required. " : ""}{hint}{field.kind === "list" ? " Separate items with commas." : ""}
+            {field.required ? "Required. " : ""}{hint}
           </p>{/if}
       </div>
       {#if !field.required}<button
@@ -161,111 +160,110 @@
         >{/if}
     </div>
   {/each}
-  <div class="toolbar">
-    <button type="button" class="btn-quiet add-property" aria-expanded={adding} onclick={ask}
-      ><Icon name="plus" />Add property</button
-    ><button type="button" class="btn-quiet" onclick={onText}>Edit as text</button>
-  </div>
-  {#if adding}<!-- svelte-ignore a11y_no_noninteractive_element_interactions -- only Escape, from the controls inside. -->
-    <div class="choices" role="group" aria-label="Property to add" onkeydown={choicesKey}>
-      {#each offered as known (known.key)}<button
-          type="button"
-          class="btn-secondary"
-          title={known.hint}
-          onclick={() => add(known.key)}>{propertyName(known.key)}</button
+  <div class="add-property">
+    <MoreMenu label="Property to add" text="Add property" icon="plus" start>
+      {#each offered as known (known.key)}<button type="button" title={known.hint} onclick={() => add(known.key)}
+          >{propertyName(known.key)}</button
         >{/each}
-      <span class="custom"
-        ><input
-          bind:value={customName}
-          aria-label="Name of another property"
-          placeholder="Another name"
-          autocomplete="off"
-          onkeydown={(event) => {
-            if (event.key === "Enter") void add(customName.trim());
-          }}
-        /><button
-          type="button"
-          class="btn-secondary"
-          aria-disabled={customName.trim() ? undefined : "true"}
-          onclick={() => add(customName.trim())}>Add</button
-        ></span
-      >
-    </div>{/if}
+      <input
+        class="custom"
+        bind:value={customName}
+        aria-label="Name of another property"
+        placeholder="Another name, then Enter"
+        autocomplete="off"
+        onkeydown={(event) => {
+          if (event.key !== "Enter" || !customName.trim()) return;
+          event.preventDefault();
+          void add(customName.trim());
+        }}
+      />
+    </MoreMenu>
+  </div>
 </div>
 
 <style>
   .properties-form {
+    --control-height: var(--control-height-small);
     display: grid;
-    gap: var(--space-2);
-    margin-block-end: var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    container: properties / inline-size;
   }
   .property {
     display: grid;
-    grid-template-columns: 9rem minmax(0, 1fr) var(--control-height-small);
-    align-items: start;
+    grid-template: "label remove" auto "value value" auto / minmax(0, 1fr) auto;
+    align-items: center;
     gap: var(--space-1) var(--space-3);
   }
-  .property label {
-    display: flex;
-    align-items: center;
-    min-block-size: var(--control-height-small);
+  label {
+    grid-area: label;
     overflow-wrap: anywhere;
   }
   .value {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-area: value;
     gap: var(--space-1);
     min-inline-size: 0;
   }
-  .value :is(input:not([type="checkbox"]), select) {
+  .value :is(textarea, select) {
     inline-size: 100%;
-    min-block-size: var(--control-height-small);
+    min-block-size: var(--control-height);
+  }
+  /* A long value is read whole: the field grows with its text. */
+  textarea {
+    field-sizing: content;
+    max-block-size: 16rem;
+    padding-block: var(--space-1);
+    resize: none;
   }
   .value input[type="checkbox"] {
-    margin-block: var(--space-2);
+    justify-self: start;
+    margin-block: var(--space-1);
   }
   .structured {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    min-block-size: var(--control-height-small);
     color: var(--muted);
   }
   .remove {
-    min-block-size: var(--control-height-small);
-    padding: 0;
+    grid-area: remove;
+    min-block-size: var(--space-5);
+    padding: 0 var(--space-1);
+    color: var(--muted);
   }
-  .toolbar {
-    justify-content: space-between;
+  .add-property {
+    justify-self: start;
+    margin-inline-start: calc(-1 * var(--space-4));
   }
-  .choices,
   .custom {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
+    inline-size: 14rem;
+    margin: var(--space-2);
   }
-  .choices :is(button, input) {
-    min-block-size: var(--control-height-small);
+  /* With the room for it the names stand in a column of their own. */
+  @container properties (width >= 34rem) {
+    .property {
+      grid-template: "label value remove" auto / 9rem minmax(0, 1fr) var(--control-height);
+      align-items: start;
+    }
+    label {
+      padding-block-start: var(--space-1);
+    }
+    .remove {
+      min-block-size: var(--control-height);
+    }
   }
-  .custom input {
-    inline-size: 11rem;
-  }
+  /* As high as a finger needs. */
   @media (width < 48rem) {
     .properties-form {
-      padding: var(--space-3);
+      --control-height: 2.75rem;
     }
-    .property {
-      grid-template-columns: minmax(0, 1fr) var(--control-height);
+    textarea {
+      padding-block: var(--space-2);
     }
-    .property label {
-      grid-column: 1 / -1;
-      min-block-size: 0;
-    }
-    /* As high as a finger needs. */
-    :is(.value, .choices) :is(button, input:not([type="checkbox"]), select),
     .remove {
+      min-inline-size: var(--control-height);
       min-block-size: var(--control-height);
     }
   }

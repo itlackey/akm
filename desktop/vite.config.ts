@@ -29,6 +29,8 @@ export default defineConfig({
       dynamicCompileOptions: ({ filename }) => (filename.includes("node_modules") ? undefined : { runes: true }),
     }),
   ],
+  // The policy above allows no font from a data: address.
+  build: { assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined) },
   ssr: { external: ["akm-cli/workspace"] },
   server: { host: "127.0.0.1", strictPort: true },
 });

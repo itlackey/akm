@@ -17,7 +17,6 @@
   import Diff from "./Diff.svelte";
   import { plural } from "./format";
   import { explain } from "./messages";
-  import Icon from "./Icon.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import AssetHeader from "./ui/AssetHeader.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -31,6 +30,8 @@
     returnTo = "/library/search",
     cancelHref = "",
     readingHref = "",
+    crumbs,
+    name,
     onSaved = undefined,
   }: {
     ref?: string;
@@ -38,9 +39,12 @@
     returnTo?: string;
     cancelHref?: string;
     readingHref?: string;
+    name: string;
+    /** The way back. */
+    crumbs: { label: string; href: string }[];
     onSaved?: (ref: string, unchanged: boolean, saved?: { bundle: string; file: string }) => void | Promise<void>;
   } = $props();
-  /** `live` and `source` are the Markdown editor's two modes; `source` is also the plain text box. */
+  /** `live`: the properties as fields and the document as it reads. `source`: the whole file as text. */
   type View = "live" | "source" | "preview";
   let source = $state<Source | null>(null),
     latest = $state<Source | null>(null),
@@ -50,7 +54,9 @@
     remarks = $state(""),
     busy = $state(false),
     loaded = $state(false),
-    chosen = $state<View>("live");
+    chosen = $state<View>("live"),
+    /** The view that is written in, also while Preview is open. */
+    writing = $state<Exclude<View, "preview">>("live");
   const tabs = $state<Partial<Record<View, HTMLButtonElement>>>({});
   let controller = new AbortController();
   let alive = true;
@@ -64,22 +70,15 @@
     comparing = $state(false);
   let initialDraft = "";
   let editorHeading = $state<HTMLElement>(),
-    propertiesButton = $state<HTMLButtonElement>(),
-    messages = $state<HTMLDivElement>(),
-    // Its scrollbar stands in the space beside the text, so that nothing moves as it comes.
-    bodyOuter = $state(0),
-    bodyInner = $state(0);
+    messages = $state<HTMLDivElement>();
   let textarea = $state<HTMLTextAreaElement>();
   // Loaded when a document opens for editing: it is larger than the rest of the Library.
   let MarkdownEditor = $state.raw<typeof import("./MarkdownEditor.svelte").default>();
   // akm's reading of the frontmatter (the form) and its check of the text that would be saved (the findings).
   let properties = $state<FrontmatterRead | null>(null),
     propertiesFailure = $state<unknown>(null),
-    propertiesOpen = $state(false),
-    textMode = $state(false),
     check = $state<TextCheck | null>(null),
     checkFailure = $state<unknown>(null),
-    checksOpen = $state(false),
     blocked = $state<TextCheck | null>(null),
     analysisRun = 0;
   // Property edits that are not in the text yet. akm writes them into it, one request at a time.
@@ -88,7 +87,7 @@
     applying = Promise.resolve(),
     applyTimer: ReturnType<typeof setTimeout> | undefined,
     discards = $state(0),
-    // The text `properties` was read from.
+    // The text `properties` was read from, and the check is of.
     readFrom = "";
   const sourceParams = $derived<Record<string, string>>(file ? { bundle: file.bundle, file: file.path } : { ref });
   // akm says whether this is a Markdown file (`documents.frontmatter`).
@@ -99,25 +98,19 @@
   const backHref = $derived(cancelHref || (returnTo.startsWith("/library/files") ? returnTo : documentHref));
   const where = $derived(source?.bundle && source.file ? { bundle: source.bundle, path: source.file } : null);
   // The form edits the frontmatter through akm and the Markdown editor holds the body. As text, the whole file is in one
-  // plain box, as is a file that is not Markdown.
-  const formMode = $derived(markdown && !!properties && !properties.error && !textMode);
+  // plain box, as is a file that is not Markdown or whose properties akm cannot read.
+  const readable = $derived(markdown && !!properties && !properties.error);
+  const formMode = $derived(readable && writing === "live");
   const bodyStart = $derived((properties?.bodyStart ?? 0) + lead);
-  const shown = $derived(formMode ? draft.slice(bodyStart) : draft);
+  // The Markdown editor stays, unseen, with the text it had while the file is open as text: it keeps its undo that way.
+  let written: string | null = null;
+  const body = $derived(formMode ? (written = draft.slice(bodyStart)) : written);
   const views = $derived<{ id: View; label: string }[]>([
-    ...(formMode ? [{ id: "live" as const, label: "Write" }] : []),
+    ...(markdown ? [{ id: "live" as const, label: "Write" }] : []),
     { id: "source", label: markdown ? "Markdown" : "Source" },
     { id: "preview", label: "Preview" },
   ]);
   const view = $derived(chosen === "live" && !formMode ? "source" : chosen);
-  // A key akm writes itself is neither counted nor missed.
-  const own = $derived((properties?.keys ?? []).filter((known) => !known.stamped));
-  const setKeys = $derived(
-    (properties?.entries ?? [])
-      .filter((entry) => entry.value !== null && entry.value !== "")
-      .map((entry) => entry.key)
-      .filter((key) => !properties?.keys.some((known) => known.key === key && known.stamped)),
-  );
-  const missing = $derived(own.filter((known) => known.required && !setKeys.includes(known.key)).length);
   // The date is akm's to write (`akm lint --fix` adds it), so the form does not ask for it and nobody has to solve this here.
   const findings = $derived(
     [...(check?.findings ?? []), ...(check?.warnings ?? [])].filter((finding) => finding.issue !== "missing-updated"),
@@ -126,10 +119,9 @@
   const unreadable = $derived(
     check?.unreadable && check.unreadable.reason !== properties?.error?.reason ? check.unreadable : undefined,
   );
-  const problems = $derived(findings.length + (unreadable ? 1 : 0));
+  const hasRail = $derived(loaded && (formMode || !!findings.length || !!unreadable || !!checkFailure));
   const phone = new MediaQuery("(width < 48rem)");
   const systemDark = new MediaQuery("(prefers-color-scheme: dark)");
-  const path = $derived(source?.file || file?.path || parseFilesHref(returnTo)?.get("file") || ref);
   const theme = $derived(
     workspace.theme === "dark" || (workspace.theme !== "light" && systemDark.current) ? "dark" : "light",
   );
@@ -145,7 +137,12 @@
     failure = null;
     setUnsaved(false);
     try {
-      source = await libraryRead("/desktop/file", sourceParams, controller.signal);
+      const opening = libraryRead("/desktop/document", sourceParams, controller.signal);
+      const code = import("./MarkdownEditor.svelte");
+      const read = await opening;
+      if (!read.file) throw new ApiError(read.fileError?.message ?? "", read.fileError?.code);
+      source = read.file;
+      links = (read.asset && !read.asset.redacted && read.asset.links) || {};
       draft = source.content.replace(/\r\n?/g, "\n");
       initialDraft = draft;
       const stored = readDraft(key());
@@ -164,16 +161,10 @@
           setUnsaved(true);
         }
       }
-      // What the box holds (the body, or the whole file) is known before the editor opens, so it never changes under the person.
+      // akm's reading of the text is known before the editor opens, so what the box holds never changes under the person.
       await analyze();
       countLead();
-      // Preview works without them, so nothing waits for them.
-      if (ref)
-        libraryRead("/asset", { ref }, controller.signal).then(
-          (read) => (links = read.links ?? {}),
-          () => {},
-        );
-      ({ default: MarkdownEditor } = await import("./MarkdownEditor.svelte"));
+      ({ default: MarkdownEditor } = await code);
       // Together: the editor may put the caret in its text as it opens.
       loaded = true;
       busy = false;
@@ -309,12 +300,8 @@
     event.preventDefault();
     // The editor brings a caret it had back when its mode changes, which would take the focus from the tabs.
     getSelection()?.removeAllRanges();
-    chosen = views[to].id;
-    await tick();
+    await openView(views[to].id);
     tabs[view]?.focus();
-  }
-  function setShown(value: string) {
-    draft = formMode ? draft.slice(0, bodyStart) + value : value;
   }
   function countLead() {
     lead = draft.slice(properties?.bodyStart ?? 0).match(/^\n*/)![0].length;
@@ -326,7 +313,8 @@
     const run = ++analysisRun,
       content = draft;
     const [front, checked] = await Promise.allSettled([
-      apiPost("/documents/frontmatter", { ...where, content }),
+      // The first reading came with the file.
+      properties && content === readFrom ? properties : apiPost("/documents/frontmatter", { ...where, content }),
       apiPost("/documents/check", { ...where, content: toSave(source!) }),
     ]);
     if (run !== analysisRun || !alive) return;
@@ -334,8 +322,11 @@
     if (front.status === "fulfilled") {
       properties = front.value;
       readFrom = content;
-      // As text until the person asks for the fields again, so that the box never changes under the cursor.
-      if (properties.error) textMode = true;
+      // As text until the person goes back to Write, so that the box never changes under the cursor.
+      if (properties.error && writing === "live") {
+        writing = "source";
+        if (chosen === "live") chosen = "source";
+      }
     }
     propertiesFailure = front.status === "rejected" ? front.reason : null;
     check = checked.status === "fulfilled" ? checked.value : null;
@@ -377,30 +368,31 @@
     });
     return applying;
   }
-  async function asText() {
-    await applyProperties();
-    if (pending.size) return;
-    textMode = true;
-    if (chosen === "preview") chosen = "source";
+  async function openView(next: View) {
+    if (next === "live" && writing === "source") {
+      // The fields and the document are made from akm's reading of the text as it is now.
+      do await analyze();
+      while (alive && !propertiesFailure && readFrom !== draft);
+      if (!readable || propertiesFailure) return;
+      countLead();
+    } else if (writing === "live") {
+      await applyProperties();
+      // akm refused what was typed into a property, and says so.
+      if (pending.size) return;
+    }
+    chosen = next;
+    if (next !== "preview") writing = next;
     await tick();
+  }
+  async function asText() {
+    await openView("source");
     // The properties are at its top.
     textarea?.setSelectionRange(0, 0);
     textarea?.focus();
   }
-  async function asFields() {
-    do await analyze();
-    while (alive && !propertiesFailure && readFrom !== draft);
-    if (!properties || properties.error || propertiesFailure) return;
-    countLead();
-    textMode = false;
-    await tick();
-    propertiesButton?.focus();
-  }
   /** Put the cursor on a line of the file, which is whole in the text box. */
   async function jumpTo(line: number) {
-    if (formMode) await asText();
-    else if (chosen === "preview") chosen = "source";
-    await tick();
+    await openView("source");
     const area = textarea;
     if (!area) return;
     const offset =
@@ -418,8 +410,7 @@
   }
   // The form and the findings follow the text a moment after it stops changing.
   $effect(() => {
-    void draft;
-    if (!loaded) return;
+    if (!loaded || draft === readFrom) return;
     const timer = setTimeout(() => void analyze(), 400);
     return () => clearTimeout(timer);
   });
@@ -439,195 +430,150 @@
     >{/if}{/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -- the fields inside take the focus; this only hears Ctrl+S. -->
-<div class={["document-editor", formMode ? "column" : "fills"]} onkeydown={editorKey}>
-  <div class="editor-header">
-    <AssetHeader
-      level={2}
-      title={path.split("/").at(-1) ?? path}
-      type={properties?.type ?? (loaded ? "file" : null)}
-      bundle={source?.bundle ?? file?.bundle ?? ref.split("//")[0]}
-      bind:heading={editorHeading}
-    >
-      {#snippet actions()}
-        <div class="editor-actions" data-bottom-bar={phone.current ? "" : undefined}>
-          <!-- Leaving keeps the draft, so there is nothing to cancel once there is one. -->
-          <a class="btn btn-secondary" href={appHref(backHref)}>{retained ? "Close" : "Cancel"}</a>
-          {#if loaded && !latest}<button type="button" disabled={busy || !retained} onclick={() => save()}
-              >{busy ? "Saving…" : "Save changes"}</button
-            >{/if}
-        </div>
-      {/snippet}
-      <span class="editor-status" role="status"
-        >{retained ? (recovered ? "Unsaved draft restored" : "Unsaved changes") : ""}</span
-      >
-      {#if retained}<button
-          type="button"
-          class="btn-link"
-          aria-label="Discard draft…"
-          onclick={() => (discarding = true)}>Discard…</button
-        >{/if}
-    </AssetHeader>
-  </div>
-  <div
-    class="editor-body"
-    bind:offsetWidth={bodyOuter}
-    bind:clientWidth={bodyInner}
-    style:--scrollbar={`${bodyOuter - bodyInner}px`}
-  >
-    <div class="messages" tabindex="-1" bind:this={messages}>
-      {#if failure}<ErrorBlock
-          title={!loaded
-            ? "This file could not open for editing"
-            : pending.size
-              ? "This property could not be set. The draft is kept."
-              : "Your changes were not saved. The draft is kept."}
-          error={failure}
-          children={loaded || explain(failure).href ? undefined : toRead}
-        />{/if}
-      {#if remarks}<div role="alert">
-          <Notice tone="warn" title="Saved, with a warning"><p>{remarks}</p></Notice>
-        </div>{/if}
-      {#if latest}<section class="notice notice-warn conflict" aria-label="Newer version">
-          <p role="alert"><strong>This file changed while you were editing. Your text is safe.</strong></p>
-          {#if comparing}<div class="comparison">
-              <Diff before={latest.content} after={draft} beforeLabel="The file now" afterLabel="Your draft" />
-            </div>
+<div class="document-page document-editor" onkeydown={editorKey}>
+  <div class={["document-columns", { "with-rail": hasRail, fills: !markdown }]}>
+    <div class="document-head">
+      <AssetHeader
+        title={name}
+        type={properties?.type ?? (loaded ? "file" : null)}
+        bundle={source?.bundle ?? file?.bundle ?? ref.split("//")[0]}
+        {crumbs}
+        bind:heading={editorHeading}
+      />
+      <div class="messages" tabindex="-1" bind:this={messages}>
+        {#if failure}<ErrorBlock
+            title={!loaded
+              ? "This file could not open for editing"
+              : pending.size
+                ? "This property could not be set. The draft is kept."
+                : "Your changes were not saved. The draft is kept."}
+            error={failure}
+            children={loaded || explain(failure).href ? undefined : toRead}
+          />{/if}
+        {#if remarks}<div role="alert">
+            <Notice tone="warn" title="Saved, with a warning"><p>{remarks}</p></Notice>
+          </div>{/if}
+        {#if latest}<section class="notice notice-warn conflict" aria-label="Newer version">
+            <p role="alert"><strong>This file changed while you were editing. Your text is safe.</strong></p>
+            {#if comparing}<div class="comparison">
+                <Diff before={latest.content} after={draft} beforeLabel="The file now" afterLabel="Your draft" />
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn-secondary" onclick={() => (comparing = false)}>Keep editing</button
+                ><button type="button" disabled={busy} onclick={() => save(true)}
+                  >{busy ? "Saving…" : "Save my version"}</button
+                >
+              </div>{:else}<div class="btn-row">
+                <button type="button" onclick={compare}>Compare and save</button>
+              </div>{/if}
+          </section>{/if}
+        {#if blocked}<div class="notice notice-warn" role="alert">
+            <p class="reason">
+              <strong>Not saved.</strong> akm could not read this as an asset: {blocked.unreadable?.reason}{blocked
+                .unreadable?.line
+                ? ` (line ${blocked.unreadable.line})`
+                : ""}
+            </p>
             <div class="btn-row">
-              <button type="button" class="btn-secondary" onclick={() => (comparing = false)}>Keep editing</button
-              ><button type="button" disabled={busy} onclick={() => save(true)}
-                >{busy ? "Saving…" : "Save my version"}</button
+              <button type="button" class="btn-secondary" onclick={() => (blocked = null)}>Keep editing</button><button
+                type="button"
+                class="btn-danger"
+                onclick={() => save(!!latest, true)}>Save anyway</button
               >
-            </div>{:else}<div class="btn-row">
-              <button type="button" onclick={compare}>Compare and save</button>
-            </div>{/if}
-        </section>{/if}
-      {#if blocked}<div class="notice notice-warn" role="alert">
-          <p class="reason">
-            <strong>Not saved.</strong> akm could not read this as an asset: {blocked.unreadable?.reason}{blocked
-              .unreadable?.line
-              ? ` (line ${blocked.unreadable.line})`
-              : ""}
-          </p>
-          <div class="btn-row">
-            <button type="button" class="btn-secondary" onclick={() => (blocked = null)}>Keep editing</button><button
-              type="button"
-              class="btn-danger"
-              onclick={() => save(!!latest, true)}>Save anyway</button
-            >
-          </div>
-        </div>{/if}
+            </div>
+          </div>{/if}
+      </div>
+      {#if propertiesFailure}<p class="muted" role="status">
+          The properties could not load as fields. {explain(propertiesFailure).message}
+        </p>{:else if properties?.error}<p class="warn" role="status" id="properties-reason">
+          akm cannot read these properties: {properties.error.reason}
+          {@render line(properties.error.line)}
+        </p>{/if}
     </div>
-    {#if loaded}<fieldset class="editor-fields" disabled={busy}>
-        <div class="editor-bar">
-          {#if formMode}<button
+    <div class="editor-bar" data-bottom-bar={phone.current ? "" : undefined}>
+      {#if loaded}<div class="segmented" role="tablist" tabindex="-1" aria-label="Editor view" onkeydown={tabKey}>
+          {#each views as entry (entry.id)}{@const refused = entry.id === "live" && !!properties?.error}<button
               type="button"
-              class="btn-quiet"
-              aria-expanded={propertiesOpen}
-              aria-controls="editor-properties"
-              bind:this={propertiesButton}
-              onclick={() => (propertiesOpen = !propertiesOpen)}
-              ><Icon name={propertiesOpen ? "chevron-down" : "chevron-right"} /><span
-                >Properties, {setKeys.length || "none"} set{#if missing}<span class="warn">, {missing} missing</span
-                  >{/if}</span
-              ></button
-            >{:else if markdown}<button
-              type="button"
-              class="btn-quiet"
-              aria-disabled={properties?.error ? "true" : undefined}
-              aria-describedby={properties?.error ? "properties-reason" : undefined}
-              onclick={asFields}>Edit properties as fields</button
-            >{/if}
-          {#if problems || checkFailure}<button
-              type="button"
-              class="btn-quiet"
-              class:warn={!!problems}
-              aria-expanded={checksOpen}
-              aria-controls="editor-checks"
-              onclick={() => (checksOpen = !checksOpen)}
-              >{#if problems}<Icon name="warning" />{plural(problems, "problem")}{:else}Not checked{/if}</button
-            >{/if}
-          {#if views.length > 1}<div
-              class="segmented"
-              role="tablist"
-              tabindex="-1"
-              aria-label="Editor view"
-              onkeydown={tabKey}
-            >
-              {#each views as entry (entry.id)}<button
-                  type="button"
-                  role="tab"
-                  id="editor-{entry.id}-tab"
-                  aria-controls={entry.id === "preview" ? "editor-preview" : "editor-write"}
-                  aria-selected={view === entry.id}
-                  tabindex={view === entry.id ? 0 : -1}
-                  bind:this={tabs[entry.id]}
-                  onclick={() => (chosen = entry.id)}>{entry.label}</button
-                >{/each}
-            </div>{/if}
-        </div>
-        {#if propertiesFailure}<p class="muted" role="status">
-            The properties could not load as fields. {explain(propertiesFailure).message}
-          </p>{:else if properties?.error}<p class="warn" role="status" id="properties-reason">
-            akm cannot read these properties: {properties.error.reason}
-            {@render line(properties.error.line)}
-          </p>{/if}
-        {#if (problems || checkFailure) && checksOpen}<aside id="editor-checks" class="checks" aria-label="Checks">
-            {#if checkFailure}<p>akm could not check this text: {explain(checkFailure).message}</p>{/if}
-            {#if unreadable}<p class="reason">
-                akm could not read this as an asset: {unreadable.reason}
-                {@render line(unreadable.line)}
-              </p>{/if}
-            {#if findings.length}<ul class="plain">
-                {#each findings as finding}<li>
-                    {finding.detail}
-                    {@render line(finding.line)}
-                  </li>{/each}
-              </ul>{/if}
-          </aside>{/if}
-        {#if formMode && properties && propertiesOpen}{#key discards}<PropertiesForm
-              {properties}
-              onChange={changeProperty}
-              onText={asText}
-            />{/key}{/if}
-        <div
-          class="document"
-          hidden={view === "preview"}
-          role={views.length > 1 ? "tabpanel" : undefined}
-          id="editor-write"
-          aria-labelledby={views.length > 1 ? (view === "live" ? "editor-live-tab" : "editor-source-tab") : undefined}
+              role="tab"
+              id="editor-{entry.id}-tab"
+              aria-controls={entry.id === "preview" ? "editor-preview" : "editor-write"}
+              aria-selected={view === entry.id}
+              aria-disabled={refused ? "true" : undefined}
+              aria-describedby={refused ? "properties-reason" : undefined}
+              tabindex={view === entry.id ? 0 : -1}
+              bind:this={tabs[entry.id]}
+              onclick={() => openView(entry.id)}>{entry.label}</button
+            >{/each}
+        </div>{/if}
+      <div class="editor-state">
+        <span class="editor-status" role="status"
+          >{retained ? (recovered ? "Unsaved draft restored" : "Unsaved changes") : ""}</span
         >
-          {#if formMode}<MarkdownEditor
-              value={shown}
-              mode={view === "source" ? "source" : "live"}
-              {theme}
-              disabled={busy}
-              onChange={(value, held) => {
-                setShown(value);
-                // A new empty line at the end, where the caret is put to write, is no change yet.
-                if (retained || held || draft.trimEnd() !== source!.content.replace(/\r\n?/g, "\n").trimEnd())
+        {#if retained}<button
+            type="button"
+            class="btn-quiet"
+            aria-label="Discard draft…"
+            onclick={() => (discarding = true)}>Discard…</button
+          >{/if}
+      </div>
+      <div class="editor-actions">
+        <!-- Leaving keeps the draft, so there is nothing to cancel once there is one. -->
+        <a class="btn btn-secondary" href={appHref(backHref)}>{retained ? "Close" : "Cancel"}</a>
+        {#if !latest}<button type="button" disabled={busy || !loaded || !retained} onclick={() => save()}
+            >{busy && loaded ? "Saving…" : "Save changes"}</button
+          >{/if}
+      </div>
+    </div>
+    {#if hasRail}<aside class="rail" aria-label="Properties and checks">
+        {#if formMode && properties}{#key discards}<fieldset disabled={busy}>
+              <PropertiesForm {properties} onChange={changeProperty} onText={asText} />
+            </fieldset>{/key}{/if}
+        {#if checkFailure}<p class="muted">akm could not check this text. {explain(checkFailure).message}</p>
+        {:else if findings.length || unreadable}<section class="checks" aria-labelledby="editor-checks">
+            <h2 id="editor-checks">{plural(findings.length + (unreadable ? 1 : 0), "problem")}</h2>
+            <ul class="plain">
+              {#if unreadable}<li class="reason">
+                  akm could not read this as an asset: {unreadable.reason}
+                  {@render line(unreadable.line)}
+                </li>{/if}
+              {#each findings as finding}<li>
+                  {explain(finding.detail).message}
+                  {@render line(finding.line)}
+                </li>{/each}
+            </ul>
+          </section>{/if}
+      </aside>{/if}
+    <div class="document-text">
+      {#if loaded}<fieldset disabled={busy}>
+          <div hidden={view === "preview"} role="tabpanel" id="editor-write" aria-labelledby="editor-{writing}-tab">
+            {#if body !== null}<div hidden={!formMode}>
+                <MarkdownEditor
+                  value={body}
+                  {theme}
+                  disabled={busy}
+                  onChange={(value, held) => {
+                    if (!formMode) return;
+                    draft = draft.slice(0, bodyStart) + value;
+                    // A new empty line at the end, where the caret is put to write, is no change yet.
+                    if (retained || held || draft.trimEnd() !== source!.content.replace(/\r\n?/g, "\n").trimEnd())
+                      persist();
+                  }}
+                  onSave={() => void save()}
+                />
+              </div>{/if}{#if !formMode}<textarea
+                bind:this={textarea}
+                class="source-editor"
+                name="content"
+                aria-label={markdown ? "Markdown, with its properties" : "Text"}
+                value={draft}
+                rows="24"
+                spellcheck={markdown}
+                oninput={(event) => {
+                  draft = event.currentTarget.value;
                   persist();
-              }}
-              onSave={() => void save()}
-            />{:else}<textarea
-              bind:this={textarea}
-              class="source-editor"
-              name="content"
-              aria-label={markdown ? "Markdown, with its properties" : "Text"}
-              value={shown}
-              rows="24"
-              spellcheck={markdown}
-              oninput={(event) => {
-                setShown(event.currentTarget.value);
-                persist();
-              }}></textarea>{/if}
-        </div>
-        {#if views.length > 1}<div
-            class="document"
-            hidden={view !== "preview"}
-            role="tabpanel"
-            id="editor-preview"
-            aria-labelledby="editor-preview-tab"
-          >
+                }}></textarea>{/if}
+          </div>
+          <div hidden={view !== "preview"} role="tabpanel" id="editor-preview" aria-labelledby="editor-preview-tab">
             <Markdown
               content={draft}
               bodyStart={properties?.bodyStart ?? 0}
@@ -635,8 +581,9 @@
               bundle={where?.bundle ?? ""}
               {links}
             />
-          </div>{/if}
-      </fieldset>{:else if !failure}<Loading label="Opening the editor…" rows={10} />{/if}
+          </div>
+        </fieldset>{:else if !failure}<Loading label="Opening the editor…" rows={10} />{/if}
+    </div>
   </div>
 </div>
 <ConfirmDialog
@@ -649,58 +596,60 @@
 />
 
 <style>
-  .document-editor,
-  .editor-body,
-  .editor-fields {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
+  fieldset {
     min-inline-size: 0;
-  }
-  .editor-fields {
     margin: 0;
     padding: 0;
     border: 0;
   }
-  .editor-header {
-    padding-block-end: var(--space-3);
+  /* A file that is no document has all the width. */
+  .document-columns.fills {
+    max-inline-size: none;
+  }
+  .document-head > :global(.page-header) {
+    margin-block-end: var(--space-3);
+  }
+  .document-columns {
+    --bar-h: calc(var(--control-height-small) + 2 * var(--space-2));
+  }
+  /* What is saved, and the button that saves it, stay in view as the page scrolls. */
+  .editor-bar {
+    --control-height: var(--control-height-small);
+    position: sticky;
+    inset-block-start: var(--top-inset);
+    z-index: 4;
+    display: flex;
+    grid-area: bar;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-block-end: var(--space-4);
+    padding-block: var(--space-2);
     border-block-end: 1px solid var(--border);
-    & :global(.page-header) {
-      margin-block-end: 0;
-    }
-    /* The first letter typed adds a status and Discard to this line, and neither it nor the buttons move. */
-    & :global(.facts) {
-      flex-wrap: nowrap;
-      gap: var(--space-3);
-      min-block-size: var(--space-5);
-      white-space: nowrap;
-      & > :global(:first-child) {
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-    }
+    background: var(--bg);
   }
-  /* A document stands where it does when it is read: one column in the middle. Text that is no document has all the width. */
-  .column {
-    --side: max(0px, (100% - var(--text-max)) / 2);
-    & > .editor-header {
-      margin-inline: var(--side);
-    }
-  }
+  .editor-state,
   .editor-actions {
     display: flex;
-    flex: none;
+    align-items: center;
     gap: var(--space-2);
+  }
+  .editor-state {
+    margin-inline-start: auto;
+  }
+  .editor-actions {
     /* As wide as "Cancel" when it says "Close". */
     & > a {
       min-inline-size: 5.25rem;
     }
   }
-  .editor-body {
-    padding-block-start: var(--space-3);
+  .editor-status {
+    color: var(--muted);
+    font-size: var(--text-xs);
   }
   .messages > :global(*) {
-    margin-block-end: var(--space-4);
+    margin-block: 0 var(--space-4);
   }
   .comparison {
     max-block-size: 45vh;
@@ -709,96 +658,52 @@
   .reason {
     white-space: pre-line;
   }
-  .editor-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin-block-end: var(--space-4);
-    & .segmented {
-      margin-inline-start: auto;
-    }
-    /* Its words start where the document's do. */
-    & > button:first-child {
-      margin-inline-start: calc(-1 * var(--space-4));
-    }
-  }
   .warn {
     color: var(--warn);
   }
+  fieldset + .checks {
+    margin-block-start: var(--space-5);
+  }
   .checks {
-    margin-block-end: var(--space-4);
-    font-size: var(--text-s);
-    & :is(p, ul) {
-      margin: 0;
+    & h2 {
+      margin: 0 0 var(--space-1);
+      color: var(--warn);
+      font-size: var(--text-s);
     }
-    & ul {
-      display: grid;
-      gap: var(--space-2);
+    & li {
+      padding-block: var(--space-1);
+      overflow-wrap: anywhere;
     }
   }
   .source-editor {
     display: block;
     inline-size: 100%;
     min-block-size: 420px;
-    padding: var(--space-2) 0;
+    padding: 0;
     border: 0;
     border-radius: 0;
-    resize: vertical;
-    background: var(--surface);
+    resize: none;
+    field-sizing: content;
+    background: none;
     box-shadow: none;
     font-family: var(--mono);
-    font-size: var(--text-s);
-    line-height: var(--leading);
+    line-height: var(--leading-text);
   }
   .source-editor:focus-visible {
-    outline: var(--focus-ring);
-    outline-offset: 6px;
-  }
-  /* Beside the folder tree only the text scrolls: what is saved, and the button that saves it, stay above it. */
-  @media (width >= 48rem) {
-    .document-editor {
-      min-block-size: 0;
-    }
-    /* As wide as the pane, so that its edges do not cut the gutter. */
-    .editor-body {
-      min-block-size: 0;
-      margin: 0 calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
-      padding: var(--space-3) calc(var(--space-5) - var(--scrollbar)) var(--space-5) var(--space-5);
-      overflow: auto;
-    }
-    .column > .editor-body {
-      --around: max(var(--space-5), (100% + 2 * var(--space-5) - var(--text-max)) / 2);
-      padding-inline: var(--around) calc(var(--around) - var(--scrollbar));
-    }
-    /* As text, the box takes the height that is left and scrolls its own text. */
-    .fills #editor-write {
-      position: relative;
-      flex: 1;
-      min-block-size: 240px;
-    }
-    .source-editor {
-      position: absolute;
-      inset: 0;
-      block-size: 100%;
-      min-block-size: 0;
-      resize: none;
-    }
-  }
-  @media (width >= 48rem) {
-    /* A long name wraps beside the buttons and does not push them under it. */
-    .editor-header :global(.title) {
-      flex-wrap: nowrap;
-      align-items: flex-start;
-      & > :global(.actions) {
-        flex: none;
-      }
-    }
+    box-shadow: none;
   }
   /* The bar other forms keep above the sections on a phone. */
   @media (width < 48rem) {
-    .document-editor {
+    .document-page {
       padding-block-end: calc(var(--control-height) + 2 * var(--space-3));
+    }
+    .editor-bar {
+      flex-wrap: nowrap;
+    }
+    /* The lit Save button says it. */
+    .editor-status {
+      position: absolute;
+      clip-path: inset(50%);
     }
     .editor-actions {
       position: fixed;
@@ -809,15 +714,9 @@
       border-block-start: 1px solid var(--border);
       background: var(--bg);
       box-shadow: var(--shadow-sticky);
-      & > * {
+      & > :is(a, button) {
         flex: 1;
       }
-    }
-  }
-  /* The switch is then on a line of its own. */
-  @media (width < 64rem) {
-    .editor-bar .segmented {
-      margin-inline-start: 0;
     }
   }
 </style>

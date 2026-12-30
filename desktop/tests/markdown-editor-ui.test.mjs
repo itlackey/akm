@@ -81,7 +81,7 @@ test("opening a document changes nothing; an edit changes only the line it is on
   assert.equal(await fs.readFile(file, "utf8"), `${guide}\nThen **rest**.\n`);
 });
 
-test("Write draws the document, Markdown shows its marks, and undo goes back across both", async (t) => {
+test("Write draws the document, Markdown is the whole file, and Write keeps its undo across a look at it", async (t) => {
   const { page, body, text } = await edit(t);
   const strong = body.getByText("**", { exact: true }).first();
   await expect(body.getByRole("table")).toBeVisible();
@@ -92,7 +92,10 @@ test("Write draws the document, Markdown shows its marks, and undo goes back acr
   await page.getByRole("tab", { name: "Write", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Markdown", exact: true })).toBeFocused();
-  await expect(strong).toBeVisible();
+  const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
+  await expect(box).toHaveValue(guide.replace("The end.", "The end. Typed."));
+  await page.keyboard.press("ArrowLeft");
+  await expect(strong).toBeHidden();
   await body.getByRole("textbox").last().click();
   await page.keyboard.press("Control+z");
   assert.equal(await text(), guide);
@@ -238,14 +241,14 @@ test("a document that is only its title opens with the caret on a line under it,
 
 test("the header names the file, and its buttons keep their places as the draft begins", async (t) => {
   const { page, type, status } = await edit(t);
-  const header = page.locator(".editor-header");
+  const header = page.locator(".document-editor");
   const save = header.getByRole("button", { name: "Save changes", exact: true });
   for (const [width, height] of [
     [1280, 900],
     [390, 844],
   ]) {
     await page.setViewportSize({ width, height });
-    await expect(header.getByRole("heading")).toHaveText("deploy-guide.md");
+    await expect(header.getByRole("heading", { level: 1 }).first()).toHaveText("deploy-guide");
     await expect(save).toBeDisabled();
     const before = [await header.getByRole("link", { name: "Cancel" }).boundingBox(), await save.boundingBox()];
     const text = await page.locator(".markdown-editor").boundingBox();

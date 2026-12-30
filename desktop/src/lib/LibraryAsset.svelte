@@ -13,21 +13,19 @@
   import type { FileRequest } from "./library-files-model";
   import type { Bundle, FrontmatterRead, Source } from "./types";
   import { headingId } from "./ui/markdown.js";
-  import { nameTitle, plural, typeTitle } from "./format";
+  import { nameTitle, plural } from "./format";
   import { explain } from "./messages";
   import { navigate } from "./navigation";
   import { showToast } from "./state/toasts.svelte";
   import { nameOpened } from "./state/workspace.svelte";
   import Markdown from "./Markdown.svelte";
   import Icon from "./Icon.svelte";
-  import BundleChanges from "./BundleChanges.svelte";
   import AssetHeader from "./ui/AssetHeader.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
+  import Notice from "./ui/Notice.svelte";
   import Properties from "./Properties.svelte";
-  import { propertyName } from "./property-names";
-  import PropertyValue from "./PropertyValue.svelte";
   import FileDialog from "./FileDialog.svelte";
   import AssetChange from "./AssetChange.svelte";
   import AssetDetails from "./AssetDetails.svelte";
@@ -73,7 +71,7 @@
   // The asset, its own file as it is on disk, and akm's reading of its frontmatter. A failed read is kept with its reason.
   let data = $state<AssetRead | null>(null),
     file = $state<Source | null>(null),
-    fileError = $state<unknown>(null),
+    fileError = $state(""),
     properties = $state<FrontmatterRead | null>(null),
     propertiesFailure = $state("");
   let improve = $state<Improvement | null>(null),
@@ -84,9 +82,6 @@
   let copyRequest = $state<FileRequest | null>(null);
   let copyButton = $state<HTMLButtonElement>();
   let heading = $state<HTMLElement>();
-  let wide = $state(false),
-    outlineOpen = $state(false),
-    loads = $state(0);
   let controller: AbortController | undefined,
     previous = "";
   const query = $derived(page.url.searchParams);
@@ -122,7 +117,8 @@
   const name = $derived(data?.asset ? documentTitle(data.asset) : match ? title(match) : nameTitle(ref));
   nameOpened(() => (data ? name : ""));
   const facts = $derived(headerFacts(properties));
-  const used = $derived(improve?.usageByWeek.reduce((sum, week) => sum + week.hits, 0) ?? 0);
+  /** What the header does not say and a reader can use: what akm keeps for itself is under Details. */
+  const known = $derived(facts.rest.filter((entry) => !entry.automatic));
   // Until the asset is read, its header keeps the lines and the buttons it will have, so the tabs under it do not move.
   const loading = $derived(!data && !error);
   const linesIn = (text: string) => text.split(/\r\n?|\n/).length;
@@ -135,6 +131,7 @@
   const openingTitle = $derived(body.match(/^\s*#[ \t]+([^\n]+)(?:\n|$)/)?.[1]?.trim());
   const titleHeading = $derived(openingTitle === name && headings[0]?.text === openingTitle ? headings[0] : undefined);
   const outline = $derived(headings.filter((found) => found !== titleHeading));
+  const hasRail = $derived(!!data && !error && tab === "Read" && !changing && (known.length > 0 || outline.length > 1));
   // A new reference is read before the page updates, so the asset before it is never drawn under the new address.
   $effect.pre(() => {
     if (!ref || ref === previous) return;
@@ -158,23 +155,26 @@
     controller?.abort();
     controller = new AbortController();
     const { signal } = controller;
-    loads++;
     error = null;
     archiveError = null;
     data = null;
     improve = null;
     improveNote = "";
     try {
-      const read = await libraryRead("/asset", { ref }, signal);
-      const opened = read.redacted || !read.location ? null : await readFile(read.durableRef ?? ref, read.location);
-      if (signal.aborted) return;
-      file = opened?.file ?? null;
-      fileError = opened?.failure ?? null;
-      properties = opened?.properties ?? null;
-      propertiesFailure = opened?.propertiesFailure ?? "";
-      data = read;
-      onLoaded?.(read);
-      if (!read.redacted) void readImprovement(signal);
+      const read = await libraryRead("/desktop/document", { ref }, signal);
+      const shown = read.asset;
+      if (signal.aborted || !shown) return;
+      file = read.file;
+      // An asset with no file here shows what akm's own reader returns.
+      fileError = (shown.location && read.fileError?.message) || "";
+      properties = read.properties;
+      propertiesFailure = ("propertiesError" in read && read.propertiesError) || "";
+      data = shown;
+      onLoaded?.(shown);
+      if (shown.redacted) return;
+      void readImprovement(signal);
+      // Edit then opens at once: the editor's code is the largest part of the application.
+      if (shown.actions?.edit.allowed) void import("./MarkdownEditor.svelte");
     } catch (cause) {
       if (signal.aborted) return;
       error = cause;
@@ -183,25 +183,6 @@
     if (signal.aborted || query.get("section")) return;
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "nearest" });
-  }
-  async function readFile(selected: string, { bundle, path }: { bundle: string; path: string }) {
-    const opened = { file: null, failure: null, properties: null, propertiesFailure: "" } as {
-      file: Source | null;
-      failure: unknown;
-      properties: FrontmatterRead | null;
-      propertiesFailure: string;
-    };
-    try {
-      opened.file = await libraryRead("/desktop/file", { ref: selected });
-    } catch (cause) {
-      return { ...opened, failure: cause };
-    }
-    try {
-      opened.properties = await apiPost("/documents/frontmatter", { bundle, path, content: opened.file.content });
-    } catch (cause) {
-      opened.propertiesFailure = (cause as Error).message;
-    }
-    return opened;
   }
   async function readImprovement(signal: AbortSignal) {
     try {
@@ -268,17 +249,6 @@
     await load();
     onChanged?.();
   }
-  /** With room beside the document, what is known about it stands there; without, it is in the header and above the text. */
-  function measure(node: HTMLElement) {
-    const observer = new ResizeObserver(([entry]) => {
-      const next = entry.contentRect.width >= 960;
-      if (next === wide) return;
-      wide = next;
-      outlineOpen = next;
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }
   function assetHref(selected: string) {
     if (mode === "files") {
       const params = new URLSearchParams({ ref: selected, open: "1" });
@@ -291,12 +261,6 @@
 </script>
 
 {#snippet menu()}
-  <!-- In Files the button stands above the document. The ID names the bundle before the asset is read. -->
-  {#if mode === "search"}<BundleChanges
-      bundle={data?.location?.bundle ?? ref.split("//")[0]}
-      revision={loads}
-      onDone={() => heading?.focus()}
-    />{/if}
   <div class="tools">
     {#if mode === "search" && filesHref}<a
         class="btn btn-quiet icon-button"
@@ -343,141 +307,129 @@
   </div>
 {/snippet}
 
-{#snippet contents()}
-  <details class="outline" bind:open={outlineOpen}>
-    <summary>On this page</summary>
-    <ul class="plain">
-      {#each outline as found (found.slug)}<li>
-          <a href={appHref(viewHref("", { section: found.slug }))}>{found.text}</a>
-        </li>{/each}
-    </ul>
-  </details>
-{/snippet}
-
 {#if data?.redacted}{#key canonical}<SensitiveAsset ref={canonical} {level} {onChanged} />{/key}
-{:else}<div class={["asset", { wide }]} {@attach measure}>
-    <div class="article">
-      <AssetHeader
-        title={name}
-        type={wide ? undefined : data ? data.asset.type : match?.type}
-        bundle={wide ? undefined : data ? data.bundle || data.asset.origin || "this library" : match?.origin}
-        description={data ? facts.description || data.asset.description : match?.description}
-        {level}
-        id={titleHeading && headingId(titleHeading.slug)}
-        {crumbs}
-        edit={data?.actions
-          ? {
-              href: appHref(editorHref),
-              allowed: data.actions.edit.allowed,
-              ...(data.actions.edit.allowed ? {} : { reason: explain(data.actions.edit.reason).message }),
-            }
-          : loading
-            ? { href: "", allowed: false }
-            : undefined}
-        actions={error ? undefined : menu}
-        tabs={error ? undefined : tabs}
-        tabsLabel="Asset views"
-        current={tab}
-        bind:heading
-      >
-        {#if data}
-          {#if !wide && facts.updated}<span>Updated {facts.updated}</span>{/if}
-          {#if !wide && facts.tags}<span>Tags: {facts.tags}</span>{/if}
-          {#if pending.length}<a href={appHref("/review/" + encodeURIComponent(pending[0].id))}
-              >{plural(pending.length, "suggested change")}</a
-            >{/if}
-        {:else if loading}<span class={["held", { known: match }]}></span>{/if}
-      </AssetHeader>
-      {#if archiveError}<ErrorBlock title="The asset was not archived" error={archiveError} />{/if}
-      {#if error instanceof ApiError && error.status === 404}<Empty text={explain(error).message}
-          ><a class="btn btn-secondary" href={appHref("/library/search")}>Search the library</a></Empty
+{:else}<div class="document-page">
+    <div class={["document-columns", { "with-rail": hasRail }]}>
+      <div class="document-head">
+        <AssetHeader
+          title={name}
+          type={data ? data.asset.type : match?.type}
+          bundle={data ? data.bundle || data.asset.origin || "this library" : match?.origin}
+          description={data ? facts.description || data.asset.description : match?.description}
+          {level}
+          id={titleHeading && headingId(titleHeading.slug)}
+          {crumbs}
+          edit={data?.actions
+            ? {
+                href: appHref(editorHref),
+                allowed: data.actions.edit.allowed,
+                ...(data.actions.edit.allowed ? {} : { reason: explain(data.actions.edit.reason).message }),
+              }
+            : loading
+              ? { href: "", allowed: false }
+              : undefined}
+          actions={error ? undefined : menu}
+          tabs={error ? undefined : tabs}
+          tabsLabel="Asset views"
+          current={tab}
+          bind:heading
         >
-      {:else if error}<ErrorBlock title="This asset could not open" {error} retry={load} />
-      {:else if !data}<Loading label="Loading the asset…" rows={10} />
-      {:else if changing}<AssetChange
-          ref={canonical}
-          {name}
-          content={source}
-          level={below}
-          onSaved={changed}
-          onUndone={() => {
-            void load();
-            onChanged?.();
-          }}
-          onCancel={() => navigate(viewHref(""))}
-        />
-      {:else if tab === "Related"}{#key canonical}<AssetRelated
+          {#if data}
+            {#if facts.updated}<span>Updated {facts.updated}</span>{/if}
+            {#if facts.tags}<span>Tags: {facts.tags}</span>{/if}
+            {#if pending.length}<a href={appHref("/review/" + encodeURIComponent(pending[0].id))}
+                >{plural(pending.length, "suggested change")}</a
+              >{/if}
+          {:else if loading}<span class={["held", { known: match }]}></span>{/if}
+        </AssetHeader>
+      </div>
+      <div class="document-text">
+        {#if archiveError}<ErrorBlock title="The asset was not archived" error={archiveError} />{/if}
+        {#if error instanceof ApiError && error.status === 404}<Empty text={explain(error).message}
+            ><a class="btn btn-secondary" href={appHref("/library/search")}>Search the library</a></Empty
+          >
+        {:else if error}<ErrorBlock title="This asset could not open" {error} retry={load} />
+        {:else if !data}<Loading label="Loading the asset…" rows={10} />
+        {:else if changing}<AssetChange
             ref={canonical}
             {name}
+            content={source}
             level={below}
-            map={query.get("show") === "map"}
-            onMap={(map) => navigate(viewHref("related", { show: map ? "map" : "" }), true)}
-            href={assetHref}
-            onCompare={onComparePair}
-          />{/key}
-      {:else if tab === "History"}<AssetHistory
-          ref={canonical}
-          revision={query.get("revision") ?? ""}
-          href={(revision) => appHref(viewHref("history", { revision }))}
-        />
-      {:else if tab === "Details"}<AssetDetails
-          {data}
-          {improve}
-          unavailable={improveNote}
-          level={below}
-          onCopyId={copyId}
-        />
-      {:else if fileError}<ErrorBlock title="The file could not load" error={fileError} retry={load} />
-      {:else if tab === "Source"}<pre class="code source" role="group" aria-label="Source">{source}</pre>
-      {:else}
-        {#if !wide || propertiesFailure || properties?.error}<Properties
-            {properties}
-            failure={propertiesFailure}
-          />{/if}
-        {#if !wide && outline.length > 1}{@render contents()}{/if}
-        <section class="document-body" aria-label="Content">
-          {#if file && !properties?.markdown}<pre class="code">{file.content}</pre>
-          {:else if body.trim()}<Markdown
-              content={source}
-              {bodyStart}
-              omitHeading={name}
-              ref={canonical}
-              bundle={data.bundle ?? ""}
-              links={data.links ?? {}}
-              brokenLinks={data.brokenLinks}
-              {headings}
-              {returnTo}
-            />
-          {:else if !source.trim()}<Empty text="This file is empty." />{/if}
-          <AssetFeedback
-            ref={canonical}
-            requireReason={data.feedbackRequireReason}
-            historyHref={appHref(viewHref("details"))}
-            changeHref={data.durableRef && data.actions?.edit.allowed ? appHref(viewHref("change")) : ""}
-            onSaved={refreshFeedback}
+            onSaved={changed}
+            onUndone={() => {
+              void load();
+              onChanged?.();
+            }}
+            onCancel={() => navigate(viewHref(""))}
           />
-        </section>
-      {/if}
+        {:else if tab === "Related"}{#key canonical}<AssetRelated
+              ref={canonical}
+              {name}
+              level={below}
+              map={query.get("show") === "map"}
+              onMap={(map) => navigate(viewHref("related", { show: map ? "map" : "" }), true)}
+              href={assetHref}
+              onCompare={onComparePair}
+            />{/key}
+        {:else if tab === "History"}<AssetHistory
+            ref={canonical}
+            revision={query.get("revision") ?? ""}
+            href={(revision) => appHref(viewHref("history", { revision }))}
+          />
+        {:else if tab === "Details"}<AssetDetails
+            {data}
+            {improve}
+            properties={facts.rest.filter((entry) => entry.key !== "type")}
+            href={(selected) => appHref(assetHref(selected))}
+            unavailable={improveNote}
+            level={below}
+            onCopyId={copyId}
+          />
+        {:else if fileError}<ErrorBlock title="The file could not load" error={fileError} retry={load} />
+        {:else if tab === "Source"}<pre class="code source" role="group" aria-label="Source">{source}</pre>
+        {:else}
+          {#if propertiesFailure}<Notice><p>Properties are not shown. {propertiesFailure}</p></Notice>
+          {:else if properties?.error}<Notice tone="warn" title="The properties cannot be read">
+              <p>{properties.error.reason}{properties.error.line ? ` (line ${properties.error.line})` : ""}</p>
+            </Notice>{/if}
+          <section class="document-body" aria-label="Content">
+            {#if file && !properties?.markdown}<pre class="code">{file.content}</pre>
+            {:else if body.trim()}<Markdown
+                content={source}
+                {bodyStart}
+                omitHeading={name}
+                ref={canonical}
+                bundle={data.bundle ?? ""}
+                links={data.links ?? {}}
+                brokenLinks={data.brokenLinks}
+                {headings}
+                {returnTo}
+              />
+            {:else if !source.trim()}<Empty text="This file is empty." />{/if}
+            <AssetFeedback
+              ref={canonical}
+              requireReason={data.feedbackRequireReason}
+              historyHref={appHref(viewHref("details"))}
+              changeHref={data.durableRef && data.actions?.edit.allowed ? appHref(viewHref("change")) : ""}
+              onSaved={refreshFeedback}
+            />
+          </section>
+        {/if}
+      </div>
+      {#if hasRail}<aside class="rail rail-if-room" aria-label="About this asset">
+          {#if outline.length > 1}<nav aria-labelledby="outline-title">
+              <h2 id="outline-title">On this page</h2>
+              <ul class="plain">
+                {#each outline as found (found.slug)}<li>
+                    <a href={appHref(viewHref("", { section: found.slug }))}>{found.text.replaceAll("`", "")}</a>
+                  </li>{/each}
+              </ul>
+            </nav>{/if}
+          {#if known.length}<dl class="kv">
+              <Properties entries={known} href={(selected) => appHref(assetHref(selected))} />
+            </dl>{/if}
+        </aside>{/if}
     </div>
-    {#if wide && data && !error}<aside aria-label="Properties">
-        <dl class="kv">
-          <dt>Type</dt>
-          <dd>{typeTitle(data.asset.type)}</dd>
-          <dt>Bundle</dt>
-          <dd>{data.bundle || data.asset.origin || "This library"}</dd>
-          {#if data.location}<dt>File</dt>
-            <dd><a href={appHref(filesHref)}>{data.location.path}</a></dd>{/if}
-          {#if facts.updated}<dt>Updated</dt>
-            <dd>{facts.updated}</dd>{/if}
-          {#if facts.tags}<dt>Tags</dt>
-            <dd>{facts.tags}</dd>{/if}
-          {#each facts.rest as entry (entry.key)}<dt>{nameTitle(propertyName(entry.key))}</dt>
-            <dd><PropertyValue value={entry.value} /></dd>{/each}
-          {#if improve}<dt>Used</dt>
-            <dd>{plural(used, "time")} in 90 days</dd>{/if}
-        </dl>
-        {#if tab === "Read" && !changing && outline.length > 1}{@render contents()}{/if}
-      </aside>{/if}
   </div>{/if}
 {#if copyRequest}<FileDialog
     request={copyRequest}
@@ -506,51 +458,31 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .asset {
-    min-inline-size: 0;
-  }
-  /* The title, its buttons and the text are one column, in the middle of the room there is. */
-  .article {
-    max-inline-size: var(--text-max);
-    margin-inline: auto;
-  }
   .document-body {
     min-inline-size: 0;
     margin: 0;
   }
-  .outline {
-    margin-block-end: var(--space-4);
-  }
-  .outline a {
-    display: block;
-    padding: var(--space-1) 0;
-    color: var(--muted);
-    text-decoration: none;
-    &:hover {
-      color: var(--text);
-      text-decoration: underline;
+  .rail {
+    & h2 {
+      margin: 0 0 var(--space-1);
+      font-size: var(--text-s);
     }
-  }
-  .wide {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 18rem;
-    gap: var(--space-6);
-    & > .article {
-      inline-size: 100%;
-    }
-  }
-  aside {
-    /* Its line goes to the bottom of the window also beside a short text. */
-    min-block-size: calc(100dvh - var(--frame-h));
-    padding-inline-start: var(--space-5);
-    border-inline-start: 1px solid var(--border);
-    & > .kv {
-      gap: var(--space-2) var(--space-3);
+    & nav {
       margin-block-end: var(--space-5);
+      padding-block-end: var(--space-4);
+      border-block-end: 1px solid var(--border);
     }
-    & > .outline {
-      position: sticky;
-      inset-block-start: calc(var(--top-inset) + var(--space-4));
+    & a {
+      color: var(--muted);
+      text-decoration: none;
+      &:hover {
+        color: var(--text);
+        text-decoration: underline;
+      }
+    }
+    & nav a {
+      display: block;
+      padding-block: var(--space-1);
     }
   }
   @media (width < 48rem) {

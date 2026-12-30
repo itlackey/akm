@@ -194,7 +194,10 @@ test("the header that stands before a page is there names its section and open t
   assert.deepEqual(head("/"), { title: "Home", titleHidden: true });
   assert.deepEqual(head("/setup"), { title: "Set up akm" });
   assert.deepEqual(head("/projects"), { title: "Projects" });
-  assert.deepEqual(tab("/library/edit?ref=a%2F%2Fnotes%2Fx"), ["Library", "Files"]);
+  assert.deepEqual(head("/library/edit?ref=a%2F%2Fnotes%2Fx"), {
+    title: "x",
+    crumbs: [{ label: "notes", href: "/library/files?bundle=a&path=notes" }],
+  });
   assert.deepEqual(tab("/library/map"), ["Library", "Map"]);
   assert.deepEqual(tab("/library/search?q=restore"), ["Library", "Search"]);
   assert.deepEqual(tab("/review?status=recent"), ["Review", "Recent decisions"]);

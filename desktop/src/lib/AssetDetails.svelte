@@ -8,6 +8,8 @@
   import { appHref } from "./client";
   import { agentLabel, nameTitle, plural } from "./format";
   import type { AssetRead, Improvement } from "./library-model";
+  import type { FrontmatterRead } from "./types";
+  import Properties from "./Properties.svelte";
   import { changeSource } from "./review-model";
   import Icon from "./Icon.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
@@ -15,6 +17,8 @@
   let {
     data,
     improve,
+    properties,
+    href,
     unavailable,
     level,
     onCopyId,
@@ -22,6 +26,10 @@
     data: Extract<AssetRead, { redacted: false }>;
     /** What akm suggested for the asset and how often it was used; null until it is read. */
     improve: Improvement | null;
+    /** The file's own properties. */
+    properties: FrontmatterRead["entries"];
+    /** Where another asset opens. */
+    href: (ref: string) => string;
     /** Why `improve` could not be read. */
     unavailable: string;
     level: 2 | 3;
@@ -55,6 +63,7 @@
     {#if improve}{used ? `${plural(used, "time")} in the last 90 days` : "Not in the last 90 days"}
     {:else}{unavailable ? "No data" : ""}{/if}
   </dd>
+  <Properties entries={properties} {href} />
 </dl>
 
 <section>

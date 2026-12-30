@@ -134,6 +134,29 @@ test("text sizes, weights, spacing, radii and breakpoints come from the scale", 
   );
 });
 
+/** Rules that ask what is somewhere in the whole page: the browser then styles all of it again on each change to any part. */
+const pageWide = (css) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{};]*:has\([^{]*)\{/g)]
+    .map(([, selector]) => selector.trim())
+    .filter((selector) => /(^|[\s,(])(html|body|main|:root|#akm-web|\.shell)\b[^{>+~]*?:has\(/.test(selector));
+
+test("no rule has the whole page styled again when a part of it changes", () => {
+  const found = files(src)
+    .filter((file) => /\.(css|svelte)$/.test(file))
+    .flatMap((file) =>
+      pageWide(styles(readFileSync(file, "utf8"), file)).map((rule) => `${path.relative(src, file)}: ${rule}`),
+    );
+  assert.deepEqual(
+    found,
+    [],
+    "`:has()` on the page itself makes every change slow: set a class or an attribute instead.",
+  );
+  assert.deepEqual(
+    pageWide("body:has(.x) .y { top: 0 } .card:has(img) { gap: 0 } :is(html, .z):has(form) { top: 0 }"),
+    ["body:has(.x) .y", ":is(html, .z):has(form)"],
+  );
+});
+
 test("every token in tokens.css is in the theming reference, and the reference names no other", () => {
   const defined = new Set(
     readFileSync(path.join(src, "lib/ui/tokens.css"), "utf8").match(/(?<=^\s*)--[a-z0-9-]+(?=:)/gm),

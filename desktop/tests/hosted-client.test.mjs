@@ -151,7 +151,7 @@ test("the packaged hosted page uses only its frame's request function", { timeou
   assert.equal(conflict.status, 409);
   assert.equal(conflict.code, "ASSET_CONTENT_CHANGED");
   assert.ok(calls.some((c) => c.target.startsWith("/api/search?") && c.method === "GET"));
-  assert.ok(calls.some((c) => c.target.startsWith("/api/desktop/file?") && c.hasSignal));
+  assert.ok(calls.some((c) => c.target.startsWith("/api/desktop/document?") && c.hasSignal));
   assert.ok(calls.every((c) => !c.target.startsWith("/api/session")));
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);

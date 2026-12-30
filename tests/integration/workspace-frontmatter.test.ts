@@ -65,11 +65,11 @@ describe("reading a file's frontmatter", () => {
     expect(result.type).toBe("lesson");
     expect(result.present).toBe(true);
     expect(result.entries).toEqual([
-      { key: "description", value: "Restore with care", known: true },
-      { key: "tags", value: ["ops", "restore"], known: true },
-      { key: "custom_key", value: ["a", "b"], known: false },
-      { key: "when_to_use", value: "Before a restore", known: true },
-      { key: "updated", value: "2026-11-01", known: true },
+      { key: "description", value: "Restore with care", known: true, automatic: false },
+      { key: "tags", value: ["ops", "restore"], known: true, automatic: false },
+      { key: "custom_key", value: ["a", "b"], known: false, automatic: false },
+      { key: "when_to_use", value: "Before a restore", known: true, automatic: false },
+      { key: "updated", value: "2026-11-01", known: true, automatic: true },
     ]);
   });
 

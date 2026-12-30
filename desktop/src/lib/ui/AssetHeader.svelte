@@ -76,7 +76,7 @@
   p {
     flex: 0 0 100%;
     margin: 0;
-    max-inline-size: var(--text-max);
+    padding-inline-end: max(0px, 100% - var(--text-max));
     color: var(--text);
     overflow-wrap: anywhere;
   }

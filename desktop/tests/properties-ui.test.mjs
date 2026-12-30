@@ -61,27 +61,24 @@ const open = (page, bundle, folder, name, ref) =>
     `/library/files?${new URLSearchParams({ bundle, path: folder, file: `${folder}/${name}`, ref, open: "1" })}`,
   );
 
-test("every kind shows its description, tags and date in the header, the other keys under it, and Source is the whole file", async (t) => {
+test("every kind shows its description, tags and date in the header, the other keys in Details, and Source is the whole file", async (t) => {
   const { app, page } = await readingSession(t);
   await open(page, "personal", "lessons", "restore-order.md", "personal//lessons/restore-order");
-  const properties = page.getByRole("region", { name: "Properties" });
   const header = page.locator(".files-inspector .page-header");
   await expect(header).toContainText("Restore in order");
   await expect(header).toContainText("Tags: backup, restore");
   await expect(header).toContainText("Updated ");
-  await expect(properties).toContainText("kept as written");
-  assert.deepEqual(
-    (await properties.locator("dt").allTextContents()).sort(),
-    ["Custom key", "When to use"],
-    "what the header says is not said again",
-  );
+  await page.getByRole("link", { name: "Details", exact: true }).click();
+  const names = page.locator(".document-text dt");
+  await expect(names.filter({ hasText: "Custom key" }).locator("+ dd")).toHaveText("kept as written");
+  await expect(names.filter({ hasText: "When to use" })).toHaveCount(1);
+  await expect(names.filter({ hasText: /Description|Tags/ }), "what the header says is not said again").toHaveCount(0);
   await page.getByRole("link", { name: "Source", exact: true }).click();
   const source = page.getByRole("group", { name: "Source" });
   assert.equal((await source.innerText()).trim(), lesson.trim(), "the source is the whole file, frontmatter included");
   // A workflow reads with its steps.
   const workflow = (await app.call("/api/search?q=release&type=workflow&belief=all")).body.data.hits[0].ref;
   await open(page, "personal", "workflows", "release-check.md", workflow);
-  await expect(page.getByRole("region", { name: "Properties" })).toContainText("first-step");
   await expect(page.locator(".document-body")).toContainText("first-step");
 });
 
@@ -152,21 +149,21 @@ const saveButton = (page) => page.getByRole("button", { name: "Save changes", ex
 const save = (page) => Promise.all([answered(page, "/api/desktop/file/save"), saveButton(page).click()]);
 const savedToast = (page) => expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
 
-test("the properties are one line above the document; it opens to the fields in use, by their plain names, and every other one is offered", async (t) => {
+test("the properties are open beside the document: the fields in use, by their plain names, and every other one is offered", async (t) => {
   const { page } = await session(t);
   const editor = await lessonEditor(page);
-  const line = page.getByRole("button", { name: "Properties, 4 set", exact: true });
-  await expect(line).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("group", { name: "Properties", exact: true })).toHaveCount(0);
-  const document = await editor.body.boundingBox();
-  assert.ok(document.y < 430, `the document starts in the upper half of the window (${document.y})`);
   await expect(editor.body).toContainText("Restore the disk first.");
   await expect(editor.body).not.toContainText("description:");
-  const form = await editor.fields();
+  const form = editor.fields();
   // The date akm writes itself is not asked for.
-  assert.deepEqual(await form.locator("label").allTextContents(), ["Description", "Tags", "When to use", "custom_key"]);
+  assert.deepEqual(await form.locator("label").allTextContents(), ["Description", "Tags", "When to use", "Custom key"]);
   await expect(form.getByLabel("Description")).toHaveValue("Restore in order");
-  await expect(form.getByLabel("Tags", { exact: true })).toHaveValue("backup, restore");
+  await expect(form.getByRole("list", { name: "Tags in use" }).getByRole("button", { name: /^Change / })).toHaveText([
+    "backup",
+    "restore",
+  ]);
+  const [document, fields] = [await editor.body.boundingBox(), await form.boundingBox()];
+  assert.ok(document.x + document.width <= fields.x && fields.y < 300, "both are in view at once");
   await form.getByRole("button", { name: "Add property" }).click();
   const offered = form.getByRole("group", { name: "Property to add" });
   assert.deepEqual(await offered.getByRole("button").allTextContents(), [
@@ -177,14 +174,12 @@ test("the properties are one line above the document; it opens to the fields in 
     "Replaced by",
     "Contradicted by",
     "Status",
-    "Add",
   ]);
   await page.keyboard.press("Escape");
-  await expect(offered).toHaveCount(0);
+  await expect(offered).toBeHidden();
   await expect(form.getByRole("button", { name: "Add property" })).toBeFocused();
-  // A field that is empty says what it is for; one akm requires is counted as missing and cannot be taken away.
+  // A field that is empty says what it is for; one akm requires cannot be taken away.
   await form.getByLabel("Description").fill("");
-  await expect(page.getByRole("button", { name: "Properties, 3 set, 1 missing", exact: true })).toBeVisible();
   await expect(form.getByLabel("Description")).toBeFocused();
   await expect(form.getByLabel("Description")).toHaveAccessibleDescription(
     "Required. What the asset is, in one sentence.",
@@ -195,7 +190,7 @@ test("the properties are one line above the document; it opens to the fields in 
 test("properties are changed, added and removed through akm; unknown keys and the body stay as written", async (t) => {
   const { app, page } = await session(t);
   const editor = await lessonEditor(page);
-  const form = await editor.fields();
+  const form = editor.fields();
   await form.getByLabel("Description").fill("Restore a laptop in order");
   const add = async (choose, label, value) => {
     await form.getByRole("button", { name: "Add property" }).click();
@@ -213,11 +208,11 @@ test("properties are changed, added and removed through akm; unknown keys and th
       await all.getByLabel("Name of another property").fill("owner");
       await page.keyboard.press("Enter");
     },
-    "owner",
+    "Owner",
     "ops",
   );
-  await form.getByRole("button", { name: "Remove custom_key" }).click();
-  await expect(form.getByLabel("custom_key")).toHaveCount(0);
+  await form.getByRole("button", { name: "Remove Custom key" }).click();
+  await expect(form.getByLabel("Custom key")).toHaveCount(0);
   await save(page);
   await savedToast(page);
   assert.equal(
@@ -229,7 +224,7 @@ test("properties are changed, added and removed through akm; unknown keys and th
 test("a property is unsaved from its first keystroke, and Ctrl+S from inside the field saves the last one", async (t) => {
   const { app, page } = await session(t);
   const editor = await lessonEditor(page);
-  const description = (await editor.fields()).getByLabel("Description");
+  const description = editor.fields().getByLabel("Description");
   await expect(saveButton(page)).toBeDisabled();
   await description.focus();
   await page.keyboard.press("End");
@@ -242,7 +237,7 @@ test("a property is unsaved from its first keystroke, and Ctrl+S from inside the
   await page.waitForTimeout(600);
   await page.reload();
   await expect(page.locator(".editor-status")).toHaveText("Unsaved draft restored");
-  const again = (await documentEditor(page).fields()).getByLabel("Description");
+  const again = documentEditor(page).fields().getByLabel("Description");
   await expect(again).toHaveValue("Restore in order!");
   await again.focus();
   await page.keyboard.press("End");
@@ -266,7 +261,7 @@ test("text typed below while akm writes a property into the file is kept, and so
     await held;
     await route.continue();
   });
-  await (await editor.fields()).getByLabel("Description").fill("A longer description than there was before");
+  await editor.fields().getByLabel("Description").fill("A longer description than there was before");
   await expect.poll(() => asked).toBe(1);
   await editor.type("Typed meanwhile.");
   answer();
@@ -282,10 +277,10 @@ test("text typed below while akm writes a property into the file is kept, and so
 test("a property akm refuses stops the save and says why; nothing is written until it is taken back", async (t) => {
   const { app, page } = await session(t);
   const editor = await lessonEditor(page);
-  const form = await editor.fields();
+  const form = editor.fields();
   await form.getByRole("button", { name: "Add property" }).click();
   await form.getByLabel("Name of another property").fill("two words: no");
-  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await page.keyboard.press("Enter");
   await page.keyboard.type("x");
   const alert = page.getByRole("alert").filter({ hasText: "This property could not be set. The draft is kept." });
   await expect(alert).toBeVisible();
@@ -299,7 +294,7 @@ test("a property akm refuses stops the save and says why; nothing is written unt
   assert.equal(saves, 0);
   assert.equal(await fs.readFile(lessonPath(app), "utf8"), lesson);
   await form.getByLabel("Description").fill("Restore a laptop in order");
-  await form.getByRole("button", { name: "Remove two words: no" }).click();
+  await form.getByRole("button", { name: "Remove Two words: no" }).click();
   await save(page);
   await savedToast(page);
   assert.equal(
@@ -311,7 +306,7 @@ test("a property akm refuses stops the save and says why; nothing is written unt
 test("Discard draft takes back a property that akm was still writing", async (t) => {
   const { app, page } = await session(t);
   const editor = await lessonEditor(page);
-  const description = (await editor.fields()).getByLabel("Description");
+  const description = editor.fields().getByLabel("Description");
   await description.fill("Something else");
   await page.getByRole("button", { name: "Discard draft…", exact: true }).click();
   await page.getByRole("button", { name: "Discard draft", exact: true }).click();
@@ -334,13 +329,11 @@ test("the title is the first property, and akm's record of an accepted change re
     ),
   );
   await edit(page, "personal//lessons/restore-order", "personal", "lessons", "restore-order.md");
-  const form = await documentEditor(page).fields();
+  const form = documentEditor(page).fields();
   await expect(form.locator("label").first()).toHaveText("Title");
-  await expect(form).toContainText(/Written by\s*akm\/0\.9\.19, Mar 5, 2020/);
-  await expect(form).toContainText(/Checked by\s*sam/);
-  // The asset's page says the same in the same words.
-  await go(page, `/library/asset?ref=${encodeURIComponent("personal//lessons/restore-order")}`);
-  const properties = page.getByRole("complementary", { name: "Properties" });
+  await expect(form, "akm's own record is not the person's to change").not.toContainText("Written by");
+  await go(page, `/library/asset?view=details&ref=${encodeURIComponent("personal//lessons/restore-order")}`);
+  const properties = page.locator(".document-text");
   await expect(properties).toContainText(/Written by\s*akm\/0\.9\.19, Mar 5, 2020/);
   await expect(properties).toContainText(/Checked by\s*sam/);
 });
@@ -349,7 +342,7 @@ test("a value one field cannot hold is edited as text, where it stays as written
   const { app, page } = await session(t);
   const ref = (await app.call("/api/search?q=release&type=workflow&belief=all")).body.data.hits[0].ref;
   await edit(page, ref, "personal", "workflows", "release-check.md");
-  const form = await documentEditor(page).fields();
+  const form = documentEditor(page).fields();
   await expect(form.getByRole("textbox", { name: "Steps" })).toHaveCount(0);
   await form.getByRole("button", { name: "Edit as text: Steps" }).click();
   const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
@@ -380,31 +373,29 @@ test("a frontmatter the form cannot express opens as text with akm's reason, and
   );
   const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
   await expect(box).toHaveValue(/^---\ndescription: Broken\nwhen_to_use: \[unclosed/);
-  await expect(page.getByRole("button", { name: /^Properties, / })).toHaveCount(0);
+  await expect(documentEditor(page).fields()).toHaveCount(0);
   const reason = page.getByRole("status").filter({ hasText: "akm cannot read these properties" });
   await expect(reason).toContainText(broken.reason);
-  const fields = page.getByRole("button", { name: "Edit properties as fields" });
-  await expect(fields).toHaveAttribute("aria-disabled", "true");
-  await expect(fields).toHaveAccessibleDescription(new RegExp(`Line ${broken.line}$`));
+  const write = page.getByRole("tab", { name: "Write", exact: true });
+  await expect(write).toHaveAttribute("aria-disabled", "true");
+  await expect(write).toHaveAccessibleDescription(new RegExp(`Line ${broken.line}$`));
   await reason.getByRole("button", { name: `Line ${broken.line}` }).click();
   await expect(box).toBeFocused();
   // Mended, it stays the box the person types in until they ask for the fields.
   await box.fill("---\ndescription: Mended\nwhen_to_use: Always\n---\n# Broken\n");
-  await expect(fields).not.toHaveAttribute("aria-disabled", "true");
+  await expect(write).not.toHaveAttribute("aria-disabled", "true");
   await expect(box).toBeVisible();
-  await fields.click();
-  await expect((await documentEditor(page).fields()).getByLabel("Description")).toHaveValue("Mended");
+  await write.click();
+  await expect(documentEditor(page).fields().getByLabel("Description")).toHaveValue("Mended");
   await expect(documentEditor(page).body).not.toContainText("description");
 });
 
 test("save checks: findings are listed with their lines and jump to them; one that would stop akm reading the asset stops the save, and Save anyway saves it", async (t) => {
   const { app, page } = await session(t);
   const box = await (await lessonEditor(page)).asText();
-  const checks = page.getByRole("complementary", { name: "Checks" });
-  const problems = page.getByRole("button", { name: /^\d+ problems?$/ });
+  const checks = page.getByRole("region", { name: /^\d+ problems?$/ });
   // Nothing is said while nothing is wrong.
   await expect(checks).toHaveCount(0);
-  await expect(problems).toHaveCount(0);
   // A finding that does not stop akm reading the asset is listed and does not block the save. The date that akm writes
   // itself, which the form does not ask for either, is no problem of the person's.
   const noUpdated = `${lesson.replace("updated: 2026-11-01\n", "")}\nSee personal//knowledge/not-there.\n`;
@@ -413,11 +404,7 @@ test("save checks: findings are listed with their lines and jump to them; one th
   ).body.data;
   assert.deepEqual(findings.map((finding) => finding.issue).sort(), ["missing-ref", "missing-updated"]);
   await box.fill(noUpdated);
-  await expect(problems).toHaveText("1 problem");
-  await problems.click();
-  await expect(checks.getByRole("listitem")).toContainText(
-    findings.find((finding) => finding.issue === "missing-ref").detail,
-  );
+  await expect(checks.getByRole("listitem")).toHaveText("There is no asset personal//knowledge/not-there.");
   await Promise.all([
     answered(page, "/api/desktop/file/save"),
     page.getByRole("button", { name: "Save changes" }).click(),
@@ -462,7 +449,7 @@ test("save checks: findings are listed with their lines and jump to them; one th
   await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   assert.match(await fs.readFile(lessonPath(app), "utf8"), /tags: \[backup, restore\n/);
   // The page says why akm cannot read the frontmatter: akm's own reason.
-  await expect(page.getByRole("alert").filter({ hasText: "The properties cannot be read" })).toContainText(
+  await expect(page.locator(".notice").filter({ hasText: "akm could not read this file as an asset" })).toContainText(
     unreadable.unreadable.reason,
   );
 });
@@ -482,8 +469,7 @@ test("a workflow that would not compile stops the save; saved anyway it drops ou
   assert.equal(verdict.readable, false);
   // Each finding is listed with the line akm gives, and the button puts the cursor there.
   const lined = verdict.findings.find((finding) => finding.line);
-  await page.getByRole("button", { name: /^\d+ problems?$/ }).click();
-  const checks = page.getByRole("complementary", { name: "Checks" });
+  const checks = page.getByRole("region", { name: /^\d+ problems?$/ });
   await checks
     .getByRole("button", { name: `Line ${lined.line}`, exact: true })
     .first()
@@ -514,9 +500,8 @@ test("a text akm cannot check is saved, and the page says it could not check", a
   const refused = (
     await app.call("/api/documents/check", { bundle: "claude", path: "commands/review.md", content: "x" })
   ).body.error;
-  await page.getByRole("button", { name: "Not checked", exact: true }).click();
-  await expect(page.getByRole("complementary", { name: "Checks" })).toContainText(
-    `akm could not check this text: ${refused}`,
+  await expect(page.getByRole("complementary", { name: "Properties and checks" })).toContainText(
+    `akm could not check this text. ${refused}`,
   );
   await documentEditor(page).type("Look closely.");
   await Promise.all([
@@ -530,7 +515,7 @@ test("a text akm cannot check is saved, and the page says it could not check", a
 test("an asset with no file in a bundle is read from the text akm returned, from the body start akm gives", async (t) => {
   const { app, page } = await readingSession(t);
   const ref = "registry//knowledge/remote-guide";
-  await page.route("**/api/asset?*", async (route) => {
+  await page.route("**/api/desktop/document?*", async (route) => {
     const real = await (
       await route.fetch({ url: `${app.origin}/api/asset?ref=${encodeURIComponent(app.refs.document)}` })
     ).json();
@@ -539,12 +524,16 @@ test("an asset with no file in a bundle is read from the text akm returned, from
       json: {
         ...real,
         data: {
-          ...real.data,
-          location: null,
-          actions: null,
-          durableRef: ref,
-          bodyStart: content.indexOf("# Remote guide"),
-          asset: { ref, type: "knowledge", name: "remote-guide", content },
+          asset: {
+            ...real.data,
+            location: null,
+            actions: null,
+            durableRef: ref,
+            bodyStart: content.indexOf("# Remote guide"),
+            asset: { ref, type: "knowledge", name: "remote-guide", content },
+          },
+          file: null,
+          properties: null,
         },
       },
     });

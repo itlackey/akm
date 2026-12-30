@@ -74,7 +74,7 @@
   const view = $derived(path.split("/")[2] ?? "");
   const editing = $derived(prefix === "library" && ["edit"].includes(view));
   const workspaceActive = $derived(
-    prefix === "review" || (prefix === "library" && ["files", "edit", "new-sensitive", "compare"].includes(view)),
+    prefix === "review" || (prefix === "library" && ["files", "new-sensitive", "compare"].includes(view)),
   );
 
   /** What leaving for `to` would discard, in the words of the question; empty when it discards nothing. */

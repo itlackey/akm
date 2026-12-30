@@ -684,14 +684,14 @@ test("Edit from a search result: Close and Save return to it, and the message an
   await expect(dialog.getByRole("listitem")).toHaveText(["knowledge/restore-laptop.md Modified"]);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(heading).toBeFocused();
-  // The message goes; the page has the button of Files for as long as something waits.
-  await page.getByRole("button", { name: "Commit 1 file…" }).click();
+  // The message goes; Files has the button for as long as something waits.
+  await page.getByRole("link", { name: "View in folder", exact: true }).click();
+  await commitButton(page).click();
   await expect(dialog.getByLabel("Message")).toBeFocused();
   await page.keyboard.type("Keep it for later");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: "1 file committed" })).toBeVisible();
   await expect(commitButton(page)).toHaveCount(0);
-  await expect(heading).toBeFocused();
   const { lastCommit } = (await app.call("/api/bundles")).body.data.bundles.find(
     (entry) => entry.name === "personal",
   ).git;
@@ -774,7 +774,6 @@ test("a commit whose push failed says so plainly with akm's whole answer, and Tr
   await dialog.getByRole("button", { name: "Commit 1 file" }).click();
   const failed = page.getByRole("dialog", { name: "Committed, not pushed" });
   await expect(failed.getByRole("alert")).toHaveText("origin could not be reached.");
-  await failed.getByText("Technical details").click();
   await expect(failed.locator("pre")).toContainText("could not fetch origin");
   await expect(failed.locator("pre")).toContainText(bare);
   // Closed, the commit still waits where the Commit button was. Asked for again, the answer is the same one.
@@ -928,9 +927,8 @@ test("the editor has one status and leaves committing to the folder", async (t) 
   );
   await expect(page.locator(".markdown-editor")).toBeVisible();
   await expect(commitButton(page)).toHaveCount(0);
-  await expect(page.locator(".editor-header")).toHaveText(
-    /^\s*restore-laptop\.md\s*Cancel\s*Save changes\s*Knowledge in personal\s*$/,
-  );
+  await expect(page.locator(".document-head")).toHaveText(/^\s*knowledge\s*restore-laptop\s*Knowledge in personal\s*$/);
+  await expect(page.locator(".editor-bar")).toHaveText(/^\s*Write\s*Markdown\s*Preview\s*Cancel\s*Save changes\s*$/);
 });
 
 test("an address that names only the asset opens its draft, and does not ask about leaving it", async (t) => {

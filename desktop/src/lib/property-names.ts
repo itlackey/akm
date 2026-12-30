@@ -32,10 +32,25 @@ const names: Record<string, string> = {
   generated: "Written by",
   verified: "Checked by",
   provenance: "Written from",
+  derivedFrom: "Made from",
+  sources: "Sources",
+  sourceUrl: "Source address",
+  captureMode: "Saved during",
+  quality: "Quality",
+  inferenceProcessed: "Facts taken from it",
+  salience: "Importance",
+  salienceInputs: "Importance is based on",
 };
 
-/** The plain name of a property. A key of the person's own is shown as they wrote it. */
-export const propertyName = (key: string): string => (Object.hasOwn(names, key) ? names[key] : key);
+/** The plain name of a property. A key without one is its own words: "deployTarget" is "Deploy target". */
+export function propertyName(key: string): string {
+  if (Object.hasOwn(names, key)) return names[key];
+  const words = key.replace(/([a-z\d])([A-Z])/g, (_, end, start) => `${end} ${start.toLowerCase()}`).replace(/[-_]+/g, " ");
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+/** The keys whose values are refs of other assets. */
+export const REF_KEYS = new Set(["xrefs", "refs", "supersededBy", "contradictedBy", "derivedFrom"]);
 
 /** A value that no single field can hold, in short: `{by, at}`, as akm records who did something, is "sam, Nov 2". */
 export function propertySummary(value: unknown): string {

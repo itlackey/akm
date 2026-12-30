@@ -228,7 +228,7 @@ test("what is opened from a list has the focus on its heading and its name in th
   await page.goto(`${server.origin}/library/search?${new URLSearchParams({ ref: server.refs.document })}`);
   await expect(page.getByRole("heading", { level: 1, name: "Restore a laptop", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Edit", exact: true }).press("Enter");
-  await expect(page.locator(".document-editor .page-header h2")).toBeFocused();
+  await expect(page.locator(".document-editor .page-header h1")).toBeFocused();
   await expect(page).toHaveTitle("Edit Restore a laptop · Library · AKM Desktop");
 
   await page.goto(server.origin);
