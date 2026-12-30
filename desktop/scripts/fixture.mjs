@@ -41,6 +41,12 @@ export async function createFixture({
   const env = Object.fromEntries(
     allowed.filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]),
   );
+  // `npm run` puts this package's own programs on PATH, akm among them. Software would find that akm on "this computer"
+  // and have it look for a release, so what a test sees would depend on how it was started.
+  if (env.PATH)
+    env.PATH = env.PATH.split(path.delimiter)
+      .filter((item) => !item.endsWith(path.join("node_modules", ".bin")))
+      .join(path.delimiter);
   Object.assign(env, {
     HOME: path.join(root, "home"),
     USERPROFILE: path.join(root, "home"),
