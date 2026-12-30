@@ -95,7 +95,7 @@ function publicationFor(
 }
 
 /** Whether a commit akm makes in this repository is also pushed, unless the caller asks for none: the bundle is writable and has an origin. */
-export function publishesCommits(repoDir: string, writable: boolean): boolean {
+function publishesCommits(repoDir: string, writable: boolean): boolean {
   return writable && hasOrigin(repoDir);
 }
 

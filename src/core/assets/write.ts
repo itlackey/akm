@@ -123,8 +123,8 @@ export interface AssetWriter {
 }
 
 /** Where a write to `ref` goes, refusing nothing a write would refuse. Only an invalid ref throws. */
-function addressIn(held: AssetBundle, ref: string): AssetAddress {
-  const readIn = (id: string): Asset | undefined => readFrom(held, id);
+function addressIn(held: AssetBundle, ref: string, asIndexed = false): AssetAddress {
+  const readIn = (id: string): Asset | undefined => readFrom(held, id, asIndexed);
   const { conceptId: written, fragment } = parseBundleRef(ref);
   const holding = (found: Asset, placement: AssetPlacement | undefined): AssetAddress => {
     const { conceptId } = found;
@@ -182,10 +182,20 @@ function gatedAddressIn(held: AssetBundle, ref: string): AssetAddress {
 /**
  * Where a write to `ref` goes in the bundle `bundle`, without a write session. Unlike {@link AssetWriter.address} it
  * refuses nothing a write would refuse (a type the bundle's adapter does not write, a name it cannot place): nothing is
- * written, so the write refuses where it is made. Only an invalid ref throws.
+ * written, so the write refuses where it is made. Only an invalid ref throws. `asIndexed`: for a reader that only shows
+ * where that is ({@link AssetBundle.read}).
  */
-export function addressOf(bundle: BundleAddress, ref: string): AssetAddress {
-  return addressIn(bundleFor(bundle), ref);
+export function addressOf(bundle: BundleAddress, ref: string, options: { asIndexed?: boolean } = {}): AssetAddress {
+  return addressIn(bundleFor(bundle), ref, options.asIndexed);
+}
+
+/** {@link addressOf}; undefined where the ref or the bundle is not valid. */
+export function resolveAddressSafe(...where: Parameters<typeof addressOf>): AssetAddress | undefined {
+  try {
+    return addressOf(...where);
+  } catch {
+    return undefined;
+  }
 }
 
 /**

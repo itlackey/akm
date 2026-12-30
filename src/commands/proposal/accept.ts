@@ -18,7 +18,7 @@ import { stalePathRoots } from "../../core/asset/stale-path";
 import { indexFiles } from "../../core/assets/files";
 import { assertAdapterWrites } from "../../core/assets/gate";
 import { type Asset, readAsset } from "../../core/assets/read";
-import { type AssetAddress, addressOf, writeAssets } from "../../core/assets/write";
+import { type AssetAddress, addressOf, resolveAddressSafe, writeAssets } from "../../core/assets/write";
 import { stateBundleId } from "../../core/bundle-at-dir";
 import { groupBy, toErrorMessage } from "../../core/common";
 import { type AkmConfig, loadConfig } from "../../core/config/config";
@@ -1097,7 +1097,7 @@ export function diffLoadedProposal(
   options: { target?: string; queueTarget?: ResolvedWriteTarget } = {},
 ): ProposalDiff {
   const target = resolveProposalWriteTarget(config, proposal, options.target, options.queueTarget);
-  const address = resolveAddressSafe(target.source, proposal.ref);
+  const address = resolveAddressSafe(target.source, proposal.ref, { asIndexed: true });
   const targetPath = address?.file;
   const existing = address?.asset?.entry.content() ?? null;
   const base = { existing, ...(targetPath ? { targetPath } : {}) };
@@ -1131,14 +1131,6 @@ export function matchesBeforeHash(proposal: Proposal, bytes: Buffer): boolean {
     proposal.beforeHash !== undefined &&
     (proposal.beforeHash === contentHash(bytes) || proposal.beforeHash === contentHash(bytes.toString("utf8")))
   );
-}
-
-export function resolveAddressSafe(source: WriteTargetSource, ref: string): AssetAddress | undefined {
-  try {
-    return addressOf(source, ref);
-  } catch {
-    return undefined;
-  }
 }
 
 /** The asset `ref` names in `source` now; undefined when none holds it, or the ref names none. */

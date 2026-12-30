@@ -34,7 +34,9 @@ function refOfProposal(proposal: Proposal): AssetRef {
   const bound = proposal.acceptedTarget?.bundle ?? proposal.proposedTarget?.source;
   if (bound !== undefined) {
     try {
-      const { type, name } = addressOf(resolveBundleWriteTarget(loadConfig(), bound).source.name, proposal.ref);
+      const { type, name } = addressOf(resolveBundleWriteTarget(loadConfig(), bound).source.name, proposal.ref, {
+        asIndexed: true,
+      });
       const origin = parseBundleRef(proposal.ref).bundle;
       return { type, name, ...(origin !== undefined ? { origin } : {}) };
     } catch {
@@ -50,7 +52,7 @@ function bundleRelativeFile(proposal: Proposal): string | undefined {
   if (bound === undefined) return undefined;
   try {
     const { source } = resolveBundleWriteTarget(loadConfig(), bound);
-    const { file } = addressOf(source, proposal.ref);
+    const { file } = addressOf(source, proposal.ref, { asIndexed: true });
     return file === undefined || source.path === undefined
       ? undefined
       : path.relative(source.path, file).split(path.sep).join("/");

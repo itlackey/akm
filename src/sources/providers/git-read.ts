@@ -81,6 +81,8 @@ export interface BundleGitStatus {
   ahead: number | null;
   /** Commits only on the upstream (as of the last fetch); `null` without an upstream. */
   behind: number | null;
+  /** Whether the repository has `origin`, the remote akm pulls from and pushes to. */
+  origin: boolean;
   /** The files `akm sync` would commit now, from the function that selects them; `null` when git could not list the changes. */
   uncommitted: number | null;
   lastCommit: GitCommitSummary | null;
@@ -111,7 +113,13 @@ export async function readCheckout(
   const counted = name ? await git(repoDir, ["rev-list", "--left-right", "--count", `HEAD...${remote}`]) : undefined;
   const counts = counted?.ok ? counted.out.trim().split(/\s+/).map(Number) : [];
   // Counting fails without that branch, and with it where HEAD has no commit yet.
-  const upstream = counted?.ok || (name && (await git(repoDir, ["rev-parse", "--verify", "-q", remote])).ok);
+  const [fetched, remotes] = counted?.ok
+    ? []
+    : await Promise.all([
+        name ? git(repoDir, ["rev-parse", "--verify", "-q", remote]) : undefined,
+        git(repoDir, ["remote"]),
+      ]);
+  const upstream = counted?.ok || fetched?.ok;
   const [sha, time, subject] = (last.ok ? last.out : "").trim().split("\x1f");
   return {
     git: {
@@ -120,6 +128,7 @@ export async function readCheckout(
       upstream: upstream ? `origin/${name}` : null,
       ahead: counts[0] ?? null,
       behind: counts[1] ?? null,
+      origin: upstream || (remotes?.ok === true && remotes.out.split("\n").includes("origin")),
       uncommitted: changed ? pathsSyncWouldCommit({ repoDir }, changed).paths.length : null,
       lastCommit: sha && time ? { sha, time, subject: subject ?? "" } : null,
     },

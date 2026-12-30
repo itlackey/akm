@@ -9,12 +9,13 @@
  * code 409).
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { contentHash } from "../../../src/commands/improve/content-hash";
 import { akmProposalAccept } from "../../../src/commands/proposal/proposal";
 import { createProposal, createRetireProposal } from "../../../src/commands/proposal/repository";
+import * as gitRun from "../../../src/core/git-run";
 import { acquireAssetMutationLease } from "../../../src/core/index-writer-lock";
 import { getDbPath } from "../../../src/core/paths";
 import { openStateDatabase } from "../../../src/storage/state-db";
@@ -320,6 +321,35 @@ describe("proposal writes", () => {
     };
     expect(await own(suggested)).toBe(false);
     expect(await own(proposalId)).toBe(true);
+  });
+
+  test("a pending change is shown without a git process, and its accept still asks git about the file", async () => {
+    await seed();
+    const edit = propose("knowledge/notes", NOTES_REWRITE);
+    const added = propose("lessons/rg");
+    const runGit = spyOn(gitRun, "runGit");
+    try {
+      const detail = await out(proposals.get({ id: edit }));
+      expect(detail.diff.before).toBe(NOTES);
+      expect(detail.proposal.stale).toBe(false);
+      expect((await out(proposals.get({ id: added }))).diff.isNew).toBe(true);
+      expect((await out(proposals.list({ status: "pending" }))).totalCount).toBe(2);
+      expect(runGit.mock.calls.map(([args]) => args)).toEqual([]);
+      await proposals.accept({ id: edit });
+      expect(runGit.mock.calls.some(([args]) => args.includes("check-ignore"))).toBe(true);
+    } finally {
+      runGit.mockRestore();
+    }
+  });
+
+  test("the frontmatter of an asset a change adds or archives comes with it; a change of one has two texts and none", async () => {
+    await seed();
+    const { diff } = await out(proposals.get({ id: propose("lessons/rg") }));
+    expect(diff.document.entries.map((entry: Json) => entry.key)).toEqual(
+      expect.arrayContaining(["description", "when_to_use"]),
+    );
+    expect(diff.after.slice(diff.document.bodyStart).trim()).toBe("Prefer rg over grep.");
+    expect((await out(proposals.get({ id: propose("knowledge/notes", NOTES_REWRITE) }))).diff.document).toBeNull();
   });
 
   test("a pending proposal says that it is stale exactly when its accept would refuse it", async () => {

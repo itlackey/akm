@@ -5,7 +5,7 @@
 import path from "node:path";
 import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { readAsset } from "../../core/assets/read";
-import { type AssetAddress, writeAssets } from "../../core/assets/write";
+import { type AssetAddress, resolveAddressSafe, writeAssets } from "../../core/assets/write";
 import { stateBundleId } from "../../core/bundle-at-dir";
 import type { AkmConfig } from "../../core/config/config";
 import { UsageError } from "../../core/errors";
@@ -36,7 +36,6 @@ import {
   type PromoteResult,
   readFreshProposalTarget,
   requireAcceptedTarget,
-  resolveAddressSafe,
   resolveProposalWriteTarget,
   resolveRecordedProposalTarget,
 } from "./accept";
@@ -373,7 +372,7 @@ export function isStaleProposal(config: AkmConfig, proposal: Proposal): boolean 
   // An accept that was cut short goes on from its own record of the asset.
   if (proposal.status !== "pending" || proposal.retireAcceptIntent) return false;
   const target = resolveProposalWriteTarget(config, proposal);
-  const address = resolveAddressSafe(target.source, proposal.ref);
+  const address = resolveAddressSafe(target.source, proposal.ref, { asIndexed: true });
   return address?.file !== undefined && staleReason(proposal, target.source, address) !== undefined;
 }
 
