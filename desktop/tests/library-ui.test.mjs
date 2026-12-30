@@ -83,7 +83,9 @@ test("the search", async (t) => {
     await visit("/library/search");
     await expect(page.getByText(`Showing 50 of ${total} assets`)).toHaveCount(2);
     // Longer than a page waits for its answer before it opens.
-    await page.route("**/api/search?*", (route) => new Promise((go) => setTimeout(go, 400)).then(() => route.continue()));
+    await page.route("**/api/search?*", (route) =>
+      new Promise((go) => setTimeout(go, 400)).then(() => route.continue()),
+    );
     await page.getByRole("button", { name: "Show more" }).click();
     await expect(rows(page)).toHaveCount(total);
     await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(0);
