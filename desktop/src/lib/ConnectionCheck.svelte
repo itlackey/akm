@@ -38,7 +38,7 @@
     title="The check could not run"
     error={health.error}
     retry={() => health.check()}
-  />{:else if answer && !answer.reachable && !health.checking}
+  />{:else if answer && !answer.reachable}
   <pre class="original">{answer.error}</pre>{/if}
 
 <style>
@@ -51,5 +51,8 @@
   }
   .check p {
     margin: 0;
+  }
+  .original {
+    margin-block-end: var(--space-4);
   }
 </style>

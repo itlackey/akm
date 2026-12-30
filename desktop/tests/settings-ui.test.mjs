@@ -175,7 +175,7 @@ test("Configuration: a group is saved alone, the edits of the others stay, and t
   const save = page.getByRole("button", { name: "Save changes" });
   await expect(save).toHaveCount(0);
   // Not set in this config, and on in akm: the box is ticked, and nothing waits to be saved.
-  await expect(page.getByRole("checkbox", { name: "Require a reason for Not right" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Require a reason for “Not right”" })).toBeChecked();
   // One edit in one group, one in another, and a look at another section of Settings.
   await page.getByLabel("Archive undecided changes after (days)").fill("30");
   await expect(page.getByText("1 unsaved change", { exact: true }).first()).toBeVisible();
@@ -197,7 +197,7 @@ test("Configuration: a group is saved alone, the edits of the others stay, and t
   await page.getByRole("button", { name: "Discard changes" }).click();
   await expect(page.getByLabel("Archive undecided changes after (days)")).toHaveValue("");
   await expect(save).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "Require a reason for Not right" }).uncheck();
+  await page.getByRole("checkbox", { name: "Require a reason for “Not right”" }).uncheck();
   await save.click();
   await expect.poll(async () => (await configOf(server)).feedback?.requireReason).toBe(false);
   config = await configOf(server);
