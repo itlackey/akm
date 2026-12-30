@@ -29,7 +29,7 @@ import { makeBundleRef } from "../../core/asset/asset-ref";
 import { assembleAssetFromString, serializeFrontmatter } from "../../core/asset/asset-serialize";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { conceptIdFromTypeName, displayRef, parsePlacementRef } from "../../core/asset/resolve-ref";
-import { assetFinder, listAssets, requireAsset } from "../../core/assets/read";
+import { type AssetFinder, assetFinder, listAssets, requireAsset } from "../../core/assets/read";
 import { indexedPathOf } from "../../core/assets/type";
 import { bundleSourceAt } from "../../core/bundle-at-dir";
 import { isWithin } from "../../core/common";
@@ -333,11 +333,11 @@ function loadRejectedPromotionBodyHashes(stashDir: string, proposalsCtx?: Propos
  * a just-written asset), so an accepted promotion is not proposed again. The knowledge assets are the ones
  * under `knowledge/`: the type is the folder's, so listing does not open the index (a dry run leaves it alone).
  */
-export function loadExistingKnowledgeBodyHashes(targetRoot: string): Set<string> {
+export function loadExistingKnowledgeBodyHashes(targetRoot: string, find?: AssetFinder): Set<string> {
   const hashes = new Set<string>();
   const bundle = resolveConsolidationSourceOwner({}, targetRoot)?.bundle;
   if (bundle === undefined) return hashes;
-  for (const asset of listAssets({ bundle, folder: "knowledge" })) {
+  for (const asset of find?.list(bundle) ?? listAssets({ bundle, folder: "knowledge" })) {
     if (!asset.conceptId.startsWith("knowledge/")) continue;
     try {
       hashes.add(contentHash(asset.entry.content(), "body"));
@@ -540,10 +540,9 @@ export function inspectConsolidationPool(
   stashDir: string,
   warnings: string[],
   existingKnowledgeBodyHashes: Set<string> = new Set(),
-  access?: { readOnly?: boolean },
+  access: { readOnly?: boolean; find?: FindAsset } = {},
 ): ConsolidationPoolSnapshot {
-  const readOnly = access?.readOnly === true;
-  const find = assetFinder();
+  const { readOnly = false, find = assetFinder() } = access;
   /** The hash of the memory's body; undefined when it cannot be read any more. */
   const bodyHashOf = (memory: MemoryEntry): string | undefined => {
     const raw = indexedContent(memory.bundleId, memory.ref, find);
@@ -1154,7 +1153,7 @@ function loadMemoriesForSource(
   let memories: MemoryEntry[] = [];
   let db: ReturnType<typeof openExistingDatabase> | undefined;
   try {
-    db = readOnly ? openReadonlyExistingDatabase(undefined, { dryRun: true }) : openExistingDatabase();
+    db = readOnly ? openReadonlyExistingDatabase() : openExistingDatabase();
     if (!db) throw new Error("index unavailable");
     memories = getAllEntries(db, "memory")
       .filter((e) => source !== undefined && e.bundleId === source.bundleId)

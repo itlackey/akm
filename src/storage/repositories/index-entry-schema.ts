@@ -179,12 +179,7 @@ export function retiredEntryColumns(db: EntrySchemaInspectionDatabase): string[]
  * without `entries_fts`. Each serves nothing until the next `akm index`.
  */
 export function hasCurrentEntriesTable(db: EntrySchemaInspectionDatabase): boolean {
-  try {
-    const fts = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'entries_fts'").get();
-    return Boolean(fts) && missingEntryColumns(db).length === 0 && retiredEntryColumns(db).length === 0;
-  } catch {
-    return false;
-  }
+  return tableExists(db, "entries_fts") && missingEntryColumns(db).length === 0 && retiredEntryColumns(db).length === 0;
 }
 
 /** True when an FTS5 table's DDL declares the contentless layout this release writes. */

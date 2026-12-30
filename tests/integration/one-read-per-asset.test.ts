@@ -4,17 +4,22 @@
 
 /**
  * `akm lint` reads each file once for all its checks, and a command that lists one type neither walks the rest of the
- * bundle nor asks the index about each asset on its own. What is counted is the reads, never the time taken.
+ * bundle nor asks the index about each asset on its own. One improve plan lists the library once and opens state.db
+ * once. What is counted is the reads, never the time taken.
  */
 
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { akmImprove } from "../../src/commands/improve/improve";
 import { akmLint } from "../../src/commands/lint";
+import { listProposals } from "../../src/commands/proposal/repository";
+import { AssetBundle } from "../../src/core/assets/bundle";
 import { saveConfig } from "../../src/core/config/config";
 import { listEnvsRecursive, listSecrets } from "../../src/core/env-secret-ref";
 import { akmIndex } from "../../src/indexer/indexer";
+import { getStateDbPath, openStateDatabase } from "../../src/storage/state-db";
 import { list as listTasks } from "../../src/workspace/tasks";
 import { makeConfig } from "../_helpers/factories";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../_helpers/sandbox";
@@ -89,5 +94,74 @@ describe("what a command reads of a bundle", () => {
     } finally {
       prepare.mockRestore();
     }
+  });
+});
+
+/** How often `run` lists the whole library, reads the whole index, checks state.db's migrations, and copies state.db. */
+async function planCosts(run: () => Promise<unknown>) {
+  const list = spyOn(AssetBundle.prototype, "list");
+  const prepare = spyOn(Database.prototype, "prepare");
+  try {
+    await run();
+    const statements = prepare.mock.calls.map(([sql]) => String(sql).replace(/\s+/g, " "));
+    const count = (pattern: RegExp): number => statements.filter((sql) => pattern.test(sql)).length;
+    return {
+      libraryListings: list.mock.calls.filter(([type, folder]) => type === undefined && folder === undefined).length,
+      folderListings: list.mock.calls.flatMap(([, folder]) => folder ?? []),
+      indexReads: count(/^SELECT .*document_json FROM entries$/),
+      ledgerChecks: count(/^SELECT id FROM schema_migrations/),
+      copies: count(/^VACUUM INTO/),
+    };
+  } finally {
+    list.mockRestore();
+    prepare.mockRestore();
+  }
+}
+
+describe("what one improve plan reads", () => {
+  beforeEach(() =>
+    saveConfig({
+      ...makeConfig(storage.stashDir),
+      configVersion: "0.9.0",
+      semanticSearchMode: "off",
+      connections: { test: { endpoint: "https://example.test/v1/chat/completions", models: { fast: "test" } } },
+    }),
+  );
+
+  // A row filed under the bundle's directory, as before the bundle was configured, is read from a converted copy.
+  const fileRunUnderDirectory = (): void => {
+    const db = openStateDatabase(getStateDbPath());
+    db.prepare(
+      "INSERT INTO proposals (id, bundle_id, ref, status, source, created_at, updated_at, content) VALUES ('p', ?, 'memories/note-1', 'rejected', 'propose', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'x')",
+    ).run(storage.stashDir);
+    db.close();
+  };
+  const plan = (scope?: string) => planCosts(() => akmImprove({ scope, dryRun: true, stashDir: storage.stashDir }));
+
+  test("a plan over the whole library lists it once, and copies state.db once when a copy is needed", async () => {
+    openStateDatabase(getStateDbPath()).close();
+    const costs = { libraryListings: 1, folderListings: ["memories"], indexReads: 1, ledgerChecks: 1, copies: 0 };
+    expect(await plan()).toEqual(costs);
+    fileRunUnderDirectory();
+    expect(await plan()).toMatchObject({ ...costs, ledgerChecks: expect.any(Number), copies: 1 });
+  });
+
+  test("a plan for one ref lists the library once, for the memory pool and the lint counts, and never reads the whole index", async () => {
+    openStateDatabase(getStateDbPath()).close();
+    expect(await plan("knowledge/doc-3")).toEqual({
+      libraryListings: 1,
+      folderListings: [],
+      indexReads: 0,
+      ledgerChecks: 1,
+      copies: 0,
+    });
+  });
+
+  test("a filter by ref over the proposals lists no bundle", async () => {
+    fileRunUnderDirectory();
+    const costs = await planCosts(async () => {
+      for (let i = 0; i < 10; i++) listProposals(storage.stashDir, { ref: `memories/note-${i}` });
+    });
+    expect(costs).toMatchObject({ libraryListings: 0, folderListings: [], copies: 0 });
   });
 });

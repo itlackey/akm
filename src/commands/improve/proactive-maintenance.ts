@@ -16,7 +16,7 @@
 import type { AkmConfig } from "../../core/config/config";
 import type { ImproveEligibleRef } from "./improve-types";
 import { untaggedMemoriesFirst } from "./memory-enrichment";
-import { computeSalience } from "./salience";
+import { computeSalience, type UseByRef } from "./salience";
 
 const DAY_MS = 86_400_000;
 
@@ -37,8 +37,8 @@ export interface ProactiveSelectorParams {
   /** Last distill attempt (ISO) per ref; either attempt resets the maintenance clock. */
   lastDistillTs: Map<string, string>;
   retrievalCounts: Map<string, number>;
-  /** Most recent retrieval (ms) per ref; absent means long ago. */
-  lastUseMs?: Map<string, number>;
+  /** The most recent retrieval per ref; absent means long ago. */
+  useByRef?: UseByRef;
   sizeBytesOf?: (ref: ImproveEligibleRef) => number | undefined;
   /** With `experimental.memoryEnrichment` on, untagged memories are planned before every other due ref. */
   config?: AkmConfig;
@@ -104,7 +104,7 @@ export function selectProactiveMaintenanceRefs(params: ProactiveSelectorParams):
       ref,
       type,
       retrievalFreq,
-      lastUseMs: params.lastUseMs?.get(ref) ?? 0,
+      lastUseMs: params.useByRef?.get(ref)?.lastUseMs,
       sizeBytes,
       now,
     }).rankScore;

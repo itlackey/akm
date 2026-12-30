@@ -431,8 +431,9 @@ holds it. `lookupAsset` is `qualifyRef` and `findAsset` in one read.
 `assetFinder(held?)` returns a `findAsset` for a pass that looks many refs up
 (`akm improve`'s planning, `akm bundle rename`'s report): it lists each bundle
 once, when a ref first names it, and reads through the adapter only what the
-listing does not hold. An asset keeps the content first asked for, so a finder
-serves one pass over files nothing writes meanwhile. `listAssets({ bundle?, type?, folder? })` returns one asset per concept
+listing does not hold; its `list(bundle)` gives that same listing. An asset keeps
+the content first asked for, so a finder serves the passes over files nothing
+writes meanwhile. `listAssets({ bundle?, type?, folder? })` returns one asset per concept
 as each bundle's adapter lists it, in bundle order and then by concept id; with
 `folder` it walks only that folder of a bundle. For a reader that
 shows what the index holds, `lookupAsset` with `asIndexed` does not ask git again whether

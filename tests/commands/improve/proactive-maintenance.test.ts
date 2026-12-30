@@ -266,8 +266,8 @@ describe("selectProactiveMaintenanceRefs — rankScore pinning regression", () =
         ["memories/hot", 200], // heavy usage
         ["memories/cold", 0], //  never retrieved
       ]);
-      const lastUseMs = new Map([
-        ["memories/hot", NOW - 1 * DAY], // used yesterday
+      const useByRef = new Map([
+        ["memories/hot", { utility: 0, lastUseMs: NOW - 1 * DAY }], // used yesterday
         // memories/cold absent => treated as never retrieved (0)
       ]);
 
@@ -276,7 +276,7 @@ describe("selectProactiveMaintenanceRefs — rankScore pinning regression", () =
         lastReflectTs: new Map(), // both never reflected => both DUE
         lastDistillTs: new Map(),
         retrievalCounts,
-        lastUseMs,
+        useByRef,
         sizeBytesOf: () => SIZE_BYTES,
         now: NOW,
       });
@@ -337,8 +337,8 @@ describe("selectProactiveMaintenanceRefs — rankScore pinning regression", () =
         ["memories/hot-x", 200],
         ["skills/cold-x", 0],
       ]);
-      const lastUseMs = new Map([
-        ["memories/hot-x", NOW - 1 * DAY],
+      const useByRef = new Map([
+        ["memories/hot-x", { utility: 0, lastUseMs: NOW - 1 * DAY }],
         // skills/cold-x absent => treated as never retrieved
       ]);
 
@@ -347,7 +347,7 @@ describe("selectProactiveMaintenanceRefs — rankScore pinning regression", () =
         lastReflectTs: new Map(), // both DUE
         lastDistillTs: new Map(),
         retrievalCounts,
-        lastUseMs,
+        useByRef,
         sizeBytesOf: () => SIZE_BYTES,
         now: NOW,
       });

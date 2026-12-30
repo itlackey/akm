@@ -72,7 +72,7 @@ import { getDataDir } from "../core/paths";
 import { warnOnce } from "../core/warn";
 import { pkgVersion } from "../version";
 import { type Database, openDatabase, type SqlValue } from "./database";
-import { openManagedDatabase, withManagedDb } from "./managed-db";
+import { openForReading, openManagedDatabase, withManagedDb } from "./managed-db";
 import {
   assertMigrationLedger,
   type Migration,
@@ -80,7 +80,7 @@ import {
   migrationLedgerExists,
   runMigrations,
 } from "./sqlite-migrations";
-import { applyReadonlyPragmas, refuseWrites } from "./sqlite-pragmas";
+import { applyReadonlyPragmas } from "./sqlite-pragmas";
 import { convertPathBundleIds, pathBundleMoves } from "./state/bundle-id-conversion";
 import { STATE_MIGRATIONS } from "./state/migrations";
 
@@ -244,17 +244,16 @@ export function openStateDatabaseWithReport(
 }
 
 /**
- * state.db for a read that must not change it (a dry run, a read-only listing), as the next writing open would leave
- * it: the file itself, through a handle that refuses writes ({@link refuseWrites}), unless that open has a change to
- * make first (a dry run is the first command after an upgrade). Then the change is made in a temporary copy, so the
- * repositories read the columns they are written for; closing the handle removes the copy. Undefined when there is no
- * state.db.
+ * state.db for a read that may not write (a dry run, `akm doctor --read-only`), as the next writing open would leave it:
+ * the file itself ({@link openForReading}), unless that open has a change to make first, a pending migration or a row
+ * filed under the directory of a bundle that is configured by now. Then the change is made in a temporary copy, so the
+ * repositories read the columns and bundle names they are written for; closing the handle removes the copy, so a run
+ * opens state.db once and passes the handle on. Undefined when there is no state.db.
  */
 export function openStateForReading(dbPath: string = getStateDbPath()): Database | undefined {
   if (!fs.statSync(dbPath, { throwIfNoEntry: false })) return undefined;
-  const db = openDatabase(dbPath, { create: false });
-  applyReadonlyPragmas(db);
-  if (!changesOnOpen(db, dbPath)) return refuseWrites(db);
+  const db = openForReading(dbPath);
+  if (!changesOnOpen(db, dbPath)) return db;
   try {
     return openMigratedCopy(db);
   } finally {
@@ -262,7 +261,7 @@ export function openStateForReading(dbPath: string = getStateDbPath()): Database
   }
 }
 
-/** Whether a writing open changes the file: a migration is pending, or a row's directory has a bundle by now. */
+/** Whether a writing open changes the file first: a migration is pending, or a row's directory has a bundle by now. */
 function changesOnOpen(db: Database, dbPath: string): boolean {
   try {
     return pendingMigrations(db, dbPath).length > 0 || pathBundleMoves(db).length > 0;
@@ -285,7 +284,9 @@ function openMigratedCopy(source: Database): Database {
   };
   process.once("exit", discard);
   try {
-    // One consistent file, committed WAL content included, whoever else is writing.
+    // One consistent file, committed WAL content included, whoever else is writing. It only reads `source`, but SQLite
+    // counts it as a write.
+    source.exec("PRAGMA query_only = OFF");
     source.prepare("VACUUM INTO ?").run(file);
     const copy = openDatabase(file);
     close = copy.close.bind(copy);
@@ -322,20 +323,24 @@ function pendingMigrations(db: Database, dbPath: string): string[] {
 }
 
 /**
- * Run `fn` against state.db opened read-only, or return `fallback` when it
- * does not exist or is behind on migrations. Health reports that state;
- * observational readers must not create or migrate it. It reads the file as it
- * is, without a copy: a row still filed under a directory is re-filed under its
- * bundle by the next open that writes ({@link convertPathBundleIds}).
+ * Run `fn` against state.db through a handle that refuses writes, or return
+ * `fallback` when it does not exist or is behind on migrations: Health reports
+ * that state, and observational readers must not create or migrate it. Rows
+ * filed under a directory a bundle is configured at by now are first re-filed
+ * under the bundle, once and for good: one open that writes, as any command's.
  */
 export function withReadonlyStateDb<T>(fn: (db: Database) => T, fallback: T): T {
   const dbPath = getStateDbPath();
   try {
     if (!fs.existsSync(dbPath)) return fallback;
-    const db = openDatabase(dbPath, { readonly: true, create: false });
+    let db = openForReading(dbPath);
     try {
-      applyReadonlyPragmas(db);
       if (pendingMigrations(db, dbPath).length > 0) return fallback;
+      if (pathBundleMoves(db).length > 0) {
+        db.close();
+        openStateDatabase(dbPath).close();
+        db = openForReading(dbPath);
+      }
       return fn(db);
     } finally {
       db.close();

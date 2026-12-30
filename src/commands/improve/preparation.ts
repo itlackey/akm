@@ -17,7 +17,8 @@
  */
 
 import fs from "node:fs";
-import { stateBundleId } from "../../core/bundle-at-dir";
+import type { AssetFinder } from "../../core/assets/read";
+import { bundleAt, stateBundleId } from "../../core/bundle-at-dir";
 import { daysToMs } from "../../core/common";
 import type { ImproveProfileConfig } from "../../core/config/config";
 import { loadConfig } from "../../core/config/config";
@@ -49,7 +50,7 @@ import {
 } from "./consolidate";
 import { computeSafeChunkSize, DEFAULT_CONTEXT_LENGTH_TOKENS } from "./consolidate/chunking";
 import { contentHash } from "./content-hash";
-import { buildUtilityMap, dedupeRefs, findAssetFilePath, isDistillCandidateRef, withIndexDb } from "./eligibility";
+import { dedupeRefs, findAssetFilePath, isDistillCandidateRef, withIndexDb } from "./eligibility";
 import { akmExtract, countNewExtractCandidates, type ResolvedExtractPlan } from "./extract";
 import { computeValenceScore } from "./feedback-valence";
 import type {
@@ -67,7 +68,7 @@ import type {
   ImproveExecutionPlan,
   ImprovePlanGate,
 } from "./improve-types";
-import { assetInStash, plannedAsset, plannedAssetFinder } from "./indexed-asset";
+import { assetInStash, plannedAsset, plannedAssetFinder, stashFinder } from "./indexed-asset";
 import {
   isLedgerBlocked,
   type LedgerSnapshot,
@@ -92,10 +93,11 @@ import { isInRetrievalScope, loadRetrievalScope } from "./retrieval-scope";
 import {
   computeSalience,
   getAssetSalience,
-  getLastUseMsByRef,
+  getUseByRef,
   isContentEncodingRow,
   SALIENCE_NO_OP_DAMPEN_FACTOR,
   SALIENCE_NO_OP_DAMPEN_THRESHOLD,
+  type UseByRef,
   upsertAssetSalience,
 } from "./salience";
 import { attributeStage, errMessage } from "./stage";
@@ -170,32 +172,25 @@ export function pushRecentError(recentErrors: Record<string, string[]>, originat
  * and the ledger delta (every memory judged recently and unchanged since
  * means nothing to do).
  */
-function planConsolidationPass(args: {
-  options: AkmImproveOptions;
-  primaryStashDir?: string;
-  improveProfile?: ImproveProfileConfig;
-  resolvedPlan: ResolvedImprovePlan;
-  eventsCtx?: EventsContext;
-  existingKnowledgeBodyHashes?: Set<string>;
-}): {
-  plan: ImproveExecutionPlan["consolidation"];
-} {
-  const { options, primaryStashDir, resolvedPlan } = args;
-  const processConfig = args.improveProfile?.processes?.consolidate;
+function planConsolidationPass(
+  args: ImprovePreparationStageArgs,
+  find: AssetFinder,
+  existingKnowledgeBodyHashes?: Set<string>,
+): ImproveExecutionPlan["consolidation"] {
+  const { options, primaryStashDir, resolvedPlan, eventsCtx } = args;
+  const processConfig = args.improveProfile.processes?.consolidate;
   const pool: Pick<ConsolidationPoolSnapshot, "poolSize" | "candidatePoolSize" | "judgedUnchanged"> = primaryStashDir
     ? inspectConsolidationPool(
         {
           config: options.config,
-          stashDir: options.stashDir,
           writeTarget: options.writeTarget,
-          target: options.target,
           limit: processConfig?.limit,
-          maxChunkSize: processConfig?.maxChunkSize,
+          proposalsCtx: eventsCtx,
         },
         primaryStashDir,
         [],
-        args.existingKnowledgeBodyHashes ?? loadExistingKnowledgeBodyHashes(primaryStashDir),
-        { readOnly: args.eventsCtx?.readOnly === true },
+        existingKnowledgeBodyHashes,
+        { readOnly: eventsCtx?.readOnly === true, find },
       )
     : { poolSize: 0, candidatePoolSize: 0, judgedUnchanged: 0 };
   const consolidateRunner = resolvedPlan.processes.consolidate.runner;
@@ -210,52 +205,52 @@ function planConsolidationPass(args: {
   const wouldRun = profilePassed && deltaPassed && pool.candidatePoolSize > 0;
   const unchanged = "every memory was judged recently and is unchanged since";
   return {
-    plan: {
-      configured: pickDefined(processConfig, CONSOLIDATION_CONFIG_KEYS),
-      effective: {
-        enabled: profilePassed,
-        ...(processConfig?.limit !== undefined ? { limit: processConfig.limit } : {}),
-        chunkSize,
-      },
-      poolSize: pool.poolSize,
-      candidatePoolSize: pool.candidatePoolSize,
-      gates: {
-        profile: {
-          passed: profilePassed,
-          reason: profilePassed ? "consolidation enabled" : "disabled by improve profile",
-        },
-        delta: {
-          passed: deltaPassed,
-          reason: !deltaPassed
-            ? unchanged
-            : pool.judgedUnchanged > 0
-              ? `${pool.judgedUnchanged} recently judged, unchanged memories skipped`
-              : "no memory was judged recently",
-        },
-      },
-      wouldRun,
-      reason: !profilePassed
-        ? "disabled by improve profile"
-        : !deltaPassed
-          ? unchanged
-          : pool.candidatePoolSize === 0
-            ? "candidate pool is empty after narrowing"
-            : "all consolidation gates pass",
-      estimatedChunks: wouldRun ? Math.ceil(pool.candidatePoolSize / chunkSize) : 0,
+    configured: pickDefined(processConfig, CONSOLIDATION_CONFIG_KEYS),
+    effective: {
+      enabled: profilePassed,
+      ...(processConfig?.limit !== undefined ? { limit: processConfig.limit } : {}),
+      chunkSize,
     },
+    poolSize: pool.poolSize,
+    candidatePoolSize: pool.candidatePoolSize,
+    gates: {
+      profile: {
+        passed: profilePassed,
+        reason: profilePassed ? "consolidation enabled" : "disabled by improve profile",
+      },
+      delta: {
+        passed: deltaPassed,
+        reason: !deltaPassed
+          ? unchanged
+          : pool.judgedUnchanged > 0
+            ? `${pool.judgedUnchanged} recently judged, unchanged memories skipped`
+            : "no memory was judged recently",
+      },
+    },
+    wouldRun,
+    reason: !profilePassed
+      ? "disabled by improve profile"
+      : !deltaPassed
+        ? unchanged
+        : pool.candidatePoolSize === 0
+          ? "candidate pool is empty after narrowing"
+          : "all consolidation gates pass",
+    estimatedChunks: wouldRun ? Math.ceil(pool.candidatePoolSize / chunkSize) : 0,
   };
 }
 
-async function runConsolidationPass(args: ImprovePreparationStageArgs): Promise<ConsolidationPassResult> {
-  const { options, primaryStashDir, improveProfile, resolvedPlan, eventsCtx } = args;
-  // Walked once and shared with the live pass.
-  const existingKnowledgeBodyHashes = primaryStashDir ? loadExistingKnowledgeBodyHashes(primaryStashDir) : undefined;
-  const planned = planConsolidationPass({ ...args, existingKnowledgeBodyHashes });
-  const processConfig = improveProfile?.processes?.consolidate;
+async function runConsolidationPass(
+  args: ImprovePreparationStageArgs,
+  find: AssetFinder,
+  existingKnowledgeBodyHashes?: Set<string>,
+): Promise<ConsolidationPassResult> {
+  const { options, improveProfile, resolvedPlan, eventsCtx } = args;
+  const plan = planConsolidationPass(args, find, existingKnowledgeBodyHashes);
+  const processConfig = improveProfile.processes?.consolidate;
   let consolidation: ConsolidateResult = makeConsolidateResult({ target: "", durationMs: 0 });
-  if (!planned.plan.gates.profile.passed) {
+  if (!plan.gates.profile.passed) {
     info("[improve] consolidation skipped (disabled by improve profile)");
-  } else if (!planned.plan.gates.delta.passed) {
+  } else if (!plan.gates.delta.passed) {
     recordImproveSkip(eventsCtx, "memories/_consolidation", { reason: "consolidation_no_memory_updates" });
     info("[improve] consolidation skipped (every memory was judged recently and is unchanged)");
   } else {
@@ -274,11 +269,11 @@ async function runConsolidationPass(args: ImprovePreparationStageArgs): Promise<
         maxChunkSize: processConfig?.maxChunkSize,
         signal: args.budgetSignal,
         // Its read-only proposal lookups go through the run's own state.db handle.
-        ...(eventsCtx?.db ? { proposalsCtx: { db: eventsCtx.db } } : {}),
+        proposalsCtx: eventsCtx,
       }),
     );
   }
-  return { consolidation, plan: planned.plan };
+  return { consolidation, plan };
 }
 
 // ── Session extraction ───────────────────────────────────────────────────────
@@ -417,6 +412,7 @@ export async function runValidationAndRepairPass(args: {
   resolvedPlan: ResolvedImprovePlan;
   repairValidationFailures: boolean;
   schemaRepairFn?: typeof runSchemaRepairPass;
+  find?: AssetFinder;
 }): Promise<{
   validationFailures: Array<{ ref: string; reason: string }>;
   validationFailureRefs: Set<string>;
@@ -435,7 +431,7 @@ export async function runValidationAndRepairPass(args: {
     }
   };
   const validationFailures: Array<{ ref: string; reason: string }> = [];
-  const find = plannedAssetFinder(options.stashDir);
+  const find = plannedAssetFinder(options.stashDir, args.find);
   for (const candidate of postCleanupRefs) {
     const reason = validate(candidate, find(candidate));
     if (reason) validationFailures.push({ ref: candidate.ref, reason });
@@ -507,6 +503,9 @@ export async function runImprovePreparationStage(args: ImprovePreparationStageAr
   const actions: ImproveActionResult[] = [];
   const cleanupWarnings: string[] = [...(args.initialCleanupWarnings ?? [])];
   const memoryIndexHealth = assessMemoryIndex(primaryStashDir, cleanupWarnings);
+  // The library is listed once for the passes that follow each other with nothing written in between.
+  let find = stashFinder(options.stashDir);
+  const knowledge = primaryStashDir ? loadExistingKnowledgeBodyHashes(primaryStashDir, find) : undefined;
 
   // Consolidation precedes extract, so it only judges memories from earlier runs.
   const consolidationPass: ConsolidationPassResult = planOnly
@@ -517,9 +516,9 @@ export async function runImprovePreparationStage(args: ImprovePreparationStageAr
           target: options.target ?? options.stashDir ?? "",
           durationMs: 0,
         }),
-        plan: planConsolidationPass(args).plan,
+        plan: planConsolidationPass(args, find, knowledge),
       }
-    : await runConsolidationPass(args);
+    : await runConsolidationPass(args, find, knowledge);
   const extractPlan = await inspectExtractPass(args, planOnly);
   const extractPass = planOnly ? { warnings: [] } : await runSessionExtractPass(args, extractPlan);
   cleanupWarnings.push(...extractPass.warnings);
@@ -544,13 +543,14 @@ export async function runImprovePreparationStage(args: ImprovePreparationStageAr
   let appliedCleanup: ReturnType<typeof applyMemoryCleanup> | undefined;
   if (persist) {
     try {
-      appliedCleanup =
-        primaryStashDir && memoryCleanupPlan && allowCleanup
-          ? applyMemoryCleanup(primaryStashDir, memoryCleanupPlan)
-          : undefined;
+      if (primaryStashDir && memoryCleanupPlan && allowCleanup) {
+        appliedCleanup = applyMemoryCleanup(primaryStashDir, memoryCleanupPlan);
+      }
     } catch (err) {
       cleanupWarnings.push(`applyMemoryCleanup failed: ${errMessage(err)}`);
     }
+    // The run has waited for models by now, and may have archived memories.
+    find = stashFinder(options.stashDir);
   }
   const cleanup = planOnly
     ? projectMemoryCleanup({
@@ -598,18 +598,22 @@ export async function runImprovePreparationStage(args: ImprovePreparationStageAr
     resolvedPlan,
     repairValidationFailures:
       persist && resolvedPlan.processes.validation.enabled && options.repairValidationFailures !== false,
+    find,
   });
+  // Fewer refs failing than were found failing: a repair changed the library.
+  if (validationFailureRefs.size < validationFailures.length) find = stashFinder(options.stashDir);
 
   let lintSummary: { fixed: number; flagged: number } | undefined;
   if (primaryStashDir) {
     try {
-      const lintResult = await akmLint({
+      const { summary } = await akmLint({
         fix: false,
         dir: primaryStashDir,
         // The moves are read through the run's own connection: a dry run's refuses writes.
         readMoves: () => readEvents({ type: "moved" }, eventsCtx).events,
+        assets: find.list(bundleAt(primaryStashDir)),
       });
-      lintSummary = { fixed: lintResult.summary.fixed, flagged: lintResult.summary.flagged };
+      lintSummary = { fixed: summary.fixed, flagged: summary.flagged };
     } catch {
       // lint never blocks improve
     }
@@ -621,7 +625,7 @@ export async function runImprovePreparationStage(args: ImprovePreparationStageAr
     pushRecentError(recentErrors, "schema-repair", repair.error ?? `schema repair error: ${repair.reason}`);
   }
 
-  const selection = await selectLoopCandidates(args, postCleanupRefs, validationFailureRefs, actions, persist);
+  const selection = selectLoopCandidates(args, postCleanupRefs, validationFailureRefs, actions, persist, find);
   return {
     actions,
     cleanupWarnings,
@@ -830,6 +834,7 @@ export function partitionBySignalDelta(args: {
   postCleanupRefs: ImproveEligibleRef[];
   validationFailureRefs: Set<string>;
   snapshot: Pick<SignalDeltaSnapshot, "latestFeedbackTs" | "latestNegativeTs" | "ledger" | "nowIso">;
+  find?: AssetFinder;
 }): {
   distillCooledRefs: Set<string>;
   preCooldownCount: number;
@@ -855,7 +860,7 @@ export function partitionBySignalDelta(args: {
     noFeedbackPool: [] as ImproveEligibleRef[],
     fullySkippedCount: 0,
   };
-  const find = plannedAssetFinder(args.options.stashDir);
+  const find = plannedAssetFinder(args.options.stashDir, args.find);
   for (const r of postCleanupRefs) {
     if (validationFailureRefs.has(r.ref)) continue;
     if (args.scope.mode === "ref") {
@@ -887,12 +892,13 @@ export function partitionBySignalDelta(args: {
  * `--require-feedback-signal`), lane attribution, salience, the no-op-dampened
  * ranking, the disk check and the limit.
  */
-async function selectLoopCandidates(
+function selectLoopCandidates(
   args: ImprovePreparationStageArgs,
   postCleanupRefs: ImproveEligibleRef[],
   validationFailureRefs: Set<string>,
   actions: ImproveActionResult[],
   persist: boolean,
+  find: AssetFinder,
 ) {
   const { scope, options, primaryStashDir, eventsCtx } = args;
   const snapshot = buildSnapshotManifest({
@@ -902,7 +908,7 @@ async function selectLoopCandidates(
     stashDir: primaryStashDir ?? options.stashDir,
     readOnly: !persist,
   });
-  const partition = partitionBySignalDelta({ scope, options, postCleanupRefs, validationFailureRefs, snapshot });
+  const partition = partitionBySignalDelta({ scope, options, postCleanupRefs, validationFailureRefs, snapshot, find });
   const processableRefs = [...partition.eligibleRefs, ...partition.distillOnlyRefs];
   const signalFiltered = processableRefs.filter((c) => snapshot.feedback.get(c.ref)?.hasSignal === true);
   const signalBearingSet = new Set(signalFiltered.map((r) => r.ref));
@@ -924,7 +930,7 @@ async function selectLoopCandidates(
   const noFeedbackCandidates = noFeedbackPool.filter((r) => !unscoped.has(r.ref));
   // Only a ref the proactive lane may not pick is charged to the retrieval gate.
   const outOfScope = new Set(noFeedbackPool.filter((r) => unscoped.has(r.ref)).map((r) => r.ref));
-  const retrieval = fetchRetrievalSignals(options, signalFiltered, noFeedbackCandidates, eventsCtx, persist);
+  const retrieval = fetchRetrievalSignals(options, [...signalFiltered, ...noFeedbackCandidates], eventsCtx, persist);
   const proactive = allowFallbacks
     ? selectProactiveMaintenanceLane(args, noFeedbackCandidates, snapshot, retrieval, persist)
     : { proactiveRefs: [] as ImproveEligibleRef[] };
@@ -941,7 +947,7 @@ async function selectLoopCandidates(
   if (scope.mode === "ref") for (const r of processableRefs) sourceByRef.set(r.ref, "scope");
   for (const r of mergedRefs) r.eligibilitySource = sourceByRef.get(r.ref) ?? "unknown";
 
-  const salienceMap = scoreSalience(args, mergedRefs, snapshot.feedback, retrieval.retrievalCounts, persist);
+  const salienceMap = scoreSalience(args, mergedRefs, snapshot.feedback, retrieval, persist);
 
   // Rank by salience; a ref skipped as a no-op repeatedly sorts lower (its stored rank is untouched).
   const noOps = new Map<string, number>();
@@ -956,7 +962,10 @@ async function selectLoopCandidates(
     (a, b) => effectiveScore(b.ref) - effectiveScore(a.ref) || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0),
   );
   const coverageGaps = withRunState(eventsCtx, persist, (db) => listZeroResultSearchQueries(db)) ?? [];
-  const { actionableRefs, missing } = await dropRefsMissingOnDisk(sorted, options, eventsCtx, persist);
+  const actionableRefs = sorted.filter(plannedAssetFinder(options.stashDir, find));
+  const held = new Set(actionableRefs);
+  const missing = sorted.filter((candidate) => !held.has(candidate)).map((candidate) => candidate.ref);
+  if (persist && missing.length > 0) recordMissingOnDisk(eventsCtx, missing);
   const selection = selectEffectiveImproveRefs({
     rankedRefs: actionableRefs,
     distillOnlyRefs: partition.distillOnlyRefs,
@@ -1039,15 +1048,19 @@ async function selectLoopCandidates(
   };
 }
 
-/** Retrieval counts for every candidate, and last-use times for the zero-feedback pool. */
+/** How often, and when last, each candidate was retrieved. */
+interface RetrievalSignals {
+  retrievalCounts: Map<string, number>;
+  useByRef: UseByRef;
+}
+
 function fetchRetrievalSignals(
   options: AkmImproveOptions,
-  signalFiltered: ImproveEligibleRef[],
-  noFeedbackCandidates: ImproveEligibleRef[],
+  candidates: ImproveEligibleRef[],
   eventsCtx: EventsContext | undefined,
   persist: boolean,
-): { retrievalCounts: Map<string, number>; lastUseMs: Map<string, number> } {
-  const out = { retrievalCounts: new Map<string, number>(), lastUseMs: new Map<string, number>() };
+): RetrievalSignals {
+  const out: RetrievalSignals = { retrievalCounts: new Map(), useByRef: new Map() };
   withIndexDb(!persist, (indexDb) => {
     // usage_events live in state.db, entries in index.db.
     withRunState(eventsCtx, persist, (stateDb) => {
@@ -1056,10 +1069,10 @@ function fetchRetrievalSignals(
           "Warning: show events not yet in usage_events — the retrieval scope will match only search-retrieved assets.",
         );
       }
-      const refs = [...new Set([...signalFiltered, ...noFeedbackCandidates].map((r) => r.ref))];
+      const refs = [...new Set(candidates.map((r) => r.ref))];
       out.retrievalCounts = getRetrievalCounts(indexDb, stateDb, refs, { sourceName: options.sourceName });
     });
-    out.lastUseMs = getLastUseMsByRef(indexDb, noFeedbackCandidates);
+    out.useByRef = getUseByRef(indexDb, candidates);
   });
   return out;
 }
@@ -1075,7 +1088,7 @@ function selectProactiveMaintenanceLane(
   args: ImprovePreparationStageArgs,
   candidates: ImproveEligibleRef[],
   snapshot: SignalDeltaSnapshot,
-  retrieval: { retrievalCounts: Map<string, number>; lastUseMs: Map<string, number> },
+  retrieval: RetrievalSignals,
   persist: boolean,
 ): {
   proactiveRefs: ImproveEligibleRef[];
@@ -1091,8 +1104,7 @@ function selectProactiveMaintenanceLane(
     candidates,
     lastReflectTs: snapshot.lastReflectAttemptAt,
     lastDistillTs: snapshot.lastDistillAttemptAt,
-    retrievalCounts: retrieval.retrievalCounts,
-    lastUseMs: retrieval.lastUseMs,
+    ...retrieval,
     sizeBytesOf: (r) => fileSize(r.filePath),
     config: args.options.config ?? loadConfig(),
     dueDays,
@@ -1142,18 +1154,15 @@ function scoreSalience(
   args: ImprovePreparationStageArgs,
   mergedRefs: ImproveEligibleRef[],
   feedback: Map<string, FeedbackSignal>,
-  retrievalCounts: Map<string, number>,
+  { retrievalCounts, useByRef }: RetrievalSignals,
   persist: boolean,
 ): Map<string, Salience> {
   const { eventsCtx } = args;
-  const utilityMap = buildUtilityMap(mergedRefs, !persist);
-  const lastUseMsByRef = withIndexDb(!persist, (db) => getLastUseMsByRef(db, mergedRefs)) ?? new Map<string, number>();
   const outcomeSalience = updateOutcomeScores({
     mergedRefs,
     feedback,
     retrievalCounts,
-    lastUseMsByRef,
-    utilityMap,
+    useByRef,
     primaryStashDir: args.primaryStashDir,
     eventsCtx,
     persist,
@@ -1176,8 +1185,8 @@ function scoreSalience(
         type: r.type,
         ...(encoding !== undefined ? { encodingSalience: encoding } : {}),
         retrievalFreq: retrievalCounts.get(r.ref) ?? 0,
-        lastUseMs: lastUseMsByRef.get(r.ref),
-        utilityScore: utilityMap.get(r.ref),
+        lastUseMs: useByRef.get(r.ref)?.lastUseMs,
+        utilityScore: useByRef.get(r.ref)?.utility,
         outcomeSalience: outcomeSalience.get(r.ref),
         sizeBytes: fileSize(r.filePath),
         now,
@@ -1201,8 +1210,7 @@ function updateOutcomeScores(args: {
   mergedRefs: ImproveEligibleRef[];
   feedback: Map<string, FeedbackSignal>;
   retrievalCounts: Map<string, number>;
-  lastUseMsByRef: Map<string, number>;
-  utilityMap: Map<string, number>;
+  useByRef: UseByRef;
   primaryStashDir?: string;
   eventsCtx?: EventsContext;
   persist: boolean;
@@ -1214,11 +1222,11 @@ function updateOutcomeScores(args: {
     return {
       ref: keyOf(r),
       currentRetrievalCount: args.retrievalCounts.get(r.ref) ?? 0,
-      lastRetrievedAt: args.lastUseMsByRef.get(r.ref) ?? 0,
+      lastRetrievedAt: args.useByRef.get(r.ref)?.lastUseMs ?? 0,
       acceptedChangeCount: accepted,
       negativeFeedbackCount: fb.negative,
       valence: computeValenceScore(fb).valence,
-      utilityScore: args.utilityMap.get(r.ref),
+      utilityScore: args.useByRef.get(r.ref)?.utility,
       now,
     };
   };
@@ -1278,22 +1286,11 @@ function updateOutcomeScores(args: {
   return out;
 }
 
-/** Drop candidates whose file vanished since planning, with one aggregate event. */
-async function dropRefsMissingOnDisk(
-  sorted: ImproveEligibleRef[],
-  options: AkmImproveOptions,
-  eventsCtx: EventsContext | undefined,
-  persist: boolean,
-): Promise<{ actionableRefs: ImproveEligibleRef[]; missing: string[] }> {
-  const held = new Set(sorted.filter(plannedAssetFinder(options.stashDir)));
-  const actionableRefs = sorted.filter((candidate) => held.has(candidate));
-  const missing = sorted.filter((candidate) => !held.has(candidate)).map((candidate) => candidate.ref);
-  if (persist && missing.length > 0) {
-    recordImproveSkip(eventsCtx, undefined, {
-      reason: "asset_missing_on_disk",
-      count: missing.length,
-      refs: missing.slice(0, 50),
-    });
-  }
-  return { actionableRefs, missing };
+/** One aggregate event for the candidates whose file vanished since planning. */
+function recordMissingOnDisk(eventsCtx: EventsContext | undefined, missing: string[]): void {
+  recordImproveSkip(eventsCtx, undefined, {
+    reason: "asset_missing_on_disk",
+    count: missing.length,
+    refs: missing.slice(0, 50),
+  });
 }

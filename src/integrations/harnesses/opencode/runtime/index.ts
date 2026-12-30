@@ -27,7 +27,7 @@ import {
   tryAcquireLockSync,
 } from "../../../../core/file-lock";
 import { PORTABLE_INFERENCE_KEYS } from "../../../../core/llm-inference";
-import { openDatabase } from "../../../../storage/database";
+import { openForReading } from "../../../../storage/managed-db";
 import { resolveAkmInvocation } from "../../../../tasks/resolve-akm-bin";
 import type { AgentRuntime } from "../../../agent/runtime-port";
 import {
@@ -125,7 +125,7 @@ async function prepareDatabase(directory: string, command: ReadyCommand, opts: R
  */
 function sessionRecord(sessionId: string): Pick<AgentRunResult, "sessionId" | "usage"> & { readonly failure?: string } {
   try {
-    const db = openDatabase(akmOpencodeDatabasePath(), { readonly: true, create: false });
+    const db = openForReading(akmOpencodeDatabasePath());
     try {
       const tokens = v2SessionTokens(db, sessionId);
       if (!tokens) return {};

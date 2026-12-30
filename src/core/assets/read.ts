@@ -95,34 +95,46 @@ export function findAsset(ref: string, held?: BundleAddress): Asset | undefined 
   );
 }
 
+/** One pass's look at the library: `find(ref)` is {@link findAsset}, `find.list(bundle)` every asset of one bundle. */
+export interface AssetFinder {
+  (ref: string): Asset | undefined;
+  /** The bundle's assets in its adapter's order, from the same listing the lookups are served from. */
+  list(bundle: BundleAddress): Asset[];
+}
+
 /**
  * {@link findAsset} for a pass that looks many refs up. Each bundle a ref names is listed once, when the first is asked
  * for, and an asset is taken from that listing: reading each through its adapter starts one git process and lists one
  * folder per asset. What the listing does not hold (another spelling, an asset made since, a store's) is read as
- * `findAsset` reads it. An asset keeps the content it was first asked for, so a finder serves one pass, over files
- * nothing writes meanwhile.
+ * `findAsset` reads it. An asset keeps the content it was first asked for, so a finder serves the passes over files
+ * nothing writes meanwhile. `held` is asked for on the first lookup.
  */
-export function assetFinder(held?: BundleAddress): (ref: string) => Asset | undefined {
+export function assetFinder(held?: () => BundleAddress): AssetFinder {
   let bundles: AssetBundle[] | undefined;
+  const named = (name: string | undefined): AssetBundle[] => {
+    bundles ??= lookupBundles(held?.());
+    return bundles.filter((bundle) => name === undefined || bundle.name === name);
+  };
   const listings = new Map<AssetBundle, Map<string, Asset>>();
-  const read = (bundle: AssetBundle, conceptId: string): Asset | undefined => {
-    if (bundle.isStore) return readExact(bundle, conceptId);
-    let listing = listings.get(bundle);
-    if (!listing) {
-      listing = new Map(bundle.list().assets.map((asset) => [asset.conceptId, assetOf(bundle, asset)]));
-      listings.set(bundle, listing);
+  const listing = (bundle: AssetBundle): Map<string, Asset> => {
+    let listed = listings.get(bundle);
+    if (!listed) {
+      listed = new Map(bundle.list().assets.map((asset) => [asset.conceptId, assetOf(bundle, asset)]));
+      listings.set(bundle, listed);
     }
-    return listing.get(conceptId) ?? readExact(bundle, conceptId);
+    return listed;
   };
-  return (ref) => {
+  const read = (bundle: AssetBundle, conceptId: string): Asset | undefined =>
+    (bundle.isStore ? undefined : listing(bundle).get(conceptId)) ?? readExact(bundle, conceptId);
+  const find = (ref: string): Asset | undefined => {
     const parsed = parseBundleRef(ref);
-    bundles ??= lookupBundles(held);
-    return findIn(
-      bundles.filter((bundle) => parsed.bundle === undefined || bundle.name === parsed.bundle),
-      parsed.conceptId,
-      read,
-    );
+    return findIn(named(parsed.bundle), parsed.conceptId, read);
   };
+  const list = (bundle: BundleAddress): Asset[] => {
+    const [held = bundleFor(bundle)] = named(bundleNameOf(bundle));
+    return held.isStore ? indexedAssets(held) : [...listing(held).values()];
+  };
+  return Object.assign(find, { list });
 }
 
 /** The asset `conceptId` names in the first of `candidates` that holds it as written, else under its outdated spelling; no warning. */

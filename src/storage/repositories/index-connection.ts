@@ -20,9 +20,8 @@ import { getDbPath } from "../../core/paths";
 import { warnOnce } from "../../core/warn";
 import type { Database } from "../database";
 import { openDatabase } from "../database";
-import { openManagedDatabase } from "../managed-db";
-import { refuseWrites, SQLITE_BUSY_TIMEOUT_MS } from "../sqlite-pragmas";
-import { CANONICAL_INDEX_DB_VERSION } from "./index-entry-schema";
+import { openForReading, openManagedDatabase } from "../managed-db";
+import { CANONICAL_INDEX_DB_VERSION, tableExists } from "./index-entry-schema";
 import { ensureSchema, newerIndexLayoutError } from "./index-schema";
 
 /**
@@ -138,14 +137,9 @@ export function openExistingDatabase(dbPath?: string): Database {
  * refused, naming the upgrade ({@link newerIndexLayoutError}).
  */
 function checkIndexLayout(db: Database, resolvedPath: string): void {
-  let stored: number;
-  try {
-    const row = db.prepare("SELECT value FROM index_meta WHERE key = 'version'").get() as { value: string } | undefined;
-    if (!row) return;
-    stored = Number(row.value);
-  } catch {
-    return;
-  }
+  if (!tableExists(db, "index_meta")) return;
+  const row = db.prepare("SELECT value FROM index_meta WHERE key = 'version'").get() as { value: string } | undefined;
+  const stored = Number(row?.value);
   if (!Number.isFinite(stored) || stored === CANONICAL_INDEX_DB_VERSION) return;
   if (stored > CANONICAL_INDEX_DB_VERSION) throw newerIndexLayoutError(stored, resolvedPath);
   warnOnce(
@@ -185,34 +179,22 @@ export function openReadonlyIndexOrRefuse(dbPath: string): Database {
   return db;
 }
 
-/**
- * Open an existing index read-only for queries, without running schema
- * initialization. `dryRun`: leave no file behind ({@link refuseWrites}).
- */
+/** Open an existing index for queries ({@link openForReading}), without running schema initialization. */
 export function openReadonlyExistingDatabase(
   dbPath?: string,
-  options?: { busyTimeoutMs?: number; dryRun?: boolean },
+  options?: { busyTimeoutMs?: number },
 ): Database | undefined {
   const resolvedPath = dbPath ?? getDbPath();
   // `undefined` means "no index" — reserve it for a genuinely absent one, and
   // let an unreadable index raise instead of masquerading as absent (#791).
   assertIndexPathReadable(resolvedPath);
   if (classifyPathAccess(resolvedPath).access === "absent") return undefined;
-  const db = openDatabase(resolvedPath, { readonly: !options?.dryRun, create: false });
-  // This opener bypasses openManagedDatabase/applyStandardPragmas by design (no
-  // journal or schema work on a read-only handle), but that also left
-  // busy_timeout at SQLite's default of 0. In WAL that is harmless — readers
-  // never block — but in the DELETE/TRUNCATE modes the network-FS fallback and
-  // AKM_SQLITE_JOURNAL_MODE can select, a concurrent writer makes every read
-  // fail instantly with SQLITE_BUSY. busy_timeout is legal on a read-only
-  // connection, so apply just that one. `busyTimeoutMs` defaults to the
-  // shared 30s constant; a caller that must never sit behind another akm
-  // process's write lock for long (e.g. `akm info`) can pass a much shorter
-  // bound instead.
+  // A caller that must never sit behind another akm process's write lock for
+  // long (e.g. `akm info`) passes a shorter `busyTimeoutMs`.
+  const db = openForReading(resolvedPath, options?.busyTimeoutMs);
   try {
-    db.exec(`PRAGMA busy_timeout = ${options?.busyTimeoutMs ?? SQLITE_BUSY_TIMEOUT_MS}`);
     checkIndexLayout(db, resolvedPath);
-    return options?.dryRun ? refuseWrites(db) : db;
+    return db;
   } catch (error) {
     db.close();
     throw error;

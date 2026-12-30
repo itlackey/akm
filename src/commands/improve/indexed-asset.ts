@@ -11,7 +11,7 @@
 
 import { makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { bundleNameOf } from "../../core/assets/gate";
-import { type Asset, assetFinder, findAsset, lookupAsset } from "../../core/assets/read";
+import { type Asset, type AssetFinder, assetFinder, findAsset, lookupAsset } from "../../core/assets/read";
 import { bundleAt } from "../../core/bundle-at-dir";
 
 export type FindAsset = (ref: string) => Asset | undefined;
@@ -72,15 +72,14 @@ export function plannedAsset(planned: PlannedRef, stashDir?: string, find?: Find
   }
 }
 
+/** The finder of a run over the bundles of `stashDir`. A directory that cannot be read is each lookup's miss, as in `plannedAsset`. */
+export function stashFinder(stashDir?: string): AssetFinder {
+  return assetFinder(stashDir === undefined ? undefined : () => bundleAt(stashDir));
+}
+
 /** {@link plannedAsset} for a pass over many planned refs: it looks them up with one {@link assetFinder}. */
-export function plannedAssetFinder(stashDir?: string): FindPlanned {
-  let find: FindAsset | undefined;
-  // Made on the first lookup, so a directory that cannot be read is each lookup's miss, as in `plannedAsset`.
-  const lazy: FindAsset = (ref) => {
-    find ??= assetFinder(stashDir === undefined ? undefined : bundleAt(stashDir));
-    return find(ref);
-  };
-  return (planned) => plannedAsset(planned, stashDir, lazy);
+export function plannedAssetFinder(stashDir?: string, find: FindAsset = stashFinder(stashDir)): FindPlanned {
+  return (planned) => plannedAsset(planned, stashDir, find);
 }
 
 /** The asset `ref` names in the bundle at `stashDir` (a ref that names another bundle is not found here). */

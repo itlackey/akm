@@ -422,7 +422,7 @@ export const HEALTH_CHECKS: readonly HealthCheck[] = [
   },
   { name: "bundle-shared-path", channel: "advisory", run: () => collectBundleSharedPathCheck() },
   { name: "adapter-skipped-content", channel: "advisory", run: () => collectAdapterSkipCheck() },
-  { name: "state-unknown-bundle", channel: "advisory", run: () => collectStateUnknownBundleCheck() },
+  { name: "state-unknown-bundle", channel: "advisory", run: (ctx) => collectStateUnknownBundleCheck(ctx.stateDb) },
   {
     name: "opencode-major",
     channel: "advisory",

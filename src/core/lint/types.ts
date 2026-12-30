@@ -4,6 +4,7 @@
 
 import type { SearchSource } from "../../indexer/search/search-source";
 import type { StalePathFields } from "../asset/stale-path";
+import type { Asset } from "../assets/read";
 import type { AkmConfig } from "../config/config";
 import type { MovedRefs, ReadMoves } from "./moved-refs";
 
@@ -215,6 +216,8 @@ export interface AkmLintOptions {
    * state.db (the improve dry run's snapshot) passes it; otherwise they are read through the ordinary read-only one.
    */
   readMoves?: ReadMoves;
+  /** The bundle's assets, from a caller that has just listed them. A pass that fixes lists them itself afterwards. */
+  assets?: Asset[];
   /**
    * Also check the keyrings and vaults among the configured bundles through their adapters (a name akm cannot list, two
    * entries of one name). `akm lint` without `--dir` or a file asks; a store that cannot be reached is skipped.

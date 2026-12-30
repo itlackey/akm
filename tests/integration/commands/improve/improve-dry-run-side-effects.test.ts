@@ -316,6 +316,36 @@ describe("akm improve --dry-run writes no AKM artifacts", () => {
     TIMEOUT_MS,
   );
 
+  // Root writes whatever the modes say.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "databases akm may not write to are planned from as any others",
+    async () => {
+      const stashDir = makeTempDir("akm-dryrun-unwritable-");
+      writeMemory(stashDir, "alpha", "Remember alpha details.");
+      writeMemory(stashDir, "beta", "Remember beta details too.");
+      await withEnv({ AKM_BUNDLE_DIR: stashDir }, async () => {
+        saveConfig(dryRunConfig);
+        await akmIndex({ stashDir, full: true });
+        const planned = async () => (await akmImprove({ scope: "memory", stashDir, dryRun: true })).plan;
+        const before = await planned();
+        expect(before?.snapshot.status).toBe("ready");
+        expect(before?.candidates.rawInScope).toBe(2);
+
+        const files = fs.readdirSync(sandboxRoots.data);
+        fs.chmodSync(sandboxRoots.data, 0o555);
+        try {
+          expect(await planned()).toEqual(before);
+        } finally {
+          fs.chmodSync(sandboxRoots.data, 0o755);
+        }
+        for (const name of files) fs.chmodSync(path.join(sandboxRoots.data, name), 0o444);
+        expect(await planned()).toEqual(before);
+        expect(fs.readdirSync(sandboxRoots.data)).toEqual(files);
+      });
+    },
+    TIMEOUT_MS,
+  );
+
   test(
     "akm lint reads the recorded moves without leaving or changing any artifact",
     async () => {

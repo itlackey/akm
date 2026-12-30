@@ -5,8 +5,8 @@
 import fs from "node:fs";
 import { toErrorMessage } from "../../../core/common";
 import { warnOnce } from "../../../core/warn";
-import { type Database, openDatabase } from "../../../storage/database";
-import { applyReadonlyPragmas } from "../../../storage/sqlite-pragmas";
+import type { Database } from "../../../storage/database";
+import { openForReading } from "../../../storage/managed-db";
 import { AbstractSessionLogProvider } from "../../session-logs/provider-base";
 import type { SessionData, SessionLogHarness, SessionRef, SessionSummary } from "../../session-logs/types";
 import { akmOpencodeDatabasePath, databaseIn, opencodeDatabasePath } from "./roots";
@@ -100,11 +100,10 @@ export class OpenCodeProvider extends AbstractSessionLogProvider implements Sess
     return metas.map((meta) => this.sessionRef({ ...meta, cwd: meta.projectHint, filePath: dbPath }));
   }
 
-  /** Run `use` on the SQLite file at `dbPath`, read-only. */
+  /** Run `use` on the SQLite file at `dbPath`. It is OpenCode's: the read leaves no file beside it. */
   #withDb<T>(dbPath: string, use: (db: Database) => T): T {
-    const db = openDatabase(dbPath, { readonly: true, create: false });
+    const db = openForReading(dbPath);
     try {
-      applyReadonlyPragmas(db);
       return use(db);
     } finally {
       db.close();
