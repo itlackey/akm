@@ -97,6 +97,8 @@
    * that was here before, so it accepts nothing. A slower pair is told by its click count.
    */
   let arriving = $derived.by(() => (void openId, untrack(() => busy)));
+  /** Another page is on its way, another change for one: this one is still drawn, and no longer decided about. */
+  const leaving = $derived(!!navigating.to);
   /** The decision a dialog asks about, for the open change or for the selected ones. */
   let asking = $derived.by(
     (): { action: Decision; targets: ReviewProposal[]; many: boolean } | null => (void openId, null),
@@ -238,7 +240,7 @@
   /** What the reviewer asked for: done at once where the toast can undo it, asked about first where it cannot. */
   function begin(action: Decision, many = false) {
     const targets = many ? rows.filter((p) => selected.includes(p.id)) : detail ? [detail.proposal] : [];
-    if (busy || !targets.length || (action === "accept" && !many && (arriving || stale))) return;
+    if (busy || leaving || !targets.length || (action === "accept" && !many && (arriving || stale))) return;
     failure = null;
     if (!many && (action === "reopen" || (action === "accept" && undoable))) {
       void decideNow(action, targets[0]!);
@@ -276,7 +278,7 @@
   /** The lists a decision changes, held before it: it can end after the page was left. */
   const heldLists = () => [...new Set([queue, pending])];
   /** The change is still the open one, so what follows its decision happens here. */
-  const isOpen = (proposal: string) => !destroyed && openId === proposal && !navigating.to;
+  const isOpen = (proposal: string) => !destroyed && openId === proposal && !leaving;
   /** Opens what follows a decision: in the address where that names the change, else beside the list. */
   async function goOn(next: string) {
     chosen = next;
@@ -322,7 +324,7 @@
     const order = rows.map((p) => p.id);
     const [lists, was, wasListed] = [heldLists(), openId, listed];
     const payload = action === "reject" ? { reason: rejectionReason(choice, details) } : {};
-    const isHere = () => !destroyed && listed === wasListed && !navigating.to;
+    const isHere = () => !destroyed && listed === wasListed && !leaving;
     let receipt;
     try {
       receipt = await apiPost(`/proposals/${action}`, { ids, ...payload });
@@ -518,24 +520,24 @@
       type="button"
       class="btn-delete"
       aria-keyshortcuts={shortcuts ? "r" : undefined}
-      aria-disabled={busy || !detail}
+      aria-disabled={busy || leaving || !detail}
       onclick={() => begin("reject")}>Reject change{@render hint("R")}</button
     ><button
       type="button"
       aria-keyshortcuts={shortcuts ? "a" : undefined}
-      aria-disabled={busy || !detail || arriving || stale}
+      aria-disabled={busy || leaving || !detail || arriving || stale}
       aria-describedby={stale ? "out-of-date" : undefined}
       aria-busy={busy}
       onclick={(event) => event.detail < 2 && begin("accept")}>Accept change{@render hint("A")}</button
     >{:else if current?.status === "rejected"}<button
       type="button"
       class="btn-secondary"
-      aria-disabled={busy || !detail}
+      aria-disabled={busy || leaving || !detail}
       onclick={() => begin("reopen")}>Reopen change</button
     >{:else if current?.status === "accepted" && current.revertable}<button
       type="button"
       class="btn-secondary"
-      aria-disabled={busy || !detail}
+      aria-disabled={busy || leaving || !detail}
       onclick={() => begin("revert")}>Revert change</button
     >{/if}
 {/snippet}

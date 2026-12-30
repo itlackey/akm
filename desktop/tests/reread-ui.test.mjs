@@ -249,6 +249,37 @@ test("a cold start of Home and of Review reads the list of what waits once", asy
   }
 });
 
+test("Review: while another change is on its way, nothing is decided about the one before it", async (t) => {
+  const page = await visit(t, "/projects");
+  const list = await page.request.get(`${server.origin}/api/proposals?status=pending`);
+  const { proposals } = (await list.json()).data;
+  const idFor = (ref) => proposals.find((one) => one.ref.endsWith(ref)).id;
+  // Its text is late, also when the page reads it ahead, so the click on it has to wait.
+  const release = await hold(page, api(`/proposals/${idFor("review-example")}`));
+  const decided = [];
+  await page.route(/\/api\/proposals\/[^/]+\/(accept|reject)$/, (route) => {
+    decided.push(route.request().url());
+    return route.fulfill(REFUSED);
+  });
+  // An update: accepting one asks nothing first.
+  await go(page, `/review/${idFor("restore-laptop")}`);
+  await expect(title(page)).toHaveText("Restore a laptop");
+  await expect(button(page, "Accept change")).toBeEnabled();
+  await page.evaluate(async () => {
+    const named = (name) => [...document.querySelectorAll("button")].find((one) => one.textContent.startsWith(name));
+    [...document.querySelectorAll(".review-list a")].find((one) => one.textContent.includes("Review example")).click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    named("Accept change").click();
+    named("Reject change").click();
+  });
+  await expect(page).toHaveURL(new RegExp(idFor("review-example")));
+  release();
+  await expect(title(page)).toHaveText("Review example");
+  assert.deepEqual(decided, []);
+  await button(page, "Reject change").click();
+  await expect(page.getByRole("dialog", { name: "Reject Review example?" })).toBeVisible();
+});
+
 test("Review: a reason being written stays with its change, which stays open until the dialog is closed", async (t) => {
   const page = await visit(t, "/review");
   const first = await idOf(rows(page).first());

@@ -463,8 +463,8 @@
           >{/if}
       </div>
       <div class="editor-actions">
-        <!-- Leaving keeps the draft, so there is nothing to cancel once there is one. -->
-        <a class="btn btn-secondary" {href}>{retained ? "Close" : "Cancel"}</a>
+        <!-- Not "Cancel": leaving keeps the draft. -->
+        <a class="btn btn-secondary" {href}>Close</a>
         {#if !latest}<button type="button" disabled={busy || !loaded || !retained} onclick={() => save()}
             >{busy && loaded ? "Saving…" : "Save changes"}</button
           >{/if}
@@ -580,12 +580,6 @@
   }
   .editor-state {
     margin-inline-start: auto;
-  }
-  .editor-actions {
-    /* As wide as "Cancel" when it says "Close". */
-    & > a {
-      min-inline-size: 5.25rem;
-    }
   }
   .editor-status {
     color: var(--muted);

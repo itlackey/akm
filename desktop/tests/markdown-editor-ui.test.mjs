@@ -264,17 +264,16 @@ test("the header names the file, and its buttons keep their places as the draft 
     await page.setViewportSize({ width, height });
     await expect(header.getByRole("heading", { level: 1 }).first()).toHaveText("deploy-guide");
     await expect(save).toBeDisabled();
-    const before = [await header.getByRole("link", { name: "Cancel" }).boundingBox(), await save.boundingBox()];
+    const close = header.getByRole("link", { name: "Close", exact: true });
+    const before = [await close.boundingBox(), await save.boundingBox()];
     const text = await page.locator(".markdown-editor").boundingBox();
     await type("More.");
     await expect(status).toHaveText("Unsaved changes");
-    // With a draft there is nothing to cancel: the link leaves, and the draft stays.
-    const close = header.getByRole("link", { name: "Close", exact: true });
     assert.deepEqual([await close.boundingBox(), await save.boundingBox()], before, `${width}`);
     assert.equal((await page.locator(".markdown-editor").boundingBox()).x, text.x);
     await header.getByRole("button", { name: "Discard draft…", exact: true }).click();
     await page.getByRole("button", { name: "Discard draft", exact: true }).click();
-    await expect(header.getByRole("link", { name: "Cancel", exact: true })).toBeVisible();
+    await expect(status).toHaveText("");
   }
 });
 
