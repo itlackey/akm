@@ -197,6 +197,58 @@ test("Review: the change that is read stays open while the list holds it, and gi
   await expect(marked(page)).toHaveAttribute("href", new RegExp(ids[1]));
 });
 
+test("Review: a list that is late, or cannot be read, shows no change of the list before it", async (t) => {
+  const page = await visit(t, "/review");
+  await expect(title(page)).toBeVisible();
+  const release = await hold(
+    page,
+    (address) => api("/proposals")(address) && address.searchParams.get("status") === "recent",
+    (route) => route.fulfill(REFUSED),
+  );
+  await page.getByRole("link", { name: "Recent decisions" }).click();
+  await expect(page).toHaveURL(/status=recent/);
+  await expect(button(page, "Accept change")).toHaveCount(0);
+  release();
+  await expect(page.getByRole("alert").filter({ hasText: "The disk is full." })).toBeVisible();
+  await expect(button(page, "Accept change")).toHaveCount(0);
+});
+
+test("Review: a link to a change that is decided opens among the decisions, and draws no other list on its way", async (t) => {
+  const page = await visit(t, "/review");
+  const id = await idOf(rows(page).first());
+  const post = (action, data) =>
+    page.request.post(`${server.origin}/api/proposals/${id}/${action}`, { data, headers: { Origin: server.origin } });
+  assert.equal((await post("reject", { reason: "Synthetic" })).status(), 200);
+  // Every list the page draws on its way.
+  await page.addInitScript(() => {
+    const seen = new Set();
+    globalThis.tabsSeen = seen;
+    new MutationObserver(() => {
+      const tab = document.querySelector('main [aria-current="page"]')?.textContent?.trim();
+      if (tab) seen.add(tab);
+    }).observe(document, { childList: true, subtree: true, attributes: true });
+  });
+  await page.goto(`${server.origin}/review/${id}`);
+  await expect(page).toHaveURL(/status=recent/);
+  await expect(button(page, "Reopen change")).toBeVisible();
+  assert.deepEqual(await page.evaluate(() => [...globalThis.tabsSeen]), ["Recent decisions"]);
+  assert.equal((await post("reopen", {})).status(), 200);
+});
+
+test("a cold start of Home and of Review reads the list of what waits once", async (t) => {
+  for (const address of ["/", "/review"]) {
+    const page = await visit(t, "/projects");
+    const asked = [];
+    page.on("request", (request) => {
+      const { pathname, searchParams } = new URL(request.url());
+      if (pathname === "/api/proposals" && searchParams.get("status") === "pending") asked.push(pathname);
+    });
+    await page.goto(server.origin + address);
+    await page.waitForLoadState("networkidle");
+    assert.equal(asked.length, 1, address);
+  }
+});
+
 test("Review: a reason being written stays with its change, which stays open until the dialog is closed", async (t) => {
   const page = await visit(t, "/review");
   const first = await idOf(rows(page).first());
@@ -411,8 +463,27 @@ test("Settings: what was saved is saved, also when it cannot be read again", asy
   }
 });
 
-test("Settings: a bundle that could not be downloaded after its page was left is still said", async (t) => {
+test("Projects and Settings: an action that fails after its page was left is still said", async (t) => {
   for (const [address, act, write, message] of [
+    [
+      "/projects?add",
+      async (page) => {
+        await page.getByLabel("Name", { exact: true }).fill("later");
+        await page.getByLabel("Folders", { exact: true }).fill("/work/later");
+        await button(page, "Add project").click();
+      },
+      "/config/projects",
+      "Project “later” not saved",
+    ],
+    [
+      "/settings/connections?name=lab",
+      async (page) => {
+        await page.getByLabel("Model 1", { exact: true }).fill("mid-3");
+        await button(page, "Save connection").click();
+      },
+      "/config/connections/save",
+      "Connection “lab” not saved",
+    ],
     [
       "/settings/bundles?add",
       async (page) => {
@@ -428,20 +499,49 @@ test("Settings: a bundle that could not be downloaded after its page was left is
       "/bundles/update",
       "Bundle “shared” not updated",
     ],
+    [
+      "/settings/bundles?manage=shared",
+      async (page) => {
+        await page.getByLabel("akm uses this bundle").uncheck();
+        await button(page, "Save changes").click();
+      },
+      "/bundles/settings",
+      "Bundle “shared” not saved",
+    ],
+    [
+      "/settings/config",
+      async (page) => {
+        await page.getByLabel("Archive undecided changes after (days)").fill("30");
+        await button(page, "Save changes").click();
+      },
+      "/config/set",
+      "Settings not saved",
+    ],
   ]) {
     const page = await visit(t, address);
-    let fail;
-    const wait = new Promise((resolve) => (fail = resolve));
-    await page.route(api(write), async (route) => {
-      await wait;
-      await route.fulfill(REFUSED);
-    });
+    const fail = await hold(page, api(write), (route) => route.fulfill(REFUSED));
     await act(page);
-    await page.getByRole("link", { name: "Projects", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+    await page.getByRole("link", { name: "Review", exact: false }).first().click();
+    await expect(page).toHaveURL(/\/review/);
     fail();
     await expect(said(page, message), address).toContainText("The disk is full.");
   }
+});
+
+test("Settings: an action that ends on another visit to its page leaves that visit alone", async (t) => {
+  const page = await visit(t, "/settings/bundles?add");
+  const end = await hold(page, api("/bundles/add"), (route) => route.fulfill(envelope({})));
+  await page.getByLabel("Location").fill("github:some/repository");
+  await button(page, "Add bundle").click();
+  await page.getByRole("link", { name: "Projects", exact: true }).click();
+  await expect(page).toHaveURL(/projects/);
+  await go(page, "/settings/bundles?add");
+  await page.getByLabel("Location").fill("~/another");
+  end();
+  await expect(said(page, "Bundle added")).toBeVisible();
+  await pause(300);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(page.getByLabel("Location")).toHaveValue("~/another");
 });
 
 test("Configuration: whichever answer is missing says why, and Try again opens the page", async (t) => {

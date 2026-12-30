@@ -14,27 +14,26 @@
   import LibraryAsset from "./LibraryAsset.svelte";
   import LibraryFile from "./LibraryFile.svelte";
   import LibraryFiles from "./LibraryFiles.svelte";
-  import { type FileListing, type FileLocation, filesHref, parentPath, type Uncommitted } from "./library-files-model";
-  import { type AssetViewAnswers, type DocumentAnswer, heldOpen } from "./library-load";
+  import { type FileListing, type FileLocation, filesHref, parentPath } from "./library-files-model";
+  import { type AssetViewAnswers, type DocumentAnswer, heldOpen, whyLost } from "./library-load";
   import { searchHref } from "./library-model";
   import { navigate } from "./navigation";
   import { ownPage } from "./page-title";
   import SensitiveAsset from "./SensitiveAsset.svelte";
   import { fileSaved } from "./state/library.svelte";
+  import { workspace } from "./state/workspace.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import Unread from "./ui/Unread.svelte";
   let {
     query,
     listing,
-    git,
     document,
     improve,
     view,
   }: {
     query: ReadonlyURLSearchParams;
     listing?: Answer<FileListing>;
-    git?: Answer<Uncommitted>;
     /** The open asset or file, and what the view of an asset shows. */
     document?: DocumentAnswer;
     improve?: Answer<StateResult<"/asset/improve">>;
@@ -50,11 +49,19 @@
   /** The open file, when the address names no asset. */
   const source = $derived(ref ? undefined : document);
   const held = heldOpen();
-  const read = $derived(held(`${bundle}:${file}`, editing, source?.current));
+  /** The editor of a protected file is open, which has no address. */
+  let editingProtected = $derived.by(() => (void `${bundle}:${file}`, false));
+  const read = $derived(held(`${bundle}:${file}`, editing || editingProtected, source?.current));
   /** The file as its folder lists it, which came with it: the folder itself may have been read before the file was there. */
   const entry = $derived(read?.entry);
   const missing = $derived(isGone(listing?.error));
   const place = (location: FileLocation) => filesHref(location, readingHref, reviewHref);
+
+  // The `load` opens the first bundle; this is for a list of bundles that came later.
+  $effect(() => {
+    if (!bundle && !ref && workspace.firstBundle)
+      void navigate(filesHref({ bundle: workspace.firstBundle, path: "" }), true);
+  });
 
   /** One that became an asset, or that akm no longer reads as the asset it was, opens as what it is now. */
   function saved(at: { bundle: string; file: string }, unchanged: boolean, became?: { ref: string | null }) {
@@ -71,7 +78,6 @@
   {path}
   {file}
   {listing}
-  {git}
   {readingHref}
   {reviewHref}
   writing={editing}
@@ -96,7 +102,12 @@
         label="Opening the file…"
         rows={8}
       />
-    {:else if entry?.protected}{#key bundle + ":" + file}<SensitiveAsset {bundle} {file} />{/key}
+    {:else if entry?.protected}{#key bundle + ":" + file}<SensitiveAsset
+          {bundle}
+          {file}
+          bind:editing={editingProtected}
+          lost={source && whyLost(source)}
+        />{/key}
     {:else if entry?.unavailable}<PageHeader level={2} title={entry.name} />
       <p class="notice">{entry.unavailable}</p>
     {:else if entry && entry.assets.length > 1 && !editing}<PageHeader level={2} title={entry.name}

@@ -5,10 +5,11 @@
 -->
 
 <script lang="ts">
+  import { explain } from "./messages";
   import { tick } from "svelte";
   import type { Answer } from "./answers.svelte";
   import { apiPost, appHref } from "./client";
-  import { navigate, wayOn } from "./navigation";
+  import { navigate, stillHere } from "./navigation";
   import { duration, number, plural } from "./format";
   import ConnectionCheck from "./ConnectionCheck.svelte";
   import ConnectionForm from "./ConnectionForm.svelte";
@@ -74,7 +75,7 @@
   async function save(connection: string, entry: ConnectionEntry) {
     busy = true;
     failure = null;
-    const [creating, goOn, answer] = [adding, wayOn(), asked];
+    const [creating, here, answer] = [adding, stillHere(), asked];
     try {
       const result = await apiPost("/config/connections/save", connectionChange(connection, entry));
       showToast(
@@ -85,13 +86,14 @@
             },
       );
       await answer.refresh();
-      if (creating) await goOn(detailHref(connection));
+      if (creating && here()) await navigate(detailHref(connection), true);
       // The save bar goes once there is nothing to save, and the focus with it.
       await tick();
       if (document.activeElement === document.body)
         root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     } catch (cause) {
-      failure = cause;
+      if (here()) failure = cause;
+      else showToast({ kind: "error", title: `Connection “${connection}” not saved`, detail: explain(cause).message });
     } finally {
       busy = false;
     }
@@ -99,9 +101,9 @@
   async function remove() {
     if (!row) return;
     const removed = row.name;
-    const [goOn, answer] = [wayOn(), asked];
+    const [here, answer] = [stillHere(), asked];
     const result = await apiPost("/config/connections/remove", { name: removed });
-    await goOn(LIST);
+    if (here()) await navigate(LIST, true);
     // It leaves the list at once; akm's next answer confirms it.
     const known = answer.current;
     if (known) answer.current = { ...known, connections: known.connections.filter((one) => one.name !== removed) };

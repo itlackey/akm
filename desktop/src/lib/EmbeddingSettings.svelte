@@ -5,6 +5,8 @@
 -->
 
 <script lang="ts">
+  import { stillHere } from "./navigation";
+  import { explain } from "./messages";
   import { tick, untrack } from "svelte";
   import { apiPost } from "./client";
   import {
@@ -89,6 +91,7 @@
       form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
+    const here = stillHere();
     busy = true;
     failure = null;
     try {
@@ -100,7 +103,8 @@
       reset();
       showToast({ title: "Settings saved" });
     } catch (cause) {
-      failure = cause;
+      if (here()) failure = cause;
+      else showToast({ kind: "error", title: "Settings not saved", detail: explain(cause).message });
     } finally {
       busy = false;
     }

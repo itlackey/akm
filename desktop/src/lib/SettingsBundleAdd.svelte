@@ -8,7 +8,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { apiPost, appHref, canPickFolder, NO_FOLDER_DIALOG, pickFolder } from "./client";
   import { explain } from "./messages";
-  import { wayOn } from "./navigation";
+  import { navigate, stillHere } from "./navigation";
   import type { SettingsBundleResponse } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
   import { workspace } from "./state/workspace.svelte";
@@ -36,9 +36,7 @@
     workspace.guard.dirty = !busy && (source !== given || name !== "" || writable);
     workspace.guard.what = "This bundle has not been added.";
   });
-  let left = false;
   onDestroy(() => {
-    left = true;
     workspace.guard.dirty = false;
   });
   async function add() {
@@ -47,18 +45,17 @@
     problems = source.trim() ? {} : { location: "Enter a location." };
     if (problems.location) return focusProblem();
     busy = true;
-    const goOn = wayOn();
+    const here = stillHere();
     const before = new Set(listing.bundles.map((bundle) => bundle.name));
     try {
       await apiPost("/bundles/add", { source, name, writable: writable && !folder });
       await reload();
       const added = workspace.bundles.find((bundle) => !before.has(bundle.name));
       showToast({ title: added ? `Bundle “${added.name}” added` : "Bundle added" });
-      await goOn("/settings/bundles");
+      if (here()) await navigate("/settings/bundles", true);
     } catch (error) {
       const { about, message } = explain(error);
-      // A download takes long enough to go elsewhere meanwhile.
-      if (left) showToast({ kind: "error", title: "The bundle was not added", detail: message });
+      if (!here()) showToast({ kind: "error", title: "The bundle was not added", detail: message });
       else if (about === "location" || about === "name") problems = { [about]: message };
       else failure = { title: "The bundle was not added", error };
     } finally {

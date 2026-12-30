@@ -7,6 +7,8 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { explain } from "../messages";
+  import { stillHere } from "../navigation";
+  import { showToast } from "../state/toasts.svelte";
 
   let {
     open = $bindable(false),
@@ -66,6 +68,8 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (busy || disabled) return;
+    const here = stillHere();
+    const asked = confirm;
     busy = true;
     error = "";
     try {
@@ -76,6 +80,7 @@
       }
     } catch (cause) {
       error = explain(cause).message;
+      if (!here()) showToast({ kind: "error", title: `“${asked}” did not work`, detail: error });
     } finally {
       busy = false;
     }

@@ -25,12 +25,18 @@
     bundle = "",
     file = "",
     level = 2,
+    editing = $bindable(false),
+    lost,
   }: {
     ref?: string;
     bundle?: string;
     file?: string;
     /** 1 where the file is the page, 2 in the Files pane. */
     level?: 1 | 2;
+    /** Its editor is open: what is typed there is kept nowhere else, so the page stays whatever becomes of the file. */
+    editing?: boolean;
+    /** Why the file cannot be read any more. */
+    lost?: unknown;
   } = $props();
   let info = $state<SensitiveInfo | null>(null),
     git = $state.raw<ReturnType<typeof gitOf>>();
@@ -38,8 +44,7 @@
     busy = $state(false),
     error = $state(""),
     generation = 0;
-  let editing = $state(false),
-    deleting = $state(false),
+  let deleting = $state(false),
     warnings = $state<string[]>([]),
     heading = $state<HTMLElement>();
   const selector = (): Record<string, string> => (ref ? { ref } : { bundle, file });
@@ -106,6 +111,10 @@
 </script>
 
 <section class="sensitive-reader" aria-label="Protected file">
+  {#if editing && lost}<ErrorBlock
+      title="This file could not be read again. Your text is still here."
+      error={lost}
+    />{/if}
   {#if editing && info}<SensitiveEditor
       bundle={info.bundle}
       file={info.location.path}

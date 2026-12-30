@@ -14,17 +14,16 @@ export async function navigate(href: string, replace = false) {
   await goto(appHref(href), { state: {}, replace, reset: false });
 }
 
+let visits = 0;
+/** A page opened: the shell says so after each navigation. Reading the open page again is none. */
+export const arrived = () => void visits++;
 /**
- * The way on from an action, for when it has ended: only for a person who is still on the page they started it on. Says
- * whether it went.
+ * Taken as an action starts: whether the person is still there when it ends. Then the page goes on, or says what went
+ * wrong. Who left is led nowhere, and is told of a failure by a message.
  */
-export function wayOn(): (href: string) => Promise<boolean> {
-  const from = page.url.href;
-  return async (href) => {
-    if (page.url.href !== from || navigating.to) return false;
-    await navigate(href, true);
-    return true;
-  };
+export function stillHere(): () => boolean {
+  const started = visits;
+  return () => visits === started && !navigating.to;
 }
 
 /** The link to an asset from another part of the application; the asset's page leads back to the page that is open now. */

@@ -6,12 +6,12 @@
 
 <script lang="ts">
   import { tick } from "svelte";
-  import { afterNavigate, beforeNavigate, invalidateAll } from "$app/navigation";
+  import { afterNavigate, beforeNavigate, refreshAll } from "$app/navigation";
   import { page } from "$app/state";
   import { apiPost, appHref, appPath, watchSession } from "../lib/client";
   import { hasStoredDrafts, hasUnsaved } from "../lib/drafts";
   import Icon from "../lib/Icon.svelte";
-  import { navigate } from "../lib/navigation";
+  import { arrived, navigate } from "../lib/navigation";
   import { plural } from "../lib/format";
   import { pageHead, pageTitle, viewTitle } from "../lib/page-title";
   import { usagePage } from "../lib/page-names";
@@ -103,6 +103,7 @@
     };
   });
   afterNavigate((navigation) => {
+    arrived();
     // The page opened, by its name in the usage counts (lib/page-names.ts); a failed count is not the person's concern.
     // A view kept in the address (a filter, the replay's playhead) is still the same page.
     if (navigation.from?.url.pathname !== navigation.to?.url.pathname)
@@ -240,7 +241,7 @@
   /></svelte:head
 >
 <!-- akm is used from other windows too: the open page is read again, behind what it shows, for whoever comes back. -->
-<svelte:window onkeydown={shortcuts} onbeforeunload={unload} onfocus={() => void invalidateAll()} />
+<svelte:window onkeydown={shortcuts} onbeforeunload={unload} onfocus={() => void refreshAll()} />
 <a
   href="#main"
   class="skip-link"
@@ -297,7 +298,7 @@
       <!-- What the address already says is there from the first moment, and stays in place. -->
       <PageHeader {...pageHead(toSetup ? { ...address, pathname: "/setup" } : address)} />
       <!-- What the page itself asked for failed as well, most likely, so Try again asks for that too. -->
-      {#if error}<ErrorBlock title="Your library could not load" {error} retry={() => invalidateAll()} />
+      {#if error}<ErrorBlock title="Your library could not load" {error} retry={() => refreshAll()} />
       {:else}<Loading label="Opening your library…" />{/if}
     {/if}
   </main>

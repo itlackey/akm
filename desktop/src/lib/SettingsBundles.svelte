@@ -5,12 +5,11 @@
 -->
 
 <script lang="ts">
-  import { page } from "$app/state";
   import { tick, untrack } from "svelte";
   import { apiPost, appHref } from "./client";
   import { number, plural } from "./format";
   import Icon from "./Icon.svelte";
-  import { wayOn } from "./navigation";
+  import { navigate, stillHere } from "./navigation";
   import RefreshIndex from "./RefreshIndex.svelte";
   import SettingsBundle from "./SettingsBundle.svelte";
   import SettingsBundleAdd from "./SettingsBundleAdd.svelte";
@@ -21,7 +20,7 @@
     type SettingsBundle as BundleRow,
     type SettingsBundleResponse,
   } from "./settings-presenter";
-  import { gitOf } from "./state/library.svelte";
+  import { gitOf, gitOnPage } from "./state/library.svelte";
   import { showToast } from "./state/toasts.svelte";
   import { bundleRenamed, workspace } from "./state/workspace.svelte";
   import Beside from "./ui/Beside.svelte";
@@ -48,19 +47,10 @@
   const named = (one: string | undefined) => listing.bundles.find((entry) => entry.name === one);
   // A renamed bundle stays on screen while its address changes.
   const bundle = $derived(named(name) ?? named(leftover?.from === name ? leftover.to : undefined));
-  /** Git takes several commands a bundle, so only the bundles on the page are asked about, and the page does not wait. */
-  const gitNames = $derived(
-    (adding ? [] : name ? [bundle] : listing.bundles)
-      .flatMap((row) => (row?.inGit && row.enabled ? [row.name] : []))
-      .join("\n"),
+  const shownGit = gitOnPage(() =>
+    (adding ? [] : name ? [bundle] : listing.bundles).flatMap((row) => (row?.enabled ? [row.name] : [])),
   );
-  let git = $state.raw<Record<string, ReturnType<typeof gitOf>>>({});
-  $effect.pre(() => {
-    // Asked again whenever the page is read again, which makes `page.data` anew.
-    void page.data;
-    const names = gitNames.split("\n").filter(Boolean);
-    git = untrack(() => Object.fromEntries(names.map((one) => [one, gitOf(one)])));
-  });
+  const git = $derived(shownGit.answers);
   async function reloadAll() {
     await Promise.all([reload(), ...Object.values(git).map((answer) => answer?.refresh())]);
   }
@@ -94,7 +84,7 @@
   const gitFailed = (answer: ReturnType<typeof gitOf>) => answer?.error ?? answer?.current?.error;
   const manageHref = (bundle: string) => `${LIST}?manage=${encodeURIComponent(bundle)}`;
   async function rename(from: string, to: string) {
-    const goOn = wayOn();
+    const here = stillHere();
     const result = await apiPost("/bundles/rename", { bundle: from, name: to });
     leftover = {
       from: result.oldId,
@@ -105,7 +95,8 @@
     bundleRenamed(result.oldId, result.newId);
     showToast({ title: `Bundle “${result.oldId}” renamed to “${result.newId}”` });
     await reload();
-    if (workspace.bundles.some((entry) => entry.name === result.newId)) await goOn(manageHref(result.newId));
+    if (here() && workspace.bundles.some((entry) => entry.name === result.newId))
+      await navigate(manageHref(result.newId), true);
   }
 </script>
 

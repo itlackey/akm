@@ -38,6 +38,7 @@
     queueState,
     record,
     rejectionReason,
+    tabHref,
     withoutDecided,
     type BatchOutcome,
     type Decision,
@@ -126,13 +127,17 @@
   let seen: string[] = [];
   let seenIn = "";
   $effect.pre(() => {
+    if (seenIn !== listed) {
+      // Another list: nothing of the one before it is open in it.
+      seenIn = listed;
+      seen = [];
+      chosen = "";
+    }
     if (!list || asking || busy) return;
     const ids = rows.map((p) => p.id);
-    if (seenIn !== listed) seen = [];
-    const open = seenIn === listed ? untrack(() => chosen) : "";
+    const open = untrack(() => chosen);
     if (!open || !ids.includes(open)) chosen = nextAfterDecision(seen, [open], open, ids);
     seen = ids;
-    seenIn = listed;
   });
   /** Its answer. It is read again whenever the page is, which makes `page.data` anew. */
   let first = $state.raw<Answer<ProposalDetail>>();
@@ -176,11 +181,10 @@
     const arrived = setTimeout(() => (arriving = false), 500);
     return () => clearTimeout(arrived);
   });
-  // An address that names a change opens the tab the change is in, with its row marked. What was kept of it does not say
-  // which: it may have been decided since.
+  // The `load` opens the tab the change is in; this is for an answer that came later.
   const elsewhere = $derived(!!detail && !opened?.loading && !opened?.error && isDecided(detail) !== recent);
   $effect(() => {
-    if (id && elsewhere && !busy && !asking) void navigate(inTab(id, !recent), true);
+    if (id && elsewhere && !busy && !asking) void navigate(tabHref(id, query, !recent), true);
   });
   // Moving to a neighbour, or on to it after a decision, does not wait for it.
   $effect(() => {
@@ -223,13 +227,6 @@
     void navigate(proposalHref("", params));
   }
   const show = (proposal: string, replace = false) => navigate(proposalHref(proposal, query), replace);
-  /** The address of a change among those that wait, or among the decisions; no filter of the other tab holds there. */
-  function inTab(proposal: string, isRecent: boolean) {
-    const params = new URLSearchParams(query);
-    for (const key of ["status", ...LIST_FILTERS]) params.delete(key);
-    if (isRecent) params.set("status", "recent");
-    return proposalHref(proposal, params);
-  }
   /** The layout is in the address, so the next change opens in it too. */
   function setLayout(next: "inline" | "side") {
     const params = new URLSearchParams(query);
@@ -313,7 +310,7 @@
     settled();
     if (action === "reopen") {
       // It waits again, so the page moves to that tab with it.
-      await navigate(inTab(target.id, false), true);
+      await navigate(tabHref(target.id, query, false), true);
       await focusOpen();
     } else if (wasRecent) {
       await answer?.refresh();

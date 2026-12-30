@@ -5,12 +5,12 @@
 -->
 
 <script lang="ts">
-  import { onDestroy, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { apiPost, appHref } from "./client";
   import { number, plural } from "./format";
   import Icon from "./Icon.svelte";
   import { explain } from "./messages";
-  import { wayOn } from "./navigation";
+  import { navigate, stillHere } from "./navigation";
   import type { SettingsBundle } from "./settings-presenter";
   import type { gitOf } from "./state/library.svelte";
   import { showToast } from "./state/toasts.svelte";
@@ -52,11 +52,10 @@
   /** Commits that origin does not have yet, where akm may push them. */
   const toPush = $derived((bundle.writable && git?.ahead) || 0);
 
-  let left = false;
-  onDestroy(() => (left = true));
   async function update() {
     if (updating) return;
     const { name } = bundle;
+    const here = stillHere();
     updating = true;
     failure = null;
     try {
@@ -64,18 +63,17 @@
       showToast({ title: `Bundle “${name}” updated` });
       await reload();
     } catch (error) {
-      // A download takes long enough to go elsewhere meanwhile.
-      if (left) showToast({ kind: "error", title: `Bundle “${name}” not updated`, detail: explain(error).message });
-      else failure = error;
+      if (here()) failure = error;
+      else showToast({ kind: "error", title: `Bundle “${name}” not updated`, detail: explain(error).message });
     } finally {
       updating = false;
     }
   }
   async function remove() {
     const { name } = bundle;
-    const goOn = wayOn();
+    const here = stillHere();
     await apiPost("/bundles/remove", { bundle: name, confirm: true });
-    await goOn("/settings/bundles");
+    if (here()) await navigate("/settings/bundles", true);
     bundleRemoved(name);
     showToast({ title: `Bundle “${name}” removed` });
     void reload();

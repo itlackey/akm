@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { untrack } from "svelte";
+import { page } from "$app/state";
 import { Answer, ask } from "../answers.svelte";
 import { api } from "../client";
 import { FileTreeState } from "../file-tree-state.svelte";
@@ -41,6 +43,30 @@ export function gitOf(bundle: string): Answer<Uncommitted> | undefined {
   return workspace.bundles.find((entry) => entry.name === bundle)?.inGit
     ? ask("/bundles/status", { bundle })
     : undefined;
+}
+
+/**
+ * What git says of the bundles a page shows, from inside a component. It takes git several commands a bundle, so the
+ * page does not wait for it: it is asked once the list of bundles says which are in Git, and whenever the page is read
+ * again, which makes `page.data` anew.
+ */
+export function gitOnPage(names: () => string[]) {
+  const asked = $derived(
+    names()
+      .filter((name) => workspace.bundles.find((entry) => entry.name === name)?.inGit)
+      .join("\n"),
+  );
+  let answers = $state.raw<Record<string, ReturnType<typeof gitOf>>>({});
+  $effect.pre(() => {
+    void page.data;
+    const now = asked.split("\n").filter(Boolean);
+    answers = untrack(() => Object.fromEntries(now.map((name) => [name, gitOf(name)])));
+  });
+  return {
+    get answers() {
+      return answers;
+    },
+  };
 }
 
 /** A file was written, moved or deleted: what the Library shows of files is read again. */

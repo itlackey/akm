@@ -10,7 +10,7 @@
   import EmbeddingSettings from "./EmbeddingSettings.svelte";
   import { plural } from "./format";
   import { explain } from "./messages";
-  import { navigate } from "./navigation";
+  import { navigate, stillHere } from "./navigation";
   import SettingsFieldControl from "./SettingsField.svelte";
   import {
     configurationChanges,
@@ -97,7 +97,7 @@
     ),
   );
   $effect(() => {
-    workspace.guard.configuration = Object.values(unsaved).some(Boolean);
+    workspace.guard.configuration = !busy && Object.values(unsaved).some(Boolean);
   });
   onDestroy(() => {
     workspace.guard.configuration = false;
@@ -111,6 +111,7 @@
 
   async function save(change: { set?: Record<string, string>; unset?: string[] }) {
     if (busy) return false;
+    const here = stillHere();
     busy = true;
     failure = null;
     try {
@@ -123,6 +124,7 @@
       showToast({ title: result.saved === false ? "No setting needed to change" : "Settings saved" });
       return true;
     } catch (error) {
+      if (!here()) showToast({ kind: "error", title: "Settings not saved", detail: explain(error).message });
       failure = { at: selected, error };
       if (refusedField) void tick().then(() => form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return false;

@@ -31,12 +31,11 @@
     FileRequest,
     Placement,
     MovedLinksReport,
-    Uncommitted,
   } from "./library-files-model";
   import { isGone } from "./file-tree-state.svelte";
   import { searchHref } from "./library-model";
   import { navigate } from "./navigation";
-  import { files, filesChanged, fileTree as tree } from "./state/library.svelte";
+  import { files, filesChanged, fileTree as tree, gitOnPage } from "./state/library.svelte";
   import { showToast } from "./state/toasts.svelte";
   import { workspace } from "./state/workspace.svelte";
   import BundleChanges from "./BundleChanges.svelte";
@@ -59,7 +58,6 @@
     path = "",
     file = "",
     listing: folder,
-    git,
     documentOpen = false,
     writing = false,
     documentOnly = false,
@@ -72,8 +70,6 @@
     file?: string;
     /** The folder at `path`; undefined when there is none to open. */
     listing: Answer<FileListing> | undefined;
-    /** What git says of the bundle, when it is in Git. */
-    git: Answer<Uncommitted> | undefined;
     documentOpen?: boolean;
     /** The open document is in an editor, whose own Save is then the one thing to do. */
     writing?: boolean;
@@ -86,6 +82,9 @@
     children?: Snippet;
   } = $props();
   const bundles = $derived(workspace.bundles);
+  const shownGit = gitOnPage(() => [bundleName]);
+  /** What git says of the bundle, when it is in Git. */
+  const git = $derived(shownGit.answers[bundleName]);
   let fileTree = $state<ReturnType<typeof FileTree>>(),
     treePane = $state<HTMLElement>(),
     contentPane = $state<HTMLElement>(),

@@ -5,7 +5,7 @@
 import { redirect } from "@sveltejs/kit";
 import { appHref } from "../../../../lib/client";
 import { filesHref } from "../../../../lib/library-files-model";
-import { firstBundle, openGit } from "../../../../lib/library-load";
+import { firstBundle, toFile } from "../../../../lib/library-load";
 import { fileTree } from "../../../../lib/state/library.svelte";
 import type { LayoutLoad } from "./$types";
 
@@ -16,15 +16,15 @@ export const load: LayoutLoad = async ({ url }) => {
   if (!bundle) {
     // A link inside a document names only the asset: the folders open at its file.
     if (query.get("ref")) {
+      await toFile(query);
       const asked = new URLSearchParams(query);
       asked.set("view", "files");
       redirect(307, appHref(`/library/asset?${asked}`));
     }
     const first = await firstBundle();
     if (first) redirect(307, appHref(filesHref({ bundle: first, path: "" })));
-    return { git: undefined };
+    return;
   }
   // The folders that were left open show what is in them now.
   void fileTree.refresh();
-  return { git: await openGit(bundle) };
 };

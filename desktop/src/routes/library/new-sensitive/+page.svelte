@@ -28,7 +28,7 @@
   }
 </script>
 
-<LibraryFiles bundleName={data.bundle} path={data.path} listing={data.listing} git={data.git} documentOpen writing>
+<LibraryFiles bundleName={data.bundle} path={data.path} listing={data.listing} documentOpen writing>
   {#key query.get("kind")}<SensitiveEditor
       creating
       type={query.get("kind") === "secret" ? "secret" : "env"}

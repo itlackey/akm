@@ -74,7 +74,10 @@
   const view = $derived(viewOf(query));
   const missing = $derived(answer.error instanceof ApiError && answer.error.status === 404);
   const held = heldOpen();
-  const read = $derived(held(ref, view === "edit" || view === "change", missing ? undefined : answer.current));
+  /** The editor of a protected file is open, which has no address. */
+  let editingProtected = $derived.by(() => (void ref, false));
+  const writing = $derived(view === "edit" || view === "change" || editingProtected);
+  const read = $derived(held(ref, writing, missing ? undefined : answer.current));
   const gone = $derived(missing && !read);
   const data = $derived(read?.asset ?? null);
   const file = $derived(read?.file ?? null);
@@ -308,7 +311,12 @@
   </AssetHeader>
 {/snippet}
 
-{#if data?.redacted}{#key canonical}<SensitiveAsset ref={canonical} {level} />{/key}
+{#if data?.redacted}{#key canonical}<SensitiveAsset
+      ref={canonical}
+      {level}
+      bind:editing={editingProtected}
+      lost={whyLost(answer)}
+    />{/key}
 {:else if editing && file}{#key canonical}<LibraryEditor
       ref={canonical}
       opened={file}

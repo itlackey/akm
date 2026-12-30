@@ -219,6 +219,22 @@ test("Commit is there when the list of bundles was late", async (t) => {
   await expect(page.getByRole("button", { name: /^Commit \d+ files?…$/ })).toBeVisible();
 });
 
+test("Files draws the shell while the list of bundles is on its way, and opens its first bundle when it is there", async (t) => {
+  const page = await window(t);
+  const release = await hold(page, "/bundles");
+  for (const address of [
+    files({ path: "knowledge" }),
+    "/library/new-sensitive?bundle=personal&kind=env",
+    "/library/files",
+  ]) {
+    await page.goto(server(address));
+    await expect(page.getByRole("navigation", { name: "Primary navigation" }), address).toBeVisible();
+  }
+  release();
+  await expect(page).toHaveURL(/bundle=personal/);
+  await expect(page.locator(".folder-table")).toBeVisible();
+});
+
 test("Files opens its first bundle once a list of bundles that failed is there", async (t) => {
   const page = await window(t);
   await page.route(
@@ -326,4 +342,17 @@ test("what is typed into a protected file, which is kept nowhere else, outlasts 
   await fs.rm(inBundle("env/away.env"));
   await back(page, "/desktop/document");
   await expect(secret).toHaveValue("TOKEN=changed");
+  await expect(page.getByText("This file could not be read again. Your text is still here.")).toBeVisible();
+});
+
+test("a protected file that nobody edits is gone when it is gone", async (t) => {
+  const page = await window(t);
+  await write("env/read.env", "TOKEN=synthetic\n");
+  const place = { path: "env", file: "env/read.env", open: "1" };
+  await go(page, files(place));
+  await expect(page.getByRole("button", { name: "Show", exact: true })).toBeVisible();
+  await fs.rm(inBundle("env/read.env"));
+  await back(page, "/desktop/document");
+  await expect(page.getByRole("button", { name: "Show", exact: true })).toHaveCount(0);
+  await expect(document(page)).toContainText("no longer");
 });

@@ -9,7 +9,7 @@ import { type Answer, ask, shown } from "./answers.svelte";
 import { api, appHref, type StateResult } from "./client";
 import { filesHref } from "./library-files-model";
 import { ownPage } from "./page-title";
-import { editorCode, fileTree, gitOf } from "./state/library.svelte";
+import { editorCode, fileTree } from "./state/library.svelte";
 import { bundlesRead, workspace } from "./state/workspace.svelte";
 
 type Query = Pick<URLSearchParams, "get">;
@@ -25,15 +25,14 @@ export interface AssetViewAnswers {
 type DocumentRead = StateResult<"/desktop/document">;
 /**
  * What a page shows of the document at an address: akm's last answer. While the person writes in it, that is the last
- * one there was something to write in: the page moves on when the address does, not when the file is gone. A protected
- * file has its editor on its page, so that one always stays.
+ * one there was something to write in: the page moves on when the address does, not when the file is gone.
  */
 export function heldOpen() {
   let held: { address: string; read: DocumentRead } | undefined;
   return (address: string, writing: boolean, read: DocumentRead | undefined) => {
-    const isProtected = (one?: DocumentRead) => !!(one?.asset?.redacted || one?.entry?.protected);
-    if (read && (isProtected(read) || (writing && read.file?.actions.edit.allowed))) held = { address, read };
-    else if (held?.address !== address || !(writing || isProtected(held.read))) held = undefined;
+    const isProtected = read?.asset?.redacted || read?.entry?.protected;
+    if (read && writing && (isProtected || read.file?.actions.edit.allowed)) held = { address, read };
+    else if (held?.address !== address || !writing) held = undefined;
     return held?.read ?? read;
   };
 }
@@ -77,16 +76,10 @@ export async function openFolder(bundle: string, path: string) {
   await shown(...way);
   return way[0];
 }
-/** What git says of a bundle. Whether it is in Git is in the list of bundles, which no page opens without. */
-export async function openGit(bundle: string) {
-  await bundlesRead();
-  return gitOf(bundle);
-}
-
-/** The bundle Files opens when the address names none: the one that new content goes to. */
+/** The bundle Files opens when the address names none; empty while the list of bundles is on its way. */
 export async function firstBundle(): Promise<string> {
-  await bundlesRead();
-  return workspace.defaultWriteTarget || (workspace.bundles.find((bundle) => bundle.enabled)?.name ?? "");
+  await shown({ shown: bundlesRead });
+  return workspace.firstBundle;
 }
 
 /** Sends an address that only names an asset on to its file, in Files. It returns for an asset with no file there. */

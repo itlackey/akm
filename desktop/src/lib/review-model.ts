@@ -95,6 +95,13 @@ export function proposalHref(id: string, query: URLSearchParams): string {
   params.delete("id");
   return `/review${id ? `/${encodeURIComponent(id)}` : ""}${params.size ? `?${params}` : ""}`;
 }
+/** The address of a change among those that wait, or among the decisions; no filter of the other tab holds there. */
+export function tabHref(id: string, query: URLSearchParams, recent: boolean): string {
+  const params = new URLSearchParams(query);
+  for (const key of ["status", ...LIST_FILTERS]) params.delete(key);
+  if (recent) params.set("status", "recent");
+  return proposalHref(id, params);
+}
 /** The page in Activity that a chart's link came from, when the address names one. */
 export function activityReturn(value: string | null): string | null {
   return value && /^\/activity\/insights(?:\?|$)/.test(value) ? value : null;

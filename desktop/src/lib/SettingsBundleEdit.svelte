@@ -5,6 +5,7 @@
 -->
 
 <script lang="ts">
+  import { stillHere } from "./navigation";
   import { onDestroy, untrack } from "svelte";
   import { apiPost, appHref, type PostResult } from "./client";
   import { plural } from "./format";
@@ -47,7 +48,7 @@
   const settings = $derived(Number(enabled !== saved.enabled) + Number(canWrite && writable !== saved.writable));
   const changes = $derived(Number(renamed) + settings);
   $effect(() => {
-    workspace.guard.dirty = changes > 0 && !done;
+    workspace.guard.dirty = changes > 0 && !done && !busy;
     workspace.guard.what = `Your changes to “${bundle.name}” have not been saved.`;
   });
   onDestroy(() => {
@@ -63,6 +64,7 @@
     nameError = "";
   }
   async function save() {
+    const { name: saving } = bundle;
     if (settings)
       await apiPost("/bundles/settings", { bundle: bundle.name, enabled, ...(canWrite ? { writable } : {}) });
     if (renamed) {
@@ -78,7 +80,7 @@
       return;
     }
     await reload();
-    showToast({ title: `Bundle “${bundle.name}” saved` });
+    showToast({ title: `Bundle “${saving}” saved` });
     // The save bar goes once there is nothing to save, and the focus with it.
     input?.focus();
   }
@@ -88,6 +90,8 @@
     failure = null;
     nameError = newName ? "" : "Enter a name.";
     if (nameError) return input?.focus();
+    const here = stillHere();
+    const { name: old } = bundle;
     busy = true;
     try {
       if (renamed) {
@@ -98,7 +102,8 @@
         asking = plan !== null;
       } else await save();
     } catch (cause) {
-      failure = cause;
+      if (here()) failure = cause;
+      else showToast({ kind: "error", title: `Bundle “${old}” not saved`, detail: explain(cause).message });
     } finally {
       busy = false;
       if (nameError) input?.focus();

@@ -5,10 +5,11 @@
 -->
 
 <script lang="ts">
+  import { explain } from "./messages";
   import { tick } from "svelte";
   import type { Answer } from "./answers.svelte";
   import { apiPost, type GetResult, appHref } from "./client";
-  import { navigate, wayOn } from "./navigation";
+  import { navigate, stillHere } from "./navigation";
   import Icon from "./Icon.svelte";
   import ProjectForm from "./ProjectForm.svelte";
   import ProjectList from "./ProjectList.svelte";
@@ -85,14 +86,15 @@
   async function save(body: ReturnType<typeof projectChange>, saved: string) {
     const old = row?.name;
     const renamed = old && old !== saved;
-    const [creating, goOn, answers] = [adding, wayOn(), [config, overview, rules]];
+    const [creating, here, answers] = [adding, stillHere(), [config, overview, rules]];
     let unchanged: boolean;
     busy = true;
     failure = null;
     try {
       unchanged = (await apiPost("/config/projects", body)).saved === false;
     } catch (cause) {
-      failure = cause;
+      if (here()) failure = cause;
+      else showToast({ kind: "error", title: `Project “${saved}” not saved`, detail: explain(cause).message });
       return;
     } finally {
       busy = false;
@@ -111,7 +113,7 @@
     // Its page, and Back to the old name's pages, open the renamed project once akm lists it.
     if (renamed) workspace.renamedProjects[old] = saved;
     await Promise.all((renamed ? [answers[0]] : answers).map((answer) => answer?.refresh()));
-    if (creating) await goOn(`/projects/${enc(saved)}`);
+    if (creating && here()) await navigate(`/projects/${enc(saved)}`, true);
     // The save bar goes once there is nothing to save, and the focus with it.
     await tick();
     if (document.activeElement === document.body)
@@ -121,9 +123,9 @@
   async function remove() {
     if (!row) return;
     const removed = row.name;
-    const [goOn, answer] = [wayOn(), config];
+    const [here, answer] = [stillHere(), config];
     await apiPost("/config/projects", { unset: [removed] });
-    await goOn("/projects");
+    if (here()) await navigate("/projects", true);
     // It leaves the list at once; akm's next answer confirms it.
     if (answer.current) answer.current = withoutProject(answer.current, removed);
     showToast({ title: `Project “${removed}” removed` });

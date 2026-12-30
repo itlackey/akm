@@ -46,6 +46,8 @@ class Workspace {
   readonly bundles = $derived(listing.current?.bundles ?? []);
   /** Where akm sends new content when no bundle is named: its own answer, empty when none resolves. */
   readonly defaultWriteTarget = $derived(listing.current?.writeTarget.name ?? "");
+  /** The one to open when none is named: that of new content. */
+  readonly firstBundle = $derived(this.defaultWriteTarget || (this.bundles.find((one) => one.enabled)?.name ?? ""));
   /** The starter bundle as akm reports it; null until the bundle list has been read. */
   readonly starter: Starter | null = $derived(listing.current?.starter ?? null);
   /** Nothing is configured: no bundle and no working library, so first-run setup is what comes next. */
