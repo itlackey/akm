@@ -61,6 +61,8 @@ export class AssetBundle {
   readonly adapterId: string;
   readonly #adapter: BundleAdapter;
   readonly #bundle: Bundle;
+  /** The files a read of this bundle found: its later reads and writes know a listing reaches them. */
+  readonly #found = new Set<string>();
 
   /** The adapter the source is configured with, else the one its root's probe finds. */
   constructor(source: BundleSource) {
@@ -68,7 +70,7 @@ export class AssetBundle {
     if (source.location !== undefined) this.location = source.location;
     this.adapterId = bundleAdapterId(source);
     this.#adapter = requireAdapter(source.name, this.adapterId, { location: source.location !== undefined });
-    this.#bundle = withCredential(bundleOf(source));
+    this.#bundle = { ...withCredential(bundleOf(source)), reached: (file) => this.#found.has(file) };
     this.root = this.#bundle.root;
   }
 
@@ -122,12 +124,10 @@ export class AssetBundle {
    * for was reached by the last listing, so git is not asked again, in a process of its own, whether it ignores it.
    */
   read(conceptId: string, asIndexed = false): BundleAsset | undefined {
-    return this.#adapter.read(
-      this.#bundle,
-      conceptId,
-      this.#locator(conceptId),
-      asIndexed ? (file) => this.#indexes(file) : undefined,
-    );
+    const bundle = asIndexed ? { ...this.#bundle, reached: (file: string) => this.#indexes(file) } : this.#bundle;
+    const found = this.#adapter.read(bundle, conceptId, this.#locator(conceptId));
+    if (!asIndexed && found?.entry.file !== undefined) this.#found.add(found.entry.file);
+    return found;
   }
   #indexes(file: string): boolean {
     return readUsableIndex((db) => holdsFile(db, this.name, file), false);

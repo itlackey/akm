@@ -498,23 +498,16 @@ function sweepDirs(cfg: AkmConfig, options: AkmLintOptions): string[] {
 /**
  * Add what the akm adapter's own `validate()` finds in the assets the sweep reads (the same scope), the findings the
  * sweep already made left out: `validate` is where an adapter says what is wrong with its storage, such as a concept
- * held by two files, which the sweep cannot see. Findings are deduped by `lintIssueDedupeKey`.
+ * held by two files, which the sweep cannot see. Findings are deduped by `lintIssueDedupeKey`. `inventory`: the bundle as
+ * it stands after the sweep's fixes.
  */
-async function addAdapterFindings(found: LintFindings, run: LintRun): Promise<void> {
+async function addAdapterFindings(found: LintFindings, run: LintRun, inventory: BundleInventory): Promise<void> {
   const { bundle, cfg, options } = run;
   const stashRoot = bundle.path;
-  const dirs = new Set(sweepDirs(cfg, options));
-  // The keys of the assets the sweep reads, as it reads them (the bundle as it stands after the sweep's fixes).
-  const inventory = inventoryOf(bundle);
-  const inSweepKeys = new Set(
-    inventory.assets
-      .filter((asset) => {
-        const dir = documentDirOf(stashRoot, asset, inventory.types.get(asset));
-        return dir !== undefined && dirs.has(dir);
-      })
-      .map((asset) => asset.entry.key),
+  const dirs = new Set<string | undefined>(sweepDirs(cfg, options));
+  const inSweep = inventory.assets.filter((asset) =>
+    dirs.has(documentDirOf(stashRoot, asset, inventory.types.get(asset))),
   );
-  const inSweep = (key: string): boolean => inSweepKeys.has(key);
   const seen = new Set([...found.fixed, ...found.flagged, ...found.warnings].map(lintIssueDedupeKey));
   // A finding the sweep tried to fix is that finding, whether or not the fix landed: a fix that could not be written
   // leaves the file as it was, and the adapter would report it again with its unfixed wording.
@@ -533,9 +526,10 @@ async function addAdapterFindings(found: LintFindings, run: LintRun): Promise<vo
 
 /**
  * The sweep: document-folder walk + per-file `lintAssetFile` + the env dangerous-key pass. Its findings and `--fix`
- * behaviour are pinned by goldens (`tests/integration/lint-parity.test.ts`) and a large test suite.
+ * behaviour are pinned by goldens (`tests/integration/lint-parity.test.ts`) and a large test suite. The inventory is
+ * the bundle as the sweep leaves it, so a run that may fix lists it again.
  */
-function lintAkmSweep(run: LintRun): LintFindings {
+function lintAkmSweep(run: LintRun): { found: LintFindings; inventory: BundleInventory } {
   const { bundle, cfg, sources, options } = run;
   const stashRoot = bundle.path;
   const fix = options.fix === true;
@@ -543,7 +537,7 @@ function lintAkmSweep(run: LintRun): LintFindings {
   // read-only gate `--fix` does.
   const writes = fix || options.pruneDanglingEdges === true || options.fixMovedRefs === true;
   if (writes) assertFixTargetWritable(stashRoot, sources);
-  const sweep = (writer: LintWriter | undefined): LintFindings => {
+  const sweep = (writer: LintWriter | undefined) => {
     const fixed: LintIssue[] = [];
     const flagged: LintIssue[] = [];
     const warnings: LintIssue[] = [];
@@ -614,7 +608,7 @@ function lintAkmSweep(run: LintRun): LintFindings {
     //   2. `ok` is the shared `{ok, error, code}` failure indicator across the
     //      whole CLI; reusing it for "found stuff" forced callers to disambiguate
     //      a successful-but-flagged run from a hard error by inspecting fields.
-    return { fixed, flagged, warnings };
+    return { found: { fixed, flagged, warnings }, inventory: writer ? inventoryOf(bundle) : inventory };
   };
   return sweep(writes ? writerOf(bundle) : undefined);
 }
@@ -798,7 +792,7 @@ export async function lintAkmBundle(run: LintRun): Promise<LintFindings> {
     options = { ...options, typeFilter: undefined };
   }
   const swept: LintRun = { ...run, options };
-  const found = lintAkmSweep(swept);
-  await addAdapterFindings(found, swept);
+  const { found, inventory } = lintAkmSweep(swept);
+  await addAdapterFindings(found, swept, inventory);
   return found;
 }

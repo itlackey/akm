@@ -11,7 +11,6 @@ import { heldAssetRef, parseBundleRef } from "../../core/asset/asset-ref";
  * focused on command definitions and routing.
  */
 
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parse as yamlParse } from "yaml";
@@ -22,9 +21,9 @@ import { assembleAsset } from "../../core/asset/asset-serialize";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { type AssetRef, conceptIdFromTypeName, displayRef, parsePlacementRef } from "../../core/asset/resolve-ref";
 import { adapterWrites } from "../../core/assets/gate";
-import { readAsset } from "../../core/assets/read";
+import { assetRevision, readAsset } from "../../core/assets/read";
 import { embedPendingWrites } from "../../core/assets/type";
-import { addressOf, writeAssets } from "../../core/assets/write";
+import { writeAssets } from "../../core/assets/write";
 import { bundleAt } from "../../core/bundle-at-dir";
 import { bundleIdForDir } from "../../core/bundle-id";
 import { isHttpUrl, isWithin, resolveStashDir, samePath, toErrorMessage, tryReadStdinText } from "../../core/common";
@@ -740,46 +739,44 @@ export async function writeMarkdownAsset(options: MarkdownAssetWriteOptions): Pr
   // conflicting-commit hazard the lease exists for). Indexing is a
   // regenerable cache and runs after release.
   const written = await withAssetMutationLease("markdown-write", async () => {
-    // Pre-flight: existence + force semantics. The helper itself overwrites
-    // unconditionally; the CLI surfaces a friendlier UsageError before any
-    // disk activity when --force is absent.
-    if (addressOf(source, conceptIdFromTypeName(options.type, normalizedName)).exists && !options.force) {
-      throw new UsageError(
-        `${options.type === "knowledge" ? "Knowledge" : "Memory"} "${normalizedName}" already exists. Re-run with --force to overwrite it.`,
-        "RESOURCE_ALREADY_EXISTS",
-      );
-    }
-    if (options.expectedContentHash !== undefined) {
-      const existing = readAsset(source, conceptIdFromTypeName(options.type, normalizedName))?.entry.bytes();
-      if (!existing || createHash("sha256").update(existing).digest("hex") !== options.expectedContentHash) {
+    // One write session looks the asset up, checks it and writes it.
+    const change = writeAssets({ source, config }, { purpose: "markdown-write" }, (w) => {
+      const { type, name } = resolved.ref;
+      const held = w.address(conceptIdFromTypeName(type, name));
+      // Pre-flight: existence + force semantics. The helper itself overwrites
+      // unconditionally; the CLI surfaces a friendlier UsageError before any
+      // disk activity when --force is absent.
+      if (held.exists && !options.force) {
         throw new UsageError(
-          "The document changed or was removed after it was loaded. Reload its source before saving.",
-          "ASSET_CONTENT_CHANGED",
+          `${options.type === "knowledge" ? "Knowledge" : "Memory"} "${normalizedName}" already exists. Re-run with --force to overwrite it.`,
+          "RESOURCE_ALREADY_EXISTS",
         );
       }
-      // Unchanged when the live bytes are the submission itself (an untouched
-      // document keeps its bytes, missing metadata included) or exactly what
-      // the writer would write for it (e.g. the submission only lacks the
-      // final line break the writer adds).
-      const unchanged =
-        existing.equals(Buffer.from(options.content, "utf8")) ||
-        existing.equals(Buffer.from(normalizeAkmMarkdown(options.content, resolved.ref.type), "utf8"));
-      if (unchanged && !options.supersedes?.length) {
-        return { ref: resolved.displayRef, path: assetPath, stashDir, unchanged: true as const };
+      if (options.expectedContentHash !== undefined) {
+        const existing = held.asset?.entry.bytes();
+        if (!existing || assetRevision(existing) !== options.expectedContentHash) {
+          throw new UsageError(
+            "The document changed or was removed after it was loaded. Reload its source before saving.",
+            "ASSET_CONTENT_CHANGED",
+          );
+        }
+        // Unchanged when the live bytes are the submission itself (an untouched
+        // document keeps its bytes, missing metadata included) or exactly what
+        // the writer would write for it (e.g. the submission only lacks the
+        // final line break the writer adds).
+        const unchanged = [options.content, normalizeAkmMarkdown(options.content, type)].some((text) =>
+          existing.equals(Buffer.from(text, "utf8")),
+        );
+        if (unchanged && !options.supersedes?.length) return undefined;
       }
-    }
-    // An overwrite rewrites the file the asset is read from (N19), so that is the path to report.
-    let writtenFile: string | undefined;
-    const change = writeAssets({ source, config }, { purpose: "markdown-write" }, (w) => {
-      writtenFile = w.address(conceptIdFromTypeName(resolved.ref.type, resolved.ref.name)).file;
-      return w.create(
-        { type: resolved.ref.type, name: resolved.ref.name, content: options.content },
-        { exclusive: !options.force },
-      );
+      const { ref } = w.create({ type, name, content: options.content }, { exclusive: !options.force });
+      // An overwrite rewrites the file the asset is read from (N19), so that is the path to report.
+      return { ref, file: held.file ?? assetPath };
     });
+    if (!change) return { ref: resolved.displayRef, path: assetPath, stashDir, unchanged: true as const };
     const { conceptId } = parseBundleRef(change.ref);
     const durableRef = displayRef({ conceptId, bundleId: resolved.ref.origin });
-    const result = { path: writtenFile ?? assetPath, ref: resolved.displayRef };
+    const result = { path: change.file, ref: resolved.displayRef };
     // SPEC-5 (--supersedes): demote each superseded asset by mutating its
     // frontmatter (`beliefState: superseded` + sorted-set-append `supersededBy`;
     // every other key and the body are preserved). Ordered BEFORE

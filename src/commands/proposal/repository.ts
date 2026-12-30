@@ -18,7 +18,7 @@ import { ensureAkmMarkdownType } from "../../core/asset/akm-markdown";
 import { placementTypes, stashDirFor } from "../../core/asset/asset-placement";
 import { heldAssetRef, isBundleSlug, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { type AssetRef, parsePlacementRef } from "../../core/asset/resolve-ref";
-import { currentConceptId, qualifyRef, readAsset } from "../../core/assets/read";
+import { assetFinder, qualifyRef } from "../../core/assets/read";
 import { type AssetAddress, addressOf } from "../../core/assets/write";
 import { bundleAt, stateBundleId } from "../../core/bundle-at-dir";
 import { bundleIdForDir } from "../../core/bundle-id";
@@ -65,7 +65,7 @@ import {
   recordImproveLedgerDecision,
 } from "../../storage/repositories/improve-ledger-repository";
 import { listStateProposalIdsByPrefix, upsertProposal } from "../../storage/repositories/proposals-repository";
-import { getStateDbPath, openStateReadSnapshot, withImmediateTransaction, withStateDb } from "../../storage/state-db";
+import { getStateDbPath, openStateForReading, withImmediateTransaction, withStateDb } from "../../storage/state-db";
 import { contentHash } from "../improve/content-hash";
 import { getStateProposal, listStateProposals } from "./read-records";
 import {
@@ -233,6 +233,7 @@ function refFilter(stashDir: string, ref: string): (proposalRef: string) => bool
   const wanted = parseBundleRef(
     qualifyRef(makeBundleRef(filter.bundle, filter.conceptId), { bundle: stash }),
   ).conceptId;
+  const find = assetFinder(stash);
   const asked = new Map<string, string>();
   const current = (identity: ProposalRefIdentity): string => {
     const key = heldAssetRef(identity.bundle ?? "", identity.conceptId);
@@ -240,7 +241,9 @@ function refFilter(stashDir: string, ref: string): (proposalRef: string) => bool
     if (known !== undefined) return known;
     // A stored ref whose bundle is not configured names its asset by concept id alone: whichever bundle holds it now.
     const held = identity.bundle === undefined || resolveSourcesForOrigin(identity.bundle, sources).length > 0;
-    const conceptId = currentConceptId(makeBundleRef(held ? identity.bundle : undefined, identity.conceptId), stash);
+    const asset = find(makeBundleRef(held ? identity.bundle : undefined, identity.conceptId));
+    // As written when no asset holds it.
+    const conceptId = asset?.conceptId ?? identity.conceptId;
     asked.set(key, conceptId);
     return conceptId;
   };
@@ -422,7 +425,7 @@ export function createProposal(stashDir: string, input: CreateProposalInput, ctx
   const normalizedRef = proposalDurableRef(parsedRef, origin, proposalTarget);
   let beforeContent: string | undefined;
   try {
-    if (parsedRef.exists) beforeContent = readAsset(targetSource, parsedRef.conceptId)?.entry.content();
+    beforeContent = parsedRef.asset?.entry.content();
   } catch {
     // An unreadable target is minted as a create, as before.
   }
@@ -565,7 +568,7 @@ export function createRetireProposal(
     );
   }
   const normalizedRef = proposalDurableRef(parsedRef, origin, proposalTarget);
-  const target = parsedRef.exists ? readAsset(targetSource, parsedRef.conceptId) : undefined;
+  const target = parsedRef.asset;
   if (!target) {
     throw new UsageError(
       `Retire proposal target "${input.ref}" does not exist at ${parsedRef.file ?? normalizedRef}.`,
@@ -647,11 +650,9 @@ export function listProposals(
 }
 
 /**
- * {@link listProposals} on a read snapshot that never creates or migrates
- * state.db: prompt building runs before the first dispatch has validated its
- * credentials, and a missing store is simply empty. A caller that already
- * holds a live connection (`ctx.db`) reads through it: a snapshot would copy
- * the whole database for nothing.
+ * {@link listProposals} without creating or migrating state.db: prompt building
+ * runs before the first dispatch has validated its credentials, and a missing
+ * store is simply empty.
  */
 export function listProposalsReadOnly(
   stashDir: string,
@@ -662,7 +663,7 @@ export function listProposalsReadOnly(
   const dbPath = ctx?.dbPath ?? getStateDbPath();
   // asset-io: state proposal database
   if (!fs.existsSync(dbPath)) return [];
-  const db = openStateReadSnapshot(dbPath);
+  const db = openStateForReading(dbPath);
   if (!db) return [];
   try {
     return queryProposals(db, stashDir, options);

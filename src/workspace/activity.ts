@@ -199,9 +199,7 @@ function failingTasks(rows: TaskHistoryRow[]) {
 export async function overview(input: { probe?: boolean; metricsSince?: string } = {}) {
   const errors: Record<string, string> = {};
   const report = await section(errors, "health", () => health({ probe: input.probe === true, windowCompare: "24h" }));
-  const metrics = await section(errors, "metrics", () =>
-    akmMetrics({ since: input.metricsSince || "30d", indexSnapshot: false }),
-  );
+  const metrics = await section(errors, "metrics", () => akmMetrics({ since: input.metricsSince || "30d" }));
   const stateReads = await section(errors, "state", () =>
     withReadonlyStateDb(
       (db) => ({

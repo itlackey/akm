@@ -7,7 +7,7 @@ import { genericFilesAdapter } from "../../../../src/core/adapter/adapters/gener
 import { okfAdapter } from "../../../../src/core/adapter/adapters/okf-adapter";
 import type { Bundle } from "../../../../src/core/adapter/types";
 import { createFileValidateContext } from "../../../../src/core/adapter/validate-context";
-import { validateBundleAssets } from "../../../../src/core/assets/validate";
+import { listBundleAssets, validateBundleAssets } from "../../../../src/core/assets/validate";
 import { checkChanges } from "../../../_helpers/adapter-hooks";
 import { sandboxStashDir } from "../../../_helpers/sandbox";
 
@@ -156,9 +156,17 @@ describe("the facade's validateBundleAssets", () => {
     expect(await validateBundleAssets(bundle)).toEqual(await akmAdapter.validate(b, edits, {}));
   });
 
-  test("keep narrows the assets checked", async () => {
+  test("the assets a caller already read are checked, with the content it read", async () => {
     write("knowledge/guide.md", NO_UPDATED);
-    const found = await validateBundleAssets({ name: "b", path: sandbox.dir, adapterId: "akm" }, { keep: () => false });
-    expect(found).toEqual([]);
+    write("knowledge/other.md", NO_UPDATED);
+    const bundle = { name: "b", path: sandbox.dir, adapterId: "akm" };
+    const all = await validateBundleAssets(bundle);
+    const assets = listBundleAssets(bundle).filter((asset) => asset.conceptId === "knowledge/guide");
+    const content = assets.map(({ entry }) => entry.content());
+    write("knowledge/guide.md", content[0]!.replace("---\n", "---\nupdated: 2026-01-01\n"));
+    const found = await validateBundleAssets(bundle, { assets });
+    expect(found.length).toBeGreaterThan(0);
+    expect(found).toEqual(all.filter((d) => d.file === "knowledge/guide.md"));
+    expect(await validateBundleAssets(bundle, { assets: [] })).toEqual([]);
   });
 });

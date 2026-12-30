@@ -355,9 +355,9 @@ function staleRefusal(check: () => void): string | undefined {
  */
 function staleReason(proposal: Proposal, bundle: WriteTargetSource, address: AssetAddress): string | undefined {
   if (!isRetireProposal(proposal)) {
-    return staleRefusal(() => void readFreshProposalTarget(proposal, bundle, address, proposalContent(proposal)));
+    return staleRefusal(() => void readFreshProposalTarget(proposal, address, proposalContent(proposal)));
   }
-  const bytes = address.exists ? readAsset(bundle, address.conceptId)?.entry.bytes() : undefined;
+  const bytes = address.asset?.entry.bytes();
   if (!bytes) {
     return "its retired file no longer exists (already retired, or removed by something else).";
   }

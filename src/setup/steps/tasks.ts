@@ -127,13 +127,14 @@ export function listSetupTaskDefinitions(): SetupTaskDefinition[] {
   const config = loadConfig();
   const target = resolveWriteTarget(config, config.defaultBundle, { requireWritable: false });
   const enabledRefs = new Set(schedulerEnabledRefs(config) ?? []);
-  const folder = `${stashDirFor("task")}/`;
+  const folder = stashDirFor("task");
+  const prefix = `${folder}/`;
 
   const tasks: SetupTaskDefinition[] = [];
-  for (const asset of listAssets({ bundle: target.source.name, type: "task" })) {
+  for (const asset of listAssets({ bundle: target.source.name, type: "task", folder })) {
     // The tasks of the folder itself, not those of a folder below it.
-    if (!asset.conceptId.startsWith(folder) || asset.conceptId.includes("/", folder.length)) continue;
-    const id = asset.conceptId.slice(folder.length);
+    if (!asset.conceptId.startsWith(prefix) || asset.conceptId.includes("/", prefix.length)) continue;
+    const id = asset.conceptId.slice(prefix.length);
     const filePath = taskFileOf(asset);
     try {
       const parsed = parseTaskSource({

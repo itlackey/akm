@@ -195,12 +195,10 @@ export interface EventsContext {
   db?: Database;
   /**
    * Read-only planning boundary. Event writes are suppressed and reads never
-   * create or migrate state.db. When `db` is absent, a missing file is an empty
-   * snapshot.
+   * create or migrate state.db. When `db` is absent, a missing file holds no
+   * events.
    */
   readOnly?: boolean;
-  /** The planner could not obtain a side-effect-free state snapshot (for example, held WAL state). */
-  readOnlySnapshotUnavailable?: boolean;
 }
 
 /**
@@ -329,7 +327,6 @@ export interface ReadEventsResult {
  * can persist between processes for monotonic resumption.
  */
 export function readEvents(options: ReadEventsOptions = {}, ctx?: EventsContext): ReadEventsResult {
-  if (ctx?.readOnlySnapshotUnavailable) return { events: [], nextOffset: 0 };
   const dbPath = resolveDbPath(ctx);
 
   let db: import("./database").Database | undefined;

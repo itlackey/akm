@@ -21,8 +21,7 @@ import { warnOnce } from "../../core/warn";
 import type { Database } from "../database";
 import { openDatabase } from "../database";
 import { openManagedDatabase } from "../managed-db";
-import { SQLITE_BUSY_TIMEOUT_MS } from "../sqlite-pragmas";
-import { openSqliteReadSnapshot, SqliteReadSnapshotUnavailableError } from "../sqlite-read-snapshot";
+import { refuseWrites, SQLITE_BUSY_TIMEOUT_MS } from "../sqlite-pragmas";
 import { CANONICAL_INDEX_DB_VERSION } from "./index-entry-schema";
 import { ensureSchema, newerIndexLayoutError } from "./index-schema";
 
@@ -179,51 +178,27 @@ export function assertIndexPathReadable(resolvedPath: string): void {
   );
 }
 
-function openPlainReadonly(resolvedPath: string): Database | undefined {
-  return openDatabase(resolvedPath, { readonly: true, create: false });
-}
-
-function openIsolatedSnapshotOrFallBack(resolvedPath: string): Database | undefined {
-  try {
-    return openSqliteReadSnapshot(resolvedPath);
-  } catch (error) {
-    if (!(error instanceof SqliteReadSnapshotUnavailableError)) throw error;
-    warnOnce(
-      `index-read-snapshot-unavailable:${resolvedPath}`,
-      `Could not take a non-mutating snapshot of ${resolvedPath} (${error.message}) — falling back to a plain ` +
-        "read-only open of the index database.",
-    );
-    return openPlainReadonly(resolvedPath);
-  }
-}
-
 /** {@link openReadonlyExistingDatabase} for a command that needs the index: a missing one is {@link noIndexError}. */
-export function openReadonlyIndexOrRefuse(
-  dbPath: string,
-  options?: { isolatedSnapshot?: boolean; busyTimeoutMs?: number },
-): Database {
-  const db = openReadonlyExistingDatabase(dbPath, options);
+export function openReadonlyIndexOrRefuse(dbPath: string): Database {
+  const db = openReadonlyExistingDatabase(dbPath);
   if (!db) throw noIndexError();
   return db;
 }
 
 /**
- * Open an existing index for queries without changing the source database or
- * running schema initialization. The default path attaches read-only to the
- * source. `isolatedSnapshot` instead opens a disposable main/WAL copy so even
- * SQLite's read-lock bookkeeping cannot touch the source SHM file.
+ * Open an existing index read-only for queries, without running schema
+ * initialization. `dryRun`: leave no file behind ({@link refuseWrites}).
  */
 export function openReadonlyExistingDatabase(
   dbPath?: string,
-  options?: { isolatedSnapshot?: boolean; busyTimeoutMs?: number },
+  options?: { busyTimeoutMs?: number; dryRun?: boolean },
 ): Database | undefined {
   const resolvedPath = dbPath ?? getDbPath();
   // `undefined` means "no index" — reserve it for a genuinely absent one, and
   // let an unreadable index raise instead of masquerading as absent (#791).
   assertIndexPathReadable(resolvedPath);
   if (classifyPathAccess(resolvedPath).access === "absent") return undefined;
-  const db = options?.isolatedSnapshot ? openIsolatedSnapshotOrFallBack(resolvedPath) : openPlainReadonly(resolvedPath);
-  if (!db) return undefined;
+  const db = openDatabase(resolvedPath, { readonly: !options?.dryRun, create: false });
   // This opener bypasses openManagedDatabase/applyStandardPragmas by design (no
   // journal or schema work on a read-only handle), but that also left
   // busy_timeout at SQLite's default of 0. In WAL that is harmless — readers
@@ -237,7 +212,7 @@ export function openReadonlyExistingDatabase(
   try {
     db.exec(`PRAGMA busy_timeout = ${options?.busyTimeoutMs ?? SQLITE_BUSY_TIMEOUT_MS}`);
     checkIndexLayout(db, resolvedPath);
-    return db;
+    return options?.dryRun ? refuseWrites(db) : db;
   } catch (error) {
     db.close();
     throw error;

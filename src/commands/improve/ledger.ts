@@ -22,7 +22,7 @@ import {
   PAIR_PASS_LEDGER_SOURCE,
   recordImproveLedger,
 } from "../../storage/repositories/improve-ledger-repository";
-import { getStateDbPath, openStateReadSnapshot, withImmediateTransaction, withStateDb } from "../../storage/state-db";
+import { getStateDbPath, openStateForReading, withImmediateTransaction, withStateDb } from "../../storage/state-db";
 import type { ProposalsContext } from "../proposal/repository";
 
 export type { ImproveLedgerOutcome, ImproveLedgerRow };
@@ -43,7 +43,7 @@ export function stripBundle(ref: string): string {
 export interface LedgerAccess {
   proposalsCtx?: ProposalsContext;
   eventsCtx?: EventsContext;
-  /** Dry-run planning: read a point-in-time snapshot and never create state.db. */
+  /** Dry-run planning: only read, and never create state.db. */
   readOnly?: boolean;
 }
 
@@ -52,16 +52,16 @@ function ledgerDbPath(access: LedgerAccess | undefined): string | undefined {
 }
 
 /**
- * Run `fn` against the ledger's database: the run's borrowed handle, a read
- * snapshot for a read-only caller (`undefined` when state.db does not exist),
- * or a managed open.
+ * Run `fn` against the ledger's database: the run's borrowed handle, a
+ * read-only one for a read-only caller (`undefined` when state.db does not
+ * exist), or a managed open.
  */
 function withLedgerDb<T>(access: LedgerAccess | undefined, fn: (db: Database) => T): T | undefined {
   const borrowed = access?.eventsCtx?.db;
   if (borrowed) return fn(borrowed);
   const dbPath = ledgerDbPath(access);
   if (access?.readOnly) {
-    const db = openStateReadSnapshot(dbPath ?? getStateDbPath());
+    const db = openStateForReading(dbPath ?? getStateDbPath());
     if (!db) return undefined;
     try {
       return fn(db);

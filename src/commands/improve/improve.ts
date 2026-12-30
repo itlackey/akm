@@ -52,8 +52,7 @@ import { appendEvent, type EventsContext } from "../../storage/events";
 import { closeDatabase, openExistingDatabase } from "../../storage/repositories/index-connection";
 import { withIndexDb } from "../../storage/repositories/index-db";
 import { getEntryCount } from "../../storage/repositories/index-entries-repository";
-import { SqliteReadSnapshotUnavailableError } from "../../storage/sqlite-read-snapshot";
-import { openStateDatabase, openStateReadSnapshot } from "../../storage/state-db";
+import { openStateDatabase, openStateForReading } from "../../storage/state-db";
 import { summarizeLlmUsageRecordsCrossTab } from "../health/llm-usage";
 import { type AcceptCommitCollector, commitCollectedAccepts } from "../proposal/accept";
 import { type DrainResult, drainProposals } from "../proposal/drain";
@@ -715,28 +714,19 @@ export function buildLockSkippedResult(
   };
 }
 
-/** A dry run: the real selectors on a read-only state.db snapshot, stopping before every writer. */
+/** A dry run: the real selectors on state.db opened for reading, stopping before every writer. */
 async function runDryPlanningStage(
   run: ImproveRunSetup,
   collected: Awaited<ReturnType<typeof indexAndCollect>>,
   initialCleanupWarnings: string[],
 ): Promise<AkmImproveResult> {
-  let stateDb: Database | undefined;
-  let stateSnapshotUnavailable = false;
+  const stateDb = openStateForReading(run.resolvedStateDbPath);
   try {
-    try {
-      stateDb = openStateReadSnapshot(run.resolvedStateDbPath);
-      stateSnapshotUnavailable = !stateDb;
-    } catch (error) {
-      if (!(error instanceof SqliteReadSnapshotUnavailableError)) throw error;
-      stateSnapshotUnavailable = true;
-    }
     const preparation = await run.runImprovePreparationStageImpl({
       ...preparationArgs(run, collected, initialCleanupWarnings),
       eventsCtx: {
         ...(stateDb ? { db: stateDb } : { dbPath: run.resolvedStateDbPath }),
         readOnly: true,
-        ...(stateSnapshotUnavailable ? { readOnlySnapshotUnavailable: true } : {}),
       },
       planOnly: true,
     });

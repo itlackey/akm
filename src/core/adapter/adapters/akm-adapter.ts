@@ -83,7 +83,13 @@ import { recognizeMatch, recognizeMatchByPath } from "../recognize-match";
 import { type Bundle, type IndexDocument, type IndexMetadata, rootOf } from "../types";
 import type { FileDiagnostic, FileValidateContext } from "../validate-context";
 import { AkmFormatAdapterBase } from "./akm-format";
-import { derivedSiblingPath, perTypeDiagnostics, skillDirectoryDiagnostics, type TypeCheckInput } from "./akm-lint";
+import {
+  derivedSiblingPath,
+  memoryOrphanStubApplies,
+  perTypeDiagnostics,
+  skillDirectoryDiagnostics,
+  type TypeCheckInput,
+} from "./akm-lint";
 import { applyFoldedMetadata, extractPackageMetadata, foldRecognizedMetadata } from "./akm-metadata";
 import { createBaseChecker, hashContent, type ParsedForValidate, parseForValidate, RESERVED_FILES } from "./shared";
 
@@ -335,10 +341,15 @@ function renderExecutionSource(c: Bundle, entry: AssetEntry): AdapterRenderedExe
  * ({@link BundleAdapter.validate} doc comment) forbids
  * reading the live FS. It mirrors `buildFileContext`'s eager path-field
  * derivation exactly (so the matchers classify identically) and serves the
- * overlay bytes from `content()`/`frontmatter()`. `stat()` throws: no matcher
- * calls it, and there is no snapshot mtime to serve.
+ * overlay bytes from `content()`/`frontmatter()`; `parsed()` is the one parse the
+ * matchers and the checks share. `stat()` throws: no matcher calls it, and there is
+ * no snapshot mtime to serve.
  */
-function buildOverlayContext(root: string, relPathInput: string, raw: string): FileContext {
+function buildOverlayContext(
+  root: string,
+  relPathInput: string,
+  raw: string,
+): FileContext & { parsed(): ParsedForValidate } {
   const absPath = path.join(root, relPathInput);
   const relPath = path.relative(root, absPath).replace(/\\/g, "/");
   const ext = path.extname(absPath).toLowerCase();
@@ -347,8 +358,11 @@ function buildOverlayContext(root: string, relPathInput: string, raw: string): F
   const relDir = path.dirname(relPath).replace(/\\/g, "/");
   const ancestorDirs = relDir === "." ? [] : relDir.split("/").filter((seg) => seg.length > 0);
 
-  let cachedFrontmatter: Record<string, unknown> | null | undefined;
-  let frontmatterComputed = false;
+  let cached: ParsedForValidate | undefined;
+  const parsed = (): ParsedForValidate => {
+    cached ??= parseForValidate(raw);
+    return cached;
+  };
 
   return {
     absPath,
@@ -363,14 +377,8 @@ function buildOverlayContext(root: string, relPathInput: string, raw: string): F
     content: () => raw,
     bytes: () => Buffer.from(raw),
     markdown: () => readMarkdown(raw),
-    frontmatter: () => {
-      if (!frontmatterComputed) {
-        const parsed = parseFrontmatter(raw);
-        cachedFrontmatter = Object.keys(parsed.data).length > 0 ? parsed.data : null;
-        frontmatterComputed = true;
-      }
-      return cachedFrontmatter ?? null;
-    },
+    parsed,
+    frontmatter: () => (Object.keys(parsed().data).length > 0 ? parsed().data : null),
     stat: () => {
       throw new Error("stat() is unavailable in a validate overlay FileContext");
     },
@@ -407,7 +415,7 @@ async function validate(c: Bundle, changes: FileChange[], ctx: FileValidateConte
     // Task parsing belongs to perTypeChecks' canonical v3 parser. Base
     // checks need only a frontmatter-free placeholder here.
     const parsed: ParsedForValidate =
-      type === "task" ? { raw, data: {}, content: raw, frontmatter: null, bodyStartLine: 1 } : parseForValidate(raw);
+      type === "task" ? { raw, data: {}, content: raw, frontmatter: null, bodyStartLine: 1 } : overlay.parsed();
 
     diagnostics.push(...check(change.path, parsed));
     const input: TypeCheckInput = {
@@ -419,7 +427,11 @@ async function validate(c: Bundle, changes: FileChange[], ctx: FileValidateConte
       body: parsed.content,
       ext: overlay.ext,
       rules: rulesFor(change.path),
-      derivedSiblingExists: (await ctx.readFile(derivedSiblingPath(change.path))) !== null,
+      // Only a stub memory is asked about its sibling.
+      derivedSiblingExists:
+        type === "memory" &&
+        memoryOrphanStubApplies(parsed.data, parsed.content) &&
+        (await ctx.readFile(derivedSiblingPath(change.path))) !== null,
     };
     diagnostics.push(...perTypeDiagnostics(input, change.path));
     diagnostics.push(...(await skillDirectoryDiagnostics(change.path, seenSkillDirs, ctx)));

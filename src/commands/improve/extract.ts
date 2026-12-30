@@ -51,8 +51,7 @@ import {
   upsertExtractedSession,
 } from "../../storage/repositories/extract-sessions-repository";
 import { type ImproveLedgerRow, listImproveLedgerRows } from "../../storage/repositories/improve-ledger-repository";
-import { openSqliteReadSnapshot } from "../../storage/sqlite-read-snapshot";
-import { getStateDbPath, openStateDatabase } from "../../storage/state-db";
+import { getStateDbPath, openStateDatabase, openStateForReading } from "../../storage/state-db";
 import { getStateProposal } from "../proposal/read-records";
 import { type ProposalsContext, resolveProposalQueueTarget } from "../proposal/repository";
 import { contentHash } from "./content-hash";
@@ -114,20 +113,17 @@ function resolveDefaultSinceMs(
 ): number {
   const floor = now - DEFAULT_SINCE_FLOOR_MS;
   if (opts.skipTracking) return floor;
-  let snapshot: Database | undefined;
+  let opened: Database | undefined;
   try {
-    let db = opts.stateDb;
-    if (!db) {
-      snapshot = openSqliteReadSnapshot(opts.stateDbPath ?? getStateDbPath());
-      db = snapshot;
-    }
+    if (!opts.stateDb) opened = openStateForReading(opts.stateDbPath);
+    const db = opts.stateDb ?? opened;
     if (!db) return floor;
     const lastRun = getLastExtractRunAt(db, harnessName);
     return lastRun != null ? Math.min(lastRun, floor) : floor;
   } catch {
     return floor;
   } finally {
-    snapshot?.close();
+    opened?.close();
   }
 }
 
@@ -957,10 +953,10 @@ function loadSeenMapReadOnly(
   warnings: string[],
 ): Map<string, ExtractedSessionRow> {
   if (options.skipTracking === true || candidates.length === 0) return new Map();
-  let snapshot: Database | undefined;
+  let opened: Database | undefined;
   try {
-    if (!options.stateDb) snapshot = openSqliteReadSnapshot(options.stateDbPath ?? getStateDbPath());
-    const db = options.stateDb ?? snapshot;
+    if (!options.stateDb) opened = openStateForReading(options.stateDbPath);
+    const db = options.stateDb ?? opened;
     return db
       ? getExtractedSessionsMap(
           db,
@@ -970,11 +966,11 @@ function loadSeenMapReadOnly(
       : new Map();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    warn(`[extract] state.db snapshot unavailable, planning without skip-tracking: ${msg}`);
-    warnings.push(`state.db snapshot unavailable: ${msg}`);
+    warn(`[extract] state.db could not be read, planning without skip-tracking: ${msg}`);
+    warnings.push(`state.db could not be read: ${msg}`);
     return new Map();
   } finally {
-    snapshot?.close();
+    opened?.close();
   }
 }
 
@@ -1193,10 +1189,7 @@ export async function countNewExtractCandidates(
           ...(options.stateDbPath ? { stateDbPath: options.stateDbPath } : {}),
           ...(options.readOnly && !options.stateDb ? { skipTracking: true } : {}),
         });
-      const candidates = await harness.listSessions({
-        sinceMs,
-        ...(options.readOnly ? { isolatedSnapshot: true } : {}),
-      });
+      const candidates = await harness.listSessions({ sinceMs });
       if (candidates.length === 0) continue;
       // A dry planner without state.db has no seen-session ledger by definition.
       if (options.readOnly && !stateDb) {

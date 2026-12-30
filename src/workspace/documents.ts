@@ -88,8 +88,9 @@ async function loadSource(ref: string): Promise<{
   const typeDir = stashDirFor(found.type);
   if (!typeDir) throw new UsageError("Only indexed documents can be edited.");
   // The document is the one asset the target's adapter places under that type and name.
-  const asset = findAsset(found.canonical);
   const placed = addressOf(found.target.source, conceptIdFromTypeName(found.type, found.name));
+  const asset =
+    parseBundleRef(found.canonical).conceptId === placed.conceptId ? placed.asset : findAsset(found.canonical);
   // The writers keep a document at the file they place it in: one held in another spelling of it cannot be saved.
   if (asset === undefined || asset.conceptId !== placed.conceptId || placed.heldElsewhere === true)
     throw new UsageError(

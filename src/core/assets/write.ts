@@ -72,6 +72,8 @@ export interface AssetAddress {
    * of the ref's type goes.
    */
   exists: boolean;
+  /** The asset that holds the ref now, as it was found, so a caller that reads it does not look it up again; absent when none does. */
+  asset?: Asset;
   /**
    * The file that holds the asset, when it exists, else the file a new one would be kept at; absent when its bundle
    * keeps no file for it. Display only (§0.2 P13): never stored, never an identity.
@@ -135,6 +137,7 @@ function addressIn(held: AssetBundle, ref: string): AssetAddress {
       type,
       name,
       exists: true,
+      asset: found,
       ...(found.entry.file !== undefined ? { file: found.entry.file } : {}),
       // The asset is kept under a key other than the one a create of the ref writes.
       ...(placement?.key !== undefined && placement.key !== found.entry.key ? { heldElsewhere: true } : {}),

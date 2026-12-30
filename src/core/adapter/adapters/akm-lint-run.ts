@@ -15,6 +15,7 @@ import path from "node:path";
 import { readRecordedMoves } from "../../../storage/events";
 import { stashDirFor } from "../../asset/asset-placement";
 import { conceptIdForStashFile, displayRefForConceptId } from "../../asset/resolve-ref";
+import type { Asset } from "../../assets/read";
 import { validateBundleAssets } from "../../assets/validate";
 import { safeRealpath } from "../../common";
 import { diagnosticToLintIssue, lintIssueDedupeKey } from "../../lint/diagnostics";
@@ -25,13 +26,13 @@ import { warn } from "../../warn";
 import { heldFilesBelow, heldText } from "../directory/held-files";
 
 /**
- * What the bundle's adapter `validate()` reports for the assets it lists that `keep` admits (all of them by default), as
- * lint findings. The edits are the assets the adapter lists (one per concept): `validate` finds the files it ignores itself.
+ * What the bundle's adapter `validate()` reports for the assets it lists, or for `assets`, those of them the run already
+ * read, as lint findings. The edits are the assets the adapter lists (one per concept): `validate` finds the files it ignores itself.
  */
-export async function validateFindings(run: LintRun, keep?: (key: string) => boolean): Promise<LintIssue[]> {
+export async function validateFindings(run: LintRun, assets?: readonly Asset[]): Promise<LintIssue[]> {
   const { bundle, cfg, options } = run;
   const found = await validateBundleAssets(bundle, {
-    keep: (entry) => keep === undefined || keep(entry.key),
+    ...(assets ? { assets } : {}),
     ctx: { config: cfg, readMoves: options.readMoves ?? readRecordedMoves },
   });
   return found.map(diagnosticToLintIssue);

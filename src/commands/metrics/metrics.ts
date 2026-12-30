@@ -65,12 +65,6 @@ export interface AkmMetricsOptions {
   /** Attach the raw window rows (`--detail full`). */
   includeRows?: boolean;
   now?: () => number;
-  /**
-   * Resolve refs through a disposable copy of index.db (default) or, when false, a plain read-only open of it.
-   * The workspace passes false: the copy retries for seconds while another process writes the index, and a plain
-   * read-only open is enough for a page that only reads.
-   */
-  indexSnapshot?: boolean;
 }
 
 /**
@@ -79,7 +73,7 @@ export interface AkmMetricsOptions {
  * `bundle//conceptId`; resolving here keeps one asset from showing as two rows.
  * A ref that does not resolve (registry results, removed assets) is kept as is.
  */
-async function durableSelects(selects: SelectEventRow[], indexSnapshot = true): Promise<SelectEventRow[]> {
+async function durableSelects(selects: SelectEventRow[]): Promise<SelectEventRow[]> {
   const unqualified: Array<{ ref: string; parsed: ReturnType<typeof parseBundleRef> }> = [];
   for (const ref of new Set(selects.map((select) => select.ref))) {
     try {
@@ -89,10 +83,7 @@ async function durableSelects(selects: SelectEventRow[], indexSnapshot = true): 
       // Not a local bundle ref: keep the ref as recorded.
     }
   }
-  const entries = await lookupBundleRefsReadonly(
-    unqualified.map(({ parsed }) => parsed),
-    { isolatedSnapshot: indexSnapshot },
-  );
+  const entries = await lookupBundleRefsReadonly(unqualified.map(({ parsed }) => parsed));
   const resolved = new Map(unqualified.map(({ ref }, i) => [ref, entries[i]?.itemRef ?? ref]));
   return selects.map((select) => ({ ...select, ref: resolved.get(select.ref) ?? select.ref }));
 }
@@ -265,6 +256,6 @@ export async function akmMetrics(options: AkmMetricsOptions = {}): Promise<AkmMe
   } finally {
     stateDb.close();
   }
-  input.selects = await durableSelects(selects, options.indexSnapshot ?? true);
+  input.selects = await durableSelects(selects);
   return buildMetricsResult(input);
 }

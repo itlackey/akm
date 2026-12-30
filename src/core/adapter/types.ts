@@ -133,6 +133,11 @@ export interface Bundle {
   location?: string;
   /** The password that unlocks a store bundle, read only when its adapter must unlock it: a `secret-tool` bundle's `credential`. */
   credential?: () => string;
+  /**
+   * Whether the caller already knows that a full listing reaches the file at a path, so a directory adapter does not ask
+   * git again, in a process of its own, whether it is ignored. Absent: the caller knows of none.
+   */
+  reached?: (file: string) => boolean;
 }
 
 /** The directory a directory bundle is kept in. A directory adapter is only handed a bundle that has one. */

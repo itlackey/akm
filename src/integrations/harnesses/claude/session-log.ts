@@ -149,7 +149,7 @@ export class ClaudeCodeProvider extends AbstractSessionLogProvider implements Se
     return claudeProjectsDir();
   }
 
-  listSessions(input: { sinceMs?: number; location?: string; isolatedSnapshot?: boolean } = {}): SessionSummary[] {
+  listSessions(input: { sinceMs?: number; location?: string } = {}): SessionSummary[] {
     const root = input.location ?? claudeProjectsDir();
     return this.listSessionsFromFiles({
       sinceMs: input.sinceMs ?? 0,

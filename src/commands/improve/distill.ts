@@ -1269,7 +1269,7 @@ async function loadInput(
 /** The index's ref bigram vocabulary, for the novelty term of encoding salience. */
 function loadRefVocabulary(): Set<string> {
   try {
-    const db = openReadonlyExistingDatabase(getDbPath(), { isolatedSnapshot: true });
+    const db = openReadonlyExistingDatabase(getDbPath());
     if (!db) return new Set();
     try {
       return buildRefVocabulary(getAllEntries(db).map((e) => e.itemRef));
