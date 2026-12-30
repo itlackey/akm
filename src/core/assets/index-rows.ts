@@ -17,7 +17,7 @@ import {
 } from "../../indexer/materialize-embeddings";
 import { brokenWorkflowWarning, indexRowEntry } from "../../indexer/scan/drain-dir";
 import { closeDatabase } from "../../storage/repositories/index-connection";
-import { deleteEntriesByIds } from "../../storage/repositories/index-entries-repository";
+import { deleteEntriesByIds, findEntryIdByRef } from "../../storage/repositories/index-entries-repository";
 import { isSqliteContentionError } from "../../storage/sqlite-transaction";
 import { fileContextOfEntry } from "../adapter/directory/file-context";
 import type { IndexDocument } from "../adapter/types";
@@ -129,7 +129,7 @@ function write(documents: ReadonlyMap<Asset, IndexDocument>, onMiss: boolean): b
           }
           const file = indexedPathOf(asset);
           // A row that is only typed again (an older akm wrote it) is no new asset to the next index.
-          const isNew = onMiss && !db.prepare("SELECT 1 FROM entries WHERE item_ref = ?").get(asset.ref);
+          const isNew = onMiss && findEntryIdByRef(db, asset.ref) === undefined;
           if (
             onMiss &&
             file !== "" &&
