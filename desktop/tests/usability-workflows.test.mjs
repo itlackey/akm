@@ -190,14 +190,11 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       // The checks that need nothing are listed too, under a line that says how many and why.
       const health = page.getByRole("region", { name: "Other checks", exact: true });
       await expect(health.getByText(/^\d+ passing$/)).toBeVisible();
-      await expect(health.getByText("3 turned off", { exact: true })).toBeVisible();
-      await expect(health.getByText("4 not checked", { exact: true })).toBeVisible();
       await expect(health.getByText("1 checked only in a terminal", { exact: true })).toBeVisible();
       await expect(page.locator("#health-check-state-db-schema")).toHaveText("State database schema");
-      // Run all checks from the keyboard: its note is its description, the section is busy, one status line says the
-      // start and the result, and focus stays on the button.
-      const run = page.getByRole("button", { name: "Run all checks", exact: true });
-      await expect(run).toHaveAccessibleDescription(/over the network/);
+      // Check again from the keyboard: the section is busy, one status line says the start and the result, and focus
+      // stays on the button.
+      const run = page.getByRole("button", { name: "Check again", exact: true });
       const said = health.getByRole("status");
       await expect(said).toHaveText("");
       await page.route("**/api/health?*", async (route) => {

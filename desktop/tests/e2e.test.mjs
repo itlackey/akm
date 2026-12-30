@@ -88,24 +88,25 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
         const json = await (await route.fetch()).json();
         await route.fulfill({ json: { ok: true, data: { ...json.data, totalCount: 0, fullCount: 0, proposals: [] } } });
       });
-      // akm's checks stand for half a minute, unless they are asked for.
       await go(page, "/");
       await page.getByRole("button", { name: "Check health", exact: true }).click();
       await expect(clear).toContainText(/^Nothing needs attention/);
-      await expect(clear).toContainText(/1 check has not run yet\.\s+Run all checks$/);
+      await expect(clear).toContainText(/Checked just now\s*$/);
       await expect(main.getByRole("heading", { level: 2 })).toHaveText([
         "Nothing needs attention",
         "No runs this week",
       ]);
       // A queue that could not be read is not an empty one.
       await page.route("**/api/proposals?*", (route) => route.abort());
-      await main.getByRole("button", { name: "Check health", exact: true }).click();
+      await go(page, "/activity/health");
+      await go(page, "/");
       await expect(main).toContainText("Missing: suggested changes.");
       await expect(clear).toHaveCount(0);
       await page.unroute("**/api/proposals?*");
       // Nor is a list of runs that could not be read a list with no failures.
       await page.route("**/api/tasks/runs?*", (route) => route.abort());
-      await main.getByRole("button", { name: "Check health", exact: true }).click();
+      await go(page, "/activity/health");
+      await go(page, "/");
       await expect(main).toContainText("Missing: runs.");
       await expect(clear).toHaveCount(0);
       await go(page, "/activity/health");
