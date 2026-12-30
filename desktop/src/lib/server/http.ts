@@ -130,7 +130,10 @@ export async function execute(route: Route, params: Record<string, string>, inpu
     }
     const data = await route.run(input as never, params);
     ok = true;
-    return route.literal ? literal(data) : success(data);
+    const answer = route.literal ? literal(data) : success(data);
+    // The page reads again what it shows after an action, but not after a POST that only reads or counts.
+    if (route.method === "POST" && route.background) answer.headers.set("akm-changed", "no");
+    return answer;
   } catch (error) {
     return failed(error);
   } finally {

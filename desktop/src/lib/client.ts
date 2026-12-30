@@ -93,12 +93,18 @@ export function api(path: string, query: Record<string, string> = {}, signal?: A
 
 export function apiPost<Path extends keyof PostResponses>(path: Path, body: unknown): Promise<PostResult<Path>>;
 export function apiPost(path: string, body: unknown): Promise<unknown> {
+  let changed = true;
   return request(`/api${path}`, { method: "POST", body: JSON.stringify(body) ?? "{}" })
-    .then((response) => readResponse(response, path))
-    .finally(() => posts++);
+    .then((response) => {
+      changed = response.headers.get("akm-changed") !== "no";
+      return readResponse(response, path);
+    })
+    .finally(() => {
+      if (changed) posts++;
+    });
 }
 let posts = 0;
-/** How many actions have ended: what was read before the last of them may be out of date. */
+/** How many actions that may have changed something have ended: what was read before the last of them may be out of date. */
 export const postsDone = () => posts;
 
 async function readResponse(response: Response, path: string): Promise<unknown> {

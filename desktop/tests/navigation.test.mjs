@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { documentEditor, launchFixture, open, pickTheme, projectsAndConnections } from "./support.mjs";
+import { documentEditor, go, launchFixture, open, pickTheme, projectsAndConnections } from "./support.mjs";
 
 test("pages are addressable; history, unsaved drafts and appearance survive navigation", {
   timeout: 90000,
@@ -296,4 +296,22 @@ test("a view that is opened again shows a change that was made elsewhere since",
   await section("Projects").click();
   await expect(row("handbook")).toBeVisible();
   await expect(row("docs")).toHaveCount(0);
+});
+
+test("a page that is opened again joins the read it began, and counting the visit is no reason to read again", {
+  timeout: 60000,
+}, async (t) => {
+  const server = await launchFixture({ configureFixture: projectsAndConnections });
+  t.after(() => server.stop());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  await open(page, server, "/library/search");
+  const reads = [];
+  await page.route(/\/api\/graph(\?|$)/, (route) => reads.push(route));
+  for (const address of ["/library/map", "/", "/library/map"])
+    await Promise.all([page.waitForResponse("**/api/desktop/usage/page"), go(page, address)]);
+  assert.equal(reads.length, 1);
+  await reads[0].continue();
+  await expect(page.locator("main .loading")).toHaveCount(0);
 });

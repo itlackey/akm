@@ -52,7 +52,11 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
     await page.getByRole("button", { name: "Check health", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "The checks failed." })).toBeVisible();
     await page.unroute("**/api/health");
-    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    // A person who tries again gets a new run of the checks, not the failure that is kept.
+    await Promise.all([
+      page.waitForRequest("**/api/health/check"),
+      page.getByRole("button", { name: "Try again", exact: true }).click(),
+    ]);
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
@@ -100,17 +104,17 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       await page.route("**/api/proposals?*", (route) => route.abort());
       await go(page, "/activity/health");
       await go(page, "/");
-      await expect(main).toContainText("Missing: suggested changes.");
+      await expect(main).toContainText("Not up to date: suggested changes.");
       await expect(clear).toHaveCount(0);
       await page.unroute("**/api/proposals?*");
       // Nor is a list of runs that could not be read a list with no failures.
       await page.route("**/api/tasks/runs?*", (route) => route.abort());
       await go(page, "/activity/health");
       await go(page, "/");
-      await expect(main).toContainText("Missing: runs.");
+      await expect(main).toContainText("Not up to date: runs.");
       await expect(clear).toHaveCount(0);
       await go(page, "/activity/health");
-      await expect(main).toContainText("Missing: runs.");
+      await expect(main).toContainText("Not up to date: runs.");
       // A view reads again behind what it shows, so an answer can still be on its way.
       await page.unrouteAll({ behavior: "wait" });
     },
