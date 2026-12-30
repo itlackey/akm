@@ -31,7 +31,11 @@ const checks = (run, probe, connection = lab) => ({
       : { name: "cli-version", status: "unknown", reason: "not-probed" },
   ],
 });
-const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+/** The kept report has been read, and what follows from it was done. */
+const settle = async (health) => {
+  await health.last();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+};
 
 /** Checks whose runs end when the test says so, from a clock the test holds. */
 let files = 0;
@@ -49,7 +53,7 @@ function held(t, file = path.join(folder, `checks-${files++}.json`)) {
   /** A report whose one run ends at once. */
   const next = async (connection) => {
     const report = health.report();
-    await settle();
+    await settle(health);
     runs.at(-1).end(connection);
     return report;
   };
@@ -59,7 +63,7 @@ function held(t, file = path.join(folder, `checks-${files++}.json`)) {
 test("pages that ask share one run, and a report that holds is answered without another", async (t) => {
   const { health, runs } = held(t);
   const both = [health.report(), health.report()];
-  await settle();
+  await settle(health);
   assert.equal(runs.length, 1);
   runs[0].end();
   const [first, second] = await Promise.all(both);
@@ -71,10 +75,10 @@ test("pages that ask share one run, and a report that holds is answered without 
 test("a change makes the next page run them again, and starts a run that is under way over", async (t) => {
   const { health, runs } = held(t);
   const opened = health.report();
-  await settle();
+  await settle(health);
   health.outdated();
   runs[0].end();
-  await settle();
+  await settle(health);
   assert.equal(runs.length, 2, "what the first run read may be from before the change");
   // A page that opens now waits for the run that saw the change.
   const second = health.report();
@@ -104,9 +108,9 @@ test("the network is asked again for another connection, when a person asks, and
   await next();
   health.outdated();
   const moved = health.report();
-  await settle();
+  await settle(health);
   runs.at(-1).end({ ...lab, endpoint: "http://b/v1" });
-  await settle();
+  await settle(health);
   assert.deepEqual(
     runs.map((run) => run.probe),
     [true, false, true],
@@ -122,12 +126,26 @@ test("the network is asked again for another connection, when a person asks, and
   assert.equal(runs.at(-1).probe, true);
 });
 
+test("work that found its connection again is no longer reported as lost", async () => {
+  // akm files the check under the hard ones while something in it is wrong.
+  const report = (connection, probe) => ({
+    hardChecks: [{ name: "connections-and-harnesses", evidence: { rows: [{ type: "process", connection }] } }],
+    advisories: [{ name: "cli-version", ...(probe ? {} : { reason: "not-probed" }) }],
+  });
+  let connection = "lost";
+  const health = new HealthChecks(async ({ probe }) => report(connection, probe), path.join(folder, "filed.json"));
+  await health.report();
+  connection = "found";
+  health.outdated();
+  assert.equal((await health.report()).hardChecks[0].evidence.rows[0].connection, "found");
+});
+
 test("a run that fails keeps the last report, and is not tried again by every page", async (t) => {
   const { health, runs, next } = held(t);
   const good = await next();
   health.outdated();
   const failed = health.report();
-  await settle();
+  await settle(health);
   runs[1].reject(new Error("no akm"));
   await assert.rejects(failed, /no akm/);
   await assert.rejects(health.report(), /no akm/);

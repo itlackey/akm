@@ -25,7 +25,8 @@ For a host-supplied transport see the [hosted client contract](hosted-client.md)
 | `src/lib/server/` and `src/routes/api/` | HTTP shell (`http.ts`: body limits, envelope, scrubbing and the one error-to-status mapping) over one route table (`routes.ts`: each route names a workspace operation and its input; unknown request fields are warned and ignored) |
 | `src/lib/server/features/` | Desktop-only features built on `akm-cli/workspace`: plain file editing, secret reveal policy, preferences, native host software orchestration |
 | `src/routes/` and `src/params.ts` | Page routes (`ssr = false`): `/`, `/setup`, `/library/[view]`, `/review/[[id]]`, `/activity/[view]`, `/settings/[section]`; `+layout.svelte` is the shell (top bar, appearance, the leave-draft guard in `beforeNavigate`) |
-| `src/lib/state/workspace.svelte.ts` | Workspace-wide state (bundles, pending count, theme, where each section was last left) and its refreshers; per-view state stays in the page |
+| `src/lib/state/workspace.svelte.ts` | Workspace-wide state (bundles, theme, where each section was last left), from the answers `+layout.ts` asks for; per-view state stays in the page |
+| `src/lib/state/proposals.ts` | The changes that wait: one answer for Home, Review and the count in the sidebar |
 | `src/lib/drafts.ts` | Stored editor drafts (session storage), the unsaved flag, and re-keying drafts when a bundle is renamed |
 | `src/lib/MarkdownEditor.svelte` | The Markdown editor: aragonite, its plugins and Desktop's colours. It takes text and reports edits; `LibraryEditor.svelte` owns the draft and the save, and loads it when a document opens for editing |
 | `src/lib/*.svelte` | Presentation and review confirmation |

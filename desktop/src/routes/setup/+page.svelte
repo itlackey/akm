@@ -6,6 +6,9 @@
 
 <script lang="ts">
   import Setup from "../../lib/Setup.svelte";
+  import type { PageProps } from "./$types";
+
+  let { data }: PageProps = $props();
 </script>
 
-<Setup />
+<Setup {...data} />

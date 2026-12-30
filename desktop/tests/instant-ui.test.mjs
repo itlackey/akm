@@ -34,6 +34,7 @@ after(async () => {
 
 const FILES = "/library/files?bundle=personal&path=skills%2Fbackup-check";
 const ASSET = "/library/search?q=backup&ref=personal%2F%2Fmemories%2Fbackup-preference";
+const SENSITIVE = "/library/new-sensitive?kind=env&bundle=personal";
 const PAGES = [
   "/",
   "/activity/health",
@@ -41,6 +42,7 @@ const PAGES = [
   "/activity/insights",
   "/activity/replay?period=30d&by=all",
   "/activity/history",
+  "/activity/run?improve=synthetic-improve",
   "/library/map",
   "/library/search",
   "/library/search?q=backup",
@@ -55,13 +57,33 @@ const PAGES = [
   `${FILES}%2Freferences&file=skills%2Fbackup-check%2Freferences%2Fchecklist.md&open=1`,
   FILES,
   `${FILES}&file=skills%2Fbackup-check%2FSKILL.md&ref=personal%2F%2Fskills%2Fbackup-check&open=1`,
+  SENSITIVE,
+  "/review",
+  "/review?status=recent",
+  "/projects",
+  "/projects?add",
+  "/projects/docs",
+  "/settings/bundles",
+  "/settings/bundles?add",
+  "/settings/bundles?manage=personal",
+  "/settings/connections",
+  "/settings/connections?add",
+  "/settings/config",
+  "/settings/software",
+  "/setup",
 ];
 /** What a page that asks git about a bundle may start. */
-const STATUS = ["git log", "git remote", "git rev-list", "git rev-parse", "git status"];
+const COUNTS = ["git log", "git rev-list", "git rev-parse", "git status"];
+/** Whether a commit there is also pushed. */
+const STATUS = [...COUNTS, "git remote"].sort();
+const under = (start, commands) =>
+  Object.fromEntries(PAGES.filter((address) => address.startsWith(start)).map((address) => [address, commands]));
 const GIT = {
   "/activity/history": ["git log"],
+  [SENSITIVE]: STATUS,
   [`${ASSET}&view=history`]: ["git log"],
-  ...Object.fromEntries(PAGES.filter((address) => address.startsWith(FILES)).map((address) => [address, STATUS])),
+  ...under(FILES, STATUS),
+  ...under("/settings/bundles", COUNTS),
 };
 
 const main = (page) => page.locator("main");
@@ -82,6 +104,8 @@ test("every page is drawn at once from what it last showed, and stays while it i
     await page.waitForURL((url) => url.pathname + url.search === address);
     await page.waitForLoadState("networkidle");
     await expect(main(page).locator(".loading")).toHaveCount(0);
+    // Software looks at this computer the first time it is opened, and the server keeps what it found.
+    await expect(main(page).getByText(/^(Not checked|Checking akm and the plugins…)$/)).toHaveCount(0);
     first.set(address, await said(page));
   }
 
@@ -112,6 +136,22 @@ test("every page is drawn at once from what it last showed, and stays while it i
     });
 });
 
+test("the change next to the open one opens without waiting for the server", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  await page.goto(server.url);
+  await go(page, "/review");
+  const rows = main(page).locator(".review-list").getByRole("link");
+  await expect(rows.first()).toHaveAttribute("aria-current", "true");
+  await page.waitForLoadState("networkidle");
+  await page.route("**/api/**", () => {});
+  const name = await rows.nth(1).locator("strong").innerText();
+  await rows.nth(1).click();
+  await expect(main(page).getByRole("heading", { level: 2, name, exact: true })).toBeVisible({ timeout: 500 });
+  await expect(main(page).locator(".loading")).toHaveCount(0, { timeout: 1 });
+  await expect(rows).not.toHaveCount(0);
+});
+
 test("opening a page starts no program", { timeout: 120000 }, async (t) => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   t.after(() => page.close());
@@ -127,4 +167,41 @@ test("opening a page starts no program", { timeout: 120000 }, async (t) => {
       const commands = ran.map((line) => line.replace(/^git (?:-[Cc] \S+ )*(\S+).*/, "git $1")).sort();
       assert.deepEqual(commands, GIT[address] ?? []);
     });
+});
+
+test("the window shows its frame and the page's title while the server has answered nothing", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  await page.goto(server.url);
+  let answers;
+  const until = new Promise((resolve) => (answers = resolve));
+  await page.route("**/api/**", (route) => until.then(() => route.continue()));
+  await page.goto(`${server.origin}/review`);
+  await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible({ timeout: 1500 });
+  await expect(page.getByRole("heading", { level: 1, name: "Review" })).toBeVisible({ timeout: 100 });
+  // The answers come at last, and the page with them.
+  answers();
+  await expect(page.locator(".review-list").getByRole("link").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Accept change" })).toBeVisible();
+});
+
+test("a read that fails is said above what the page shows, and the next one takes it away", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  await page.goto(server.url);
+  await go(page, "/projects");
+  const project = main(page).getByRole("link", { name: "docs", exact: true });
+  await expect(project).toBeVisible();
+  await page.route("**/api/config", (route) =>
+    route.fulfill({ status: 500, json: { ok: false, code: "INTERNAL", error: "The disk is full." } }),
+  );
+  await go(page, "/review");
+  await go(page, "/projects");
+  const failure = main(page).getByRole("alert").filter({ hasText: "Projects could not load" });
+  await expect(failure).toBeVisible();
+  await expect(project).toBeVisible();
+  await page.unroute("**/api/config");
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect(failure).toHaveCount(0);
+  await expect(project).toBeVisible();
 });

@@ -581,7 +581,8 @@ pending one, or an asset ref. Unknown: `PROPOSAL_NOT_FOUND`.
       "before": null,
       "after": "---\ndescription: Use ripgrep\n---\n\nPrefer rg over grep.\n",
       "truncated": false,
-      "redacted": false
+      "redacted": false,
+      "document": { "bodyStart": 33, "entries": [{ "key": "description", "...": "as documents.frontmatter returns them" }] }
     },
     "diffError": null
   }
@@ -604,6 +605,9 @@ pending one, or an asset ref. Unknown: `PROPOSAL_NOT_FOUND`.
 - For an accepted or reverted proposal the diff is what its accept changed: `before` is the content the accept replaced
   and `after` the content it wrote, both as recorded then. `before` is `null` with `isNew` `false` on an old record that
   kept no prior content.
+- `diff.document` is for a reader that shows an added or archived asset as a document: `bodyStart` is where the text
+  begins after the frontmatter, and `entries` are the frontmatter fields. It is `null` for a change to an asset that is
+  there, when the text is cut or redacted, and for a file that is not Markdown.
 - `diff` is `null` and `diffError` says why when the target cannot be resolved (for example the bundle is no longer
   configured). For a retire proposal `unified` shows the file leaving and `retirement` has the successor.
 - `validation` is the proposal validator's result; it does not run the accept preflight `akm proposal show` adds.
@@ -1010,14 +1014,17 @@ platform improve runs on (`null` for a connection, or nowhere); and `scheduled`,
 }
 ```
 
-## `plugins.state` and `plugins.installPlan`
+## `plugins.state`, `plugins.installPlan` and `plugins.followedChannel`
 
 How a host that runs the agent programs itself (Desktop) learns what a harness has of the akm plugin and what installing
 it takes. akm decides what to ask and how to read the answer, from the same table that drives `akm upgrade`; the host
-runs the program, so it keeps its own PATH, environment, process group and time limits. Both only read, and both reject
+runs the program, so it keeps its own PATH, environment, process group and time limits. The first two only read, and both reject
 when the harness fails, answers something unrecognised, or is an OpenCode of an unsupported major.
 
-Input, for both:
+`plugins.followedChannel(version)` is the release channel (`latest` or `next`) the akm at that version follows while no
+other is chosen.
+
+Input, for the other two:
 
 ```json
 { "harness": "claude", "version": "2.1.0", "env": {}, "run": "async (args) => stdout" }

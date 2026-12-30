@@ -7,6 +7,9 @@
 <script lang="ts">
   import { page } from "$app/state";
   import Settings from "../../../lib/Settings.svelte";
+  import type { PageProps } from "./$types";
+
+  let { data, params }: PageProps = $props();
 </script>
 
-<Settings route={page.params.section} query={new URLSearchParams(page.url.search)} />
+<Settings route={params.section} query={new URLSearchParams(page.url.search)} {...data} />

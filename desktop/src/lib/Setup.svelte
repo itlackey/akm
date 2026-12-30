@@ -5,63 +5,55 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { api } from "./client";
+  import { tick, untrack } from "svelte";
+  import type { Answer } from "./answers.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import Unread from "./ui/Unread.svelte";
   import SetupAgents from "./SetupAgents.svelte";
   import SetupLibrary from "./SetupLibrary.svelte";
   import SetupTryIt from "./SetupTryIt.svelte";
   import { agentCards, type Detected } from "./setup-model";
-  import { refreshBundles, workspace } from "./state/workspace.svelte";
-  import { software, watchSoftware } from "./state/software.svelte";
+  import { workspace } from "./state/workspace.svelte";
+  import { followSoftware, type SoftwareSnapshot } from "./state/software.svelte";
 
-  let detected = $state<Detected | null>(null);
-  let error = $state<unknown>(null);
-  /** The id of the open step. Setup is derived, not remembered: it opens on the first step this computer still needs. */
-  let open = $state("");
+  let { detected: found, software }: { detected: Answer<Detected>; software: Answer<SoftwareSnapshot> } = $props();
+  const detected = $derived(found.current);
+  /** The id of the open step: at first the one this computer still needs. Finishing a step opens the next. */
+  let open = $state(untrack(() => (workspace.unconfigured ? "setup-library" : "setup-agents")));
 
-  const cards = $derived(software.data && detected ? agentCards(software.data.host, detected) : []);
+  const cards = $derived(software.current && detected ? agentCards(software.current.host, detected) : []);
   const connected = $derived(cards.filter((card) => card.state === "connected"));
 
-  async function look() {
-    error = null;
-    try {
-      const [found] = await Promise.all([api("/setup/detect"), refreshBundles()]);
-      open ||= workspace.unconfigured ? "setup-library" : "setup-agents";
-      detected = found;
-    } catch (cause) {
-      error = cause;
-    }
-  }
   /** On to the next step, with the keyboard focus. */
   async function next(step: string) {
     open = step;
     await tick();
     document.querySelector<HTMLElement>(`#${step}-title button`)?.focus();
   }
-  onMount(() => {
-    const stop = watchSoftware();
-    void look();
-    return stop;
-  });
+  followSoftware();
 </script>
 
 <PageHeader title="Set up akm" />
 <div class="setup">
-  {#if error}<ErrorBlock
+  {#if detected && found.error}<ErrorBlock
       title="Setup could not look at this computer"
-      {error}
-      retry={look}
-    />{:else if !detected}<Loading label="Looking at this computer…" rows={8} />{:else}
+      error={found.error}
+      retry={() => found.refresh()}
+    />{/if}
+  {#if !detected}<Unread
+      answer={found}
+      title="Setup could not look at this computer"
+      label="Looking at this computer…"
+      rows={8}
+    />{:else}
     <SetupLibrary stashDir={detected.stashDir} bind:open ondone={() => next("setup-agents")} />
     <SetupAgents
       {cards}
       {detected}
-      engine={software.data?.engine}
+      {software}
       bind:open
-      onconfigured={(next: Detected) => (detected = next)}
+      onconfigured={(next: Detected) => (found.current = next)}
       ondone={() => next("setup-try")}
     />
     <SetupTryIt {connected} bind:open />

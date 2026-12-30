@@ -40,6 +40,7 @@ import {
 import { readRecentCommits } from "../sources/providers/git-read";
 import { findEntryIdByRef, getEntriesByIds } from "../storage/repositories/index-entries-repository";
 import { classifyOutcome, decidedAt, weekOf } from "./derive";
+import { frontmatter } from "./frontmatter";
 import { interactive } from "./lease";
 import { PROPOSAL_AGE_BANDS, proposalAgeBand, proposalBacklog } from "./metrics";
 import { capSide, clampLimit, stateDbUnavailable, withReadonlyStateDb } from "./readers";
@@ -162,12 +163,14 @@ export function list(input: ListInput = {}) {
   return (
     withReadonlyStateDb((db) => {
       // A list shows summaries, so the proposed content is not read, but for the title of an asset that is not indexed.
-      const all = listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), withContent: false });
+      const all = listStateProposals(db, {
+        bundleId: stateBundleId(resolveStashDir()),
+        withContent: false,
+        ...(status === "pending" ? { status } : {}),
+      });
       const picked =
         status === "pending"
-          ? all
-              .filter((p) => p.status === "pending")
-              .sort((a, b) => Date.parse(proposalWaitingSince(a)) - Date.parse(proposalWaitingSince(b)))
+          ? all.sort((a, b) => Date.parse(proposalWaitingSince(a)) - Date.parse(proposalWaitingSince(b)))
           : all
               .filter((p) => RECENT_STATUSES.has(p.status))
               .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
@@ -224,6 +227,22 @@ function acceptedDiff(proposal: Proposal): ProposalDiff {
 }
 
 /**
+ * The frontmatter of an asset that a change adds or archives, for a reader that shows its one version as a document;
+ * null for a file that is not Markdown, and where its bundle cannot say.
+ */
+function documentFrontmatter(ref: string, targetPath: string | null, content: string | null) {
+  if (content === null || (targetPath !== null && !targetPath.endsWith(".md"))) return null;
+  const { bundle = "", conceptId } = parseBundleRef(ref);
+  try {
+    const { bodyStart, entries } = frontmatter({ bundle, path: `${conceptId}.md`, content });
+    return { bodyStart, entries };
+  } catch (error) {
+    if (error instanceof AkmError) return null;
+    throw error;
+  }
+}
+
+/**
  * The diff for the detail view: akm's unified text plus both sides, so the client can line them up itself.
  * `before`/`after` come from the same read as `unified`: the asset and the proposal ({@link diffLoadedProposal}), or
  * what was recorded once it was accepted ({@link acceptedDiff}). They are `null` for a retire
@@ -241,10 +260,12 @@ function proposalDiffView(proposal: Proposal, sensitive: boolean) {
       after: null,
       truncated: false,
       redacted: true,
+      document: null,
     };
   }
   if (isRetireProposal(proposal)) {
-    return { unified: result.unified, ...base, before: null, after: null, truncated: false, redacted: false };
+    const document = documentFrontmatter(proposal.ref, base.targetPath, result.existing);
+    return { unified: result.unified, ...base, before: null, after: null, truncated: false, redacted: false, document };
   }
   const before = capSide(result.existing);
   const after = capSide(result.proposed);
@@ -255,6 +276,8 @@ function proposalDiffView(proposal: Proposal, sensitive: boolean) {
     after: after.text,
     truncated: before.truncated || after.truncated,
     redacted: false,
+    document:
+      base.isNew && !after.truncated ? documentFrontmatter(proposal.ref, base.targetPath, result.proposed) : null,
   };
 }
 

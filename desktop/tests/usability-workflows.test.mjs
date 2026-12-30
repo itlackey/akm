@@ -114,6 +114,8 @@ test("reviewed human workflows prevent dead ends and preserve focus and source",
       ["/activity/replay", "Replay", main.locator('a[href*="/library/asset?"]').first()],
     ]) {
       await navigate(from);
+      // The page before stays on screen, with its links, until this one is there.
+      await expect(page).toHaveURL(app.origin + from);
       await link.click();
       await expect(crumbs.getByRole("link"), from).toHaveText([label]);
       await crumbs.getByRole("link", { name: label, exact: true }).click();

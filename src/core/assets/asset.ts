@@ -71,6 +71,7 @@ export function readOutdated(
 }
 
 /** The asset `conceptId` names in a bundle already held (an outdated spelling of it too): `readAsset` without the id. */
-export function readFrom(held: AssetBundle, conceptId: string): Asset | undefined {
-  return readExact(held, conceptId) ?? readOutdated(conceptId, (current) => readExact(held, current));
+export function readFrom(held: AssetBundle, conceptId: string, asIndexed = false): Asset | undefined {
+  const read = (id: string) => readExact(held, id, asIndexed);
+  return read(conceptId) ?? readOutdated(conceptId, read);
 }

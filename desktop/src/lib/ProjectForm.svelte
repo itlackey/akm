@@ -5,6 +5,7 @@
 -->
 
 <script lang="ts">
+  import type { Answer } from "./answers.svelte";
   import { appHref } from "./client";
   import ProjectRules from "./ProjectRules.svelte";
   import { onDestroy, tick, type Snippet } from "svelte";
@@ -21,6 +22,7 @@
     projectDraft,
     type ProjectDraft,
     type ProjectRow,
+    type RuleChoices,
   } from "./projects-model";
 
   let {
@@ -28,6 +30,7 @@
     bundles,
     existing,
     defaultTarget,
+    rules,
     busy,
     failure,
     about,
@@ -40,6 +43,7 @@
     existing: string[];
     /** The write bundle used when the project names none, for the select's first option. */
     defaultTarget: string;
+    rules: Answer<RuleChoices> | undefined;
     busy: boolean;
     /** What akm said when it refused the save. */
     failure: unknown;
@@ -202,7 +206,13 @@
       </fieldset>
       {@render scope(draft.filters, "Filters", "Only read assets with these labels", "Add filter", "filters")}
       {@render scope(draft.prefer, "Preference", "Show assets with these labels first", "Add preference")}
-      <ProjectRules bind:rules={draft.rules} project={original?.name ?? ""} name={draft.name} {busy} />
+      {#if rules}<ProjectRules
+          bind:rules={draft.rules}
+          offered={rules}
+          project={original?.name ?? ""}
+          name={draft.name}
+          {busy}
+        />{/if}
     </div>
   </section>
   <section class="form-group">

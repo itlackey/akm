@@ -6,26 +6,28 @@
 
 <script lang="ts">
   import { appHref } from "./client";
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
+  import type { Answer } from "./answers.svelte";
   import { holdReason, skewAdvice, UNVERIFIED_RELEASE } from "./engine-skew";
   import Icon from "./Icon.svelte";
   import AgentMark from "./ui/AgentMark.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
+  import Time from "./ui/Time.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { harnessLabel, pluginChannel, pluginLine, pluginPlan } from "./setup-model";
   import {
     actSoftware as act,
-    refreshSoftware,
+    followSoftware,
     runSoftware,
     savePreference,
     software,
-    watchSoftware,
+    type SoftwareSnapshot,
   } from "./state/software.svelte";
   import { showToast } from "./state/toasts.svelte";
   import { channelWords, planIsFor, planText, upgradeOutcomeText } from "./upgrade-outcome";
   const releases = "https://github.com/itlackey/akm/releases";
-  const data = $derived(software.data),
-    error = $derived(software.error),
+  let { answer }: { answer: Answer<SoftwareSnapshot> } = $props();
+  const data = $derived(answer.current),
     submitting = $derived(software.submitting);
   // The one release channel for the host's CLI and plugins (the same rule as setup).
   const channel = $derived(
@@ -102,21 +104,19 @@
       await act("desktop-update-check");
     await run("check", {}, "host-cli");
   }
-  onMount(watchSoftware);
+  followSoftware();
 </script>
 
 {#snippet version(value: string | undefined)}{#if value}<span class="version">{value}</span>{/if}{/snippet}
 
 <div>
-  {#if error}<ErrorBlock
+  {#if software.error}<ErrorBlock title="That did not work" error={software.error} />{/if}
+  {#if data && answer.error}<ErrorBlock
       title="This page could not load"
-      {error}
-      retry={() => {
-        software.error = "";
-        void refreshSoftware();
-      }}
+      error={answer.error}
+      retry={() => answer.refresh()}
     />{/if}
-  {#if !data}{#if !error}<Loading label="Loading software…" rows={8} />{/if}{:else}
+  {#if !data}<Unread {answer} title="This page could not load" label="Loading software…" rows={8} />{:else}
     <div class="columns">
       <div>
         <div class="section-head">
@@ -321,6 +321,10 @@
             <dd>{upgrade?.installMethod ?? "akm's own installer"}</dd>
             {#if upgrade?.currentChannel}<dt>Follows</dt>
               <dd>{upgrade.currentChannel === "next" ? "Prerelease" : "Stable"}</dd>{/if}
+            <dt>Last checked</dt>
+            <dd>
+              {#if data.host.checkedAt}<Time value={data.host.checkedAt} />{:else}Not yet{/if}
+            </dd>
             <dt>Last command</dt>
             <dd class="mono">{data.host.command ?? "Not run"}</dd>
           </dl>
@@ -330,8 +334,8 @@
           <!-- A list: each item is one agent, named first, then its plugin's state and what akm's plan does with it. -->
           {#if agents.length}<ul class="plugin-list" aria-labelledby="harness-plugins">
               {#each agents as harness (harness.id)}
-                {@const plan = pluginPlan(harness, upgrade?.plugins)}
-                {@const followed = plan?.channel === channel ? "" : channelWords(plan?.channel)}
+                {const plan = $derived(pluginPlan(harness, upgrade?.plugins))}
+                {const followed = $derived(plan?.channel === channel ? "" : channelWords(plan?.channel))}
                 <li class="program row">
                   <h3 id="plugin-{harness.id}" tabindex="-1">
                     <AgentMark agent={harness.id} name={harnessLabel(harness)} />

@@ -253,7 +253,7 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   const check = page.getByRole("button", { name: "Check this connection" });
   await check.press("Enter");
   await expect(checked).toHaveText(
-    /^It does not answer\. Check its address, and that the service runs\. Checked just now\.$/,
+    "It does not answer. Check its address, and that the service runs. Checked just now.",
     { timeout: 60000 },
   );
   await expect(check).toBeFocused();
@@ -367,7 +367,8 @@ test("Connections: list, detail, add, edit preserving options, remove with its c
   await expect(chosen.getByRole("option", { name: /lab/ })).toHaveCount(0);
   await page.goto(`${server.origin}/`);
   await expect(page.getByRole("heading", { name: /need attention/ })).toBeVisible();
-  await expect(page.getByText("which does not exist")).toHaveCount(0);
+  // Home shows the last report until the checks that the save called for have run.
+  await expect(page.getByText("which does not exist")).toHaveCount(0, { timeout: 60000 });
   assert.deepEqual(errors, []);
 });
 

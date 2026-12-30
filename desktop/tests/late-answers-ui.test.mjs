@@ -60,6 +60,14 @@ async function write(file, content) {
   await fs.mkdir(path.dirname(inBundle(file)), { recursive: true });
   await fs.writeFile(inBundle(file), content);
 }
+/** The window is opened again, and `pathname` was read for it. */
+async function back(page, pathname) {
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === `/api${pathname}`),
+    page.evaluate(() => window.dispatchEvent(new Event("focus"))),
+  ]);
+  await page.waitForLoadState("networkidle");
+}
 const files = (query) => `/library/files?${new URLSearchParams({ bundle: "personal", ...query })}`;
 const document = (page) => page.getByRole("region", { name: "Asset workspace" });
 const tree = (page) => page.getByRole("tree", { name: "Bundle files" });
@@ -279,4 +287,43 @@ test("a folder that is renamed and renamed back has its files again", async (t) 
 test("a search that finds the same gives the same answer", async () => {
   const search = async () => (await app.call("/api/search?q=backup")).body.data;
   assert.deepEqual(await search(), await search());
+});
+
+test("a page and an editor stay as they are when the window is opened again, and have what changed meanwhile", async (t) => {
+  const page = await window(t);
+  await go(page, files({ path: "" }));
+  await node(page, "knowledge").locator("[data-expander]").click();
+  await expect(node(page, "restore-laptop.md")).toBeVisible();
+  const filter = page.getByRole("searchbox", { name: "Filter this folder" });
+  await filter.fill("kn");
+  await write("knowledge/while-away.md", "# While away\n");
+  await back(page, "/bundles/files");
+  await expect(node(page, "while-away.md")).toBeVisible();
+  await expect(filter).toHaveValue("kn");
+
+  const file = "knowledge/restore-laptop.md";
+  await go(page, `${files({ path: "knowledge", file, ref: app.refs.document, open: "1" })}&view=edit`);
+  const editor = documentEditor(page);
+  await expect(editor.body).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const body = await editor.body.elementHandle();
+  await fs.appendFile(app.documentPath, "\nAdded elsewhere.\n");
+  await back(page, "/desktop/document");
+  await expect(editor.body).toContainText("Added elsewhere.");
+  await editor.type("My words.");
+  await back(page, "/desktop/document");
+  await expect(editor.body).toContainText("My words.");
+  assert.ok(await body.evaluate((element) => element.isConnected), "the editor is the same one");
+});
+
+test("what is typed into a protected file, which is kept nowhere else, outlasts the file", async (t) => {
+  await write("env/away.env", "TOKEN=synthetic\n");
+  const page = await window(t);
+  await go(page, files({ path: "env", file: "env/away.env", open: "1" }));
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const secret = page.getByRole("textbox", { name: "File contents" });
+  await secret.fill("TOKEN=changed");
+  await fs.rm(inBundle("env/away.env"));
+  await back(page, "/desktop/document");
+  await expect(secret).toHaveValue("TOKEN=changed");
 });

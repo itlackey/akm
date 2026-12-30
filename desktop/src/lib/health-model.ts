@@ -82,6 +82,8 @@ export function connectionAnswer(health: ActivityHealth | undefined, name: strin
 }
 
 export interface CheckGroup {
+  /** What stays the same while the count in the label changes. */
+  name: string;
   /** "10 passing": the count and what these checks have in common. */
   label: string;
   /** What to know about the group; "" where the label says it all. */
@@ -110,7 +112,16 @@ export function healthGroups(health: ActivityHealth): CheckGroup[] {
   return GROUPS.flatMap(([name, label, note]) => {
     const checks = allChecks(health).filter((check) => key(check) === name);
     return checks.length
-      ? [{ label: `${checks.length} ${label}`, note, blocked: name === "blocked", passed: name === "pass", checks }]
+      ? [
+          {
+            name,
+            label: `${checks.length} ${label}`,
+            note,
+            blocked: name === "blocked",
+            passed: name === "pass",
+            checks,
+          },
+        ]
       : [];
   });
 }

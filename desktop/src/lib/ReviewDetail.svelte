@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { Answer } from "./answers.svelte";
   import { ApiError, appHref, title } from "./client";
   import Diff from "./Diff.svelte";
   import { age, exactDate, percent, plural } from "./format";
@@ -25,19 +26,17 @@
   } from "./review-model";
   import { nameOpened } from "./state/workspace.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import Time from "./ui/Time.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { leavingLines } from "./ui/diff-view.js";
   import type { ProposalDetail } from "./types";
 
   let {
     proposal,
-    detail,
-    error,
-    retry,
+    answer,
     noop,
     query,
     alone,
@@ -49,10 +48,7 @@
   }: {
     /** What is known of the change so far: its row in the list, or its detail. */
     proposal: ReviewProposal | undefined;
-    detail: ProposalDetail | null;
-    /** Why the detail could not load. */
-    error: unknown;
-    retry: () => unknown;
+    answer: Answer<ProposalDetail>;
     /** The asset already holds the suggested text. */
     noop: boolean;
     query: URLSearchParams;
@@ -66,6 +62,8 @@
     scroller?: HTMLElement | undefined;
   } = $props();
 
+  const detail = $derived(answer.current);
+  const missing = $derived(answer.error instanceof ApiError && answer.error.code === "PROPOSAL_NOT_FOUND");
   const pending = $derived(proposal?.status === "pending");
   nameOpened(() => (proposal ? title(proposal) : ""));
   const happened = $derived(proposal?.status === "accepted" || proposal?.status === "reverted");
@@ -160,12 +158,17 @@
 
 <div class="review-scroll" bind:this={scroller}>
   {@render failure?.()}
-  {#if error}<ErrorBlock
+  {#if missing || (answer.error && detail)}<ErrorBlock
       title="This change could not open"
-      {error}
-      {...error instanceof ApiError && error.code === "PROPOSAL_NOT_FOUND" ? {} : { retry }}
-    />
-  {:else if !detail || !proposal}<Loading label="Loading the suggested change…" rows={8} />
+      error={answer.error}
+      {...missing ? {} : { retry: () => answer.refresh() }}
+    />{/if}
+  {#if !detail || !proposal}{#if !missing}<Unread
+        {answer}
+        title="This change could not open"
+        label="Loading the suggested change…"
+        rows={8}
+      />{/if}
   {:else}
     {#if validation.ok === false}<Notice tone="warn" title="This change did not pass the format checks.">
         {#if errors.length}<ul>
@@ -219,6 +222,7 @@
               type={proposal.type ?? ""}
               title={title(proposal)}
               content={whole}
+              read={detail.diff?.document ?? null}
             />{/key}{:else}<pre class="code whole">{whole}</pre>{/if}
       {:else if detail.diff}<Diff
           prose={markdown}

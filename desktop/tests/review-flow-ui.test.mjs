@@ -442,6 +442,15 @@ test("Review: an address opens the tab its change is in, and says how a new asse
     page.getByRole("dialog").getByRole("button", { name: "Accept change" }).click(),
   ]);
   const tab = (name) => page.getByRole("link", { name, exact: true });
+  // Also when the page has opened before it knows what became of the change.
+  await page.route(
+    `**/api/proposals/${fresh}`,
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await open(page, server, `/review/${fresh}`);
   await expect(tab("Recent decisions")).toHaveAttribute("aria-current", "page");
   await expect(row(page, "Recovery checklist", "Recent decisions")).toHaveAttribute("aria-current", "true");

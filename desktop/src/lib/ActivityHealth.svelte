@@ -65,7 +65,7 @@
         </div>
         <p class="sr-only" role="status">{said}</p>
         {#if health.error}<ErrorBlock title="The checks could not run" error={health.error} />{/if}
-        {#each groups as group (group.label)}<div class="group">
+        {#each groups as group (group.name)}<div class="group">
             <h3>{group.label}</h3>
             {#if group.note}<p class="muted small">{group.note}</p>{/if}
             <ul class={["plain", { reasons: group.blocked }]}>

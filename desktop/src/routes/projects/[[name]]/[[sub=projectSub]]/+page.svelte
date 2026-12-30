@@ -7,6 +7,9 @@
 <script lang="ts">
   import { page } from "$app/state";
   import Projects from "../../../../lib/Projects.svelte";
+  import type { PageProps } from "./$types";
+
+  let { data, params }: PageProps = $props();
 </script>
 
-<Projects name={page.params.name ?? ""} query={new URLSearchParams(page.url.search)} />
+<Projects name={params.name ?? ""} query={new URLSearchParams(page.url.search)} {...data} />

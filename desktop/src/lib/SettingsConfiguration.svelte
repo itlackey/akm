@@ -169,7 +169,7 @@
   >
   <div class="content">
     {#if group && selected !== SEMANTIC_SEARCH}
-      {@const count = editCount(group)}
+      {const count = $derived(editCount(group))}
       <section aria-labelledby={group.id}>
         <h2 id={group.id} tabindex="-1">{group.title}</h2>
         {#if group.description}<p class="muted">{group.description}</p>{/if}

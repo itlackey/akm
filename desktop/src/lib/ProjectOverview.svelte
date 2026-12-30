@@ -6,14 +6,15 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { api, appHref } from "./client";
+  import type { Answer } from "./answers.svelte";
+  import { appHref } from "./client";
   import Icon from "./Icon.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { rowLinks } from "./ui/row-links";
   import { number, plural } from "./format";
   import {
@@ -27,10 +28,12 @@
 
   let {
     row,
+    overview: asked,
     form,
     remove,
   }: {
     row: ProjectRow;
+    overview: Answer<Overview> | undefined;
     /** The project's fields, with what each bundle holds at the end of its line. */
     form: Snippet<[Snippet<[string]>]>;
     /** Throws when the removal failed. */
@@ -39,17 +42,7 @@
   let removing = $state(false);
   const entry = $derived(row.entry);
 
-  let overview = $state<Overview | null>(null),
-    error = $state<unknown>(null);
-  async function load() {
-    error = null;
-    try {
-      overview = await api("/projects/overview", { project: row.name });
-    } catch (cause) {
-      error = cause;
-    }
-  }
-  void load();
+  const overview = $derived(asked?.current);
 
   const filters = $derived(scopeLines(entry.filters));
   /** The bundles akm reads: one that is not added or turned off is skipped. */
@@ -88,7 +81,12 @@
 </PageHeader>
 
 <!-- What does not work stands above the fields, so the page waits for the counts and nothing moves when they arrive. -->
-{#if !overview && !error}<Loading label="Loading the project…" rows={6} />{:else}
+{#if asked && !overview && !asked.error}<Unread
+    answer={asked}
+    title="The bundles of this project could not load"
+    label="Loading the project…"
+    rows={6}
+  />{:else}
   {#if shutOut}<Notice tone="warn" title="No assets match the filters">
       <p>
         {filters.length === 1 ? `The filter “${filters[0]}” leaves` : "The filters leave"} out all {plural(
@@ -102,12 +100,16 @@
       <p>The bundle {saves.name} does not accept changes. Choose another one under “Save new content in”.</p>
       <pre class="original">{saves.writeBlocker}</pre>
     </Notice>{/if}
-  {#if error}<ErrorBlock title="The bundles of this project could not load" {error} retry={load} />{/if}
+  {#if asked?.error}<ErrorBlock
+      title="The bundles of this project could not load"
+      error={asked.error}
+      retry={() => asked.refresh()}
+    />{/if}
   {@render form(about)}
 {/if}
 
 {#snippet about(name: string)}
-  {@const bundle = overview?.bundles.find((one) => one.name === name)}
+  {const bundle = $derived(overview?.bundles.find((one) => one.name === name))}
   {#if bundle}<span class="about"
       >{#if !bundle.configured}<span class="badge" data-tone="warn">Not added</span>
         <a href={appHref("/settings/bundles?add")}>Add {name}</a>

@@ -5,19 +5,23 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick } from "svelte";
-  import { api } from "./client";
+  import { tick } from "svelte";
+  import type { Answer } from "./answers.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { moveRule, type RuleChoices } from "./projects-model";
 
   let {
     rules = $bindable(),
+    offered,
     project,
     name,
     busy,
   }: {
     /** The refs to write, in load order; empty: automatic selection. */
     rules: string[];
+    /** What akm has to choose from. */
+    offered: Answer<RuleChoices>;
     /** The saved project whose list and effect akm reports; empty when adding. */
     project: string;
     /** The name in the form, for the automatic-selection sentence. */
@@ -25,20 +29,11 @@
     busy: boolean;
   } = $props();
 
-  let choices = $state<RuleChoices | null>(null),
-    error = $state<unknown>(null),
-    announce = $state(""),
+  let announce = $state(""),
     order = $state<HTMLElement>(),
     fieldset = $state<HTMLElement>();
 
-  onMount(async () => {
-    try {
-      choices = await api("/rules/choices", { project });
-    } catch (cause) {
-      error = cause;
-    }
-  });
-
+  const choices = $derived(offered.current);
   const found = (ref: string) => choices?.listed.find((item) => item.ref === ref);
   const describe = (ref: string) => {
     const listed = found(ref);
@@ -82,8 +77,12 @@
     {#if rules.length}Only these rules load, in this order.{:else}With none chosen, the project loads its own rules and
       the shared ones.{/if}
   </p>
-  {#if error}<ErrorBlock title="The rules could not load" {error} />{/if}
-  {#if choices}
+  {#if choices && offered.error}<ErrorBlock
+      title="The rules could not load"
+      error={offered.error}
+      retry={() => offered.refresh()}
+    />{/if}
+  {#if !choices}<Unread answer={offered} title="The rules could not load" label="Loading the rules…" rows={4} />{:else}
     {#if choices.available.length}
       {#each choices.available as rule (rule.ref)}
         <label class="check-label rule-choice"
@@ -106,7 +105,7 @@
     <h3 class="rules-order" id="rules-order">Load order</h3>
     <ol class="plain rule-order" aria-labelledby="rules-order" bind:this={order}>
       {#each rules as ref, index}
-        {@const problem = found(ref)?.problem}
+        {const problem = $derived(found(ref)?.problem)}
         <li class="rule-item">
           <span class="rule-text"
             ><span class="mono wrap">{ref}</span>

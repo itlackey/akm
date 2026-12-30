@@ -373,9 +373,9 @@ export class HostTools {
     this.state.command = undefined;
     this.state.consent = undefined;
     this.state.action = undefined;
-    // The one release channel: the saved choice, else the channel akm reports the host CLI follows.
+    // The one release channel for the whole action: the saved choice, else the one the host CLI follows as it starts.
     let resolved = chosen as "latest" | "next" | undefined;
-    const channelOf = async (env: Env) => (resolved ??= await this.followedChannel(env));
+    const channelOf = () => (resolved ??= this.followedChannel());
     this.pending = Promise.resolve()
       .then(async () => {
         const env = await this.environment();
@@ -383,7 +383,7 @@ export class HostTools {
         if (action === "install-cli") await this.installCli(env, options);
         if (action === "upgrade-cli") {
           if (!this.state.cli?.runnable || !this.state.cli.path) throw new SoftwareError("Install akm first.");
-          const flags = ["--channel", await channelOf(env)];
+          const flags = ["--channel", channelOf()];
           await this.verifyTarget(env, flags, options.checkUpgrade);
           this.state.command = ["akm upgrade", ...flags, "--format json"].join(" ");
           const upgraded = await this.upgrade(env, flags);
@@ -392,13 +392,13 @@ export class HostTools {
           this.state.action = { command: this.state.command, upgrade: upgraded };
           this.state.receipt = "akm and its plugins are updated.";
         }
-        if (action === "install-plugin")
-          await this.installPlugin(harness as string, await channelOf(env), env, options);
-        await this.inventory(env);
+        if (action === "install-plugin") await this.installPlugin(harness as string, channelOf(), env, options);
+        // Installing a plugin has looked again itself, and a check has changed nothing.
+        if (action === "install-cli" || action === "upgrade-cli") await this.inventory(env);
         if (this.state.cli?.runnable && this.state.cli.path) {
           const acted = this.state.command;
           try {
-            const flags = ["--channel", await channelOf(env)];
+            const flags = ["--channel", channelOf()];
             this.state.command = ["akm upgrade --check", ...flags, "--format json"].join(" ");
             const summary = summarizeUpgrade(
               json(
@@ -442,16 +442,11 @@ export class HostTools {
       });
     return this.snapshot();
   }
-  /** The channel with no saved choice: the one akm reports the installed CLI follows, from a check that names no channel. */
-  async followedChannel(env: Env): Promise<"latest" | "next"> {
-    const cli = this.state.cli;
-    if (!cli?.runnable || !cli.path) throw new SoftwareError("Install akm and the agent first.");
-    const { currentChannel } = summarizeUpgrade(
-      json(await this.invoke(cli.path, ["upgrade", "--check", "--format", "json"], env, 120_000)),
-    );
-    if (currentChannel !== "latest" && currentChannel !== "next")
-      throw new SoftwareError("akm did not say which releases it follows, so nothing was changed.");
-    return currentChannel;
+  /** The channel with no saved choice: the one the installed CLI follows. */
+  followedChannel(): "latest" | "next" {
+    const version = this.state.cli?.version;
+    if (!version) throw new SoftwareError("Install akm and the agent first.");
+    return plugins.followedChannel(version);
   }
   /** Run `akm upgrade`; a nonzero exit still carries akm's own result, so its lifecycle fields are kept. */
   async upgrade(env: Env, flags: string[]): Promise<UpgradeSummary> {

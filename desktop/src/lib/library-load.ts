@@ -79,13 +79,13 @@ export async function openFolder(bundle: string, path: string) {
 }
 /** What git says of a bundle. Whether it is in Git is in the list of bundles, which no page opens without. */
 export async function openGit(bundle: string) {
-  await bundlesRead().catch(() => undefined);
+  await bundlesRead();
   return gitOf(bundle);
 }
 
 /** The bundle Files opens when the address names none: the one that new content goes to. */
 export async function firstBundle(): Promise<string> {
-  await bundlesRead().catch(() => undefined);
+  await bundlesRead();
   return workspace.defaultWriteTarget || (workspace.bundles.find((bundle) => bundle.enabled)?.name ?? "");
 }
 
