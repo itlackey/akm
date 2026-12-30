@@ -5,7 +5,8 @@
 -->
 
 <script lang="ts">
-  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import { shown } from "./answers.svelte";
   import { apiPost } from "./client";
   import { explain } from "./messages";
   import { ancestorPaths, directoryKey, keepEnding, nameProblem, parentPath } from "./library-files-model";
@@ -72,15 +73,15 @@
     if (request.kind === "delete") return;
     focused = key;
     const { bundle, path: folder } = request.destination;
-    await Promise.all(ancestorPaths(folder).map((path) => tree.open(directoryKey(bundle, path), bundle, path)));
+    tree.expand(...ancestorPaths(folder).map((path) => directoryKey(bundle, path)));
+    await shown(...tree.way(bundle, folder));
     await tick();
     picker?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "center" });
   });
-  onDestroy(() => tree.abort());
   function choose(node: TreeNode) {
     if (node.kind !== "directory") return;
     destination = { bundle: node.bundle, path: node.path };
-    void tree.load(node.bundle, node.path);
+    void tree.read(node.bundle, node.path);
   }
   async function confirm() {
     asked = true;

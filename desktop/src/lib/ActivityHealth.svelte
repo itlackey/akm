@@ -65,10 +65,10 @@
         </div>
         <p class="sr-only" role="status">{said}</p>
         {#if health.error}<ErrorBlock title="The checks could not run" error={health.error} />{/if}
-        {#each groups as group (group.label)}<div class="group">
+        {#each groups as group (group.name)}<div class="group">
             <h3>{group.label}</h3>
             {#if group.note}<p class="muted small">{group.note}</p>{/if}
-            <ul class="plain">
+            <ul class={["plain", { reasons: group.blocked }]}>
               {#each group.checks as check (check.name)}<li id={healthCheckAnchor(check.name)} tabindex="-1">
                   <span class={["mark", { passed: group.passed, blocked: group.blocked }]}
                     ><Icon name={group.passed ? "check" : group.blocked ? "warning" : "minus"} /></span
@@ -114,6 +114,10 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
     column-gap: var(--space-5);
     margin-block-start: var(--space-1);
+  }
+  /* A check with its reason is a line of text, not a name in a table of names. */
+  .group ul.reasons {
+    grid-template-columns: none;
   }
   .group li {
     display: flex;

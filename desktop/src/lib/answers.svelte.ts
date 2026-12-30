@@ -43,9 +43,9 @@ export class Answer<T> implements Shown {
     this.#reading = this.#take(this.#under.signal);
     return this.#reading;
   }
-  /** Reads it again, unless a read is under way that began after the last change this page made. */
-  revisit(): void {
-    if (!this.loading || this.#posts !== postsDone()) void this.refresh();
+  /** Reads it again, unless a read is under way that began after the last change this page made. Settles with that read. */
+  revisit(): Promise<void> {
+    return this.loading && this.#posts === postsDone() ? this.#reading : this.refresh();
   }
   async shown() {
     if (this.current === undefined) await this.#reading;
@@ -87,7 +87,7 @@ export function ask<Path extends keyof GetResponses>(
   kept.delete(key);
   kept.set(key, answer);
   if (kept.size > MOST) kept.delete(kept.keys().next().value as string);
-  answer.revisit();
+  void answer.revisit();
   return answer;
 }
 
@@ -107,7 +107,7 @@ const PATIENCE_MS = 150;
  * Settles when all of them have something to show, which for akm's reads is a few milliseconds, so that a page opens
  * whole. A slow one does not hold the page: `ui/Unread.svelte` stands where its answer will be.
  */
-export async function shown(...answers: Shown[]): Promise<void> {
+export async function shown(...answers: Pick<Shown, "shown">[]): Promise<void> {
   await Promise.race([
     Promise.all(answers.map((answer) => answer.shown())),
     new Promise((resolve) => setTimeout(resolve, PATIENCE_MS)),

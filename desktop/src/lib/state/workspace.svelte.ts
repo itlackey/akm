@@ -27,6 +27,8 @@ export function askBundles() {
   listing.revisit();
   return listing;
 }
+/** Settles when the bundle list has been read, for a page's `load` that needs a bundle from it. */
+export const bundlesRead = (): Promise<void> => (listing.current ? listing.shown() : listing.revisit());
 
 const THEME = "akm-ui-theme";
 function storedTheme(): string {
@@ -50,8 +52,6 @@ class Workspace {
   readonly unconfigured = $derived(listing.current !== undefined && isUnconfigured(listing.current));
   /** Whether search by meaning works; null until the bundle list has been read. */
   readonly semantic = $derived(listing.current ? semanticState(listing.current.index) : null);
-  /** Bumped when something changed a bundle, so a view showing derived results knows to look again. */
-  bundleRevision = $state(0);
   /** The saved one; until it has been read, the one this browser kept. */
   theme = $derived(preferences.current?.theme ?? storedTheme());
   /** The app runs in the Electron shell, which can show a file in the system file manager. */
@@ -92,7 +92,6 @@ export function nameOpened(name: () => string) {
 export async function refreshBundles() {
   await listing.refresh();
   if (listing.error) throw listing.error;
-  workspace.bundleRevision++;
 }
 
 export function applyTheme() {

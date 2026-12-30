@@ -32,6 +32,9 @@ after(async () => {
   await server?.stop();
 });
 
+const FILES = "/library/files?bundle=personal&path=skills%2Fbackup-check";
+const ASSET = "/library/search?q=backup&ref=personal%2F%2Fmemories%2Fbackup-preference";
+const SENSITIVE = "/library/new-sensitive?kind=env&bundle=personal";
 const PAGES = [
   "/",
   "/activity/health",
@@ -39,20 +42,48 @@ const PAGES = [
   "/activity/insights",
   "/activity/replay?period=30d&by=all",
   "/activity/history",
+  "/activity/run?improve=synthetic-improve",
   "/library/map",
+  "/library/search",
+  "/library/search?q=backup",
+  ASSET,
+  `${ASSET}&view=related`,
+  `${ASSET}&view=history`,
+  `${ASSET}&view=edit`,
+  "/library/search?tab=misses",
+  "/library/search?compare=personal%2F%2Fknowledge%2Frestore-laptop&compare=shared%2F%2Fknowledge%2Fshared-backup",
+  // The folder that opens the most of the tree comes first: the tree stays open.
+  `${FILES}%2Freferences`,
+  `${FILES}%2Freferences&file=skills%2Fbackup-check%2Freferences%2Fchecklist.md&open=1`,
+  FILES,
+  `${FILES}&file=skills%2Fbackup-check%2FSKILL.md&ref=personal%2F%2Fskills%2Fbackup-check&open=1`,
+  SENSITIVE,
   "/review",
+  "/review?status=recent",
   "/projects",
+  "/projects?add",
   "/projects/docs",
   "/settings/bundles",
+  "/settings/bundles?add",
+  "/settings/bundles?manage=personal",
   "/settings/connections",
+  "/settings/connections?add",
   "/settings/config",
   "/settings/software",
   "/setup",
 ];
 /** What a page that asks git about a bundle may start. */
+const COUNTS = ["git log", "git rev-list", "git rev-parse", "git status"];
+/** Whether a commit there is also pushed. */
+const STATUS = [...COUNTS, "git remote"].sort();
+const under = (start, commands) =>
+  Object.fromEntries(PAGES.filter((address) => address.startsWith(start)).map((address) => [address, commands]));
 const GIT = {
   "/activity/history": ["git log"],
-  "/settings/bundles": ["git log", "git remote", "git rev-list", "git rev-parse", "git status"],
+  [SENSITIVE]: STATUS,
+  [`${ASSET}&view=history`]: ["git log"],
+  ...under(FILES, STATUS),
+  ...under("/settings/bundles", COUNTS),
 };
 
 const main = (page) => page.locator("main");
@@ -133,7 +164,7 @@ test("opening a page starts no program", { timeout: 120000 }, async (t) => {
       await page.goto(server.origin + address);
       await page.waitForLoadState("networkidle");
       const ran = (await readFile(startedFile, "utf8")).slice(before).split("\n").filter(Boolean);
-      const commands = ran.map((line) => line.replace(/^git -C \S+ -c \S+ (\S+).*/, "git $1")).sort();
+      const commands = ran.map((line) => line.replace(/^git (?:-[Cc] \S+ )*(\S+).*/, "git $1")).sort();
       assert.deepEqual(commands, GIT[address] ?? []);
     });
 });

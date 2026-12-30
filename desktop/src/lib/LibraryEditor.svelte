@@ -8,8 +8,7 @@
   import { onMount, onDestroy, tick, untrack } from "svelte";
   import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { apiPost, ApiError, type PostResult, saveContent } from "./client";
-  import { libraryRead } from "./library-model";
+  import { api, apiPost, ApiError, type PostResult, saveContent } from "./client";
   import { clearDraft, draftKey, readDraft, setUnsaved, storeDraft } from "./drafts";
   import type { FrontmatterRead, PropertyChange, Source, TextCheck } from "./types";
   import PropertiesForm from "./PropertiesForm.svelte";
@@ -18,8 +17,9 @@
   import { explain } from "./messages";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
+  import Unread from "./ui/Unread.svelte";
+  import { editorCode } from "./state/library.svelte";
   import { workspace } from "./state/workspace.svelte";
   let {
     ref = "",
@@ -49,7 +49,8 @@
     // akm's remarks on a save that went through.
     remarks = $state(""),
     busy = $state(false),
-    loaded = $state(false),
+    // A stored draft is put back, with akm's reading of it.
+    restored = $state(false),
     writing = $state<View>("live");
   const tabs = $state<Partial<Record<View, HTMLButtonElement>>>({});
   let alive = true;
@@ -62,8 +63,8 @@
   let root = $state<HTMLDivElement>(),
     messages = $state<HTMLDivElement>();
   let textarea = $state<HTMLTextAreaElement>();
-  // Loaded when a document opens for editing: it is larger than the rest of the Library.
-  let MarkdownEditor = $state.raw<typeof import("./MarkdownEditor.svelte").default>();
+  const MarkdownEditor = $derived(editorCode.current?.default);
+  const loaded = $derived(restored && !!MarkdownEditor);
   // akm's reading of the frontmatter (the form) and its check of the text that would be saved (the findings).
   let properties = $state<FrontmatterRead | null>(untrack(() => front)),
     propertiesFailure = $state<unknown>(null),
@@ -116,7 +117,6 @@
   }
   async function initialize() {
     setUnsaved(false);
-    const code = import("./MarkdownEditor.svelte");
     const stored = readDraft(key());
     if (typeof stored?.draft === "string") {
       retained = recovered = true;
@@ -130,12 +130,7 @@
       await analyze();
     } else void analyze();
     countLead();
-    try {
-      ({ default: MarkdownEditor } = await code);
-      loaded = true;
-    } catch (cause) {
-      failure = cause;
-    }
+    restored = true;
   }
   async function save(reviewed = false, anyway = false) {
     if (busy || !retained) return;
@@ -189,7 +184,7 @@
       if (writeCompleted) remarks = `The saved file could not open. ${(e as Error).message}`;
       else if (e instanceof ApiError && e.code === "ASSET_CONTENT_CHANGED") {
         try {
-          latest = await libraryRead("/desktop/file", sourceParams);
+          latest = await api("/desktop/file", sourceParams);
         } catch (cause) {
           failure = cause;
         }
@@ -367,11 +362,9 @@
       {@render header()}
       <div class="messages" tabindex="-1" bind:this={messages}>
         {#if failure}<ErrorBlock
-            title={!loaded
-              ? "The editor could not open"
-              : pending.size
-                ? "This property could not be set. The draft is kept."
-                : "Your changes were not saved. The draft is kept."}
+            title={pending.size
+              ? "This property could not be set. The draft is kept."
+              : "Your changes were not saved. The draft is kept."}
             error={failure}
           />{/if}
         {#if remarks}<div role="alert">
@@ -422,8 +415,8 @@
           aria-label="Editor view"
           onkeydown={tabKey}
         >
-          {#each [{ id: "live", label: "Write" }, { id: "source", label: "Markdown" }] as const as entry (entry.id)}{@const refused =
-              entry.id === "live" && !!properties?.error}<button
+          {#each [{ id: "live", label: "Write" }, { id: "source", label: "Markdown" }] as const as entry (entry.id)}{const refused =
+              $derived(entry.id === "live" && !!properties?.error)}<button
               type="button"
               role="tab"
               id="editor-{entry.id}-tab"
@@ -508,7 +501,12 @@
                   persist();
                 }}></textarea>{/if}
           </div>
-        </fieldset>{:else if !failure}<Loading label="Opening the editor…" rows={10} />{/if}
+        </fieldset>{:else if !MarkdownEditor}<Unread
+          answer={editorCode}
+          title="The editor could not open"
+          label="Opening the editor…"
+          rows={10}
+        />{/if}
     </div>
   </div>
 </div>

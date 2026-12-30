@@ -16,7 +16,7 @@ import path from "node:path";
 import { refForFile } from "../core/asset/asset-placement";
 import { parseFrontmatter, readFrontmatterDate } from "../core/asset/frontmatter";
 import { displayRef } from "../core/asset/resolve-ref";
-import { findAsset } from "../core/assets/read";
+import { lookupAsset } from "../core/assets/read";
 import { asNonEmptyString, hasErrnoCode, scanEnvKeyNames } from "../core/common";
 import { SCRIPT_EXTENSIONS } from "../core/recognition-util";
 import type { IndexDocument } from "../indexer/passes/metadata";
@@ -374,7 +374,7 @@ const scriptSourceRenderer: AssetRenderer = {
         undefined,
         hit.path,
         hit.ref,
-        findAsset(hit.itemRef ?? hit.ref)?.entry.content() ?? "",
+        lookupAsset(hit.itemRef ?? hit.ref, undefined, { asIndexed: true })?.entry.content() ?? "",
       );
       hit.run = hints.run;
     } catch (error: unknown) {
@@ -408,7 +408,7 @@ const envFileRenderer: AssetRenderer = {
 
   enrichSearchHit(hit: SourceSearchHit, _stashDir: string): void {
     if (hit.path === undefined) return;
-    const asset = findAsset(hit.itemRef ?? hit.ref);
+    const asset = lookupAsset(hit.itemRef ?? hit.ref, undefined, { asIndexed: true });
     const keys = asset ? scanEnvKeyNames(asset.entry.content()) : [];
     if (keys.length > 0) hit.keys = keys;
   },

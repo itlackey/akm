@@ -5,21 +5,22 @@
 -->
 
 <script lang="ts">
-  import { onDestroy } from "svelte";
-  import { appHref, title } from "./client";
-  import type { GetResult } from "./client";
+  import { type Answer, shown } from "./answers.svelte";
+  import { appHref, type StateResult, title } from "./client";
   import { kindIn } from "./format";
-  import { libraryRead } from "./library-model";
+  import { similarTo } from "./library-load";
   import AssetMap from "./AssetMap.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import Segmented from "./ui/Segmented.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { linkLabel } from "./link-kinds";
   import { semanticGap } from "./settings-presenter";
   import { workspace } from "./state/workspace.svelte";
   let {
     ref,
+    links,
+    related,
     name,
     level,
     map,
@@ -28,6 +29,9 @@
     onCompare,
   }: {
     ref: string;
+    links: Answer<StateResult<"/asset/links">>;
+    /** The assets like it in all bundles. */
+    related: Answer<StateResult<"/asset/related">>;
     /** The asset's title. */
     name: string;
     level: 2 | 3;
@@ -36,23 +40,18 @@
     onMap: (map: boolean) => void;
     href: (ref: string) => string;
     /** Compare this asset with the one chosen. */
-    onCompare?: ((refs: string[]) => void) | undefined;
+    onCompare: (refs: string[]) => void;
   } = $props();
-  let loading = $state(false),
-    scope = $state("all"),
-    error = $state<unknown>(null);
-  let similar = $state<GetResult<"/asset/related"> | null>(null);
-  let controller: AbortController | undefined;
-  let connections = $state<GetResult<"/asset/links"> | null>(null),
-    linksError = $state<unknown>(null);
-  const reading = new AbortController();
-  async function readLinks() {
-    linksError = null;
-    try {
-      connections = await libraryRead("/asset/links", { ref }, reading.signal);
-    } catch (cause) {
-      if (!reading.signal.aborted) linksError = cause;
-    }
+  let scope = $state("all"),
+    // The list changes with the scope once the other answer is there.
+    listed = $derived(related);
+  const connections = $derived(links.current);
+  const similar = $derived(listed.current);
+  async function look() {
+    const wanted = scope;
+    const asked = wanted === "all" ? related : similarTo(ref, wanted);
+    await shown(asked);
+    if (scope === wanted) listed = asked;
   }
   const groups = $derived(
     [
@@ -66,42 +65,22 @@
       }))
       .filter((group) => group.kinds.length),
   );
-  async function findSimilar() {
-    controller?.abort();
-    controller = new AbortController();
-    const { signal } = controller;
-    loading = true;
-    error = null;
-    try {
-      const next = await libraryRead("/asset/related", { ref, scope }, signal);
-      if (!signal.aborted) similar = next;
-    } catch (cause) {
-      if (!signal.aborted) error = cause;
-    } finally {
-      if (!signal.aborted) loading = false;
-    }
-  }
-  // The comparison takes longer than the links, so it does not hold them up.
-  void readLinks().then(() => (reading.signal.aborted ? undefined : findSimilar()));
-  onDestroy(() => {
-    controller?.abort();
-    reading.abort();
-  });
 </script>
 
 {#snippet row(target: string, name: string, about: string)}
   <a href={appHref(href(target))} title={target}>{name}</a>
   <span class="about">{about}</span>
-  {#if onCompare}<button
-      type="button"
-      class="btn-quiet"
-      aria-label={`Compare with ${name}`}
-      onclick={() => onCompare([ref, target])}>Compare</button
-    >{/if}
+  <button type="button" class="btn-quiet" aria-label={`Compare with ${name}`} onclick={() => onCompare([ref, target])}
+    >Compare</button
+  >
 {/snippet}
 
-{#if linksError}<ErrorBlock title="The links could not load" error={linksError} retry={readLinks} />
-{:else if !connections}<Loading label="Loading the links…" rows={3} />
+{#if connections && links.error}<ErrorBlock
+    title="The links could not load"
+    error={links.error}
+    retry={() => links.refresh()}
+  />{/if}
+{#if !connections}<Unread answer={links} title="The links could not load" label="Loading the links…" rows={3} />
 {:else if connections.links.length}
   <Segmented
     label="Show links as"
@@ -137,18 +116,27 @@
       : "This asset is not in the search index, so its links are not known."}
   />{/if}
 
-<section aria-label="Similar assets" aria-busy={loading}>
+<section aria-label="Similar assets" aria-busy={listed.loading}>
   <svelte:element this={`h${level}`}>Similar assets</svelte:element>
-  {#if error}<ErrorBlock title="Similar assets could not load" {error} retry={findSimilar} />
-  {:else if !similar}<Loading label="Finding similar assets…" />
+  {#if similar && listed.error}<ErrorBlock
+      title="Similar assets could not load"
+      error={listed.error}
+      retry={() => listed.refresh()}
+    />{/if}
+  {#if !similar}<Unread
+      answer={listed}
+      title="Similar assets could not load"
+      label="Finding similar assets…"
+      rows={6}
+    />
   {:else if !similar.available}
     <!-- With semantic search on, the index leaves this asset out until it is refreshed. -->
-    {@const gap = semanticGap("", workspace.semantic === "ready" ? "waiting" : workspace.semantic)}<Empty
+    {const gap = $derived(semanticGap("", workspace.semantic === "ready" ? "waiting" : workspace.semantic))}<Empty
       text="akm cannot compare this asset yet. Its text is not in the semantic index."
       >{#if gap.href}<a href={appHref(gap.href)}>{gap.action}</a>{/if}</Empty
     >
   {:else}<label
-      >Look in<select bind:value={scope} onchange={findSimilar}
+      >Look in<select bind:value={scope} onchange={look}
         ><option value="all">All bundles</option><option value="bundle">This bundle</option></select
       ></label
     >

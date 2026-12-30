@@ -54,6 +54,31 @@ test("the search", async (t) => {
     await expect(rows(page).filter({ hasText: "Restore a laptop" })).toContainText("Knowledge in personal");
   });
 
+  await t.test("words are searched once the typing pauses, and the list stays until the answer is there", async () => {
+    await visit("/library/search");
+    await expect(rows(page)).toHaveCount(50);
+    const asked = [];
+    let answer;
+    const held = new Promise((resolve) => (answer = resolve));
+    await page.route("**/api/search?*", async (route) => {
+      asked.push(new URL(route.request().url()).searchParams.get("q"));
+      await held;
+      await route.continue();
+    });
+    const box = page.locator('main input[type="search"]');
+    await box.pressSequentially("backup", { delay: 40 });
+    await expect(page).toHaveURL(/q=backup/);
+    await expect(page.getByText("Searching…")).toBeVisible();
+    await expect(rows(page)).toHaveCount(50);
+    answer();
+    await expect(rows(page).filter({ hasText: "Restore a laptop" })).toBeVisible();
+    await expect(rows(page)).not.toHaveCount(50);
+    assert.deepEqual(asked, ["backup"]);
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue("backup");
+    await page.unroute("**/api/search?*");
+  });
+
   await t.test("Show more loads the rest in place, and the way back keeps them", async () => {
     await visit("/library/search");
     await expect(page.getByText(`Showing 50 of ${total} assets`)).toHaveCount(2);

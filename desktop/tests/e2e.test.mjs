@@ -88,11 +88,6 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
         const json = await (await route.fetch()).json();
         await route.fulfill({ json: { ok: true, data: { ...json.data, totalCount: 0, fullCount: 0, proposals: [] } } });
       });
-      const openAgain = async () => {
-        await go(page, "/projects");
-        await go(page, "/");
-      };
-      // The last checks stand, unless they are asked for.
       await go(page, "/");
       await page.getByRole("button", { name: "Check health", exact: true }).click();
       await expect(clear).toContainText(/^Nothing needs attention/);
@@ -103,13 +98,15 @@ test("built desktop UI: each section's happy path and one refusal", { timeout: 2
       ]);
       // A queue that could not be read is not an empty one.
       await page.route("**/api/proposals?*", (route) => route.abort());
-      await openAgain();
+      await go(page, "/activity/health");
+      await go(page, "/");
       await expect(main).toContainText("Missing: suggested changes.");
       await expect(clear).toHaveCount(0);
       await page.unroute("**/api/proposals?*");
       // Nor is a list of runs that could not be read a list with no failures.
       await page.route("**/api/tasks/runs?*", (route) => route.abort());
-      await openAgain();
+      await go(page, "/activity/health");
+      await go(page, "/");
       await expect(main).toContainText("Missing: runs.");
       await expect(clear).toHaveCount(0);
       await go(page, "/activity/health");

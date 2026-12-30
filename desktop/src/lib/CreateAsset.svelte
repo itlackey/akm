@@ -8,7 +8,7 @@
   import { untrack } from "svelte";
   import { ApiError, apiPost } from "./client";
   import { navigate } from "./navigation";
-  import { assetTypes, createSensitiveHref, nameProblem, parentPath } from "./library-files-model";
+  import { assetTypes, type Created, createSensitiveHref, nameProblem, parentPath } from "./library-files-model";
   import type { Bundle } from "./types";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import Field from "./ui/Field.svelte";
@@ -29,7 +29,7 @@
     type?: string | null;
     /** The words the person searched for: the title of the new asset, and its name as a file name. */
     topic?: string;
-    onCreated: (created: { bundle: string; folder: string; file: string; ref: string | null }) => void;
+    onCreated: (created: Created) => void;
     onCancel: () => void;
   } = $props();
   const plainFile = "file";

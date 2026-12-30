@@ -81,6 +81,23 @@ test("opening a document changes nothing; an edit changes only the line it is on
   assert.equal(await fs.readFile(file, "utf8"), `${guide}\nThen **rest**.\n`);
 });
 
+test("the editor's code is read before Edit is pressed, and Edit reads no code", async (t) => {
+  // Without its diagram, whose drawing has code of its own.
+  await fs.writeFile(file, guide.replace(/```mermaid[\s\S]*?```\n/, ""));
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(app.url);
+  await go(page, `/library/asset?${new URLSearchParams({ ref: "personal//knowledge/deploy-guide" })}`);
+  await expect(page.locator(".document-body")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const code = [];
+  page.on("request", (request) => request.resourceType() === "script" && code.push(request.url()));
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(documentEditor(page).body).toBeVisible();
+  assert.deepEqual(code, []);
+});
+
 test("Write draws the document, Markdown is the whole file, and Write keeps its undo across a look at it", async (t) => {
   const { page, body, text } = await edit(t);
   const strong = body.getByText("**", { exact: true }).first();

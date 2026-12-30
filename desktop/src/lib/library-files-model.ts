@@ -17,15 +17,6 @@ export interface FileLocation {
   ref?: string;
   open?: boolean;
 }
-export interface FilesViewState {
-  listings?: Map<string, FileListing>;
-  expanded?: Set<string>;
-  focused?: string;
-  showHidden?: boolean;
-  location?: string;
-  scroll?: number;
-  revision?: number;
-}
 export interface TreeNode extends Omit<FileEntry, "actions"> {
   /** A bundle's root is no entry of a listing, so akm gives it none. */
   actions?: FileActions;
@@ -47,18 +38,34 @@ export function ancestorPaths(path: string): string[] {
   const parts = path.split("/").filter(Boolean);
   return ["", ...parts.map((_, i) => parts.slice(0, i + 1).join("/"))];
 }
-export function filesHref(location: FileLocation, readingFrom = ""): string {
+/** The address of a folder or a file. `readingFrom` and `reviewFrom` are the pages it leads back to. */
+export function filesHref(location: FileLocation, readingFrom = "", reviewFrom = ""): string {
   const query = new URLSearchParams({ bundle: location.bundle, path: location.path });
   if (location.file) query.set("file", location.file);
   if (location.ref) query.set("ref", location.ref);
   if (location.open || location.ref) query.set("open", "1");
   if (readingFrom) query.set("readingFrom", readingFrom);
+  if (reviewFrom) query.set("reviewFrom", reviewFrom);
   return `/library/files?${query}`;
 }
+/** A file that was made. */
+export interface Created {
+  bundle: string;
+  folder: string;
+  file: string;
+  ref: string | null;
+}
+/** A new file opens in the editor, and Back returns to its folder. */
+export const createdHref = ({ bundle, folder, file, ref }: Created, readingFrom = "") =>
+  `${filesHref({ bundle, path: folder, file, ref: ref ?? "", open: true }, readingFrom)}&view=edit`;
 export function parseFilesHref(href: string | null): URLSearchParams | null {
   return href && /^\/library\/files(?:\?|$)/.test(href) ? new URLSearchParams(href.split("?")[1] ?? "") : null;
 }
-export function treeNodes(bundles: string[], listings: Map<string, FileListing>, expanded: Set<string>): TreeNode[] {
+export function treeNodes(
+  bundles: string[],
+  listings: ReadonlyMap<string, FileListing>,
+  expanded: ReadonlySet<string>,
+): TreeNode[] {
   const result: TreeNode[] = [];
   function visit(node: TreeNode) {
     result.push(node);
@@ -100,6 +107,11 @@ export function nameProblem(name: string): string {
   if (!name.trim()) return "Enter a name.";
   const refused = name.match(/[/\\]/)?.[0];
   return refused ? `A name cannot contain “${refused}”.` : "";
+}
+/** The field of a new name has the focus, with the name before its ending selected. */
+export function selectName(input: HTMLInputElement) {
+  input.focus();
+  input.setSelectionRange(0, input.value.includes(".") ? input.value.lastIndexOf(".") : input.value.length);
 }
 /** The new name of a file, with the ending it had when none is given: "notes" for "old.md" is "notes.md". */
 export function keepEnding(name: string, old: string): string {

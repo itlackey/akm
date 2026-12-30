@@ -107,7 +107,8 @@ function attempt<T>(run: () => T): { value: T } | { value: null; error: { code: 
 /**
  * Everything a page needs to open one document, by its ref or its place in a bundle: the asset as `/api/asset` gives it
  * (null: the file is no asset), the file as `/api/desktop/file` gives it, and its properties as
- * `/api/documents/frontmatter` gives them. An env file or a secret is its redacted asset and nothing else. The file's
+ * `/api/documents/frontmatter` gives them. A file that is no asset comes with why akm could not read it as one
+ * (`unreadable`), when that is so. An env file or a secret is its redacted asset and nothing else. The file's
  * text is what it holds; the rest is scrubbed as every akm answer is.
  */
 export async function readDocument(query: Selector) {
@@ -123,11 +124,15 @@ export async function readDocument(query: Selector) {
   if (file.value === null) return { asset, file: null, fileError: file.error, properties: null };
   const { bundle, file: at, content } = file.value;
   const properties = attempt(() => documents.frontmatter({ bundle, path: at, content }));
+  const checked = shown ? null : await documents.check({ bundle, path: at, content }).catch(() => null);
   return {
     asset,
     file: file.value,
     properties: scrubUrlCredentials(properties.value) as typeof properties.value,
     ...(properties.value === null ? { propertiesError: properties.error.message } : {}),
+    ...(checked?.unreadable
+      ? { unreadable: scrubUrlCredentials(checked.unreadable) as typeof checked.unreadable }
+      : {}),
   };
 }
 

@@ -5,60 +5,40 @@
 -->
 
 <script lang="ts">
-  import { untrack } from "svelte";
+  import type { Answer } from "./answers.svelte";
+  import type { StateResult } from "./client";
   import Diff from "./Diff.svelte";
-  import { libraryRead } from "./library-model";
-  import type { History } from "./types";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
+  import Unread from "./ui/Unread.svelte";
   let {
-    ref,
+    answer,
     revision,
     href,
   }: {
-    ref: string;
+    /** The versions, with the change of the open one. */
+    answer: Answer<StateResult<"/asset/history">>;
     /** The version whose change is open. */
     revision: string;
     /** Opens a version; "" closes it. */
     href: (revision: string) => string;
   } = $props();
-  let history = $state<History | null>(null),
-    opened = $state(""),
-    shown = $state(50),
-    error = $state<unknown>(null);
-  let controller: AbortController | undefined;
-  $effect(() => {
-    void ref;
-    void revision;
-    untrack(() => void load());
-    return () => controller?.abort();
-  });
-  async function load() {
-    controller?.abort();
-    controller = new AbortController();
-    const { signal } = controller;
-    const wanted = revision;
-    error = null;
-    try {
-      const read = await libraryRead("/asset/history", { ref, revision: wanted, limit: "200" }, signal);
-      if (signal.aborted) return;
-      history = read;
-      opened = wanted;
-    } catch (cause) {
-      if (!signal.aborted) error = cause;
-    }
-  }
+  // The versions stay while the change of another one is read.
+  let last: StateResult<"/asset/history"> | undefined;
+  const history = $derived((last = answer.current ?? (answer.error ? undefined : last)));
+  const diff = $derived(answer.current?.diff);
+  let shown = $state(50);
 </script>
 
-{#if error || history?.error}<ErrorBlock
+{#if history && (answer.error || history.error)}<ErrorBlock
     title="The history could not load"
-    error={error || history?.error}
-    retry={load}
-  />
-{:else if !history}<Loading label="Loading the history…" />
+    error={answer.error || history.error}
+    retry={() => answer.refresh()}
+  />{/if}
+{#if !history}<Unread {answer} title="The history could not load" label="Loading the history…" rows={6} />
+{:else if history.error && !history.commits.length}<!-- Said above. -->
 {:else if !history.available}<Empty text="This bundle is not in Git, so past versions are not kept." />
 {:else if !history.commits.length}<Empty text="This file has not been committed yet." />
 {:else}<ul class="row-list versions">
@@ -69,16 +49,16 @@
             ><Time value={commit.time} /> by {commit.author}</span
           ><span class="mono">{commit.sha.slice(0, 8)}</span></a
         >
-        {#if commit.sha === revision}{#if opened === commit.sha && history.diff}<div class="change">
-              <Diff
-                before={history.diff.before}
-                after={history.diff.after}
-                beforeLabel="Before"
-                afterLabel="After"
-                unified={history.diff.unified ?? ""}
-                truncated={history.diff.truncated ?? false}
-              />
-            </div>{:else}<Loading label="Loading the change…" rows={2} />{/if}{/if}
+        {#if commit.sha === revision && diff}<div class="change">
+            <Diff
+              before={diff.before}
+              after={diff.after}
+              beforeLabel="Before"
+              afterLabel="After"
+              unified={diff.unified ?? ""}
+              truncated={diff.truncated ?? false}
+            />
+          </div>{/if}
       </li>{/each}
   </ul>
   {#if history.commits.length > 50}<ShowMore bind:shown total={history.commits.length} one="version" />{/if}{/if}
