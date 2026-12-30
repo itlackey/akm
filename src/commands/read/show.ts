@@ -39,7 +39,7 @@ import { projectMarkdownFragmentContent } from "../../core/asset/markdown-projec
 import { displayDefaultBundle, displayRef, displayRefForConceptId } from "../../core/asset/resolve-ref";
 import { META_DIR, type MetaRef, parseMetaRef, readMetaFile } from "../../core/asset/stash-meta";
 import { adapterWrites } from "../../core/assets/gate";
-import { type Asset, fileContextOf, findAsset } from "../../core/assets/read";
+import { type Asset, fileContextOf, findAsset, lookupAsset } from "../../core/assets/read";
 import { presentationOf } from "../../core/assets/type";
 import { asNonEmptyString, isContainedResolvedPath } from "../../core/common";
 import { loadConfig } from "../../core/config/config";
@@ -304,16 +304,9 @@ function enforceSensitiveFragmentPolicy(
 }
 
 /** @internal Use akmShowUnified() for all external callers. */
-export async function showLocal(input: {
-  ref: string;
-  detail?: ShowDetailLevel;
-  stashDir?: string;
-  contextMode?: FragmentContextMode;
-  maxContextChars?: number;
-  contextFlag?: string;
-  readOnly?: boolean;
-  found?: Asset;
-}): Promise<ShowResponse> {
+export async function showLocal(
+  input: Parameters<typeof akmShowUnified>[0] & { stashDir?: string },
+): Promise<ShowResponse> {
   validateFragmentContextRequest(input);
   const parsed = parseBundleRef(input.ref);
   const config = loadConfig();
@@ -323,7 +316,9 @@ export async function showLocal(input: {
   const allSourceDirs = sourcePaths(searchSources);
 
   const resolution = input.readOnly
-    ? await lookupBundleRefWithResolutionReadonly(parsed, { found: input.found })
+    ? await lookupBundleRefWithResolutionReadonly(parsed, {
+        found: input.found ?? lookupAsset(input.ref, undefined, { asIndexed: true }),
+      })
     : await lookupBundleRefWithResolution(parsed, true);
   // The index is not needed to find the asset: an absent, locked, corrupt or
   // still-building index just means no row. Only a refusal that names a remedy

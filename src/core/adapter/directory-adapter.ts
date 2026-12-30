@@ -45,6 +45,7 @@ import type {
   BundleAdapter,
   BundleAsset,
   BundleListing,
+  BundlePart,
   NewAsset,
   PackageFile,
   Retirement,
@@ -164,8 +165,8 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     return fs.statSync(rootOf(b), { throwIfNoEntry: false })?.isDirectory() === true;
   }
 
-  list(b: Bundle, type?: string, folder?: string): BundleListing {
-    const walked = walkStashFlatWithStatus(rootOf(b), { ...this.walkOptions(), folder });
+  list(b: Bundle, type?: string, part?: BundlePart): BundleListing {
+    const walked = walkStashFlatWithStatus(rootOf(b), { ...this.walkOptions(), ...part });
     // One asset per concept: the winner among the files that spell it. The path says which concept a file holds.
     const byConcept = new Map<string, FileContext[]>();
     for (const file of walked.files) {
@@ -242,10 +243,9 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
    * root, that a full listing reaches and that `identify` gives a concept id. The asset comes back under that id.
    */
   read(b: Bundle, conceptId: string, _locator?: unknown, listed?: (file: string) => boolean): BundleAsset | undefined {
-    const held = this.holders(liveView(b, "file", false, listed), conceptId);
-    const first = held?.files[0];
-    const file = first === undefined ? undefined : buildFileContext(rootOf(b), path.join(rootOf(b), first));
-    return held && file && { conceptId: held.conceptId, entry: file };
+    const held = this.holders(liveView(b, { listed }), conceptId);
+    if (!held?.files[0]) return undefined;
+    return { conceptId: held.conceptId, entry: buildFileContext(rootOf(b), path.join(rootOf(b), held.files[0])) };
   }
 
   /**
@@ -658,7 +658,7 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
 
   private existing(b: Bundle, conceptId: string): FileAsset {
     // A dangling link is still a path a delete can remove and the shared write guard can refuse by name.
-    const held = this.holders(liveView(b, "file", true), conceptId);
+    const held = this.holders(liveView(b, {}, true), conceptId);
     if (!held?.files[0]) throw assetNotFound(heldAssetRef(b.id, conceptId));
     return { conceptId: held.conceptId, entry: buildFileContext(rootOf(b), path.join(rootOf(b), held.files[0])) };
   }
@@ -724,9 +724,8 @@ interface FileView {
  */
 function liveView(
   b: Bundle,
-  reached: "file" | "walk" = "file",
+  reached: { listed?: (file: string) => boolean } | "walk" = {},
   includeDanglingLinks = false,
-  listed?: (file: string) => boolean,
 ): FileView {
   const walks = new Map<boolean, Set<string>>();
   return {
@@ -758,7 +757,7 @@ function liveView(
       }
     },
     isWalked(relPath, options) {
-      if (reached === "file") return isWalkedFile(rootOf(b), path.join(rootOf(b), relPath), options, listed);
+      if (reached !== "walk") return isWalkedFile(rootOf(b), path.join(rootOf(b), relPath), options, reached.listed);
       let walked = walks.get(options.includeAllDirectories);
       if (walked === undefined) {
         walked = new Set(walkStashFlatWithStatus(rootOf(b), options).files.map((file) => file.relPath));

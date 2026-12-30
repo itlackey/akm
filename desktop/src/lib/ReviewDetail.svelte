@@ -103,10 +103,7 @@
       ? ""
       : (({ human: " by you", triage: " by the judge" } as Record<string, string>)[proposal?.decider ?? ""] ?? ""),
   );
-  const waited = $derived.by(() => {
-    const time = age(proposal?.waitingSince);
-    return time === "just now" ? "less than a minute" : time;
-  });
+  const waited = $derived(age(proposal?.waitingSince));
   const validation = $derived(record(detail?.validation));
   const errors = $derived(rows(validation.findings).filter((finding) => finding.severity === "error"));
   const risk = $derived(record(record(detail?.proposal.retirement).continuityRisk));
@@ -155,7 +152,7 @@
     >
     {#if outcome}<span>{outcome}{decider}, <Time value={text(review.decidedAt ?? proposal.updatedAt, "")} /></span>{/if}
     <span>{changeSource(proposal)}</span>
-    {#if pending}<span title={exactDate(proposal.waitingSince)}>Waiting {waited}</span>
+    {#if pending}{#if waited !== "just now"}<span title={exactDate(proposal.waitingSince)}>Waiting {waited}</span>{/if}
       {#if typeof proposal.confidence === "number"}<span>Confidence {percent(proposal.confidence)}</span>{/if}
       {#if stale}<span class="badge" data-tone="warn">Out of date</span>{/if}{/if}
   {:else}&nbsp;{/if}
@@ -207,17 +204,16 @@
       {:else if happened && !proposal.isRetire && detail.diff && !detail.diff.isNew && !detail.diff.redacted && detail.diff.before === null}
         <p class="muted">akm kept no earlier version of this asset, so what changed cannot be shown.</p>
       {:else if whole !== null}
-        <div class="diff-bar">
-          <span class="muted">{plural(whole.trimEnd().split("\n").length, "line")}</span>
-          {#if markdown}<Segmented
+        {#if markdown}<div class="diff-bar">
+            <Segmented
               label="Show as"
               options={[
                 { value: "document", label: "Document" },
                 { value: "text", label: "Text" },
               ]}
               bind:value={view}
-            />{/if}
-        </div>
+            />
+          </div>{/if}
         {#if markdown && view === "document"}{#key proposal.id}<ReviewDocument
               ref={proposal.ref}
               type={proposal.type ?? ""}

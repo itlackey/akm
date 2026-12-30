@@ -18,6 +18,7 @@
     level = 1,
     id,
     crumbs = [],
+    compact = false,
     edit,
     actions: more,
     children,
@@ -37,6 +38,8 @@
     id?: string | undefined;
     /** The way back. Hrefs already passed through `appHref`. */
     crumbs?: { label: string; href: string }[];
+    /** On one line, as in the editor. */
+    compact?: boolean;
     /** The Edit button. Where akm refuses it, it stays in place, disabled, and `reason` is shown. Left out: no button. */
     edit?: { href: string; allowed: boolean; reason?: string | null } | undefined;
     /** Buttons after Edit. In the editor, all of them: Save and Cancel. */
@@ -54,7 +57,7 @@
   const kind = $derived(type ? type[0].toUpperCase() + type.slice(1) : "");
 </script>
 
-<PageHeader {title} {level} {id} {crumbs} {tabs} {tabsLabel} {current} bind:heading>
+<PageHeader {title} {level} {id} {crumbs} {compact} {tabs} {tabsLabel} {current} bind:heading>
   {#snippet actions()}
     {#if edit?.allowed}<a class="btn btn-secondary" href={edit.href}><Icon name="edit" />Edit</a>
     {:else if edit}<button
@@ -65,17 +68,17 @@
       >{/if}
     {@render more?.()}
   {/snippet}
-  {#if description}<p>{description}</p>{/if}
   {#if kind || bundle}<span>{kind && bundle ? `${kind} in ${bundle}` : kind || bundle}</span>{/if}
   {@render children?.()}
   {#if edit?.reason}<span id={reasonId}>{edit.reason}</span>{/if}
+  {#if description}<p>{description}</p>{/if}
 </PageHeader>
 
 <style>
-  /* On its own line above the other facts, and in the text colour: it is the asset's own words. */
+  /* On its own line under the other facts, and in the text colour: it is the asset's own words. */
   p {
     flex: 0 0 100%;
-    margin: 0;
+    margin-block: var(--space-2) var(--space-3);
     padding-inline-end: max(0px, 100% - var(--text-max));
     color: var(--text);
     overflow-wrap: anywhere;

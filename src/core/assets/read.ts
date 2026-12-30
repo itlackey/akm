@@ -12,9 +12,9 @@
 import { createHash } from "node:crypto";
 import { readUsableIndex } from "../../indexer/index-readiness";
 import type { SearchSource } from "../../indexer/search/search-source";
-import { listMarkdownFiles } from "../../storage/repositories/index-entries-repository";
+import { listMarkdownFiles } from "../../storage/repositories/index-listing-repository";
 import type { AssetEntry, BundleListing, PackageFile } from "../adapter/bundle-adapter";
-import { buildFileContext, fileContextOfEntry } from "../adapter/directory/file-context";
+import { fileContextOfEntry } from "../adapter/directory/file-context";
 import type { FileContext, IndexDocument } from "../adapter/types";
 import { heldAssetRef, makeBundleRef, parseBundleRef } from "../asset/asset-ref";
 import { compareCodePoints } from "../common";
@@ -175,7 +175,7 @@ export function listAssets(
       continue;
     }
     if (options.requireComplete && !held.exists()) continue;
-    const listing = held.list(options.type, options.folder);
+    const listing = held.list(options.type, options.folder === undefined ? undefined : { folder: options.folder });
     if (options.requireComplete && !listing.complete) {
       throw new ConfigError(
         listing.incompleteReason ?? `Bundle "${bundle}" could not be listed completely.`,
@@ -198,13 +198,10 @@ export function listAssets(
  * gone by then.
  */
 export function listIndexedMarkdown(): Asset[] {
-  const files = readUsableIndex(listMarkdownFiles, []);
+  const rows = readUsableIndex(listMarkdownFiles, []);
   return orderedBundles().flatMap((held) => {
-    const { root } = held;
-    if (root === undefined) return [];
-    return files
-      .filter(({ bundleId }) => bundleId === held.name)
-      .map(({ conceptId, filePath }) => assetOf(held, { conceptId, entry: buildFileContext(root, filePath) }));
+    const files = rows.filter(({ bundleId }) => bundleId === held.name).map(({ filePath }) => filePath);
+    return files.length > 0 ? held.list(undefined, { files }).assets.map((asset) => assetOf(held, asset)) : [];
   });
 }
 

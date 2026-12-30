@@ -160,6 +160,7 @@ export function pageHead(url: Address): {
   title: string;
   titleHidden?: boolean;
   crumbs?: { label: string; href: string }[];
+  compact?: boolean;
 } {
   const [section = "", first = ""] = url.pathname.split("/").slice(1).map(decodeURIComponent);
   const back = (label: string, path: string) => ({ title: viewTitle(url), crumbs: [{ label, href: appHref(path) }] });
@@ -168,7 +169,7 @@ export function pageHead(url: Address): {
   if (section === "library" && first === "edit") {
     const read = ownPage(url.searchParams.get("readingFrom"));
     const { label, href } = read ? wayBack(new URL(read, "http://akm")) : editedIn(url);
-    return { title: editedName(url), crumbs: [{ label, href: appHref(href || "/library/search") }] };
+    return { title: editedName(url), compact: true, crumbs: [{ label, href: appHref(href || "/library/search") }] };
   }
   const head = sectionHead(section, tabPath(url));
   if (section === "library" && head.current === "Search" && viewTitle(url) !== "Search")

@@ -10,6 +10,7 @@
 
 import { readUsableIndex } from "../../indexer/index-readiness";
 import { resolveSourceEntries, type SearchSource } from "../../indexer/search/search-source";
+import { holdsFile } from "../../storage/repositories/index-listing-repository";
 import { getStoreFindings } from "../../storage/repositories/index-meta-repository";
 import type {
   AssetChange,
@@ -18,6 +19,7 @@ import type {
   BundleAdapter,
   BundleAsset,
   BundleListing,
+  BundlePart,
   NewAsset,
   PackageFile,
   Retirement,
@@ -113,8 +115,8 @@ export class AssetBundle {
   exists(): boolean {
     return this.#adapter.exists(this.#bundle);
   }
-  list(type?: string, folder?: string): BundleListing {
-    return this.#adapter.list(this.#bundle, type, folder);
+  list(type?: string, part?: BundlePart): BundleListing {
+    return this.#adapter.list(this.#bundle, type, part);
   }
   /**
    * The asset `conceptId` names. `asIndexed`: for a reader that shows what the index holds. A file the index has a row
@@ -129,13 +131,7 @@ export class AssetBundle {
     );
   }
   #indexes(file: string): boolean {
-    return readUsableIndex(
-      (db) =>
-        (db.prepare("SELECT bundle_id FROM entries WHERE file_path = ?").all(file) as { bundle_id: string }[]).some(
-          (row) => row.bundle_id === this.name,
-        ),
-      false,
-    );
+    return readUsableIndex((db) => holdsFile(db, this.name, file), false);
   }
   /** What the index recorded of a store's entry for its adapter to find it by; a directory's entries need none. */
   #locator(conceptId: string): unknown {

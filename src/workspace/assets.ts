@@ -31,7 +31,7 @@ import { inspectWriteTarget } from "../core/write-source";
 import { readUsableIndex } from "../indexer/index-readiness";
 import type { ScopeFilters } from "../indexer/passes/metadata";
 import { resolveReadSources } from "../indexer/read-preflight";
-import { countBrowseEntries } from "../indexer/search/db-search";
+import { countBrowseEntries } from "../indexer/search/browse-counts";
 import { findSourceForPath, resolveSourceEntries } from "../indexer/search/search-source";
 import { readFileRevision, readRecentCommits } from "../sources/providers/git-read";
 import { getEntryIdByFilePath, getItemRefById } from "../storage/repositories/index-entries-repository";

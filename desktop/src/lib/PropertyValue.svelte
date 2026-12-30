@@ -5,7 +5,8 @@
 -->
 
 <script lang="ts">
-  import { propertyName, propertySummary } from "./property-names";
+  import { plural } from "./format";
+  import { propertyName, propertySummary, refTitle, sessions } from "./property-names";
   import PropertyValue from "./PropertyValue.svelte";
   let {
     value,
@@ -35,11 +36,11 @@
   );
 </script>
 
-{#snippet one(item: unknown)}{#if href && typeof item === "string"}<a href={href(item)} title={item}
-      >{item.replace(/^.*\/\//, "")}</a
+{#snippet one(item: unknown)}{#if href && typeof item === "string"}<a href={href(item)} title={item}>{refTitle(item)}</a
     >{:else}{text(item)}{/if}{/snippet}
 
 {#if signed}{propertySummary(value)}
+{:else if sessions(value)}<span title={(value as string[]).join("\n")}>{plural(sessions(value), "agent session")}</span>
 {:else if Array.isArray(value)}
   {#if !value.length}Empty
   {:else if value.every(scalar)}<ul class={["plain", words && !href ? "words" : "lines"]}>
@@ -65,11 +66,11 @@
       background: var(--surface-2);
     }
   }
-  /* A ref or a session's id is one line: broken in the middle nobody can read it. */
   .lines li {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    & + li {
+      margin-block-start: var(--space-1);
+    }
   }
   .items {
     margin: 0;

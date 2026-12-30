@@ -33,14 +33,13 @@ import type {
 import type { Database } from "../../storage/database";
 import { closeDatabase, indexDbIsDamaged, isCorruptionError } from "../../storage/repositories/index-connection";
 import {
-  type EntryHead,
   getBaseBeliefStatesForDerivedTwins,
   getEntriesByIds,
   getEntryById,
-  listEntryHeads,
 } from "../../storage/repositories/index-entries-repository";
 import type { CandidateFilter } from "../../storage/repositories/index-entry-types";
 import { indexedTitle } from "../../storage/repositories/index-fts-repository";
+import { type EntryHead, listEntryHeads } from "../../storage/repositories/index-listing-repository";
 import { getMeta } from "../../storage/repositories/index-meta-repository";
 import { type SearchCandidates, searchCandidates } from "../../storage/repositories/index-search-repository";
 import { getEmbeddingCount } from "../../storage/repositories/index-vec-repository";
@@ -80,7 +79,7 @@ export const DEFAULT_QUERY_EMBED_TIMEOUT_MS = 3000;
 
 type IndexedProvenance = { itemRef: string; bundleId: string; conceptId: string };
 
-function hasIndexedProvenance<
+export function hasIndexedProvenance<
   T extends { itemRef?: string | null; bundleId?: string | null; conceptId?: string | null },
 >(entry: T): entry is T & IndexedProvenance {
   return Boolean(entry.itemRef && entry.bundleId && entry.conceptId);
@@ -959,49 +958,8 @@ export function deriveSize(bytes?: number): SearchHitSize | undefined {
   return "large";
 }
 
-export interface BrowseCount {
-  count: number;
-  byType: Record<string, number>;
-}
-
-/**
- * For each source, how many assets a browse lists in it (`total`: the browse defaults, so no proposed or historical
- * entry and none of `excludeTypes`) and how many of those satisfy `filters` (`eligible`). Counts the whole index,
- * not a result page, through the same source narrowing, belief and scope matching the browse path applies.
- */
-export function countBrowseEntries(
-  db: Database,
-  sources: SearchSource[],
-  filters: ScopeFilters | undefined,
-  excludeTypes: readonly string[],
-  includeProposed = false,
-): Array<{ total: BrowseCount; eligible: BrowseCount }> {
-  const all = deduplicateByPath(
-    listEntryHeads(db, { excludeTypes, frontmatter: filters !== undefined }).filter(hasIndexedProvenance),
-  );
-  const tally = (items: Array<{ entry: EntryHead }>): BrowseCount => {
-    const byType: Record<string, number> = {};
-    for (const { entry } of items) byType[entry.type] = (byType[entry.type] ?? 0) + 1;
-    return { count: items.length, byType };
-  };
-  const listed = new Map(sources.map((source) => [source, [] as typeof all]));
-  for (const item of applyEntryFilters(all, {
-    db,
-    sources,
-    restrictToSources: true,
-    includeProposed,
-    beliefFilter: "current",
-  }))
-    listed.get(findSourceForRow(item, sources) as SearchSource)?.push(item);
-  return sources.map((source) => {
-    const total = listed.get(source) ?? [];
-    const eligible = filters ? total.filter((item) => scopeMatchesFilters(item.entry, filters)) : total;
-    return { total: tally(total), eligible: tally(eligible) };
-  });
-}
-
 /** Keep the first entry per file path; the caller owns the order. */
-function deduplicateByPath<T extends { filePath: string; itemRef: string }>(items: T[]): T[] {
+export function deduplicateByPath<T extends { filePath: string; itemRef: string }>(items: T[]): T[] {
   const seen = new Set<string>();
   return items.filter((item) => {
     const key = item.filePath || item.itemRef;

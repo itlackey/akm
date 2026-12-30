@@ -196,7 +196,7 @@
           bind:this={trigger}
           onclick={() => {
             if (details?.open) resetFilters();
-          }}>Made by{made ? ` (${made})` : ""}</summary
+          }}>Made by{made ? ` (${made})` : ""}<Icon name="chevron-down" /></summary
         >
         <div class="filter-panel" role="group" aria-label="Made by">
           {#each SCOPES as { key, label } (key)}<label class="field"
@@ -334,6 +334,9 @@
   .search-filters {
     position: relative;
     flex: none;
+  }
+  .search-filters > summary > :global(svg) {
+    color: var(--muted);
   }
   .search-filters > summary::before {
     display: none;

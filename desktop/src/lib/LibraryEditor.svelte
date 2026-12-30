@@ -438,6 +438,7 @@
         type={properties?.type ?? (loaded ? "file" : null)}
         bundle={source?.bundle ?? file?.bundle ?? ref.split("//")[0]}
         {crumbs}
+        compact
         bind:heading={editorHeading}
       />
       <div class="messages" tabindex="-1" bind:this={messages}>
@@ -605,9 +606,6 @@
   /* A file that is no document has all the width. */
   .document-columns.fills {
     max-inline-size: none;
-  }
-  .document-head > :global(.page-header) {
-    margin-block-end: var(--space-3);
   }
   .document-columns {
     --bar-h: calc(var(--control-height-small) + 2 * var(--space-2));

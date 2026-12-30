@@ -3,11 +3,10 @@
 @layer components {
   /* ---- buttons: the plain button is the page's one main action ---- */
   .btn-secondary {
-    border-color: var(--border);
+    border-color: var(--border-strong);
     background: var(--surface);
     color: var(--text);
     &:hover:not(:disabled) {
-      border-color: var(--border-strong);
       background: var(--surface-2);
     }
   }
@@ -45,7 +44,7 @@
 
   /* Starts something destructive: red text. The button that confirms it is .btn-danger. */
   .btn-delete {
-    border-color: var(--border);
+    border-color: var(--border-strong);
     background: transparent;
     color: var(--fail);
     &.btn-quiet {
@@ -139,22 +138,24 @@
   .segmented {
     display: inline-flex;
     max-inline-size: 100%;
-    border: 1px solid var(--border);
+    padding: 1px;
     border-radius: var(--radius-small);
-    background: var(--surface);
+    background: var(--surface-2);
     & button {
       min-block-size: calc(var(--control-height-small) - 2px);
       padding: 0 var(--space-3);
       border: 0;
+      border-radius: var(--radius-xs);
       background: transparent;
-      color: var(--text);
+      color: var(--muted);
       white-space: nowrap;
       &:hover:not(:disabled) {
-        background: var(--surface-2);
+        color: var(--text);
       }
       &:is([aria-pressed="true"], [aria-selected="true"]) {
-        background: var(--accent-bg);
-        box-shadow: inset 0 0 0 1px var(--accent);
+        background: var(--surface);
+        box-shadow: 0 0 0 1px var(--border-strong);
+        color: var(--text);
       }
       @media (forced-colors: active) {
         &:is([aria-pressed="true"], [aria-selected="true"]) {
@@ -349,7 +350,6 @@
     display: grid;
     grid-template: "head" auto "bar" auto "rail" auto "text" 1fr / minmax(0, 1fr);
     max-inline-size: var(--text-max);
-    margin-inline: auto;
     & > .document-head {
       grid-area: head;
       min-inline-size: 0;
@@ -371,7 +371,7 @@
   @container document (width >= 60rem) {
     .document-columns {
       grid-template: "head" auto "bar" auto "text" 1fr / minmax(0, 1fr);
-      max-inline-size: calc(var(--text-max) + var(--space-7) + 24rem);
+      max-inline-size: calc(var(--text-max) + var(--space-7) + 28rem);
     }
     .document-columns.with-rail {
       grid-template: "head head" auto "bar bar" auto "text rail" 1fr / minmax(0, var(--text-max)) minmax(18rem, 1fr);
@@ -729,6 +729,9 @@
     gap: var(--space-2) var(--space-4);
     min-block-size: var(--control-height-small);
     margin-block-end: var(--space-2);
+    & > .segmented:only-child {
+      margin-inline-start: auto;
+    }
   }
 
   /* Both panes lie on the rows of one grid, so a line that wraps in one keeps the other in step. */

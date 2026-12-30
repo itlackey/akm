@@ -1040,7 +1040,7 @@
     }
   }
   /* Heard, and seen where there is room. */
-  @container (width < 44rem) {
+  @container (width < 40rem) {
     .if-room {
       position: absolute;
       inline-size: 1px;

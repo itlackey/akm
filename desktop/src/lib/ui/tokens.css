@@ -11,7 +11,7 @@
     --surface: light-dark(#ffffff, #1f1f1f);
     --surface-2: light-dark(#f3f3f1, #292928);
     --border: light-dark(#e3e3df, #373735);
-    --border-strong: light-dark(#85857f, #868680);
+    --border-strong: light-dark(#92928c, #7c7c76);
     --text: light-dark(#1c1c1a, #ededea);
     --muted: light-dark(#5c5c57, #b3b3ad);
     --faint: light-dark(#686863, #a6a6a0);
@@ -76,7 +76,7 @@
     /* What a section's tabs take, for a view that fills the rest of the window. */
     --frame-h: calc(var(--topbar-h) + var(--tabs-h) + var(--space-5));
     --form-max: 45rem;
-    --text-max: 46rem;
+    --text-max: 38rem;
     /* Buttons, inputs and selects have one height; those in tables and toolbars have the small one.
        On a phone all of them are as high as a thumb needs. */
     --control-height: 2.5rem;

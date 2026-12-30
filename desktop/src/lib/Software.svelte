@@ -305,7 +305,27 @@
         </section>
       </div>
       <div>
-        <section aria-labelledby="harness-plugins" aria-busy={hostBusy}>
+        <section aria-labelledby="installation">
+          <div class="section-head">
+            <h2 id="installation">Installation</h2>
+            <a href={appHref("/setup")}>Run setup again</a>
+          </div>
+          <dl class="kv">
+            <dt>akm in AKM Desktop</dt>
+            <dd>{data.engine}</dd>
+            {#if update?.state === "unsupported" && whyUnchecked[update.reason ?? ""]}<dt>Update checks</dt>
+              <dd>{whyUnchecked[update.reason ?? ""]}</dd>{/if}
+            <dt>akm on this computer</dt>
+            <dd class="mono">{data.host.cli?.path ?? `${data.host.cliDirectory} (new installations)`}</dd>
+            <dt>Installed by</dt>
+            <dd>{upgrade?.installMethod ?? "akm's own installer"}</dd>
+            {#if upgrade?.currentChannel}<dt>Follows</dt>
+              <dd>{upgrade.currentChannel === "next" ? "Prerelease" : "Stable"}</dd>{/if}
+            <dt>Last command</dt>
+            <dd class="mono">{data.host.command ?? "Not run"}</dd>
+          </dl>
+        </section>
+        <section class="group" aria-labelledby="harness-plugins" aria-busy={hostBusy}>
           <div class="section-head"><h2 id="harness-plugins">Agent plugins</h2></div>
           <!-- A list: each item is one agent, named first, then its plugin's state and what akm's plan does with it. -->
           {#if agents.length}<ul class="plugin-list" aria-labelledby="harness-plugins">
@@ -343,26 +363,6 @@
               {/each}
             </ul>{/if}
           {#if absent.length}<p class="muted absent">Not on this computer: {absent.join(", ")}.</p>{/if}
-        </section>
-        <section class="group" aria-labelledby="installation">
-          <div class="section-head">
-            <h2 id="installation">Installation</h2>
-            <a href={appHref("/setup")}>Run setup again</a>
-          </div>
-          <dl class="kv">
-            <dt>akm in AKM Desktop</dt>
-            <dd>{data.engine}</dd>
-            {#if update?.state === "unsupported" && whyUnchecked[update.reason ?? ""]}<dt>Update checks</dt>
-              <dd>{whyUnchecked[update.reason ?? ""]}</dd>{/if}
-            <dt>akm on this computer</dt>
-            <dd class="mono">{data.host.cli?.path ?? `${data.host.cliDirectory} (new installations)`}</dd>
-            <dt>Installed by</dt>
-            <dd>{upgrade?.installMethod ?? "akm's own installer"}</dd>
-            {#if upgrade?.currentChannel}<dt>Follows</dt>
-              <dd>{upgrade.currentChannel === "next" ? "Prerelease" : "Stable"}</dd>{/if}
-            <dt>Last command</dt>
-            <dd class="mono">{data.host.command ?? "Not run"}</dd>
-          </dl>
         </section>
       </div>
     </div>

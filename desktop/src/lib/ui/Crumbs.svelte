@@ -29,6 +29,7 @@
     color: var(--muted);
   }
   a {
+    align-content: center;
     min-block-size: var(--target-min);
     color: var(--muted);
     overflow-wrap: anywhere;

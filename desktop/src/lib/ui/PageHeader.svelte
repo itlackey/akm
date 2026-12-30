@@ -15,6 +15,7 @@
     titleHidden = false,
     id,
     crumbs = [],
+    compact = false,
     tabs,
     tabsLabel = `${title} views`,
     current,
@@ -30,6 +31,8 @@
     id?: string;
     /** The way back, nearest last. Hrefs already passed through `appHref`. */
     crumbs?: { label: string; href: string }[];
+    /** The way back, the title and the facts on one line: for a page whose text says its own title, as the editor's does. */
+    compact?: boolean;
     tabs?: Tab[];
     tabsLabel?: string;
     /** The name of the open tab. */
@@ -46,7 +49,7 @@
 
 {#snippet facts()}{#if children}<div class="facts">{@render children()}</div>{/if}{/snippet}
 
-<header class={["page-header", { section }]}>
+<header class={["page-header", { section, compact }]}>
   {#if crumbs.length}<Crumbs {crumbs} />{/if}
   {#if section && tabs}<Tabs {tabs} {current} label={tabsLabel} />{/if}
   <div class="title">
@@ -161,6 +164,22 @@
   }
   .title > .facts {
     margin: 0;
+  }
+  .compact {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-4);
+    margin-block-end: var(--space-2);
+    & > :global(*) {
+      margin: 0;
+    }
+    & h1 {
+      min-block-size: 0;
+      font-size: var(--text-s);
+      letter-spacing: normal;
+      line-height: var(--leading);
+    }
   }
   .facts > :global(:is(a, button)) {
     display: inline-flex;

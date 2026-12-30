@@ -58,7 +58,7 @@ import type {
 } from "../../sources/types";
 import type { Database } from "../../storage/database";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../storage/repositories/index-connection";
-import { countEntriesByBundle } from "../../storage/repositories/index-entries-repository";
+import { countEntriesByBundle } from "../../storage/repositories/index-listing-repository";
 import { removeBundleFromConfig } from "./bundle-config-ops";
 import { resolveBundleTarget } from "./source-manage";
 

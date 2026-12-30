@@ -95,8 +95,9 @@ export interface AkmHealthOptions {
    */
   readOnly?: boolean;
   /**
-   * `false` leaves out the checks that read all of state.db, which take seconds on one of a few hundred MB:
-   * `state-db-integrity` and `index-state-generation` are then `unknown`, not a pass.
+   * `false` leaves out the checks that read all of a database, which take seconds on one of a few hundred MB:
+   * `state-db-integrity` and `index-state-generation` are then `unknown`, not a pass, and `semantic-search` reports a
+   * damaged index.db only when its own reads fail.
    */
   scanStateDb?: boolean;
 }
@@ -599,7 +600,7 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
       autoAccept: improveSummary.autoAccept,
       improveOutcomes: outcomes,
       connectionsAndHarnesses,
-      semanticSearch: readSemanticSearchHealth(gatherSemanticSearchMode()),
+      semanticSearch: readSemanticSearchHealth(gatherSemanticSearchMode(), scanStateDb),
       versionDrift,
       schedulerBinaryDrift,
     };

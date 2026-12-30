@@ -9,7 +9,7 @@
   import Icon from "./Icon.svelte";
   import MoreMenu from "./ui/MoreMenu.svelte";
   import PropertyList from "./PropertyList.svelte";
-  import { propertyName, propertySummary } from "./property-names";
+  import { propertyName, propertySummary, REF_KEYS, sessions } from "./property-names";
   import type { FrontmatterRead, Json, PropertyChange } from "./types";
   let {
     properties,
@@ -35,7 +35,9 @@
     // Fields asked for, or emptied here: they stay while the person is in the form.
     kept = $state<string[]>([]);
   const present = $derived(new Map(properties.entries.map((entry) => [entry.key, entry.value])));
-  const automatic = $derived(new Set(properties.entries.filter((entry) => entry.automatic).map((entry) => entry.key)));
+  const automatic = $derived(
+    new Set(properties.entries.filter((entry) => entry.automatic || sessions(entry.value)).map((entry) => entry.key)),
+  );
   // The keys in use and the ones akm requires. What akm writes itself is not asked for.
   const fields = $derived<Field[]>(
     [
@@ -137,6 +139,7 @@
           >{:else if list}<PropertyList
             {id}
             {name}
+            refs={REF_KEYS.has(field.key)}
             items={listed(shownList(field.key)).map(text)}
             describedby={hint ? `${id}-hint` : undefined}
             onchange={(items) => changeList(field.key, items)}
@@ -186,7 +189,8 @@
     --control-height: var(--control-height-small);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
+    --field-border: var(--border);
+    gap: var(--space-4);
     container: properties / inline-size;
   }
   .property {
@@ -209,6 +213,13 @@
   .value :is(textarea, select) {
     inline-size: 100%;
     min-block-size: var(--control-height);
+    border-color: var(--field-border);
+    &:hover {
+      border-color: var(--border-strong);
+    }
+    &:focus-visible {
+      border-color: var(--link);
+    }
   }
   /* A long value is read whole: the field grows with its text. */
   textarea {

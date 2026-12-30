@@ -8,10 +8,12 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Icon from "./Icon.svelte";
+  import { refTitle } from "./property-names";
   let {
     id,
     name,
     items,
+    refs = false,
     describedby,
     onchange,
   }: {
@@ -19,6 +21,8 @@
     id: string;
     name: string;
     items: string[];
+    /** The items are refs of assets, shown by name. */
+    refs?: boolean;
     describedby?: string | undefined;
     onchange: (items: string[]) => void;
   } = $props();
@@ -80,7 +84,7 @@
           onkeydown={changeKey}
           onblur={(event) => changed(at, event.currentTarget.value)}
         />{:else}<button type="button" class="words" title={item} aria-label="Change {item}" onclick={() => change(at)}
-          >{item}</button
+          >{refs ? refTitle(item) : item}</button
         ><button type="button" class="out" aria-label="Remove {item}" title="Remove" onclick={() => remove(at)}
           ><Icon name="close" size={12} /></button
         >{/if}
@@ -139,10 +143,8 @@
     display: block;
     min-inline-size: 0;
     padding-inline-end: 0;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     text-align: start;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .out {
     flex: none;

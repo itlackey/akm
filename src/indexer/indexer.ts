@@ -890,16 +890,17 @@ type LookupDatabaseOpener = (dbPath: string) => Database | undefined;
 async function lookupBundleRefWithResolutionUsing(
   ref: BundleRef,
   openLookupDatabase: LookupDatabaseOpener,
-  /** The opener hands out a handle the caller owns and closes. */
-  borrowed = false,
-  /** Record the row an asset the index lacks (a file added outside akm); otherwise the index is left as it is. */
-  persist = false,
-  /** The asset `ref` names, from a caller that has looked it up. */
-  found?: Asset,
+  options: {
+    /** The opener hands out a handle the caller owns and closes. */
+    borrowed?: boolean;
+    /** Record the row an asset the index lacks (a file added outside akm); otherwise the index is left as it is. */
+    persist?: boolean;
+    /** The asset `ref` names, from a caller that has looked it up. */
+    found?: Asset;
+  },
 ): Promise<BundleRefLookupResolution> {
   const sources = await resolveLookupSources();
   if (sources.length === 0) return { entry: null };
-  const qualified = Boolean(ref.bundle);
   if ((ref.bundle ? resolveSourcesForOrigin(ref.bundle, sources) : sources).length === 0) return { entry: null };
 
   let db: Database | undefined;
@@ -912,7 +913,9 @@ async function lookupBundleRefWithResolutionUsing(
   /** `absent`: the index holds no row for the asset at all, so a read-write lookup records one; a stale row is `akm index`'s. */
   const resolved = (entry: IndexEntry | null, asset?: Asset, absent = false): BundleRefLookupResolution => {
     const fileEntry =
-      !entry && asset ? entryOnMiss(asset, sourceOfBundle(sources, asset.bundle), persist && absent) : undefined;
+      !entry && asset
+        ? entryOnMiss(asset, sourceOfBundle(sources, asset.bundle), options.persist === true && absent)
+        : undefined;
     return {
       entry,
       ...(asset ? { asset } : {}),
@@ -922,7 +925,7 @@ async function lookupBundleRefWithResolutionUsing(
   };
   try {
     // An asset the walk does not reach is not in the bundle: `findAsset` does not find it.
-    const asset = found ?? lookupAsset(makeBundleRef(ref.bundle, ref.conceptId));
+    const asset = options.found ?? lookupAsset(makeBundleRef(ref.bundle, ref.conceptId));
     if (!asset) return resolved(null);
     const bundleId = asset.bundle;
     const source = sourceOfBundle(sources, bundleId);
@@ -936,7 +939,7 @@ async function lookupBundleRefWithResolutionUsing(
     ) {
       isUsableWorkflowSource(source.path, ownerPath);
     }
-    const inputRef = makeBundleRef(qualified ? ref.bundle : undefined, asset.conceptId);
+    const inputRef = makeBundleRef(ref.bundle, asset.conceptId);
     let entry: IndexEntry | null | undefined;
     try {
       const id = db ? findEntryIdByRef(db, asset.ref) : undefined;
@@ -972,7 +975,7 @@ async function lookupBundleRefWithResolutionUsing(
     // concept: no later source can retarget it.
     return resolved(null, asset, true);
   } finally {
-    if (db && !borrowed) closeDatabase(db);
+    if (db && !options.borrowed) closeDatabase(db);
   }
 }
 
@@ -984,7 +987,7 @@ export async function lookupBundleRefWithResolution(
   ref: BundleRef,
   persist = false,
 ): Promise<BundleRefLookupResolution> {
-  return lookupBundleRefWithResolutionUsing(ref, openExistingDatabase, false, persist);
+  return lookupBundleRefWithResolutionUsing(ref, openExistingDatabase, { persist });
 }
 
 /**
@@ -993,15 +996,9 @@ export async function lookupBundleRefWithResolution(
  */
 export async function lookupBundleRefWithResolutionReadonly(
   ref: BundleRef,
-  options?: { isolatedSnapshot?: boolean; found?: Asset },
+  options: { isolatedSnapshot?: boolean; found?: Asset },
 ): Promise<BundleRefLookupResolution> {
-  return lookupBundleRefWithResolutionUsing(
-    ref,
-    (dbPath) => openReadonlyIndexOrRefuse(dbPath, options),
-    false,
-    false,
-    options?.found ?? lookupAsset(makeBundleRef(ref.bundle, ref.conceptId), undefined, { asIndexed: true }),
-  );
+  return lookupBundleRefWithResolutionUsing(ref, (dbPath) => openReadonlyIndexOrRefuse(dbPath, options), options);
 }
 
 /** Resolve an adapter-owned `[bundle//]conceptId` without interpreting its path as an AKM type. */
@@ -1041,7 +1038,7 @@ export async function lookupBundleRefsReadonly(
     const entries: Array<IndexEntry | null> = [];
     for (const ref of refs) {
       try {
-        entries.push((await lookupBundleRefWithResolutionUsing(ref, () => db, true)).entry);
+        entries.push((await lookupBundleRefWithResolutionUsing(ref, () => db, { borrowed: true })).entry);
       } catch {
         entries.push(null);
       }

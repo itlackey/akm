@@ -271,7 +271,7 @@
       table-layout: fixed;
     }
     th:first-child {
-      inline-size: 36%;
+      inline-size: 28%;
     }
     tbody th {
       overflow: hidden;
@@ -288,11 +288,13 @@
     }
     .kind,
     .took {
-      inline-size: 6.5rem;
+      inline-size: 5.5rem;
     }
-    .started,
-    th:nth-child(4) {
+    .started {
       inline-size: 8.5rem;
+    }
+    th:nth-child(4) {
+      inline-size: 7rem;
     }
   }
   @container (width < 40rem) {

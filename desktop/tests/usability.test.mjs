@@ -116,7 +116,7 @@ async function sweep(browser, app, theme, output) {
       );
       if (clipped.length) failures.push({ state: label, rule: "chart-text-clipped", clipped });
       // Wide screens: the title, the tabs and the content of every page start at one left edge, and prose keeps a measure.
-      // An asset's are one column, in the middle of the room beside its properties.
+      // The editor's title stands after the way back, on one line, so there the line itself starts at the edge.
       if (width === 1440) {
         const wide = await page.evaluate(() => {
           const main = document.querySelector("main");
@@ -129,7 +129,14 @@ async function sweep(browser, app, theme, output) {
             findings.push(
               `the asset is ${article.left - start}px from the left and ${beside - article.right}px from its properties`,
             );
-          for (const selector of ["main h1", "main .tabs", ".configuration-navigation", ".software", ".search-page"]) {
+          for (const selector of [
+            "main h1:not(.compact h1)",
+            "main .compact",
+            "main .tabs",
+            ".configuration-navigation",
+            ".software",
+            ".search-page",
+          ]) {
             const left = document.querySelector(selector)?.getBoundingClientRect().left;
             if (left !== undefined && Math.abs(left - edge) > 1)
               findings.push(`${selector} starts at ${Math.round(left)}px, the page at ${Math.round(edge)}px`);

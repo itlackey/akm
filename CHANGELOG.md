@@ -6,14 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
-
-- `assets.bundleFile` in the workspace SDK gives one entry of a bundle's folder without listing the folder.
-
 ## [0.10.261214] - 2026-12-29
 
 ### Added
 
+- `assets.bundleFile` in the workspace SDK gives one entry of a bundle's folder without listing the folder.
 - The workspace SDK reports what Desktop's new pages show. `assets.links` lists the links in an asset's text, both ways. `activity.improveRuns` lists the improve runs of a period. `bundles.status` names the files a commit would record, env and secret files first, and says whether the commit is also pushed. `proposals.get` says whether a change is out of date and what an accepted one changed. Search hits carry their title and the number of matches. Task and workflow runs carry their detail, their bundle and why they failed; a run whose process ended without a result is `interrupted`. `taskHistory` and `recentChanges` take a `bundle`.
 - `bundles.folder` in the workspace SDK gives the folder of a bundle without reading the index or starting git.
 - `documents.createFile` creates a skill: a name given in `skills/` makes that folder with its `SKILL.md`. It also takes the `title` of the new file.
@@ -23,18 +20,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - AKM Desktop edits Markdown in [aragonite](https://github.com/voithos-labs/aragonite). **Write** draws the document as you type, with tables, highlighted code, Mermaid diagrams, alerts, footnotes and `<details>`, and has a `/` menu, drag handles, find and replace, and undo. **Markdown** is the same editor with the marks showing. An edit still changes only the lines it touches. A row of buttons formats the text and inserts tables, diagrams and other blocks.
 - The AKM Desktop window may read and write the clipboard, so the editor can copy and paste. It refuses every other permission, as before.
-- AKM Desktop has a new look: a column of sections at the window's edge, IBM Plex type, and neutral colours with one blue. Pages lay themselves out for the window, from a phone to a large monitor: an open project, bundle, connection, run or search result has its list beside it, and an asset has its properties beside its text.
-- AKM Desktop is redesigned. Every page has one frame, one set of sizes and one kind of tab, list, form, dialog, error and empty state, in plain words. When akm refuses something, Desktop says why in its own words and keeps akm's text under **Technical details**. Every page works on a phone.
+- AKM Desktop has a new look: a column of sections at the window's edge, Inter type, and neutral colours with one blue. Pages lay themselves out for the window, from a phone to a large monitor: an open project, bundle, connection, run or search result has its list beside it, and an asset has its properties beside its text.
+- AKM Desktop is redesigned. Every page has one frame, one set of sizes and one kind of tab, list, form, dialog, error and empty state, in plain words. When akm refuses something, Desktop says why in its own words, with akm's text under them. Nothing is folded away. Every page works on a phone.
 - Desktop's pages keep their tab, filters and open item in the address, so Back returns to the same place. Old addresses still work. Logging in opens the page you asked for, and an asset's page leads back to the page you opened it from.
 - **Home** starts with the changes to review, then what needs attention, which is the same list as on **Health**. Until a library exists, Desktop opens on **Setup**, which is three steps. Background learning is one menu there.
 - **Review** opens on a change. Accepting a change to an existing asset acts at once and offers **Revert**; rejecting and archiving offer **Undo**. A new asset, a revert and a batch still ask first. A change whose asset was edited since says so, and cannot be accepted.
 - **Activity** has five tabs: Health, Runs, Insights, Replay and Source history. Health lists problems first, every run has its own page, and Insights starts with whether search finds what you need. The charts that answered no question are gone.
 - **Library** search shows titles and how many assets match, compares two assets, and lists the searches that found nothing. An asset has the views Read, Related, History, Source and Details. Related includes the links in an asset's text.
 - **Files** has one **Create asset** form. **Commit** lists the changed files, names the env and secret files among them, and asks for a message; an asset's page has the button too. Commits that wait for `origin` are counted, and **Push** sends them. After a rename Desktop counts the links that still use the old name and updates them when you ask.
-- The editor starts with the document, with its properties folded into one line above it, and shows it as it reads. Tab moves on, except in a list or a code block.
+- The editor starts with the document, with its properties beside it, and shows it as it reads. Lists such as tags and related assets are edited item by item. Tab moves on, except in a list or a code block.
 - **Map** and **Replay** keep their view in the address, work without embeddings, and give way to a list where the drawing would be too small to read. Both follow your text size, and say whether semantic search is off, not working or waits for a refresh of the index.
 - Opening **Home** or **Activity** in Desktop no longer reads all of `state.db` first, which took seconds on a large one and held up every other page. The two checks that need it (`state-db-integrity` and `index-state-generation`) run with **Run all checks**, and with `probe` in `activity.health` of the workspace SDK. `akm health` still runs them every time.
 - Opening a file in Desktop no longer asks git about every bundle first.
+- Desktop's pages open sooner, most of all with many assets, Git bundles or usage events: akm no longer reads everything to answer for one thing. The bundle list starts half as many git processes, and none of them holds up another page. A project's rule choices, the settings, an asset's use, its links, the map, **Commit** and **Health** no longer read whole bundles, the config file or the event history again and again. `akm rules` reads only the `rules/` folder of a bundle. A search of `index.db` for damaged pages runs with **Run all checks**, not each time **Home** opens; `akm health` still does it every time.
+- An asset that `.gitignore` started to ignore after the last index is shown in Desktop until the next `akm index`, as it already was in search.
+- An asset's **Related** page finds a link written in a file outside akm once the file is indexed.
 - A project, a connection and a bundle open as their form, with a save bar once something changed; there is no **Edit** page in between. **Related** finds similar assets by itself.
 - The sidebar has the theme and **Log out** beside the name at its top. The version at its foot leads to **Software**.
 - **Settings** gives each bundle its own page and shows one group of the configuration at a time. A connection asks for four things, says when its key is missing, and can be checked on its own page. When a connection that is still in use is removed, Home and Health name it and lead to **Background learning**, where you choose another. Adding a connection now needs a model.

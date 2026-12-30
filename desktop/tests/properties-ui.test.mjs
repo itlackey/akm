@@ -449,7 +449,7 @@ test("save checks: findings are listed with their lines and jump to them; one th
   await expect(page.getByRole("status").filter({ hasText: "Changes saved" })).toBeVisible();
   assert.match(await fs.readFile(lessonPath(app), "utf8"), /tags: \[backup, restore\n/);
   // The page says why akm cannot read the frontmatter: akm's own reason.
-  await expect(page.locator(".notice").filter({ hasText: "akm could not read this file as an asset" })).toContainText(
+  await expect(page.locator(".notice").filter({ hasText: "The properties cannot be read" })).toContainText(
     unreadable.unreadable.reason,
   );
 });

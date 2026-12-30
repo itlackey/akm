@@ -96,7 +96,7 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--surface` | Cards, panels, inputs, menus | `#ffffff` | `#1f1f1f` |
 | `--surface-2` | Raised rows, table heads, hover fills | `#f3f3f1` | `#292928` |
 | `--border` | Ordinary borders and dividers | `#e3e3df` | `#373735` |
-| `--border-strong` | Input and control borders | `#85857f` | `#868680` |
+| `--border-strong` | Input and control borders | `#92928c` | `#7c7c76` |
 | `--text` | Body text | `#1c1c1a` | `#ededea` |
 | `--muted` | Secondary text, icons | `#5c5c57` | `#b3b3ad` |
 | `--faint` | Placeholders, least important text | `#686863` | `#a6a6a0` |
@@ -146,7 +146,7 @@ The defaults, from `tokens.css`. "same" means the token has one value for both s
 | `--page-inset` | From the window to the left edge of every page | `var(--space-6)`; `var(--space-5)` at 80rem and below; `var(--space-4)` below 48rem | same |
 | `--frame-h` | What stands above a view: bar, tabs and page padding. A pane of a whole-window page is `calc(100dvh - var(--frame-h))` tall | `calc(var(--topbar-h) + var(--tabs-h) + var(--space-5))` | same |
 | `--form-max` | Widest a form or a page of facts grows | `45rem` | same |
-| `--text-max` | Widest the lines of a document grow | `46rem` | same |
+| `--text-max` | Widest the lines of a document grow | `38rem` | same |
 | `--control-height` | Buttons, inputs, selects | `2.5rem`; `2.75rem` below 48rem | same |
 | `--control-height-small` | Buttons and selects in tables and toolbars | `2rem`; `2.75rem` below 48rem | same |
 | `--space-1` | Spacing scale | `4px` | same |

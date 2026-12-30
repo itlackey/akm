@@ -7,8 +7,8 @@
  * type (and which are required), and the application of key changes to a text that leaves everything else as written.
  */
 
-import { changeFrontmatter, type FrontmatterChange, readFrontmatter } from "../core/asset/frontmatter-edit";
 import { BOOKKEEPING_FRONTMATTER_KEYS } from "../core/asset/frontmatter";
+import { changeFrontmatter, type FrontmatterChange, readFrontmatter } from "../core/asset/frontmatter-edit";
 import { frontmatterKeysFor } from "../core/asset/type-keys";
 import { UsageError } from "../core/errors";
 import { akmBundleFile, typeOfText } from "./check-text";

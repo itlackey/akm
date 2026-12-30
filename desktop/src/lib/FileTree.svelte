@@ -155,6 +155,7 @@
       <button
         type="button"
         role="treeitem"
+        aria-label={node.unavailable ? `${node.name}, not available` : node.name}
         data-key={node.key}
         class:drop-target={dropKey === node.key}
         draggable={!foldersOnly && canDrag?.(node) ? "true" : undefined}
@@ -190,10 +191,9 @@
             />{/if}</span
         >
         <Icon name={node.kind === "directory" ? "folder" : "file"} />
-        <span class="node-name">{node.name}</span>{#if node.unavailable}<span
-            class="unavailable-dot"
-            aria-label="Not available"
-          ></span>{/if}
+        <span class="node-name"
+          ><span>{node.name.slice(0, -12)}</span><span class="end">{node.name.slice(-12)}</span></span
+        >{#if node.unavailable}<span class="unavailable-dot"></span>{/if}
       </button>
     {/if}
   {/each}
@@ -240,12 +240,19 @@
     min-width: 0;
     height: 30px;
   }
+  /* A name that is too long is cut in its middle: its end is what tells it from the next one. */
   .node-name {
+    display: flex;
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: pre;
+    & > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & > .end {
+      flex: none;
+    }
   }
   .twisty {
     display: inline-flex;

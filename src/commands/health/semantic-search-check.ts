@@ -58,11 +58,12 @@ export function readSemanticSearchState(
 
 /**
  * The state doctor checks: a damaged page fails search even when this read succeeds, so doctor also checks the
- * file's integrity, once per run. `akm info` and `akm bundle update` read the state without that pass.
+ * file's integrity, once per run, unless `scan` is false: it reads the whole file. `akm info` and `akm bundle update`
+ * read the state without that pass.
  */
-export function readSemanticSearchHealth(mode: string | undefined): SemanticSearchState {
+export function readSemanticSearchHealth(mode: string | undefined, scan = true): SemanticSearchState {
   const state = readSemanticSearchState(mode);
-  return state.index && indexDbIsDamaged() ? { mode, error: "index.db is damaged" } : state;
+  return scan && state.index && indexDbIsDamaged() ? { mode, error: "index.db is damaged" } : state;
 }
 
 /**
