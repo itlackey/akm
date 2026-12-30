@@ -11,7 +11,7 @@ import { reportUsageIfDue } from "../cli/usage-report";
 import { parseHealthSince } from "../commands/health";
 import type { AkmHealthResult } from "../commands/health/types";
 import { buildTasks } from "../commands/metrics/collect";
-import { akmMetrics, metricsWindow, readUsageRows } from "../commands/metrics/metrics";
+import { akmMetrics, metricsWindow, readSearchRows, readUsageRows } from "../commands/metrics/metrics";
 import { NotFoundError, UsageError } from "../core/errors";
 import { openDatabase } from "../storage/database";
 import { buildTaskRunId, getLogsDbPath, queryTaskLogs } from "../storage/logs-db";
@@ -19,8 +19,8 @@ import {
   getImproveRunById,
   type ImproveRunMetrics,
   type ImproveRunRow,
+  listImproveRunOutcomes,
   listRecentImproveRuns,
-  queryImproveRuns,
 } from "../storage/repositories/improve-runs-repository";
 import {
   decodeTaskHistoryMetadata,
@@ -246,9 +246,8 @@ export function improveRuns(input: { since?: string } = {}) {
     (db) => ({
       available: true as const,
       window,
-      runs: queryImproveRuns(db, window.since).map((row) => {
-        // Only a run that did not succeed has a reason to read out of its stored result, which can be large.
-        const run = summarizeImproveRun(row.ok === 1 ? { ...row, result_json: "{}" } : row);
+      runs: listImproveRunOutcomes(db, window.since).map((row) => {
+        const run = summarizeImproveRun(row);
         const { id, startedAt, completedAt, ok, durationMs, strategy, scope, terminated } = run;
         const error = terminated?.errorMessage ?? run.errors.shown[0]?.error ?? null;
         return {
@@ -364,7 +363,7 @@ export function taskRunLog(input: { taskId?: string; startedAt?: string }) {
 /** The per-day search series over a longer window than the Overview's, for the Improve impact trend. */
 export function retrievalTrend(input: { since?: string } = {}) {
   const window = metricsWindow(input.since || "90d");
-  const rows = withReadonlyStateDb((db) => readUsageRows(db, window), null);
+  const rows = withReadonlyStateDb((db) => readSearchRows(db, window), null);
   if (!rows) return stateDbUnavailable();
   const series = retrievalSeries(rows, window);
   // The same days by ISO week, for a p-chart of the share that found nothing.

@@ -4,7 +4,7 @@
 
 /** What people searched for and akm found nothing, grouped by query. */
 
-import { metricsWindow, readUsageRows } from "../commands/metrics/metrics";
+import { metricsWindow, readSearchRows } from "../commands/metrics/metrics";
 import type { MetricsUsageRow } from "../commands/metrics/types";
 import { stateDbUnavailable, withReadonlyStateDb } from "./readers";
 
@@ -51,12 +51,12 @@ export function missesFromRows(rows: MetricsUsageRow[]): Miss[] {
 
 export function searchMisses(input: { since?: string } = {}) {
   const window = metricsWindow(input.since || "30d");
-  const rows = withReadonlyStateDb((db) => readUsageRows(db, window), null);
+  const rows = withReadonlyStateDb((db) => readSearchRows(db, window), null);
   if (!rows) return stateDbUnavailable();
   const misses = missesFromRows(rows);
   return {
     available: true as const,
-    searches: rows.filter(isUserSearch).length,
+    searches: rows.length,
     foundNothing: misses.reduce((sum, m) => sum + m.count, 0),
     misses,
   };

@@ -227,6 +227,20 @@ export function queryImproveRuns(db: Database, since: string, until?: string): I
   return (until ? db.prepare(sql).all(since, until) : db.prepare(sql).all(since)) as ImproveRunSummaryRow[];
 }
 
+/**
+ * The real runs that started since `since`, newest first, for a list of when each ran and how it ended. Only a run that
+ * did not succeed has a reason to read out of its stored result, which can be large: the others come back with `{}`.
+ */
+export function listImproveRunOutcomes(db: Database, since: string): ImproveRunSummaryRow[] {
+  return db
+    .prepare(
+      `SELECT id, started_at, completed_at, ok, scope_mode, scope_value, strategy,
+              CASE WHEN ok = 1 THEN '{}' ELSE result_json END AS result_json, metrics_json
+       FROM improve_runs WHERE started_at >= ? AND dry_run = 0 ORDER BY started_at DESC`,
+    )
+    .all(since) as ImproveRunSummaryRow[];
+}
+
 const IMPROVE_RUN_ROW_COLUMNS =
   "id, started_at, completed_at, bundle_id, dry_run, strategy, scope_mode, scope_value, guidance, ok, result_json, metrics_json, metadata_json";
 

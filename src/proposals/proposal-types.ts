@@ -411,7 +411,10 @@ export function isOwnChange(proposal: Pick<Proposal, "gateDecision">): boolean {
  * leave these out. Expiries archived before the gate reason existed are known
  * by their review reason.
  */
-export function isProceduralRejection(proposal: Pick<Proposal, "gateDecision" | "review">): boolean {
+export function isProceduralRejection(proposal: {
+  gateDecision?: { outcome: string; reason: string };
+  review?: { reason?: string };
+}): boolean {
   if (proposal.gateDecision?.outcome === "auto-rejected" && PROCEDURAL_GATE_REASONS.has(proposal.gateDecision.reason)) {
     return true;
   }

@@ -22,7 +22,7 @@ export function assetImprove(input: { ref: string }) {
   const state = withReadonlyStateDb(
     (db) => ({
       proposals: listStateProposals(db, { bundleId: stateBundleId(resolveStashDir()), ref, withContent: false }),
-      mine: readUsageRows(db, window, { ref }),
+      mine: readUsageRows(db, window, { refs: [ref] }),
     }),
     null,
   );

@@ -153,20 +153,28 @@ function llmEventsIn(db: Database, window: { since: string; until: string }) {
 
 /**
  * The window's usage rows as the report carries them (`rows.usage`), for a caller that needs no report: people's rows,
- * or every source's with `allSources`; only those of the asset `ref`, when given.
+ * or every source's with `allSources`; `eventType`, `refs`, `withoutRef` and `newest` narrow the read in SQL, so a caller
+ * that needs few of the rows does not read them all.
  */
 export function readUsageRows(
   db: Database,
   window: { since: string; until: string },
-  options: { allSources?: boolean; newest?: number; ref?: string } = {},
+  {
+    allSources,
+    ...only
+  }: { allSources?: boolean } & Pick<MetricsQueryFilter, "eventType" | "refs" | "withoutRef" | "newest"> = {},
 ): MetricsUsageRow[] {
   return listUsageEventRows(db, {
     sinceIso: window.since,
     untilIso: window.until,
-    ...(options.allSources ? {} : { source: SOURCE }),
-    ...(options.newest === undefined ? {} : { newest: options.newest }),
-    ...(options.ref === undefined ? {} : { ref: options.ref }),
+    ...(allSources ? {} : { source: SOURCE }),
+    ...only,
   }).map(toUsageRow);
+}
+
+/** People's searches in the window, one row each: the hits of a search are rows of their own and are not read. */
+export function readSearchRows(db: Database, window: { since: string; until: string }): MetricsUsageRow[] {
+  return readUsageRows(db, window, { eventType: "search", withoutRef: true });
 }
 
 /** The window's LLM usage rows as the report carries them (`rows.llm`). */
