@@ -5,41 +5,27 @@
 -->
 
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { appHref, type StateResult, STATE_UNAVAILABLE } from "./client";
+  import type { Answer } from "./answers.svelte";
+  import { appHref, type StateResult } from "./client";
   import { number, plural } from "./format";
-  import { libraryRead, searchHref } from "./library-model";
+  import { searchHref } from "./library-model";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
+  import Unread from "./ui/Unread.svelte";
   let {
+    found: answer,
     onCreate,
   }: {
+    found: Answer<StateResult<"/search/misses">>;
     /** Writes the asset a search did not find. */
     onCreate: (topic: string) => void;
   } = $props();
-  let found = $state<StateResult<"/search/misses"> | null>(null),
-    error = $state<unknown>(null),
-    shown = $state(50);
-  const controller = new AbortController();
-  async function load() {
-    error = null;
-    try {
-      const read = await libraryRead("/search/misses", { since: "30d" }, controller.signal);
-      if (!read.available) throw new Error(STATE_UNAVAILABLE);
-      found = read;
-    } catch (cause) {
-      if (!controller.signal.aborted) error = cause;
-    }
-  }
-  onMount(() => {
-    void load();
-    return () => controller.abort();
-  });
+  const found = $derived(answer.current);
+  let shown = $state(50);
 </script>
 
 <PageHeader title="Searches with no results" crumbs={[{ label: "Search", href: appHref("/library/search") }]}>
@@ -47,8 +33,12 @@
       >{number(found.foundNothing)} of {plural(found.searches, "search", "searches")} in the last 30 days</span
     >{/if}
 </PageHeader>
-{#if error}<ErrorBlock title="The searches could not load" {error} retry={load} />
-{:else if !found}<Loading label="Loading searches with no results…" rows={8} />
+{#if found && answer.error}<ErrorBlock
+    title="The searches could not load"
+    error={answer.error}
+    retry={() => answer.refresh()}
+  />{/if}
+{#if !found}<Unread {answer} title="The searches could not load" label="Loading searches with no results…" rows={8} />
 {:else if !found.misses.length}<Empty
     text={found.searches ? "Every search in the last 30 days had results." : "No searches in the last 30 days."}
   />

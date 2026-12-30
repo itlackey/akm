@@ -10,6 +10,7 @@
   import { api, apiPost } from "./client";
   import { navigate } from "./navigation";
   import { explain } from "./messages";
+  import { filesChanged, gitOf } from "./state/library.svelte";
   import { showToast } from "./state/toasts.svelte";
   import SensitiveEditor from "./SensitiveEditor.svelte";
   import Icon from "./Icon.svelte";
@@ -24,17 +25,15 @@
     bundle = "",
     file = "",
     level = 2,
-    onChanged,
   }: {
     ref?: string;
     bundle?: string;
     file?: string;
     /** 1 where the file is the page, 2 in the Files pane. */
     level?: 1 | 2;
-    /** The file was rewritten or deleted. */
-    onChanged?: () => void;
   } = $props();
-  let info = $state<SensitiveInfo | null>(null);
+  let info = $state<SensitiveInfo | null>(null),
+    git = $state.raw<ReturnType<typeof gitOf>>();
   let content = $state<string | null>(null),
     busy = $state(false),
     error = $state(""),
@@ -58,6 +57,7 @@
   async function load() {
     try {
       info = await api("/desktop/sensitive", selector());
+      git = gitOf(info.bundle);
     } catch (cause) {
       error = (cause as Error).message;
     }
@@ -79,7 +79,7 @@
     });
     deleting = false;
     await tick();
-    onChanged?.();
+    void filesChanged(info.bundle);
     await navigate("/library/files?" + new URLSearchParams({ bundle: info.bundle, path: info.location.parent }));
   }
   async function saved(result: { warnings: string[] }) {
@@ -88,7 +88,7 @@
     showToast({ title: "Changes saved" });
     warnings = result.warnings;
     await load();
-    onChanged?.();
+    void filesChanged(info?.bundle);
   }
   async function show() {
     const request = ++generation;
@@ -137,11 +137,8 @@
             editing = true;
           }}><Icon name="edit" />Edit</button
         >
-        {#if level === 1 && info}{#key info}<BundleChanges
-              bundle={info.bundle}
-              onDone={() => heading?.focus()}
-            />{/key}{/if}
-        {@const kept = !info || info.actions.delete.allowed ? "" : explain(info.actions.delete.reason).message}
+        {#if level === 1 && git}<BundleChanges {git} onDone={() => heading?.focus()} />{/if}
+        {const kept = $derived(!info || info.actions.delete.allowed ? "" : explain(info.actions.delete.reason).message)}
         <button
           type="button"
           class="btn-quiet btn-delete"
@@ -174,7 +171,7 @@
     {:else}<pre class="code secret-content">{content}</pre>{/if}
   {:else if !error}<Loading label="Opening the file…" />{/if}
   {#if error}<ErrorBlock title="The file could not open" {error} />{/if}
-  {#each warnings as warning}<p class="notice notice-warn">{warning}</p>{/each}
+  {#each warnings as warning (warning)}<p class="notice notice-warn">{warning}</p>{/each}
 </section>
 
 <style>

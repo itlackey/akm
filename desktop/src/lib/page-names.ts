@@ -4,6 +4,7 @@
 
 /** The values each closed route parameter takes (`src/params.ts` matches routes by them). */
 export const PARAM_VALUES = {
+  // These have a folder each in src/routes/library; the names are what the usage counts hold.
   libraryView: ["search", "asset", "files", "new-sensitive", "compare", "map"],
   // Where Activity's views were before the five tabs; `+page.ts` sends them on.
   activityMoved: ["overview", "improve"],
@@ -13,7 +14,7 @@ export const PARAM_VALUES = {
 
 /**
  * A page's name in the usage counts: its route with each closed parameter replaced by its value
- * (`/library/[view=libraryView]` → `library/search`) and every free one (a proposal id, a project name) left out, so a
+ * (`/settings/[section=settingsSection]` → `settings/bundles`) and every free one (a proposal id, a project name) left out, so a
  * name never holds anything a person chose. The root page is `home`.
  */
 export function usagePage(routeId: string | null, params: Record<string, string | undefined>): string {

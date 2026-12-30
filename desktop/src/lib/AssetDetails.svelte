@@ -81,6 +81,7 @@
 
 <section>
   <svelte:element this={`h${level}`}>Suggested changes</svelte:element>
+  {#if unavailable}<p class="muted">This history could not load. {unavailable}</p>{/if}
   {#if improve?.proposals.length}<ul class="row-list">
       {#each improve.proposals.slice(0, shownChanges) as proposal (proposal.id)}<li>
           <a class="what" href={appHref("/review/" + encodeURIComponent(proposal.id))}
@@ -97,8 +98,7 @@
         step={10}
         one="change"
       />{/if}
-  {:else if improve}<p class="muted">No changes were suggested for this asset.</p>
-  {:else if unavailable}<p class="muted">This history could not load. {unavailable}</p>{/if}
+  {:else if improve}<p class="muted">No changes were suggested for this asset.</p>{/if}
 </section>
 
 <style>

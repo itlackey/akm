@@ -2,13 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { api, apiPost, assetSource, type GetResult, title } from "./client";
+import type { ReadonlyURLSearchParams } from "$app/state";
+import { apiPost, assetSource, type GetResult, title } from "./client";
 import { shortDate } from "./format";
 import { explain } from "./messages";
 import { showToast } from "./state/toasts.svelte";
 import type { Asset, FrontmatterRead } from "./types";
 
-type SearchResponse = GetResult<"/search">;
+export type SearchResponse = GetResult<"/search">;
 export type SearchHit = Extract<SearchResponse["hits"][number], { ref: string }>;
 export type SearchResult = Omit<SearchResponse, "hits"> & { hits: SearchHit[] };
 
@@ -56,12 +57,12 @@ export function headerFacts(properties: FrontmatterRead | null) {
 }
 
 /** The search a page goes back to: its words and filters, without the asset, the view or the choice that was open. */
-export function resultContext(query: URLSearchParams): URLSearchParams {
+export function resultContext(query: ReadonlyURLSearchParams): URLSearchParams {
   const returned = query.get("returnTo");
   const params =
     returned && /^\/library\/search(?:\?|$)/.test(returned)
       ? new URLSearchParams(returned.split("?")[1] ?? "")
-      : new URLSearchParams(query);
+      : new URLSearchParams(query.toString());
   for (const key of ["ref", "view", "show", "section", "history", "revision", "returnTo", "compare"])
     params.delete(key);
   return params;
@@ -71,13 +72,6 @@ export function searchHref(params: URLSearchParams, ref?: string): string {
   if (ref) next.set("ref", ref);
   else next.delete("ref");
   return `/library/search${next.size ? `?${next}` : ""}`;
-}
-export function libraryRead<Path extends keyof import("./client").GetResponses>(
-  path: Path,
-  params: Record<string, string>,
-  signal?: AbortSignal,
-) {
-  return api(path, params, signal);
 }
 /** Says what was done to an asset, with Undo: akm keeps what it applied as an accepted change, and reverting that puts the asset back. */
 export function undoable(

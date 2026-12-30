@@ -18,8 +18,6 @@ export const workspace = $state({
   unconfigured: false,
   /** Whether search by meaning works; null until the bundle list has been read. */
   semantic: null as ReturnType<typeof semanticState> | null,
-  /** Bumped when the bundle list changes, so a view showing derived results knows to look again. */
-  bundleRevision: 0,
   /** Pending proposals; null when the queue could not be read (not the same as zero). */
   pendingCount: null as number | null,
   theme: "system",
@@ -64,18 +62,25 @@ export async function refreshPending() {
   }
 }
 
-export async function refreshBundles(onlyIfChanged = false) {
-  const data = await api("/bundles");
-  // Where akm sends new content when no bundle is named: its own answer, empty when none resolves.
-  const target = data.writeTarget.name ?? "";
-  const changed =
-    JSON.stringify(workspace.bundles) !== JSON.stringify(data.bundles) || workspace.defaultWriteTarget !== target;
+export async function refreshBundles() {
+  // Git is asked about one bundle, by the page that shows what it says.
+  const data = await api("/bundles", { git: "false" });
   workspace.bundles = data.bundles;
   workspace.unconfigured = isUnconfigured(data);
-  workspace.defaultWriteTarget = target;
+  // Where akm sends new content when no bundle is named: its own answer, empty when none resolves.
+  workspace.defaultWriteTarget = data.writeTarget.name ?? "";
   workspace.starter = data.starter;
   workspace.semantic = semanticState(data.index);
-  if (!onlyIfChanged || changed) workspace.bundleRevision++;
+}
+
+let firstRead: Promise<void> | undefined;
+/** The bundle list, read once for the shell and for a page whose `load` needs it before the shell has started. */
+export function bundlesRead(): Promise<void> {
+  firstRead ??= refreshBundles().catch((cause) => {
+    firstRead = undefined;
+    throw cause;
+  });
+  return firstRead;
 }
 
 export function applyTheme() {

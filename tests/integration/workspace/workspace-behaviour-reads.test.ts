@@ -222,6 +222,8 @@ describe("reads", () => {
 
     const improve = await out(assets.improvement({ ref: "stash//lessons/rg" }));
     expect(improve.proposals).toHaveLength(1);
+    // A short ref names the same asset.
+    expect(await out(assets.improvement({ ref: "lessons/rg" }))).toEqual(improve);
     expect(improve.usageByWeek.length).toBeGreaterThan(10);
     await expectUsage(() => assets.improvement({ ref: "" }));
     // A chart's drill-down: the proposals decided in a week, or of one class.
@@ -701,6 +703,8 @@ describe("reads", () => {
     expect(status).toMatchObject({ upstream: expect.stringContaining("origin/"), ahead: 1, behind: 0 });
     expect(status.lastCommit.subject).toBe("local only");
     expect(fs.existsSync(fetchHead)).toBe(before);
+    // Without git's part the card still says that the bundle is in a repository.
+    expect((await out(bundles.list({ git: false }))).bundles[0]).toMatchObject({ inGit: true, git: null });
   });
 
   test("config: effective config with provenance, connections, and no secret values", async () => {

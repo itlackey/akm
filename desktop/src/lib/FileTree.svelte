@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { tick } from "svelte";
-  import { treeNodes } from "./library-files-model";
+  import { selectName, treeNodes } from "./library-files-model";
   import type { FileListing, TreeNode } from "./library-files-model";
   import type { FileTreeState } from "./file-tree-state.svelte";
   import Icon from "./Icon.svelte";
@@ -122,10 +122,6 @@
       await focus(target.key);
     }
   }
-  function enterRename(input: HTMLInputElement, node: TreeNode) {
-    input.focus();
-    input.setSelectionRange(0, node.name.includes(".") ? node.name.lastIndexOf(".") : node.name.length);
-  }
   function renameKey(event: KeyboardEvent, node: TreeNode) {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -146,7 +142,7 @@
         <Icon name={node.kind === "directory" ? "folder" : "file"} /><input
           aria-label={`New name for ${node.name}`}
           value={node.name}
-          use:enterRename={node}
+          {@attach selectName}
           onkeydown={(event) => renameKey(event, node)}
           onblur={() => onCancelRename?.()}
         />
@@ -157,14 +153,14 @@
         role="treeitem"
         aria-label={node.unavailable ? `${node.name}, not available` : node.name}
         data-key={node.key}
-        class:drop-target={dropKey === node.key}
+        class={{ "drop-target": dropKey === node.key }}
         draggable={!foldersOnly && canDrag?.(node) ? "true" : undefined}
         aria-level={node.level}
         aria-posinset={node.position}
         aria-setsize={node.setSize}
         aria-selected={selectedKey === node.key}
         aria-expanded={node.kind === "directory" ? tree.expanded.has(node.key) : undefined}
-        aria-busy={tree.loading.has(node.key) || undefined}
+        aria-busy={tree.waiting.has(node.key) || undefined}
         aria-haspopup={onMenu ? "menu" : undefined}
         tabindex={focusKey === node.key ? 0 : -1}
         style:padding-left={`${8 + (node.level - 1) * 14}px`}

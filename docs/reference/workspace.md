@@ -286,7 +286,9 @@ an `akm index` of this release has run, and the `note` says so; a reader shows n
 ## `bundles.list`
 
 One card per configured bundle, plus the index state. Git status is read from the repository as it is: nothing is
-fetched, so `ahead`/`behind` are measured against the remote-tracking branch as the last `akm sync` left it.
+fetched, so `ahead`/`behind` are measured against the remote-tracking branch as the last `akm sync` left it. That takes
+several git commands a bundle: `{ git: false }` leaves them out, `git` is then `null`, and `inGit` still says whether the
+bundle is in a repository.
 
 ```json
 {
@@ -311,6 +313,7 @@ fetched, so `ahead`/`behind` are measured against the remote-tracking branch as 
         "exists": true,
         "itemCount": 14,
         "byType": { "fact": 12, "knowledge": 2 },
+        "inGit": true,
         "git": {
           "branch": "main",
           "upstream": "origin/main",

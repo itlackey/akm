@@ -5,68 +5,46 @@
 -->
 
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
   import { page } from "$app/state";
-  import { ApiError, apiPost, appHref, appPath, type PostResult } from "./client";
+  import { api, appHref, appPath, type PostResult } from "./client";
   import { explain } from "./messages";
-  import { headerFacts, libraryRead } from "./library-model";
+  import type { DocumentAnswer } from "./library-load";
+  import { headerFacts } from "./library-model";
   import LibraryEditor from "./LibraryEditor.svelte";
   import Markdown from "./Markdown.svelte";
   import AssetHeader from "./ui/AssetHeader.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
+  import Unread from "./ui/Unread.svelte";
   import Notice from "./ui/Notice.svelte";
   import Properties from "./Properties.svelte";
   import { navigate } from "./navigation";
-  import type { FrontmatterRead, Source, TextCheck } from "./types";
   let {
+    answer,
     bundle,
     file,
     onSaved,
   }: {
+    /** The file as it is on disk, and akm's reading of it. */
+    answer: DocumentAnswer;
     bundle: string;
     file: string;
-    /** The file was saved; `found` is the asset akm now reads from it, null when it reads none. */
-    onSaved: (at: { bundle: string; file: string }, unchanged: boolean, found: string | null) => void;
+    /** The file was saved. `became` is there when akm now reads an asset from it. */
+    onSaved: (at: { bundle: string; file: string }, unchanged: boolean, became?: { ref: string | null }) => void;
   } = $props();
-  let source = $state<Source | null>(null),
-    error = $state<unknown>(null),
-    properties = $state<FrontmatterRead | null>(null),
-    propertiesFailure = $state(""),
-    unreadable = $state<TextCheck["unreadable"]>(),
-    found: string | null = null;
+  const read = $derived(answer.current);
+  const source = $derived(read?.file ?? null);
+  /** Why there is no file to show. */
+  const refusal = $derived(read && !read.file ? read.fileError?.message : "");
+  const properties = $derived(read?.properties ?? null);
+  const propertiesFailure = $derived((read && "propertiesError" in read && read.propertiesError) || "");
   const name = $derived(file.split("/").at(-1) ?? file);
   /** The file is written in where it is read. */
-  const editing = $derived(
-    page.url.searchParams.get("view") === "edit" && !error && (!source || source.actions.edit.allowed),
-  );
+  const editing = $derived(page.url.searchParams.get("view") === "edit" && !!source?.actions.edit.allowed);
   const facts = $derived(headerFacts(properties));
   const known = $derived(facts.rest.filter((entry) => !entry.automatic));
-  const hasRail = $derived(!!source && !error && known.length > 0 && !properties?.error);
+  const hasRail = $derived(!!source && known.length > 0 && !properties?.error);
   /** Why search does not find this file. */
-  const refused = $derived(source?.ref ? undefined : unreadable);
-  const controller = new AbortController();
-  // Everything the page needs is read before any of it is drawn, so what is on screen does not move.
-  async function load() {
-    error = null;
-    try {
-      const read = await libraryRead("/desktop/document", { bundle, file }, controller.signal);
-      if (!read.file) throw new ApiError(read.fileError?.message ?? "", read.fileError?.code);
-      // Why akm does not index this file, when it is an asset it could not read: akm's own reason.
-      const checked = await apiPost("/documents/check", { bundle, path: file, content: read.file.content }).catch(
-        () => null,
-      );
-      if (controller.signal.aborted) return;
-      unreadable = checked?.unreadable;
-      properties = read.properties;
-      propertiesFailure = ("propertiesError" in read && read.propertiesError) || "";
-      found = read.asset?.durableRef ?? null;
-      source = read.file;
-      void import("./MarkdownEditor.svelte");
-    } catch (cause) {
-      if (!controller.signal.aborted) error = cause;
-    }
-  }
+  const refused = $derived(read && "unreadable" in read ? read.unreadable : undefined);
   /** This file's address, to read or to edit. */
   function viewHref(edit: boolean) {
     const query = new URLSearchParams(page.url.search);
@@ -75,14 +53,12 @@
     return `${appPath(page.url.pathname)}?${query}`;
   }
   async function saved(result: PostResult<"/desktop/file/save">) {
-    await load();
-    if (error) throw error;
+    const found = (await api("/desktop/document", { bundle, file })).asset?.durableRef ?? null;
+    if (!found) await answer.refresh();
     if (result.warnings?.length) return;
     if (!found) await navigate(viewHref(false), true);
-    onSaved({ bundle, file }, result.unchanged, found);
+    onSaved({ bundle, file }, result.unchanged, found ? { ref: found } : undefined);
   }
-  onMount(load);
-  onDestroy(() => controller.abort());
 </script>
 
 {#snippet header()}
@@ -121,8 +97,12 @@
           <dl class="kv"><Properties entries={known} /></dl>
         </aside>{/if}
       <div class="document-text">
-        {#if error}<ErrorBlock title="The file could not load" {error} retry={load} />
-        {:else if source}
+        {#if refusal || (source && answer.error)}<ErrorBlock
+            title="The file could not load"
+            error={refusal || answer.error}
+            retry={() => answer.refresh()}
+          />{/if}
+        {#if source}
           {#if refused}<div role="status">
               <Notice tone="warn">
                 <p>akm could not read this file as an asset, so search does not find it.</p>
@@ -138,7 +118,7 @@
               bodyStart={properties.bodyStart}
               ref={source.ref ?? ""}
             />{:else}<pre class="code">{source.content}</pre>{/if}
-        {:else}<Loading label="Opening the file…" rows={8} />{/if}
+        {:else if !read}<Unread {answer} title="The file could not load" label="Opening the file…" rows={8} />{/if}
       </div>
     </div>
   </div>{/if}

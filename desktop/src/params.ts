@@ -8,7 +8,6 @@ import { PARAM_VALUES } from "./lib/page-names.ts";
 const oneOf = (values: readonly string[]) => (value: string) => (values.includes(value) ? value : undefined);
 
 export const params = defineParams({
-  libraryView: oneOf(PARAM_VALUES.libraryView),
   activityMoved: oneOf(PARAM_VALUES.activityMoved),
   projectSub: oneOf(PARAM_VALUES.projectSub),
   settingsSection: oneOf(PARAM_VALUES.settingsSection),
