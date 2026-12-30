@@ -54,7 +54,10 @@ export interface DirFingerprint {
   fileSetHash: string;
   /** Newest mtime in the directory. Diagnostic only — the digest above decides. */
   fileMtimeMaxMs: number;
-  /** What the digest covers, by basename, for each file that could be read ({@link unchangedFileRefs}). */
+  /**
+   * What the digest covers, by basename, for each file that could be read ({@link unchangedFileRefs}), and the stat of
+   * the file that describes the directory ({@link describedAsBefore}), which the digest does not cover.
+   */
   fileStats: Record<string, string>;
   /** Whether a file is a symbolic link, or could not be looked at. */
   symlinked: boolean;
@@ -68,8 +71,10 @@ export interface DirFingerprint {
 export function getCachedDirState(
   last: IndexDirState | undefined,
   fingerprint: DirFingerprint,
+  describesDirectory?: string,
 ): DirStaleReason | undefined {
   if (last?.rowCount === undefined || last.fileSetHash !== fingerprint.fileSetHash) return undefined;
+  if (!describedAsBefore(last, fingerprint, describesDirectory)) return undefined;
   return last.rowCount > 0 ? { kind: "unchanged-precheck" } : { kind: "cached-zero-row-state", detail: last.reason };
 }
 
@@ -103,9 +108,11 @@ export function unchangedFileRefs(
   last: IndexDirState | undefined,
   fingerprint: DirFingerprint,
   indexVariant: string,
+  describesDirectory?: string,
 ): Map<string, string> {
   const unchanged = new Map<string, string>();
   if (!last?.fileStats || last.indexVariant !== indexVariant) return unchanged;
+  if (!describedAsBefore(last, fingerprint, describesDirectory)) return unchanged;
   const seen = new Set<string>();
   for (const { filePath, itemRef, contentHash } of getStoredEntriesInDirectory(db, dirPath, bundleId)) {
     const stat = fingerprint.fileStats[path.basename(filePath)];
@@ -118,22 +125,27 @@ export function unchangedFileRefs(
 }
 
 /**
- * `indexVariant` for one directory. The file the adapter reads for every asset in it (`describesDirectory`) bears on
- * each of their rows as the adapter's own version does, so its stat is part of the variant when it is there.
+ * Whether the file the adapter reads for every asset in the directory (`describesDirectory`) is as the last scan
+ * recorded it: that file bears on each of their rows. Its stat is kept with the files' own (`fileStats`) and is no
+ * part of the variant or the fingerprint, which an older akm that shares the index compares with its own: it scans
+ * every directory where they differ, and this akm does after it.
  */
-export function directoryVariant(indexVariant: string, dirPath: string, describesDirectory: string | undefined) {
-  if (describesDirectory === undefined) return indexVariant;
-  try {
-    // asset-io: state the directory scan's incremental state (principled exception 6)
-    const stat = fs.statSync(path.join(dirPath, describesDirectory), { bigint: true });
-    return `${indexVariant}+${describesDirectory}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
-  } catch {
-    // None there, or none the adapter could read either.
-    return indexVariant;
-  }
+export function describedAsBefore(
+  last: IndexDirState | undefined,
+  fingerprint: DirFingerprint,
+  describesDirectory: string | undefined,
+): boolean {
+  if (describesDirectory === undefined) return true;
+  // A row an older akm wrote records no stats: it is as before only where no such file is there now.
+  return last?.fileStats?.[describesDirectory] === fingerprint.fileStats[describesDirectory];
 }
 
-export function computeDirFingerprint(_dirPath: string, files: string[], indexVariant = ""): DirFingerprint {
+export function computeDirFingerprint(
+  dirPath: string,
+  files: string[],
+  indexVariant = "",
+  describesDirectory?: string,
+): DirFingerprint {
   // One stat per file (a second for a symbolic link, to look at its target), and
   // every field it returns that can witness a change is kept, per file, instead
   // of being collapsed into a single max.
@@ -176,6 +188,16 @@ export function computeDirFingerprint(_dirPath: string, files: string[], indexVa
   const digest = createHash("sha256")
     .update([indexVariant, ...entries].join("\n"), "utf8")
     .digest("hex");
+  // After the digest, which is over the walked files alone ({@link describedAsBefore}).
+  if (describesDirectory !== undefined && fileStats[describesDirectory] === undefined) {
+    try {
+      // asset-io: state the directory scan's incremental state (principled exception 6)
+      const stat = fs.statSync(path.join(dirPath, describesDirectory), { bigint: true });
+      fileStats[describesDirectory] = `${stat.size}\0${stat.mtimeNs}\0${stat.ctimeNs}`;
+    } catch {
+      // None there, or none the adapter could read either.
+    }
+  }
   return { fileSetHash: digest, fileMtimeMaxMs, fileStats, symlinked };
 }
 

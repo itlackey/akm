@@ -14,6 +14,7 @@ import { bundlePolicyStep } from "./steps/bundle-policy/step";
 import { configFileStep } from "./steps/config-file/step";
 import { contentRefsStep } from "./steps/content-refs/step";
 import { engineKeysStep } from "./steps/engine-keys/step";
+import { indexFilingStep } from "./steps/index-filing/step";
 import { indexRootTypesStep } from "./steps/index-root-types/step";
 import { proposalRecordsStep } from "./steps/proposal-records/step";
 import { schedulerStep } from "./steps/scheduler/step";
@@ -65,6 +66,8 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
   bundleCheckoutsStep,
   // After the checkouts: it reads each bundle's root where the checkout now is. FLOOR(0.11.0).
   indexRootTypesStep,
+  // After the root types: its rebuild re-files those too, so that step then finds nothing.
+  indexFilingStep,
   // Report only, last: after the named conversions, so a workflow file removed since is not counted.
   workflowFilesStep,
   // Last: it reads the config and the task files the steps above settle, and moves the OS scheduler's per-task rows to

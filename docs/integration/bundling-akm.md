@@ -86,7 +86,13 @@ In order, every run applies (or, under `status`, plans):
    skipped. When the index holds any of them other than as the adapter files
    them now, the index is rebuilt once (`akm index --full`). Dry run:
    `index: <n> root file(s) in <bundles> to re-file`.
-9. **Scheduler rows** (`scheduler`): this installation's per-task rows in the
+9. **Index filing** (`indexFiling`): an index an akm before 0.10.261214 filed
+   is rebuilt once (`akm index --full`), so that unchanged files are filed as
+   this akm files them: a note in a nested `skills` folder under its own ref,
+   every file under `secrets/` as a secret with no text, and Markdown with the
+   links in its text. Dry run:
+   `index: rebuild once, to file what an older akm indexed as this akm does`.
+10. **Scheduler rows** (`scheduler`): this installation's per-task rows in the
    OS scheduler move to the one `akm task dispatch` row: they are removed, then
    that row is written, and the descriptors `--scheduler-context` rows named go
    to `<data dir>/backups/scheduler-context/`. An image with no `crontab` has no rows and is
@@ -158,6 +164,7 @@ Key fields:
 | `bundlePolicy` | `changed` (files to rewrite plus bundles whose config gains the skip), `bundles[]` (`bundleId`, `stripped`: assets whose `lint_skip` is removed, `skipTrackedSecrets`), and `notes[]`: a bundle with the marker and no config entry. After a real apply: `applied`, and `backupPath` when files were rewritten. |
 | `proposalRecords` | `changed` (records of an older shape to rewrite; after a real apply, how many were rewritten) and `message` (`proposal records: <n> to rewrite`). After a real apply that rewrote records: `applied`, and `backupPath` (the copy of `state.db` taken first). |
 | `indexRootTypes` | Present only when the step has work, including after an apply whose rebuild was skipped: `changed` (root files whose index row is not what the adapter gives them), `bundles[]`, `message`. |
+| `indexFiling` | Present only when the step has work, including after an apply whose rebuild was skipped: `changed` (1), `message`. |
 | `scheduler` | Present only when this installation has per-task rows in the OS scheduler: `rows` (their ids: to move, or after a real apply, moved), `enabled` (the refs `akm task dispatch` starts, `scheduler.enabled`), `message`, `backupPath` after a real apply that moved descriptors, and `warnings[]` when the sync has any. A failure the sync reports (an enabled `@reboot` entry, a task source it cannot read, an enabled ref whose task is gone) is a blocker, and nothing is changed. |
 
 **Backups and their retention:**

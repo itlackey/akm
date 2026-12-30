@@ -25,8 +25,8 @@ import {
   computeDirFingerprint,
   type DirFingerprint,
   type DirStaleReason,
+  describedAsBefore,
   dirChange,
-  directoryVariant,
   getCachedDirState,
   unchangedFileRefs,
 } from "./passes/dir-staleness";
@@ -410,12 +410,12 @@ export async function scanSourceDirs(
 
       // #900: decide from stat data alone whether the directory can be skipped,
       // before drainDirDocuments reads, hashes, and parses every file.
-      const dirVariant = directoryVariant(indexVariant, dirPath, scan.describesDirectory);
-      const fingerprint = computeDirFingerprint(dirPath, indexableFiles, dirVariant);
+      const describes = scan.describesDirectory;
+      const fingerprint = computeDirFingerprint(dirPath, indexableFiles, indexVariant, describes);
       const last = getIndexDirState(db, dirPath);
       // A symbolic link is looked at every time: the scan may have a warning to give about where it leads.
       const reuse = isIncremental && !handoffDirs.has(path.resolve(dirPath)) && !fingerprint.symlinked;
-      const cached = reuse ? getCachedDirState(last, fingerprint) : undefined;
+      const cached = reuse ? getCachedDirState(last, fingerprint, describes) : undefined;
       if (cached) {
         skippedDirs++;
         dirRecords.push({ dirPath, bundleId: bundle.id, stash: null, skip: true, reason: cached });
@@ -427,7 +427,7 @@ export async function scanSourceDirs(
       // bundle's dispatched `adapter.recognize` (broken workflows dropped-with-
       // warning at the drain layer) and reconstruct the durable `IndexDocument`s.
       const unchanged = reuse
-        ? unchangedFileRefs(db, dirPath, bundle.id, last, fingerprint, dirVariant)
+        ? unchangedFileRefs(db, dirPath, bundle.id, last, fingerprint, indexVariant, describes)
         : new Map<string, string>();
       const toDrain = ctxs.filter((ctx) => !unchanged.has(ctx.absPath));
       drainObserverForTests?.(dirPath, toDrain.length);
@@ -440,7 +440,9 @@ export async function scanSourceDirs(
       generatedCount += drained.entries.length + unchanged.size;
       const stash = drained.entries.length > 0 ? { entries: drained.entries } : null;
       scannedDirs++;
-      const reason: DirScanReason = isIncremental ? dirChange(last, fingerprint, dirVariant) : { kind: "full-rebuild" };
+      const reason: DirScanReason = isIncremental
+        ? dirChange(last, fingerprint, indexVariant)
+        : { kind: "full-rebuild" };
       dirRecords.push({
         dirPath,
         bundleId: bundle.id,
@@ -448,11 +450,12 @@ export async function scanSourceDirs(
         stash,
         skip: false,
         reason,
-        sameVariant: isIncremental && last?.indexVariant === dirVariant,
+        sameVariant:
+          isIncremental && last?.indexVariant === indexVariant && describedAsBefore(last, fingerprint, describes),
         hashByFile: drained.hashByFile,
         conceptIdByFile: drained.conceptIdByFile,
         unchangedRefs: [...unchanged.values()],
-        indexVariant: dirVariant,
+        indexVariant,
       });
       reportDirDecision("scan", dirPath, source, reason, last?.rowCount ?? 0);
     }

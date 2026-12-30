@@ -1300,8 +1300,9 @@ not indexed is listed under `unresolved`; it is not an error. Code, inline or
 fenced, holds no links, nor does an env or secret file.
 
 Akm 0.10.261214 is the first to index the links in the text of every Markdown
-file. The first `akm index` after the update reads every file once for them;
-until then only the links indexed before are listed.
+file. `akm upgrade` and `akm migrate apply` rebuild the index once for them
+(the `indexFiling` step); until then only the links indexed before, and those
+of files that change, are listed.
 
 Opaque fragment shows and `--context lead` keep `ref` as the canonical parent
 identity and add
@@ -3056,10 +3057,19 @@ The steps, in the order they run. Each one's plan section has the step's name:
    index holds any of them other than as the adapter files them now, the index
    is rebuilt once (`akm index --full`). `status` says
    `index: <n> root file(s) in <bundles> to re-file`;
-10. `workflowFiles`: report only. The workflow files that remain in writable
+10. `indexFiling`: an index an akm before 0.10.261214 filed. That akm took a
+   Markdown file in a nested `skills` folder for a skill named after the
+   folder, took a file in a folder such as `secrets/commands/` for a command
+   and stored its text, and indexed no link in the text of a Markdown file.
+   An incremental `akm index` leaves unchanged files as they are, so the index
+   is rebuilt once (`akm index --full`). While a source cannot be scanned
+   (`akm doctor` names it), the step stays `ready` and each apply rebuilds.
+   `status` says
+   `index: rebuild once, to file what an older akm indexed as this akm does`;
+11. `workflowFiles`: report only. The workflow files that remain in writable
    bundles, counted by bundle as `akm doctor` counts them. A workflow file is
    converted only when it is named (step 3); workflows are removed in 0.11;
-11. `scheduler`: this installation's per-task rows in the OS scheduler, in every
+12. `scheduler`: this installation's per-task rows in the OS scheduler, in every
    shape an earlier akm wrote (`--scheduler-context` rows included), moved to
    the one row that runs [`akm task dispatch`](#task-dispatch) every minute
    (`rows`, the rows that move, and `enabled`, the refs dispatch starts). It is

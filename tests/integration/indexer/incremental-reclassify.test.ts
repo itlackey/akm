@@ -7,9 +7,11 @@
  *
  * An incremental index skips a directory whose files and adapter variant are
  * unchanged, so a row written by an older matcher kept its old type and ref
- * until `akm index --full`. The adapter version is folded into that variant; a
- * bump makes the next incremental index re-drain the directory and re-file the
- * row through the same diff-persist path as `--full`.
+ * until `akm index --full`. The adapter version is folded into that variant, so
+ * an index stamped by an older version is re-drained and its rows re-filed
+ * through the same diff-persist path as `--full`. The version stays as published
+ * while an older akm may share the index: both would re-drain every directory
+ * the other stamped, in turn.
  */
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
@@ -22,7 +24,7 @@ import { getDbPath } from "../../../src/core/paths";
 import { akmIndex, lookupBundleRef } from "../../../src/indexer/indexer";
 import { computeDirFingerprint } from "../../../src/indexer/passes/dir-staleness";
 import { openIndexDatabase } from "../../../src/storage/repositories/index-connection";
-import { bundleVariantKey, getMeta, setMeta } from "../../../src/storage/repositories/index-meta-repository";
+import { bundleVariantKey, getMeta } from "../../../src/storage/repositories/index-meta-repository";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage } from "../../_helpers/sandbox";
 
 let storage: IsolatedAkmStorage;
@@ -121,42 +123,45 @@ test("an incremental index re-files an unchanged file the older matcher typed as
   }
 });
 
-test("an index leaves alone what this release indexed", async () => {
-  for (const dir of ["skills/demo", "knowledge"]) fs.mkdirSync(path.join(storage.stashDir, dir), { recursive: true });
+test("an index leaves alone what a published akm indexed, also beside a package.json", async () => {
+  for (const dir of ["skills/demo", "knowledge", "scripts/tools"])
+    fs.mkdirSync(path.join(storage.stashDir, dir), { recursive: true });
   fs.writeFileSync(path.join(storage.stashDir, "skills", "demo", "SKILL.md"), "---\nname: demo\n---\n# Demo\n");
   fs.writeFileSync(path.join(storage.stashDir, "knowledge", "note.md"), "---\ndescription: Note.\n---\n# Note\n");
+  fs.writeFileSync(path.join(storage.stashDir, "scripts", "tools", "build.sh"), "#!/bin/sh\ntrue\n");
+  fs.writeFileSync(path.join(storage.stashDir, "scripts", "tools", "package.json"), '{"description":"Tools."}');
   await akmIndex({ stashDir: storage.stashDir, full: true });
 
-  // The literal is what akm 0.10.261214 stamps; it must not be built from akmAdapter.version. When this build stamps
-  // another one, an akm 0.10.261214 that shares the index re-drains every directory, and so does this one after it.
-  // Up to 0.10.261213 it was content3: 0.10.261214 reads every file again once, for the links in its text.
-  const SHIPPED_VARIANT = "akm@0.10.2+content4";
+  // The literal is what akm 0.10.261205 to 0.10.261213 stamp, and it must not be built from akmAdapter.version or
+  // CONTENT_PROJECTION_VERSION. A harness plugin's bundled akm is such a version and shares the index: when this
+  // build stamps anything else, that akm re-drains every directory, and this one does after it, at every index.
+  const SHIPPED_VARIANT = "akm@0.10.1+content3";
   const db = openIndexDatabase(getDbPath());
   try {
-    const stamp = db.prepare("UPDATE index_dir_state SET index_variant = ?, file_set_hash = ? WHERE dir_path = ?");
-    const dirs = db.prepare("SELECT dir_path FROM index_dir_state").all() as { dir_path: string }[];
-    expect(dirs.length).toBeGreaterThanOrEqual(2);
-    for (const { dir_path } of dirs) {
-      const files = fs
-        .readdirSync(dir_path, { withFileTypes: true })
-        .filter((e) => e.isFile())
-        .map((e) => path.join(dir_path, e.name));
-      stamp.run(SHIPPED_VARIANT, computeDirFingerprint(dir_path, files, SHIPPED_VARIANT).fileSetHash, dir_path);
-    }
-    setMeta(db, bundleVariantKey("primary"), SHIPPED_VARIANT);
+    const rows = db.prepare("SELECT dir_path, index_variant, file_set_hash FROM index_dir_state").all() as {
+      dir_path: string;
+      index_variant: string;
+      file_set_hash: string;
+    }[];
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    // What a published akm would find: its own stamp, and the fingerprint it computes for the same files.
+    expect([...new Set(rows.map((row) => row.index_variant))]).toEqual([SHIPPED_VARIANT]);
+    const scripts = rows.find((row) => row.dir_path.endsWith(path.join("scripts", "tools")));
+    expect(scripts?.file_set_hash).toBe(
+      computeDirFingerprint(scripts?.dir_path ?? "", [path.join(scripts?.dir_path ?? "", "build.sh")], SHIPPED_VARIANT)
+        .fileSetHash,
+    );
+    expect(getMeta(db, bundleVariantKey("primary"))).toBe(SHIPPED_VARIANT);
   } finally {
     db.close();
   }
 
-  const result = await akmIndex({ stashDir: storage.stashDir });
-  expect(result.directoriesScanned).toBe(0);
+  expect((await akmIndex({ stashDir: storage.stashDir })).directoriesScanned).toBe(0);
 
-  const check = openIndexDatabase(getDbPath());
-  try {
-    const variants = check.prepare("SELECT DISTINCT index_variant AS v FROM index_dir_state").all() as { v: string }[];
-    expect(variants.map((v) => v.v)).toEqual([SHIPPED_VARIANT]);
-    expect(getMeta(check, bundleVariantKey("primary"))).toBe(SHIPPED_VARIANT);
-  } finally {
-    check.close();
-  }
+  // A row the published akm wrote records no file stats. Only the directory with a package.json is read again, once.
+  const older = openIndexDatabase(getDbPath());
+  older.prepare("UPDATE index_dir_state SET file_stats = NULL").run();
+  older.close();
+  expect((await akmIndex({ stashDir: storage.stashDir })).directoriesScanned).toBe(1);
+  expect((await akmIndex({ stashDir: storage.stashDir })).directoriesScanned).toBe(0);
 });
