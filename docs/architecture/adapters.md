@@ -93,7 +93,7 @@ interface BundleListing { assets: BundleAsset[]; complete: boolean; incompleteRe
 
 interface BundleAdapter {
   readonly id: string;
-  readonly version: string;                    // index freshness and fingerprints
+  readonly version: string;                    // recorded with the rows; part of each directory's hash
   readonly addressedBy: "root" | "location";   // how config names its bundles
   readonly writes: readonly string[];          // types it creates, updates, deletes; empty: read-only
   readonly retires: readonly string[];         // subset of writes it retires recoverably; never env or secret
@@ -454,8 +454,10 @@ records it, and every read of a type comes from the index (`assetType`,
 where an asset is, never what it is.
 
 - `assetType(asset)` reads the row for `asset.ref`. An asset with no row, or a
-  row an older adapter version described (the row's directory records an
-  `index_variant` that is not the adapter's `<id>@<version>+`), is indexed first:
+  row an older adapter version described (`index_meta` records a `variant:<bundle>`
+  that is not the adapter's `<id>@<version>+`), or a row in a directory another akm
+  that shares the index filed (its `index_variant` is not one this akm writes), is
+  indexed first:
   one `recognize`, one upsert, under the index-writer lock without waiting. If
   the lock is held or the index cannot be written, the type is `recognize`'s for
   that call.
@@ -784,8 +786,9 @@ The type of an asset comes from `describe`, through `recognize`:
 - Path-derived types: `env`, `secret`, `script`, `skill` and every folder type.
 
 A type depends on the file's own path and content, so the row's content hash
-and the adapter `version` cover invalidation: bumping `version` re-types the
-adapter's assets at the next `akm index`.
+and `INDEX_CONTENT_VERSION` cover invalidation: raising it re-types every
+directory's assets at the next `akm index`. A directory adapter's `version` is
+not raised (`BundleAdapter.version` says why).
 
 ---
 

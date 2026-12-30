@@ -17,11 +17,19 @@
  * fingerprint still matches its row is skipped before any file is read. In a
  * directory that did change, `unchangedFileRefs` names the files that did not,
  * which are not read either.
+ *
+ * Every akm on a machine shares the index (the `akm` on PATH, the copy each harness plugin bundles), and each skips a
+ * directory whose row holds the hash it computes. So the hash holds only what published akms put in it (the bundle's
+ * variant and the stat of each file the adapter lists), and what filed the rows is beside it in the row
+ * (`directoryVariant`): this akm reads again a directory another variant filed, writes the same hash, and the other
+ * akm goes on skipping it. A release that changes which files an adapter lists for a directory changes that
+ * directory's hash, and each version then reads it after the other.
  */
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { filingVariant } from "../../core/asset/index-variant";
 import { compareCodePoints } from "../../core/common";
 import type { Database } from "../../storage/database";
 import { getStoredEntriesInDirectory } from "../../storage/repositories/index-entries-repository";
@@ -47,9 +55,8 @@ export type DirStaleReason = {
 
 export interface DirFingerprint {
   /**
-   * sha256 over each file's `(basename, size, mtimeMs, ctimeMs)`, sorted. The
-   * whole freshness decision; the column it persists to is still named
-   * `file_set_hash` for schema stability.
+   * sha256 over the bundle's variant and each file's `(basename, size, mtimeNs, ctimeNs)`, sorted. The column it
+   * persists to is still named `file_set_hash` for schema stability.
    */
   fileSetHash: string;
   /** Newest mtime in the directory. Diagnostic only — the digest above decides. */
@@ -68,8 +75,10 @@ export interface DirFingerprint {
 export function getCachedDirState(
   last: IndexDirState | undefined,
   fingerprint: DirFingerprint,
+  indexVariant: string,
 ): DirStaleReason | undefined {
   if (last?.rowCount === undefined || last.fileSetHash !== fingerprint.fileSetHash) return undefined;
+  if (last.indexVariant !== indexVariant) return undefined;
   return last.rowCount > 0 ? { kind: "unchanged-precheck" } : { kind: "cached-zero-row-state", detail: last.reason };
 }
 
@@ -117,7 +126,25 @@ export function unchangedFileRefs(
   return unchanged;
 }
 
-export function computeDirFingerprint(_dirPath: string, files: string[], indexVariant = ""): DirFingerprint {
+/**
+ * What filed one directory's rows: `bundleVariant` (the adapter and its version, which the directory's hash holds as
+ * every akm computes it), `INDEX_CONTENT_VERSION`, and the stat of the file the adapter reads for every asset in the
+ * directory (`describesDirectory`) when it is there, for it bears on each of their rows.
+ */
+export function directoryVariant(bundleVariant: string, dirPath: string, describesDirectory: string | undefined) {
+  const indexVariant = filingVariant(bundleVariant);
+  if (describesDirectory === undefined) return indexVariant;
+  try {
+    // asset-io: state the directory scan's incremental state (principled exception 6)
+    const stat = fs.statSync(path.join(dirPath, describesDirectory), { bigint: true });
+    return `${indexVariant}+${describesDirectory}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  } catch {
+    // None there, or none the adapter could read either.
+    return indexVariant;
+  }
+}
+
+export function computeDirFingerprint(_dirPath: string, files: string[], bundleVariant = ""): DirFingerprint {
   // One stat per file (a second for a symbolic link, to look at its target), and
   // every field it returns that can witness a change is kept, per file, instead
   // of being collapsed into a single max.
@@ -158,7 +185,7 @@ export function computeDirFingerprint(_dirPath: string, files: string[], indexVa
     }
   }
   const digest = createHash("sha256")
-    .update([indexVariant, ...entries].join("\n"), "utf8")
+    .update([bundleVariant, ...entries].join("\n"), "utf8")
     .digest("hex");
   return { fileSetHash: digest, fileMtimeMaxMs, fileStats, symlinked };
 }

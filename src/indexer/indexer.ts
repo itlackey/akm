@@ -80,7 +80,7 @@ import {
   type SemanticSearchRecord,
 } from "./index-context";
 import { reclassifyIndexDbContention } from "./index-db-contention";
-import { canonicalizeStoredPaths, persistDirRecords, updatesInPlace } from "./index-persist";
+import { canonicalizeStoredPaths, persistDirRecords, servesLibrary } from "./index-persist";
 import { sourceOfBundle } from "./installations";
 import { entryOnMiss, indexedPathMatchesOwner } from "./lookup/indexed-owner";
 import { type EmbeddingGenerationResult, embeddingInputCap, generateEmbeddingsForDb } from "./materialize-embeddings";
@@ -593,7 +593,8 @@ async function akmIndexReal(options: IndexOptions): Promise<IndexResponse> {
     // `--full` folds into `isIncremental`: a full run drains every directory
     // through the same diff-persist path as an incremental one.
     canonicalizeStoredPaths(db);
-    const isIncremental = !full && updatesInPlace(db, stashDir);
+    const isIncremental =
+      !full && servesLibrary(getMeta(db, "stashDir"), stashDir) && getMeta(db, "builtAt") !== undefined;
     const mode = isIncremental ? "incremental" : "full";
 
     onProgress({

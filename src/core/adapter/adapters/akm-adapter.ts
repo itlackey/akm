@@ -444,11 +444,9 @@ async function validate(c: Bundle, changes: FileChange[], ctx: FileValidateConte
 
 export class AkmAdapter extends AkmFormatAdapterBase {
   readonly id = "akm";
-  // Part of every directory's fingerprint in the index, which every akm on the machine shares (the `akm` on PATH, the
-  // copy each harness plugin bundles). Do not raise it: an akm reads again every directory whose fingerprint another
-  // version wrote, so two versions that disagree read the whole library after each other at every index. When a
-  // release files unchanged files differently, raise `INDEX_CONTENT_VERSION` (indexer/index-persist.ts) instead.
+  // Not to be raised (`BundleAdapter.version`): it is part of the hash every akm skips a directory on.
   readonly version = "0.10.1";
+  readonly describesDirectory = PACKAGE_FILE;
   override readonly writes = placementTypes();
 
   contentType(b: Bundle, entry: AssetEntry): string | undefined {

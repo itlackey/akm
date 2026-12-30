@@ -12,6 +12,7 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -36,11 +37,17 @@ function seed(): { db: ReturnType<typeof openIndexDatabase>; dir: string; files:
 }
 
 function persist(db: ReturnType<typeof openIndexDatabase>, dir: string, files: string[], rowCount?: number): void {
-  upsertIndexDirState(db, { dirPath: dir, ...computeDirFingerprint(dir, files, VARIANT), reason: "updated", rowCount });
+  upsertIndexDirState(db, {
+    dirPath: dir,
+    ...computeDirFingerprint(dir, files, VARIANT),
+    reason: "updated",
+    rowCount,
+    indexVariant: VARIANT,
+  });
 }
 
 function gate(db: ReturnType<typeof openIndexDatabase>, dir: string, files: string[]) {
-  return getCachedDirState(getIndexDirState(db, dir), computeDirFingerprint(dir, files, VARIANT));
+  return getCachedDirState(getIndexDirState(db, dir), computeDirFingerprint(dir, files, VARIANT), VARIANT);
 }
 
 afterAll(() => {
@@ -118,6 +125,28 @@ describe("getCachedDirState", () => {
     const { db, dir, files } = seed();
     persist(db, dir, files, 3);
     expect(gate(db, dir, files)).toEqual({ kind: "unchanged-precheck" });
+  });
+
+  test("identical walked file set, rows another variant filed -> defers (undefined)", () => {
+    const { db, dir, files } = seed();
+    persist(db, dir, files, 3);
+    expect(
+      getCachedDirState(getIndexDirState(db, dir), computeDirFingerprint(dir, files, VARIANT), `${VARIANT}+index2`),
+    ).toBeUndefined();
+  });
+
+  test("the hash is the one published akms compute: the variant, then each file's name, size, mtime and ctime", () => {
+    const { dir, files } = seed();
+    const lines = files
+      .map((file) => {
+        const stat = fs.statSync(file, { bigint: true });
+        return `${path.basename(file)}\0${stat.size}\0${stat.mtimeNs}\0${stat.ctimeNs}`;
+      })
+      .sort();
+    const published = createHash("sha256")
+      .update([VARIANT, ...lines].join("\n"), "utf8")
+      .digest("hex");
+    expect(computeDirFingerprint(dir, files, VARIANT).fileSetHash).toBe(published);
   });
 
   test("walked file set changed (new file) -> defers (undefined)", () => {

@@ -13,7 +13,7 @@
 import path from "node:path";
 import { readUsableIndex } from "../../indexer/index-readiness";
 import { brokenWorkflowWarning } from "../../indexer/scan/drain-dir";
-import { bundleVariantKey, getMeta } from "../../storage/repositories/index-meta-repository";
+import { bundleVariantKey, getIndexVariantsOfDirs, getMeta } from "../../storage/repositories/index-meta-repository";
 import { hashContent } from "../adapter/adapters/shared";
 import type { AssetEntry } from "../adapter/bundle-adapter";
 import { fileContextOfEntry, type MatchResult } from "../adapter/directory/file-context";
@@ -21,6 +21,7 @@ import { recognizeMatch } from "../adapter/recognize-match";
 import { adapterForId } from "../adapter/registry";
 import type { IndexDocument } from "../adapter/types";
 import { parseFrontmatter } from "../asset/frontmatter";
+import { filedByThisAkm } from "../asset/index-variant";
 import { isFileGone } from "../path-access";
 import { toPosix } from "../recognition-util";
 import { presentationFor } from "../type-presentation";
@@ -42,16 +43,25 @@ export function assetTypes(assets: readonly Asset[]): Map<Asset, string> {
   const indexed = readUsableIndex(
     (db) => {
       const rows = db
-        .prepare("SELECT item_ref, type FROM entries WHERE item_ref IN (SELECT value FROM json_each(?))")
-        .all(JSON.stringify(assets.map(({ ref }) => ref))) as Array<{ item_ref: string; type: string }>;
-      const typeByRef = new Map(rows.map((row) => [row.item_ref, row.type]));
+        .prepare("SELECT item_ref, type, file_path FROM entries WHERE item_ref IN (SELECT value FROM json_each(?))")
+        .all(JSON.stringify(assets.map(({ ref }) => ref))) as Array<{
+        item_ref: string;
+        type: string;
+        file_path: string;
+      }>;
+      const rowByRef = new Map(rows.map((row) => [row.item_ref, row]));
       const variants = new Map(
         [...new Set(assets.map(({ bundle }) => bundle))].map((id) => [id, getMeta(db, bundleVariantKey(id))]),
       );
+      const variantByDir = getIndexVariantsOfDirs(db, [...new Set(rows.map((row) => path.dirname(row.file_path)))]);
       return assets.map((asset) => {
-        // A row an older adapter version described is a miss: that one ref is described again.
+        // A row an older adapter version described is a miss, and so is one in a directory another akm that shares
+        // the index filed by its own rules: that one ref is described again.
         const recorded = variants.get(asset.bundle);
-        return recorded && !recorded.startsWith(variantPrefixOf(asset)) ? undefined : typeByRef.get(asset.ref);
+        const row = rowByRef.get(asset.ref);
+        if (!row || (recorded && !recorded.startsWith(variantPrefixOf(asset)))) return undefined;
+        const dirVariant = variantByDir.get(path.dirname(row.file_path));
+        return recorded && dirVariant && !filedByThisAkm(dirVariant, recorded) ? undefined : row.type;
       });
     },
     assets.map(() => undefined),

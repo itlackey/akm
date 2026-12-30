@@ -43,6 +43,9 @@ const CLI_USAGE_CAPTURE_SINCE = "0.10.261119";
 // The first release that reads the index generation the candidate writes (26). An older one refuses that index, by
 // design, with INDEX_SCHEMA_INCOMPATIBLE.
 const READS_CANDIDATE_INDEX_SINCE = "0.9.17-alpha.8";
+// The oldest origin here that hashes a directory as the candidate does (`BundleAdapter.version`): from it on, an older
+// akm that shares the index (a harness plugin's bundled copy) and the candidate skip each other's directories.
+const SHARES_DIRECTORY_HASH_SINCE = "0.10.261134";
 // The Release matrix (.github/workflows/release.yml's upgrade-rehearsal job) runs each
 // upgradeOrigins() entry in its own parallel job by setting this to one
 // origin; unset (local dev) runs every origin's describe block in this one
@@ -723,6 +726,31 @@ for (const origin of upgradeOrigins()) {
       expectIndexRead(previousShow, "show");
       expect(previousShow.stderr).not.toMatch(/Skipping unparseable/);
       expect(cliUsageRows()).toBe(usageBefore + (semverGte(previousVersion, CLI_USAGE_CAPTURE_SINCE) ? 2 : 0));
+    });
+
+    test("11c. the OLD akm and the candidate index the same home after each other, and neither reads the other's directories again", async () => {
+      if (!semverGte(previousVersion, SHARES_DIRECTORY_HASH_SINCE)) return;
+      const index = async (launcher: string): Promise<{ scanned: number; skipped: number }> => {
+        const result = await runLauncher(launcher, ["index", "--format", "json"], home.env);
+        expect(result.status, result.stderr).toBe(0);
+        const { directoriesScanned, directoriesSkipped } = JSON.parse(result.stdout);
+        return { scanned: directoriesScanned, skipped: directoriesSkipped };
+      };
+      await index(candidateLauncher);
+      // What an index of the unchanged home scans every time (a store, a symbolic link).
+      const settled = await index(candidateLauncher);
+      expect(settled.skipped).toBeGreaterThan(0);
+      expect(await index(previousLauncher)).toEqual(settled);
+      expect(await index(candidateLauncher)).toEqual(settled);
+
+      // A folder the old akm scans after an edit is filed by its rules: the candidate reads that folder again, once,
+      // and the old akm then skips it.
+      fs.appendFileSync(path.join(home.stashDir, "knowledge", "widget-maintenance.md"), "\nEdited.\n");
+      const oneMore = { scanned: settled.scanned + 1, skipped: settled.skipped - 1 };
+      expect(await index(previousLauncher)).toEqual(oneMore);
+      expect(await index(candidateLauncher)).toEqual(oneMore);
+      expect(await index(previousLauncher)).toEqual(settled);
+      expect(await index(candidateLauncher)).toEqual(settled);
     });
   });
 }

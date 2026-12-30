@@ -26,6 +26,7 @@ import {
   type DirFingerprint,
   type DirStaleReason,
   dirChange,
+  directoryVariant,
   getCachedDirState,
   unchangedFileRefs,
 } from "./passes/dir-staleness";
@@ -61,7 +62,7 @@ type DirectoryRecord = {
   conceptIdByFile?: Map<string, string>;
   /** The refs of the files left unread because they are as the last drain found them: their rows stay as they are. */
   unchangedRefs?: readonly string[];
-  /** Adapter id/version folded into incremental directory freshness. */
+  /** What filed the directory's rows (`directoryVariant`); the row keeps it as `index_variant`. */
   indexVariant?: string;
   /** Persisted directory omitted by the current successful adapter walk. */
   remove?: boolean;
@@ -342,10 +343,10 @@ export async function scanSourceDirs(
     }
 
     // Dispatch each bundle's DETECTED adapter.
-    // The content projection's version is part of the variant: a change to what Markdown bodies index re-projects
-    // every directory once instead of keeping the old text for unchanged files.
-    const indexVariant = `${scan.variantPrefix}content${CONTENT_PROJECTION_VERSION}`;
-    variants.set(bundle.id, indexVariant);
+    // The adapter and its version: what a store's rows are checked against, and part of the hash of each of a bundle's
+    // directories as akm 0.10.261134 and later compute it. What filed a directory's rows is `directoryVariant`.
+    const bundleVariant = `${scan.variantPrefix}content${CONTENT_PROJECTION_VERSION}`;
+    variants.set(bundle.id, bundleVariant);
     bundleOwners.set(bundle.id, { bundleId: bundle.id, adapterId: scan.adapterId });
 
     for (const removal of removals) {
@@ -386,7 +387,7 @@ export async function scanSourceDirs(
         skip: false,
         reason,
         rows,
-        indexVariant,
+        indexVariant: bundleVariant,
       });
       continue;
     }
@@ -409,11 +410,12 @@ export async function scanSourceDirs(
 
       // #900: decide from stat data alone whether the directory can be skipped,
       // before drainDirDocuments reads, hashes, and parses every file.
-      const fingerprint = computeDirFingerprint(dirPath, indexableFiles, indexVariant);
+      const indexVariant = directoryVariant(bundleVariant, dirPath, scan.describesDirectory);
+      const fingerprint = computeDirFingerprint(dirPath, indexableFiles, bundleVariant);
       const last = getIndexDirState(db, dirPath);
       // A symbolic link is looked at every time: the scan may have a warning to give about where it leads.
       const reuse = isIncremental && !handoffDirs.has(path.resolve(dirPath)) && !fingerprint.symlinked;
-      const cached = reuse ? getCachedDirState(last, fingerprint) : undefined;
+      const cached = reuse ? getCachedDirState(last, fingerprint, indexVariant) : undefined;
       if (cached) {
         skippedDirs++;
         dirRecords.push({ dirPath, bundleId: bundle.id, stash: null, skip: true, reason: cached });

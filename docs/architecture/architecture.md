@@ -190,7 +190,8 @@ and ctime of its last scan is skipped, and in one that changed only the files th
 that have no row (`index_dir_state`, `src/indexer/passes/dir-staleness.ts`). `akm index --full` reads every file. It
 starts the search table anew and writes each row once. After an edit it writes the rows of the changed files only, and
 the scores are those of a fresh index of the same files. Only where a SQLite before 3.54 changed a table that a newer
-one had written does it write the whole table again, once, from `entries`.
+one had written does it write the whole table again, once, from `entries`. A `package.json` beside assets is part of what each of them
+says, so a change to it reads the assets of its folder again.
 
 ---
 

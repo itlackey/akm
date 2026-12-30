@@ -9,6 +9,7 @@ import path from "node:path";
 import { akmHealth } from "../../../src/commands/health";
 import { akmShowUnified } from "../../../src/commands/read/show";
 import { akmAdapter } from "../../../src/core/adapter/adapters/akm-adapter";
+import { INDEX_CONTENT_VERSION } from "../../../src/core/asset/index-variant";
 import { CONTENT_PROJECTION_VERSION } from "../../../src/core/asset/markdown-projection";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex, lookupBundleRef } from "../../../src/indexer/indexer";
@@ -93,7 +94,7 @@ test("ordinary incremental indexing repairs unchanged $ARGUMENTS knowledge and m
     try {
       expect(repaired.prepare("SELECT count(*) AS n FROM entries").get()).toEqual({ n: 2 });
       expect(repaired.prepare("SELECT DISTINCT index_variant AS v FROM index_dir_state").all()).toEqual([
-        { v: `akm@${akmAdapter.version}+content${CONTENT_PROJECTION_VERSION}` },
+        { v: `akm@${akmAdapter.version}+content${CONTENT_PROJECTION_VERSION}+index${INDEX_CONTENT_VERSION}` },
       ]);
     } finally {
       repaired.close();

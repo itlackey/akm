@@ -518,7 +518,9 @@ runs the candidate against that home (`migrate status`, which then reports
 upgrading user runs it — executing the generated cron command and confirming it
 ran the candidate, `task run`, `health`, `improve --dry-run`), and finally runs a
 separate untouched copy of the origin release back against the candidate-written
-home to check that read-back still works. Plain `task sync` is clean because the
+home to check that read-back still works. An origin from 0.10.261134 on hashes a directory
+as the candidate does, so that copy and the candidate then index the home after
+each other, and each must skip the directories the other indexed. Plain `task sync` is clean because the
 candidate lands inside the same prefix the previous release's scheduler rows
 already point at; a side-by-side install (a separate prefix) would need
 `--rebind`. `tests/integration/previous-release-corpus.test.ts` covers

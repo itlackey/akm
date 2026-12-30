@@ -134,11 +134,11 @@ the adapter's order is the asset for every reader, and `akm lint` reports the
 ignored files as `shadowed-spelling`.
 
 A classification change raises `INDEX_CONTENT_VERSION`
-(`src/indexer/index-persist.ts`). The next ordinary `akm index` is then a full
-run, once: it reclassifies unchanged documents and replaces stale refs. The AKM
-adapter version, which participates in directory freshness, is not raised:
-every akm on a machine shares the index, and two that stamp it differently
-read the whole library after each other.
+(`src/core/asset/index-variant.ts`), which is part of what each directory's
+row says filed it. The next ordinary `akm index` reclassifies unchanged
+documents and replaces stale refs; no full reset or source-file edit is needed.
+The AKM adapter version is not raised: it is part of the directory hash that
+every akm on the machine computes.
 A file that gets another ref takes its history along (see "Moved files" in
 [Indexing](indexing.md)).
 

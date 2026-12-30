@@ -18,6 +18,8 @@
 import { describe, expect, test } from "bun:test";
 import { BUILTIN_ADAPTERS, okfAdapter } from "../../../src/core/adapter/adapters";
 import { adapterForId, adapterIds, getAdapters, requireAdapter } from "../../../src/core/adapter/registry";
+import { SecretManagerAdapterBase } from "../../../src/core/adapter/secret-manager-adapter";
+import { CONTENT_PROJECTION_VERSION } from "../../../src/core/asset/markdown-projection";
 import { ConfigError } from "../../../src/core/errors";
 
 /** The frozen §1.2 probe order (array order == probe precedence). */
@@ -91,5 +93,35 @@ describe("adapter registry — the one list of adapter ids", () => {
     expect((thrown as ConfigError).message).toBe(
       `Bundle "docs" names adapter "agent_skills", which akm does not have. Expected one of: ${PROBE_ORDER.join(", ")}.`,
     );
+  });
+});
+
+describe("what an adapter's directories are hashed with", () => {
+  // What akm 0.10.261134 to 0.10.261213 hash a directory with, for each adapter whose bundles are directories. Every
+  // akm on a machine shares the index and skips a directory whose hash is the one it computes, so a value that changes
+  // here makes this akm and a published one (a harness plugin's bundled copy) read the whole library after each other
+  // at every index. A new adapter is added with the value it ships with; none is edited (`BundleAdapter.version`).
+  const PUBLISHED = {
+    "website-snapshot": "website-snapshot@0.10.0+content3",
+    "agent-skills": "agent-skills@0.9.0+content3",
+    claude: "claude@0.9.0+content3",
+    opencode: "opencode@0.9.0+content3",
+    dotenv: "dotenv@0.9.0+content3",
+    "akm-workflow": "akm-workflow@0.10.0+content3",
+    "akm-task": "akm-task@0.9.2+content3",
+    "llm-wiki": "llm-wiki@0.9.0+content3",
+    akm: "akm@0.10.1+content3",
+    okf: "okf@0.9.0+content3",
+    "generic-files": "generic-files@0.10.0+content3",
+    "code-project": "code-project@0.10.0+content3",
+  };
+
+  test("is what published akms compute", () => {
+    const now = Object.fromEntries(
+      getAdapters()
+        .filter((adapter) => !(adapter instanceof SecretManagerAdapterBase))
+        .map(({ id, version }) => [id, `${id}@${version}+content${CONTENT_PROJECTION_VERSION}`]),
+    );
+    expect(now).toEqual(PUBLISHED);
   });
 });

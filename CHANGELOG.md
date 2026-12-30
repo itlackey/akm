@@ -56,6 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `akm lint` reports a missing fact category, a `[REDACTED]` left in the text, an orphaned memory stub and a workflow placeholder once. It also listed each a second time as `adapter-diagnostic`. In a bundle of another format they have their own rule name too, so `--rule redacted-content` finds them there.
+- `akm index` updates the description and tags of the assets beside a `package.json` when that file is added, edited or removed. It took `akm index --full`.
 - In Desktop, the fields of a bundle are locked while it is being saved. A name typed in that moment renamed the bundle without asking. In **Configuration**, a refusal appears in the section it is about.
 - In Desktop, a project, a connection, a bundle or a setting that was saved shows as saved, also when akm cannot be asked for the list again.
 - Session extraction reads the replies and tool calls of OpenCode 2.3 and later, which stores them in a table of their own. akm read those sessions as prompts without answers and skipped them. A session whose replies akm cannot read is now reported as a failed read, not skipped as not worth extracting.

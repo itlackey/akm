@@ -70,8 +70,8 @@ Vector search is an exact scan of `embeddings` (`src/storage/repositories/index-
 
 #### `index_meta`
 
-`key` TEXT PRIMARY KEY, `value` TEXT NOT NULL. Keys: `version`, `builtAt`, `contentVersion` (the
-`INDEX_CONTENT_VERSION` of the last full run; absent in an index an akm before 0.10.261214 built),
+`key` TEXT PRIMARY KEY, `value` TEXT NOT NULL. Keys: `version`, `builtAt`,
+`stashDir`, `stashDirs`, `embeddingFingerprint` (the embedding setup the
 vectors were made under), `hasEmbeddings` (`"0"` or `"1"`), `semanticSearch` (what the
 last `akm index` found about semantic search; `akm doctor` reads it), `vacuumPending`,
 and `ftsTotalsStale` (set when a SQLite before 3.54 removed a row from a contentless
@@ -154,7 +154,7 @@ mtimes are unchanged.
 | `reason` | TEXT NOT NULL | Why the directory was last drained |
 | `updated_at` | TEXT NOT NULL | ISO-8601 |
 | `row_count` | INTEGER | Rows the directory produced |
-| `index_variant` | TEXT | Adapter variant the rows were built under |
+| `index_variant` | TEXT | What filed the rows: the adapter variant, `INDEX_CONTENT_VERSION`, and the stat of a `package.json` beside them |
 
 #### `llm_enrichment_cache`
 

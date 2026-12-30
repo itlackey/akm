@@ -142,7 +142,14 @@ export interface Retirement {
 
 export interface BundleAdapter {
   readonly id: string;
-  /** Feeds index incrementality and fingerprints. */
+  /**
+   * Recorded with the bundle's rows in the index, which every akm on the machine shares (the `akm` on PATH, the copy
+   * each harness plugin bundles). An akm writes again the rows of a store (a keyring, a vault) recorded under another
+   * version, so two akms that differ in it write the store after each other at every index. For an adapter whose
+   * bundles are directories it is also part of each directory's hash, and an akm skips a directory whose hash is the
+   * one it computes: do not raise it, or two versions read the whole library after each other at every index. When a
+   * release files unchanged files differently, raise `INDEX_CONTENT_VERSION` (core/asset/index-variant.ts).
+   */
   readonly version: string;
   /** How config names the adapter's bundles: a directory by `path`/`git`/`website`/`npm`, a store by `location`. */
   readonly addressedBy: "root" | "location";
@@ -173,6 +180,11 @@ export interface BundleAdapter {
    * one the entry's storage key names. May read content.
    */
   recognize(b: Bundle, entry: AssetEntry): IndexDocument | null;
+  /**
+   * The name of a file that `recognize` reads for every asset in the same directory, besides the asset itself. The index
+   * describes the directory's assets again when it changes. Absent: `recognize` reads the asset alone.
+   */
+  readonly describesDirectory?: string;
   /**
    * The type the entry's bytes give it, as `recognize` would say it, without describing the rest (a check that holds the
    * bytes and must change nothing asks this). Absent: the adapter has no cheaper answer; undefined: it types nothing.

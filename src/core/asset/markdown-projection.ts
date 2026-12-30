@@ -95,9 +95,9 @@ export function truncateUnicodeSafe(text: string, maxChars: number): string {
 }
 
 /**
- * Part of every directory's fingerprint in the index, with the adapter's version (`AkmAdapter.version` says why
- * neither is raised). When what `readMarkdown` (markdown-document.ts) gives the index changes, raise
- * `INDEX_CONTENT_VERSION` (indexer/index-persist.ts) instead.
+ * Part of every directory's hash in the index, with the adapter's version (`BundleAdapter.version` says why neither is
+ * raised). When what `readMarkdown` (markdown-document.ts) gives the index changes, raise `INDEX_CONTENT_VERSION`
+ * (index-variant.ts) instead.
  */
 export const CONTENT_PROJECTION_VERSION = 3;
 
