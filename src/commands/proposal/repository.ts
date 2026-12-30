@@ -17,8 +17,9 @@ import path from "node:path";
 import { ensureAkmMarkdownType } from "../../core/asset/akm-markdown";
 import { placementTypes, stashDirFor } from "../../core/asset/asset-placement";
 import { heldAssetRef, isBundleSlug, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
+import { escapeRegExp } from "../../core/asset/ref-rewrite";
 import { type AssetRef, parsePlacementRef } from "../../core/asset/resolve-ref";
-import { assetFinder, qualifyRef } from "../../core/assets/read";
+import { findAsset, lookupAsset } from "../../core/assets/read";
 import { type AssetAddress, addressOf } from "../../core/assets/write";
 import { bundleAt, stateBundleId } from "../../core/bundle-at-dir";
 import { bundleIdForDir } from "../../core/bundle-id";
@@ -230,29 +231,28 @@ function refFilter(stashDir: string, ref: string): (proposalRef: string) => bool
   const sources = resolveSourceEntries(stashDir, loadConfig());
   const stash = bundleAt(stashDir);
   // The filter's own outdated spelling is the caller's to fix (one warning); a stored ref is not, so it resolves silently.
-  const wanted = parseBundleRef(
-    qualifyRef(makeBundleRef(filter.bundle, filter.conceptId), { bundle: stash }),
-  ).conceptId;
-  const find = assetFinder(stash);
-  const asked = new Map<string, string>();
-  const current = (identity: ProposalRefIdentity): string => {
-    const key = heldAssetRef(identity.bundle ?? "", identity.conceptId);
-    const known = asked.get(key);
-    if (known !== undefined) return known;
-    // A stored ref whose bundle is not configured names its asset by concept id alone: whichever bundle holds it now.
-    const held = identity.bundle === undefined || resolveSourcesForOrigin(identity.bundle, sources).length > 0;
-    const asset = find(makeBundleRef(held ? identity.bundle : undefined, identity.conceptId));
-    // As written when no asset holds it.
-    const conceptId = asset?.conceptId ?? identity.conceptId;
-    asked.set(key, conceptId);
-    return conceptId;
-  };
-  return (proposalRef) => {
+  const asset = lookupAsset(makeBundleRef(filter.bundle, filter.conceptId), { bundle: stash });
+  const wanted = asset?.conceptId ?? filter.conceptId;
+  // Every other spelling of an asset is its ref or its file, whatever the case, with a suffix after it or its old type
+  // folder before it. Any other stored ref names another asset, and nothing is read to say so.
+  const names = [wanted, asset?.entry.key ?? wanted].map(escapeRegExp).join("|");
+  const mayName = new RegExp(`^([^/]+/)?(${names})([./].*)?$`, "i");
+  const matches = (proposalRef: string): boolean => {
     const proposal = proposalRefIdentity(proposalRef);
-    if (proposal === undefined) return false;
-    if (filter.bundle !== undefined && proposal.bundle !== filter.bundle) return false;
+    if (!proposal || (filter.bundle && proposal.bundle !== filter.bundle)) return false;
+    const { bundle, conceptId } = proposal;
     // As written (what a filter always found), or the same asset under another spelling.
-    return proposal.conceptId === filter.conceptId || proposal.conceptId === wanted || current(proposal) === wanted;
+    if (conceptId === filter.conceptId || conceptId === wanted) return true;
+    if (!mayName.test(conceptId)) return false;
+    // A stored ref whose bundle is not configured names its asset by concept id alone: whichever bundle holds it now.
+    const held = resolveSourcesForOrigin(bundle, sources).length > 0;
+    return findAsset(makeBundleRef(held ? bundle : undefined, conceptId), stash)?.conceptId === wanted;
+  };
+  const answers = new Map<string, boolean>();
+  return (proposalRef) => {
+    const answer = answers.get(proposalRef) ?? matches(proposalRef);
+    answers.set(proposalRef, answer);
+    return answer;
   };
 }
 

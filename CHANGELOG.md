@@ -10,12 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Every `akm` command starts faster, because it loads its own code and no other command's: `akm hints` takes about a fifth of the time it took. `akm doctor metrics`, Desktop's **Home** and **Activity** read only the rows their figures are made of, and a command records its usage in one write.
 - `akm index` reads only the files that changed, not every file of their folder, and `akm index --full` writes the search table once.
-- On a bundle in a git repository, `akm improve` (a dry run too), `akm bundle rename --dry-run` and a list of proposals filtered by ref ask git once which files it ignores, not once per asset. With 2,800 assets a dry run takes seconds in place of about half a minute.
-- `akm improve --dry-run`, `akm improve extract --dry-run`, `akm doctor metrics` and the readers of agent session logs read a database in place, through a connection that refuses writes, and no longer copy the whole file first. Only a `state.db` with a pending migration is copied.
+- On a bundle in a git repository, `akm improve` (a dry run too), `akm bundle rename --dry-run` and a list of proposals filtered by ref ask git once which files it ignores, not once per asset, and an improve plan lists the library once. With 2,800 assets a dry run takes seconds in place of about half a minute.
+- `akm improve --dry-run`, `akm improve extract --dry-run`, `akm doctor metrics` and the readers of agent session logs read a database in place, through a connection that refuses writes, and no longer copy the whole file first. A dry run still copies `state.db`, once, when the copy is needed to read it as this version writes it: a migration is pending, or it holds rows filed under the directory of a bundle configured since. Nothing is left beside another program's database.
 - `akm lint` reads each file once. `akm env list` asks the index once for every asset's type. The task list and `akm secret list` walk only their own folder.
 
 ### Fixed
 
+- `akm improve` reports an `index.db` it cannot read as an error with its cause. It planned nothing, called the index incompatible and advised `akm index`.
 - `akm toString`, and any other name JavaScript gives every object, is an unknown command. It printed nothing and exited 0.
 
 ## [0.10.261214] - 2026-12-29

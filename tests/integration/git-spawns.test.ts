@@ -6,7 +6,8 @@
  * A command that looks at every asset of a git bundle asks git which files a walk reaches once for all of them, not
  * once per asset, and one that changes a single asset looks it up once, not at every step. One `git check-ignore` per
  * file made commands on a bundle of a few thousand files take from many seconds to minutes. What is counted is the
- * processes started, never the time taken.
+ * processes started, never the time taken. One walk of the bundle is three `git ls-files`, and lint's checks walk once
+ * more than its listing does, so the bounds also say how often a command may walk it.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -77,8 +78,9 @@ function run(...args: string[]): { stdout: string; calls: string[] } {
   return { stdout: child.stdout || child.stderr, calls };
 }
 
-const checkIgnores = (calls: string[]): number =>
-  calls.filter((call) => call.split(" ").includes("check-ignore")).length;
+/** The git processes that say which files a walk or a lookup reaches: a listing starts some, and so does each lookup outside one. */
+const reachChecks = (calls: string[]): number =>
+  calls.filter((call) => call.split(" ").some((arg) => arg === "check-ignore" || arg === "ls-files")).length;
 
 /** The calls of `body`, a script given the workspace as `akm`, without those of the `prepare` it runs first. */
 function runWorkspace(prepare: string, body: string): { stdout: string; calls: string[] } {
@@ -100,7 +102,7 @@ describe.skipIf(process.platform === "win32")("the processes a command starts on
     const { stdout, calls } = run(cli, "lint", "--dir", storage.stashDir);
     const result = JSON.parse(stdout) as { flagged: Array<{ issue: string }> };
     expect(result.flagged.filter((issue) => issue.issue === "missing-updated")).toHaveLength(2 * ASSETS);
-    expect(checkIgnores(calls)).toBeLessThan(ASSETS / 4);
+    expect(reachChecks(calls)).toBeLessThanOrEqual(7);
   });
 
   test("akm improve --dry-run plans every asset with neither a check-ignore per asset nor a copy of a database", () => {
@@ -109,25 +111,33 @@ describe.skipIf(process.platform === "win32")("the processes a command starts on
     const plan = (JSON.parse(stdout) as { plan: { snapshot: { status: string }; consolidation: unknown } }).plan;
     expect(plan.snapshot.status).toBe("ready");
     expect(JSON.stringify(plan.consolidation)).toContain(String(ASSETS));
-    expect(checkIgnores(calls)).toBeLessThan(ASSETS / 4);
+    expect(reachChecks(calls)).toBeLessThanOrEqual(9);
     expect(calls.filter((call) => call.startsWith("cp "))).toEqual([]);
+  });
+
+  test("akm improve --dry-run of one ref lists the bundle once", () => {
+    run(cli, "index");
+    const { stdout, calls } = run(cli, "improve", "knowledge/doc-7", "--dry-run");
+    const plan = (JSON.parse(stdout) as { plan: { effectiveRefs: Array<{ ref: string }> } }).plan;
+    expect(plan.effectiveRefs.map(({ ref }) => ref)).toEqual(["knowledge/doc-7"]);
+    expect(reachChecks(calls)).toBeLessThanOrEqual(8);
   });
 
   test("akm bundle rename --dry-run reports the assets that name the bundle without a check-ignore per asset", () => {
     run(cli, "index");
     const { stdout, calls } = run(cli, "bundle", "rename", "stash", "renamed", "--dry-run");
     expect(stdout).toContain("doc-7");
-    expect(checkIgnores(calls)).toBeLessThan(ASSETS / 4);
+    expect(reachChecks(calls)).toBeLessThanOrEqual(3);
   });
 
-  test("a filter by ref over stored proposals asks git nothing per proposal", () => {
+  test("a filter by ref over stored proposals asks git about the one ref asked for", () => {
     const { stdout, calls } = runWorkspace(
       `for (let i = 0; i < ${ASSETS}; i++) createProposal(${JSON.stringify(storage.stashDir)}, { ref: "stash//memories/note-" + i, source: "propose", force: true, payload: { content: "---\\ndescription: rewritten " + i + "\\n---\\nThe note now says something else, " + i + ".\\n" } });`,
       `const { listProposals } = await import(${JSON.stringify(path.join(repoRoot, "src/commands/proposal/repository.ts"))});
-       return listProposals(${JSON.stringify(storage.stashDir)}, { ref: "memories/note-7" }).map((proposal) => proposal.ref);`,
+       return Array.from({ length: 10 }, (_, i) => listProposals(${JSON.stringify(storage.stashDir)}, { ref: "memories/note-" + i }).map((proposal) => proposal.ref)).flat();`,
     );
-    expect(JSON.parse(stdout)).toEqual(["stash//memories/note-7"]);
-    expect(checkIgnores(calls)).toBeLessThan(ASSETS / 4);
+    expect(JSON.parse(stdout)).toEqual(Array.from({ length: 10 }, (_, i) => `stash//memories/note-${i}`));
+    expect(reachChecks(calls)).toBeLessThanOrEqual(10);
   });
 
   test("saving a document looks it up once before and once after the write", () => {
@@ -138,7 +148,7 @@ describe.skipIf(process.platform === "win32")("the processes a command starts on
     );
     expect(JSON.parse(stdout)).toMatchObject({ ref: "knowledge/doc-7" });
     expect(fs.readFileSync(path.join(storage.stashDir, "knowledge/doc-7.md"), "utf8")).toContain("More.");
-    expect(checkIgnores(calls)).toBeLessThanOrEqual(2);
+    expect(reachChecks(calls)).toBeLessThanOrEqual(2);
   });
 
   test("accepting a proposal looks its asset up a few times, not at every step", () => {
@@ -149,6 +159,6 @@ describe.skipIf(process.platform === "win32")("the processes a command starts on
     );
     expect(stdout).toContain("memories/note-7");
     expect(fs.readFileSync(path.join(storage.stashDir, "memories/note-7.md"), "utf8")).toContain("something else");
-    expect(checkIgnores(calls)).toBeLessThanOrEqual(6);
+    expect(reachChecks(calls)).toBeLessThanOrEqual(8);
   });
 });

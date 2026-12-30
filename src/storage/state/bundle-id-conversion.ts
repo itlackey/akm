@@ -16,10 +16,13 @@ import { bundleAtDir } from "../../core/config/config-sources";
 import { rethrowIfTestIsolationError } from "../../core/errors";
 import { BUNDLE_ID_COLUMNS, isPathKey } from "../bundle-id-columns";
 import type { Database } from "../database";
+import { tableExists } from "../repositories/index-entry-schema";
 import { withImmediateTransaction } from "../sqlite-transaction";
 
 /** The distinct values of a bundle-id column that are roots, oldest first by rowid: when two roots of one bundle both hold the same ledger key, the last write wins. */
 function pathKeys(db: Database, table: string, column: string): string[] {
+  // A damaged state.db without the table has no rows to move; who reads the table reports it.
+  if (!tableExists(db, table)) return [];
   const values = db
     .prepare(`SELECT ${column} AS value FROM ${table} GROUP BY ${column} ORDER BY MAX(rowid) ASC`)
     .all() as Array<{ value: string }>;

@@ -29,6 +29,7 @@
  * @module storage/database
  */
 
+import fs from "node:fs";
 import { createRequire } from "node:module";
 
 // Detect the runtime exactly once at module load.
@@ -143,6 +144,20 @@ export function openDatabase(path: string, opts?: OpenDatabaseOptions): Database
   return isBun ? finalizeOnClose(openBunDatabase(path, opts)) : openNodeDatabase(path, opts);
 }
 
+/**
+ * The database file at `path` as it is on disk, opened in memory: nothing is written beside it and it needs no write
+ * permission. `-wal` and `-journal` are not read, so it is for a file that has neither.
+ */
+export function openDatabaseImage(path: string): Database {
+  const image = fs.readFileSync(path);
+  // An image has no shared memory, so SQLite refuses one whose header says WAL. Bytes 18 and 19 are its journal mode; 1
+  // is "not WAL" (https://sqlite.org/c3ref/deserialize.html).
+  image[18] = 1;
+  image[19] = 1;
+  if (!isBun) return openNodeDatabase(image, { readonly: true });
+  return finalizeOnClose(loadBunSqlite().Database.deserialize(image, true) as unknown as Database);
+}
+
 type Finalizable = { finalize?: () => void };
 
 function finalizeOnClose(db: Database): Database {
@@ -207,7 +222,7 @@ function loadBunSqlite(): typeof import("bun:sqlite") {
 }
 
 interface BetterSqlite3Ctor {
-  new (path: string, options?: { readonly?: boolean; fileMustExist?: boolean }): BetterSqliteDatabase;
+  new (source: string | Buffer, options?: { readonly?: boolean; fileMustExist?: boolean }): BetterSqliteDatabase;
 }
 
 interface BetterSqliteDatabase {
@@ -255,7 +270,7 @@ function loadBetterSqlite3(): BetterSqlite3Ctor {
   return betterSqlite3Ctor;
 }
 
-function openNodeDatabase(path: string, opts?: OpenDatabaseOptions): Database {
+function openNodeDatabase(source: string | Buffer, opts?: OpenDatabaseOptions): Database {
   const BetterSqlite3 = loadBetterSqlite3();
   // better-sqlite3 validates option *values* strictly and throws
   // `Expected the "readonly" option to be a boolean` if the key is present with
@@ -266,7 +281,7 @@ function openNodeDatabase(path: string, opts?: OpenDatabaseOptions): Database {
   if (opts?.create === false) options.fileMustExist = true;
   let db: BetterSqliteDatabase;
   try {
-    db = opts ? new BetterSqlite3(path, options) : new BetterSqlite3(path);
+    db = opts ? new BetterSqlite3(source, options) : new BetterSqlite3(source);
   } catch (err) {
     // The package loads its binding at the first construction, not at `require`, so a platform it carries no
     // binding for fails here.

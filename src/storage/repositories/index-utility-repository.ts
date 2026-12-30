@@ -46,41 +46,20 @@ export function getUtilityScore(db: Database, entryId: number): UtilityScoreRow 
   };
 }
 
-/**
- * Batch-load utility scores for multiple entry IDs, keyed by entry_id.
- */
-export function getUtilityScoresByIds(db: Database, ids: number[]): Map<number, UtilityScoreRow> {
-  const scores = new Map<number, UtilityScoreRow>();
-  // Process in chunks to stay within SQLITE_MAX_VARIABLE_NUMBER
-  for (let i = 0; i < ids.length; i += SQLITE_CHUNK_SIZE) {
-    const chunk = ids.slice(i, i + SQLITE_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(",");
-    const rows = db
-      .prepare(
-        `SELECT entry_id, utility, show_count, search_count, select_rate, last_used_at, updated_at FROM utility_scores WHERE entry_id IN (${placeholders})`,
-      )
-      .all(...chunk) as Array<{
-      entry_id: number;
-      utility: number;
-      show_count: number;
-      search_count: number;
-      select_rate: number;
-      last_used_at: string | null;
-      updated_at: string;
-    }>;
-    for (const row of rows) {
-      scores.set(row.entry_id, {
-        entryId: row.entry_id,
-        utility: row.utility,
-        showCount: row.show_count,
-        searchCount: row.search_count,
-        selectRate: row.select_rate,
-        lastUsedAt: row.last_used_at ?? undefined,
-        updatedAt: row.updated_at,
-      });
-    }
-  }
-  return scores;
+/** What the index knows of the use of each of `itemRefs` that has a utility score, by item ref. */
+export function getUtilityByItemRef(
+  db: Database,
+  itemRefs: readonly string[],
+): Map<string, Pick<UtilityScoreRow, "utility" | "lastUsedAt">> {
+  const rows = db
+    .prepare(
+      `SELECT e.item_ref, u.utility, u.last_used_at FROM entries e JOIN utility_scores u ON u.entry_id = e.id
+       WHERE e.item_ref IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(itemRefs)) as Array<{ item_ref: string; utility: number; last_used_at: string | null }>;
+  return new Map(
+    rows.map((row) => [row.item_ref, { utility: row.utility, lastUsedAt: row.last_used_at ?? undefined }]),
+  );
 }
 
 /**
@@ -173,7 +152,7 @@ export function getRetrievalCounts(
 
   // Accumulate counts per bare form across chunks before re-keying.
   const countsByBare = new Map<string, number>();
-  // Chunk to stay within SQLITE_MAX_VARIABLE_NUMBER (same pattern as getUtilityScoresByIds).
+  // Chunk to stay within SQLITE_MAX_VARIABLE_NUMBER.
   for (let i = 0; i < bareForms.length; i += SQLITE_CHUNK_SIZE) {
     const chunk = bareForms.slice(i, i + SQLITE_CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(", ");

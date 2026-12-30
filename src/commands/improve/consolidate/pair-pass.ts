@@ -1034,7 +1034,7 @@ export async function runConsolidatePairPass(
   let db: ReturnType<typeof openExistingDatabase> | undefined;
   const unvectored = new Set<string>();
   try {
-    db = opts.dryRun ? openReadonlyExistingDatabase(undefined, { dryRun: true }) : openExistingDatabase();
+    db = opts.dryRun ? openReadonlyExistingDatabase() : openExistingDatabase();
     if (!db) return empty;
     gitFirstAdded = loadGitFirstAddedMap(stashDir);
     const find = assetFinder();

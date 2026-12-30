@@ -26,9 +26,8 @@ import {
   openExistingDatabase,
   openReadonlyExistingDatabase,
 } from "../../storage/repositories/index-connection";
-import { getAllEntries } from "../../storage/repositories/index-entries-repository";
+import { findEntryIdByRef, getAllEntries, getEntriesByIds } from "../../storage/repositories/index-entries-repository";
 import { hasCurrentEntriesTable } from "../../storage/repositories/index-entry-schema";
-import { getUtilityScoresByIds } from "../../storage/repositories/index-utility-repository";
 import { isDistillRefusedInputType } from "./distill";
 import { isStrategyFilteredForAllPasses } from "./improve-strategies";
 import type { ImproveEligibleRef, ImproveIndexSnapshot } from "./improve-types";
@@ -43,7 +42,7 @@ type Scope = { mode: "all" | "type" | "ref"; value?: string };
 export function withIndexDb<T>(readOnly: boolean, fn: (db: Database) => T): T | undefined {
   let db: Database | undefined;
   try {
-    db = readOnly ? openReadonlyExistingDatabase(undefined, { dryRun: true }) : openExistingDatabase();
+    db = readOnly ? openReadonlyExistingDatabase() : openExistingDatabase();
     return db ? fn(db) : undefined;
   } catch (err) {
     rethrowIfTestIsolationError(err);
@@ -58,11 +57,7 @@ export function withIndexDb<T>(readOnly: boolean, fn: (db: Database) => T): T | 
  * index without a readable `entries` table needs a rebuild and says so.
  */
 function openEligibilityDb(readOnly: boolean): Database | undefined {
-  const db = readOnly
-    ? openReadonlyExistingDatabase(undefined, { dryRun: true })
-    : isPathAbsent(getDbPath())
-      ? undefined
-      : openExistingDatabase();
+  const db = readOnly ? openReadonlyExistingDatabase() : isPathAbsent(getDbPath()) ? undefined : openExistingDatabase();
   if (db && !hasCurrentEntriesTable(db)) {
     closeDatabase(db);
     throw new ConfigError(
@@ -222,14 +217,16 @@ async function collectEligibleRefsFromIndex(
     db = openEligibilityDb(readOnly);
     if (!db) return empty(missing);
     if (scope.mode === "ref" && scope.value) {
-      const entriesByItemRef = new Map(getAllEntries(db).map((entry) => [entry.itemRef, entry] as const));
+      const index = db;
+      const entryId = (bundleId: string, conceptId: string) =>
+        findEntryIdByRef(index, heldAssetRef(bundleId, conceptId));
       let resolved: ReturnType<typeof resolveRef>;
       try {
         resolved = resolveRef(scope.value, {
           defaultBundle: config.defaultBundle,
           bundles: sources.map(({ bundleId }) => ({
             id: bundleId,
-            hasConcept: (conceptId) => entriesByItemRef.has(heldAssetRef(bundleId, conceptId)),
+            hasConcept: (conceptId) => entryId(bundleId, conceptId) !== undefined,
           })),
           ...(runBundleId ? { only: runBundleId } : {}),
         });
@@ -238,7 +235,7 @@ async function collectEligibleRefsFromIndex(
         // Name the bundle that owns the ref; a typo or an unindexed ref keeps the default advice.
         const { conceptId } = parseBundleRef(scope.value);
         const owner = sources.find(
-          ({ bundleId }) => bundleId !== runBundleId && entriesByItemRef.has(heldAssetRef(bundleId, conceptId)),
+          ({ bundleId }) => bundleId !== runBundleId && entryId(bundleId, conceptId) !== undefined,
         )?.bundleId;
         if (!owner) throw error;
         throw new NotFoundError(
@@ -247,7 +244,8 @@ async function collectEligibleRefsFromIndex(
           `"${conceptId}" is in bundle "${owner}"; this run improves bundle "${runBundleId}" only. Run \`akm improve ${heldAssetRef(owner, conceptId)}\` (or pass \`--bundle ${owner}\`).`,
         );
       }
-      const indexed = entriesByItemRef.get(heldAssetRef(resolved.bundle, resolved.conceptId));
+      const id = entryId(resolved.bundle, resolved.conceptId);
+      const [indexed] = id === undefined ? [] : getEntriesByIds(db, [id]);
       if (!indexed?.bundleId || !indexed.conceptId || !indexedAsset(indexed.bundleId, indexed.conceptId)) {
         if (findAssetOnDisk(scope.value, { stashDir })) return empty(ready);
         throw new NotFoundError(`Asset not found in the selected writable source: ${scope.value}`, "ASSET_NOT_FOUND");
@@ -384,25 +382,6 @@ function scopePlacement(value: string): AssetRef | undefined {
   } catch {
     return undefined;
   }
-}
-
-export function buildUtilityMap(refs: ImproveEligibleRef[], readOnly = false): Map<string, number> {
-  const map = new Map<string, number>();
-  if (refs.length === 0) return map;
-  const refSet = new Set(refs.map((r) => r.ref));
-  withIndexDb(readOnly, (db) => {
-    const idToRef = new Map<number, string>();
-    for (const indexed of getAllEntries(db)) {
-      const ref = indexed.conceptId;
-      if (refSet.has(ref)) idToRef.set(indexed.id, ref);
-    }
-    if (idToRef.size === 0) return;
-    for (const [id, score] of getUtilityScoresByIds(db, [...idToRef.keys()])) {
-      const ref = idToRef.get(id);
-      if (ref) map.set(ref, score.utility);
-    }
-  });
-  return map;
 }
 
 export async function findAssetFilePath(

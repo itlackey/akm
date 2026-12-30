@@ -153,21 +153,25 @@ async function runHealth(args: ParsedArgs<typeof healthArgs>, scheduler: boolean
       // of reopening the unavailable database to build the report's extra data.
       if (report && base.runs !== undefined) {
         const { resolveStashDir } = await import("../core/common");
-        const { withReadonlyStateDb } = await import("../storage/state-db");
+        const { openStateForReading } = await import("../storage/state-db");
         const { listProposalsReadOnly } = await import("./proposal/repository");
         const { computeAcceptRateBySource } = await import("./health/accept-rate");
-        const proposals = withReadonlyStateDb(
-          (db) => {
-            const stash = resolveStashDir();
-            return {
-              pendingProposals: listProposalsReadOnly(stash, { status: "pending" }, { db }).map(
-                ({ ref, source, createdAt }) => ({ ref, source, createdAt }),
-              ),
-              acceptRateBySource: computeAcceptRateBySource(stash, { db }),
-            };
-          },
-          { pendingProposals: [], acceptRateBySource: [] },
-        );
+        const stash = resolveStashDir();
+        // Not `withReadonlyStateDb`, which may re-file rows: `--read-only` writes nothing.
+        const db = openStateForReading();
+        let proposals: { pendingProposals: unknown[]; acceptRateBySource: unknown[] };
+        try {
+          proposals = db
+            ? {
+                pendingProposals: listProposalsReadOnly(stash, { status: "pending" }, { db }).map(
+                  ({ ref, source, createdAt }) => ({ ref, source, createdAt }),
+                ),
+                acceptRateBySource: computeAcceptRateBySource(stash, { db }),
+              }
+            : { pendingProposals: [], acceptRateBySource: [] };
+        } finally {
+          db?.close();
+        }
         output("health", {
           ...base,
           status,

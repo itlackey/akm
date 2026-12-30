@@ -127,16 +127,6 @@ export function applyReadonlyPragmas(db: Database, busyTimeoutMs = SQLITE_BUSY_T
   db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
 }
 
-/**
- * Make `db`, opened for writing, refuse every write: the handle of a dry run, which leaves nothing behind. A connection
- * SQLite opened read-only cannot delete the `-wal` and `-shm` files it makes to read a WAL database; this one, when it
- * is the last to close, does.
- */
-export function refuseWrites(db: Database): Database {
-  db.exec("PRAGMA query_only = ON");
-  return db;
-}
-
 /** Options for {@link applyStandardPragmas}. */
 export interface StandardPragmaOptions {
   /** Test seam for SQLite lock waits. Defaults to SQLITE_BUSY_TIMEOUT_MS. */

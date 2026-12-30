@@ -89,7 +89,7 @@ async function validated(run: LintRun): Promise<LintFindings> {
         "type scoping applies to akm bundles only; the whole bundle was validated.",
     );
   }
-  const mapped = await validateFindings(run);
+  const mapped = await validateFindings(run, run.options.assets);
   // Advisory diagnostics travel in their own channel — never `flagged`, so a `--fail-on-flagged` gate is not tripped by
   // a non-fatal warning.
   return {

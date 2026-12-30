@@ -101,17 +101,14 @@ interface BundleInventory {
   types: Map<Asset, string | undefined>;
 }
 
-function inventoryOf(bundle: LintBundle): BundleInventory {
+function inventoryOf(bundle: LintBundle, listed = listBundleAssets(bundle)): BundleInventory {
   // Nothing under `env/` or `secrets/` is read, so nothing there is typed either: typing an asset reads its bytes.
-  const assets = listBundleAssets(bundle).filter((asset) => !underEnvOrSecrets(asset));
+  const assets = listed.filter((asset) => !underEnvOrSecrets(asset));
   return { assets, types: assetTypesByContent(assets) };
 }
 
 function underEnvOrSecrets(asset: Asset): boolean {
-  return asset.entry.key
-    .split("/")
-    .slice(0, -1)
-    .some((dir) => dir === "env" || dir === "secrets");
+  return /(^|\/)(env|secrets)\//.test(asset.entry.key);
 }
 
 /** The absolute file of an asset the bundle at `root` keeps as a file. */
@@ -545,7 +542,7 @@ function lintAkmSweep(run: LintRun): { found: LintFindings; inventory: BundleInv
     const scope = lintScope(stashRoot, cfg, sources, options.readMoves ?? readRecordedMoves);
     const dirsToScan = sweepDirs(cfg, options);
 
-    const inventory = inventoryOf(bundle);
+    const inventory = inventoryOf(bundle, options.assets);
     const markdownAssets = markdownAssetsByType(stashRoot, inventory);
     const assetByFile = new Map(inventory.assets.map((asset) => [fileOfAsset(stashRoot, asset), asset]));
     for (const subdir of dirsToScan) {

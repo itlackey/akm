@@ -4,7 +4,7 @@
 
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { getLastUseMsByRef } from "../../src/commands/improve/salience";
+import { getUseByRef } from "../../src/commands/improve/salience";
 import { recomputeUtilityScores } from "../../src/indexer/indexer";
 import { deriveEntryProvenance } from "../../src/indexer/installations";
 import type { Database as AkmDatabase } from "../../src/storage/database";
@@ -240,8 +240,8 @@ describe("getRetrievalCounts", () => {
       lastUsedAt: "2026-06-01T00:00:00.000Z",
     });
 
-    const recency = getLastUseMsByRef(db, [{ ref: "skills/duplicate", itemRef: "selected//skills/duplicate" }]);
+    const recency = getUseByRef(db, [{ ref: "skills/duplicate", itemRef: "selected//skills/duplicate" }]);
 
-    expect(recency.get("skills/duplicate")).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
+    expect(recency.get("skills/duplicate")?.lastUseMs).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
   });
 });

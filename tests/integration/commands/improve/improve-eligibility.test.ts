@@ -19,6 +19,7 @@ import path from "node:path";
 import { inspectConsolidationPool } from "../../../../src/commands/improve/consolidate";
 import {
   collectEligibleRefs,
+  collectEligibleRefsReadOnly,
   dedupeRefs,
   namesIndexedRootAsset,
   resolveImproveScope,
@@ -36,6 +37,7 @@ import {
 import { stateBundleId } from "../../../../src/core/bundle-at-dir";
 import { saveConfig } from "../../../../src/core/config/config";
 import type { ConfigError } from "../../../../src/core/errors";
+import { getDbPath } from "../../../../src/core/paths";
 import { _setWarnSinkForTests } from "../../../../src/core/warn";
 import { akmIndex } from "../../../../src/indexer/indexer";
 import { appendEvent, readEvents } from "../../../../src/storage/events";
@@ -360,6 +362,15 @@ test("a read-only nested bundle is never eligible through its writable ancestor"
     memorySummary: { eligible: 1, derived: 0 },
     consolidationPool: ["writable"],
   });
+});
+
+test("an index that cannot be read is an error with its cause, not an incompatible index", async () => {
+  const stash = makeTempDir("akm-elig-unreadable-index-");
+  writeMemory(stash, "valid", "Valid memory.");
+  await buildIndex(stash);
+  fs.writeFileSync(getDbPath(), "no database at all, and longer than the header of one".repeat(200));
+
+  await expect(collectEligibleRefsReadOnly({ mode: "all" }, stash, {})).rejects.toThrow("file is not a database");
 });
 
 test("live eligibility rejects an index without entries instead of receiving an incompatible handle", async () => {
