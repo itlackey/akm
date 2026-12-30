@@ -199,12 +199,13 @@ the app stops the child server. Navigation never resizes its window.
   batch is not reported as all-success; individual results remain visible.
 - Each page has a Kit `load` that names what it shows. `ask` (`src/lib/answers.svelte.ts`) keeps every answer in memory
   by its address: a page that was open before is drawn from it at once, the answer is read again behind it, and only what
-  differs changes on screen. A page waits only for what it never read. After a write, the page reads again what it
+  differs changes on screen. A page waits only for what it never read, and no longer than a moment: then a
+  place is kept for it. After a write, the page reads again what it
   changed; the others do when they open. Nothing here is a source of truth, so nothing needs to be told of a change.
 - The health checks start programs and read all of `state.db`. The server runs `akm doctor` for them in a process of its
-  own and holds one report (`features/health.ts`): pages share it, and it is run again when it is ten minutes old or a
-  request marked `checked` changed what it looks at. The window keeps the last report in local storage, so Home opens
-  with it after a restart.
+  own and holds one report (`features/health.ts`), also in a file in the cache folder, so a page has the last one at once
+  after a restart. A new run starts when a page asks and the report is ten minutes old or something was written since;
+  the probes, which use the network, run at most once an hour, for a changed connection, and when a person asks.
 - Environment and secret reads initially return only metadata.
   Desktop's explicit authenticated Show action returns literal text with no-store
   caching, rendered as escaped text rather than Markdown. Hide and navigation

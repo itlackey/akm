@@ -3,42 +3,63 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { ActivityHealth } from "../activity-types";
-import { Answer } from "../answers.svelte";
-import { api, apiPost, appHref } from "../client";
+import { Answer, type Shown } from "../answers.svelte";
+import { api, apiPost } from "../client";
 
-/** One key for each place Desktop is served from: hosts behind one proxy have one origin and are told apart by path. */
-const key = () => `akm-ui-checks ${appHref("/")}`;
-
-function keptReport(): ActivityHealth | undefined {
-  try {
-    const report = JSON.parse(localStorage.getItem(key()) ?? "null");
-    return Array.isArray(report?.hardChecks) && Array.isArray(report.advisories) ? report : undefined;
-  } catch {
-    return undefined;
-  }
-}
-async function readReport(): Promise<ActivityHealth> {
-  const report = await api("/health");
-  try {
-    localStorage.setItem(key(), JSON.stringify(report));
-  } catch {
-    /* This window still has it. */
-  }
-  return report;
-}
-
-let report: Answer<ActivityHealth> | undefined;
 /**
- * akm's checks. They take seconds, so the browser keeps the last report and a newly opened app shows that one, with its
- * time, until the server has the next. The server runs them; asking starts none while its report holds.
+ * akm's health report. The checks take seconds, so the server keeps its last report, from an earlier start too: a page
+ * shows that one, with its time, until the server has one that holds. Asking for it runs none while the last holds.
  */
-export function askHealth(): Answer<ActivityHealth> {
-  report ??= new Answer(readReport, keptReport());
-  report.revisit();
-  return report;
+export class Health implements Shown {
+  #last = new Answer<ActivityHealth | null>(() => api("/health/last"));
+  /** Someone asked for a new run, and waits for it. */
+  checking = $state(false);
+  #refused = $state.raw<unknown>(null);
+  #report = new Answer<ActivityHealth>((signal) => api("/health", {}, signal));
+
+  constructor() {
+    void this.#last.refresh();
+  }
+  get current() {
+    return this.#report.current ?? this.#last.current ?? undefined;
+  }
+  get error() {
+    return this.#refused ?? this.#report.error;
+  }
+  get loading() {
+    return this.#report.loading;
+  }
+  get readAt() {
+    return this.#report.readAt;
+  }
+  shown() {
+    return this.#last.shown();
+  }
+  revisit() {
+    this.#report.revisit();
+  }
+  refresh() {
+    this.#refused = null;
+    return this.#report.refresh();
+  }
+  /** Runs all of them now, whatever the age of the report. */
+  async check() {
+    if (this.checking) return;
+    this.checking = true;
+    this.#refused = null;
+    try {
+      await apiPost("/health/check", {});
+      await this.#report.refresh();
+    } catch (cause) {
+      this.#refused = cause;
+    }
+    this.checking = false;
+  }
 }
-/** Runs them all now, whatever the age of the report. */
-export async function checkAgain(): Promise<void> {
-  await apiPost("/health/check", {});
-  await askHealth().refresh();
+
+let health: Health | undefined;
+export function askHealth(): Health {
+  health ??= new Health();
+  health.revisit();
+  return health;
 }

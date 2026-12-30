@@ -5,6 +5,7 @@
 -->
 
 <script lang="ts">
+  import { tick } from "svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import Attention from "./Attention.svelte";
   import { runsHref } from "./activity-address";
@@ -21,9 +22,8 @@
   import { conceptLocation } from "./review-model";
   import Outcome from "./Outcome.svelte";
   import { OUTCOME_LABEL } from "./run-model";
-  import { checkAgain } from "./state/health.svelte";
+  import type { Health } from "./state/health.svelte";
   import type { Runs } from "./state/runs.svelte";
-  import type { ActivityHealth } from "./activity-types";
   import type { Answer } from "./answers.svelte";
   import type { StateResult } from "./client";
 
@@ -31,7 +31,7 @@
     health,
     queue: waiting,
     runs: week,
-  }: { health: Answer<ActivityHealth>; queue: Answer<StateResult<"/proposals">>; runs: Runs } = $props();
+  }: { health: Health; queue: Answer<StateResult<"/proposals">>; runs: Runs } = $props();
   /** As many concerns as fit one window with the rest. */
   const CONCERNS = 6;
   /** One run's row, and what stands above the first and below the last. */
@@ -40,12 +40,9 @@
 
   const queue = $derived(waiting.current);
   const runs = $derived(week.rows);
-  let asked = $state(false),
-    checkError = $state<unknown>(null);
-  const error = $derived(checkError ?? health.error);
   const problems = $derived(healthProblems(health.current, runs));
-  /** What of the page could not be read. While anything is here, Home does not say that all is well. */
-  const missing = $derived([...(queue ? [] : ["suggested changes"]), ...(runs ? [] : ["runs"])]);
+  /** What of the page could not be read now. While anything is here, Home does not say that all is well. */
+  const missing = $derived([...(waiting.error ? ["suggested changes"] : []), ...(week.error ? ["runs"] : [])]);
   /** The list of runs is as long as the window has room for. */
   const shownRuns = $derived(Math.max(8, Math.floor(((innerHeight.current ?? 0) - AROUND) / ROW)));
   /** How the week's runs ended, in the order of the bar. */
@@ -54,39 +51,38 @@
       .map((outcome) => ({ outcome, count: runs?.filter((run) => run.outcome === outcome).length ?? 0 }))
       .filter(({ count }) => count),
   );
-  const retry = () => Promise.all([waiting, week, health].map((one) => one.refresh()));
-  async function check() {
-    if (asked) return;
-    asked = true;
-    checkError = null;
-    try {
-      await checkAgain();
-    } catch (cause) {
-      checkError = cause;
-    } finally {
-      asked = false;
-    }
+  let checkButton = $state<HTMLButtonElement>();
+  /** Reads what is missing again. The button that asked goes away when it works: the one beside it has the focus then. */
+  async function retry() {
+    await Promise.all([waiting, week, health].map((one) => one.refresh()));
+    await tick();
+    if (document.activeElement === document.body) checkButton?.focus();
   }
 </script>
 
 {#snippet checked()}
   <span class="checked" role="status"
-    >{#if asked}Checking…{:else if health.current}Checked <Time value={health.current.checkedAt} />{/if}</span
+    >{#if health.checking}Checking…{:else if health.current}Checked <Time value={health.current.checkedAt} />{/if}</span
   >
   <!-- Busy, not disabled: a disabled button drops keyboard focus to the page. -->
   <button
     class="btn-quiet icon-button"
     aria-label="Check health"
-    aria-disabled={asked}
-    onclick={check}
+    aria-disabled={health.checking}
+    bind:this={checkButton}
+    onclick={() => health.check()}
     title="Check health"><Icon name="refresh" /></button
   >
 {/snippet}
 
-<div class="home-page" aria-busy={asked}>
+<div class="home-page" aria-busy={health.checking}>
   <PageHeader title="Home" titleHidden />
-  {#if !queue && !runs}<ErrorBlock title="Home could not load" error={waiting.error} {retry} />{:else}
-    {#if error}<ErrorBlock title="akm's health could not load" {error} {retry} />
+  {#if waiting.error && week.error && !queue && !runs}<ErrorBlock
+      title="Home could not load"
+      error={waiting.error}
+      {retry}
+    />{:else}
+    {#if health.error}<ErrorBlock title="akm's health could not load" error={health.error} {retry} />
     {:else if missing.length}<Notice tone="warn" title="Some of this page could not load">
         <p>Missing: {missing.join(", ")}.</p>
         <button class="btn-secondary" onclick={retry}>Try again</button>
@@ -111,7 +107,7 @@
                 </li>{/each}
             </ul>
           </section>
-        {/if}
+        {:else if !queue && !waiting.error}<Loading label="Loading suggested changes…" rows={3} />{/if}
         {#if !health.current && !health.error}<section aria-labelledby="home-checking-title">
             <div class="section-head"><h2 id="home-checking-title">Checking your library…</h2></div>
             <Loading label="Checking your library…" rows={4} />
@@ -122,7 +118,7 @@
             onchange={() => health.refresh()}
             actions={checked}
           />
-        {:else if !error && !missing.length}
+        {:else if !health.error && !missing.length && queue && runs}
           <section aria-labelledby="home-clear-title">
             <div class="section-head">
               <h2 id="home-clear-title">Nothing needs attention</h2>
@@ -158,7 +154,7 @@
                   <Time value={run.startedAt} />
                 </li>{/each}
             </ul>{/if}
-        </section>{/if}
+        </section>{:else if !week.error}<Loading label="Loading runs…" rows={14} />{/if}
     </div>
   {/if}
 </div>

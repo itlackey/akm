@@ -77,7 +77,7 @@ export function connectionAnswer(health: ActivityHealth | undefined, name: strin
     (one) => one.type === "connection" && one.name === name && one.endpoint === endpoint,
   );
   return health && typeof row?.reachable === "boolean"
-    ? { reachable: row.reachable, error: row.error ?? "", checkedAt: health.checkedAt }
+    ? { reachable: row.reachable, error: row.error ?? "", checkedAt: health.probedAt }
     : null;
 }
 

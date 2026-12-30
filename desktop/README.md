@@ -30,9 +30,9 @@ Until there is a library, the app opens on Setup, and the sections that need a l
 - **Home:** the default starting page: the suggested changes that wait for you, each a link to its review, then
   what needs attention, each with the one place to go for it: the same list as Activity → Health has. The runs that
   failed in the last seven days are one item, whatever ran. With nothing to say it is one sentence. The page refreshes
-  when you return. **Check health** reads akm's records again. The checks that ask your connections over the network
-  are run in Activity → Health, or on the page of one connection; what they found stays, with its time, until the next
-  run.
+  when you return. akm's health checks run by themselves in the background: those of this computer when their result is
+  ten minutes old or you changed something, and those that ask your connections and look for new versions over the
+  network at most once an hour, or with **Check again**.
   A figure or a list that could not be read is named as missing, never shown as zero or as all well.
 - **Library:** search and read like a website, or switch to Files to browse real
   bundle folders with a keyboard-operable tree and breadcrumbs. Edit

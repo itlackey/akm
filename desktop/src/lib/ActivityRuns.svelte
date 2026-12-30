@@ -23,6 +23,7 @@
   import Segmented from "./ui/Segmented.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
+  import Unread from "./ui/Unread.svelte";
 
   let { query, runs }: { query: ReadonlyURLSearchParams; runs: Runs } = $props();
   const STEP = 50;
@@ -50,7 +51,7 @@
   /** Every result that occurs, with its count; Completed and Failed always, so that zero failures can be seen. */
   const results = $derived.by(() => {
     const count = (outcome: Result) => named.filter((run) => run.outcome === outcome).length;
-    const of = (label: string, n: number) => `${label} ${n.toLocaleString()}`;
+    const of = (label: string, n: number) => (runs.rows ? `${label} ${n.toLocaleString()}` : label);
     return [
       { value: "" as Result | "", label: of("All", named.length) },
       ...(["failed", "waiting", "running", "unknown", "completed"] as const)
@@ -126,8 +127,15 @@
   >
 </div>
 
-{#if runs.error}<ErrorBlock title="Runs could not load" error={runs.error} retry={() => runs.refresh()} />{/if}
-{#if runs.rows}<div class="list" aria-busy={runs.loading}>
+{#if runs.error && runs.rows}<ErrorBlock
+    title="Runs could not load"
+    error={runs.error}
+    retry={() => runs.refresh()}
+  />{/if}
+{#if !runs.rows}<Unread answer={runs} title="Runs could not load" label="Loading runs…" rows={16} />{:else}<div
+    class="list"
+    aria-busy={runs.loading}
+  >
     {#if rows.length}<div class="table-wrap">
         <table bind:this={table} {@attach rowLinks}>
           <caption>Runs, newest first</caption>

@@ -59,11 +59,11 @@ function shapeOf([command, subcommand]: string[]): string {
 /**
  * Run the bundled CLI for bundle changes, indexing and the health checks. Network, git, index and disk work would
  * block the single-threaded host in process. `report` is for a command whose exit code says what it found, not whether
- * it ran: what it printed is its result.
+ * it ran: what it printed is its result. `timeout` is for one that must not hang.
  */
 export async function runCli(
   args: string[],
-  { report = false, signal }: { report?: boolean; signal?: AbortSignal | undefined } = {},
+  { report = false, signal, timeout }: { report?: boolean; signal?: AbortSignal | undefined; timeout?: number } = {},
 ): Promise<Record<string, unknown>> {
   const [bin, ...prefix] = resolveAkmInvocation().argv;
   // Options go before a `--` that ends them, so a positional name may begin with a dash.
@@ -76,6 +76,7 @@ export async function runCli(
       {
         maxBuffer: 16 * 1024 * 1024,
         signal,
+        ...(timeout ? { timeout } : {}),
       },
       (error, stdout, stderr) => {
         resetConfigCache();
@@ -87,7 +88,10 @@ export async function runCli(
           } catch {
             /* Keep the command's readable error. */
           }
-          const message = detail.error ?? (stderr.trim() || error.message);
+          const message =
+            timeout && error.killed && !signal?.aborted
+              ? `akm ${args[0]} did not finish within ${timeout / 1000} seconds.`
+              : (detail.error ?? (stderr.trim() || error.message));
           const kind = typeof error.code === "number" ? KIND_BY_EXIT[error.code] : undefined;
           // Exit 70, a signal or a failed spawn is akm failing, not the request: a plain Error.
           reject(

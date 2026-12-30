@@ -8,30 +8,15 @@
   // Whether one connection can be used: that its key is there, and that its address answers when akm asks.
   import { keyVariable, type ConnectionRow } from "./connections-model";
   import { connectionAnswer } from "./health-model";
-  import { askHealth, checkAgain } from "./state/health.svelte";
+  import { askHealth } from "./state/health.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Notice from "./ui/Notice.svelte";
   import Time from "./ui/Time.svelte";
 
   let { row }: { row: ConnectionRow } = $props();
   const health = askHealth();
-  let asked = $state(false),
-    error = $state<unknown>(null);
   const answer = $derived(connectionAnswer(health.current, row.name, row.endpoint));
   const missing = $derived(keyVariable(row));
-
-  async function check() {
-    if (asked) return;
-    asked = true;
-    error = null;
-    try {
-      await checkAgain();
-    } catch (cause) {
-      error = cause;
-    } finally {
-      asked = false;
-    }
-  }
 </script>
 
 {#if missing}<Notice tone="warn" title="This connection has no key">
@@ -41,20 +26,20 @@
     </p>
   </Notice>{/if}
 <div class="check">
-  <button class="btn-secondary" aria-disabled={asked} onclick={check}>Check this connection</button>
+  <button class="btn-secondary" aria-disabled={health.checking} onclick={() => health.check()}
+    >Check this connection</button
+  >
   <p class="muted" role="status">
-    {#if asked}Checking…{:else if !answer}Not checked yet.{:else if answer.reachable}Its address answered. Checked <Time
-        value={answer.checkedAt}
-      />, without the key.{:else}It does not answer. Check its address, and that the service runs. Checked <Time
-        value={answer.checkedAt}
-      />.{/if}
+    {#if health.checking}Checking…{:else if !answer}Not checked yet.{:else if answer.reachable}Its address answered.
+      Checked <Time value={answer.checkedAt} />, without the key.{:else}It does not answer. Check its address, and that
+      the service runs. Checked <Time value={answer.checkedAt} />.{/if}
   </p>
 </div>
-{#if error ?? health.error}<ErrorBlock
+{#if health.error}<ErrorBlock
     title="The check could not run"
-    error={error ?? health.error}
-    retry={check}
-  />{:else if answer && !answer.reachable && !asked}
+    error={health.error}
+    retry={() => health.check()}
+  />{:else if answer && !answer.reachable && !health.checking}
   <pre class="original">{answer.error}</pre>{/if}
 
 <style>

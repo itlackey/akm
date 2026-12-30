@@ -10,7 +10,6 @@ import type { PageLoad } from "./$types";
 export const load: PageLoad = async () => {
   const health = askHealth(),
     runs = new Runs("7d");
-  // The first checks of a newly installed app take seconds; the page opens and says that they run.
-  await shown(runs);
+  await shown(health, runs);
   return { health, runs };
 };

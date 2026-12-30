@@ -130,11 +130,12 @@ export async function execute(route: Route, params: Record<string, string>, inpu
     }
     const data = await route.run(input as never, params);
     ok = true;
-    if (route.method === "POST" && route.checked) healthChecks.outdated();
     return route.literal ? literal(data) : success(data);
   } catch (error) {
     return failed(error);
   } finally {
+    // Whatever was written, also by an action that failed half way, may be something the health checks look at.
+    if (route.method === "POST" && !route.background) healthChecks.outdated();
     if (`/api/${route.name}` !== USAGE_PAGE_ROUTE) activity.recordUse(`${route.method} ${route.name}`, !ok);
     // The vectors of the rows this request's writes recorded, before the request ends (fail-open).
     await embedPendingWrites();

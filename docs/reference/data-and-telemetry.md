@@ -47,7 +47,8 @@ what akm sends, and what it stores and where.
   a blobless, no-checkout `git clone` of the channel's branch of the
   Claude and Codex plugin marketplace source the harness registered, to read the
   catalog and plugin manifest (`akm upgrade --check` makes the same read); a
-  marketplace pinned to a tag is not read.
+  marketplace pinned to a tag is not read. AKM Desktop runs these checks by itself while Home, Health or a connection is
+  open: at most once an hour, when you change a connection or the software, and when you press **Check again**.
 - **`akm sync`** and the syncs `akm improve` runs before and after a run fetch
   from and push bundle content to the git remote you configured.
 - **`akm improve` dead-link checks** send `HEAD` requests to the URLs found in

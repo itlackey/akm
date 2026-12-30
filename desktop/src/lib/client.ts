@@ -161,8 +161,9 @@ function requireState<T>(data: T): asserts data is Exclude<T, StateUnavailable> 
 export async function apiState<Path extends keyof GetResponses>(
   path: Path,
   query: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<StateResult<Path>> {
-  const data = await api(path, query);
+  const data = await api(path, query, signal);
   requireState(data);
   return data;
 }

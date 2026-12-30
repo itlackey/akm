@@ -26,6 +26,7 @@
   import { assetHref } from "./ui/lib.js";
   import { rowLinks } from "./ui/row-links";
   import Time from "./ui/Time.svelte";
+  import Unread from "./ui/Unread.svelte";
 
   let {
     task,
@@ -80,9 +81,11 @@
   );
   const lines = $derived(log?.current?.available && log.current.lines.length ? log.current : null);
   const error = $derived(answer?.error);
-  const missing = $derived(
-    error ? error instanceof ApiError && ["WORKFLOW_NOT_FOUND", "IMPROVE_RUN_NOT_FOUND"].includes(error.code) : !record,
+  const unknown = $derived(
+    error instanceof ApiError && ["WORKFLOW_NOT_FOUND", "IMPROVE_RUN_NOT_FOUND"].includes(error.code),
   );
+  /** akm has no such run, or the address names none. */
+  const missing = $derived(!answer || unknown || (!!answer.current && !record));
   const refresh = () => Promise.all([answer?.refresh(), log?.refresh()]);
   // A run that is still going is read again until it ends.
   $effect(() => {
@@ -150,7 +153,7 @@
         >{/if}{/if}
   </PageHeader>
 
-  {#if error && !missing}<ErrorBlock title="The run could not load" {error} retry={refresh} />{/if}
+  {#if error && record}<ErrorBlock title="The run could not load" {error} retry={refresh} />{/if}
   {#if missing}<Empty
       text={task && !at
         ? "This address does not say which run of the task to show."
@@ -158,7 +161,12 @@
       ><a class="btn btn-secondary" href={appHref(task ? runsHref({ window: "90d", q: task }) : "/activity/runs")}
         >{task ? "See the runs of this task" : "See all runs"}</a
       ></Empty
-    >{:else if view && record}
+    >{:else if !view || !record}{#if answer}<Unread
+        {answer}
+        title="The run could not load"
+        label="Loading the run…"
+        rows={12}
+      />{/if}{:else}
     <div class={["columns", { aside }]}>
       <div>
         {#if view.failure}<section
@@ -217,9 +225,12 @@
                 error={log.error}
                 retry={() => log?.refresh()}
               />{:else if lines}<!-- svelte-ignore a11y_no_noninteractive_tabindex (A box that scrolls needs the keyboard.) -->
-              <pre class="code output" tabindex="0" role="region" aria-label="Output" {@attach atEnd}>{lines.lines
-                  .map((entry) => entry.line)
-                  .join("\n")}</pre>
+              {#key here}<pre
+                  class="code output"
+                  tabindex="0"
+                  role="region"
+                  aria-label="Output"
+                  {@attach atEnd}>{lines.lines.map((entry) => entry.line).join("\n")}</pre>{/key}
               {#if lines.truncated}<p class="muted small">
                   Only the first {plural(lines.lines.length, "line")} are shown.
                 </p>{/if}{:else}<p class="muted">No output was kept for this run.</p>{/if}

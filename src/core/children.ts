@@ -85,7 +85,7 @@ export function spawnChild(file: string, args: readonly string[], options: Spawn
 export interface ExecFileChildOptions {
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
-  /** The child gets SIGTERM after this long, and the error says `killed`. */
+  /** Ends the child, and what it started in its own group, after this long; the error then says `killed`. */
   readonly timeout?: number;
   /** More output than this on stdout or stderr ends the child, as `execFile` does. */
   readonly maxBuffer?: number;
@@ -96,7 +96,7 @@ export interface ExecFileChildOptions {
 /**
  * `child_process.execFile` with UTF-8 output, recorded. Built on {@link spawnChild}, since `execFile` does not pass
  * `detached` on and a host's own group would not apply. The callback gets what `execFile`'s does: `code` is the exit
- * code or the error code of a failed start (`ENOENT`), `killed` is set when the timeout or the output limit ended it.
+ * code or the error code of a failed start (`ENOENT`), `killed` is set when the timeout, the signal or the output limit ended it.
  */
 export function execFileChild(
   file: string,
@@ -112,21 +112,17 @@ export function execFileChild(
   let settled = false;
   const stop = () => {
     killed = true;
-    child.kill();
-  };
-  const timer = options.timeout ? setTimeout(stop, options.timeout) : undefined;
-  const abort = () => {
-    killed = true;
     const record = [...started].find((one) => one.pid === child.pid);
     if (record) signalChild(record, "SIGTERM");
   };
-  if (options.signal?.aborted) abort();
-  else options.signal?.addEventListener("abort", abort, { once: true });
+  const timer = options.timeout ? setTimeout(stop, options.timeout) : undefined;
+  if (options.signal?.aborted) stop();
+  else options.signal?.addEventListener("abort", stop, { once: true });
   const settle = (error: ExecFileException | null) => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    options.signal?.removeEventListener("abort", abort);
+    options.signal?.removeEventListener("abort", stop);
     callback(error, output.stdout, output.stderr);
   };
   for (const stream of ["stdout", "stderr"] as const) {

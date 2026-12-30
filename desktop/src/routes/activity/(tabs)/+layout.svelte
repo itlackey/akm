@@ -30,7 +30,7 @@
     said = `Refreshing ${current.toLowerCase()}…`;
     await Promise.all(answers.map((answer) => answer.refresh()));
     refreshing = false;
-    said = `${current} refreshed.`;
+    said = answers.some((answer) => answer.error) ? "" : `${current} refreshed.`;
     await tick();
     if (document.activeElement === document.body) button?.focus();
   }

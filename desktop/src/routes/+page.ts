@@ -14,7 +14,6 @@ export const load: PageLoad = async () => {
   const health = askHealth(),
     queue = ask("/proposals", { status: "pending", limit: CHANGES }),
     runs = new Runs("7d");
-  // The first checks of a newly installed app take seconds; what else the page shows does not wait for them.
-  await shown(queue, runs);
+  await shown(health, queue, runs);
   return { health, queue, runs };
 };

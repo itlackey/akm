@@ -44,6 +44,8 @@ export { improveImpact } from "./impact";
 export { overviewPulse as pulse } from "./pulse";
 
 const IMPROVE_RUNS_SHOWN = 10;
+/** The checks take seconds. One that hangs, on a dead network mount for instance, must not hold every later report. */
+const HEALTH_TIMEOUT_MS = 120_000;
 
 /**
  * What `akm doctor --read-only` finds, run by the bundled CLI in a process of its own: the checks start programs, walk
@@ -69,7 +71,7 @@ export async function health({
       ...(probe ? [] : ["--no-probe"]),
       ...(windowCompare ? [`--window-compare=${windowCompare}`] : []),
     ],
-    { report: true, signal },
+    { report: true, signal, timeout: HEALTH_TIMEOUT_MS },
   )) as unknown as AkmHealthResult;
   if (hasStateDb()) return report;
   const hardChecks = report.hardChecks.map((check) => ({

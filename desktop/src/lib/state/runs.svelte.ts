@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { Window } from "../activity-address";
-import { type Answer, ask, type Shown, shown } from "../answers.svelte";
+import { type Answer, ask, type Shown } from "../answers.svelte";
 import type { StateResult } from "../client";
 import { type RunRow, runRows } from "../run-model";
 
@@ -43,8 +43,8 @@ export class Runs implements Shown {
   get readAt() {
     return this.#tasks.readAt;
   }
-  shown() {
-    return shown(...this.#all);
+  async shown() {
+    await Promise.all(this.#all.map((one) => one.shown()));
   }
   async refresh() {
     await Promise.all(this.#all.map((one) => one.refresh()));

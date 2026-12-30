@@ -102,7 +102,8 @@ const said = (rows) => checkSaid({ name: "connections-and-harnesses", message: "
 test("whether a connection answered comes from the report, with its time, and only for the address it asked", () => {
   const report = {
     ...read([connection({ reachable: false, error: "bad port" }), connection({ name: "new" })]),
-    checkedAt: "2026-11-12T10:00:00.000Z",
+    checkedAt: "2026-11-12T10:30:00.000Z",
+    probedAt: "2026-11-12T10:00:00.000Z",
   };
   assert.deepEqual(connectionAnswer(report, "lab", "http://a/v1"), {
     reachable: false,

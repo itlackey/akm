@@ -25,18 +25,22 @@ export class Answer<T> implements Shown {
   error = $state.raw<unknown>(null);
   loading = $state(false);
   readAt = $state.raw<Date>();
-  #read: () => Promise<T>;
+  #read: (signal: AbortSignal) => Promise<T>;
   #reading: Promise<void> = Promise.resolve();
-  #reads = 0;
+  #under = new AbortController();
   #posts = 0;
 
-  constructor(read: () => Promise<T>, kept?: T) {
+  constructor(read: (signal: AbortSignal) => Promise<T>) {
     this.#read = read;
-    this.current = kept;
   }
-  /** Reads it again. What is on screen stays until the new answer is there, and is left alone when nothing changed. */
+  /**
+   * Reads it again, in place of a read that is under way. What is on screen stays until the new answer is there, and is
+   * left alone when nothing changed.
+   */
   refresh(): Promise<void> {
-    this.#reading = this.#take(++this.#reads);
+    this.#under.abort();
+    this.#under = new AbortController();
+    this.#reading = this.#take(this.#under.signal);
     return this.#reading;
   }
   /** Reads it again, unless a read is under way that began after the last change this page made. */
@@ -46,17 +50,17 @@ export class Answer<T> implements Shown {
   async shown() {
     if (this.current === undefined) await this.#reading;
   }
-  async #take(mine: number): Promise<void> {
+  async #take(signal: AbortSignal): Promise<void> {
     this.loading = true;
     this.#posts = postsDone();
     try {
-      const next = await this.#read();
-      if (mine !== this.#reads) return this.#reading;
+      const next = await this.#read(signal);
+      if (signal.aborted) return this.#reading;
       if (JSON.stringify(next) !== JSON.stringify(this.current)) this.current = next;
       this.error = null;
       this.readAt = new Date();
     } catch (cause) {
-      if (mine !== this.#reads) return this.#reading;
+      if (signal.aborted) return this.#reading;
       this.error = cause;
     }
     this.loading = false;
@@ -77,7 +81,7 @@ export function ask<Path extends keyof GetResponses>(
   params: Record<string, string> = {},
 ): Answer<StateResult<Path>> {
   const key = `${path}?${new URLSearchParams(params)}`;
-  const answer = (kept.get(key) ?? new Answer(() => apiState(path, params))) as Answer<StateResult<Path>>;
+  const answer = (kept.get(key) ?? new Answer((signal) => apiState(path, params, signal))) as Answer<StateResult<Path>>;
   // The address used last goes to the end; the first is the one to forget.
   kept.delete(key);
   kept.set(key, answer);
@@ -86,7 +90,16 @@ export function ask<Path extends keyof GetResponses>(
   return answer;
 }
 
-/** Settles when all of them have something to show. */
+/** A click must do something: after this long the page opens, with a place kept for each answer still to come. */
+const PATIENCE_MS = 150;
+
+/**
+ * Settles when all of them have something to show, which for akm's reads is a few milliseconds, so that a page opens
+ * whole. A slow one does not hold the page: `ui/Unread.svelte` stands where its answer will be.
+ */
 export async function shown(...answers: Shown[]): Promise<void> {
-  await Promise.all(answers.map((answer) => answer.shown()));
+  await Promise.race([
+    Promise.all(answers.map((answer) => answer.shown())),
+    new Promise((resolve) => setTimeout(resolve, PATIENCE_MS)),
+  ]);
 }
