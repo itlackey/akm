@@ -576,48 +576,6 @@ export function getStateProposal(
   return row ? proposalRowToProposal(row, loadLegacyBundles) : undefined;
 }
 
-/** How many proposals of one source share a status and, for a rejection, its recorded reason. */
-export interface ProposalDecisionCount {
-  source: string;
-  status: "pending" | "accepted" | "rejected";
-  gateDecision?: { outcome: string; reason: string };
-  review?: { reason: string };
-  count: number;
-}
-
-/**
- * Pending, accepted and rejected proposals of one stash counted by source and status, without reading one: only a
- * rejection's reason is looked up. Pending first, then accepted, then rejected, each source by its oldest proposal.
- */
-export function countProposalDecisions(db: Database, bundleId: string): ProposalDecisionCount[] {
-  const rows = db
-    .prepare(
-      `SELECT source, status, rejection, COUNT(*) AS n
-       FROM (SELECT rowid AS row, source, status, created_at,
-                    CASE WHEN status = 'rejected' AND json_valid(metadata_json) THEN json_extract(
-                      metadata_json, '$.gateDecision.outcome', '$.gateDecision.reason', '$.review.reason') END AS rejection
-             FROM proposals WHERE bundle_id = ? AND status IN ('pending', 'accepted', 'rejected'))
-       GROUP BY source, status, rejection
-       ORDER BY status = 'pending' DESC, status, MIN(created_at), MIN(row)`,
-    )
-    .all(bundleId) as Array<{
-    source: string;
-    status: ProposalDecisionCount["status"];
-    rejection: string | null;
-    n: number;
-  }>;
-  return rows.map(({ source, status, rejection, n }) => {
-    const [outcome, reason, reviewReason] = rejection ? (JSON.parse(rejection) as unknown[]) : [];
-    return {
-      source,
-      status,
-      count: n,
-      ...(typeof outcome === "string" && typeof reason === "string" ? { gateDecision: { outcome, reason } } : {}),
-      ...(typeof reviewReason === "string" ? { review: { reason: reviewReason } } : {}),
-    };
-  });
-}
-
 /** `(ref, source)` of every proposal, any status, in one stash: no payload is read. */
 export function listProposalRefSources(db: Database, bundleId: string): Array<{ ref: string; source: string }> {
   return db.prepare("SELECT ref, source FROM proposals WHERE bundle_id = ?").all(bundleId) as Array<{

@@ -17,7 +17,7 @@ import { stateBundleId } from "../../core/bundle-at-dir";
 import { resolveStashDir } from "../../core/common";
 import { isProceduralRejection } from "../../proposals/proposal-types";
 import type { Database } from "../../storage/database";
-import { countProposalDecisions } from "../../storage/repositories/proposals-repository";
+import { countProposalDecisions } from "../../storage/repositories/proposal-decision-counts";
 import { type ProposalsContext, withProposalsDb } from "../proposal/repository";
 
 export interface AcceptRateEntry {
