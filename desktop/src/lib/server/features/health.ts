@@ -24,9 +24,9 @@ const FAILED_MS = MINUTE;
 const CONNECTIONS = "connections-and-harnesses";
 type Rows = { rows?: Record<string, unknown>[] } | undefined;
 /** The connections and harnesses as they are configured, without what they answered. */
-const configured = ({ advisories }: Checks) =>
+const configured = ({ hardChecks, advisories }: Checks) =>
   JSON.stringify(
-    (advisories.find(({ name }) => name === CONNECTIONS)?.evidence as Rows)?.rows?.map(
+    ([...hardChecks, ...advisories].find(({ name }) => name === CONNECTIONS)?.evidence as Rows)?.rows?.map(
       ({ reachable: _reachable, error: _error, version: _version, ...row }) => row,
     ),
   );

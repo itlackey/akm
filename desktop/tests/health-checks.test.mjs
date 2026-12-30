@@ -122,6 +122,20 @@ test("the network is asked again for another connection, when a person asks, and
   assert.equal(runs.at(-1).probe, true);
 });
 
+test("work that found its connection again is no longer reported as lost", async () => {
+  // akm files the check under the hard ones while something in it is wrong.
+  const report = (connection, probe) => ({
+    hardChecks: [{ name: "connections-and-harnesses", evidence: { rows: [{ type: "process", connection }] } }],
+    advisories: [{ name: "cli-version", ...(probe ? {} : { reason: "not-probed" }) }],
+  });
+  let connection = "lost";
+  const health = new HealthChecks(async ({ probe }) => report(connection, probe), path.join(folder, "filed.json"));
+  await health.report();
+  connection = "found";
+  health.outdated();
+  assert.equal((await health.report()).hardChecks[0].evidence.rows[0].connection, "found");
+});
+
 test("a run that fails keeps the last report, and is not tried again by every page", async (t) => {
   const { health, runs, next } = held(t);
   const good = await next();
