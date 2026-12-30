@@ -228,6 +228,13 @@ describe("the BM25 totals of entries_fts", () => {
     openWith("3.51.0", saveAgain);
     expect(marked()).toBe(false);
     openWith("3.51.0", (db) => expect(rebuildFtsIfTotalsStale(db)).toBe(false));
+
+    // 0.10.261213 sets the mark on this layout as well, whose totals are right.
+    openWith("3.51.0", (db) => {
+      db.exec("INSERT INTO index_meta (key, value) VALUES ('ftsTotalsStale', '1')");
+      expect(rebuildFtsIfTotalsStale(db)).toBe(false);
+    });
+    expect(marked()).toBe(false);
   });
 
   test("an edit writes one row in the layout of an older SQLite too, and scores like a fresh index", async () => {

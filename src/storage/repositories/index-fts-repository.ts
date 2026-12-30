@@ -270,6 +270,11 @@ export function emptyFts(db: Database): void {
 /** Write `entries_fts` anew when a removal left its BM25 totals wrong ({@link FTS_TOTALS_STALE_META}). Returns whether it did. */
 export function rebuildFtsIfTotalsStale(db: Database): boolean {
   if (getMeta(db, FTS_TOTALS_STALE_META) === undefined) return false;
+  // 0.10.261213 and earlier set the key for either layout; a content-bearing table keeps its totals.
+  if (!isContentlessFtsDdl(readTableSql(db, "entries_fts"))) {
+    deleteMeta(db, FTS_TOTALS_STALE_META);
+    return false;
+  }
   rebuildFts(db);
   return true;
 }
