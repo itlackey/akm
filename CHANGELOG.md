@@ -6,22 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Changed
-
-- Every `akm` command starts faster, because it loads its own code and no other command's: `akm hints` takes about a fifth of the time it took. `akm doctor metrics`, Desktop's **Home** and **Activity** read only the rows their figures are made of. A search records its results in one write, not one for each, and a command opens the usage store once.
-- `akm index` reads only the files that changed, not every file of their folder, and looks at each other file once. With SQLite 3.54 or later it also writes only their rows of the search table; before, one edit wrote the whole table again. `akm index --full` writes the table once. On Node, akm now installs `better-sqlite3` 13.2.0, which has that SQLite. Bun has it from 1.4.5, except on macOS, where Bun uses the system's.
-- On a bundle in a git repository, `akm improve` (a dry run too), `akm bundle rename --dry-run` and a list of proposals filtered by ref ask git once which files it ignores, not once per asset, and an improve plan lists the library once. With 2,800 assets a dry run takes seconds in place of about half a minute.
-- `akm improve --dry-run`, `akm improve extract --dry-run`, `akm doctor metrics` and the readers of agent session logs read a database in place, through a connection that refuses writes, and no longer copy the whole file first. A dry run still copies `state.db`, once, when the copy is needed to read it as this version writes it: a migration is pending, or it holds rows filed under the directory of a bundle configured since. Nothing is left beside another program's database.
-- `akm lint` reads each file once. `akm env list` asks the index once for every asset's type. The task list and `akm secret list` walk only their own folder.
-
-### Fixed
-
-- `akm toString`, and any other name JavaScript gives every object, is an unknown command, also after `akm help`, `akm doctor` and the other groups. Some printed nothing or the help and exited 0.
-- A program akm stops, because it took too long or Desktop closes, no longer holds akm up when it cannot stop, on a dead network mount for instance, or when a program it started keeps its output open. akm goes on at once and kills what still runs two seconds later.
-- `activity.health` in the workspace SDK has its `schemaVersion` again.
-- An asset added since the last `akm index` shows its links in Desktop the first time its **Related** page is opened. It sometimes said the asset was not in the search index.
-- `akm improve` reports an `index.db` it cannot read as an error with its cause. It planned nothing, called the index incompatible and advised `akm index`.
-
 ## [0.10.261214] - 2026-12-29
 
 ### Added
@@ -62,6 +46,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Settings** gives each bundle its own page and shows one group of the configuration at a time. A connection asks for four things, says when its key is missing, and can be checked on its own page. When a connection that is still in use is removed, Home and Health name it and lead to **Background learning**, where you choose another. Adding a connection now needs a model.
 - A person's own archive, and its Undo, no longer count among the accepted and reverted suggestions in `activity.improveImpact`.
 - A workspace read answers as empty where akm has recorded nothing yet. It used to report the missing `state.db` as unavailable.
+- Every `akm` command starts faster, because it loads its own code and no other command's: `akm hints` takes about a fifth of the time it took. `akm doctor metrics`, Desktop's **Home** and **Activity** read only the rows their figures are made of. A search records its results in one write, not one for each, and a command opens the usage store once.
+- `akm index` reads only the files that changed, not every file of their folder, and looks at each other file once. With SQLite 3.54 or later it also writes only their rows of the search table; before, one edit wrote the whole table again. `akm index --full` writes the table once. On Node, akm now installs `better-sqlite3` 13.2.0, which has that SQLite. Bun has it from 1.4.5, except on macOS, where Bun uses the system's.
+- On a bundle in a git repository, `akm improve` (a dry run too), `akm bundle rename --dry-run` and a list of proposals filtered by ref ask git once which files it ignores, not once per asset, and an improve plan lists the library once. With 2,800 assets a dry run takes seconds in place of about half a minute.
+- `akm improve --dry-run`, `akm improve extract --dry-run`, `akm doctor metrics` and the readers of agent session logs read a database in place, through a connection that refuses writes, and no longer copy the whole file first. A dry run still copies `state.db`, once, when the copy is needed to read it as this version writes it: a migration is pending, or it holds rows filed under the directory of a bundle configured since. Nothing is left beside another program's database.
+- `akm lint` reads each file once. `akm env list` asks the index once for every asset's type. The task list and `akm secret list` walk only their own folder.
 
 ### Fixed
 
@@ -79,6 +68,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Renaming a file in AKM Desktop no longer reports a failure when another file in the bundle has a fault.
 - Setup in AKM Desktop replaces a connection that was removed. It used to keep the name of the removed one.
 - On a phone, AKM Desktop's save buttons are no longer behind the bottom bar, and **Log out** is reachable.
+- `akm toString`, and any other name JavaScript gives every object, is an unknown command, also after `akm help`, `akm doctor` and the other groups. Some printed nothing or the help and exited 0.
+- A program akm stops, because it took too long or Desktop closes, no longer holds akm up when it cannot stop, on a dead network mount for instance, or when a program it started keeps its output open. akm goes on at once and kills what still runs two seconds later.
+- `activity.health` in the workspace SDK has its `schemaVersion` again.
+- An asset added since the last `akm index` shows its links in Desktop the first time its **Related** page is opened. It sometimes said the asset was not in the search index.
+- `akm improve` reports an `index.db` it cannot read as an error with its cause. It planned nothing, called the index incompatible and advised `akm index`.
 
 ## [0.10.261213] - 2026-12-22
 
