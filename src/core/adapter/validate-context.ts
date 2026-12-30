@@ -211,6 +211,5 @@ export function createFileValidateContext(options: FileValidateContextOptions): 
     return { exists: false };
   }
 
-  const { config, readMoves, textChecked } = options;
-  return { sources, config, readMoves, textChecked, readFile, list, resolveRef };
+  return { sources, config: options.config, readMoves: options.readMoves, readFile, list, resolveRef };
 }

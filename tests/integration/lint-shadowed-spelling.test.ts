@@ -61,4 +61,16 @@ describe("akm lint on an akm bundle", () => {
       "knowledge/cut.md redacted-content",
     ]);
   });
+
+  test("names only files that are there", async () => {
+    storage = withIsolatedAkmStorage();
+    write("scripts/skills/note.md", "---\ndescription: a note\n---\nText.\n");
+    write("knowledge/skills/note.md", "---\ndescription: a note\n---\nText.\n");
+
+    const result = await akmLint({ dir: storage.stashDir });
+    expect(result.flagged.map(({ file }) => file).sort()).toEqual([
+      "knowledge/skills/note.md",
+      "scripts/skills/note.md",
+    ]);
+  });
 });

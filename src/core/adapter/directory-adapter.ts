@@ -266,20 +266,16 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     const sources = resolveSourceEntries(rootOf(b), config);
     const live = liveView(b, "walk");
     const changes: FileChange[] = [];
+    const textChecked = new Set<FileChange>();
     for (const edit of edits) {
       const relPath = this.holders(live, edit.conceptId)?.files[0] ?? this.spellings(edit.conceptId)[0];
       if (relPath === undefined) continue;
-      changes.push(
-        edit.op === "delete"
-          ? { path: relPath, op: "delete" }
-          : { path: relPath, op: edit.op, ...(edit.content === undefined ? {} : { after: edit.content.toString() }) },
-      );
+      const change: FileChange = { path: relPath, op: edit.op, after: edit.content?.toString() };
+      changes.push(change);
+      if (ctx.textChecked?.has(edit.conceptId)) textChecked.add(change);
     }
-    const found = await this.checkChanges(
-      b,
-      changes,
-      createFileValidateContext({ ...ctx, root: rootOf(b), sources, config, changes }),
-    );
+    const context = createFileValidateContext({ ...ctx, root: rootOf(b), sources, config, changes });
+    const found = await this.checkChanges(b, changes, context, textChecked);
     return found.map((diagnostic) => ({
       ...diagnostic,
       ref: heldAssetRef(b.id, this.identify(diagnostic.file) ?? diagnostic.file),
@@ -287,12 +283,17 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
   }
 
   /**
-   * The checks of `changes` over `ctx` (less those whose text the caller has checked), and a finding for every concept
+   * The checks of `changes` over `ctx` (less the `textChecked`, whose text the caller has checked), and a finding for every concept
    * in them that more than one file spells (`skills/x.md` and `skills/x/SKILL.md`): reads and writes act on the winner,
    * so the ignored files are only visible here.
    */
-  protected async checkChanges(b: Bundle, changes: FileChange[], ctx: FileValidateContext): Promise<FileDiagnostic[]> {
-    const unchecked = changes.filter(({ path }) => !ctx.textChecked?.has(this.identify(path) ?? ""));
+  protected async checkChanges(
+    b: Bundle,
+    changes: FileChange[],
+    ctx: FileValidateContext,
+    textChecked = new Set<FileChange>(),
+  ): Promise<FileDiagnostic[]> {
+    const unchecked = changes.filter((change) => !textChecked.has(change));
     const diagnostics = await this.validateFiles(b, unchecked, ctx);
     const view = snapshotView(b, buildOverlay(rootOf(b), changes));
     for (const conceptId of new Set(changes.map(({ path }) => this.identify(path)))) {
