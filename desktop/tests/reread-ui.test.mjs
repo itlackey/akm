@@ -720,7 +720,12 @@ test("Settings: a renamed bundle shows its new name, also when the list cannot b
   // What akm is asked to plan is what the dialog asks about: the name cannot change in between.
   await expect(name).toBeDisabled();
   release();
-  await expect(page.getByRole("heading", { name: "Rename shared to team?" })).toBeVisible();
+  const question = page.getByRole("heading", { name: "Rename shared to team?" });
+  await expect(question).toBeVisible();
+  await button(page, "Cancel").click();
+  await expect(name).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(question).toBeVisible();
   await button(page, "Rename bundle").click();
   await expect(page).toHaveURL(url("/settings/bundles?manage=team"));
   await expect(name).toHaveValue("team");
@@ -751,6 +756,7 @@ test("Configuration: a section being saved hides neither another one's changes n
   await form.locator("input").nth(0).fill("output.format");
   await form.locator("input").nth(1).fill("text");
   await form.getByRole("button", { name: "Save setting" }).click();
+  for (const field of await form.locator("input").all()) await expect(field).toBeDisabled();
   const projects = page
     .getByRole("navigation", { name: "Primary navigation" })
     .getByRole("link", { name: /^Projects/ });

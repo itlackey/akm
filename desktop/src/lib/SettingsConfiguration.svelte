@@ -245,6 +245,7 @@
                   {...field}
                   class="mono"
                   bind:value={key}
+                  disabled={busy}
                   required
                   list="config-keys"
                   placeholder="improve.enabled"
@@ -263,13 +264,13 @@
                   {...field}
                   class="mono"
                   bind:value
-                  disabled={unset}
+                  disabled={busy || unset}
                   autocomplete="off"
                   spellcheck="false"
                 />{/snippet}
             </Field>
             <label class="check-label"
-              ><input type="checkbox" bind:checked={unset} /> Remove the saved value instead</label
+              ><input type="checkbox" bind:checked={unset} disabled={busy} /> Remove the saved value instead</label
             >
           </div>
           {#if failure?.at === selected}<ErrorBlock title="The change was not saved" error={failure.error} />{/if}

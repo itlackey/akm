@@ -94,6 +94,7 @@
     if (nameError) return input?.focus();
     const here = stillHere();
     const { name: old } = bundle;
+    let ask = false;
     busy = true;
     try {
       if (renamed) {
@@ -101,7 +102,7 @@
           nameError = explain(cause).message;
           return null;
         });
-        asking = plan !== null;
+        ask = plan !== null;
       } else await save();
     } catch (cause) {
       if (here()) failure = cause;
@@ -109,9 +110,11 @@
     } finally {
       busy = false;
     }
-    if (!nameError) return focusAfterSave(() => input);
+    if (!ask && !nameError) return focusAfterSave(() => input);
+    // The name lost the focus while it was locked. A dialog gives it back to what had it when it opened.
     await tick();
     input?.focus();
+    asking = ask;
   }
 </script>
 
