@@ -95,13 +95,13 @@ export function truncateUnicodeSafe(text: string, maxChars: number): string {
 }
 
 /**
- * Version of what `readMarkdown` (markdown-document.ts) gives the index. It is part of every directory's index
- * fingerprint, so an index another version wrote is read again, every directory once. 3: count each fenced identifier
- * once per document (akm#1284). It stays as published while an older akm may share the index (`AkmAdapter.version`
- * says why): since 0.10.261214 documents are read by a Markdown parser and the links in their text are indexed, and
- * `INDEX_FILING` (indexer/index-filing.ts) has the index of unchanged files rebuilt for it.
+ * Version of what `readMarkdown` (markdown-document.ts) gives the index. It is part of every
+ * directory's index fingerprint, so bumping it makes the next `akm index`
+ * read every directory once instead of keeping the old text for
+ * unchanged files. 3: count each fenced identifier once per document (akm#1284). 4: documents are read by a Markdown
+ * parser, and the links in their text are indexed.
  */
-export const CONTENT_PROJECTION_VERSION = 3;
+export const CONTENT_PROJECTION_VERSION = 4;
 
 /** At or above this length a token with a digit reads as a key or hash, not a name. */
 const TOKEN_LIKE_MIN_LENGTH = 20;

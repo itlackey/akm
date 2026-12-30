@@ -2,7 +2,6 @@ import { warn } from "../core/warn";
 import type { Database } from "../storage/database";
 import { deleteEntriesByBundle } from "../storage/repositories/index-entries-repository";
 import { getMeta, setMeta } from "../storage/repositories/index-meta-repository";
-import { recordFiling } from "./index-filing";
 import type { SearchSource } from "./search/search-source";
 
 /**
@@ -124,6 +123,4 @@ export function applyRemovedSources(
   for (const { bundleId } of indexed) {
     if (!currentBundles.has(bundleId)) deleteEntriesByBundle(db, bundleId);
   }
-  // Every row left is one this complete full run filed.
-  recordFiling(db);
 }

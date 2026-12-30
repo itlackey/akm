@@ -81,8 +81,7 @@ export interface IndexDirState {
   indexVariant?: string;
   /**
    * The size, mtime and ctime of each readable walked file at that drain, by file name: which files of a changed
-   * directory changed. The file that describes the directory's assets (`describesDirectory`) is among them.
-   * `undefined` on a row written before it was recorded, whose directory is drained whole once.
+   * directory changed. `undefined` on a row written before it was recorded, whose directory is drained whole once.
    */
   fileStats?: Readonly<Record<string, string>>;
 }

@@ -136,14 +136,9 @@ function storeVector(id: number): void {
   }
 }
 
-/** The rebuild the `indexFiling` migration step runs on an index an akm before 0.10.261214 filed: every file is read again. */
-function rebuildAsUpgradeDoes() {
-  return akmIndex({ stashDir: storage.stashDir, full: true });
-}
-
-/** Stamps the directories and the bundle as an akm with an older adapter did, so the next index reads every file again. */
-function stampAsOlderAdapter(): void {
-  const variant = "akm@0.10.0+content3";
+/** Stamps the directories and the bundle as an akm before 0.10.261214 did, so the next index reads every file again. */
+function stampAsOlderAkm(): void {
+  const variant = "akm@0.10.1+content3";
   const db = openIndexDatabase(getDbPath());
   try {
     setMeta(db, bundleVariantKey("stash"), variant);
@@ -311,7 +306,7 @@ describe("a read that indexes an asset on a miss does not hide its move", () => 
     put("knowledge/alpha.md", doc("same"));
     put("knowledge/twin.md", doc("same"));
     await indexWithHistory("stash//knowledge/alpha");
-    stampAsOlderAdapter();
+    stampAsOlderAkm();
     listEnvsRecursive();
     fs.rmSync(path.join(storage.stashDir, "knowledge/twin.md"));
 
@@ -427,9 +422,10 @@ describe("a file whose ref changed where it is", () => {
     } finally {
       closeDatabase(db);
     }
+    stampAsOlderAkm();
   }
 
-  test("the rebuild of an upgrade files it under its own ref, with its history and nothing derived under the old one", async () => {
+  test("the next index files it under its own ref, with its history and nothing derived under the old one", async () => {
     put("knowledge/skills/note.md", doc("note"));
     await akmIndex({ stashDir: storage.stashDir });
     asOlderAkmLeftIt("knowledge/skills/note.md", "stash//knowledge/skills");
@@ -439,7 +435,7 @@ describe("a file whose ref changed where it is", () => {
     // The older akm listed one of the files that shared the ref, so this one had no row.
     put("knowledge/skills/other.md", doc("other"));
 
-    const result = await rebuildAsUpgradeDoes();
+    const result = await akmIndex({ stashDir: storage.stashDir });
 
     expect(result.moves).toEqual({
       moved: [{ from: "stash//knowledge/skills", to: "stash//knowledge/skills/note" }],
@@ -461,7 +457,7 @@ describe("a file whose ref changed where it is", () => {
     asOlderAkmLeftIt("knowledge/skills/note.md", "stash//knowledge/skills");
     fs.rmSync(path.join(storage.stashDir, "knowledge/twin.md"));
 
-    const result = await rebuildAsUpgradeDoes();
+    const result = await akmIndex({ stashDir: storage.stashDir });
 
     expect(result.moves).toEqual({
       moved: [{ from: "stash//knowledge/skills", to: "stash//knowledge/skills/note" }],
@@ -481,7 +477,7 @@ describe("a file whose ref changed where it is", () => {
     upsertLlmCacheEntry(db, file, "hash", '{"facts":["zebra-value"]}', "v1");
     closeDatabase(db);
 
-    await rebuildAsUpgradeDoes();
+    await akmIndex({ stashDir: storage.stashDir });
 
     expect(entry("stash//secrets/skills/token.md")).toBeDefined();
     const after = openIndexDatabase(getDbPath());
@@ -500,7 +496,7 @@ describe("a file whose ref changed where it is", () => {
     const id = entry("stash//secrets/token.md")?.id as number;
     storeVector(id);
 
-    await rebuildAsUpgradeDoes();
+    await akmIndex({ stashDir: storage.stashDir });
 
     expect(entry("stash//secrets/token.md")?.id).toBe(id);
     expect(vectorOf(id)).toBeUndefined();

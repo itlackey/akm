@@ -62,16 +62,13 @@ The steps, in the order `MIGRATION_STEPS` (`src/migrate/steps.ts`) runs them:
 | `proposalRecords` | Proposal records that name files | Read as converted, with one warning (`proposalRowToProposal`, `proposals-repository.ts`) |
 | `bundleCheckouts` | Each git bundle's checkout outside `$DATA/bundles/<name>`: a registry install or lockless mirror in the cache is renamed into place (a rename failure fails that bundle with the OS error), and a read-only snapshot with no `.git` is cloned there (an offline clone fails that bundle until the next apply). An existing `$DATA/bundles/<name>` is never replaced. Then the bundle's git row in `akm.lock` is deleted and the library reindexed; rows of bundles not in config are left alone | The lock row's install root, then the mirror (`gitBundleCheckout`); a read-only snapshot is read but `akm bundle update` skips it, naming `akm migrate apply` |
 | `indexRootTypes` | Root files of akm bundles in a folder named like a type folder, whose `index.db` row an akm before 0.10.261206 filed by that folder name (or, under `workflows`, dropped): the index is rebuilt once with `akm index --full` when any row differs from what the adapter gives the file now. A file with no row is counted only where no other bundle's root contains the bundle: a bundle nested inside another, in a folder named `workflows`, keeps root files an older akm skipped out of the index until `akm index --full` or a change to one of them. | None: an incremental `akm index` keeps the row of a file that did not change |
-| `indexFiling` | An `index.db` that no full build by an akm from 0.10.261214 has written (`index_meta.filing` below `INDEX_FILING`, `src/indexer/index-filing.ts`): it is rebuilt once with `akm index --full` | The rows of unchanged files stay as the older akm filed them; a file that changes is filed as this akm files it |
 | `workflowFiles` | Nothing: it reports the workflow files left in writable bundles | Workflow files, until 0.11 removes workflows |
 | `scheduler` | This installation's per-task OS scheduler rows, moved to the `akm task dispatch` row | Per-task rows keep firing; 0.11 drops them |
 
 `index.db` rows marked `fileless` have no step: `akm index` rewrites them, and
 `akm upgrade` runs it after migrating.
 
-`indexRootTypes` writes no index row either: it finds root files the index holds under an older akm's typing and has `akm index --full` rebuild them. `indexFiling` does the same for an index whose `index_meta.filing` is below this akm's.
-
-The adapter version and the content projection's version in `index_dir_state.index_variant` (`akm@0.10.1+content3`) stay as published while an older akm may share `index.db`, as a harness plugin's bundled akm does: each akm scans every directory another version stamped, in turn, at every index. A release that files unchanged files differently counts `INDEX_FILING` up instead.
+`indexRootTypes` writes no index row either: it finds root files the index holds under an older akm's typing and has `akm index --full` rebuild them.
 
 ## Formats
 

@@ -25,7 +25,6 @@ interface MigrationPlanResult {
   proposalRecords?: { changed: number; message: string };
   bundleCheckouts?: { changed: number; message: string };
   indexRootTypes?: { changed: number; message: string };
-  indexFiling?: { changed: number; message: string };
   scheduler?: { message: string; backupPath?: string; warnings?: string[] };
   taskFilesV5?: {
     filePath: string;
@@ -77,7 +76,6 @@ export function formatMigratePlain(result: unknown): string | null {
   if (plan.proposalRecords && plan.proposalRecords.changed > 0) lines.push(`    ${plan.proposalRecords.message}`);
   if (plan.bundleCheckouts && plan.bundleCheckouts.changed > 0) lines.push(`    ${plan.bundleCheckouts.message}`);
   if (plan.indexRootTypes && plan.indexRootTypes.changed > 0) lines.push(`    ${plan.indexRootTypes.message}`);
-  if (plan.indexFiling && plan.indexFiling.changed > 0) lines.push(`    ${plan.indexFiling.message}`);
   if (plan.scheduler) lines.push(`    ${plan.scheduler.message}`);
   if (plan.scheduler?.backupPath) lines.push(`      descriptors moved to ${plan.scheduler.backupPath}`);
 
