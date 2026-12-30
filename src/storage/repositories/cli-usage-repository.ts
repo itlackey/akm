@@ -30,13 +30,12 @@ export function openUsage(filename: string = usagePath()): Database {
     CREATE TABLE IF NOT EXISTS cli_usage_invocations (id TEXT PRIMARY KEY, ts TEXT NOT NULL, aggregate_key TEXT NOT NULL, data TEXT NOT NULL, duration_ms INTEGER, exit_code INTEGER, category TEXT, asset_type TEXT, signal TEXT);
     CREATE INDEX IF NOT EXISTS cli_usage_invocations_ts ON cli_usage_invocations(ts);
     CREATE TABLE IF NOT EXISTS cli_usage_aggregates (key TEXT PRIMARY KEY, dimensions TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0, cancelled INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, max_duration_ms INTEGER NOT NULL DEFAULT 0, outcomes TEXT NOT NULL DEFAULT '{}');`);
-    db.prepare("INSERT OR IGNORE INTO cli_usage_meta VALUES ('schema', ?)").run(String(USAGE_SCHEMA));
-    const schema = Number(
-      (db.prepare("SELECT value FROM cli_usage_meta WHERE key='schema'").get() as { value: string }).value,
-    );
-    if (schema > USAGE_SCHEMA) throw new Error("Newer usage schema");
-    db.prepare("INSERT OR IGNORE INTO cli_usage_meta VALUES ('instance', ?)").run(randomUUID());
-    db.prepare("INSERT OR IGNORE INTO cli_usage_meta VALUES ('collectionStart', ?)").run(new Date().toISOString());
+    // Written once, when the store is made. OR IGNORE: two commands may make it at the same time.
+    if (["schema", "instance", "collectionStart"].some((key) => readUsageMeta(db, key) === undefined))
+      db.prepare(
+        "INSERT OR IGNORE INTO cli_usage_meta VALUES ('schema', ?), ('instance', ?), ('collectionStart', ?)",
+      ).run(String(USAGE_SCHEMA), randomUUID(), new Date().toISOString());
+    if (Number(readUsageMeta(db, "schema")) > USAGE_SCHEMA) throw new Error("Newer usage schema");
     return db;
   } catch (error) {
     db.close();

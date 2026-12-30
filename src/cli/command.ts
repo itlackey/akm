@@ -8,11 +8,11 @@
  * startup and a command that prints plain text do not load every output format.
  */
 
-import { type ArgsDef, type CommandContext, type CommandDef, defineCommand } from "citty";
+import type { ArgsDef, CommandContext, CommandDef } from "citty";
 import { assertNever } from "../core/assert";
 import { AkmError, type NotFoundErrorCode, UsageError } from "../core/errors";
 import { getParsedInvocation } from "../core/invocation";
-import type { CommandTraits } from "./command-traits";
+import { type CommandTraits, defineCommand } from "./command-traits";
 import { findCittyTopLevelCommandIndex, hasSubcommand } from "./parse-args";
 import { setUsageChildExit, setUsageError, setUsageErrorCode } from "./usage-kinds";
 
@@ -221,7 +221,8 @@ export const GLOBAL_OUTPUT_ARGS = {
  * A command with the args `--help` does not list left out. A hidden arg parses
  * like any other and is simply not advertised, the way `meta.hidden` keeps a
  * command out of the COMMANDS list (it is for a retired spelling that still
- * works, so a scheduled command written for an earlier release keeps running).
+ * works, so a scheduled command written for an earlier release keeps running,
+ * and for what only akm itself passes).
  * An arg that is still the shared {@link GLOBAL_OUTPUT_ARGS} definition is left
  * out too: leaf help points at `akm --help` instead of repeating it. A command's
  * own same-named arg stays.

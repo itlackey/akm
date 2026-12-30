@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { computeDirFingerprint, getCachedDirState } from "../../../src/indexer/passes/dir-staleness";
 import { openIndexDatabase } from "../../../src/storage/repositories/index-connection";
-import { upsertIndexDirState } from "../../../src/storage/repositories/index-meta-repository";
+import { getIndexDirState, upsertIndexDirState } from "../../../src/storage/repositories/index-meta-repository";
 
 const VARIANT = "akm@1";
 const createdTmpDirs: string[] = [];
@@ -40,7 +40,7 @@ function persist(db: ReturnType<typeof openIndexDatabase>, dir: string, files: s
 }
 
 function gate(db: ReturnType<typeof openIndexDatabase>, dir: string, files: string[]) {
-  return getCachedDirState(db, dir, files, Date.now(), VARIANT, computeDirFingerprint(dir, files, VARIANT));
+  return getCachedDirState(getIndexDirState(db, dir), computeDirFingerprint(dir, files, VARIANT));
 }
 
 afterAll(() => {
@@ -117,11 +117,7 @@ describe("getCachedDirState", () => {
   test("identical walked file set and mtime, rowCount > 0 -> unchanged-precheck", () => {
     const { db, dir, files } = seed();
     persist(db, dir, files, 3);
-    expect(gate(db, dir, files)).toEqual({
-      stale: false,
-      reason: { kind: "unchanged-precheck" },
-      persistedRowCount: 3,
-    });
+    expect(gate(db, dir, files)).toEqual({ kind: "unchanged-precheck" });
   });
 
   test("walked file set changed (new file) -> defers (undefined)", () => {
@@ -132,15 +128,15 @@ describe("getCachedDirState", () => {
     expect(gate(db, dir, [...files, extra])).toBeUndefined();
   });
 
-  test("a zero-row row (rowCount 0) -> takes the entries-aware zero-row path", () => {
+  test("a zero-row row (rowCount 0) -> cached as zero-row", () => {
     const { db, dir, files } = seed();
     persist(db, dir, files, 0);
-    expect(gate(db, dir, files)?.reason.kind).toBe("cached-zero-row-state");
+    expect(gate(db, dir, files)?.kind).toBe("cached-zero-row-state");
   });
 
-  test("a pre-#900 row (no rowCount) with no entries -> still cached as zero-row", () => {
+  test("a pre-#900 row (no rowCount) -> scanned once, which records the count", () => {
     const { db, dir, files } = seed();
     persist(db, dir, files);
-    expect(gate(db, dir, files)?.reason.kind).toBe("cached-zero-row-state");
+    expect(gate(db, dir, files)).toBeUndefined();
   });
 });

@@ -24,8 +24,7 @@ import { resolveSourcesForOrigin } from "../registry/origin-resolve";
  *   - entries / FTS: `entries.content_hash` per file plus, per directory, the
  *     walk fingerprint and the stat of each file (`index_dir_state`); the FTS
  *     rows are written in the same transaction as the entries row
- *     (`upsertEntry`). A run that replaced or removed a row then writes the
- *     table once more, for its BM25 totals (`rebuildFtsIfTotalsStale`).
+ *     (`upsertEntry`).
  *   - embeddings: `embeddings.model` per row; a row whose search text changed
  *     is deleted by `upsertEntry`, a row whose model differs from the
  *     configured one is re-embedded by the next pass.
@@ -284,7 +283,7 @@ function finalizeIndex(args: {
   onProgress: (event: IndexProgressEvent) => void;
 }): { tFtsEnd: number } {
   const { db, sources, signal, onProgress } = args;
-  // Rows replaced or removed since its BM25 totals were taken leave them off; recompute them (#1048).
+  // A SQLite before 3.54 leaves replaced and removed rows in the table's BM25 totals; recompute them (#1048).
   const rebuilt = rebuildFtsIfTotalsStale(db);
   onProgress({
     phase: "fts",
@@ -594,9 +593,8 @@ async function akmIndexReal(options: IndexOptions): Promise<IndexResponse> {
     // `--full` folds into `isIncremental`: a full run drains every directory
     // through the same diff-persist path as an incremental one.
     canonicalizeStoredPaths(db);
-    const prevBuiltAt = getMeta(db, "builtAt");
-    const isIncremental = !full && servesLibrary(getMeta(db, "stashDir"), stashDir) && !!prevBuiltAt;
-    const builtAtMs = isIncremental && prevBuiltAt ? new Date(prevBuiltAt).getTime() : 0;
+    const isIncremental =
+      !full && servesLibrary(getMeta(db, "stashDir"), stashDir) && getMeta(db, "builtAt") !== undefined;
     const mode = isIncremental ? "incremental" : "full";
 
     onProgress({
@@ -626,7 +624,7 @@ async function akmIndexReal(options: IndexOptions): Promise<IndexResponse> {
       warnings,
       complete,
       incompleteSources,
-    } = await scanSourceDirs(db, sources, isIncremental, builtAtMs, onProgress, !clean);
+    } = await scanSourceDirs(db, sources, isIncremental, onProgress, !clean);
     // …then write it in one transaction: `item_ref = <bundle>//<conceptId>`
     // plus canonical bundle/adapter provenance.
     // A source that did not resolve this run keeps its last-known-good rows through a library switch.

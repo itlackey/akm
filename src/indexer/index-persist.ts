@@ -26,7 +26,6 @@ import {
   bundleVariantKey,
   deleteIndexDirState,
   deleteMeta,
-  getIndexDirState,
   getMeta,
   setMeta,
   upsertIndexDirState,
@@ -36,7 +35,7 @@ import { reclassifyIndexDbContention } from "./index-db-contention";
 import type { IndexMoves } from "./indexer";
 import { deriveEntryProvenance } from "./installations";
 import { legacyRefMove, rekeyLegacyEntry } from "./legacy-refs";
-import { computeDirFingerprint, inferZeroRowReason } from "./passes/dir-staleness";
+import { inferZeroRowReason } from "./passes/dir-staleness";
 import type { IndexDocument } from "./passes/metadata";
 import {
   type MovePairing,
@@ -229,8 +228,7 @@ export function persistDirRecords(
         );
         continue;
       }
-      const { dirPath, files, fingerprint, stash, skip, persistedRowCount, hashByFile, conceptIdByFile, remove } =
-        record;
+      const { dirPath, fingerprint, stash, skip, sameVariant, hashByFile, conceptIdByFile, remove } = record;
       const unchangedRefs = record.unchangedRefs ?? [];
       if (remove) {
         const removed = deleteEntriesByDirAndBundle(db, dirPath, bundle.bundleId, {
@@ -240,21 +238,8 @@ export function persistDirRecords(
         deleteIndexDirState(db, dirPath);
         continue;
       }
-      if (skip) {
-        // "unchanged" is the post-drain verdict: re-persist so the row carries
-        // row_count and the gate skips this directory before draining next
-        // time. "unchanged-precheck" already matched the stored row.
-        if (reason?.kind === "unchanged" && fingerprint) {
-          upsertIndexDirState(db, {
-            dirPath,
-            ...fingerprint,
-            reason: reason.kind,
-            rowCount: persistedRowCount,
-            indexVariant,
-          });
-        }
-        continue;
-      }
+      // A scanned directory always has its fingerprint.
+      if (skip || !fingerprint) continue;
 
       // Diff-persist: upsert the current file set
       // FIRST (ON CONFLICT preserving `entries.id` so embeddings / utility /
@@ -263,18 +248,6 @@ export function persistDirRecords(
       // `deleteEntriesByDir` truncate-and-reinsert (which discarded ids).
       const keptItemRefs = new Set<string>(unchangedRefs);
       for (const ref of unchangedRefs) scannedRefs.add(ref);
-
-      // Per-file cursor: a file whose stat is unchanged was not read at all
-      // (`unchangedRefs`). One that was read (it was touched, say) but whose
-      // content hash, path and adapter are unchanged since the last drain
-      // under the same adapter variant is already persisted exactly as this
-      // drain would persist it — including any metadata layered onto its row
-      // — so it is neither rewritten nor re-persisted. `--full` re-persists
-      // every entry.
-      const sameVariant =
-        reason?.kind !== "full-rebuild" &&
-        indexVariant !== undefined &&
-        getIndexDirState(db, dirPath)?.indexVariant === indexVariant;
 
       let persistedRows = unchangedRefs.length;
 
@@ -296,6 +269,13 @@ export function persistDirRecords(
           scannedRefs.add(provenance.itemRef);
           persistedRows++;
 
+          // Per-file cursor: a file whose stat is unchanged was not read at all
+          // (`unchangedRefs`). One that was read (it was touched, say) but whose
+          // content hash, path and adapter are unchanged since the last drain
+          // under the same adapter variant is already persisted exactly as this
+          // drain would persist it — including any metadata layered onto its row
+          // — so it is neither rewritten nor re-persisted. `--full` re-persists
+          // every entry.
           const previous = sameVariant ? holder : undefined;
           const moved = movedRefs.has(provenance.itemRef);
           const unchanged =
@@ -328,7 +308,6 @@ export function persistDirRecords(
         deleteEntriesByDirExceptRefs(db, dirPath, bundle.bundleId, keptItemRefs, { cleanupUsageEvents: false }),
       );
 
-      const persistedFingerprint = fingerprint ?? computeDirFingerprint(dirPath, files, indexVariant);
       const persistedReason =
         persistedRows === 0
           ? inferZeroRowReason(stash, reason, warnings, dirPath)
@@ -337,7 +316,7 @@ export function persistDirRecords(
             : (reason?.kind ?? "updated");
       upsertIndexDirState(db, {
         dirPath,
-        ...persistedFingerprint,
+        ...fingerprint,
         reason: persistedReason,
         rowCount: persistedRows,
         indexVariant,
