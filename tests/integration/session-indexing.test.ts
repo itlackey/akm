@@ -170,6 +170,7 @@ describe("session source access instructions", () => {
     expect(access).toContain("SQLite");
     expect(access).toContain("message AS m");
     expect(access).toContain("part AS p");
+    expect(access).toContain("LEFT JOIN session_part AS p ON p.message_id = m.id");
     expect(access).toContain(JSON.stringify(sessionId));
     expect(access).not.toContain("cat ");
     expect(access).not.toContain("jq");

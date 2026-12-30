@@ -162,9 +162,10 @@ export function buildSessionAccessInstructions(harness: string, logPath: string,
   if (harness === "opencode") {
     return [
       `Open the SQLite database at ${JSON.stringify(logPath)} in read-only mode.`,
-      "If it has a session_v2 table (OpenCode 2), query: SELECT type, data FROM session_message WHERE session_id = ? ORDER BY seq;",
+      "If it has a session_part table (OpenCode 2), query: SELECT m.type, m.data, p.data FROM session_message AS m LEFT JOIN session_part AS p ON p.message_id = m.id WHERE m.session_id = ? ORDER BY m.seq, p.ordinal; a reply's content is its parts, then any content in its own data;",
+      "otherwise, if it has a session_v2 table (OpenCode 2), query: SELECT type, data FROM session_message WHERE session_id = ? ORDER BY seq;",
       "otherwise (OpenCode 1), query: SELECT m.data, p.data FROM message AS m JOIN part AS p ON p.message_id = m.id WHERE m.session_id = ? AND p.session_id = ? ORDER BY m.time_created, p.time_created;",
-      `Bind the session parameters (one in the first query, both in the second) to ${JSON.stringify(sessionId)}.`,
+      `Bind the session parameters (both in the last query, one in the others) to ${JSON.stringify(sessionId)}.`,
     ].join("\n");
   }
   return `Read with: cat ${logPath}`;

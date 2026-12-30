@@ -8,7 +8,10 @@
  * and resume its suspended sessions); it reads the rows as they are.
  *
  * A message row is `(id, type, data)`; OpenCode decodes it as `{ ...data, id, type }`,
- * which is rebuilt here. Only top-level sessions are read, and akm's own
+ * which is rebuilt here. Since 2.3 OpenCode writes an assistant message's content to
+ * `session_part`, a row per part, and leaves older messages as they were, so one session
+ * can hold both; a message with both is its parts, then its inline content, as OpenCode
+ * reads it. Only top-level sessions are read, and akm's own
  * model-work sessions are left out: OpenCode 2 stores the agent a session ran as,
  * and akm runs model work as one agent (`./agent-builder.ts`).
  *
@@ -202,7 +205,50 @@ export function v2SessionFailure(db: Database, sessionId: string): string | unde
   return typeof row?.message === "string" && row.message.trim() !== "" ? row.message : undefined;
 }
 
-/** One session's events, from its messages in order. Throws when the session is not in the file. */
+/** A message row, once per part it has in `session_part`. */
+interface V2MessageRow {
+  id: string;
+  type: string;
+  data: string;
+  part: string | null;
+}
+
+/** One session's messages in order, each assistant message with its content. */
+function v2Messages(db: Database, sessionId: string): Record<string, unknown>[] {
+  const hasParts = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_part'").get();
+  // One statement, so a live database cannot move content into parts between two reads.
+  const rows = db
+    .prepare<V2MessageRow>(
+      hasParts
+        ? "SELECT m.id, m.type, m.data, p.data AS part FROM session_message AS m LEFT JOIN session_part AS p ON p.message_id = m.id WHERE m.session_id = ? ORDER BY m.seq, p.ordinal"
+        : "SELECT id, type, data, NULL AS part FROM session_message WHERE session_id = ? ORDER BY seq",
+    )
+    .all(sessionId);
+  const parts = new Map<string, unknown[]>();
+  for (const { id, part } of rows) {
+    const list = parts.get(id) ?? [];
+    if (part !== null) list.push(tryParseJson(part));
+    parts.set(id, list);
+  }
+  return rows
+    .filter((row, i) => row.id !== rows[i - 1]?.id)
+    .map(({ id, type, data }) => {
+      const message = { ...asRecord(tryParseJson(data)), id, type } as Record<string, unknown>;
+      if (type !== "assistant") return message;
+      const inline = Array.isArray(message.content) ? message.content : [];
+      return { ...message, content: [...(parts.get(id) ?? []), ...inline] };
+    });
+}
+
+/** Whether the model answered in this session but every answer reads empty: the content is stored somewhere else. */
+function repliesUnreadable(messages: readonly Record<string, unknown>[]): boolean {
+  const answered = messages.filter(
+    (message) => message.type === "assistant" && (asNumber(asObject(message.tokens)?.output) ?? 0) > 0,
+  );
+  return answered.length > 0 && answered.every((message) => (message.content as unknown[]).length === 0);
+}
+
+/** One session's events, from its messages in order. Throws when the session is not in the file or its replies cannot be read. */
 export function readV2Session(db: Database, harness: string, sessionId: string, filePath: string): OpenCodeSessionRead {
   const row = db
     .prepare<Omit<V2SessionRow, "id">>(
@@ -210,11 +256,10 @@ export function readV2Session(db: Database, harness: string, sessionId: string, 
     )
     .get(sessionId);
   if (!row) throw new Error(`session ${sessionId} is not in the file`);
-  const messages = db
-    .prepare<{ id: string; type: string; data: string }>(
-      "SELECT id, type, data FROM session_message WHERE session_id = ? ORDER BY seq ASC",
-    )
-    .all(sessionId)
-    .map((message) => ({ ...asRecord(tryParseJson(message.data)), id: message.id, type: message.type }));
+  const messages = v2Messages(db, sessionId);
+  if (repliesUnreadable(messages))
+    throw new Error(
+      `session ${sessionId} has replies with no content; akm does not support how this OpenCode version stores them`,
+    );
   return { meta: toMeta(row, sessionId), ...opencodeMessageEvents(messages, harness, sessionId, filePath) };
 }

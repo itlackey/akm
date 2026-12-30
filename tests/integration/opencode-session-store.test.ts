@@ -318,6 +318,91 @@ describe.skipIf(unavailable !== undefined)("OpenCode 2 store (read with SQLite a
   });
 });
 
+/** The session tables as OpenCode 2.3 and later has them: an assistant message's content is in `session_part` rows. */
+const V2_DDL = `
+  CREATE TABLE session_v2 (id TEXT, parent_id TEXT, title TEXT, directory TEXT, agent TEXT, time_created INTEGER, time_updated INTEGER);
+  CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, data TEXT);
+`;
+const PART_DDL = `
+  CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+`;
+
+describe("OpenCode 2 assistant content by where it is stored", () => {
+  const text = (value: string) => ({ type: "text", text: value });
+  const shell = {
+    type: "tool",
+    id: "call_1",
+    name: "shell",
+    state: { status: "completed", input: { command: "echo HI" }, content: [text("HI")] },
+    time: { created: 5, completed: 6 },
+  };
+  /** One session of a user message and the given assistant messages, each with inline content and part rows. */
+  const store = (ddl: string, replies: { inline: unknown[]; parts?: unknown[] }[]): string => {
+    const base = makeBase();
+    build(base, ddl, (db) => {
+      db.prepare("INSERT INTO session_v2 VALUES ('ses_1', NULL, 't', '/w', 'build', 1, 9)").run();
+      const message = db.prepare("INSERT INTO session_message VALUES (?, 'ses_1', ?, ?, ?)");
+      message.run("msg_0", "user", 0, JSON.stringify({ text: "go", time: { created: 1 } }));
+      replies.forEach(({ inline, parts = [] }, i) => {
+        const id = `msg_${i + 1}`;
+        const data = { content: inline, time: { created: 2, completed: 3 }, tokens: { output: 5 } };
+        message.run(id, "assistant", i + 1, JSON.stringify(data));
+        // Last part first, so the order read back is the ordinal's and not the insertion's.
+        for (const [ordinal, part] of [...parts.entries()].reverse())
+          db.prepare("INSERT INTO session_part VALUES (?, 'ses_1', ?, ?, NULL, 1, 1, ?)").run(
+            id,
+            ordinal,
+            (part as { type: string }).type,
+            JSON.stringify(part),
+          );
+      });
+    });
+    return base;
+  };
+  const read = async (base: string) => {
+    const data = await new OpenCodeProvider().readSession({
+      harness: "opencode",
+      sessionId: "ses_1",
+      filePath: path.join(base, "opencode.db"),
+    } as never);
+    return data.events.map((e) => [e.role, e.text]);
+  };
+
+  test("inline content, part rows and both in one session read alike", async () => {
+    const reply = [
+      ["assistant", "Running."],
+      ["assistant", "[tool:shell] echo HI"],
+      ["tool", "[tool_result] HI"],
+    ];
+    const content = [text("Running."), shell];
+    // 2.2 and earlier have no parts; an upgrade leaves the old messages inline and writes new ones as parts.
+    expect(await read(store(V2_DDL, [{ inline: content }]))).toEqual([["user", "go"], ...reply]);
+    expect(await read(store(V2_DDL + PART_DDL, [{ inline: content }, { inline: [], parts: content }]))).toEqual([
+      ["user", "go"],
+      ...reply,
+      ...reply,
+    ]);
+  });
+
+  test("a message with both reads its parts, then its inline content", async () => {
+    const base = store(V2_DDL + PART_DDL, [{ inline: [text("later")], parts: [text("first"), text("second")] }]);
+    expect(await read(base)).toEqual([
+      ["user", "go"],
+      ["assistant", "first\nsecond\nlater"],
+    ]);
+  });
+
+  test("replies that used output tokens and all read empty fail the read, and one empty reply does not", async () => {
+    await expect(read(store(V2_DDL + PART_DDL, [{ inline: [] }, { inline: [] }]))).rejects.toThrow(
+      "akm does not support how this OpenCode version stores them",
+    );
+    expect(await read(store(V2_DDL + PART_DDL, [{ inline: [] }, { inline: [text("answer")] }]))).toEqual([
+      ["user", "go"],
+      ["assistant", "answer"],
+    ]);
+  });
+});
+
 describe("missing versus incompatible history", () => {
   test("no database file is silently empty", async () => {
     expect(await new OpenCodeProvider().listSessions({ location: makeBase() })).toEqual([]);
