@@ -106,7 +106,8 @@ function attempt<T>(run: () => T): { value: T } | { value: null; error: { code: 
 
 /**
  * Everything a page needs to open one document, by its ref or its place in a bundle: the asset as `/api/asset` gives it
- * (null: the file is no asset), the file as `/api/desktop/file` gives it, and its properties as
+ * (null: the file is no asset), the file's entry as
+ * its folder lists it (null: there is none), the file as `/api/desktop/file` gives it, and its properties as
  * `/api/documents/frontmatter` gives them. A file that is no asset comes with why akm could not read it as one
  * (`unreadable`), when that is so. An env file or a secret is its redacted asset and nothing else. The file's
  * text is what it holds; the rest is scrubbed as every akm answer is.
@@ -117,16 +118,18 @@ export async function readDocument(query: Selector) {
   const ref = query.ref?.trim() || place?.assets[0]?.ref;
   const shown = ref ? await assets.show({ ref }) : null;
   const asset = scrubUrlCredentials(shown) as typeof shown;
-  if (shown?.redacted) return { asset, file: null, properties: null };
+  const entry = scrubUrlCredentials(place) as typeof place;
+  if (shown?.redacted) return { asset, entry, file: null, properties: null };
   const file = attempt(() =>
     contentOf(select(shown ? fileOf(shown, ref!) : { ...query, actions: place?.actions }, "read")),
   );
-  if (file.value === null) return { asset, file: null, fileError: file.error, properties: null };
+  if (file.value === null) return { asset, entry, file: null, fileError: file.error, properties: null };
   const { bundle, file: at, content } = file.value;
   const properties = attempt(() => documents.frontmatter({ bundle, path: at, content }));
   const checked = shown ? null : await documents.check({ bundle, path: at, content }).catch(() => null);
   return {
     asset,
+    entry,
     file: file.value,
     properties: scrubUrlCredentials(properties.value) as typeof properties.value,
     ...(properties.value === null ? { propertiesError: properties.error.message } : {}),
@@ -155,7 +158,9 @@ export async function saveFile(body: unknown) {
       "ASSET_CONTENT_CHANGED",
     );
   const next = Buffer.from(value.content);
-  if (live.equals(next)) return { ref: chosen.ref, unchanged: true, revision: value.revision };
+  /** What the index now reads from the file: the asset it was, another one, or none. */
+  const refs = () => entryAt(chosen.bundle, chosen.file).assets.map(({ ref }) => ref);
+  if (live.equals(next)) return { ref: chosen.ref, refs: refs(), unchanged: true, revision: value.revision };
   const temporary = path.join(path.dirname(chosen.real), `.${path.basename(chosen.real)}.${randomUUID()}.tmp`);
   const mode = fs.statSync(chosen.real).mode & 0o777;
   try {
@@ -170,6 +175,7 @@ export async function saveFile(body: unknown) {
   const indexed = await indexFiles(chosen.bundle, [chosen.indexable]);
   return {
     ref: chosen.ref,
+    refs: refs(),
     bundle: chosen.bundle,
     file: chosen.file,
     unchanged: false,

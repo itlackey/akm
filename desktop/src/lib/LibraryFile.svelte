@@ -6,37 +6,38 @@
 
 <script lang="ts">
   import { page } from "$app/state";
-  import { api, appHref, appPath, type PostResult } from "./client";
+  import { appHref, appPath, type PostResult, type StateResult } from "./client";
   import { explain } from "./messages";
-  import type { DocumentAnswer } from "./library-load";
+  import { type DocumentAnswer, whyLost } from "./library-load";
   import { headerFacts } from "./library-model";
   import LibraryEditor from "./LibraryEditor.svelte";
   import Markdown from "./Markdown.svelte";
   import AssetHeader from "./ui/AssetHeader.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Unread from "./ui/Unread.svelte";
   import Notice from "./ui/Notice.svelte";
   import Properties from "./Properties.svelte";
   import { navigate } from "./navigation";
   let {
     answer,
+    read,
     bundle,
     file,
     onSaved,
   }: {
     /** The file as it is on disk, and akm's reading of it. */
     answer: DocumentAnswer;
+    /** What of it is shown: while it is written in, that outlasts the file. */
+    read: StateResult<"/desktop/document">;
     bundle: string;
     file: string;
     /** The file was saved. `became` is there when akm now reads an asset from it. */
     onSaved: (at: { bundle: string; file: string }, unchanged: boolean, became?: { ref: string | null }) => void;
   } = $props();
-  const read = $derived(answer.current);
-  const source = $derived(read?.file ?? null);
+  const source = $derived(read.file);
   /** Why there is no file to show. */
-  const refusal = $derived(read && !read.file ? read.fileError?.message : "");
-  const properties = $derived(read?.properties ?? null);
-  const propertiesFailure = $derived((read && "propertiesError" in read && read.propertiesError) || "");
+  const refusal = $derived(read.file ? "" : read.fileError?.message);
+  const properties = $derived(read.properties);
+  const propertiesFailure = $derived(("propertiesError" in read && read.propertiesError) || "");
   const name = $derived(file.split("/").at(-1) ?? file);
   /** The file is written in where it is read. */
   const editing = $derived(page.url.searchParams.get("view") === "edit" && !!source?.actions.edit.allowed);
@@ -44,7 +45,7 @@
   const known = $derived(facts.rest.filter((entry) => !entry.automatic));
   const hasRail = $derived(!!source && known.length > 0 && !properties?.error);
   /** Why search does not find this file. */
-  const refused = $derived(read && "unreadable" in read ? read.unreadable : undefined);
+  const refused = $derived("unreadable" in read ? read.unreadable : undefined);
   /** This file's address, to read or to edit. */
   function viewHref(edit: boolean) {
     const query = new URLSearchParams(page.url.search);
@@ -53,7 +54,7 @@
     return `${appPath(page.url.pathname)}?${query}`;
   }
   async function saved(result: PostResult<"/desktop/file/save">) {
-    const found = (await api("/desktop/document", { bundle, file })).asset?.durableRef ?? null;
+    const [found] = result.refs;
     if (!found) await answer.refresh();
     if (result.warnings?.length) return;
     if (!found) await navigate(viewHref(false), true);
@@ -84,6 +85,7 @@
 {#if editing && source}<LibraryEditor
     opened={source}
     front={properties}
+    lost={whyLost(answer)}
     href={appHref(viewHref(false))}
     {header}
     onSaved={saved}
@@ -118,7 +120,7 @@
               bodyStart={properties.bodyStart}
               ref={source.ref ?? ""}
             />{:else}<pre class="code">{source.content}</pre>{/if}
-        {:else if !read}<Unread {answer} title="The file could not load" label="Opening the file…" rows={8} />{/if}
+        {/if}
       </div>
     </div>
   </div>{/if}

@@ -7,12 +7,9 @@ import { appHref } from "../../../../lib/client";
 import { askView, toFile } from "../../../../lib/library-load";
 import type { PageLoad } from "./$types";
 
-export const load: PageLoad = async ({ url, parent, depends }) => {
+export const load: PageLoad = async ({ url, parent }) => {
   const query = url.searchParams;
   if (!query.get("ref")) redirect(307, appHref("/library/search"));
-  if (query.get("view") === "files") {
-    const { document } = await parent();
-    if (document) await toFile(document, query, depends);
-  }
+  if (query.get("view") === "files") await toFile(query);
   return { view: await askView(query, async () => (await parent()).document) };
 };

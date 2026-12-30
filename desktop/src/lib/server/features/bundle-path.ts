@@ -14,6 +14,10 @@ export interface ListedEntry {
   path: string;
   kind: "directory" | "file" | "other";
   assets: Array<{ ref: string; type: string }>;
+  /** An env file or a secret. */
+  protected: boolean;
+  /** Why akm cannot open it: a link that leads nowhere, or out of the bundle. */
+  unavailable?: string;
   actions: Record<Action, Verdict>;
 }
 export interface Folder {

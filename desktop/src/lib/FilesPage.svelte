@@ -15,7 +15,7 @@
   import LibraryFile from "./LibraryFile.svelte";
   import LibraryFiles from "./LibraryFiles.svelte";
   import { type FileListing, type FileLocation, filesHref, parentPath, type Uncommitted } from "./library-files-model";
-  import type { AssetViewAnswers, DocumentAnswer } from "./library-load";
+  import { type AssetViewAnswers, type DocumentAnswer, heldOpen } from "./library-load";
   import { searchHref } from "./library-model";
   import { navigate } from "./navigation";
   import { ownPage } from "./page-title";
@@ -31,17 +31,14 @@
     document,
     improve,
     view,
-    source,
   }: {
     query: ReadonlyURLSearchParams;
     listing?: Answer<FileListing>;
     git?: Answer<Uncommitted>;
-    /** The open asset, and what its view shows. */
+    /** The open asset or file, and what the view of an asset shows. */
     document?: DocumentAnswer;
     improve?: Answer<StateResult<"/asset/improve">>;
     view?: AssetViewAnswers;
-    /** The open file, when it is no asset. */
-    source?: DocumentAnswer;
   } = $props();
   const bundle = $derived(query.get("bundle") ?? "");
   const path = $derived(query.get("path") ?? "");
@@ -50,7 +47,12 @@
   const editing = $derived(query.get("view") === "edit");
   const readingHref = $derived(ownPage(query.get("readingFrom")));
   const reviewHref = $derived(ownPage(query.get("reviewFrom")));
-  const entry = $derived(listing?.current?.entries.find((one) => one.path === file));
+  /** The open file, when the address names no asset. */
+  const source = $derived(ref ? undefined : document);
+  const held = heldOpen();
+  const read = $derived(held(`${bundle}:${file}`, editing, source?.current));
+  /** The file as its folder lists it, which came with it: the folder itself may have been read before the file was there. */
+  const entry = $derived(read?.entry);
   const missing = $derived(isGone(listing?.error));
   const place = (location: FileLocation) => filesHref(location, readingHref, reviewHref);
 
@@ -88,22 +90,16 @@
           onCompare={compare}
           onSaved={saved}
         />{/if}
-    {:else if listing?.error && !missing && !listing.current}<ErrorBlock
-        title="The folder could not load"
-        error={listing.error}
-        retry={() => listing.refresh()}
-      />
-      <a href={appHref(place({ bundle, path }))}>Back to folder</a>
-    {:else if listing && !listing.current && !missing}<Unread
-        answer={listing}
-        title="The folder could not load"
+    {:else if source && !read}<Unread
+        answer={source}
+        title="The file could not load"
         label="Opening the file…"
         rows={8}
       />
     {:else if entry?.protected}{#key bundle + ":" + file}<SensitiveAsset {bundle} {file} />{/key}
     {:else if entry?.unavailable}<PageHeader level={2} title={entry.name} />
       <p class="notice">{entry.unavailable}</p>
-    {:else if entry && entry.assets.length > 1}<PageHeader level={2} title={entry.name}
+    {:else if entry && entry.assets.length > 1 && !editing}<PageHeader level={2} title={entry.name}
         >{plural(entry.assets.length, "asset")} in this file</PageHeader
       >
       <ul class="asset-choices">
@@ -111,8 +107,9 @@
             <a href={appHref(place({ bundle, path, file, ref: choice, open: true }))}>{choice}</a>
           </li>{/each}
       </ul>
-    {:else if entry && source}{#key bundle + ":" + file}<LibraryFile
+    {:else if entry && read && source}{#key bundle + ":" + file}<LibraryFile
           answer={source}
+          {read}
           {bundle}
           {file}
           onSaved={saved}

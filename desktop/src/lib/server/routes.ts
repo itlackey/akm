@@ -308,8 +308,9 @@ export const routes = [
   get("/api/workflows/run", (query) => activity.workflowRun({ id: text(query, "id") })),
   get("/api/events", (query) => activity.events({ since: text(query, "since"), until: text(query, "until") })),
   get("/api/graph", (query) => assets.graph({ links: query.get("links") !== "false" })),
-  get("/api/search", (query) =>
-    assets.search({
+  get("/api/search", async (query) => {
+    // How long the search took is another number each time: without it, an answer that finds the same is the same.
+    const { timing: _, ...found } = await assets.search({
       q: text(query, "q"),
       type: query.get("type") || undefined,
       bundle: query.get("bundle") || undefined,
@@ -317,8 +318,9 @@ export const routes = [
       project: query.get("project") || undefined,
       scope: Object.fromEntries(["user", "agent", "run", "channel"].map((key) => [key, text(query, `scope_${key}`)])),
       limit: count(query, "limit"),
-    }),
-  ),
+    });
+    return found;
+  }),
   get("/api/rules/choices", (query) => assets.ruleChoices({ project: text(query, "project") })),
   get("/api/projects/overview", (query) => assets.projectOverview({ project: text(query, "project") })),
   get("/api/search/misses", (query) => assets.searchMisses({ since: text(query, "since") })),

@@ -186,8 +186,6 @@
       void revealLocation(moved);
     });
   });
-  // The other open folders were read when the tree was last shown.
-  if (left.location) void tree.refresh(untrack(() => folder));
   $effect(() => {
     const entry = awaited;
     if (!entry || !entryOf(entry)) return;
@@ -556,9 +554,7 @@
       />
       {#if !names.length}<p class="muted small">No enabled bundles.</p>{/if}
     </div>
-    <label class="hidden-files"
-      ><input type="checkbox" bind:checked={tree.showHidden} onchange={() => tree.refresh()} /> Show hidden files</label
-    >
+    <label class="hidden-files"><input type="checkbox" bind:checked={tree.showHidden} /> Show hidden files</label>
   </aside>
   <div class="files-main">
     <div class="files-location">

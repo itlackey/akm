@@ -25,6 +25,7 @@
     ref = "",
     opened,
     front,
+    lost,
     href,
     header,
     onSaved,
@@ -34,6 +35,8 @@
     /** The file as the page has read it, and akm's reading of its properties. */
     opened: Source;
     front: FrontmatterRead | null;
+    /** Why the page can no longer read the file. */
+    lost: unknown;
     /** The page, to read. */
     href: string;
     header: Snippet;
@@ -109,6 +112,24 @@
   const theme = $derived(
     workspace.theme === "dark" || (workspace.theme !== "light" && systemDark.current) ? "dark" : "light",
   );
+  // The page read the file again, and it has changed: an editor nobody has typed in has the text it has now. With
+  // something typed both are kept, to compare.
+  $effect.pre(() => {
+    const now = opened,
+      read = front;
+    untrack(() => {
+      if (busy) return;
+      const changed = now.revision !== source.revision;
+      if (retained) latest = changed ? now : null;
+      if (retained || !changed) return;
+      source = now;
+      readFrom = draft = now.content.replace(/\r\n?/g, "\n");
+      properties = read;
+      discards++;
+      countLead();
+      void analyze();
+    });
+  });
   const key = () => draftKey(ref ? { ref } : { file: { bundle: source.bundle ?? "", path: source.file ?? "" } });
   function persist() {
     retained = true;
@@ -361,6 +382,7 @@
     <div class="document-head">
       {@render header()}
       <div class="messages" tabindex="-1" bind:this={messages}>
+        {#if lost}<ErrorBlock title="This file could not be read again. Your text is still here." error={lost} />{/if}
         {#if failure}<ErrorBlock
             title={pending.size
               ? "This property could not be set. The draft is kept."

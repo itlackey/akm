@@ -76,7 +76,13 @@ test("one read opens a document: its asset, its file and its properties, as thei
         await app.call("/api/documents/frontmatter", { bundle: file.bundle, path: file.file, content: file.content }),
       ),
     );
-    assert.deepEqual(value(await open({ bundle: file.bundle, file: file.file })), document, "by its place");
+    const folder = value(await app.call("/api/bundles/files?bundle=personal&path=knowledge"));
+    const entry = folder.entries.find((one) => one.path === file.file);
+    assert.deepEqual(
+      value(await open({ bundle: file.bundle, file: file.file })),
+      { ...document, entry },
+      "by its place, as its folder lists it",
+    );
   }
   const remote = value(await open({ ref: "personal//knowledge/remote" }));
   assert.match(remote.file.content, /user:synthetic@/, "the file's text is what it holds");
@@ -97,12 +103,18 @@ test("one read opens a document: its asset, its file and its properties, as thei
     assert.deepEqual([secret.file, secret.properties], [null, null]);
     assert.doesNotMatch(JSON.stringify(secret), /synthetic/);
   }
+  // One that akm has not indexed yet is protected all the same.
+  await fs.writeFile(path.join(app.root, "personal/env/new.env"), "TOKEN=synthetic\n");
+  const unindexed = value(await open({ bundle: "personal", file: "env/new.env" }));
+  assert.equal(unindexed.entry.protected, true);
+  assert.equal(unindexed.file, null);
+  assert.doesNotMatch(JSON.stringify(unindexed), /synthetic/);
   const binary = value(await open({ bundle: "personal", file: "knowledge/picture.md" }));
   assert.deepEqual([binary.file, binary.properties], [null, null]);
   assert.equal(binary.fileError.message, "This is not a text file.");
   for (const file of ["knowledge/missing.md", "../shared/knowledge/shared-backup.md"]) {
     const refused = value(await open({ bundle: "personal", file }));
-    assert.deepEqual([refused.asset, refused.file], [null, null], file);
+    assert.deepEqual([refused.asset, refused.entry, refused.file], [null, null, null], file);
     assert.ok(refused.fileError.message, file);
   }
   assert.equal((await open({ ref: "personal//knowledge/missing" })).status, 404);

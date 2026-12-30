@@ -5,7 +5,6 @@
 // What the Library's pages ask akm for, from their addresses. A page's `load` names what it cannot open without.
 
 import { redirect } from "@sveltejs/kit";
-import { invalidate } from "$app/navigation";
 import { type Answer, ask, shown } from "./answers.svelte";
 import { api, appHref, type StateResult } from "./client";
 import { filesHref } from "./library-files-model";
@@ -21,6 +20,27 @@ export interface AssetViewAnswers {
   links?: Answer<StateResult<"/asset/links">>;
   related?: Answer<StateResult<"/asset/related">>;
   history?: Answer<StateResult<"/asset/history">>;
+}
+
+type DocumentRead = StateResult<"/desktop/document">;
+/**
+ * What a page shows of the document at an address: akm's last answer. While the person writes in it, that is the last
+ * one there was something to write in: the page moves on when the address does, not when the file is gone. A protected
+ * file has its editor on its page, so that one always stays.
+ */
+export function heldOpen() {
+  let held: { address: string; read: DocumentRead } | undefined;
+  return (address: string, writing: boolean, read: DocumentRead | undefined) => {
+    const isProtected = (one?: DocumentRead) => !!(one?.asset?.redacted || one?.entry?.protected);
+    if (read && (isProtected(read) || (writing && read.file?.actions.edit.allowed))) held = { address, read };
+    else if (held?.address !== address || !(writing || isProtected(held.read))) held = undefined;
+    return held?.read ?? read;
+  };
+}
+/** Why the file that is being written in cannot be read or written any more; null while it can. */
+export function whyLost({ current: now, error }: DocumentAnswer): unknown {
+  const edit = now?.file?.actions.edit;
+  return error ?? now?.fileError?.message ?? (edit && !edit.allowed ? edit.reason : null);
 }
 
 export const similarTo = (ref: string, scope: string) => ask("/asset/related", { ref, scope });
@@ -57,10 +77,9 @@ export async function openFolder(bundle: string, path: string) {
   await shown(...way);
   return way[0];
 }
-/** What git says of a bundle: it stands beside the folders, and does not hold them up. */
+/** What git says of a bundle. Whether it is in Git is in the list of bundles, which no page opens without. */
 export async function openGit(bundle: string) {
-  // Whether a bundle is in Git is in the list of bundles, which the shell reads as it starts.
-  await shown({ shown: bundlesRead });
+  await bundlesRead();
   return gitOf(bundle);
 }
 
@@ -70,24 +89,15 @@ export async function firstBundle(): Promise<string> {
   return workspace.defaultWriteTarget || (workspace.bundles.find((bundle) => bundle.enabled)?.name ?? "");
 }
 
-/** What an address that only names an asset for Files waits for, by `invalidate`. */
-const PLACE = "library:place";
 /** Sends an address that only names an asset on to its file, in Files. It returns for an asset with no file there. */
-export async function toFile(
-  document: DocumentAnswer,
-  query: Query,
-  depends: (dependency: `${string}:${string}`) => void,
-) {
-  depends(PLACE);
-  await shown(document);
-  const asset = document.current?.asset;
-  if (!asset) {
-    if (!document.error) void document.shown().then(() => invalidate(PLACE));
-    return;
-  }
+export async function toFile(query: Query) {
   const ref = query.get("ref") ?? "";
-  const at = asset.redacted ? await protectedPlace(ref) : asset.location;
-  if (!at) return;
+  const document = ask("/desktop/document", { ref });
+  // Where its file is now, not where it was when it was last read.
+  await document.revisit();
+  const asset = document.error ? undefined : document.current?.asset;
+  const at = asset?.redacted ? await protectedPlace(ref) : asset?.location;
+  if (!asset || !at) return;
   const from = query.get("returnTo") ?? "";
   const reviewing = from.startsWith("/review");
   const reading = /^\/library\/(search|asset)/.test(from) ? from : ownPage(query.get("readingFrom"));
