@@ -45,11 +45,18 @@ export interface CommandTraits {
   readonly positionalFlag?: string;
 }
 
-/** citty's `defineCommand`, accepting the traits of a command declared inline. */
+/**
+ * citty's `defineCommand`, accepting the traits of a command declared inline. citty takes any name `in` the
+ * subcommands for one of them, so they get no prototype: `toString` and `constructor` are not commands.
+ */
 export function defineCommand<const T extends ArgsDef = ArgsDef>(
   definition: CommandDef<T> & CommandTraits,
 ): CommandDef<T> {
-  return cittyDefineCommand(definition);
+  if (definition.subCommands === undefined) return cittyDefineCommand(definition);
+  return cittyDefineCommand({
+    ...definition,
+    subCommands: Object.assign(Object.create(null), definition.subCommands),
+  });
 }
 
 /** A command with its traits added: for a mount of a definition that is shared. */
