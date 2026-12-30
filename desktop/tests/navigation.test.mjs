@@ -275,7 +275,9 @@ test("the sidebar names the version, which leads to Software", { timeout: 60000 
   await expect(page).toHaveURL(/\/settings\/software$/);
 });
 
-test("a view that is opened again shows a change that was made elsewhere since", { timeout: 60000 }, async (t) => {
+test("a view that is opened again, or whose window is, shows a change that was made elsewhere since", {
+  timeout: 60000,
+}, async (t) => {
   const server = await launchFixture({ configureFixture: projectsAndConnections });
   t.after(() => server.stop());
   const browser = await chromium.launch();
@@ -288,14 +290,19 @@ test("a view that is opened again shows a change that was made elsewhere since",
   await section("Settings").click();
   await expect(page.locator("#configured-bundles")).toBeVisible();
 
+  let name = "handbook";
   await page.route("**/api/config", async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, body: (await response.text()).replaceAll("docs", "handbook") });
+    await route.fulfill({ response, body: (await response.text()).replaceAll("docs", name) });
   });
   await section("Projects").hover();
   await section("Projects").click();
   await expect(row("handbook")).toBeVisible();
   await expect(row("docs")).toHaveCount(0);
+
+  name = "manual";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(row("manual")).toBeVisible();
 });
 
 test("a page that is opened again joins the read it began, and counting the visit is no reason to read again", {

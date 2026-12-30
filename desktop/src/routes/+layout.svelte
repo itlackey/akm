@@ -239,7 +239,8 @@
     content="light dark"
   /></svelte:head
 >
-<svelte:window onkeydown={shortcuts} onbeforeunload={unload} />
+<!-- akm is used from other windows too: the open page is read again, behind what it shows, for whoever comes back. -->
+<svelte:window onkeydown={shortcuts} onbeforeunload={unload} onfocus={() => void invalidateAll()} />
 <a
   href="#main"
   class="skip-link"
