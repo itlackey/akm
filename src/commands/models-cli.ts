@@ -60,7 +60,7 @@ async function availableModels(name: string, connection: ConnectionConfig, probe
   return [];
 }
 
-/** Probing is the default, so only the opt-out is declared; citty parses `--no-probe` as `probe: false` (see `setup`'s flag in `cli.ts`). */
+/** Probing is the default, so only the opt-out is declared; citty parses `--no-probe` as `probe: false` (see `setup`'s flag in `setup-cli.ts`). */
 const PROBE_ARG = {
   "no-probe": {
     type: "boolean",

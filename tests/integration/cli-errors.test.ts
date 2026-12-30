@@ -4,12 +4,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { main } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import { GLOBAL_OUTPUT_ARGS } from "../../src/cli/shared";
 import { adapterIds } from "../../src/core/adapter/registry";
 import { ConfigError, NotFoundError, UsageError } from "../../src/core/errors";
 import { MIGRATION_FLOOR } from "../../src/core/migration-floor";
 import { runCliCapture } from "../_helpers/cli";
 import { makeSandboxDir, makeStashDir, type SandboxedDir, withEnv } from "../_helpers/sandbox";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 // Helpers.
 //

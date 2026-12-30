@@ -28,6 +28,7 @@ import { resolveWriteTarget } from "../../core/write-source";
 import { runJudge } from "../../judges/registry";
 import { getOutputMode } from "../../output/context";
 import { deliverRendered } from "../../output/stdout";
+import { formatUsageReportTable } from "../../output/text/improve-report";
 import { readStdin } from "../../runtime";
 import { akmImprove, buildLockSkippedResult, IMPROVE_TARGET_FLAG, resolveImproveReadSource } from "./improve";
 import { runImproveReportQuery } from "./improve-report";
@@ -39,7 +40,6 @@ import {
 } from "./improve-result-file";
 import { runImproveSession } from "./improve-session";
 import { type ResolvedImprovePlan, resolveImprovePlan } from "./improve-strategies";
-import { formatUsageReportTable } from "./improve-usage-report";
 import { renderReflectPromptPreview } from "./reflect";
 import { noVerdict } from "./stage";
 

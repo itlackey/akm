@@ -16,7 +16,6 @@ import { resolveWritable } from "../../core/write-source";
 import { lockContentRootFor } from "../../integrations/lockfile";
 import { resolveEntryContent } from "../../sources/providers/entry-content";
 import { createWebsiteProvider, type WebsiteSourceProvider } from "../../sources/providers/website";
-import { ensureWebsiteMirror } from "../../sources/snapshot-fetchers/website-ingest";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -438,6 +437,8 @@ export async function ensureSourceCaches(
       heartbeat = setInterval(() => {
         onProgress(`Still hydrating source ${i + 1}/${toSync.length}: ${provider.name}...`);
       }, 15000);
+      // Imported here: every read command loads this module, and only a refresh needs the crawler and its HTML parser.
+      const { ensureWebsiteMirror } = await import("../../sources/snapshot-fetchers/website-ingest");
       await provider.sync({ secrets: options?.secrets, ensureWebsiteMirror });
     } catch (err) {
       warn(

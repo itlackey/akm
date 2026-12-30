@@ -53,8 +53,8 @@ test("a search and a curation record all their results in one transaction", asyn
 
 test("an invocation opens the usage store once, to record its start, its end and whether the report is due", async () => {
   const tree: UsageCommand = { subCommands: { hints: {} } };
-  const { result, calls } = await recordSql(() => {
-    const finish = startUsage(tree, ["hints"], 0, "0.10.0");
+  const { result, calls } = await recordSql(async () => {
+    const finish = await startUsage(tree, ["hints"], 0, "0.10.0");
     return finish();
   });
   // A store made today has nothing to report yet.

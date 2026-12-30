@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { main } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import { reportChildExit } from "../../src/cli/shared";
 import { describeUsage, startUsage, type UsageCommand } from "../../src/cli/usage";
 import {
@@ -23,6 +24,9 @@ import { getConfigDir, getDataDir } from "../../src/core/paths";
 import { openDatabase } from "../../src/storage/database";
 import { readUsage } from "../../src/storage/repositories/cli-usage-repository";
 import { withIsolatedAkmStorage, writeSandboxConfig } from "../_helpers/sandbox";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 const CLI = path.resolve(import.meta.dir, "../../src/cli.ts");
 let cleanup = () => {};
@@ -760,7 +764,7 @@ test("a healthy or absent usage store adds no doctor advisory", () => {
   expect(quiet()).toBe(false);
 });
 
-test("a run the scheduler started is source task: task dispatch, run --scheduled and task run --scheduled", () => {
+test("a run the scheduler started is source task: task dispatch, run --scheduled and task run --scheduled", async () => {
   const usage = (...own: string[]) => describeUsage(main as UsageCommand, own);
   expect(resolveCliUsageSource({}, false, usage("task", "dispatch"))).toBe("task");
   expect(resolveCliUsageSource({}, false, usage("run", "stash//tasks/nightly", "--scheduled"))).toBe("task");
@@ -774,9 +778,9 @@ test("a run the scheduler started is source task: task dispatch, run --scheduled
 });
 
 /** One in-process invocation of `own`, finished with `exitCode`; `during` runs between start and finish. */
-function invoke(own: string[], exitCode: number, during = () => {}) {
+async function invoke(own: string[], exitCode: number, during = () => {}) {
   const before = process.exitCode;
-  const finish = startUsage(main as UsageCommand, own, 0, "0.10.0");
+  const finish = await startUsage(main as UsageCommand, own, 0, "0.10.0");
   during();
   process.exitCode = exitCode;
   try {
@@ -787,21 +791,21 @@ function invoke(own: string[], exitCode: number, during = () => {}) {
   }
 }
 
-test("only error categories are failures: a health warning is counted as its outcome, not a failure", () => {
+test("only error categories are failures: a health warning is counted as its outcome, not a failure", async () => {
   sandbox();
-  invoke(["doctor"], 4);
-  invoke(["doctor"], 1);
+  await invoke(["doctor"], 4);
+  await invoke(["doctor"], 1);
   const [row] = readUsage().aggregates;
   expect(row).toMatchObject({ attempts: 2, completed: 2, failures: 1 });
   expect(row?.outcomes).toEqual({ "health-warning:4:unresolved": 1, "general:1:unresolved": 1 });
 });
 
-test("the error's closed code is kept on the invocation and its outcome; any other string is not", () => {
+test("the error's closed code is kept on the invocation and its outcome; any other string is not", async () => {
   sandbox();
-  invoke(["search", "q"], 2, () => setUsageErrorCode("INVALID_FLAG_VALUE"));
-  invoke(["search", "q"], 2, () => setUsageErrorCode("RESOURCE_ALREADY_EXISTS"));
-  invoke(["search", "q"], 1, () => setUsageErrorCode("ACME_CHILD_CODE")); // a child's code akm does not define
-  invoke(["search", "q"], 0, () => setUsageErrorCode("INVALID_FLAG_VALUE")); // recovered: a success keeps none
+  await invoke(["search", "q"], 2, () => setUsageErrorCode("INVALID_FLAG_VALUE"));
+  await invoke(["search", "q"], 2, () => setUsageErrorCode("RESOURCE_ALREADY_EXISTS"));
+  await invoke(["search", "q"], 1, () => setUsageErrorCode("ACME_CHILD_CODE")); // a child's code akm does not define
+  await invoke(["search", "q"], 0, () => setUsageErrorCode("INVALID_FLAG_VALUE")); // recovered: a success keeps none
   const usage = readUsage();
   // Invocations in the same millisecond come back in id order, which is random: compare them as a set.
   expect(usage.details.map((row) => `${row.exitCode}:${row.errorCode}`).sort()).toEqual([
@@ -826,15 +830,15 @@ test("a CLI error records its code: an unknown flag is UNKNOWN_FLAG", () => {
   expect(row).toMatchObject({ category: "usage", exitCode: 2, errorCode: "UNKNOWN_FLAG" });
 });
 
-test("notes from akm's closed list are kept on the outcome, with or without an error code; any other is not", () => {
+test("notes from akm's closed list are kept on the outcome, with or without an error code; any other is not", async () => {
   sandbox();
-  invoke(["search", "q"], 0, () => noteUsage("results_none", "ACME_PRIVATE_NOTE"));
-  invoke(["upgrade"], 1, () => noteUsage("plugin_codex_failed", "install_bun"));
-  invoke(["upgrade"], 2, () => {
+  await invoke(["search", "q"], 0, () => noteUsage("results_none", "ACME_PRIVATE_NOTE"));
+  await invoke(["upgrade"], 1, () => noteUsage("plugin_codex_failed", "install_bun"));
+  await invoke(["upgrade"], 2, () => {
     setUsageErrorCode("INVALID_FLAG_VALUE");
     noteUsage("migration_blocked");
   });
-  invoke(["upgrade"], 0); // notes are taken by the run that added them: none carry over
+  await invoke(["upgrade"], 0); // notes are taken by the run that added them: none carry over
   const outcomes = Object.assign({}, ...readUsage().aggregates.map((row) => row.outcomes));
   expect(outcomes).toEqual({
     "success:0:unresolved::results_none": 1,
@@ -867,7 +871,7 @@ test("akm upgrade's result is noted: upgraded, how akm is installed, the migrati
   ]);
 });
 
-test("a crash keeps its cause from closed lists only, never its message", () => {
+test("a crash keeps its cause from closed lists only, never its message", async () => {
   const errno = Object.assign(new Error("PRIVATE_PATH /home/x"), { code: "ENOENT" });
   expect(crashCause(errno)).toBe("ENOENT");
   expect(crashCause(Object.assign(new Error("x"), { code: "SQLITE_CONSTRAINT_UNIQUE" }))).toBe("SQLITE_CONSTRAINT"); // Bun
@@ -881,10 +885,10 @@ test("a crash keeps its cause from closed lists only, never its message", () => 
   expect(crashCause("PRIVATE string")).toBe("other");
 
   sandbox();
-  invoke(["search", "q"], 70, () => setUsageError(new TypeError("PRIVATE_MESSAGE")));
-  invoke(["search", "q"], 70, () => setUsageError(errno, "uncaught"));
-  invoke(["search", "q"], 70, () => setUsageError("PRIVATE_REASON", "unhandled"));
-  invoke(["search", "q"], 78, () => setUsageError(new ConfigError("PRIVATE", "INVALID_CONFIG_FILE")));
+  await invoke(["search", "q"], 70, () => setUsageError(new TypeError("PRIVATE_MESSAGE")));
+  await invoke(["search", "q"], 70, () => setUsageError(errno, "uncaught"));
+  await invoke(["search", "q"], 70, () => setUsageError("PRIVATE_REASON", "unhandled"));
+  await invoke(["search", "q"], 78, () => setUsageError(new ConfigError("PRIVATE", "INVALID_CONFIG_FILE")));
   expect(readUsage().aggregates[0]?.outcomes).toEqual({
     "internal:70:unresolved::cause_TypeError": 1,
     "internal:70:unresolved::cause_ENOENT+crash_uncaught": 1,
@@ -903,9 +907,10 @@ test("an uncaught exception is recorded with its cause by the CLI's own handler"
   fs.writeFileSync(
     harness,
     [
-      `import { main } from ${JSON.stringify(path.join(src, "cli.ts"))};`,
+      `import { loadInvokedCommand, main } from ${JSON.stringify(path.join(src, "cli.ts"))};`,
       `import { startUsage } from ${JSON.stringify(path.join(src, "cli/usage.ts"))};`,
-      `startUsage(main, ["search", "q"], 0, "0.10.0");`,
+      `await loadInvokedCommand(["bun", "akm", "search", "q"]);`,
+      `await startUsage(main, ["search", "q"], 0, "0.10.0");`,
       `setTimeout(() => { throw new RangeError("PRIVATE_MESSAGE"); }, 0);`,
     ].join("\n"),
   );
@@ -915,16 +920,16 @@ test("an uncaught exception is recorded with its cause by the CLI's own handler"
   expect(JSON.stringify(readUsage())).not.toContain("PRIVATE");
 });
 
-test("a program akm ran that failed is counted as child, not as akm's own exit class", () => {
+test("a program akm ran that failed is counted as child, not as akm's own exit class", async () => {
   sandbox();
   // Bun ignores `process.exitCode = undefined` (invoke's reset), so each run starts from 0, as `akm run` does.
   const child = (code: number) => () => {
     process.exitCode = 0;
     reportChildExit(code);
   };
-  for (const code of [1, 2, 70]) invoke(["exec"], code, child(code));
-  invoke(["exec"], 0, child(0));
-  invoke(["exec"], 78, () => {
+  for (const code of [1, 2, 70]) await invoke(["exec"], code, child(code));
+  await invoke(["exec"], 0, child(0));
+  await invoke(["exec"], 78, () => {
     process.exitCode = 78; // akm failed first: a later child result never takes it over
     reportChildExit(3);
   });

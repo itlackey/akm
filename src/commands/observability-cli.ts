@@ -10,7 +10,7 @@
  * `log` is a leaf command with the `--since @offset:<id>` durable cursor
  * and --ref/--type filters.
  *
- * The embedded agent guide (`akm hints`) lives in src/cli.ts, so its
+ * The embedded agent guide (`akm hints`) lives in src/commands/hints-cli.ts, so its
  * loading code is intentionally outside this module.
  *
  * The leaf handler's body is a plain `runWithJsonErrors(...) + output(...)`,

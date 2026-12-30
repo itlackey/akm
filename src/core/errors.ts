@@ -6,7 +6,7 @@
  * Typed error classes for structured exit code classification.
  *
  * Each class maps to one process exit code through its `kind`; the numeric
- * table lives in ONE place, `EXIT_CODES` in `src/cli/shared.ts`
+ * table lives in ONE place, `EXIT_CODES` in `src/cli/command.ts`
  * (`classifyExitCode` there does the mapping), and is not repeated here.
  * ConfigError is configuration / environment, UsageError is bad CLI input,
  * NotFoundError is a missing resource or a command-reported failure, and
@@ -227,7 +227,7 @@ export const NOT_FOUND_ERROR_CODES = [
   // nothing (`src/sources/snapshot-fetchers/website-ingest.ts`).
   "WEBSITE_NO_CONTENT",
   // The codes below name why a command that reports a failed result (exit 1) instead of throwing failed. They are
-  // recorded for the usage report only (`failResult`, `outputWithExitCode` in src/cli/shared.ts); nothing prints them.
+  // recorded for the usage report only (`failResult` in src/cli/command.ts, `outputWithExitCode` in src/cli/shared.ts); nothing prints them.
   // An agent run that failed, one per `AgentFailureReason` (src/integrations/agent/spawn.ts): `agentFailureCode`.
   "AGENT_TIMEOUT",
   "AGENT_SPAWN_FAILED",

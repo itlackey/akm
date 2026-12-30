@@ -7,8 +7,12 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { main } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import type { UsageCommand } from "../../src/cli/usage";
 import { deprecatedUse } from "../../src/cli/usage-kinds";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 const root = main as UsageCommand;
 

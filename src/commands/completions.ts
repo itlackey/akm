@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { subCommandsOf } from "../cli/command-traits";
 import { documentTypes, placementTypes } from "../core/asset/asset-placement";
 import { DETAIL_VALUES, OUTPUT_FORMATS } from "../output/context";
 
@@ -102,9 +103,7 @@ function walkCommandTree(cmd: AnyCmd, parentPath = ""): CommandInfo[] {
   // `meta.hidden` (e.g. `migrate`) is excluded from completion the same
   // way citty's own `renderUsage` excludes it from a rendered COMMANDS list —
   // a hidden command still runs, it just isn't suggested.
-  const visibleSubEntries = Object.entries((cmd.subCommands ?? {}) as Record<string, AnyCmd>).filter(
-    ([, sub]) => !sub.meta?.hidden,
-  );
+  const visibleSubEntries = subCommandsOf(cmd).filter(([, sub]) => !sub.meta?.hidden);
   const subcommands = visibleSubEntries.map(([key]) => key);
   const flags: string[] = [];
   const valueFlags: string[] = [];

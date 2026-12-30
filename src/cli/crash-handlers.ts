@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { explainedByReaderGone } from "../core/stdio";
-import { EXIT_CODES } from "./shared";
+import { EXIT_CODES } from "./command";
 import { setUsageError } from "./usage-kinds";
 
 /**

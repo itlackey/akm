@@ -20,6 +20,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { main, shouldBypassConfigStartup } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import { createParsedInvocation } from "../../src/core/invocation";
 import { getConfigPath } from "../../src/core/paths";
 import { runCliCapture } from "../_helpers/cli";
@@ -30,6 +32,9 @@ import {
   sandboxXdgConfigHome,
   sandboxXdgDataHome,
 } from "../_helpers/sandbox";
+
+// The commands these tests ask about are imported on demand.
+await loadSubCommands(main);
 
 const repoRoot = path.resolve(import.meta.dir, "..", "..");
 
@@ -55,8 +60,7 @@ describe("shouldBypassConfigStartup allowlists help and hints", () => {
   // Exercised indirectly below via the real CLI process (runCliCapture); this
   // block pins the direct contract too, matching the style of the existing
   // setup/migrate/config-path bypass tests.
-  test("help, hints, bare invocation, and their subcommands bypass the startup config load", async () => {
-    const { shouldBypassConfigStartup } = await import("../../src/cli");
+  test("help, hints, bare invocation, and their subcommands bypass the startup config load", () => {
     for (const args of [
       ["bun", "cli.ts"],
       ["bun", "cli.ts", "help"],
@@ -69,8 +73,7 @@ describe("shouldBypassConfigStartup allowlists help and hints", () => {
     }
   });
 
-  test("a command that needs config is NOT bypassed", async () => {
-    const { shouldBypassConfigStartup } = await import("../../src/cli");
+  test("a command that needs config is NOT bypassed", () => {
     expect(shouldBypassConfigStartup(createParsedInvocation(["bun", "cli.ts", "search", "anything"]))).toBe(false);
     // `akm info` deliberately reads config the same way every other command
     // does (a10-info follow-up): bypassing it here would also skip a user's

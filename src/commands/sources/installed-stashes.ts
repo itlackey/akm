@@ -43,7 +43,6 @@ import { installRevisionDir, isDirectory } from "../../sources/providers/provide
 import { syncFromRef } from "../../sources/providers/sync-from-ref";
 import { createWebsiteProvider } from "../../sources/providers/website";
 import { storeSecretResolver } from "../../sources/snapshot-fetchers/secret-seam";
-import { ensureWebsiteMirror } from "../../sources/snapshot-fetchers/website-ingest";
 import type {
   RemoveResponse,
   SourceDescriptor,
@@ -432,7 +431,8 @@ export async function akmUpdate(input?: {
           plainSynced.push({ id: source.name, kind: "git", ref: source.url ?? "", ...state });
           break;
         }
-        case "website":
+        case "website": {
+          const { ensureWebsiteMirror } = await import("../../sources/snapshot-fetchers/website-ingest");
           // The provider builds its snapshot in a staging directory and swaps it in, so a killed refresh keeps the mirror.
           await createWebsiteProvider(source).sync({
             force: true,
@@ -441,6 +441,7 @@ export async function akmUpdate(input?: {
           });
           plainSynced.push({ id: source.name, kind: "website", ref: source.url ?? "" });
           break;
+        }
         case "npm": {
           // A lockless npm bundle has no content until a registry round-trip picks a version, so it is installed as
           // `akm bundle add` installs one and is a managed install from then on.

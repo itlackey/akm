@@ -7,7 +7,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { shouldBypassConfigStartup } from "../../../src/cli";
+import { main, shouldBypassConfigStartup } from "../../../src/cli";
+import { loadSubCommands } from "../../../src/cli/command-traits";
 import { computeTaskWindowRates } from "../../../src/commands/health/windows";
 import { createParsedInvocation } from "../../../src/core/invocation";
 import type { SpawnFn } from "../../../src/core/subprocess";
@@ -25,6 +26,9 @@ import { runTask } from "../../../src/tasks/run/run-task";
 import { readTaskHistory } from "../../../src/tasks/run/task-history";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withEnv, withIsolatedAkmStorage } from "../../_helpers/sandbox";
+
+// The commands these tests ask about are imported on demand.
+await loadSubCommands(main);
 
 const INVALID_TASK_ID = "_invalid-task-id";
 

@@ -17,9 +17,13 @@
 
 import { describe, expect, test } from "bun:test";
 import { main } from "../../src/cli";
+import { loadSubCommands } from "../../src/cli/command-traits";
 import { assertKnownFlags, assertNoStrayPositionals, type FlagScanCommand } from "../../src/cli/unknown-flags";
 import { UsageError } from "../../src/core/errors";
 import { createParsedInvocation } from "../../src/core/invocation";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 const invocationOf = (args: string[]) => createParsedInvocation(["bun", "cli.ts", ...args]);
 const check = (args: string[]): void =>

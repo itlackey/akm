@@ -91,7 +91,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { isTaskRunWithId } from "../../../src/cli";
+import { isTaskRunWithId, main } from "../../../src/cli";
+import { loadSubCommands } from "../../../src/cli/command-traits";
 import { parseTaskInputFlags } from "../../../src/cli/run/task";
 import { validateJsonSchemaSubset } from "../../../src/core/json-schema";
 import type { TaskInputBinding } from "../../../src/execution/input-contract";
@@ -101,6 +102,9 @@ import type { RunTaskOptions } from "../../../src/tasks/run/task-result";
 import { TASK_RUN_BOOLEAN_FLAGS, TASK_RUN_VALUE_FLAGS } from "../../../src/tasks/task-run-reserved-flags";
 import { runCliCapture } from "../../_helpers/cli";
 import { type IsolatedAkmStorage, withIsolatedAkmStorage, writeSandboxConfig } from "../../_helpers/sandbox";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 let storage: IsolatedAkmStorage;
 let tasksDir: string;

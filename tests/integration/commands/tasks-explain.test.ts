@@ -44,7 +44,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { isTaskRunWithId } from "../../../src/cli";
+import { isTaskRunWithId, main } from "../../../src/cli";
+import { loadSubCommands } from "../../../src/cli/command-traits";
 import { resetConfigCache } from "../../../src/core/config/config";
 import { akmIndex } from "../../../src/indexer/indexer";
 import { runCliCapture } from "../../_helpers/cli";
@@ -54,6 +55,9 @@ import {
   writeSandboxConfig,
   writeWorkflowTestConfig,
 } from "../../_helpers/sandbox";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 let storage: IsolatedAkmStorage;
 let tasksDir: string;

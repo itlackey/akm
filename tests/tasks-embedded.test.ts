@@ -22,10 +22,14 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ArgsDef } from "citty";
 import { main } from "../src/cli";
+import { loadSubCommands } from "../src/cli/command-traits";
 import { findCittyTopLevelCommand } from "../src/cli/parse-args";
 import { _setWarnSinkForTests } from "../src/core/warn";
 import { listEmbeddedTasks } from "../src/tasks/embedded";
 import { parseTaskSourceV4 } from "../src/tasks/source/task-source-v4";
+
+// These tests read the whole command tree, whose commands are imported on demand.
+await loadSubCommands(main);
 
 const EXPECTED = [
   { id: "improve", category: "core", schedule: "0 2 * * *", enabled: true },

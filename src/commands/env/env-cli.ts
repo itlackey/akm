@@ -254,7 +254,7 @@ async function runEnvInjected(
   // Set `process.exitCode` and return rather than calling `process.exit`, which
   // would skip the `finally { disposeLlmUsageSink(); }` block in src/cli.ts's
   // `runCommand`. The process still exits with the child's exact status once the
-  // event loop drains, the pattern `emitJsonError` (src/cli/shared.ts) uses.
+  // event loop drains, the pattern `emitJsonError` (src/cli/command.ts) uses.
   reportChildExit(result.exitCode ?? 0);
   return;
 }
