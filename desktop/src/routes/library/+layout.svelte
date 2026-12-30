@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import { onNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { appHref, appPath } from "../../lib/client";
@@ -15,7 +15,7 @@
   import { explain } from "../../lib/messages";
   import { navigate } from "../../lib/navigation";
   import { ownPage, sectionHead } from "../../lib/page-title";
-  import { filesChanged, library } from "../../lib/state/library.svelte";
+  import { editorCode, filesChanged, library } from "../../lib/state/library.svelte";
   import { showToast } from "../../lib/state/toasts.svelte";
   import { workspace } from "../../lib/state/workspace.svelte";
   import PageHeader from "../../lib/ui/PageHeader.svelte";
@@ -58,6 +58,13 @@
       { name: "Files", href: appHref(open.files) },
       { name: "Map", href: appHref(open.map) },
     ],
+  });
+
+  // The editor is most of the application's code: read while nobody waits for it, so that Edit does not have to.
+  onMount(() => {
+    (window.requestIdleCallback ?? setTimeout)(() => {
+      if (!editorCode.current) void editorCode.revisit();
+    });
   });
 
   /** Ctrl/Cmd+K returns to the search box with the results in view; the shell handles it from other sections. */
