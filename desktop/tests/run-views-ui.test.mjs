@@ -130,7 +130,7 @@ test("the list of runs and the page of a run say what failed, and guess no link 
     await open(page, server, "/activity/runs?q=nightly-digest");
     await list.getByRole("link", { name: "nightly-digest" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "nightly-digest" })).toBeVisible();
-    await expect(page.getByText(/^. ?(Running|No result)$/)).toBeVisible();
+    await expect(page.getByText(/^(Running|No result)$/)).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText("Completed");
   });
 
@@ -169,7 +169,7 @@ test("the list of runs and the page of a run say what failed, and guess no link 
   await t.test("a workflow run still active is running, and shows no failure", async () => {
     await open(page, server, `/activity/run?workflow=${runViewIds.activeWorkflow}`);
     await expect(page.getByRole("heading", { level: 1, name: "Digest" })).toBeVisible();
-    await expect(page.getByText(/^. ?Running$/).first()).toBeVisible();
+    await expect(page.getByText(/^Running$/).first()).toBeVisible();
     await expect(failure).toHaveCount(0);
   });
 
