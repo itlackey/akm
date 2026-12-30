@@ -43,6 +43,18 @@ export class Answer<T> implements Shown {
     this.#reading = this.#take(this.#under.signal);
     return this.#reading;
   }
+  /** akm gave a newer answer with a change it saved: it is shown at once, and a read that began before it is dropped. */
+  take(next: T): void {
+    this.#under.abort();
+    this.#reading = Promise.resolve();
+    this.#show(next);
+    this.loading = false;
+  }
+  #show(next: T): void {
+    if (JSON.stringify(next) !== JSON.stringify(this.current)) this.current = next;
+    this.error = null;
+    this.readAt = new Date();
+  }
   /** Reads it again, unless a read is under way that began after the last change this page made. Settles with that read. */
   revisit(): Promise<void> {
     return this.loading && this.#posts === postsDone() ? this.#reading : this.refresh();
@@ -56,9 +68,7 @@ export class Answer<T> implements Shown {
     try {
       const next = await this.#read(signal);
       if (signal.aborted) return this.#reading;
-      if (JSON.stringify(next) !== JSON.stringify(this.current)) this.current = next;
-      this.error = null;
-      this.readAt = new Date();
+      this.#show(next);
     } catch (cause) {
       if (signal.aborted) return this.#reading;
       this.error = cause;

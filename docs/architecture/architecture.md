@@ -188,11 +188,9 @@ run warns; a bundle whose adapter id is unknown is skipped with a warning.
 An incremental run stats every file and reads the ones that changed: a directory whose files all have the size, mtime
 and ctime of its last scan is skipped, and in one that changed only the files that differ are read, together with those
 that have no row (`index_dir_state`, `src/indexer/passes/dir-staleness.ts`). `akm index --full` reads every file. It
-empties the search table first and writes each row once. After an edit it writes the rows of the changed files only.
-A SQLite before 3.54.0 leaves a replaced row in the search table's BM25 totals, and with those off, scores differ from a
-fresh index of the same files. Under one, `akm index` then writes the whole search table again from `entries`, without
-reading files (`src/storage/repositories/index-fts-repository.ts`). akm installs a newer one for Node, and Bun has one
-from 1.4.5; on macOS Bun loads the system's.
+starts the search table anew and writes each row once. After an edit it writes the rows of the changed files only, and
+the scores are those of a fresh index of the same files. A `package.json` beside assets is part of what each of them
+says, so a change to it reads the assets of its folder again.
 
 ---
 

@@ -89,8 +89,14 @@ test("writes reach their operations and unknown fields are ignored", async (t) =
   );
   assert.equal(copy.done, true);
   ok(await app.call("/api/documents/create-file", { bundle: "personal", type: "knowledge", name: "created-by-route" }));
-  ok(await app.call("/api/config/set", { set: { "output.format": "text" } }));
-  ok(await app.call("/api/config/projects", { set: { "my.project": { paths: ["/work/mine"] } } }));
+  // A change to the config answers with the config it left: that of the next read.
+  const changed = async (answer) => {
+    const { config, ...rest } = ok(answer);
+    assert.deepEqual(config, ok(await app.call("/api/config")));
+    return rest;
+  };
+  await changed(await app.call("/api/config/set", { set: { "output.format": "text" } }));
+  await changed(await app.call("/api/config/projects", { set: { "my.project": { paths: ["/work/mine"] } } }));
   assert.deepEqual(ok(await app.call("/api/config")).config.projects, { "my.project": { paths: ["/work/mine"] } });
   ok(
     await app.call("/api/config/projects", {
@@ -111,7 +117,7 @@ test("writes reach their operations and unknown fields are ignored", async (t) =
     }),
   );
   assert.deepEqual(
-    ok(
+    await changed(
       await app.call("/api/config/connections/save", {
         name: "lab",
         entry: { endpoint: "http://127.0.0.1:9/v1" },
@@ -130,7 +136,7 @@ test("writes reach their operations and unknown fields are ignored", async (t) =
     400,
   );
   assert.deepEqual(
-    ok(
+    await changed(
       await app.call("/api/config/embedding", {
         kind: "endpoint",
         endpoint: "http://127.0.0.1:9",
@@ -149,7 +155,7 @@ test("writes reach their operations and unknown fields are ignored", async (t) =
     400,
   );
   assert.equal(ok(await app.call("/api/config")).defaultConnection, "lab");
-  assert.deepEqual(ok(await app.call("/api/config/connections/remove", { name: "lab", surprise: true })), {
+  assert.deepEqual(await changed(await app.call("/api/config/connections/remove", { name: "lab", surprise: true })), {
     saved: true,
     references: [],
     wasDefault: true,
@@ -157,6 +163,9 @@ test("writes reach their operations and unknown fields are ignored", async (t) =
     stillInherited: false,
   });
   assert.equal((await app.call("/api/config/connections/remove", { name: "lab" })).status, 400);
+  const { bundles } = ok(await app.call("/api/bundles/settings", { bundle: "vendor", enabled: false }));
+  assert.deepEqual(bundles, ok(await app.call("/api/bundles?git=false")));
+  assert.equal(bundles.bundles.find((one) => one.name === "vendor").enabled, false);
   ok(await app.call("/api/bundles/settings", { bundle: "vendor", enabled: true }));
   assert.ok(ok(await app.call("/api/bundles/index", {})).totalEntries > 0, "the library is indexed from Settings too");
   ok(await app.call(`/api/proposals/${fresh}/reject`, { reason: "Synthetic" }));

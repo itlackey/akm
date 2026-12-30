@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { Answer } from "../answers.svelte";
-import { api } from "../client";
+import { api, type PostResult } from "../client";
 import { renameBundle } from "../drafts";
 import { semanticState } from "../settings-presenter";
 import { isUnconfigured, type Starter } from "../setup-model";
@@ -95,6 +95,8 @@ export function nameOpened(name: () => string) {
 
 /** After something changed a bundle, or what akm holds of one. A list that cannot be read says so where it is shown. */
 export const refreshBundles = () => listing.refresh();
+/** The list as a change that akm saved leaves it. */
+export const bundlesSaved = (list: PostResult<"/bundles/settings">["bundles"]) => listing.take(list);
 
 export function applyTheme() {
   const root = document.documentElement;

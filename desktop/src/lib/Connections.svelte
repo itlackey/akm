@@ -26,6 +26,7 @@
   import { learningSettings, type SettingsConfig } from "./settings-presenter";
   import type { Health } from "./state/health.svelte";
   import { showToast } from "./state/toasts.svelte";
+  import { focusAfterSave } from "./ui/focus";
   import {
     connectionChange,
     defaultFirst,
@@ -85,18 +86,15 @@
               title: `Connection “${connection}” ${creating ? "added" : "saved"}`,
             },
       );
-      await answer.refresh();
+      answer.take(result.config);
       if (creating && here()) await navigate(detailHref(connection), true);
-      // The save bar goes once there is nothing to save, and the focus with it.
-      await tick();
-      if (document.activeElement === document.body)
-        root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     } catch (cause) {
       if (here()) failure = cause;
       else showToast({ kind: "error", title: `Connection “${connection}” not saved`, detail: explain(cause).message });
     } finally {
       busy = false;
     }
+    await focusAfterSave(() => root?.querySelector<HTMLElement>("h2"));
   }
   async function remove() {
     if (!row) return;
@@ -104,9 +102,7 @@
     const [here, answer] = [stillHere(), asked];
     const result = await apiPost("/config/connections/remove", { name: removed });
     if (here()) await navigate(LIST, true);
-    // It leaves the list at once; akm's next answer confirms it.
-    const known = answer.current;
-    if (known) answer.current = { ...known, connections: known.connections.filter((one) => one.name !== removed) };
+    answer.take(result.config);
     showToast(
       result.references.length
         ? {
@@ -117,7 +113,6 @@
           }
         : { title: `Connection “${removed}” removed` },
     );
-    void answer.refresh();
   }
   const status = $derived(defaultStatement(names, config?.defaultConnection ?? null));
   const impact = $derived(row ? deletionImpact(row, names, config?.defaultConnection ?? null) : null);

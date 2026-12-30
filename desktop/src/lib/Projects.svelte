@@ -8,7 +8,7 @@
   import { explain } from "./messages";
   import { tick } from "svelte";
   import type { Answer } from "./answers.svelte";
-  import { apiPost, type GetResult, appHref } from "./client";
+  import { apiPost, type GetResult, type PostResult, appHref } from "./client";
   import { navigate, stillHere } from "./navigation";
   import Icon from "./Icon.svelte";
   import ProjectForm from "./ProjectForm.svelte";
@@ -20,16 +20,10 @@
   import { formSource } from "./ui/form-source.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import Unread from "./ui/Unread.svelte";
-  import {
-    projectRows,
-    type Overview,
-    type ProjectRow,
-    type projectChange,
-    type RuleChoices,
-    withoutProject,
-  } from "./projects-model";
+  import { projectRows, type Overview, type ProjectRow, type projectChange, type RuleChoices } from "./projects-model";
   import { workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
+  import { focusAfterSave } from "./ui/focus";
 
   let {
     name,
@@ -86,12 +80,12 @@
   async function save(body: ReturnType<typeof projectChange>, saved: string) {
     const old = row?.name;
     const renamed = old && old !== saved;
-    const [creating, here, answers] = [adding, stillHere(), [config, overview, rules]];
-    let unchanged: boolean;
+    const [creating, here, answer] = [adding, stillHere(), config];
+    let result: PostResult<"/config/projects">;
     busy = true;
     failure = null;
     try {
-      unchanged = (await apiPost("/config/projects", body)).saved === false;
+      result = await apiPost("/config/projects", body);
     } catch (cause) {
       if (here()) failure = cause;
       else showToast({ kind: "error", title: `Project “${saved}” not saved`, detail: explain(cause).message });
@@ -100,7 +94,7 @@
       busy = false;
     }
     showToast(
-      unchanged
+      result.saved === false
         ? { kind: "info", title: "No changes to save" }
         : {
             title: creating
@@ -110,26 +104,22 @@
                 : `Project “${saved}” saved`,
           },
     );
-    // Its page, and Back to the old name's pages, open the renamed project once akm lists it.
+    // Its page, and Back to the old name's pages, open the renamed project.
     if (renamed) workspace.renamedProjects[old] = saved;
-    await Promise.all((renamed ? [answers[0]] : answers).map((answer) => answer?.refresh()));
+    answer.take(result.config);
+    if (!renamed) for (const about of [overview, rules]) void about?.refresh();
     if (creating && here()) await navigate(`/projects/${enc(saved)}`, true);
-    // The save bar goes once there is nothing to save, and the focus with it.
-    await tick();
-    if (document.activeElement === document.body)
-      root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    await focusAfterSave(() => root?.querySelector<HTMLElement>("h2"));
   }
   /** Throws when akm refuses, so that the dialog that asked shows why. */
   async function remove() {
     if (!row) return;
     const removed = row.name;
     const [here, answer] = [stillHere(), config];
-    await apiPost("/config/projects", { unset: [removed] });
+    const result = await apiPost("/config/projects", { unset: [removed] });
     if (here()) await navigate("/projects", true);
-    // It leaves the list at once; akm's next answer confirms it.
-    if (answer.current) answer.current = withoutProject(answer.current, removed);
+    answer.take(result.config);
     showToast({ title: `Project “${removed}” removed` });
-    void answer.refresh();
   }
 </script>
 

@@ -26,7 +26,6 @@
   import Beside from "./ui/Beside.svelte";
   import Empty from "./ui/Empty.svelte";
   import Notice from "./ui/Notice.svelte";
-  import { formSource } from "./ui/form-source.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { rowLinks } from "./ui/row-links";
   import Time from "./ui/Time.svelte";
@@ -54,7 +53,6 @@
   async function reloadAll() {
     await Promise.all([reload(), ...Object.values(git).map((answer) => answer?.refresh())]);
   }
-  const source = formSource(() => bundle && [bundle.name, bundle.enabled, bundle.writableSetting]);
   const index = $derived(listing.index);
   /** Why search has nothing to read, or cannot read it; empty while the index is fine. */
   const indexProblem = $derived(
@@ -202,11 +200,7 @@
               </ul>{/if}
           </Notice>{/if}
         {#key bundle.name}<SettingsBundle {bundle} git={git[bundle.name]} crumbs={all} reload={reloadAll}
-            >{#key source.value}<SettingsBundleEdit
-                {bundle}
-                {reload}
-                rename={(to: string) => rename(bundle.name, to)}
-              />{/key}</SettingsBundle
+            ><SettingsBundleEdit {bundle} rename={(to: string) => rename(bundle.name, to)} /></SettingsBundle
           >{/key}
       {:else}
         <PageHeader level={2} title="Bundle not found" crumbs={all} />

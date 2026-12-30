@@ -104,6 +104,20 @@ const body =
   (value: unknown) =>
     operation(fields<Input<T>>(value, keys, where) as never) as ReturnType<T>;
 
+/**
+ * A change to the config, with the config it left. A page that had to read it again could fail to, and then show what
+ * was saved as not saved.
+ */
+const withConfig =
+  <Input, Result extends object>(write: (input: Input) => Result) =>
+  (input: Input) => ({ ...write(input), config: config.get() });
+
+/** Likewise with the bundles it left, as the shell lists them. */
+const saveBundleSettings = async (input: Parameters<typeof bundles.setSettings>[0]) => ({
+  ...bundles.setSettings(input),
+  bundles: await bundles.list({ git: false }),
+});
+
 /** A typed fix travels as two parallel lists; the operation takes pairs. */
 function fix(value: { replace?: unknown; with?: unknown }) {
   const { replace, with: replacement } = value;
@@ -377,13 +391,16 @@ export const routes = [
   post("/api/bundles/remove", body(bundles.remove, ["bundle", "confirm"], "bundle remove")),
   post("/api/bundles/update", body(bundles.update, ["bundle"], "bundle update")),
   post("/api/bundles/rename", body(bundles.rename, ["bundle", "name", "dryRun"], "bundle rename")),
-  post("/api/bundles/settings", body(bundles.setSettings, ["bundle", "enabled", "writable"], "bundle settings")),
+  post("/api/bundles/settings", body(saveBundleSettings, ["bundle", "enabled", "writable"], "bundle settings")),
   post("/api/setup/apply", body(setup.apply, ["dir", "harness", "connection", "learning"], "setup apply")),
-  post("/api/config/set", body(config.change, ["set", "unset"], "config")),
-  post("/api/config/projects", body(config.changeProjects, ["set", "unset"], "projects")),
-  post("/api/config/embedding", body(config.saveEmbedding, ["kind", "model", "endpoint", "key"], "embedding")),
-  post("/api/config/connections/save", body(config.saveConnection, ["name", "entry"], "connection save")),
-  post("/api/config/connections/remove", body(config.removeConnection, ["name"], "connection remove")),
+  post("/api/config/set", body(withConfig(config.change), ["set", "unset"], "config")),
+  post("/api/config/projects", body(withConfig(config.changeProjects), ["set", "unset"], "projects")),
+  post(
+    "/api/config/embedding",
+    body(withConfig(config.saveEmbedding), ["kind", "model", "endpoint", "key"], "embedding"),
+  ),
+  post("/api/config/connections/save", body(withConfig(config.saveConnection), ["name", "entry"], "connection save")),
+  post("/api/config/connections/remove", body(withConfig(config.removeConnection), ["name"], "connection remove")),
   post(
     "/api/documents/create-file",
     body(documents.createFile, ["bundle", "folder", "type", "name", "title", "content"], "file create"),

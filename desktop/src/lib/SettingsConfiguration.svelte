@@ -23,6 +23,7 @@
     type SettingsGroup,
   } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
+  import { focusAfterSave } from "./ui/focus";
   import { workspace } from "./state/workspace.svelte";
   import Beside from "./ui/Beside.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
@@ -34,11 +35,13 @@
     listing,
     query,
     reload,
+    saved,
   }: {
     config: SettingsConfig;
     listing: SettingsBundleResponse;
     query: URLSearchParams;
     reload: () => Promise<void>;
+    saved: (now: SettingsConfig) => Promise<void>;
   } = $props();
   const ADVANCED = "advanced-settings";
   let busy = $state(false),
@@ -116,7 +119,7 @@
     failure = null;
     try {
       const result = await apiPost("/config/set", change);
-      await reload();
+      await saved(result.config);
       const written = [...Object.keys(change.set ?? {}), ...(change.unset ?? [])];
       edits = Object.fromEntries(
         Object.entries(edits).filter(([name]) => !written.some((path) => name === path || name.startsWith(`${path}.`))),
@@ -130,6 +133,7 @@
       return false;
     } finally {
       busy = false;
+      void focusAfterSave(() => document.getElementById(selected));
     }
   }
   async function saveAdvanced() {
@@ -214,7 +218,7 @@
     <section aria-labelledby={SEMANTIC_SEARCH} hidden={selected !== SEMANTIC_SEARCH}>
       <h2 id={SEMANTIC_SEARCH} tabindex="-1">Semantic search</h2>
       <p class="muted">Finds assets by meaning as well as by words.</p>
-      <EmbeddingSettings {config} index={listing.index} {reload} bind:unsaved={semanticChanges} />
+      <EmbeddingSettings {config} index={listing.index} {reload} {saved} bind:unsaved={semanticChanges} />
     </section>
     {#if selected === ADVANCED}
       <section aria-labelledby={ADVANCED}>

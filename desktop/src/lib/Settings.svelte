@@ -59,6 +59,11 @@
   async function reload() {
     await Promise.all([refreshBundles(), config?.refresh()]);
   }
+  /** Configuration was saved, and this is what it is now. The bundle list says where new content goes and how search works. */
+  async function saved(now: SettingsConfig) {
+    configuration?.take(now);
+    await refreshBundles();
+  }
 </script>
 
 <PageHeader {...head}>
@@ -84,6 +89,6 @@
     {#if route === "bundles" && listing}<SettingsBundles {listing} {query} {reload} />{/if}
   {/if}
   {#if configuration?.current && bundles.current}<div hidden={route !== "config"}>
-      <SettingsConfiguration config={configuration.current} listing={bundles.current} {query} {reload} />
+      <SettingsConfiguration config={configuration.current} listing={bundles.current} {query} {reload} {saved} />
     </div>{/if}
 </div>

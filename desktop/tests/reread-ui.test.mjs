@@ -59,6 +59,13 @@ async function hold(page, match, answer = (route) => route.continue()) {
   });
   return release;
 }
+/** akm's answer to a change it saved: with the config and the bundles as they are, after `change` when it is given. */
+async function saved(page, change = () => {}) {
+  const read = async (address) => (await (await page.request.get(`${server.origin}/api${address}`)).json()).data;
+  const answer = { saved: true, config: await read("/config"), bundles: await read("/bundles?git=false") };
+  change(answer);
+  return envelope(answer);
+}
 const api = (path) => (address) => address.pathname === `/api${path}`;
 
 test("a warning about the preferences is said once, and stays away when it is dismissed", async (t) => {
@@ -351,11 +358,10 @@ test("Review: the next change opens as soon as a decision is made, before the li
 });
 
 test("Projects and Settings: an action that ends after its page was left takes nobody back", async (t) => {
-  for (const [address, write, answer, act, message] of [
+  for (const [address, write, act, message] of [
     [
       "/projects?add",
       "/config/projects",
-      { saved: true },
       async (page) => {
         await page.getByLabel("Name", { exact: true }).fill("later");
         await page.getByLabel("Folders", { exact: true }).fill("/work/later");
@@ -366,7 +372,6 @@ test("Projects and Settings: an action that ends after its page was left takes n
     [
       "/settings/bundles?add",
       "/bundles/add",
-      {},
       async (page) => {
         await page.getByLabel("Location").fill("~/later");
         await button(page, "Add bundle").click();
@@ -376,7 +381,6 @@ test("Projects and Settings: an action that ends after its page was left takes n
     [
       "/settings/connections?name=lab",
       "/config/connections/save",
-      { saved: true },
       async (page) => {
         await page.getByLabel("Model 1", { exact: true }).fill("mid-3");
         await button(page, "Save connection").click();
@@ -385,7 +389,7 @@ test("Projects and Settings: an action that ends after its page was left takes n
     ],
   ]) {
     const page = await visit(t, address);
-    const release = await hold(page, api(write), (route) => route.fulfill(envelope(answer)));
+    const release = await hold(page, api(write), async (route) => route.fulfill(await saved(page)));
     await act(page);
     await go(page, "/activity/runs");
     // A form that is not saved yet asks first.
@@ -424,7 +428,12 @@ test("what was removed leaves its list at once, before akm's list is read again"
     ],
   ]) {
     const page = await visit(t, address);
-    await page.route(api(write), (route) => route.fulfill(envelope({ references: [] })));
+    const removed = await saved(page, (answer) => {
+      answer.references = [];
+      delete answer.config.config.projects[name];
+      answer.config.connections = answer.config.connections.filter((one) => one.name !== name);
+    });
+    await page.route(api(write), (route) => route.fulfill(removed));
     const release = await hold(page, api(reads));
     await button(page, opens).click();
     await page.locator("dialog[open]").getByRole("button", { name: confirm }).click();
@@ -482,13 +491,14 @@ test("Settings: what was saved is saved, also when it cannot be read again", asy
     ],
   ]) {
     const page = await visit(t, address);
-    await page.route(typeof write === "string" ? api(write) : write, (route) =>
-      route.fulfill(envelope({ saved: true })),
-    );
+    const answer = await saved(page);
+    await page.route(typeof write === "string" ? api(write) : write, (route) => route.fulfill(answer));
     for (const read of ["/bundles", "/config"]) await page.route(api(read), (route) => route.fulfill(REFUSED));
     await act(page);
     await expect(said(page, message), address).toBeVisible();
     await expect(page.getByText(/was not (saved|added|updated)/), address).toHaveCount(0);
+    // The settings of a bundle come back with the save; there is nothing to read again.
+    if (write === "/bundles/settings") continue;
     // What could not be read again is an error of its own, with the way to try again.
     await expect(page.getByRole("alert").filter({ hasText: "The disk is full." }).first(), address).toBeVisible();
   }
@@ -622,6 +632,69 @@ test("Settings: the list of bundles is read once, and git is asked only about th
   await expect(page.getByLabel("Location")).toBeVisible();
   await page.waitForLoadState("networkidle");
   assert.deepEqual(asked, []);
+});
+
+test("Projects and Settings: a form shows what it saved as saved, also when akm can be asked nothing more", async (t) => {
+  const unsaved = (page) => page.getByText(/\d+ unsaved changes?/);
+  for (const [address, write, act, now] of [
+    [
+      "/projects/notes",
+      "/config/projects",
+      async (page) => {
+        await page.getByLabel("Folders", { exact: true }).fill("/work/notes");
+        await button(page, "Save project").click();
+      },
+      (page) => expect(page.getByLabel("Folders", { exact: true })).toHaveValue("/work/notes"),
+    ],
+    [
+      "/settings/connections?name=lab",
+      "/config/connections/save",
+      async (page) => {
+        await page.getByLabel("Model 1", { exact: true }).fill("mid-4");
+        await button(page, "Save connection").click();
+      },
+      (page) => expect(page.getByLabel("Model 1", { exact: true })).toHaveValue("mid-4"),
+    ],
+    [
+      "/settings/bundles?manage=shared",
+      "/bundles/settings",
+      async (page) => {
+        await page.getByLabel("akm uses this bundle").uncheck();
+        await button(page, "Save changes").click();
+      },
+      (page) => expect(page.getByLabel("akm uses this bundle")).not.toBeChecked(),
+    ],
+    [
+      "/settings/config?section=library-settings",
+      "/config/set",
+      async (page) => {
+        await page.getByLabel("Archive undecided changes after (days)").fill("31");
+        await button(page, "Save changes").click();
+      },
+      (page) => expect(page.getByLabel("Archive undecided changes after (days)")).toHaveValue("31"),
+    ],
+    [
+      "/settings/config?section=search-settings",
+      "/config/set",
+      async (page) => {
+        await page.getByLabel("Use semantic search").click();
+        await button(page, "Save changes").click();
+      },
+      (page) => expect(button(page, "Save changes")).toHaveCount(0),
+    ],
+  ]) {
+    const page = await visit(t, address);
+    for (const read of ["/bundles", "/config"]) await page.route(api(read), (route) => route.fulfill(REFUSED));
+    const answered = page.waitForResponse((response) => api(write)(new URL(response.url())));
+    await act(page);
+    assert.equal((await answered).status(), 200, address);
+    await expect(unsaved(page), address).toHaveCount(0);
+    await now(page);
+    await pause(200);
+    await expect(unsaved(page), address).toHaveCount(0);
+    // The save bar went, and the keyboard is still on the page.
+    assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), "BODY", address);
+  }
 });
 
 test("on a first run nothing is read for Home before Setup opens", { timeout: 60000 }, async (t) => {

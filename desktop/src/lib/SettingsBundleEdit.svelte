@@ -6,35 +6,36 @@
 
 <script lang="ts">
   import { stillHere } from "./navigation";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy } from "svelte";
   import { apiPost, appHref, type PostResult } from "./client";
   import { plural } from "./format";
   import { explain } from "./messages";
   import type { SettingsBundle } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
-  import { workspace } from "./state/workspace.svelte";
+  import { bundlesSaved, workspace } from "./state/workspace.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import FormFooter from "./ui/FormFooter.svelte";
 
   let {
     bundle,
-    reload,
     rename,
   }: {
     bundle: SettingsBundle;
-    reload: () => Promise<void>;
     /** Renames the bundle and opens its page under the new name. */
     rename: (name: string) => Promise<void>;
   } = $props();
 
   /** akm writes only to a folder or a Git bundle; the others are copies it downloads. */
   const canWrite = $derived(["filesystem", "git"].includes(bundle.kind));
-  const saved = $derived({ enabled: bundle.enabled, writable: bundle.writableSetting ?? bundle.kind === "filesystem" });
-  let name = $state(untrack(() => bundle.name)),
-    enabled = $state(untrack(() => saved.enabled)),
-    writable = $state(untrack(() => saved.writable)),
-    busy = $state(false),
+  const savedName = $derived(bundle.name);
+  const savedEnabled = $derived(bundle.enabled);
+  const savedWritable = $derived(bundle.writableSetting ?? bundle.kind === "filesystem");
+  // Each field starts from what is saved, and again when that one changed.
+  let name = $derived(savedName),
+    enabled = $derived(savedEnabled),
+    writable = $derived(savedWritable);
+  let busy = $state(false),
     done = $state(false),
     failure = $state<unknown>(null),
     nameError = $state(""),
@@ -45,7 +46,7 @@
 
   const newName = $derived(name.trim());
   const renamed = $derived(newName !== bundle.name);
-  const settings = $derived(Number(enabled !== saved.enabled) + Number(canWrite && writable !== saved.writable));
+  const settings = $derived(Number(enabled !== savedEnabled) + Number(canWrite && writable !== savedWritable));
   const changes = $derived(Number(renamed) + settings);
   $effect(() => {
     workspace.guard.dirty = changes > 0 && !done && !busy;
@@ -59,17 +60,20 @@
   );
 
   function discard() {
-    name = bundle.name;
-    ({ enabled, writable } = saved);
+    name = savedName;
+    enabled = savedEnabled;
+    writable = savedWritable;
     nameError = "";
   }
   async function save() {
     const { name: saving } = bundle;
+    // The settings are kept if the rename fails, so the form counts them as saved.
     if (settings)
-      await apiPost("/bundles/settings", { bundle: bundle.name, enabled, ...(canWrite ? { writable } : {}) });
+      bundlesSaved(
+        (await apiPost("/bundles/settings", { bundle: bundle.name, enabled, ...(canWrite ? { writable } : {}) }))
+          .bundles,
+      );
     if (renamed) {
-      // The settings are kept if the rename fails, so the form counts them as saved.
-      if (settings) await reload();
       done = true;
       try {
         await rename(newName);
@@ -79,7 +83,6 @@
       }
       return;
     }
-    await reload();
     showToast({ title: `Bundle “${saving}” saved` });
     // The save bar goes once there is nothing to save, and the focus with it.
     input?.focus();

@@ -21,8 +21,14 @@
     type EmbeddingSource,
   } from "./embedding-model";
   import RefreshIndex from "./RefreshIndex.svelte";
-  import { semanticState, type SettingsBundleResponse, type SettingsConfig } from "./settings-presenter";
+  import {
+    SEMANTIC_SEARCH,
+    semanticState,
+    type SettingsBundleResponse,
+    type SettingsConfig,
+  } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
+  import { focusAfterSave } from "./ui/focus";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Field from "./ui/Field.svelte";
   import FormFooter from "./ui/FormFooter.svelte";
@@ -32,11 +38,13 @@
     config,
     index,
     reload,
+    saved,
     unsaved = $bindable(0),
   }: {
     config: SettingsConfig;
     index: SettingsBundleResponse["index"];
     reload: () => Promise<void>;
+    saved: (now: SettingsConfig) => Promise<void>;
     unsaved?: number;
   } = $props();
 
@@ -96,9 +104,10 @@
     failure = null;
     try {
       // akm's setup saves a model and turns semantic search on with it; the switch alone is one setting.
-      if (modelChanges) await apiPost("/config/embedding", embeddingAnswer(draft));
-      else await apiPost("/config/set", { set: { semanticSearchMode: on ? "auto" : "off" } });
-      await reload();
+      const result = modelChanges
+        ? await apiPost("/config/embedding", embeddingAnswer(draft))
+        : await apiPost("/config/set", { set: { semanticSearchMode: on ? "auto" : "off" } });
+      await saved(result.config);
       // A key that was typed is saved, not kept in the form.
       reset();
       showToast({ title: "Settings saved" });
@@ -108,6 +117,7 @@
     } finally {
       busy = false;
     }
+    await focusAfterSave(() => document.getElementById(SEMANTIC_SEARCH));
   }
 </script>
 
