@@ -16,7 +16,6 @@ import { resolveAkmInvocation } from "../../../src/tasks/resolve-akm-bin";
 import { setup } from "../../../src/workspace";
 import { runCli } from "../../../src/workspace/cli-child";
 import { change } from "../../../src/workspace/config";
-import { withEnv } from "../../_helpers/sandbox";
 import { ctx, type Json, useSandbox } from "./workspace-behaviour-helpers";
 
 useSandbox();
@@ -27,10 +26,13 @@ beforeEach(() => {
   realPath = process.env.PATH;
   process.env.HOME = path.join(ctx.storage.root, "home");
   fs.mkdirSync(process.env.HOME);
+  // A command loads its own code, so any of them can be the first to fill Bun's cache: it is no state of akm's.
+  process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH = "0";
 });
 afterEach(() => {
   process.env.HOME = realHome;
   process.env.PATH = realPath;
+  delete process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH;
 });
 
 const library = () => path.join(ctx.storage.root, "library");
@@ -153,8 +155,7 @@ describe("akm info", () => {
     await setup.apply({ dir: library() });
     connect();
     const before = snapshot();
-    // This can be the first CLI process in the fixture, so keep Bun's transpiler cache out of the state check.
-    const info = await withEnv({ BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, () => runCli(["info"]));
+    const info = await runCli(["info"]);
     expect(info.learning).toEqual({ on: true, harness: null, scheduled: false });
     expect(fs.statSync(path.join(ctx.storage.dataDir, "akm", "metrics.db")).isFile()).toBe(true);
     expect(snapshot()).toEqual(before);

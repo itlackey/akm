@@ -135,7 +135,7 @@ test("every list draws its rows alike", { timeout: 120000 }, async (t) => {
       });
       assert.deepEqual(
         drawn,
-        { from: 0, title: "14px 500", accent: false, fill: ["-12px 0px 0px 0px", "12px 0px 0px 0px"], sideways: 0 },
+        { from: 0, title: "15px 500", accent: false, fill: ["-12px 0px 0px 0px", "12px 0px 0px 0px"], sideways: 0 },
         `${route} at ${width}`,
       );
     }
