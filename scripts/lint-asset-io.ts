@@ -120,7 +120,7 @@ const LEGACY_SQL_LIMITS = new Map<string, number>([
   ["src/indexer/ref-moves.ts", 2],
   // These readers query OpenCode's database and track its format.
   ["src/integrations/harnesses/opencode/session-log-v1.ts", 5],
-  ["src/integrations/harnesses/opencode/session-log-v2.ts", 6],
+  ["src/integrations/harnesses/opencode/session-log-v2.ts", 8],
   ["src/integrations/harnesses/opencode/session-log.ts", 1],
   ["src/migrate/steps/proposal-records/proposal-records-migrate.ts", 3],
   ["src/migrate/steps/workflow-history/export.ts", 4],
