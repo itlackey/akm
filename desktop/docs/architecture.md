@@ -181,8 +181,8 @@ the app stops the child server. Navigation never resizes its window.
   from the answer, so text typed meanwhile stays. Save waits for them, is stopped by one AKM refuses, and
   runs `documents.check` on the text it will write.
 
-- The compact top bar holds Home, Library, Review, Activity and Settings. Each is a page
-  route, so a view is addressable and reloads where it was; the bar returns to where a
+- The column at the edge holds Home, Library, Projects, Review, Activity and Settings. Each is a page
+  route, so a view is addressable and reloads where it was; the column returns to where a
   section was last left. Query filters, Back/forward and deep links are ordinary
   SvelteKit navigation; leaving a dirty editor is guarded in `beforeNavigate`, and a draft
   is kept for when the editor is opened again. Folder expansion and focus are local state.
@@ -202,7 +202,9 @@ the app stops the child server. Navigation never resizes its window.
   by its address: a page that was open before is drawn from it at once, the answer is read again behind it, and only what
   differs changes on screen. A page waits only for what it never read, and no longer than a moment: then a
   place is kept for it. After a write, the page reads again what it
-  changed; the others do when they open. Nothing here is a source of truth, so nothing needs to be told of a change.
+  changed; the others do when they open, and the open page does when its window is opened again. Nothing here is a source
+  of truth, so nothing needs to be told of a change. A `load` can run at any moment: it hands on the live answer and
+  decides nothing from what was kept, and a page changes its focus, its fields and its address only for the person.
 - The health checks start programs and read all of `state.db`. The server runs `akm doctor` for them in a process of its
   own and holds one report (`features/health.ts`), also in a file in the cache folder, so a page has the last one at once
   after a restart. A new run starts when a page asks and the report is ten minutes old or something was written since;
