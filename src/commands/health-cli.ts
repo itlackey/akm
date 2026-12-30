@@ -80,6 +80,17 @@ const healthArgs = {
   },
 } satisfies ArgsDef;
 
+const doctorArgs = {
+  ...healthArgs,
+  // Hidden: for AKM Desktop, which reads the checks and draws the schedules from elsewhere.
+  scheduler: {
+    type: "boolean" as const,
+    default: true,
+    hidden: true,
+    description: "Add the scheduler report (`task doctor`)",
+  },
+};
+
 export const healthCommand = defineCommand({
   meta: {
     name: "health",
@@ -211,7 +222,7 @@ const doctorSubCommands = {
   backups: backupsCommand,
   explain: doctorExplainCommand,
 };
-const doctorScanArgs = Object.assign({}, healthArgs, ...Object.values(doctorSubCommands).map((cmd) => cmd.args));
+const doctorScanArgs = Object.assign({}, doctorArgs, ...Object.values(doctorSubCommands).map((cmd) => cmd.args));
 
 export const doctorCommand = defineCommand({
   help: { section: "SYSTEM", order: 40 },
@@ -221,10 +232,10 @@ export const doctorCommand = defineCommand({
       description:
         "Check runtime health, or inspect metrics, system information, events and model judges. Exits 0 when healthy, 4 on a warning, 1 on a failure",
     },
-    args: healthArgs,
+    args: doctorArgs,
     subCommands: doctorSubCommands,
     async defaultRun(context) {
-      await runHealth(context.args, true);
+      await runHealth(context.args, context.args.scheduler);
     },
   }),
   setup({ rawArgs }) {
@@ -232,10 +243,10 @@ export const doctorCommand = defineCommand({
     const subcommand = index >= 0 ? rawArgs[index] : undefined;
     const ownArgs = getParsedInvocation().ownArgsOf(rawArgs);
     if (subcommand === undefined) {
-      assertKnownFlags(scanRoot(["doctor"], healthCommand as FlagScanCommand), ["doctor", ...ownArgs]);
+      assertKnownFlags(scanRoot(["doctor"], { args: doctorArgs }), ["doctor", ...ownArgs]);
       return;
     }
-    if (!(subcommand in doctorSubCommands)) return;
+    if (!Object.hasOwn(doctorSubCommands, subcommand)) return;
     // Citty discards parent options when dispatching a child. Only global
     // options work before the child; they are already read from the invocation.
     try {
@@ -255,7 +266,7 @@ export const doctorCommand = defineCommand({
       childArgs = childArgs.filter((token) => {
         if (!token.startsWith("--")) return false;
         const name = cittyComparableName(token.slice(2).split("=")[0]!);
-        return Object.entries(healthArgs).some(([key, def]) => {
+        return Object.entries(doctorArgs).some(([key, def]) => {
           if (key in GLOBAL_OUTPUT_ARGS) return false;
           const flag = cittyComparableName(key);
           return name === flag || (def.type === "boolean" && name === cittyComparableName(`no-${key}`));

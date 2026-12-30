@@ -310,8 +310,7 @@ export const main = defineCommand({
     format: { ...GLOBAL_OUTPUT_ARGS.format, default: "json" },
     detail: { ...GLOBAL_OUTPUT_ARGS.detail, default: "brief" },
   },
-  // No prototype: citty takes any name `in` this for a command, and `akm constructor` is none.
-  subCommands: Object.assign(Object.create(null), commands, { help: helpCommand }),
+  subCommands: { ...commands, help: helpCommand },
 });
 
 const MAIN_TOP_LEVEL_ARGS = main.args as ArgsDef;

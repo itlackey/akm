@@ -200,7 +200,9 @@ describe("reads", () => {
     expect(health.hardChecks.find((check: { name: string }) => check.name === "state-db-integrity")).toMatchObject({
       status: "pass",
     });
-    expect(health).toMatchObject({ hardChecks: expect.any(Array), advisories: expect.any(Array) });
+    expect(health).toMatchObject({ schemaVersion: 3, hardChecks: expect.any(Array), advisories: expect.any(Array) });
+    // The scheduler report is for a person at a terminal; making it asks the operating system's scheduler.
+    expect(health).not.toHaveProperty("scheduler");
 
     const pulse = await out(activity.pulse());
     expect(pulse.tiles.foundNothing).toMatchObject({ n: expect.any(Number) });

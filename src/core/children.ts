@@ -85,18 +85,26 @@ export function spawnChild(file: string, args: readonly string[], options: Spawn
 export interface ExecFileChildOptions {
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
-  /** Ends the child, and what it started in its own group, after this long; the error then says `killed`. */
+  /** Ends the child, and what it started in its own group, after this long ({@link execFileChild}). */
   readonly timeout?: number;
-  /** More output than this on stdout or stderr ends the child, as `execFile` does. */
+  /** More output than this on stdout or stderr ends the child too. */
   readonly maxBuffer?: number;
-  /** Ends the child, and what it started in its own group, when aborted; the error then says `killed`. */
+  /** Ends the child too, when aborted. */
   readonly signal?: AbortSignal | undefined;
 }
+
+/** How long a child that was told to end may take before it is killed. */
+const KILL_AFTER_MS = 2_000;
 
 /**
  * `child_process.execFile` with UTF-8 output, recorded. Built on {@link spawnChild}, since `execFile` does not pass
  * `detached` on and a host's own group would not apply. The callback gets what `execFile`'s does: `code` is the exit
- * code or the error code of a failed start (`ENOENT`), `killed` is set when the timeout, the signal or the output limit ended it.
+ * code or the error code of a failed start (`ENOENT`), `killed` is set when the timeout, the signal or the output limit
+ * ended it.
+ *
+ * Unlike `execFile`'s, the callback of a child that is ended does not wait for it: a child stuck on a dead mount cannot
+ * act on SIGTERM, and one it started may hold its output open. What still runs after {@link KILL_AFTER_MS} is killed,
+ * and stays on the record until it is gone.
  */
 export function execFileChild(
   file: string,
@@ -107,43 +115,54 @@ export function execFileChild(
   const child = spawnChild(file, args, { cwd: options.cwd, env: options.env });
   const maxBuffer = options.maxBuffer ?? 1024 * 1024;
   const output = { stdout: "", stderr: "" };
-  let failure: ExecFileException | undefined;
-  let killed = false;
   let settled = false;
-  const stop = () => {
-    killed = true;
-    const record = [...started].find((one) => one.pid === child.pid);
-    if (record) signalChild(record, "SIGTERM");
+  const failed = (details: object) => {
+    const command = [file, ...args].join(" ");
+    return Object.assign(new Error(`Command failed: ${command}\n${output.stderr}`), { cmd: command, ...details });
   };
-  const timer = options.timeout ? setTimeout(stop, options.timeout) : undefined;
-  if (options.signal?.aborted) stop();
-  else options.signal?.addEventListener("abort", stop, { once: true });
+  const stop = (reason?: ExecFileException) => {
+    if (settled) return;
+    const record = [...started].find((one) => one.pid === child.pid);
+    if (record) {
+      signalChild(record, "SIGTERM");
+      setTimeout(() => {
+        if (!runningChildren().includes(record)) return;
+        signalChild(record, "SIGKILL");
+        // One that not even this ends must not keep akm from exiting.
+        child.unref();
+      }, KILL_AFTER_MS).unref();
+    }
+    for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.destroy();
+    const ended = { killed: true, signal: "SIGTERM" as const };
+    settle(reason ? Object.assign(reason, ended) : failed(ended));
+  };
+  const onTimeoutOrAbort = () => stop();
+  const timer = options.timeout ? setTimeout(onTimeoutOrAbort, options.timeout) : undefined;
+  if (options.signal?.aborted) process.nextTick(onTimeoutOrAbort);
+  else options.signal?.addEventListener("abort", onTimeoutOrAbort, { once: true });
   const settle = (error: ExecFileException | null) => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    options.signal?.removeEventListener("abort", stop);
+    options.signal?.removeEventListener("abort", onTimeoutOrAbort);
     callback(error, output.stdout, output.stderr);
   };
   for (const stream of ["stdout", "stderr"] as const) {
     child[stream]?.setEncoding("utf8");
     child[stream]?.on("data", (chunk: string) => {
       output[stream] += chunk;
-      if (output[stream].length <= maxBuffer || failure) return;
-      failure = Object.assign(new RangeError(`${stream} maxBuffer length exceeded`), {
-        code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
-      });
-      stop();
+      if (output[stream].length <= maxBuffer) return;
+      stop(
+        Object.assign(new RangeError(`${stream} maxBuffer length exceeded`), {
+          code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+        }),
+      );
     });
   }
-  child.once("error", (error) => settle(Object.assign(error, { killed })));
-  child.once("close", (code, signal) => {
-    if (code === 0 && !failure) return settle(null);
-    const command = [file, ...args].join(" ");
-    const error: ExecFileException =
-      failure ?? Object.assign(new Error(`Command failed: ${command}\n${output.stderr}`), { code: code ?? undefined });
-    settle(Object.assign(error, { killed, signal: signal ?? undefined, cmd: command }));
-  });
+  child.once("error", (error) => settle(Object.assign(error, { killed: false })));
+  child.once("close", (code, signal) =>
+    settle(code === 0 ? null : failed({ killed: false, code: code ?? undefined, signal: signal ?? undefined })),
+  );
   return child;
 }
 

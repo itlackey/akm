@@ -16,6 +16,7 @@ import { resolveAkmInvocation } from "../../../src/tasks/resolve-akm-bin";
 import { setup } from "../../../src/workspace";
 import { runCli } from "../../../src/workspace/cli-child";
 import { change } from "../../../src/workspace/config";
+import { withEnv } from "../../_helpers/sandbox";
 import { ctx, type Json, useSandbox } from "./workspace-behaviour-helpers";
 
 useSandbox();
@@ -26,13 +27,10 @@ beforeEach(() => {
   realPath = process.env.PATH;
   process.env.HOME = path.join(ctx.storage.root, "home");
   fs.mkdirSync(process.env.HOME);
-  // A command loads its own code, so any of them can be the first to fill Bun's cache: it is no state of akm's.
-  process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH = "0";
 });
 afterEach(() => {
   process.env.HOME = realHome;
   process.env.PATH = realPath;
-  delete process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH;
 });
 
 const library = () => path.join(ctx.storage.root, "library");
@@ -56,6 +54,8 @@ function spyCrontab() {
   process.env.PATH = `${bin}${path.delimiter}${realPath}`;
   return { called: () => fs.existsSync(calls) };
 }
+/** Bun would keep the source files a command is the first to load in the home folder, which is no write of akm's. */
+const NO_BUN_CACHE = { BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
 /** Every inspected file remains unchanged; only separate diagnostic CLI usage is exempt. */
 function snapshot(): Record<string, string> {
   const files: Record<string, string> = {};
@@ -155,7 +155,8 @@ describe("akm info", () => {
     await setup.apply({ dir: library() });
     connect();
     const before = snapshot();
-    const info = await runCli(["info"]);
+    // This can be the first CLI process in the fixture, so keep Bun's transpiler cache out of the state check.
+    const info = await withEnv(NO_BUN_CACHE, () => runCli(["info"]));
     expect(info.learning).toEqual({ on: true, harness: null, scheduled: false });
     expect(fs.statSync(path.join(ctx.storage.dataDir, "akm", "metrics.db")).isFile()).toBe(true);
     expect(snapshot()).toEqual(before);
@@ -169,7 +170,7 @@ describe("while learning is off", () => {
     await learning("off");
     const before = snapshot();
     for (const args of [["improve"], ["improve", "--dry-run"]]) {
-      const result = await runCli(args);
+      const result = await withEnv(NO_BUN_CACHE, () => runCli(args));
       expect(result.skipped).toEqual({ reason: "learning-off" });
       expect(result.dryRun).toBe(args.includes("--dry-run"));
       expect(result.actions).toEqual([]);
@@ -187,7 +188,7 @@ describe("while learning is off", () => {
     const result = JSON.parse(
       execFileSync(bin!, [...prefix, "proposal", "extract", "--type", "claude", "--format=json"], {
         encoding: "utf8",
-        env: process.env,
+        env: { ...process.env, ...NO_BUN_CACHE },
       }),
     );
     expect(result).toMatchObject({ ok: true, sessionsProcessed: 0 });

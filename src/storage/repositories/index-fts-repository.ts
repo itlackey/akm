@@ -23,7 +23,7 @@ import { warn } from "../../core/warn";
 import { ftsOrMatch, ftsQueryTokens } from "../../indexer/search/fts-query";
 import { buildSearchFields } from "../../indexer/search/search-fields";
 import type { Database, RunResult, SqlValue } from "../database";
-import { isContentlessFtsDdl, readTableSql, tableExists } from "./index-entry-schema";
+import { isContentlessFtsDdl, readTableSql, sqliteIsAtLeast, tableExists } from "./index-entry-schema";
 import type { CandidateFilter } from "./index-entry-types";
 import { deleteMeta, getMeta } from "./index-meta-repository";
 import { SQLITE_CHUNK_SIZE } from "./index-sql";
@@ -33,15 +33,20 @@ const INSERT_FTS_SQL =
   "INSERT INTO entries_fts (rowid, entry_id, name, description, tags, hints, content) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
 /**
- * `index_meta` key stamped when a delete took a row out of `entries_fts`.
+ * `index_meta` key stamped when a SQLite before 3.54.0 deleted a row of
+ * `entries_fts`.
  *
- * FTS5 cannot take a deleted row out of a contentless table's BM25 totals (its
- * row count, and the token counts the average document length comes from), so
- * every removal or replacement leaves them one row too high and an updated
- * index scores differently from a fresh one (#1048). SQLite has no command that
+ * Those leave the row in a contentless table's BM25 totals (its row count, and
+ * the token counts the average document length comes from), so an updated index
+ * would score differently from a fresh one (#1048). They have no command that
  * recomputes them (`delete` and `rebuild` are refused on a contentless table),
- * so the next `akm index` rebuilds the table from `entries`
- * ({@link rebuildFtsIfTotalsStale}).
+ * so the next `akm index`, under any SQLite, rebuilds the table from `entries`
+ * ({@link rebuildFtsIfTotalsStale}). SQLite 3.54.0 subtracts the row itself.
+ *
+ * The SQLite akm installs for Node does. Bun has it from 1.4.5, except on
+ * macOS, where Bun loads the system's library. Once akm needs a SQLite of 3.54
+ * everywhere, delete this key, {@link noteRemoval} and
+ * {@link rebuildFtsIfTotalsStale}.
  */
 const FTS_TOTALS_STALE_META = "ftsTotalsStale";
 
@@ -52,7 +57,8 @@ function isContentlessFts(db: Database): boolean {
 
 interface FtsMutationStatements {
   deleteOne: ReturnType<Database["prepare"]>;
-  markTotalsStale: ReturnType<Database["prepare"]>;
+  /** Absent where the linked SQLite keeps the totals right. */
+  markTotalsStale: ReturnType<Database["prepare"]> | undefined;
   insert: ReturnType<Database["prepare"]>;
   upsertFragmentSource: ReturnType<Database["prepare"]>;
   deleteFragmentSource: ReturnType<Database["prepare"]>;
@@ -65,9 +71,9 @@ function getFtsMutationStatements(db: Database): FtsMutationStatements {
   if (existing) return existing;
   const statements = {
     deleteOne: db.prepare("DELETE FROM entries_fts WHERE rowid = ?"),
-    markTotalsStale: db.prepare(
-      `INSERT OR IGNORE INTO index_meta (key, value) VALUES ('${FTS_TOTALS_STALE_META}', '1')`,
-    ),
+    markTotalsStale: sqliteIsAtLeast(db, 54)
+      ? undefined
+      : db.prepare(`INSERT OR IGNORE INTO index_meta (key, value) VALUES ('${FTS_TOTALS_STALE_META}', '1')`),
     insert: db.prepare(INSERT_FTS_SQL),
     upsertFragmentSource: db.prepare(
       "INSERT INTO entry_fragments (entry_id, safe_markdown) VALUES (?, ?) ON CONFLICT(entry_id) DO UPDATE SET safe_markdown = excluded.safe_markdown",
@@ -78,9 +84,9 @@ function getFtsMutationStatements(db: Database): FtsMutationStatements {
   return statements;
 }
 
-/** A delete that removed a row leaves the table's BM25 totals too high until it is rebuilt. */
+/** Under a SQLite before 3.54, a delete that removed a row leaves the table's BM25 totals too high until it is rebuilt. */
 function noteRemoval(statements: FtsMutationStatements, removed: RunResult): void {
-  if (removed.changes > 0) statements.markTotalsStale.run();
+  if (removed.changes > 0) statements.markTotalsStale?.run();
 }
 
 /**
@@ -264,7 +270,7 @@ export function rebuildFts(db: Database): void {
 
 /** Take every row out of `entries_fts`, inside the caller's transaction. */
 export function emptyFts(db: Database): void {
-  // `delete-all` also resets the BM25 totals, which a plain DELETE leaves as they were (#1048).
+  // `delete-all` also resets the BM25 totals, which a plain DELETE leaves as they were before SQLite 3.54 (#1048).
   db.exec(
     isContentlessFts(db) ? "INSERT INTO entries_fts(entries_fts) VALUES('delete-all')" : "DELETE FROM entries_fts",
   );
@@ -304,9 +310,9 @@ export function fillFts(db: Database): void {
 }
 
 /**
- * Rebuild `entries_fts` from `entries` when rows have left it since its BM25
- * totals were last taken (#1048): about a second at 25,000 entries. Returns
- * whether it did.
+ * Rebuild `entries_fts` from `entries` when a SQLite before 3.54 took rows out
+ * of it since its BM25 totals were last taken (#1048): about a second at 25,000
+ * entries. Returns whether it did.
  */
 export function rebuildFtsIfTotalsStale(db: Database): boolean {
   if (getMeta(db, FTS_TOTALS_STALE_META) === undefined) return false;

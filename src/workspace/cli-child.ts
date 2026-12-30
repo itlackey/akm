@@ -28,7 +28,8 @@ export class InvalidCommandResponse extends Error {
 
 /**
  * The result a CLI child printed, without its envelope (`shape`, `schemaVersion`). Exit zero is not sufficient evidence
- * that the expected action returned a valid result. `report` keeps a result that says `ok: false`: what it found.
+ * that the expected action returned a valid result. `report` keeps a result that says `ok: false`, what it found, and
+ * the `schemaVersion`, which is the report's own.
  */
 export function parseCommandResponse(stdout: string, expectedShape: string, report = false): Record<string, unknown> {
   try {
@@ -42,8 +43,8 @@ export function parseCommandResponse(stdout: string, expectedShape: string, repo
       (parsed.ok === false && !report)
     )
       throw new Error("Invalid command envelope");
-    const { shape: _shape, schemaVersion: _schemaVersion, ...result } = parsed;
-    return redactForUi(result) as Record<string, unknown>;
+    const { shape: _shape, schemaVersion, ...result } = parsed;
+    return redactForUi(report ? { schemaVersion, ...result } : result) as Record<string, unknown>;
   } catch {
     throw new InvalidCommandResponse();
   }
