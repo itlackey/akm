@@ -33,10 +33,11 @@ import type {
 import type { Database } from "../../storage/database";
 import { closeDatabase, indexDbIsDamaged, isCorruptionError } from "../../storage/repositories/index-connection";
 import {
-  getAllEntries,
+  type EntryHead,
   getBaseBeliefStatesForDerivedTwins,
   getEntriesByIds,
   getEntryById,
+  listEntryHeads,
 } from "../../storage/repositories/index-entries-repository";
 import type { CandidateFilter } from "../../storage/repositories/index-entry-types";
 import { indexedTitle } from "../../storage/repositories/index-fts-repository";
@@ -544,7 +545,11 @@ async function enumerateEntries(
   },
 ): Promise<{ hits: SourceSearchHit[]; total: number; mode: "keyword" }> {
   const { db, sources, config } = opts;
-  const allEntries = getAllEntries(db, opts.typeFilter, opts.excludeTypes).filter(hasIndexedProvenance);
+  const allEntries = listEntryHeads(db, {
+    type: opts.typeFilter,
+    excludeTypes: opts.excludeTypes,
+    frontmatter: opts.filters !== undefined || opts.prefer !== undefined,
+  }).filter(hasIndexedProvenance);
   // Explicit listing order: type, then name, then filePath. The underlying
   // SELECT carries no ORDER BY, so its row order tracks the query plan and the
   // index-insertion (file-walk) order — both machine-dependent. A browse
@@ -582,10 +587,20 @@ async function enumerateEntries(
         ]
       : eligible;
   const selected = ordered.slice(0, opts.limit);
+  const documents = new Map(
+    getEntriesByIds(
+      db,
+      selected.map((ie) => ie.id),
+    ).map((row) => [row.id, row.entry]),
+  );
   const hits = await Promise.all(
     selected.map((ie) =>
       buildDbHit({
-        entry: ie.entry,
+        // With the belief state the filters gave a derived twin.
+        entry: {
+          ...(documents.get(ie.id) as IndexDocument),
+          ...(ie.entry.beliefState ? { beliefState: ie.entry.beliefState } : {}),
+        },
         path: ie.filePath,
         itemRef: ie.itemRef,
         bundleId: ie.bundleId,
@@ -606,7 +621,7 @@ async function enumerateEntries(
  * The items shown in `project` (anywhere, when absent), most shown first, ties by ref. With a project, an
  * asset naming another project is left out. A missing state.db is no history. Never a relevance ranking.
  */
-function rankByUsage<T extends { itemRef: string; entry: IndexDocument }>(items: T[], project: ProjectContext): T[] {
+function rankByUsage<T extends { itemRef: string; entry: EntryHead }>(items: T[], project: ProjectContext): T[] {
   let shown = new Map<string, number>();
   withStateDbTelemetry((stateDb) => {
     shown = countShownByRef(stateDb, project.name);
@@ -645,12 +660,12 @@ export interface ProjectContext {
 }
 
 /** Whether an asset applies under the project: it names it or no project, unless the selection's filter decided. */
-export function appliesUnder(entry: IndexDocument, project: ProjectContext): boolean {
+export function appliesUnder(entry: EntryHead, project: ProjectContext): boolean {
   return project.byFilter === true || appliesToProject(entry, project.name);
 }
 
 /** The day an entry is dated by: when it was observed, else when it was last updated. */
-function entryDay(entry: IndexDocument): string | undefined {
+function entryDay(entry: EntryHead): string | undefined {
   const date = entry.observed ?? entry.updated;
   return date === undefined ? undefined : isoDay(date);
 }
@@ -660,7 +675,7 @@ function entryDay(entry: IndexDocument): string | undefined {
  * source-narrowing → scope → date range → proposed-quality → derived-twin
  * belief inheritance → belief filter.
  */
-export function applyEntryFilters<T extends { id: number; entry: IndexDocument; filePath: string; bundleId?: string }>(
+export function applyEntryFilters<T extends { id: number; entry: EntryHead; filePath: string; bundleId?: string }>(
   items: T[],
   opts: EntryFilterOptions,
 ): T[] {
@@ -713,7 +728,7 @@ export function applyEntryFilters<T extends { id: number; entry: IndexDocument; 
  * derived memory back to `active` on the next improve run, erasing it. Only
  * twins with no state of their own inherit; an explicit twin state always wins.
  */
-function inheritDerivedTwinBeliefStates(db: Database, items: Array<{ id: number; entry: IndexDocument }>): void {
+function inheritDerivedTwinBeliefStates(db: Database, items: Array<{ id: number; entry: EntryHead }>): void {
   const DEMOTING = new Set(["contradicted", "superseded", "deprecated", "archived"]);
   const twins = items.filter(
     (it) =>
@@ -961,20 +976,25 @@ export function countBrowseEntries(
   excludeTypes: readonly string[],
   includeProposed = false,
 ): Array<{ total: BrowseCount; eligible: BrowseCount }> {
-  const all = deduplicateByPath(getAllEntries(db, undefined, [...excludeTypes]).filter(hasIndexedProvenance));
-  const tally = (items: Array<{ entry: IndexDocument }>): BrowseCount => {
+  const all = deduplicateByPath(
+    listEntryHeads(db, { excludeTypes, frontmatter: filters !== undefined }).filter(hasIndexedProvenance),
+  );
+  const tally = (items: Array<{ entry: EntryHead }>): BrowseCount => {
     const byType: Record<string, number> = {};
     for (const { entry } of items) byType[entry.type] = (byType[entry.type] ?? 0) + 1;
     return { count: items.length, byType };
   };
+  const listed = new Map(sources.map((source) => [source, [] as typeof all]));
+  for (const item of applyEntryFilters(all, {
+    db,
+    sources,
+    restrictToSources: true,
+    includeProposed,
+    beliefFilter: "current",
+  }))
+    listed.get(findSourceForRow(item, sources) as SearchSource)?.push(item);
   return sources.map((source) => {
-    const total = applyEntryFilters(all, {
-      db,
-      sources: [source],
-      restrictToSources: true,
-      includeProposed,
-      beliefFilter: "current",
-    });
+    const total = listed.get(source) ?? [];
     const eligible = filters ? total.filter((item) => scopeMatchesFilters(item.entry, filters)) : total;
     return { total: tally(total), eligible: tally(eligible) };
   });

@@ -58,7 +58,7 @@ import type {
 } from "../../sources/types";
 import type { Database } from "../../storage/database";
 import { closeDatabase, openReadonlyExistingDatabase } from "../../storage/repositories/index-connection";
-import { getAllEntries } from "../../storage/repositories/index-entries-repository";
+import { countEntriesByBundle } from "../../storage/repositories/index-entries-repository";
 import { removeBundleFromConfig } from "./bundle-config-ops";
 import { resolveBundleTarget } from "./source-manage";
 
@@ -148,12 +148,11 @@ function readBundleCounts(): Map<string, BundleCounts> {
     // Undefined only for a never-built index; an unreadable one throws, and the catch reports it (#791).
     db = openReadonlyExistingDatabase(dbPath);
     if (!db) return counts;
-    for (const row of getAllEntries(db)) {
-      if (!row.bundleId) continue;
-      const count = counts.get(row.bundleId) ?? { itemCount: 0, byType: {} };
-      count.itemCount += 1;
-      count.byType[row.entry.type] = (count.byType[row.entry.type] ?? 0) + 1;
-      counts.set(row.bundleId, count);
+    for (const row of countEntriesByBundle(db)) {
+      const held = counts.get(row.bundleId) ?? { itemCount: 0, byType: {} };
+      held.itemCount += row.count;
+      held.byType[row.type] = row.count;
+      counts.set(row.bundleId, held);
     }
   } catch (error) {
     warn(`[akm bundle list] failed to read bundle counts from ${dbPath}: ${String(error)}`);

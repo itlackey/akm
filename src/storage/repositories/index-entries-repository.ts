@@ -749,6 +749,71 @@ export function getAllEntries(db: Database, entryType?: string, excludeTypes?: s
   return parseEntryRows(rows, "getAllEntries");
 }
 
+const HEAD_FIELDS = [
+  "type",
+  "name",
+  "beliefState",
+  "quality",
+  "scope",
+  "tags",
+  "observed",
+  "updated",
+  "derivedFrom",
+] as const;
+
+/** The fields of a document that say whether a list shows it, and where. */
+export type EntryHead = Pick<IndexDocument, (typeof HEAD_FIELDS)[number] | "frontmatter">;
+
+/**
+ * Every entry, or those of a type, with its {@link EntryHead}: for a list, which reads the whole document only of the
+ * rows it shows. SQLite takes the fields out, so the text of every asset is not copied and parsed to be dropped.
+ * Of the frontmatter only `project`, which says where a rule applies, is read, unless `frontmatter` asks for all of it.
+ */
+export function listEntryHeads(
+  db: Database,
+  options: { type?: string; excludeTypes?: readonly string[]; frontmatter?: boolean } = {},
+): Array<Omit<DbIndexedEntry, "entry" | "contentHash"> & { entry: EntryHead }> {
+  const { type, excludeTypes = [], frontmatter } = options;
+  const one = type !== undefined && type !== "any";
+  const types = one ? [type] : excludeTypes;
+  const paths = [
+    ...["fileless", ...HEAD_FIELDS].map((field) => `$.${field}`),
+    frontmatter ? "$.frontmatter" : "$.frontmatter.project",
+  ];
+  const rows = db
+    .prepare<Omit<EntryRow, "content_hash">>(
+      `SELECT id, item_ref, bundle_id, concept_id, adapter_id, type, file_path,
+              CASE WHEN json_valid(document_json) THEN json_extract(document_json, ${paths.map((at) => `'${at}'`).join(", ")}) END AS document_json
+         FROM entries WHERE type ${one ? "" : "NOT "}IN (${types.map(() => "?").join(", ")})`,
+    )
+    .all(...types);
+  const entries = [];
+  for (const row of rows) {
+    if (row.document_json === null) {
+      warn(`[db] listEntryHeads: skipping entry id=${row.id} — corrupt document_json`);
+      continue;
+    }
+    const [fileless, ...values] = JSON.parse(row.document_json) as unknown[];
+    const held = values.pop();
+    const entry: Record<string, unknown> = {};
+    if (held !== null) entry.frontmatter = frontmatter ? held : { project: held };
+    HEAD_FIELDS.forEach((field, i) => {
+      if (values[i] !== null) entry[field] = values[i];
+    });
+    entries.push({
+      id: row.id,
+      filePath: storedFilePath(row.file_path, { fileless }),
+      entry: entry as EntryHead,
+      itemRef: row.item_ref,
+      conceptId: row.concept_id,
+      bundleId: row.bundle_id,
+      adapterId: row.adapter_id,
+      type: row.type,
+    });
+  }
+  return entries;
+}
+
 /**
  * Resolve a single `entries.id` from a qualified `bundle//conceptId` ref: the row whose canonical stored `item_ref` is
  * that ref, exactly (§4.1). An unqualified ref is input sugar, qualified at the boundary by `qualifyRef`
@@ -763,6 +828,25 @@ export function findEntryIdByRef(db: Database, ref: string): number | undefined 
     .prepare("SELECT id FROM entries WHERE item_ref = ?")
     .get(heldAssetRef(parsed.bundle, parsed.conceptId)) as { id: number } | undefined;
   return row?.id;
+}
+
+/** How many entries each bundle holds of each type. */
+export function countEntriesByBundle(db: Database) {
+  return db
+    .prepare<{ bundleId: string; type: string; count: number }>(
+      "SELECT bundle_id AS bundleId, type, COUNT(*) AS count FROM entries GROUP BY bundle_id, type ORDER BY MIN(id)",
+    )
+    .all();
+}
+
+/** Every indexed Markdown file, in the order of the refs. The document, most of a row, is not read. */
+export function listMarkdownFiles(db: Database) {
+  return db
+    .prepare<{ ref: string; bundleId: string; conceptId: string; type: string; filePath: string }>(
+      `SELECT item_ref AS ref, bundle_id AS bundleId, concept_id AS conceptId, type, file_path AS filePath
+         FROM entries WHERE file_path LIKE '%.md' ORDER BY item_ref`,
+    )
+    .all();
 }
 
 export function getEntryCount(db: Database): number {
@@ -879,9 +963,10 @@ export function getAssetRefsForFiles(
   const result = new Map<string, Array<{ ref: string; type: string }>>();
   for (let i = 0; i < filePaths.length; i += SQLITE_CHUNK_SIZE) {
     const chunk = filePaths.slice(i, i + SQLITE_CHUNK_SIZE);
+    // `+bundle_id` keeps SQLite on the file paths' index: by the bundle's it reads every row of the bundle.
     const rows = db
       .prepare(
-        `SELECT file_path, item_ref, type FROM entries WHERE bundle_id = ? AND file_path IN (${chunk.map(() => "?").join(",")}) ORDER BY item_ref`,
+        `SELECT file_path, item_ref, type FROM entries WHERE +bundle_id = ? AND file_path IN (${chunk.map(() => "?").join(",")}) ORDER BY item_ref`,
       )
       .all(bundleId, ...chunk) as Array<{ file_path: string; item_ref: string; type: string }>;
     for (const row of rows) {
