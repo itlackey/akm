@@ -173,4 +173,6 @@ export interface AssetEdit {
   op: "create" | "update" | "delete";
   /** The content the asset would hold. Absent for `delete`; absent for an `update` that checks what is stored. */
   content?: string | Buffer;
+  /** The run has checked the asset's text already (`akm lint`'s sweep): only how it is stored is checked. */
+  textChecked?: boolean;
 }

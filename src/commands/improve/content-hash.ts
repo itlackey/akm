@@ -3,16 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { createHash } from "node:crypto";
-import { computeNormalizedContentHash, parseFrontmatter } from "../../core/asset/frontmatter";
+import { computeNormalizedContentHash, parseFrontmatterBlock } from "../../core/asset/frontmatter";
 import { type Proposal, proposalContent } from "../../proposals/proposal-types";
 
-/** The markdown body with its frontmatter removed, trimmed (the raw text when it does not parse). */
+/** The markdown body with its frontmatter removed, trimmed. */
 export function stripFrontmatterBody(raw: string): string {
-  try {
-    return parseFrontmatter(raw).content.trim();
-  } catch {
-    return raw.trim();
-  }
+  return (parseFrontmatterBlock(raw)?.content ?? raw).trim();
 }
 
 /**

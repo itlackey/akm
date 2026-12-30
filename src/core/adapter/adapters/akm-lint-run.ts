@@ -27,12 +27,17 @@ import { heldFilesBelow, heldText } from "../directory/held-files";
 
 /**
  * What the bundle's adapter `validate()` reports for the assets it lists, or for `assets`, those of them the run already
- * read, as lint findings. The edits are the assets the adapter lists (one per concept): `validate` finds the files it ignores itself.
+ * read, as lint findings. `textChecked`: those whose text the run has checked itself. The edits are the assets the adapter lists (one per concept): `validate` finds the files it ignores itself.
  */
-export async function validateFindings(run: LintRun, assets?: readonly Asset[]): Promise<LintIssue[]> {
+export async function validateFindings(
+  run: LintRun,
+  assets?: readonly Asset[],
+  textChecked?: ReadonlySet<Asset>,
+): Promise<LintIssue[]> {
   const { bundle, cfg, options } = run;
   const found = await validateBundleAssets(bundle, {
     ...(assets ? { assets } : {}),
+    ...(textChecked ? { textChecked } : {}),
     ctx: { config: cfg, readMoves: options.readMoves ?? readRecordedMoves },
   });
   return found.map(diagnosticToLintIssue);

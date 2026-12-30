@@ -28,6 +28,10 @@ markdown.inline.State = class extends markdown.inline.State {
   }
 };
 
+// Finds the blocks and leaves their text unread: a question about blocks alone needs no links or emphasis.
+const blocksOnly = new MarkdownIt({ html: true });
+blocksOnly.core.ruler.enableOnly(["normalize", "block"]);
+
 const startOf = (token: Token) => Number(token.meta?.at);
 
 export interface MarkdownLink {
@@ -55,15 +59,15 @@ export interface MarkdownDocument {
 }
 
 /** The parsed blocks of a file and its lines, with the first `skip` lines blank so that every line number is the file's. */
-function parse(lines: string[], skip = 0): Token[] {
+function parse(lines: string[], skip = 0, parser = markdown): Token[] {
   // A lone carriage return is a line break to the parser and to nothing else that counts lines.
   const source = lines.map((line, index) => (index < skip ? "" : line.replaceAll("\r", " ")));
-  return markdown.parse(source.join("\n"), {});
+  return parser.parse(source.join("\n"), {});
 }
 
 /** The fenced code blocks of a text, by their first and last line (0-based, both included). */
 export function fencedRegions(text: string): Array<{ start: number; end: number }> {
-  return parse(text.split(/\r?\n/)).flatMap(({ type, map }) =>
+  return parse(text.split(/\r?\n/), 0, blocksOnly).flatMap(({ type, map }) =>
     type === "fence" && map ? [{ start: map[0], end: map[1] - 1 }] : [],
   );
 }

@@ -19,15 +19,20 @@ import { assetBundleOf, type BundleSource, sourceBundle } from "./bundle";
 /**
  * What the bundle's adapter reports for the assets it lists, each checked as an `update` in the adapter's listing
  * order. This is `akm lint`'s scan of a bundle as it stands. `assets`: those of them a caller already read, checked with
- * the content it read instead of listing and reading them again.
+ * the content it read instead of listing and reading them again. `textChecked`: those of them whose text it has checked itself.
  */
 export function validateBundleAssets(
   bundle: BundleSource,
-  options: { assets?: readonly Asset[]; ctx?: ValidateContext } = {},
+  options: { assets?: readonly Asset[]; textChecked?: ReadonlySet<Asset>; ctx?: ValidateContext } = {},
 ): Promise<Diagnostic[]> {
   const held = assetBundleOf(bundle);
   const edits: AssetEdit[] = options.assets
-    ? options.assets.map(({ conceptId, entry }) => ({ conceptId, op: "update", content: readContent(entry) }))
+    ? options.assets.map((asset) => ({
+        conceptId: asset.conceptId,
+        op: "update",
+        content: readContent(asset.entry),
+        textChecked: options.textChecked?.has(asset),
+      }))
     : held.list().assets.map(({ conceptId }) => ({ conceptId, op: "update" }));
   return held.validate(edits, options.ctx ?? {});
 }

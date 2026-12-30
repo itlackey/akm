@@ -273,7 +273,12 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
       changes.push(
         edit.op === "delete"
           ? { path: relPath, op: "delete" }
-          : { path: relPath, op: edit.op, ...(edit.content === undefined ? {} : { after: edit.content.toString() }) },
+          : {
+              path: relPath,
+              op: edit.op,
+              ...(edit.content === undefined ? {} : { after: edit.content.toString() }),
+              textChecked: edit.textChecked,
+            },
       );
     }
     const found = await this.checkChanges(b, changes, createFileValidateContext({ ...base, changes }));
@@ -284,12 +289,16 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
   }
 
   /**
-   * The checks of `changes` over `ctx`, and a finding for every concept in them that more than one file spells
-   * (`skills/x.md` and `skills/x/SKILL.md`): reads and writes act on the winner, so the ignored files are only visible
-   * here.
+   * The checks of `changes` over `ctx` (of those whose text is not checked yet), and a finding for every concept in
+   * them that more than one file spells (`skills/x.md` and `skills/x/SKILL.md`): reads and writes act on the winner, so
+   * the ignored files are only visible here.
    */
   protected async checkChanges(b: Bundle, changes: FileChange[], ctx: FileValidateContext): Promise<FileDiagnostic[]> {
-    const diagnostics = await this.validateFiles(b, changes, ctx);
+    const diagnostics = await this.validateFiles(
+      b,
+      changes.filter((change) => !change.textChecked),
+      ctx,
+    );
     const view = snapshotView(b, buildOverlay(rootOf(b), changes));
     const seen = new Set<string>();
     for (const change of changes) {

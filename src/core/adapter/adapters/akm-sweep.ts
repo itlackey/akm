@@ -30,7 +30,7 @@ import {
   taskExtensionDetail,
   typeForStashDir,
 } from "../../asset/asset-placement";
-import { parseFrontmatter } from "../../asset/frontmatter";
+import { parseFrontmatter, parseFrontmatterBlock } from "../../asset/frontmatter";
 import type { Asset } from "../../assets/read";
 import { assetTypesByContent } from "../../assets/type";
 import { assetAtStoredKey, listBundleAssets } from "../../assets/validate";
@@ -134,7 +134,9 @@ function markdownAssetsByType(root: string, { assets, types }: BundleInventory):
     if (path.extname(asset.entry.key).toLowerCase() !== ".md") continue;
     const dir = documentDirOf(root, asset, types.get(asset));
     if (dir === undefined || documentFormatForStashDir(dir) !== "markdown") continue;
-    byDir.set(dir, [...(byDir.get(dir) ?? []), asset]);
+    const held = byDir.get(dir);
+    if (held) held.push(asset);
+    else byDir.set(dir, [asset]);
   }
   return byDir;
 }
@@ -308,6 +310,8 @@ interface SweepFile {
   filePath: string;
   relPath: string;
   read(): string;
+  /** The frontmatter data of what `read` gives, when it is parsed already. */
+  frontmatter?: () => Record<string, unknown> | null;
   io: FileIo;
 }
 
@@ -328,6 +332,7 @@ function sweepFileOf(
     filePath,
     relPath: path.relative(bundle.path, filePath),
     read: () => (asset ? current(asset).entry.content() : heldText(filePath)),
+    ...(asset && !writer ? { frontmatter: () => asset.entry.frontmatter() } : {}),
     io: asset
       ? writer
         ? {
@@ -344,15 +349,16 @@ function sweepFileOf(
   };
 }
 
-/** Lint one asset file of `subdir` and file its findings into `sinks` (the sweep loop body, shared with {@link lintFile}). */
-function lintSweepFile(file: SweepFile, subdir: string, scope: SweepScope, sinks: SweepSinks): void {
+/** Lint one asset file of `subdir` and file its findings into `sinks` (the sweep loop body, shared with {@link lintFile}). Returns whether the file could be read. */
+function lintSweepFile(file: SweepFile, subdir: string, scope: SweepScope, sinks: SweepSinks): boolean {
   let raw: string;
   try {
     raw = file.read();
   } catch {
-    return;
+    return false;
   }
-  lintDocument(raw, file.filePath, file.relPath, subdir, scope, sinks, file.io);
+  lintDocument(raw, file.filePath, file.relPath, subdir, scope, sinks, file);
+  return true;
 }
 
 /**
@@ -367,7 +373,7 @@ function lintDocument(
   subdir: string,
   scope: SweepScope,
   { fixed, flagged, warnings }: SweepSinks,
-  io: FileIo = {},
+  { io = {}, frontmatter: parsedData }: Partial<Pick<SweepFile, "io" | "frontmatter">> = {},
 ): void {
   const { stashRoot, extraStashRoots, fix, fixMovedRefs, moves, bundleRoots, pruneDanglingEdges, stalePathRoots } =
     scope;
@@ -395,6 +401,10 @@ function lintDocument(
     }
     body = raw;
     frontmatter = null;
+  } else if (parsedData) {
+    const block = parseFrontmatterBlock(raw);
+    data = parsedData() ?? {};
+    ({ content: body, frontmatter, bodyStartLine } = block ?? { content: raw, frontmatter: null, bodyStartLine: 1 });
   } else {
     ({ data, content: body, frontmatter, bodyStartLine } = parseFrontmatter(raw));
   }
@@ -496,9 +506,13 @@ function sweepDirs(cfg: AkmConfig, options: AkmLintOptions): string[] {
  * Add what the akm adapter's own `validate()` finds in the assets the sweep reads (the same scope), the findings the
  * sweep already made left out: `validate` is where an adapter says what is wrong with its storage, such as a concept
  * held by two files, which the sweep cannot see. Findings are deduped by `lintIssueDedupeKey`. `inventory`: the bundle as
- * it stands after the sweep's fixes.
+ * it stands after the sweep's fixes, with the assets the sweep `checked` as they stand, whose text is not checked again.
  */
-async function addAdapterFindings(found: LintFindings, run: LintRun, inventory: BundleInventory): Promise<void> {
+async function addAdapterFindings(
+  found: LintFindings,
+  run: LintRun,
+  { inventory, checked }: Omit<SweptBundle, "found">,
+): Promise<void> {
   const { bundle, cfg, options } = run;
   const stashRoot = bundle.path;
   const dirs = new Set<string | undefined>(sweepDirs(cfg, options));
@@ -511,7 +525,7 @@ async function addAdapterFindings(found: LintFindings, run: LintRun, inventory: 
   const fixTried = new Set(
     [...found.fixed, ...found.flagged].filter((issue) => issue.fixed !== false).map((i) => `${i.file} ${i.issue}`),
   );
-  for (const issue of await validateFindings(run, inSweep)) {
+  for (const issue of await validateFindings(run, inSweep, checked)) {
     // A skill directory's check belongs to the skills sweep: `--type knowledge` does not report it.
     if (issue.issue === "missing-skill-md" && !dirs.has("skills")) continue;
     const key = lintIssueDedupeKey(issue);
@@ -521,12 +535,19 @@ async function addAdapterFindings(found: LintFindings, run: LintRun, inventory: 
   }
 }
 
+interface SweptBundle {
+  found: LintFindings;
+  inventory: BundleInventory;
+  checked: ReadonlySet<Asset>;
+}
+
 /**
  * The sweep: document-folder walk + per-file `lintAssetFile` + the env dangerous-key pass. Its findings and `--fix`
  * behaviour are pinned by goldens (`tests/integration/lint-parity.test.ts`) and a large test suite. The inventory is
- * the bundle as the sweep leaves it, so a run that may fix lists it again.
+ * the bundle as the sweep leaves it, so a run that may fix lists it again and counts nothing as checked: a fix to one
+ * asset can change what is wrong with another.
  */
-function lintAkmSweep(run: LintRun): { found: LintFindings; inventory: BundleInventory } {
+function lintAkmSweep(run: LintRun): SweptBundle {
   const { bundle, cfg, sources, options } = run;
   const stashRoot = bundle.path;
   const fix = options.fix === true;
@@ -538,6 +559,7 @@ function lintAkmSweep(run: LintRun): { found: LintFindings; inventory: BundleInv
     const fixed: LintIssue[] = [];
     const flagged: LintIssue[] = [];
     const warnings: LintIssue[] = [];
+    const checked = new Set<Asset>();
 
     const scope = lintScope(stashRoot, cfg, sources, options.readMoves ?? readRecordedMoves);
     const dirsToScan = sweepDirs(cfg, options);
@@ -576,8 +598,9 @@ function lintAkmSweep(run: LintRun): { found: LintFindings; inventory: BundleInv
       }
 
       for (const filePath of assetFiles) {
-        lintSweepFile(
-          sweepFileOf(bundle, filePath, assetByFile.get(filePath), writer),
+        const asset = assetByFile.get(filePath);
+        const read = lintSweepFile(
+          sweepFileOf(bundle, filePath, asset, writer),
           subdir,
           {
             ...scope,
@@ -587,6 +610,7 @@ function lintAkmSweep(run: LintRun): { found: LintFindings; inventory: BundleInv
           },
           { fixed, flagged, warnings },
         );
+        if (read && asset && inventory.types.get(asset) === typeForStashDir(subdir)) checked.add(asset);
       }
     }
 
@@ -605,7 +629,10 @@ function lintAkmSweep(run: LintRun): { found: LintFindings; inventory: BundleInv
     //   2. `ok` is the shared `{ok, error, code}` failure indicator across the
     //      whole CLI; reusing it for "found stuff" forced callers to disambiguate
     //      a successful-but-flagged run from a hard error by inspecting fields.
-    return { found: { fixed, flagged, warnings }, inventory: writer ? inventoryOf(bundle) : inventory };
+    const found = { fixed, flagged, warnings };
+    return writer
+      ? { found, inventory: inventoryOf(bundle), checked: new Set<Asset>() }
+      : { found, inventory, checked };
   };
   return sweep(writes ? writerOf(bundle) : undefined);
 }
@@ -789,7 +816,7 @@ export async function lintAkmBundle(run: LintRun): Promise<LintFindings> {
     options = { ...options, typeFilter: undefined };
   }
   const swept: LintRun = { ...run, options };
-  const { found, inventory } = lintAkmSweep(swept);
-  await addAdapterFindings(found, swept, inventory);
+  const { found, ...rest } = lintAkmSweep(swept);
+  await addAdapterFindings(found, swept, rest);
   return found;
 }

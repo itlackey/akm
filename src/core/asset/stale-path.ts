@@ -61,9 +61,10 @@ function nearestExistingDirectory(candidate: string): string {
 }
 
 /**
- * The stale paths in `text` (whose first line is file line `firstLine`): paths presented as current
- * guidance that do not exist and that this machine can judge. `bundleRoot` is the bundle the text
- * belongs to; a path under it also gets its portable `$AKM_BUNDLE_DIR` spelling in the detail.
+ * The stale paths in `text` (whose first line is file line `firstLine`): paths presented as current guidance that do not
+ * exist and that this machine can judge. `text` comes without its fenced code blocks: an example can name a generated
+ * file or a sample input. `bundleRoot` is the bundle the text belongs to; a path under it also gets its portable
+ * `$AKM_BUNDLE_DIR` spelling in the detail.
  */
 export function findStalePaths(
   text: string,
