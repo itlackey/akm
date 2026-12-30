@@ -104,7 +104,7 @@
         <h2 id="search-title">Is search finding what you need?</h2>
         {#if searchError}<ErrorBlock title="The searches could not load" error={searchError} retry={load} />
         {:else if !search}<Empty text={`No searches in the last ${WINDOWS[of]}.`} />
-        {:else}<div class="columns">
+        {:else}<div class={["columns", { two: misses?.misses.length }]}>
             <div>
               <p class="verdict">
                 <strong>{search.share}</strong>
@@ -204,7 +204,7 @@
         <h2 id="changes-title">Are accepted changes holding up?</h2>
         {#if impactError}<ErrorBlock title="The changes could not load" error={impactError} retry={load} />
         {:else if !impact || !changes}<Empty text="No suggested changes from improve runs yet." />
-        {:else}<div class="columns">
+        {:else}<div class={["columns", { two: harm.length }]}>
             <div>
               {#if changes.share}<p class="verdict">
                   <strong>{changes.share}</strong> of accepted changes were kept
@@ -270,7 +270,7 @@
     }
   }
   @container page (width >= 60rem) {
-    .columns:has(> div + div) {
+    .columns.two {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }

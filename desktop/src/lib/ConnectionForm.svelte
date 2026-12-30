@@ -52,12 +52,6 @@
   let submitted = $state(false),
     saving = $state(false);
   let form = $state<HTMLFormElement>();
-  // What is not needed to connect is folded, until the connection sets some of it.
-  let advanced = $state(
-      !!(base.contextLength || base.timeoutMs || base.noTimeout || base.concurrency || base.options) ||
-        base.models.some((row) => row.options),
-    ),
-    modelOptions = $state(base.models.some((row) => row.options));
 
   const errors = $derived(connectionErrors(draft, { existing, creating }));
   const problems = $derived(Object.keys(errors).length);
@@ -77,9 +71,6 @@
     if (busy) return;
     submitted = true;
     if (problems) {
-      const shownAlways = creating ? ["name", "endpoint", "apiKey", "model"] : ["endpoint", "apiKey"];
-      if (Object.keys(errors).some((key) => !shownAlways.includes(key))) advanced = true;
-      if (Object.keys(errors).some((key) => key.startsWith("modelOptions-"))) modelOptions = true;
       await tick();
       form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
@@ -110,7 +101,7 @@
 
 {#snippet models(hint: string)}
   <fieldset class="field">
-    <legend class="field-label">{creating ? "Models by name" : "Models"}</legend>
+    <legend class="field-label">{creating ? "Models by name" : "Name, model and options"}</legend>
     <p class="field-hint">{hint}</p>
     {#each draft.models as row, index}
       <div class="model-row">
@@ -134,6 +125,17 @@
           aria-invalid={shown(`model-${index}`) ? "true" : undefined}
           aria-describedby={shown(`model-${index}`) ? `err-model-${index}` : undefined}
         />
+        <input
+          class="mono"
+          bind:value={row.options}
+          disabled={busy}
+          placeholder={'Options, such as { "temperature": 0 }'}
+          autocomplete="off"
+          spellcheck="false"
+          aria-label={`Options for ${row.alias.trim() || `model ${index + 1}`}`}
+          aria-invalid={shown(`modelOptions-${index}`) ? "true" : undefined}
+          aria-describedby={shown(`modelOptions-${index}`) ? `err-modelOptions-${index}` : undefined}
+        />
         <button
           type="button"
           class="btn-quiet"
@@ -141,7 +143,7 @@
           aria-label={`Remove model ${index + 1}`}
           onclick={() => draft.models.splice(index, 1)}>Remove</button
         >
-        {@render err(`alias-${index}`)}{@render err(`model-${index}`)}
+        {@render err(`alias-${index}`)}{@render err(`model-${index}`)}{@render err(`modelOptions-${index}`)}
       </div>
     {/each}
     <div class="btn-row">
@@ -162,19 +164,33 @@
   {#if original?.apiKeyFile}<Notice tone="warn"
       ><p>
         akm no longer reads apiKeyFile. <a href={appHref("/settings/config?section=advanced-settings")}
-          >Remove it in Advanced</a
+          >Remove it in All settings</a
         >
       </p></Notice
     >{/if}
-  {#if creating}{@render text("name", "Name", "akm uses the one named “default” when nothing else is chosen.")}{/if}
-  {@render text("endpoint", "Endpoint", "The base URL of an OpenAI-compatible service", "https://api.openai.com/v1")}
-  {@render text("apiKey", "API key (optional)", "Name of an environment variable, such as $OPENAI_API_KEY")}
-  {#if creating}{@render text("model", "Model", "")}
-  {:else}{@render models("akm picks a model by these names.")}{/if}
-  <details bind:open={advanced}>
-    <summary>Advanced</summary>
-    <div class="fields">
-      {#if creating}{@render models("akm picks a model by these names. An empty one uses the model above.")}{/if}
+  <section class={["form-group", { first: creating }]}>
+    <h3>Service</h3>
+    <div>
+      {#if creating}{@render text("name", "Name", "akm uses the one named “default” when nothing else is chosen.")}{/if}
+      {@render text(
+        "endpoint",
+        "Endpoint",
+        "The base URL of an OpenAI-compatible service",
+        "https://api.openai.com/v1",
+      )}
+      {@render text("apiKey", "API key (optional)", "Name of an environment variable, such as $OPENAI_API_KEY")}
+    </div>
+  </section>
+  <section class="form-group">
+    <h3>Models</h3>
+    <div>
+      {#if creating}{@render text("model", "Model", "")}{/if}
+      {@render models(`akm picks a model by these names.${creating ? " An empty one uses the model above." : ""}`)}
+    </div>
+  </section>
+  <section class="form-group">
+    <h3>Requests</h3>
+    <div>
       <div class="numbers">
         <Field label="Context length (tokens)" error={shown("contextLength")}>
           {#snippet children(field)}<input
@@ -208,7 +224,7 @@
             />{/snippet}
         </Field>
       </div>
-      <Field label="Request options" hint="JSON sent with every request" error={shown("options")}>
+      <Field label="Options" hint="JSON sent with every request" error={shown("options")}>
         {#snippet children(field)}<textarea
             {...field}
             class="mono"
@@ -218,25 +234,8 @@
             placeholder={'{ "temperature": 0 }'}
             spellcheck="false"></textarea>{/snippet}
       </Field>
-      {#if draft.models.length}<details bind:open={modelOptions}>
-          <summary>Request options for one model</summary>
-          <div class="fields">
-            {#each draft.models as row, index}<Field
-                label={`Options for ${row.alias.trim() || `model ${index + 1}`}`}
-                error={shown(`modelOptions-${index}`)}
-              >
-                {#snippet children(field)}<textarea
-                    {...field}
-                    class="mono"
-                    rows="3"
-                    bind:value={row.options}
-                    disabled={busy}
-                    spellcheck="false"></textarea>{/snippet}
-              </Field>{/each}
-          </div>
-        </details>{/if}
     </div>
-  </details>
+  </section>
   {#if failure}<ErrorBlock title="The connection was not saved" error={failure} />{/if}
   <FormFooter
     save={creating ? "Add connection" : "Save connection"}
@@ -252,13 +251,13 @@
 </form>
 
 <style>
-  .connection-form,
-  .fields {
+  .connection-form {
     display: grid;
     gap: var(--space-5);
   }
-  .fields {
-    padding-block-start: var(--space-3);
+  .first {
+    padding-block-start: 0;
+    border-block-start: 0;
   }
   fieldset.field {
     gap: var(--space-2);
@@ -267,6 +266,17 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
     gap: var(--space-2);
+  }
+  .model-row > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .model-row > :nth-child(4) {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .model-row + .model-row {
+    margin-block-start: var(--space-2);
   }
   .model-row :global(.field-error) {
     grid-column: 1 / -1;
@@ -288,6 +298,13 @@
     .model-row > :nth-child(2) {
       grid-column: 1 / -1;
       grid-row: 2;
+    }
+    .model-row > :nth-child(3) {
+      grid-column: 1 / -1;
+      grid-row: 3;
+    }
+    .model-row > :nth-child(4) {
+      grid-column: 2;
     }
   }
 </style>

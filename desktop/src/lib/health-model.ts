@@ -125,6 +125,9 @@ export interface CheckGroup {
   label: string;
   /** What to know about the group; "" where the label says it all. */
   note: string;
+  /** Something is in the way of these checks; akm's message says what. */
+  blocked: boolean;
+  passed: boolean;
   checks: ActivityCheck[];
 }
 const GROUPS: Array<[key: string, label: string, note: string]> = [
@@ -148,6 +151,8 @@ export function healthGroups(health: ActivityHealth): CheckGroup[] {
   };
   return GROUPS.flatMap(([name, label, note]) => {
     const checks = allChecks(health).filter((check) => key(check) === name);
-    return checks.length ? [{ label: `${checks.length} ${label}`, note, checks }] : [];
+    return checks.length
+      ? [{ label: `${checks.length} ${label}`, note, blocked: name === "blocked", passed: name === "pass", checks }]
+      : [];
   });
 }

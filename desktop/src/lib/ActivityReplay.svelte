@@ -714,7 +714,7 @@
     --stage-size: calc(var(--player-size) - 8rem);
   }
   /* The list in the drawing's place is as tall as it is. */
-  .player:has(:global(.types)) {
+  .player:has(> .picture > :global(.types)) {
     min-block-size: 0;
   }
   .picture > :global(.types) {

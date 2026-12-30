@@ -18,6 +18,7 @@
     items,
     wide = false,
     under = true,
+    roomy = false,
     children,
   }: {
     /** The list's name, for a screen reader. */
@@ -27,6 +28,8 @@
     wide?: boolean;
     /** The section's bar stands above. */
     under?: boolean;
+    /** A table, or a form whose headings have a column of their own: the item has that column more. */
+    roomy?: boolean;
     children: Snippet;
   } = $props();
 
@@ -36,7 +39,7 @@
   };
 </script>
 
-<div class={["beside", { wide, under, listed: items.length }]}>
+<div class={["beside", { wide, under, roomy, listed: items.length }]}>
   {#if items.length}<nav aria-label={label}>
       <ul class="plain" {@attach keepPlace} onscroll={(event) => tops.set(label, event.currentTarget.scrollTop)}>
         {#each items as item (item.href)}<li>
@@ -58,6 +61,9 @@
   .beside:not(.wide) > .open {
     inline-size: 100%;
     max-inline-size: var(--form-max);
+  }
+  .beside.roomy:not(.wide) > .open {
+    max-inline-size: calc(var(--form-max) + 14rem);
   }
   /* The pane goes from the bar to the bottom of the window, at the edge of the page. */
   .beside {

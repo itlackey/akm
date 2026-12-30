@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  // Health: what needs care, each with what to do about it, then the other checks folded with their number.
+  // Health: what needs care, each with what to do about it, then every other check, by what became of it.
   import { onDestroy, tick } from "svelte";
   import type { ActivityHealth } from "./activity-types";
   import Attention from "./Attention.svelte";
@@ -14,6 +14,7 @@
   import type { RunRow } from "./run-model";
   import { lastRun, readHealth } from "./state/health.svelte";
   import { readRuns } from "./state/runs.svelte";
+  import Icon from "./Icon.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
@@ -77,7 +78,7 @@
     generation++;
   });
 
-  // A link to one check opens its group and moves to it, once per arrival: a refresh leaves the page where it is.
+  // A link to one check moves to it, once per arrival: a refresh leaves the page where it is.
   let revealed = "";
   $effect(() => {
     const name = query.get("check") ?? "";
@@ -85,16 +86,10 @@
     revealed = name;
     void tick().then(() => {
       const target = document.getElementById(healthCheckAnchor(name));
-      const group = target?.closest("details.group");
-      if (group instanceof HTMLDetailsElement) group.open = true;
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: "nearest" });
     });
   });
-  /** What akm wrote about every check, by its id. */
-  const technical = $derived(
-    health ? [...health.hardChecks, ...health.advisories].map((check) => `${check.name}: ${check.message}`) : [],
-  );
 </script>
 
 <div>
@@ -120,16 +115,20 @@
         </div>
         <p class="sr-only" role="status">{said}</p>
         {#if probeError}<ErrorBlock title="The checks could not run" error={probeError} />{/if}
-        {#each groups as group (group.label)}<details class="group">
-            <summary>{group.label}</summary>
-            {#if group.note}<p class="muted">{group.note}</p>{/if}
+        {#each groups as group (group.label)}<div class="group">
+            <h3>{group.label}</h3>
+            {#if group.note}<p class="muted small">{group.note}</p>{/if}
             <ul class="plain">
               {#each group.checks as check (check.name)}<li id={healthCheckAnchor(check.name)} tabindex="-1">
-                  {checkLabel(check.name)}
+                  <span class={["mark", { passed: group.passed, blocked: group.blocked }]}
+                    ><Icon name={group.passed ? "check" : group.blocked ? "warning" : "minus"} /></span
+                  >
+                  <span
+                    >{checkLabel(check.name)}{#if group.blocked}<span class="row-more">{check.message}</span>{/if}</span
+                  >
                 </li>{/each}
             </ul>
-          </details>{/each}
-        <pre class="original">{technical.join("\n")}</pre>
+          </div>{/each}
       </section>
     </div>
   {/if}
@@ -144,22 +143,41 @@
     min-inline-size: 0;
     margin: 0;
   }
-  @container page (width >= 60rem) {
+  @container page (width >= 90rem) {
     .columns {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
   .group {
-    border-block-end: 1px solid var(--border);
-  }
-  .group > summary {
-    min-block-size: var(--control-height);
+    padding-block: var(--space-3);
+    border-block-start: 1px solid var(--border);
+    & h3 {
+      margin: 0;
+      font-size: var(--text-s);
+    }
+    & p {
+      margin: 0;
+    }
   }
   .group ul {
-    padding-block-end: var(--space-2);
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    column-gap: var(--space-5);
+    margin-block-start: var(--space-1);
   }
   .group li {
+    display: flex;
+    gap: var(--space-2);
     padding-block: var(--space-1);
     scroll-margin-block: calc(var(--top-inset) + var(--space-4)) calc(var(--bottom-inset) + var(--space-4));
+  }
+  .mark {
+    color: var(--muted);
+  }
+  .mark.passed {
+    color: var(--ok);
+  }
+  .mark.blocked {
+    color: var(--warn);
   }
 </style>

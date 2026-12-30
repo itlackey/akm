@@ -45,12 +45,12 @@ Until there is a library, the app opens on Setup, and the sections that need a l
   Environment files and secrets open masked; use **Show / Hide** to read them.
   Create, edit and delete them directly; values and edits stay in memory only,
   never in retained drafts. Leaving unsaved edits asks before discarding them.
-- **Review:** read a suggested change and why akm suggested it, then accept or reject it; the next one opens by
-  itself. The message that follows offers Revert after replacing an asset and Undo after rejecting. A change whose
+- **Review:** read a suggested change, a new asset as the document it will be and a changed one as its differences,
+  then accept or reject it; the next one opens by itself. The message that follows offers Revert after replacing an asset and Undo after rejecting. A change whose
   asset was changed since is out of date: it can be rejected, or the asset edited. Recent decisions shows who
   decided and what each change did, and can revert or reopen it. Batch decisions keep each outcome.
 - **Activity:** Health lists what needs attention, each with its next step, and
-  folds the checks that pass. Runs is one list of every task, workflow and
+  every other check by how it is. Runs is one list of every task, workflow and
   improve run, and each opens on its own page: what failed in words, its output,
   timeline and model use. Insights says whether searches find something and
   whether accepted changes were kept. Replay plays a period's activity over the
@@ -83,7 +83,7 @@ moving focus or expanding the folder tree does not interrupt editing.
 
 Library shows whether a draft is unsaved or restored, and offers an explicit
 discard action that never changes the saved asset. Review's single-key shortcuts
-are off by default; enable them under Keyboard shortcuts for the current window.
+are off by default; **Shortcuts** lists them and turns them on for the current window.
 They work only while focus is inside Review, not while typing.
 
 Appearance (System, Light, Dark; the icon in the top bar) is saved separately from AKM settings in
@@ -580,7 +580,7 @@ protected file, `.git/`, a skill's `SKILL.md`), so no control fails after the cl
   message that a document was saved. Nothing commits by itself. When nothing is left to
   commit and commits wait for `origin`, the button is **Push 1 commit**; the list of
   bundles in Settings counts them too. A push that failed says why, with **Try again** and
-  Git's own text under Technical details. When `origin` has newer commits, Try again merges
+  Git's own text. When `origin` has newer commits, Try again merges
   them first. Nothing is ever force-pushed.
 
 Reading and editing show a file's **Properties**: in the header and folded under it

@@ -19,6 +19,7 @@
     unified = "",
     truncated = false,
     redacted = false,
+    prose = false,
     layout = $bindable("inline"),
   }: {
     before?: string | null;
@@ -28,6 +29,8 @@
     unified?: string;
     truncated?: boolean;
     redacted?: boolean;
+    /** Text for reading, not code. */
+    prose?: boolean;
     layout?: "inline" | "side";
   } = $props();
 
@@ -42,6 +45,7 @@
       { before: beforeLabel, after: afterLabel },
       narrow.current ? "inline" : layout,
       expanded,
+      prose,
     ),
   );
   // Red and green say what was and what will be; two versions with names of their own need them.
@@ -62,7 +66,7 @@
   }
 </script>
 
-<section class="change-preview" aria-label={`${beforeLabel} compared with ${afterLabel}`}>
+<section class={["change-preview", { prose }]} aria-label={`${beforeLabel} compared with ${afterLabel}`}>
   {#if redacted}<p class="notice notice-warn">Sensitive values are hidden.</p>{/if}
   {#if counts}<div class="diff-bar">
       <span class="muted">{counts}{section.compared ? names : ""}</span

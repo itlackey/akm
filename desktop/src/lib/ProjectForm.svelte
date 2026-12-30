@@ -79,8 +79,6 @@
       : "",
   );
   const listErrors = $derived(draftErrors(draft));
-  /** Everything but the name, the folders and the bundles is folded, until the project sets some of it. */
-  let advanced = $state(draftChanges({ ...base, name: "", paths: "", from: [] }, projectDraft("")) > 0);
   const nameProblem = $derived(inherited ? "" : nameError(draft.name, existing, original?.name ?? ""));
   const problems = $derived(listErrors.length + (nameProblem ? 1 : 0) + (pathsProblem ? 1 : 0));
   const changes = $derived(draftChanges(draft, base));
@@ -99,7 +97,6 @@
     if (busy) return;
     submitted = true;
     if (problems) {
-      if (listErrors.length) advanced = true;
       await tick();
       form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
@@ -127,7 +124,7 @@
         />
         <textarea
           bind:value={row.values}
-          rows="2"
+          rows={Math.max(2, row.values.split("\n").length)}
           disabled={busy}
           placeholder="One value per line"
           aria-label={`${label} values ${index + 1}`}></textarea>
@@ -159,55 +156,58 @@
   {#if inherited}<Notice>
       <p>This project comes from a config file this one extends. Saving makes a copy here, which is used instead.</p>
     </Notice>{/if}
-  <Field label="Name" hint={inherited ? "The copy keeps this name." : ""} error={submitted ? nameProblem : ""}>
-    {#snippet children(field)}<input
-        {...field}
-        bind:value={draft.name}
-        disabled={busy || inherited}
-        autocomplete="off"
-        spellcheck="false"
-      />{/snippet}
-  </Field>
-  <Field label="Folders" hint="One folder per line" error={submitted ? pathsProblem : ""}>
-    {#snippet children(field)}<textarea
-        {...field}
-        class="mono"
-        bind:value={draft.paths}
-        rows="3"
-        disabled={busy}
-        placeholder={"~/code/my-project\n/work/my-project"}
-        spellcheck="false"></textarea>{/snippet}
-  </Field>
-  <fieldset class="field">
-    <legend class="field-label">Bundles</legend>
-    <p class="field-hint">With none chosen, akm reads them all.</p>
-    {#each choices as bundle (bundle)}
-      <div class="bundle">
-        <label class="check-label"
-          ><input
-            type="checkbox"
-            checked={draft.from.includes(bundle)}
+  <section class="form-group first">
+    <h3>Project</h3>
+    <div>
+      <Field label="Name" hint={inherited ? "The copy keeps this name." : ""} error={submitted ? nameProblem : ""}>
+        {#snippet children(field)}<input
+            {...field}
+            bind:value={draft.name}
+            disabled={busy || inherited}
+            autocomplete="off"
+            spellcheck="false"
+          />{/snippet}
+      </Field>
+      <Field label="Folders" hint="One folder per line" error={submitted ? pathsProblem : ""}>
+        {#snippet children(field)}<textarea
+            {...field}
+            class="mono"
+            bind:value={draft.paths}
+            rows="3"
             disabled={busy}
-            onchange={(event) => toggle(bundle, event.currentTarget.checked)}
-          />
-          {bundle}{#if note(bundle)}<span class="muted">{note(bundle)}</span>{/if}</label
-        >{@render about?.(bundle)}
-      </div>
-    {/each}
-  </fieldset>
-  <details bind:open={advanced}>
-    <summary>Advanced</summary>
-    <div class="fields">
-      <h3>What akm reads</h3>
+            placeholder={"~/code/my-project\n/work/my-project"}
+            spellcheck="false"></textarea>{/snippet}
+      </Field>
+    </div>
+  </section>
+  <section class="form-group">
+    <h3>What akm reads</h3>
+    <div>
+      <fieldset class="field">
+        <legend class="field-label">Bundles</legend>
+        <p class="field-hint">With none chosen, akm reads them all.</p>
+        {#each choices as bundle (bundle)}
+          <div class="bundle">
+            <label class="check-label"
+              ><input
+                type="checkbox"
+                checked={draft.from.includes(bundle)}
+                disabled={busy}
+                onchange={(event) => toggle(bundle, event.currentTarget.checked)}
+              />
+              {bundle}{#if note(bundle)}<span class="muted">{note(bundle)}</span>{/if}</label
+            >{@render about?.(bundle)}
+          </div>
+        {/each}
+      </fieldset>
       {@render scope(draft.filters, "Filters", "Only read assets with these labels", "Add filter", "filters")}
       {@render scope(draft.prefer, "Preference", "Show assets with these labels first", "Add preference")}
-      {#if advanced}<ProjectRules
-          bind:rules={draft.rules}
-          project={original?.name ?? ""}
-          name={draft.name}
-          {busy}
-        />{/if}
-      <h3>What akm saves</h3>
+      <ProjectRules bind:rules={draft.rules} project={original?.name ?? ""} name={draft.name} {busy} />
+    </div>
+  </section>
+  <section class="form-group">
+    <h3>What akm saves</h3>
+    <div>
       <label class="field">
         <span class="field-label">Save new content in</span>
         <select bind:value={draft.bundle} disabled={busy}>
@@ -255,7 +255,7 @@
         </div>
       </fieldset>
     </div>
-  </details>
+  </section>
   {#if failure}<ErrorBlock title="The project was not saved" error={failure} />{/if}
   {#each submitted ? listErrors : [] as message}<p class="field-error" role="alert">{message}</p>{/each}
   <FormFooter
@@ -272,20 +272,13 @@
 </form>
 
 <style>
-  .project-form,
-  .fields {
+  .project-form {
     display: grid;
     gap: var(--space-5);
   }
-  .fields {
-    padding-block-start: var(--space-3);
-  }
-  h3 {
-    margin: 0;
-    font-size: var(--text-m);
-  }
-  h3:not(:first-child) {
-    margin-block-start: var(--space-3);
+  .first {
+    padding-block-start: 0;
+    border-block-start: 0;
   }
   fieldset.field {
     gap: var(--space-2);

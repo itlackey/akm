@@ -134,10 +134,15 @@
   {:else if loadError && !config}
     <ErrorBlock title="Projects could not load" error={loadError} retry={load} />
   {:else if view === "list"}
-    <ProjectList projects={rows} warnings={config?.projectWarnings ?? []} />
+    <ProjectList
+      projects={rows}
+      warnings={config?.projectWarnings ?? []}
+      defaultTarget={workspace.defaultWriteTarget}
+    />
   {:else}
     <Beside
       label="Projects"
+      roomy
       items={rows.map((r) => ({
         href: appHref(`/projects/${enc(r.name)}`),
         title: r.name,

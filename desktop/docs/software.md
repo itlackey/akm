@@ -44,7 +44,7 @@ with an older release, so a prerelease build set to stable stays until the next 
 - **Linux AppImage and Windows:** the update downloads in the background and installs when
   you quit AKM Desktop. Software shows the state, and says when a download, not the check,
   failed. A Linux build that is not an AppImage does not check for updates, and Software says
-  so, with the reason under **Installation details**.
+  so, with the reason under **Installation**.
 - **macOS:** Software says a newer version is available and links to its release page.
   macOS applies an update only to a signed app, so download and replace the app yourself.
 - Set `AKM_DESKTOP_UPDATES=off` to turn the check off; Software says that it is off. A
@@ -147,7 +147,7 @@ the first step this computer needs, and a step that finishes opens the next. Not
    Desktop's own stage. An existing marketplace's channel stays unchanged, and once
    **Check for updates** has run each installed plugin's row says so when it follows another
    channel (stable releases, prereleases, or pinned to one version), as
-   `akm upgrade --check` read it. The path, the installer and the last command are under **Installation details**. Claude/Codex
+   `akm upgrade --check` read it. The path, the installer and the last command are under **Installation**. Claude/Codex
    hooks need Bun. Codex still requires native `/hooks` review: installation is not approval.
    Restart the harness to load a newly installed plugin.
 

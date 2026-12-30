@@ -92,9 +92,7 @@
           title={p.ref}
           aria-current={openId === p.id ? "true" : undefined}
           href={appHref(proposalHref(p.id, query))}
-          ><strong>{title(p)}</strong><span class="when"
-            ><Time value={recent ? text(record(p.review).decidedAt ?? p.updatedAt, "") : p.waitingSince} /></span
-          ><span class="row-more about"
+          ><strong>{title(p)}</strong><span class="row-more about"
             >{recent
               ? p.isRetire && p.status === "accepted"
                 ? "Archived"
@@ -102,6 +100,8 @@
               : p.isRetire
                 ? "Archives the asset"
                 : conceptLocation(p.ref, p.type)}</span
+          ><span class="when"
+            ><Time value={recent ? text(record(p.review).decidedAt ?? p.updatedAt, "") : p.waitingSince} /></span
           ></a
         >
       </li>{/each}
@@ -120,6 +120,12 @@
     min-inline-size: 0;
     margin-inline: calc(-1 * var(--space-3));
     padding-inline: var(--space-3);
+  }
+  /* Beside the change the list's scrollbar stands at the line between them. */
+  @media (width >= 64rem) {
+    .review-list {
+      margin-inline-end: 0;
+    }
   }
   .list-head {
     position: sticky;
@@ -198,6 +204,7 @@
     outline-offset: -2px;
   }
   .review-item strong {
+    grid-column: 1 / -1;
     font-weight: var(--weight-medium);
     overflow-wrap: anywhere;
   }
@@ -207,7 +214,6 @@
     font-weight: normal;
   }
   .about {
-    grid-column: 1 / -1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -35,7 +35,6 @@
   import PageHeader from "./ui/PageHeader.svelte";
   import { assetHref } from "./ui/lib.js";
   import { rowLinks } from "./ui/row-links";
-  import TechnicalDetails from "./ui/TechnicalDetails.svelte";
   import Time from "./ui/Time.svelte";
 
   let { query }: { query: URLSearchParams } = $props();
@@ -145,6 +144,7 @@
     record && "triage" in record ? (record.triage as { promoted?: number; rejected?: number } | null) : null,
   );
   const previous = $derived((others?.runs ?? []).filter((run) => run.startedAt !== at));
+  const aside = $derived(!!view && (view.usage.length > 0 || view.kind === "improve" || previous.length > 0));
   const failedOf = $derived(previous.filter((run) => run.status === "failed").length);
   const clock = (value: string) =>
     new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -186,7 +186,7 @@
         >{task ? "See the runs of this task" : "See all runs"}</a
       ></Empty
     >{:else if !view || !record}<Loading label="Loading the run…" rows={12} />{:else}
-    <div class="columns">
+    <div class={["columns", { aside }]}>
       <div>
         {#if view.failure}<section
             class="notice"
@@ -268,10 +268,8 @@
                 </li>{/each}
             </ul>
           </section>{/if}
-
-        <TechnicalDetails label="Raw record" text={JSON.stringify(record, null, 2)} />
       </div>
-      {#if view.usage.length || view.kind === "improve" || previous.length}<aside aria-label="About this run">
+      {#if aside}<aside aria-label="About this run">
           {#if view.usage.length}<section>
               <h2>Model use</h2>
               <div class="table-wrap">
@@ -331,6 +329,15 @@
                 </p>{/if}
             </section>{/if}
         </aside>{/if}
+      <section class="raw">
+        <h2>Raw record</h2>
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (A box that scrolls needs the keyboard.) -->
+        <pre class="code output" tabindex="0" role="region" aria-label="Raw record">{JSON.stringify(
+            record,
+            null,
+            2,
+          )}</pre>
+      </section>
     </div>
   {/if}
 </Beside>
@@ -347,9 +354,12 @@
     margin-block: 0 var(--space-6);
   }
   @container page (width >= 60rem) {
-    .columns:has(> aside) {
+    .columns.aside {
       grid-template-columns: minmax(0, 1fr) 24rem;
     }
+  }
+  .raw {
+    grid-column: 1 / -1;
   }
   .notice h2 {
     margin-block-end: var(--space-2);

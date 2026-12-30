@@ -557,17 +557,20 @@ test("Source history shows each commit's own author, date and subject and offers
   const commits = page.locator("main ol > li");
   const commit = commits.filter({ hasText: "Add verified recovery step" });
   await expect(commit).toContainText("by Synthetic UI test");
-  await expect(commit.locator(".commit-head time")).not.toBeEmpty();
+  await expect(commit.locator("time")).not.toBeEmpty();
   await expect(page.getByText("Made by")).toHaveCount(0);
   await expect(commits.locator(".badge")).toHaveCount(0);
-  // The open commit is in the address, so a reload finds it open; closing it takes it out again.
-  await commit.getByText("1 file", { exact: true }).click();
+  await expect(commit.getByText("knowledge/restore-laptop.md")).toBeVisible();
+  // A commit of many files names the first three; the rest is one step away, and a reload still has it.
+  const first = commits.filter({ hasText: "Initial synthetic reference library" });
+  await expect(first.getByRole("listitem")).toHaveCount(3);
+  const more = first.getByRole("button", { name: /^and \d+ more files of / });
+  const files = 3 + Number((await more.innerText()).match(/^and (\d+) more$/)[1]);
+  await more.click();
+  await expect(first.getByRole("listitem")).toHaveCount(files);
   await expect(page).toHaveURL(/\/activity\/history\?commit=[0-9a-f]{40}$/);
   await page.reload();
-  await expect(commit.getByText("knowledge/restore-laptop.md")).toBeVisible();
-  await expect(commits.locator("details[open]")).toHaveCount(1);
-  await commit.getByText("1 file", { exact: true }).click();
-  await expect(page).toHaveURL(/\/activity\/history$/);
+  await expect(first.getByRole("listitem")).toHaveCount(files);
   // A bundle without Git has nothing to search.
   await open(page, server, "/activity/history?bundle=shared");
   await expect(page.getByText("This bundle is not in Git, so past versions are not kept.")).toBeVisible();

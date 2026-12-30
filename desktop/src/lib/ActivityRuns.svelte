@@ -172,7 +172,8 @@
           <tbody
             >{#each rows.slice(0, runList.shown) as run (run.key)}<tr
                 ><th scope="row"
-                  ><a href={appHref(run.href)} onclick={() => (runList.opened = run.href)}>{run.name}</a
+                  ><a href={appHref(run.href)} title={run.name} onclick={() => (runList.opened = run.href)}
+                    >{run.name}</a
                   >{#if run.more}<span class="row-more more" title={run.more}>{run.more}</span>{/if}</th
                 ><td class="wide muted" title={run.more}>{run.more}</td><td class="kind">{KIND_LABEL[run.kind]}</td><td
                   ><Outcome outcome={run.outcome} /><span class="when"><Time value={run.startedAt} /></span></td
@@ -250,7 +251,7 @@
   td {
     white-space: nowrap;
   }
-  th a {
+  th {
     overflow-wrap: anywhere;
   }
   .more {
@@ -270,7 +271,12 @@
       table-layout: fixed;
     }
     th:first-child {
-      inline-size: 24%;
+      inline-size: 36%;
+    }
+    tbody th {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .more {
       display: none;

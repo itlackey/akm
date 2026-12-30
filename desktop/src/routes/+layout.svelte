@@ -332,7 +332,7 @@
       {:else}<Loading label="Opening your library…" />{/if}
     {/if}
   </main>
-  <Toasts />
+  <Toasts review={prefix === "review"} />
 </div>
 <ConfirmDialog
   bind:open={() => loggedOut !== "", (open) => !open && (loggedOut = "")}

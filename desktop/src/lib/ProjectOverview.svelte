@@ -62,12 +62,10 @@
     filters.length && !shutOut
       ? `${number(eligible!.count)} of ${plural(total!.count, "asset")}`
       : plural(total!.count, "asset");
-  /** The first filter has the focus, also when Advanced was closed over it. */
+  /** The first filter has the focus. */
   function toFilters(event: MouseEvent) {
     event.preventDefault();
-    const field = document.querySelector<HTMLElement>("#filters input");
-    field?.closest("details")?.setAttribute("open", "");
-    field?.focus();
+    document.querySelector<HTMLElement>("#filters input")?.focus();
   }
 </script>
 

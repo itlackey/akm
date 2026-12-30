@@ -87,7 +87,7 @@ export function connectionDraft(name: string, entry: ConnectionEntry = {}): Conn
     models: Object.entries(entry.models ?? {}).map(([alias, value]) => ({
       alias,
       model: modelName(value),
-      options: pretty(modelOptions(value)),
+      options: Object.keys(modelOptions(value)).length ? JSON.stringify(modelOptions(value)) : "",
     })),
     contextLength: entry.contextLength === undefined ? "" : String(entry.contextLength),
     timeoutMs: typeof entry.timeoutMs === "number" ? String(entry.timeoutMs) : "",

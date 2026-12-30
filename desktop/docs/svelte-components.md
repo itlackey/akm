@@ -23,7 +23,6 @@ colours come from the tokens in [theming.md](theming.md).
 | [`CreateAsset`](../src/lib/CreateAsset.svelte) | The one form that makes an asset, wherever it is asked for: `bundles`, `bundle`, `name`, `folder` and `type` (what akm keeps in the open folder), `onCreated`, `onCancel`. Shown while it is mounted. |
 | [`Field`](../src/lib/ui/Field.svelte) | A label, a control and what is said about it: `label`, `hint`, `error` (set when the form is sent: "Enter a name."), `id`, `children` (a snippet that gives the control its id and its descriptions). |
 | [`ShowMore`](../src/lib/ui/ShowMore.svelte) | Under a list that is cut: `bind:shown`, `total`, `step`, `one`, `many`. |
-| [`TechnicalDetails`](../src/lib/ui/TechnicalDetails.svelte) | Folded ids, paths, commands and akm's own text: `text` or `children`, `label`. |
 | [`Time`](../src/lib/ui/Time.svelte) | A recorded time: `value`, `missing`. Relative for a week, then a date, with the whole time in its tooltip. |
 | [`AgentMark`](../src/lib/ui/AgentMark.svelte) | The mark of an agent: `agent` (akm's id), `name` (`""` where the name is beside it), `size`. |
 | [`Icon`](../src/lib/Icon.svelte) | Every other icon: `name`. 16px unless the control is an icon alone. |
