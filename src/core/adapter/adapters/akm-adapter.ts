@@ -90,7 +90,7 @@ import {
   skillDirectoryDiagnostics,
   type TypeCheckInput,
 } from "./akm-lint";
-import { applyFoldedMetadata, extractPackageMetadata, foldRecognizedMetadata } from "./akm-metadata";
+import { applyFoldedMetadata, extractPackageMetadata, foldRecognizedMetadata, PACKAGE_FILE } from "./akm-metadata";
 import { createBaseChecker, hashContent, type ParsedForValidate, parseForValidate, RESERVED_FILES } from "./shared";
 
 // `recognizeMatch` + the builtin matcher list moved to the cycle-free leaf
@@ -453,6 +453,7 @@ export class AkmAdapter extends AkmFormatAdapterBase {
   // another version stamped, so while an older akm (a harness plugin's bundled copy) may share the index, a fix that
   // must re-file unchanged files goes through a migration step instead of a bump.
   readonly version = "0.10.1";
+  readonly describesDirectory = PACKAGE_FILE;
   override readonly writes = placementTypes();
 
   contentType(b: Bundle, entry: AssetEntry): string | undefined {

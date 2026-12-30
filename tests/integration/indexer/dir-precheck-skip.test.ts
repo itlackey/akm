@@ -226,6 +226,32 @@ describe("#900 pre-drain freshness gate", () => {
     expect((await indexCounting(dir)).read).toEqual(["note-0.md"]);
   });
 
+  test("a package.json beside scripts is part of what each of them says: adding, editing or removing it updates them", async () => {
+    const dir = path.join(storage.stashDir, "scripts", "tools");
+    fs.mkdirSync(dir, { recursive: true });
+    for (const name of ["build.sh", "deploy.sh"]) fs.writeFileSync(path.join(dir, name), "#!/bin/sh\ntrue\n");
+    writeKnowledgeDir("alpha", "Alpha body.");
+    const manifest = path.join(dir, "package.json");
+    const describe = (description: string) => fs.writeFileSync(manifest, JSON.stringify({ description }));
+    const descriptions = () =>
+      (indexedRows() as unknown as Array<{ type: string; document_json: string }>)
+        .filter(({ type }) => type === "script")
+        .map(({ document_json }) => JSON.parse(document_json).description);
+    await akmIndex({ stashDir: storage.stashDir });
+    const plain = descriptions();
+
+    describe("The first words.");
+    expect((await indexWithDrainObserver()).drainedDirs).toEqual([dir]);
+    expect(descriptions()).toEqual(["The first words.", "The first words."]);
+    describe("Other words.");
+    expect((await indexWithDrainObserver()).drainedDirs).toEqual([dir]);
+    expect(descriptions()).toEqual(["Other words.", "Other words."]);
+    expect((await indexWithDrainObserver()).drainedDirs).toEqual([]);
+    fs.rmSync(manifest);
+    expect((await indexWithDrainObserver()).drainedDirs).toEqual([dir]);
+    expect(descriptions()).toEqual(plain);
+  });
+
   test("a changed directory costs one look at each file and no parse of the other documents", async () => {
     const dir = path.join(storage.stashDir, "knowledge");
     const write = (i: number, body: string) =>

@@ -417,11 +417,14 @@ export function applyFoldedMetadata(entry: IndexDocument, folded: FoldedMetadata
   if (folded.uses) entry.uses = folded.uses;
 }
 
+/** The file whose description and keywords every asset beside it falls back to. */
+export const PACKAGE_FILE = "package.json";
+
 /** The name, description and keywords of the `package.json` in `dirPath`, beside a script; null when it has none. */
 export function extractPackageMetadata(
   dirPath: string,
 ): { name?: string; description?: string; keywords?: string[] } | null {
-  const pkgPath = path.join(dirPath, "package.json");
+  const pkgPath = path.join(dirPath, PACKAGE_FILE);
   if (!fs.existsSync(pkgPath)) return null;
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
