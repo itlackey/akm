@@ -196,6 +196,7 @@ test("the header that stands before a page is there names its section and open t
   assert.deepEqual(head("/projects"), { title: "Projects" });
   assert.deepEqual(head("/library/edit?ref=a%2F%2Fnotes%2Fx"), {
     title: "x",
+    compact: true,
     crumbs: [{ label: "notes", href: "/library/files?bundle=a&path=notes" }],
   });
   assert.deepEqual(tab("/library/map"), ["Library", "Map"]);
