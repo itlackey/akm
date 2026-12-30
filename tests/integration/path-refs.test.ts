@@ -111,19 +111,19 @@ describe("recognition gives a file its path as its ref", () => {
   });
 });
 
-describe("a `skills` folder below another folder", () => {
-  const recognized = () => {
-    const assets = listBundleAssets({ name: "akm", path: storage.stashDir, adapterId: "akm" });
-    return Object.fromEntries(
-      assets.map(({ conceptId, entry }) => {
-        // The id leads back to the file it was listed for.
-        expect(akmAdapter.read(bundle(), conceptId)?.entry.key).toBe(entry.key);
-        const type = akmAdapter.recognize(bundle(), buildFileContext(storage.stashDir, entry.file as string))?.type;
-        return [entry.key, `${type} ${conceptId}`];
-      }),
-    );
-  };
+/** The type and id of every listed file, each id checked to lead back to its file. */
+function recognized(): Record<string, string> {
+  const assets = listBundleAssets({ name: "akm", path: storage.stashDir, adapterId: "akm" });
+  return Object.fromEntries(
+    assets.map(({ conceptId, entry }) => {
+      expect(akmAdapter.read(bundle(), conceptId)?.entry.key).toBe(entry.key);
+      const type = akmAdapter.recognize(bundle(), buildFileContext(storage.stashDir, entry.file as string))?.type;
+      return [entry.key, `${type} ${conceptId}`];
+    }),
+  );
+}
 
+describe("a `skills` folder below another folder", () => {
   test("its Markdown files are what the folders above it say, each under its own id", () => {
     for (const rel of [
       "knowledge/skills/note.md",
@@ -176,6 +176,34 @@ describe("a `skills` folder below another folder", () => {
       "skills/grp/a/SKILL.md": "skill skills/grp/a",
       "skills/grp/a/skills/ref.md": "knowledge skills/grp/a/skills/ref",
       "skills/knowledge/SKILL.md": "skill skills/knowledge",
+    });
+  });
+});
+
+describe("a folder in `secrets/`", () => {
+  test("holds secrets, whatever the folder and the file are called", () => {
+    const secrets = [
+      "secrets/agents/x.md",
+      "secrets/commands/x.md",
+      "secrets/env/x.env",
+      "secrets/knowledge/a/x.md",
+      "secrets/scripts/x.sh",
+      "secrets/vendor/SKILL.md",
+      "secrets/workflows/x.yml",
+      "team/secrets/commands/x.md",
+    ];
+    for (const rel of secrets) write(rel, "value\n");
+
+    expect(recognized()).toEqual(Object.fromEntries(secrets.map((rel) => [rel, `secret ${rel}`])));
+  });
+
+  test("is a skill's or a note's folder where another type folder holds it", () => {
+    write("skills/secrets/SKILL.md");
+    write("knowledge/secrets/a/rotation.md");
+
+    expect(recognized()).toEqual({
+      "knowledge/secrets/a/rotation.md": "knowledge knowledge/secrets/a/rotation",
+      "skills/secrets/SKILL.md": "skill skills/secrets",
     });
   });
 });

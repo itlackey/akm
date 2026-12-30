@@ -164,11 +164,20 @@ function isNestedSkillResource(ctx: PathFileContext): boolean {
   return ctx.ancestorDirs[0] === "skills" && ctx.ancestorDirs.length > 1 && ctx.fileName !== "SKILL.md";
 }
 
+/** Whether `secrets/` is the outermost type folder the file is in: it is a secret then, whatever the folders below and the file are called. */
+function isInSecrets(ctx: PathFileContext): boolean {
+  return (
+    ctx.ancestorDirs.find((dir) => dir === "skills" || DIR_TYPE_MAP.some((rule) => rule.dir === dir)) === "secrets"
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
 
 function matchDirectoryHint(dirName: string, ctx: PathFileContext, specificity: number): MatchFact | null {
+  if (dirName !== "secrets" && isInSecrets(ctx)) return null;
+
   if (dirName === "skills" && ctx.fileName === "SKILL.md") {
     return { type: "skill", specificity };
   }
@@ -190,6 +199,8 @@ function matchDirectoryHint(dirName: string, ctx: PathFileContext, specificity: 
 }
 
 function classifyByExtension(ctx: PathFileContext): MatchFact | null {
+  if (isInSecrets(ctx)) return null;
+
   if (ctx.fileName === "SKILL.md") {
     return { type: "skill", specificity: 25 };
   }

@@ -118,7 +118,9 @@ as `knowledge`. Body placeholders do not override directory declarations:
 code, or fenced examples contain `$ARGUMENTS`. A command belongs under
 `commands/`, or can declare explicit dispatch intent with `agent` frontmatter,
 which still beats a directory hint. Files under `secrets/` are not read for
-frontmatter. A `.md` file directly in the bundle's top-level `skills/` names no
+frontmatter, and are secrets whatever the folders in it and the file are called
+(`secrets/commands/x.md`, `secrets/vendor/SKILL.md`), unless another type folder
+holds that `secrets` folder (`skills/secrets/SKILL.md`). A `.md` file directly in the bundle's top-level `skills/` names no
 skill and is no asset. A `skills` folder deeper down declares only its `SKILL.md`
 files: any other file in it is what the folders above it say, so
 `knowledge/skills/note.md` is the knowledge asset `knowledge/skills/note`.
