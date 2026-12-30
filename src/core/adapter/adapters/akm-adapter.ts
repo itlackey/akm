@@ -61,6 +61,7 @@ import {
   typeForStashDir,
 } from "../../asset/asset-placement";
 import { parseFrontmatter } from "../../asset/frontmatter";
+import { readMarkdown } from "../../asset/markdown-document";
 import {
   getMarkdownFragmentContent,
   hasMarkdownFragmentContent,
@@ -68,8 +69,13 @@ import {
 } from "../../asset/markdown-projection";
 import type { LintFindings, LintRun } from "../../lint/types";
 import type { AssetEntry } from "../bundle-adapter";
-import { buildFileContext, type FileContext, fileContextOfEntry, type MatchResult } from "../directory/file-context";
-import type { PathFileContext } from "../directory/matchers";
+import {
+  type FileContext,
+  fileContextOfEntry,
+  type MatchResult,
+  type PathFileContext,
+  pathContext,
+} from "../directory/file-context";
 import { placeTypeOf } from "../directory/place-rules";
 import { executionDefaultsFromFrontmatter, renderMarkdownExecutionSource } from "../execution-source";
 import type { FileChange } from "../file-change";
@@ -215,11 +221,6 @@ function indexMetadataFromEntry(
   return doc;
 }
 
-/** A file's path fields, for the matchers: nothing is read. */
-function pathContext(relPath: string) {
-  return buildFileContext("/", path.posix.join("/", relPath));
-}
-
 /**
  * What the akm adapter makes of the file at `relPath`, with its ref and canonical name; `null` when the path is no
  * asset (a reserved structural file, one the adapter abstains on, one no matcher claims, or one whose placement gives
@@ -243,8 +244,9 @@ function classify(
   // `entry.name` below keeps the canonical name relative to the type folder
   // (identity != search text). Invalid placements are not projected onto a
   // different identity.
-  const conceptId = refForFile(match.type, "/", file.absPath);
-  const canonicalName = deriveCanonicalAssetNameFromStashRoot(match.type, "/", file.absPath);
+  const absPath = path.posix.join("/", relPath);
+  const conceptId = refForFile(match.type, "/", absPath);
+  const canonicalName = deriveCanonicalAssetNameFromStashRoot(match.type, "/", absPath);
   if (conceptId === undefined || canonicalName === undefined) return null;
   return { match, conceptId, canonicalName };
 }
@@ -360,6 +362,7 @@ function buildOverlayContext(root: string, relPathInput: string, raw: string): F
     stashRoot: root,
     content: () => raw,
     bytes: () => Buffer.from(raw),
+    markdown: () => readMarkdown(raw),
     frontmatter: () => {
       if (!frontmatterComputed) {
         const parsed = parseFrontmatter(raw);

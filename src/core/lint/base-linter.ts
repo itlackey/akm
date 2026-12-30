@@ -49,12 +49,12 @@ import { BUNDLE_REF_RE } from "../asset/asset-ref";
 import { removeFrontmatterListValues, rewriteFrontmatterListValue, spliceFrontmatterLine } from "../asset/frontmatter";
 import { checkUnquotedDescriptionColon } from "../asset/frontmatter-lint";
 import { ruleApplies } from "../asset/lint-text";
+import { fencedRegions } from "../asset/markdown-document";
 import { conceptIdFromTypeName } from "../asset/resolve-ref";
 import { findStalePaths } from "../asset/stale-path";
 import { localDateStamp } from "../common";
 import { containsRedactedContent, REDACTED_CONTENT_MARKER } from "../content-safety";
 import { DERIVED_SUFFIX } from "../recognition-util";
-import { findFenceRegions } from "./markdown-insertion";
 import { rewriteMovedLinks } from "./moved-refs";
 import type { LintContext, LintIssue } from "./types";
 
@@ -157,7 +157,7 @@ function fixMissingUpdated(raw: string, mtime: Date): string {
  */
 function stripFencedBlocks(body: string): string {
   const lines = body.split(/\r?\n/);
-  const regions = findFenceRegions(lines);
+  const regions = fencedRegions(body);
   if (regions.length === 0) return body;
   for (const { start, end } of regions) {
     for (let i = start; i <= end; i++) lines[i] = "";

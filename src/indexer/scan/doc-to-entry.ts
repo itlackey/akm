@@ -26,8 +26,8 @@
  *     recovered here as `basename(doc.path)`. `applyPostContributorFields`
  *     sets it to `basename(file)`, and `doc.path` IS that file, so the value is
  *     identical.
- *   - `fileSize` — never set by `recognize`; it is attached at PERSIST time (`withFileSize`). It is therefore
- *     intentionally absent here and added by the persist layer.
+ *   - `fileSize` and `fileModified` — never set by `recognize`; they are attached at PERSIST time (`withFileStat`), so
+ *     they are intentionally absent here and added by the persist layer.
  *
  * Pure, type-only imports (no cycle participation).
  */

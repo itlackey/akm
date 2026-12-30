@@ -289,7 +289,7 @@ export const routes = [
   get("/api/workflows/runs", (query) => activity.workflowRuns({ since: text(query, "since") })),
   get("/api/workflows/run", (query) => activity.workflowRun({ id: text(query, "id") })),
   get("/api/events", (query) => activity.events({ since: text(query, "since"), until: text(query, "until") })),
-  get("/api/graph", () => assets.graph()),
+  get("/api/graph", (query) => assets.graph({ links: query.get("links") !== "false" })),
   get("/api/search", (query) =>
     assets.search({
       q: text(query, "q"),

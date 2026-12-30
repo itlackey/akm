@@ -229,7 +229,7 @@ release; older rows have none). At most 20,000 events; `truncated` says the wind
 
 ## `assets.graph`
 
-No input; returns a promise. Every asset of the enabled bundles (no `env`, `secret` or `session` assets) and the declared links between
+Input: `links` (default `true`); returns a promise. Every asset of the enabled bundles (no `env`, `secret` or `session` assets) and the links between
 them, in column form, so 30,000 assets stay a few megabytes:
 
 ```json
@@ -258,14 +258,15 @@ and `kinds`, and each entry of `nodes.tags[i]` indexes `tags`, the asset's own f
 `title` is the title the asset gives itself, its frontmatter title or else its first heading, and `null` without one.
 `bundles` runs from the bundle with the most assets to the one with the fewest. `belief` is the asset's recorded belief
 state, `-1` when it has none. A link runs from the asset that declares it to its target; links whose target is missing,
-of a type that is not returned, or in a bundle that is not enabled are left out. `shows` is counted from the usage
+of a type that is not returned, or in a bundle that is not enabled are left out. With `links: false` none is read, for a
+view that shows none. `shows` is counted from the usage
 events when the operation is called: events of source `user` (people and their agent sessions, not scheduled tasks or
 Improve) at or after `use.since`, the start of the usage retention window. It is zero, and the note says so, when no
 usage history is available. `lastShownAt` is the latest of those shows (UTC), `null` when there is none in the window.
 `positive` and `negative` count feedback from people inside the retention window, as search ranks by it (a negative
 answered by an accepted fix does not count). `feedback` is `null`, and every count zero, when the state store could not
-be read: zeros then are not measurements, and a reader shows feedback as unavailable. `modifiedAt` is the file's modification time, `null` when it cannot be
-read; in a Git checkout it is when the file was last written there, not its last commit.
+be read: zeros then are not measurements, and a reader shows feedback as unavailable. `modifiedAt` is the file's modification time as the last `akm index` that read
+the file recorded it, `null` when it recorded none; in a Git checkout it is when the file was last written there, not its last commit.
 `nodes.useClass` reports recent or earlier reads (`recent`, `earlier`), or unread assets edited within or before the
 configured classification window (`new`, `unread`). The time windows are reported in `usePolicy`. A class is
 `null` when usage is unavailable or an unread asset's edit date could not be read.
@@ -876,11 +877,9 @@ credentials with their displayed redactions. This operation does not prepare a G
 
 Input: `ref` (required). What the asset links to and what links to it:
 `{available, links: [{direction, kind, total, assets: [{ref, title?, type?}]}]}`. `direction` is `incoming`, `outgoing` or
-`unresolved`; an unresolved link's `ref` is the text as written. Beside the declared links that `assets.show` groups by
-kind, it has the links in the text, as kind `links_to`: a relative link to an indexed Markdown asset of the same bundle,
-and a `[[ref]]`. The index keeps no link destinations of a plain Markdown bundle, so this reads the Markdown files of
-every enabled bundle (never an env or secret file); ask for it when the links are shown, not with every asset. One target is listed once
-per direction, under its declared kind when it has one. A kind lists its first 100 assets, and `total` counts them all.
+`unresolved`; an unresolved link's `ref` is the text as written. These are the links that `assets.show` groups by kind, as
+the last `akm index` recorded them, the links in the text (kind `links_to`) among them. No file is read. One target is listed
+once per direction, under its declared kind when it has one. A kind lists its first 100 assets, and `total` counts them all.
 `available` is `false` when the asset is not indexed and for `env` and `secret` assets.
 
 ## `assets.related`

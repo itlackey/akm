@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { parseFrontmatter } from "./frontmatter";
+import { readMarkdown } from "./markdown-document";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -70,39 +70,8 @@ export function uniqueHeadingSlugs(headings: TocHeading[]): string[] {
 // ── Parsing ─────────────────────────────────────────────────────────────────
 
 export function parseMarkdownToc(content: string): KnowledgeToc {
-  const lines = content.split(/\r?\n/);
-  const headings: TocHeading[] = [];
-
-  const parsed = parseFrontmatter(content);
-  const start = parsed.frontmatter ? parsed.bodyStartLine - 1 : 0;
-
-  // Fenced code blocks follow CommonMark, so headings inside them are skipped:
-  // a fence opens with 3+ backticks or tildes indented at most 3 spaces (a
-  // backtick fence's info string has no backtick) and closes only on a line of
-  // the same character, at least as long, followed by nothing but whitespace.
-  let fence: { char: string; length: number } | undefined;
-  for (let i = start; i < lines.length; i++) {
-    const [, run = "", rest = ""] = lines[i]!.match(/^ {0,3}(`{3,}|~{3,})(.*)$/) ?? [];
-    if (fence) {
-      if (run[0] === fence.char && run.length >= fence.length && !rest.trim()) fence = undefined;
-      continue;
-    }
-    if (run && !(run[0] === "`" && rest.includes("`"))) {
-      fence = { char: run[0]!, length: run.length };
-      continue;
-    }
-
-    const match = lines[i]!.match(/^(#{1,6})\s+(.+)$/);
-    if (match) {
-      headings.push({
-        level: match[1]!.length,
-        text: match[2]!.replace(/\s+#+\s*$/, "").trim(),
-        line: i + 1,
-      });
-    }
-  }
-
-  return { headings, totalLines: lines.length };
+  const { headings, totalLines } = readMarkdown(content);
+  return { headings, totalLines };
 }
 
 // ── Extraction ──────────────────────────────────────────────────────────────

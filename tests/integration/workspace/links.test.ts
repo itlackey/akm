@@ -55,6 +55,7 @@ test("links in the text count, both ways, with the asset's title", async () => {
     "incoming links_to stash//knowledge/other",
     "outgoing links_to Handover",
     "outgoing links_to Check",
+    "unresolved links_to knowledge/db/gone",
   ]);
   const { links } = await assets.links({ ref: "skills/check" });
   expect(links).toEqual([
@@ -89,8 +90,8 @@ test("a wikilink counts too, from another bundle as well", async () => {
   fs.writeFileSync(path.join(other, "knowledge", "x.md"), "# X\n\n[[stash//knowledge/b]]\n");
   fs.writeFileSync(path.join(other, "knowledge", "y.md"), "# Y\n\n[[knowledge/b]] and [b](b.md)\n");
   await index();
-  expect(await lines("knowledge/a")).toEqual(["outgoing links_to B"]);
-  expect(await lines("stash//knowledge/b")).toEqual(["incoming links_to A", "incoming links_to X"]);
+  expect(await lines("knowledge/a")).toEqual(["outgoing links_to B", "unresolved links_to knowledge/gone"]);
+  expect(await lines("stash//knowledge/b")).toEqual(["incoming links_to X", "incoming links_to A"]);
 });
 
 test("a declared link keeps its kind, is not repeated for a link in the text, and may name nothing", async () => {
@@ -104,6 +105,16 @@ test("a declared link keeps its kind, is not repeated for a link in the text, an
     "outgoing links_to C",
   ]);
   expect(await lines("knowledge/b")).toEqual(["incoming xref A"]);
+});
+
+test("the links are the index's: a file changed since shows the links it had until the next index", async () => {
+  write("knowledge/a.md", "# A\n\n[B](b.md)\n");
+  write("knowledge/b.md", "# B\n");
+  await index();
+  write("knowledge/a.md", "# A\n\nNo link.\n");
+  expect(await lines("knowledge/b")).toEqual(["incoming links_to A"]);
+  await akmIndex({ stashDir: storage.stashDir });
+  expect(await lines("knowledge/b")).toEqual([]);
 });
 
 test("a protected file is not read for links, and an asset the index does not have has none to show", async () => {

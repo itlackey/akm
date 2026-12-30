@@ -25,7 +25,7 @@ import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { findAsset } from "../../core/assets/read";
 import { typeDeclaredByLocation } from "../../core/assets/type";
 import { resolveSourceEntries, sourcePaths } from "../../indexer/search/search-source";
-import { listEntryLocations } from "../../storage/repositories/index-entry-mapper";
+import { holdsNoFile, listEntryLocations } from "../../storage/repositories/index-entry-mapper";
 import { readHealthIndex } from "./read-index";
 import type { HealthCheckResult } from "./types";
 
@@ -48,6 +48,11 @@ export interface TypeDirectoryEntry {
  */
 function declaredTypeFor(entry: TypeDirectoryEntry): string | undefined {
   return typeDeclaredByLocation({ adapterId: entry.adapterId, root: entry.root, path: entry.filePath });
+}
+
+function disagrees(entry: TypeDirectoryEntry): boolean {
+  const declared = declaredTypeFor(entry);
+  return declared !== undefined && declared !== entry.type;
 }
 
 export interface TypeDirectoryDisagreement {
@@ -193,10 +198,12 @@ export function collectTypeDirectoryAdvisory(stashRoot: string): HealthCheckResu
         }
       })
       .sort((a, b) => b.length - a.length);
-    const entries = listEntryLocations(indexDb).map((entry) => ({
-      ...entry,
-      root: roots.find((root) => entry.filePath.startsWith(root + path.sep)) ?? "",
-    }));
+    const entries = listEntryLocations(indexDb)
+      .map((entry) => ({
+        ...entry,
+        root: roots.find((root) => entry.filePath.startsWith(root + path.sep)) ?? "",
+      }))
+      .filter((entry) => disagrees(entry) && !holdsNoFile(indexDb, entry.ref));
     return buildTypeDirectoryAdvisory(entries, undefined, (absPath) =>
       absPath.startsWith(stashRoot) ? path.relative(stashRoot, absPath) : absPath,
     );

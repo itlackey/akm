@@ -24,6 +24,7 @@ import { akmSearch } from "../../../src/commands/read/search";
 import { akmAdapter } from "../../../src/core/adapter/adapters/akm-adapter";
 import { buildFileContext, type FileContext } from "../../../src/core/adapter/directory/file-context";
 import { parseFrontmatter } from "../../../src/core/asset/frontmatter";
+import { readMarkdown } from "../../../src/core/asset/markdown-document";
 import type { Asset } from "../../../src/core/assets/asset";
 import * as facade from "../../../src/core/assets/read";
 import { assetRevision } from "../../../src/core/assets/read";
@@ -125,6 +126,7 @@ describe("finding an asset in one bundle — closed-form candidates (#857)", () 
         content: () => fs.readFileSync(target, "utf8"),
         bytes: () => fs.readFileSync(target),
         frontmatter: () => null,
+        markdown: () => readMarkdown(fs.readFileSync(target, "utf8")),
         stat: () => fs.statSync(target),
       };
       const document = akmAdapter.recognize({ id: "akm", root }, entry);

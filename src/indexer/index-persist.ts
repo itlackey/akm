@@ -36,7 +36,7 @@ import type { IndexMoves } from "./indexer";
 import { deriveEntryProvenance } from "./installations";
 import { legacyRefMove, rekeyLegacyEntry } from "./legacy-refs";
 import { computeDirFingerprint, inferZeroRowReason } from "./passes/dir-staleness";
-import { type IndexDocument, withFileSize } from "./passes/metadata";
+import type { IndexDocument } from "./passes/metadata";
 import {
   type MovePairing,
   type NewEntry,
@@ -46,6 +46,7 @@ import {
   repointEntry,
   type StoredEntry,
 } from "./ref-moves";
+import { withFileStat } from "./scan/file-stat";
 import { addDeletedEntries, type DirRecord } from "./source-scan";
 
 /** The stored row a drained entry is compared against before it is re-persisted. */
@@ -307,7 +308,7 @@ export function persistDirRecords(
             rekeyLegacyEntry(db, legacy, provenance.conceptId, entryPath);
             legacyMoves.push(legacy);
           }
-          upsertEntry(db, entryPath, withFileSize(entry, entryPath), provenance, contentHash, maxInputTokens, moved);
+          upsertEntry(db, entryPath, withFileStat(entry, entryPath), provenance, contentHash, maxInputTokens, moved);
         }
       }
 

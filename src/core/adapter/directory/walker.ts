@@ -39,8 +39,6 @@ export interface WalkStashFlatOptions {
   includeAllDirectories?: boolean;
   /** Walk only this folder at the top of the root: the files a full walk lists under it. */
   folder?: string;
-  /** Walk nothing: these files (absolute paths), which an earlier walk listed. */
-  files?: readonly string[];
 }
 
 /** Whether the walk does not descend into a directory called `name`. */
@@ -202,12 +200,6 @@ export function walkStashFlat(stashRoot: string, options: WalkStashFlatOptions =
 }
 
 export function walkStashFlatWithStatus(stashRoot: string, options: WalkStashFlatOptions = {}): WalkStashFlatResult {
-  if (options.files) {
-    return walkResult(
-      options.files.map((file) => buildFileContext(stashRoot, file)),
-      [],
-    );
-  }
   try {
     fs.statSync(stashRoot);
   } catch (error) {

@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseFrontmatter } from "../../asset/frontmatter";
+import { type MarkdownDocument, readMarkdown } from "../../asset/markdown-document";
 import { toPosix } from "../../recognition-util";
 import type { AssetEntry } from "../bundle-adapter";
 import type { FileContext } from "../types";
@@ -19,6 +20,16 @@ import type { FileContext } from "../types";
 export type { FileContext, MatchResult } from "../types";
 
 // ── FileContext ──────────────────────────────────────────────────────────────
+
+/** The fields of a file that its bundle-relative path gives: all that the folder rules look at. */
+export type PathFileContext = Pick<FileContext, "relPath" | "fileName" | "ext" | "ancestorDirs">;
+
+/** The {@link PathFileContext} of a bundle-relative path. */
+export function pathContext(relPath: string): PathFileContext {
+  const ancestorDirs = path.posix.join("/", relPath).slice(1).split("/");
+  const fileName = ancestorDirs.pop() as string;
+  return { relPath, fileName, ext: path.posix.extname(fileName).toLowerCase(), ancestorDirs };
+}
 
 /**
  * Build a FileContext from a stash root and an absolute file path.
@@ -44,6 +55,7 @@ export function buildFileContext(stashRoot: string, absPath: string): FileContex
   let cachedBytes: Buffer | undefined;
   let cachedFrontmatter: Record<string, unknown> | null | undefined;
   let frontmatterComputed = false;
+  let markdown: MarkdownDocument | undefined;
   let cachedStat: fs.Stats | undefined;
 
   return {
@@ -79,6 +91,11 @@ export function buildFileContext(stashRoot: string, absPath: string): FileContex
         frontmatterComputed = true;
       }
       return cachedFrontmatter ?? null;
+    },
+
+    markdown(): MarkdownDocument {
+      markdown ??= readMarkdown(this.content());
+      return markdown;
     },
 
     stat(): fs.Stats {

@@ -30,12 +30,12 @@ import {
 import { type BundleRef, makeBundleRef, parseBundleRef } from "../../core/asset/asset-ref";
 import { parseFrontmatter } from "../../core/asset/frontmatter";
 import { extractSection, markdownFragmentSlugs, markdownToc } from "../../core/asset/markdown";
+import { readMarkdown } from "../../core/asset/markdown-document";
 import {
   buildMarkdownLeadContext,
   fragmentForSelector,
   MARKDOWN_FRAGMENT_CONTEXT_DEFAULT_MAX_CHARS,
 } from "../../core/asset/markdown-fragments";
-import { projectMarkdownFragmentContent } from "../../core/asset/markdown-projection";
 import { displayDefaultBundle, displayRef, displayRefForConceptId } from "../../core/asset/resolve-ref";
 import { META_DIR, type MetaRef, parseMetaRef, readMetaFile } from "../../core/asset/stash-meta";
 import { adapterWrites } from "../../core/assets/gate";
@@ -744,8 +744,7 @@ function requireMarkdownSection(
 ): { content: string; startLine: number; endLine: number } {
   const section = extractSection(content, fragment);
   if (section) return section;
-  const indexed = projectMarkdownFragmentContent(content);
-  const safeFragment = indexed ? fragmentForSelector(indexed, fragment) : undefined;
+  const safeFragment = fragmentForSelector(readMarkdown(content).lines, fragment);
   if (safeFragment) {
     return { content: safeFragment.text, startLine: safeFragment.startLine, endLine: safeFragment.endLine };
   }

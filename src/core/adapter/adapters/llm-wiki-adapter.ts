@@ -71,7 +71,7 @@
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { parseFrontmatter, parseFrontmatterBlock } from "../../asset/frontmatter";
-import { markdownLinkTargets } from "../../asset/markdown-link-targets";
+import { readMarkdown } from "../../asset/markdown-document";
 import { toPosix } from "../../recognition-util";
 import type { FileContext } from "../directory/file-context";
 import { DirectoryAdapterBase } from "../directory-adapter";
@@ -187,8 +187,9 @@ function resolveBodyLinks(body: string, fileRelPath: string): string[] {
   const dir = path.posix.dirname(toPosix(fileRelPath));
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const link of markdownLinkTargets(body, false)) {
-    let target = link.trim();
+  for (const { href, reference } of readMarkdown(body).links) {
+    if (reference) continue;
+    let target = href.trim();
     const wsIdx = target.search(/\s/);
     if (wsIdx >= 0) target = target.slice(0, wsIdx);
     const hashIdx = target.indexOf("#");

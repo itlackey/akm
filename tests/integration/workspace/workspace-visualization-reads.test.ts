@@ -83,17 +83,23 @@ describe("visualization reads", () => {
       "deploy",
       "rollout",
     ]);
-    // The one resolved link; the link to a page nobody wrote is left out.
+    // The resolved links, a declared one and one in the text; the link to a page nobody wrote is left out.
     expect(
       graph.links.from.map((from: number, i: number) => [
         refs[from],
         refs[graph.links.to[i]],
         graph.kinds[graph.links.kind[i]],
       ]),
-    ).toEqual([[refs[at("knowledge/index-page")], refs[at("knowledge/guide")], "xref"]]);
+    ).toEqual([
+      [refs[at("knowledge/guide")], refs[at("knowledge/notes")], "links_to"],
+      [refs[at("knowledge/index-page")], refs[at("knowledge/guide")], "xref"],
+    ]);
+    const without = await out(assets.graph({ links: false }));
+    expect(without.links).toEqual({ from: [], to: [], kind: [] });
+    expect(without.nodes.title).toEqual(graph.nodes.title);
     // No embeddings in this sandbox: no duplicates.
     expect(graph.duplicates).toBeNull();
-    // The file's modification time.
+    // The file's modification time, as the index recorded it.
     expect(graph.nodes.modifiedAt[at("knowledge/index-page")]).toBe(
       fs.statSync(path.join(stash, "knowledge", "index-page.md")).mtime.toISOString(),
     );

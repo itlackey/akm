@@ -23,23 +23,25 @@ const HEAD_FIELDS = [
 ] as const;
 
 /** The fields of a document that say whether a list shows it, and where. */
-export type EntryHead = Pick<IndexDocument, (typeof HEAD_FIELDS)[number] | "frontmatter">;
+export type EntryHead = Pick<IndexDocument, (typeof HEAD_FIELDS)[number] | "frontmatter" | "toc" | "fileModified">;
 
 /**
  * Every entry, or those of a type, with its {@link EntryHead}: for a list, which reads the whole document only of the
  * rows it shows. SQLite takes the fields out, so the text of every asset is not copied and parsed to be dropped.
  * Of the frontmatter only `project`, which says where a rule applies, is read, unless `frontmatter` asks for all of it.
+ * `described` reads what the map shows of every asset instead: what its title comes from, and when its file changed.
  */
 export function listEntryHeads(
   db: Database,
-  options: { type?: string; excludeTypes?: readonly string[]; frontmatter?: boolean } = {},
+  options: { type?: string; excludeTypes?: readonly string[]; frontmatter?: boolean; described?: boolean } = {},
 ): Array<Omit<DbIndexedEntry, "entry" | "contentHash"> & { entry: EntryHead }> {
-  const { type, excludeTypes = [], frontmatter } = options;
+  const { type, excludeTypes = [], frontmatter, described } = options;
+  const fields = described ? ([...HEAD_FIELDS, "toc", "fileModified"] as const) : HEAD_FIELDS;
   const one = type !== undefined && type !== "any";
   const types = one ? [type] : excludeTypes;
   const paths = [
-    ...["fileless", ...HEAD_FIELDS].map((field) => `$.${field}`),
-    frontmatter ? "$.frontmatter" : "$.frontmatter.project",
+    ...["fileless", ...fields].map((field) => `$.${field}`),
+    frontmatter ? "$.frontmatter" : described ? "$.frontmatter.title" : "$.frontmatter.project",
   ];
   const rows = db
     .prepare<Omit<EntryRow, "content_hash">>(
@@ -57,8 +59,8 @@ export function listEntryHeads(
     const [fileless, ...values] = JSON.parse(row.document_json) as unknown[];
     const held = values.pop();
     const entry: Record<string, unknown> = {};
-    if (held !== null) entry.frontmatter = frontmatter ? held : { project: held };
-    HEAD_FIELDS.forEach((field, i) => {
+    if (held !== null) entry.frontmatter = frontmatter ? held : described ? { title: held } : { project: held };
+    fields.forEach((field, i) => {
       if (values[i] !== null) entry[field] = values[i];
     });
     entries.push({
@@ -80,16 +82,6 @@ export function countEntriesByBundle(db: Database) {
   return db
     .prepare<{ bundleId: string; type: string; count: number }>(
       "SELECT bundle_id AS bundleId, type, COUNT(*) AS count FROM entries GROUP BY bundle_id, type ORDER BY MIN(id)",
-    )
-    .all();
-}
-
-/** Every indexed Markdown file, by concept id. The document, most of a row, is not read. */
-export function listMarkdownFiles(db: Database) {
-  return db
-    .prepare<{ bundleId: string; filePath: string }>(
-      `SELECT bundle_id AS bundleId, file_path AS filePath
-         FROM entries WHERE file_path LIKE '%.md' ORDER BY concept_id`,
     )
     .all();
 }

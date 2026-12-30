@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { resolveBodyLinks } from "../../../src/core/adapter/adapters/llm-wiki-adapter";
 import { okfAdapter, resolveOkfLinks } from "../../../src/core/adapter/adapters/okf-adapter";
 import type { FileValidateContext } from "../../../src/core/adapter/validate-context";
+import { readMarkdown, relativeFileLinks } from "../../../src/core/asset/markdown-document";
 import { checkChanges } from "../../_helpers/adapter-hooks";
 
 const codeExamples = [
@@ -68,6 +69,46 @@ for (const [name, resolve] of [
   });
 }
 
+describe("the links in the text of a document", () => {
+  const documentLinks = (body: string) => {
+    const { links, refs } = readMarkdown(body);
+    return { relative: relativeFileLinks(links), refs };
+  };
+  const found = (body: string) => documentLinks(body).relative.map((link) => link.raw);
+
+  test.each(codeExamples)("ignores code: %s", (body) => {
+    expect(found(body)).toEqual([]);
+    expect(documentLinks(body.replaceAll("[example]", "[[example]]")).refs).toEqual([]);
+    expect(found(`[before](./before.md)\n\n${body}\n\n[after](after.md)`)).toEqual(
+      body === codeExamples[8] ? ["./before.md"] : ["./before.md", "after.md"],
+    );
+  });
+
+  test("fences in lists and quotes hold no links, and a stray backtick in one item does not reach the next", () => {
+    for (const body of [
+      "- ```md\n  [fake](fake.md)\n  ```\n\n[real](real.md)",
+      "> > ~~~md\n> > [fake](fake.md)\n> > ~~~\n\n[real](real.md)",
+      "- a ` b\n- [real](real.md) ` c",
+      "<!-- [fake](fake.md) -->\n[real](real.md)",
+    ])
+      expect(found(body)).toEqual(["real.md"]);
+  });
+
+  test("a link may run over a line, and stand in a heading, a table or bold text", () => {
+    const body =
+      "See [the\nrunbook](a.md).\n\n## [B](b.md)\n\n| x | [C](c%20d.md#top) |\n| - | - |\n\n**[E](e.md)** [[knowledge/f|F]]";
+    expect(documentLinks(body)).toEqual({
+      relative: [
+        { raw: "a.md", file: "a.md" },
+        { raw: "b.md", file: "b.md" },
+        { raw: "c%20d.md#top", file: "c d.md", fragment: "top" },
+        { raw: "e.md", file: "e.md" },
+      ],
+      refs: ["knowledge/f"],
+    });
+  });
+});
+
 test("OKF reference links use real definitions and uses, preserving authored order", () => {
   const body = [
     "[root][ROOT] [inline](./second.md) [again][root] `[hidden][third]`",
@@ -86,7 +127,7 @@ test("OKF reference links use real definitions and uses, preserving authored ord
   expect(resolveBodyLinks("[root][root]\n[root]: /first.md\n[[first]]", "pages/start.md")).toEqual([]);
 });
 
-test("tokenization does not expand indexed reference or angle-destination syntax", () => {
+test("shortcut and collapsed references and inline angle-bracket targets are not indexed", () => {
   const body = [
     '[angle](</angle.md>) [titled](</titled.md> "title") [ordinary](/ordinary.md)',
     "[shortcut] [collapsed][] [explicit][plain] [angle-reference][angle]",
@@ -96,7 +137,7 @@ test("tokenization does not expand indexed reference or angle-destination syntax
     "[plain]: /plain.md",
     "[angle]: </angle-ref.md>",
   ].join("\n");
-  expect(resolveOkfLinks(body, "start.md")).toEqual(["ordinary", "plain"]);
+  expect(resolveOkfLinks(body, "start.md")).toEqual(["ordinary", "plain", "angle-ref"]);
   expect(resolveBodyLinks(body, "start.md")).toEqual(["ordinary"]);
 });
 

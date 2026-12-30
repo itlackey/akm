@@ -199,7 +199,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
     // Refresh, as on the other tabs, reads the library and the period again.
     await expect(page.getByText(/^Updated \d/)).toBeVisible();
     await page.getByRole("button", { name: "Refresh" }).click();
-    await expect.poll(() => requests.slice(-2).sort()).toEqual(["/api/events?since=7d", "/api/graph"]);
+    await expect.poll(() => requests.slice(-2).sort()).toEqual(["/api/events?since=7d", "/api/graph?links=false"]);
     assert.equal(requests.length, 5, requests.join(" "));
     assert.deepEqual(errors, []);
     await page.close();
@@ -207,7 +207,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
 
   await t.test("Replay: a graph that is not available shows its note, not an empty map", async () => {
     const { page, errors } = await fresh((page) =>
-      page.route("**/api/graph", (route) =>
+      page.route("**/api/graph*", (route) =>
         route.fulfill({ json: { ok: true, data: { available: false, note: "Synthetic: no index here." } } }),
       ),
     );
@@ -354,7 +354,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
     duplicates: { threshold: 0.96, a: [3], b: [5], cosine: [0.98], truncated: false },
   };
   const withGraph = (page, payload = mapPayload) =>
-    page.route("**/api/graph", (route) => route.fulfill({ json: { ok: true, data: payload } }));
+    page.route("**/api/graph*", (route) => route.fulfill({ json: { ok: true, data: payload } }));
   const tab = (page, name) => page.getByRole("button", { name, exact: true });
   const figures = (page) => page.getByRole("complementary", { name: "Details" });
   const mapButton = (page, name) => page.locator(".mind-map").getByRole("button", { name, exact: true });
@@ -806,7 +806,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
       {
         let fail = true;
         const { page } = await fresh((page) =>
-          page.route("**/api/graph", (route) =>
+          page.route("**/api/graph*", (route) =>
             fail
               ? route.fulfill({ status: 500, json: { ok: false, error: "Synthetic: the graph failed." } })
               : route.fulfill({ json: { ok: true, data: mapPayload } }),

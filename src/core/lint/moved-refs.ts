@@ -9,9 +9,9 @@
  */
 
 import { heldAssetRef } from "../asset/asset-ref";
+import { fencedRegions } from "../asset/markdown-document";
 import { rewritePathTokens } from "../asset/ref-rewrite";
 import type { EventEnvelope } from "../events-types";
-import { findFenceRegions } from "./markdown-insertion";
 
 /** The ref a moved asset has now, and the link spelled as it is written to name it (a bare link stays bare). */
 export interface MovedTarget {
@@ -76,7 +76,7 @@ function loadMovedRefs(events: readonly EventEnvelope[]): MovedRefs {
 export function rewriteOutsideFences(raw: string, rewrite: (line: string) => string): string {
   const lines = raw.split("\n");
   const fenced = new Set<number>();
-  for (const { start, end } of findFenceRegions(lines)) for (let i = start; i <= end; i++) fenced.add(i);
+  for (const { start, end } of fencedRegions(raw)) for (let i = start; i <= end; i++) fenced.add(i);
   return lines.map((line, index) => (fenced.has(index) ? line : rewrite(line))).join("\n");
 }
 

@@ -55,7 +55,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
-    await page.route("**/api/graph", (route) => route.fulfill({ json: { ok: true, data: payload } }));
+    await page.route("**/api/graph*", (route) => route.fulfill({ json: { ok: true, data: payload } }));
     // A link the pointer rests on is read ahead, and the fixture's library does not hold this test's own assets.
     await page.route("**/api/asset?*", (route) => route.fulfill({ json: { ok: true, data: { redacted: true } } }));
     return { page, errors };
@@ -466,7 +466,7 @@ test("the 3D library map", { timeout: 150000 }, async (t) => {
   await t.test("with reduced motion a pick and a change of drawing are there at once", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
     const page = await context.newPage();
-    await page.route("**/api/graph", (route) => route.fulfill({ json: { ok: true, data: used } }));
+    await page.route("**/api/graph*", (route) => route.fulfill({ json: { ok: true, data: used } }));
     await ready(page);
     const frames = (n) =>
       page.evaluate(

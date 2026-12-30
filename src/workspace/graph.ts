@@ -4,7 +4,6 @@
 
 /** The whole library as a graph: every indexed asset, every declared link between them, and how each is used. */
 
-import fs from "node:fs";
 import { entryTitle } from "../core/asset/index-document";
 import { loadConfig } from "../core/config/config";
 import { ConfigError } from "../core/errors";
@@ -12,10 +11,10 @@ import { applyEntryFilters } from "../indexer/search/db-search";
 import { resolveSourceEntries } from "../indexer/search/search-source";
 import type { Duplicates, Groups } from "../storage/graph-duplicates";
 import { closeDatabase, openReadonlyExistingDatabase } from "../storage/repositories/index-connection";
-import { getAllEntries } from "../storage/repositories/index-entries-repository";
 import { tableExists } from "../storage/repositories/index-entry-schema";
 import { readLayout } from "../storage/repositories/index-layout-repository";
-import { listDeclaredLinks } from "../storage/repositories/index-links-repository";
+import { listResolvedLinks } from "../storage/repositories/index-links-repository";
+import { listEntryHeads } from "../storage/repositories/index-listing-repository";
 import {
   countFeedbackSignalsByRef,
   countUseByRef,
@@ -40,16 +39,16 @@ export function classifyAssetUse(lastShownAt: string | null, modifiedAt: string 
  * Every asset of the enabled bundles and the declared links between them, in column form: node `i` is `nodes.ref[i]`,
  * called `nodes.title[i]` (`null` when it gives itself no title), and its type, bundle and belief state are indexes into `types`, `bundles` (largest first) and `beliefs` (-1: no state
  * recorded). `shows`, `lastShownAt` and the feedback counts `positive` and `negative` are read live from the
- * user-attributed usage events within retention (`use` and `feedback` are `null` when the store could not be read, and the counts are then zeros, not measurements); `modifiedAt` is the file's modification time. A link joins two
+ * user-attributed usage events within retention (`use` and `feedback` are `null` when the store could not be read, and the counts are then zeros, not measurements); `modifiedAt` is the file's modification time when it was indexed. A link joins two
  * nodes by index and names its kind by index into `kinds`. `nodes.tags[i]` indexes `tags`, the asset's own frontmatter
  * tags. `duplicates` pairs assets whose stored embeddings are nearly the same, and `groups` gives each asset its group by
  * meaning and a place in 3D where alike assets sit close, as the last `akm index` stored them (index-layout-repository.ts);
  * both are `null` when too few assets are embedded. An asset embedded since then has no group (-1) until the next
- * build. Nothing is written.
+ * build. `links: false` leaves the links out, for a view that shows none. Nothing is written.
  */
-export async function graph() {
+export async function graph(input: { links?: boolean } = {}) {
   try {
-    return await readGraph();
+    return await readGraph(input.links !== false);
   } catch (error) {
     // A damaged or unreadable index file is "no usable index" to the map, not a raw SQLite error.
     if (error instanceof Error && error.name === "SQLiteError")
@@ -95,7 +94,7 @@ function emptyGraph() {
   };
 }
 
-async function readGraph() {
+async function readGraph(withLinks: boolean) {
   const empty = emptyGraph();
   const db = openReadonlyExistingDatabase();
   if (!db) return { available: false, note: "No index is available. Build the AKM index first.", ...empty };
@@ -105,7 +104,7 @@ async function readGraph() {
     if (!tableExists(db, "entries"))
       return { available: false, note: "The index is still being built. Try again when it finishes.", ...empty };
     const sources = resolveSourceEntries(undefined, loadConfig()).filter((source) => !source.unresolved);
-    const rows = applyEntryFilters(getAllEntries(db, undefined, HIDDEN_TYPES), {
+    const rows = applyEntryFilters(listEntryHeads(db, { excludeTypes: HIDDEN_TYPES, described: true }), {
       db,
       sources,
       restrictToSources: true,
@@ -155,7 +154,7 @@ async function readGraph() {
       result.nodes.belief.push(row.entry.beliefState ? beliefCode(row.entry.beliefState) : -1);
       result.nodes.shows.push(counts?.shows ?? 0);
       result.nodes.lastShownAt.push(counts?.lastShownAt ?? null);
-      const modified = modifiedAt(row.filePath);
+      const modified = row.entry.fileModified ?? null;
       result.nodes.modifiedAt.push(modified);
       result.nodes.useClass.push(use ? classifyAssetUse(counts?.lastShownAt ?? null, modified, now) : null);
       const signals = feedback?.get(row.itemRef);
@@ -165,11 +164,10 @@ async function readGraph() {
         [...new Set((row.entry.tags ?? []).map((tag) => tag.trim().toLowerCase()))].filter(Boolean).map(tagCode),
       );
     }
-    for (const link of listDeclaredLinks(db)) {
+    for (const link of withLinks ? listResolvedLinks(db) : []) {
       const from = index.get(link.from);
-      if (from === undefined) continue;
-      const to = link.to === null ? undefined : index.get(link.to);
-      if (to === undefined || from === to) continue;
+      const to = index.get(link.to);
+      if (from === undefined || to === undefined || from === to) continue;
       result.links.from.push(from);
       result.links.to.push(to);
       result.links.kind.push(kindCode(link.kind));
@@ -208,7 +206,8 @@ async function readGraph() {
         truncated: layout.truncated,
       };
     }
-    const noted = [`${rows.length} assets and ${result.links.from.length} links of the enabled bundles.`];
+    const counted = withLinks ? ` and ${result.links.from.length} links` : "";
+    const noted = [`${rows.length} assets${counted} of the enabled bundles.`];
     if (!use) noted.push("Use counts are zero: no usage history is available.");
     if (!feedback) noted.push("Feedback counts are zero: no feedback history is available.");
     if (!result.groups)
@@ -226,15 +225,5 @@ async function readGraph() {
     return { available: false, note: "The index could not be read. Rebuild it with `akm index`.", ...empty };
   } finally {
     if (!closed) closeDatabase(db);
-  }
-}
-
-/** A file's modification time as an ISO timestamp, or null when it cannot be read. */
-function modifiedAt(file: string): string | null {
-  try {
-    // asset-io: base the modification time of an indexed file, shown in the graph; the facade has no mtime read and may not stat (facade-fs), and one listing of a 2,400-asset bundle took 72 ms against 7 ms of stats, and one facade read per row costs 5.8 ms (a git process)
-    return fs.statSync(file).mtime.toISOString();
-  } catch {
-    return null;
   }
 }

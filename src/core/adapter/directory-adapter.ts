@@ -45,13 +45,13 @@ import type {
   BundleAdapter,
   BundleAsset,
   BundleListing,
-  BundlePart,
   NewAsset,
   PackageFile,
   Retirement,
   RetireNote,
 } from "./bundle-adapter";
 import { buildFileContext, type FileContext, fileContextOfEntry } from "./directory/file-context";
+import { textLinks } from "./directory/text-links";
 import { isWalkedFile, type WalkStashFlatResult, walkStashFlatWithStatus } from "./directory/walker";
 import {
   archiveFile,
@@ -165,8 +165,8 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     return fs.statSync(rootOf(b), { throwIfNoEntry: false })?.isDirectory() === true;
   }
 
-  list(b: Bundle, type?: string, part?: BundlePart): BundleListing {
-    const walked = walkStashFlatWithStatus(rootOf(b), { ...this.walkOptions(), ...part });
+  list(b: Bundle, type?: string, folder?: string): BundleListing {
+    const walked = walkStashFlatWithStatus(rootOf(b), { ...this.walkOptions(), folder });
     // One asset per concept: the winner among the files that spell it. The path says which concept a file holds.
     const byConcept = new Map<string, FileContext[]>();
     for (const file of walked.files) {
@@ -217,14 +217,19 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     return { complete: true };
   }
 
-  /** The entry's metadata, then the identity its storage key names, which `describe` cannot change. */
+  /**
+   * The entry's metadata and the links in its text, then the identity its storage key names, which `describe` cannot
+   * change.
+   */
   recognize(b: Bundle, entry: AssetEntry): IndexDocument | null {
     const file = fileContextOfEntry(rootOf(b), entry);
     const conceptId = this.identify(file.relPath);
     if (conceptId === null) return null;
     const metadata = this.describe(b, file, conceptId);
+    const links = [...new Set([...(metadata.links ?? []), ...textLinks(file, (key) => this.identify(key))])];
     const document: IndexDocument = {
       ...metadata,
+      ...(links.length > 0 ? { links } : {}),
       ref: heldAssetRef(b.id, conceptId),
       bundle: b.id,
       conceptId,

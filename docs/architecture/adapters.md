@@ -249,11 +249,11 @@ The template methods:
   `walkMode` and returns one asset per concept: the winner. The `"akm"` walk
   skips dot-directories, `bin/` and `.cache/` and lists git-ignored `env/` and
   `secrets/` files; `"all-directories"` lists every directory except `.git` and
-  `node_modules`. With a `part` it walks one folder at the bundle's top, or takes
-  the files the index holds and walks nothing.
+  `node_modules`. With a `folder` it walks one folder at the bundle's top.
 - `read` is `holders()` (above). It is existence checks and directory reads
   only: no content.
-- `recognize` returns `describe`'s metadata, then sets the identity `identify`
+- `recognize` returns `describe`'s metadata with the links in a Markdown file's
+  text added to `links`, then sets the identity `identify`
   gives (`ref`, `bundle`, `conceptId`, `adapterId`, `path`) last, so `describe`
   cannot change it. `IndexDocument.hash` equals `hashContent(entry.content())` for
   every directory adapter.
@@ -396,7 +396,7 @@ once, where the bundle is resolved (`detectBundleAdapter`,
 
 | Module | What it is for |
 | --- | --- |
-| `read.ts` | `qualifyRef`, `lookupAsset`, `findAsset`, `requireAsset`, `readAsset`, `listAssets`, `listIndexedMarkdown`, `packageFilesAt`, `currentConceptId`, `assetRevision` |
+| `read.ts` | `qualifyRef`, `lookupAsset`, `findAsset`, `requireAsset`, `readAsset`, `listAssets`, `packageFilesAt`, `currentConceptId`, `assetRevision` |
 | `type.ts` | `assetType`, `assetTypes`, `assetTypeFresh`, `typeOfContent`, `recognizeContent`, `presentationOf`, `indexAsset`, `embedPendingWrites` |
 | `write.ts` | `writeAssets`, `addressOf`, `fileOfRef`, `legacyRefOf` |
 | `validate.ts` | `validateBundleAssets`: `akm lint`'s scan of a bundle; `storeFindings`: what the configured keyrings and vaults report (a bundle kept in files has none) |
@@ -426,9 +426,8 @@ configured order. `findAsset(ref)` and `requireAsset(ref)` (a `NotFoundError`,
 stored ref with no bundle (an older record) is found in the first bundle that
 holds it. `lookupAsset` is `qualifyRef` and `findAsset` in one read. `listAssets({ bundle?, type?, folder? })` returns one asset per concept
 as each bundle's adapter lists it, in bundle order and then by concept id; with
-`folder` it walks only that folder of a bundle. `listIndexedMarkdown` gives the
-Markdown assets the index holds, for a reader that shows what the index holds.
-For such a reader `lookupAsset` with `asIndexed` does not ask git again whether
+`folder` it walks only that folder of a bundle. For a reader that
+shows what the index holds, `lookupAsset` with `asIndexed` does not ask git again whether
 it ignores a file the index has a row for; every other check of the walk stays.
 
 Find and list are synchronous and read no content and no index. `listAssets`

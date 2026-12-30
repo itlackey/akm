@@ -284,7 +284,7 @@
   let generation = 0;
   let overviewOnce: Promise<Overview | null> | null = null;
   async function readOverview(): Promise<Overview | null> {
-    const payload = await api("/graph");
+    const payload = await api("/graph", { links: "false" });
     if (!payload.available) {
       unavailable = payload.note;
       return null;

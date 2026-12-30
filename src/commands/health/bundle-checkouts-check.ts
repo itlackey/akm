@@ -35,20 +35,18 @@ export async function collectBundleCheckoutsCheck(
       message: `The config could not be read, so the bundles' checkouts were not checked: ${toErrorMessage(error)}`,
     };
   }
-  const findings: string[] = [];
   let unreadable = 0;
-  for (const bundle of getSources(config)) {
-    if (bundle.enabled === false) continue;
-    const name = bundle.name ?? "";
+  const read = async (bundle: ReturnType<typeof getSources>[number]): Promise<string[]> => {
+    if (bundle.enabled === false) return [];
+    const { name } = bundle;
     const git = bundle.type === "git";
     if (git) {
       try {
         parseGitRepoUrl(bundle.url ?? "");
       } catch (error) {
         if (!(error instanceof ConfigError)) throw error;
-        findings.push(`${name}: its git address cannot be read (${toErrorMessage(error)})`);
         unreadable++;
-        continue;
+        return [`${name}: its git address cannot be read (${toErrorMessage(error)})`];
       }
     }
     const covered = git || name === config.defaultBundle || (bundle.type === "filesystem" && bundle.writable === true);
@@ -56,17 +54,21 @@ export async function collectBundleCheckoutsCheck(
     // where its own directory is the repository, since one inside a larger repository is not what sync commits.
     const dir = git ? gitBundleCheckout(bundle)?.repoDir : bundle.type === "filesystem" ? bundle.path : undefined;
     const repoDir = covered && dir ? (git ? findGitRepoRoot(dir, getCacheDir()) : dir) : undefined;
-    if (!repoDir || !isGitBackedStash(repoDir)) continue;
+    if (!repoDir || !isGitBackedStash(repoDir)) return [];
+    const found: string[] = [];
     const operation = operationInProgress(repoDir);
-    if (operation) findings.push(`${name}: ${operation}`);
+    if (operation) found.push(`${name}: ${operation}`);
     const status = await readBundleGitStatus(repoDir);
     const follows = git ? followedBranch({ repoDir, ref: parseGitRepoUrl(bundle.url ?? "").ref }) : undefined;
     if (follows && status?.branch && status.branch !== follows) {
-      findings.push(`${name}: on branch ${status.branch}, but the bundle follows ${follows}`);
+      found.push(`${name}: on branch ${status.branch}, but the bundle follows ${follows}`);
     }
-    if (status?.ahead) findings.push(`${name}: ${status.ahead} commit(s) not on ${status.upstream}`);
-    if (status?.upstream && status.uncommitted) findings.push(`${name}: ${status.uncommitted} file(s) not committed`);
-  }
+    if (status?.ahead) found.push(`${name}: ${status.ahead} commit(s) not on ${status.upstream}`);
+    if (status?.upstream && status.uncommitted) found.push(`${name}: ${status.uncommitted} file(s) not committed`);
+    return found;
+  };
+  // Each checkout is another repository: git reads them at the same time.
+  const findings = (await Promise.all(getSources(config).map(read))).flat();
   if (findings.length === 0) {
     return {
       ...base,

@@ -18,7 +18,8 @@ import { akmShowUnified } from "../commands/read/show";
 import { isValueBearingType } from "../core/asset/asset-placement";
 import { parseBundleRef } from "../core/asset/asset-ref";
 import { readFrontmatter } from "../core/asset/frontmatter-edit";
-import { parseMarkdownToc, uniqueHeadingSlugs } from "../core/asset/markdown";
+import { uniqueHeadingSlugs } from "../core/asset/markdown";
+import { readMarkdown, relativeFileLinks } from "../core/asset/markdown-document";
 import { isFileOrFileSymlink, protectedTypeOf } from "../core/assets/files";
 import { lookupAsset } from "../core/assets/read";
 import { assetType } from "../core/assets/type";
@@ -39,7 +40,6 @@ import { countFeedbackBySignal, listFeedbackEventRows } from "../storage/reposit
 import { assetImprove } from "./asset-improve";
 import { bundleFileEntry, bundleFileLocation, listBundleFiles } from "./bundle-files";
 import { bundleWriteBlockers, fileActions } from "./file-actions";
-import { relativeLinks } from "./links";
 import { capSide, clampLimit, DIFF_SIDE_MAX_CHARS, durableRefForPath, withReadonlyStateDb } from "./readers";
 
 export { ruleChoices } from "../commands/read/rules";
@@ -209,7 +209,7 @@ export async function show(input: { ref: string }) {
   const content = shown.content ?? "";
   // Where the body starts in the text an asset is read from (content, a command's template, an agent's prompt).
   const bodyStart = readFrontmatter(shown.content || shown.template || shown.prompt || "").bodyStart;
-  const headings = parseMarkdownToc(content).headings;
+  const { headings, links: written } = readMarkdown(content);
   const slugs = uniqueHeadingSlugs(headings);
   const location = shown.path ? bundleFileLocation(shown.path, config) : null;
   const links: Record<string, string> = {};
@@ -218,7 +218,7 @@ export async function show(input: { ref: string }) {
     const shownDir = path.dirname(shown.path);
     const owner = parseBundleRef(durableRef).bundle;
     readUsableIndex((db) => {
-      for (const { raw, file, fragment } of relativeLinks(content)) {
+      for (const { raw, file, fragment } of relativeFileLinks(written)) {
         const id = getEntryIdByFilePath(db, path.resolve(shownDir, file));
         const target = id === undefined ? undefined : getItemRefById(db, id);
         if (target && parseBundleRef(target).bundle === owner) links[raw] = target + (fragment ? `#${fragment}` : "");

@@ -13,10 +13,7 @@
 import { isSecretSidecar } from "../../asset/asset-placement";
 import { SCRIPT_EXTENSIONS } from "../../recognition-util";
 import { presentationFor } from "../../type-presentation";
-import type { FileContext, MatchResult } from "./file-context";
-
-/** What a matcher may use: the path fields of a file, never its content. */
-export type PathFileContext = Omit<FileContext, "content" | "bytes" | "frontmatter" | "stat">;
+import type { FileContext, MatchResult, PathFileContext } from "./file-context";
 
 // ---------------------------------------------------------------------------
 // Internal types

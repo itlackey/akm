@@ -12,7 +12,6 @@
 import { createHash } from "node:crypto";
 import { readUsableIndex } from "../../indexer/index-readiness";
 import type { SearchSource } from "../../indexer/search/search-source";
-import { listMarkdownFiles } from "../../storage/repositories/index-listing-repository";
 import type { AssetEntry, BundleListing, PackageFile } from "../adapter/bundle-adapter";
 import { fileContextOfEntry } from "../adapter/directory/file-context";
 import type { FileContext, IndexDocument } from "../adapter/types";
@@ -175,7 +174,7 @@ export function listAssets(
       continue;
     }
     if (options.requireComplete && !held.exists()) continue;
-    const listing = held.list(options.type, options.folder === undefined ? undefined : { folder: options.folder });
+    const listing = held.list(options.type, options.folder);
     if (options.requireComplete && !listing.complete) {
       throw new ConfigError(
         listing.incompleteReason ?? `Bundle "${bundle}" could not be listed completely.`,
@@ -190,19 +189,6 @@ export function listAssets(
   }
   const types = options.type === undefined ? undefined : assetTypes(found);
   return found.filter((asset) => types === undefined || types.get(asset) === options.type);
-}
-
-/**
- * The Markdown assets the index holds of the enabled bundles, in {@link listAssets}'s order. For a reader that shows what
- * the index holds: no bundle is walked and git is not asked. A file is read when its content is asked for, and may be
- * gone by then.
- */
-export function listIndexedMarkdown(): Asset[] {
-  const rows = readUsableIndex(listMarkdownFiles, []);
-  return orderedBundles().flatMap((held) => {
-    const files = rows.filter(({ bundleId }) => bundleId === held.name).map(({ filePath }) => filePath);
-    return files.length > 0 ? held.list(undefined, { files }).assets.map((asset) => assetOf(held, asset)) : [];
-  });
 }
 
 /**

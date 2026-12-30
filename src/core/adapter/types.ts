@@ -33,6 +33,7 @@
 import type fs from "node:fs";
 import type { BundleId } from "../asset/asset-ref";
 import type { IndexDocument } from "../asset/index-document";
+import type { MarkdownDocument } from "../asset/markdown-document";
 import type { AkmConfig } from "../config/config-types";
 import type { EventEnvelope } from "../events-types";
 import type { AssetEntry } from "./bundle-adapter";
@@ -91,6 +92,8 @@ export interface FileContext extends AssetEntry {
   bytes: () => Buffer;
   /** Parses frontmatter from content(); returns data or null if none found */
   frontmatter: () => Record<string, unknown> | null;
+  /** Reads the file as Markdown on first call */
+  markdown: () => MarkdownDocument;
   /** Returns and caches fs.Stats for the file */
   stat: () => fs.Stats;
 }

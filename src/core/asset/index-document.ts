@@ -115,6 +115,8 @@ export interface IndexDocument {
   cwd?: string;
   /** File size in bytes for output sizing hints */
   fileSize?: number;
+  /** When the file was last changed (ISO), as it was when it was indexed */
+  fileModified?: string;
   /** Structured parameter definitions extracted from the asset content */
   parameters?: AssetParameter[];
   /**
@@ -285,6 +287,6 @@ export interface StashFile {
 }
 
 /** What the asset calls itself: its frontmatter `title`, else its first top-level heading. */
-export function entryTitle(entry: IndexDocument): string | undefined {
+export function entryTitle(entry: Pick<IndexDocument, "frontmatter" | "toc">): string | undefined {
   return entry.frontmatter?.title?.[0] ?? entry.toc?.find((heading) => heading.level === 1)?.text;
 }

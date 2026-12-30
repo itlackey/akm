@@ -11,7 +11,8 @@
 import type { Database } from "../storage/database";
 import { deleteEntriesByIds, upsertEntry } from "../storage/repositories/index-entries-repository";
 import { deriveEntryProvenance } from "./installations";
-import { type IndexDocument, withFileSize } from "./passes/metadata";
+import type { IndexDocument } from "./passes/metadata";
+import { withFileStat } from "./scan/file-stat";
 
 /**
  * Busy-timeout (ms) for write-path index upserts. A real write — unlike the
@@ -56,7 +57,7 @@ export function upsertIndexRows(
       );
     }
     ids.push(
-      upsertEntry(db, file, file === "" ? entry : withFileSize(entry, file), provenance, contentHash, maxInputTokens),
+      upsertEntry(db, file, file === "" ? entry : withFileStat(entry, file), provenance, contentHash, maxInputTokens),
     );
   }
   return ids;

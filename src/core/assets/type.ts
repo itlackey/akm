@@ -178,8 +178,6 @@ export function presentationOf(
  */
 export function typeDeclaredByLocation(file: { adapterId: string; root: string; path: string }): string | undefined {
   const adapter = adapterForId(file.adapterId);
-  if (!adapter?.declaredType || !file.root) return undefined;
-  const rel = path.relative(file.root, file.path);
-  if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
-  return adapter.declaredType(toPosix(rel));
+  if (!adapter?.declaredType || !file.root || !file.path.startsWith(file.root + path.sep)) return undefined;
+  return adapter.declaredType(toPosix(file.path.slice(file.root.length + 1)));
 }

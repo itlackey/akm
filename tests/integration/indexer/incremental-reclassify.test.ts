@@ -121,15 +121,16 @@ test("an incremental index re-files an unchanged file the older matcher typed as
   }
 });
 
-test("an index leaves alone what the shipped stable indexed", async () => {
+test("an index leaves alone what this release indexed", async () => {
   for (const dir of ["skills/demo", "knowledge"]) fs.mkdirSync(path.join(storage.stashDir, dir), { recursive: true });
   fs.writeFileSync(path.join(storage.stashDir, "skills", "demo", "SKILL.md"), "---\nname: demo\n---\n# Demo\n");
   fs.writeFileSync(path.join(storage.stashDir, "knowledge", "note.md"), "---\ndescription: Note.\n---\n# Note\n");
   await akmIndex({ stashDir: storage.stashDir, full: true });
 
-  // The literal is what akm 0.10.261205 stamps; it must not be built from akmAdapter.version. When this build stamps
-  // another one, an akm 0.10.261205 that shares the index re-drains every directory, and so does this one after it.
-  const SHIPPED_VARIANT = "akm@0.10.1+content3";
+  // The literal is what akm 0.10.261214 stamps; it must not be built from akmAdapter.version. When this build stamps
+  // another one, an akm 0.10.261214 that shares the index re-drains every directory, and so does this one after it.
+  // Up to 0.10.261213 it was content3: 0.10.261214 reads every file again once, for the links in its text.
+  const SHIPPED_VARIANT = "akm@0.10.1+content4";
   const db = openIndexDatabase(getDbPath());
   try {
     const stamp = db.prepare("UPDATE index_dir_state SET index_variant = ?, file_set_hash = ? WHERE dir_path = ?");

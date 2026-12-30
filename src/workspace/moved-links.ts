@@ -12,8 +12,10 @@
 import path from "node:path";
 import { akmLint } from "../commands/lint";
 import { heldAssetRef } from "../core/asset/asset-ref";
-import { indexFiles } from "../core/assets/files";
+import { readMarkdown, relativeFileLinks } from "../core/asset/markdown-document";
+import { indexFiles, protectedTypeOf } from "../core/assets/files";
 import { adapterWrites } from "../core/assets/gate";
+import { listAssets } from "../core/assets/read";
 import { conceptIdAtFile, fileOfRef, writeAssets } from "../core/assets/write";
 import { type AkmConfig, loadConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
@@ -23,7 +25,6 @@ import { inspectWriteTarget } from "../core/write-source";
 import { resolveSourceEntries } from "../indexer/search/search-source";
 import { readRecordedMoves } from "../storage/events";
 import { interactive } from "./lease";
-import { markdownDocuments, relativeLinks } from "./links";
 
 /** The akm bundles the sweep covers: lint reads other adapters' bundles through their own validators. */
 function akmBundles(config: AkmConfig, bundle?: string) {
@@ -49,7 +50,10 @@ function movedTextLinks(bundle: string, root: string) {
     before.set(ref, [...(before.get(ref) ?? []), from]);
   }
   if (now.size === 0) return [];
-  const documents = markdownDocuments(bundle);
+  // Never an env or secret file.
+  const documents = listAssets({ bundle }).filter(
+    ({ entry }) => entry.key.toLowerCase().endsWith(".md") && protectedTypeOf(entry.key) === undefined,
+  );
   const fileOf = new Map(documents.map((document) => [document.ref, document.entry.key]));
   const files = new Set(fileOf.values());
   const targetOf = (file: string) => {
@@ -63,7 +67,7 @@ function movedTextLinks(bundle: string, root: string) {
       const file = fileOfRef(bundle, old);
       return file === undefined ? [] : [path.posix.dirname(path.relative(root, file).split(path.sep).join("/"))];
     });
-    const links = relativeLinks(document.entry.content()).flatMap(({ raw, file, fragment }) => {
+    const links = relativeFileLinks(readMarkdown(document.entry.content()).links).flatMap(({ raw, file, fragment }) => {
       if (files.has(path.posix.join(folder, file))) return [];
       for (const place of [folder, ...folders]) {
         const to = targetOf(path.posix.join(place, file));

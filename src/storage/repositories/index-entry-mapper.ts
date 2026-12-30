@@ -58,16 +58,23 @@ export function storedFilePath(filePath: string, document: unknown): string {
 }
 
 /**
- * Where every entry that has a file is ({@link storedFilePath}), and which type it has. The document, most of a row, is
- * not parsed.
+ * Where every entry is, and which type it has. The document, most of a row, is not read, so the path of a row from an
+ * older akm may be of no file: {@link holdsNoFile} says.
  */
 export function listEntryLocations(db: Database) {
   return db
     .prepare<{ ref: string; filePath: string; type: string; adapterId: string }>(
-      `SELECT item_ref AS ref, file_path AS filePath, type, adapter_id AS adapterId
-         FROM entries WHERE document_json NOT LIKE '%"fileless":true%'`,
+      "SELECT item_ref AS ref, file_path AS filePath, type, adapter_id AS adapterId FROM entries",
     )
     .all();
+}
+
+/** Whether the entry's row stands for an asset no file holds ({@link storedFilePath}). */
+export function holdsNoFile(db: Database, ref: string): boolean {
+  const row = db
+    .prepare("SELECT 1 FROM entries WHERE item_ref = ? AND json_extract(document_json, '$.fileless')")
+    .get(ref);
+  return row !== undefined && row !== null;
 }
 
 /**
