@@ -54,9 +54,8 @@ export async function askView(query: Query, document: () => Promise<DocumentAnsw
   if (view === "edit") await editorReady(await document());
   else if (ref && view === "related") {
     answers.links = ask("/asset/links", { ref });
-    // The comparison takes longer than the links, so it does not hold them up.
     answers.related = similarTo(ref, "all");
-    await shown(answers.links);
+    await shown(answers.links, answers.related);
   } else if (ref && view === "history") {
     answers.history = ask("/asset/history", { ref, revision: query.get("revision") ?? "", limit: "200" });
     await shown(answers.history);

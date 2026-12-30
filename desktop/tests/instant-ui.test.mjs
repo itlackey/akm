@@ -151,6 +151,45 @@ test("the change next to the open one opens without waiting for the server", asy
   await expect(rows).not.toHaveCount(0);
 });
 
+test("a tab opens whole the first time, also when its answer takes longer than a page waits", async (t) => {
+  const link = (page, name) => main(page).getByRole("link", { name, exact: true });
+  for (const [tab, from, read, reach] of [
+    ["Map", "/library/search", "**/api/graph*", "hover"],
+    ["Map", "/library/search", "**/api/graph*", "focus"],
+    ["Related", ASSET, "**/api/asset/related*", "hover"],
+  ])
+    await t.test(`${tab}, by ${reach}`, async (t) => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      t.after(() => page.close());
+      await page.goto(server.url);
+      await page.goto(server.origin + from);
+      await page.waitForLoadState("networkidle");
+      await page.route(read, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await route.continue();
+      });
+      const answered = page.waitForResponse(read);
+      await link(page, tab)[reach]();
+      await answered;
+      // Every place that is kept for an answer still to come, however short it is there.
+      const placeholders = await page.evaluateHandle(() => {
+        const drawn = [];
+        new MutationObserver((changes) => {
+          for (const { addedNodes } of changes)
+            for (const node of addedNodes)
+              if (node.nodeType === 1 && (node.matches(".loading") || node.querySelector(".loading")))
+                drawn.push(node.textContent.trim());
+        }).observe(document.body, { childList: true, subtree: true });
+        return drawn;
+      });
+      if (reach === "focus") await page.keyboard.press("Enter");
+      else await link(page, tab).click();
+      await expect(link(page, tab)).toHaveAttribute("aria-current", "page");
+      await page.waitForLoadState("networkidle");
+      assert.deepEqual(await placeholders.jsonValue(), []);
+    });
+});
+
 test("opening a page starts no program", { timeout: 120000 }, async (t) => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   t.after(() => page.close());

@@ -17,6 +17,7 @@
 </script>
 
 <script lang="ts">
+  import { preloadData } from "$app/navigation";
   import { number } from "../format";
   import { scrollEdges } from "./scroll-edges";
 
@@ -41,7 +42,18 @@
   });
 </script>
 
-<nav class="tabs" aria-label={label} bind:this={nav} data-sveltekit-reset="false" {@attach scrollEdges}>
+<!-- A view is read when its tab is pointed at or focused, so that it opens whole also the first time. -->
+<nav
+  class="tabs"
+  aria-label={label}
+  bind:this={nav}
+  data-sveltekit-reset="false"
+  data-sveltekit-preload-data="hover"
+  onfocusin={({ target }) => {
+    if (target instanceof HTMLAnchorElement) void preloadData(target.href);
+  }}
+  {@attach scrollEdges}
+>
   {#each tabs as tab (tab.name)}<a href={tab.href} aria-current={tab.name === current ? "page" : undefined}
       >{tab.name}{#if tab.count}<span class="count num">{number(tab.count)}</span>{/if}{#if tab.mark}<span
           class="dot"
