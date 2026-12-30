@@ -200,7 +200,7 @@ test("shared parts keep their size and their edges at every width", { timeout: 1
   await go("/projects?add", ".sticky-footer");
   const shadow = () => page.locator(".sticky-footer").evaluate((e) => getComputedStyle(e, "::before").boxShadow);
   await expect.poll(shadow).not.toBe("none");
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 2400 });
   await expect.poll(shadow).toBe("none");
 
   for (const [route, name] of [

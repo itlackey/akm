@@ -124,7 +124,7 @@
         />
         <textarea
           bind:value={row.values}
-          rows="2"
+          rows={Math.max(2, row.values.split("\n").length)}
           disabled={busy}
           placeholder="One value per line"
           aria-label={`${label} values ${index + 1}`}></textarea>
