@@ -119,6 +119,23 @@ describe("isWalkedFile", () => {
     expect(walkedFiles(storage.stashDir, [...ignored, kept])).toEqual([kept]);
   });
 
+  test("a walk of one folder lists what the full walk lists there, with git and without it", () => {
+    for (const rel of [...walked, ...excluded, "rules/a.md", "rules/deep/b.md", "rules/ignored.md"]) write(rel);
+    fs.symlinkSync(path.join(storage.stashDir, "knowledge"), path.join(storage.stashDir, "linked"));
+    const listed = (folder?: string) => walkStashFlat(storage.stashDir, { folder }).map((file) => file.relPath);
+    const agrees = () => {
+      for (const folder of ["rules", "knowledge", "env", "linked", "gone"])
+        expect([folder, listed(folder)]).toEqual([folder, listed().filter((file) => file.startsWith(`${folder}/`))]);
+    };
+    agrees();
+    expect(listed("rules")).toContain("rules/ignored.md");
+    spawnSync("git", ["init", "-q"], { cwd: storage.stashDir });
+    fs.writeFileSync(path.join(storage.stashDir, ".gitignore"), "rules/ignored.md\nenv/\n");
+    agrees();
+    expect(listed("rules")).toEqual(["rules/a.md", "rules/deep/b.md"]);
+    expect(listed("env")).toEqual(["env/secret.env"]);
+  });
+
   test("a file outside the root is not walked", () => {
     expect(isWalkedFile(storage.stashDir, path.join(storage.root, "elsewhere.md"))).toBe(false);
   });

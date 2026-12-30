@@ -839,12 +839,12 @@ export function countEntriesByBundle(db: Database) {
     .all();
 }
 
-/** Every indexed Markdown file, in the order of the refs. The document, most of a row, is not read. */
+/** Every indexed Markdown file, by concept id. The document, most of a row, is not read. */
 export function listMarkdownFiles(db: Database) {
   return db
-    .prepare<{ ref: string; bundleId: string; conceptId: string; type: string; filePath: string }>(
-      `SELECT item_ref AS ref, bundle_id AS bundleId, concept_id AS conceptId, type, file_path AS filePath
-         FROM entries WHERE file_path LIKE '%.md' ORDER BY item_ref`,
+    .prepare<{ bundleId: string; conceptId: string; filePath: string }>(
+      `SELECT bundle_id AS bundleId, concept_id AS conceptId, file_path AS filePath
+         FROM entries WHERE file_path LIKE '%.md' ORDER BY concept_id`,
     )
     .all();
 }

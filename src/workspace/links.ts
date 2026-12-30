@@ -10,7 +10,7 @@ import { isValueBearingType } from "../core/asset/asset-placement";
 import { heldAssetRef } from "../core/asset/asset-ref";
 import { markdownLinkTargets, wikiLinkTargets } from "../core/asset/markdown-link-targets";
 import { protectedTypeOf } from "../core/assets/files";
-import { listAssets } from "../core/assets/read";
+import { type Asset, listAssets, listIndexedMarkdown } from "../core/assets/read";
 import { UsageError } from "../core/errors";
 import { readUsableIndex } from "../indexer/index-readiness";
 import { findEntryIdByRef, getEntryById } from "../storage/repositories/index-entries-repository";
@@ -35,39 +35,51 @@ export function relativeLinks(content: string): Array<{ raw: string; file: strin
   });
 }
 
-/** The Markdown assets of every enabled bundle, or of one; never an env or secret file. */
-export const markdownDocuments = (bundle?: string) =>
-  listAssets(bundle === undefined ? {} : { bundle }).filter(
-    ({ entry }) => entry.key.toLowerCase().endsWith(".md") && protectedTypeOf(entry.key) === undefined,
-  );
+/** A Markdown asset, and not an env or secret file. */
+const isDocument = ({ entry }: Asset) =>
+  entry.key.toLowerCase().endsWith(".md") && protectedTypeOf(entry.key) === undefined;
+
+/** The Markdown assets of a bundle; never an env or secret file. */
+export const markdownDocuments = (bundle: string) => listAssets({ bundle }).filter(isDocument);
 
 /**
  * The refs the text of `ref` links to and the refs whose text links to it, as a reader can follow them: a relative link
  * within the bundle, or a `[[ref]]`. The index keeps no link destinations of a plain Markdown bundle, so this reads the
- * documents of every enabled bundle.
+ * indexed documents of every enabled bundle.
  */
 function textLinks(ref: string): { outgoing: string[]; incoming: string[] } {
-  const documents = markdownDocuments();
+  const documents = listIndexedMarkdown().filter(isDocument);
+  const textOf = ({ entry }: Asset) => {
+    try {
+      return entry.content();
+    } catch {
+      return ""; // Deleted since it was indexed.
+    }
+  };
   const self = documents.find((document) => document.ref === ref);
   if (!self) return { outgoing: [], incoming: [] };
   const place = (bundle: string, key: string) => `${bundle} ${key}`;
   const refAt = new Map(documents.map((document) => [place(document.bundle, document.entry.key), document.ref]));
-  const targets = ({ bundle, entry }: typeof self) => [
-    ...relativeLinks(entry.content()).flatMap(
-      ({ file }) => refAt.get(place(bundle, path.posix.join(path.posix.dirname(entry.key), file))) ?? [],
-    ),
-    ...wikiLinkTargets(entry.content()).map((raw) => {
-      const target = raw.split("#", 1)[0]!;
-      return target.includes("//") ? target : heldAssetRef(bundle, target);
-    }),
-  ];
+  const targets = (document: Asset) => {
+    const { bundle, entry } = document;
+    const text = textOf(document);
+    return [
+      ...relativeLinks(text).flatMap(
+        ({ file }) => refAt.get(place(bundle, path.posix.join(path.posix.dirname(entry.key), file))) ?? [],
+      ),
+      ...wikiLinkTargets(text).map((raw) => {
+        const target = raw.split("#", 1)[0]!;
+        return target.includes("//") ? target : heldAssetRef(bundle, target);
+      }),
+    ];
+  };
   // Parsing is what costs. A text that links here has this asset's name in it, unless it is percent-encoded.
   const names = [path.posix.basename(self.entry.key), self.conceptId];
   const mayLink = (text: string) => names.some((name) => text.includes(name)) || /%[0-9a-f]{2}[^\s)]*\.md/i.test(text);
   return {
     outgoing: targets(self),
     incoming: documents.flatMap((document) =>
-      mayLink(document.entry.content()) && targets(document).includes(ref) ? [document.ref] : [],
+      mayLink(textOf(document)) && targets(document).includes(ref) ? [document.ref] : [],
     ),
   };
 }

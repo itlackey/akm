@@ -12,8 +12,9 @@
 import { createHash } from "node:crypto";
 import { readUsableIndex } from "../../indexer/index-readiness";
 import type { SearchSource } from "../../indexer/search/search-source";
+import { listMarkdownFiles } from "../../storage/repositories/index-entries-repository";
 import type { AssetEntry, BundleListing, PackageFile } from "../adapter/bundle-adapter";
-import { fileContextOfEntry } from "../adapter/directory/file-context";
+import { buildFileContext, fileContextOfEntry } from "../adapter/directory/file-context";
 import type { FileContext, IndexDocument } from "../adapter/types";
 import { heldAssetRef, makeBundleRef, parseBundleRef } from "../asset/asset-ref";
 import { compareCodePoints } from "../common";
@@ -154,6 +155,8 @@ export function listAssets(
   options: {
     bundle?: BundleAddress;
     type?: string;
+    /** Only the assets in this folder at the top of a bundle: the rest of a directory is not walked. */
+    folder?: string;
     /**
      * For a caller that acts on what is not there (a scheduler removes the rows of a task that is gone): a bundle whose
      * listing is incomplete (with `type`, the part that holds that type) fails with `BUNDLE_UNREACHABLE` and the
@@ -172,7 +175,7 @@ export function listAssets(
       continue;
     }
     if (options.requireComplete && !held.exists()) continue;
-    const listing = held.list(options.type);
+    const listing = held.list(options.type, options.folder);
     if (options.requireComplete && !listing.complete) {
       throw new ConfigError(
         listing.incompleteReason ?? `Bundle "${bundle}" could not be listed completely.`,
@@ -187,6 +190,22 @@ export function listAssets(
   }
   const types = options.type === undefined ? undefined : assetTypes(found);
   return found.filter((asset) => types === undefined || types.get(asset) === options.type);
+}
+
+/**
+ * The Markdown assets the index holds of the enabled bundles, in {@link listAssets}'s order. For a reader that shows what
+ * the index holds: no bundle is walked and git is not asked. A file is read when its content is asked for, and may be
+ * gone by then.
+ */
+export function listIndexedMarkdown(): Asset[] {
+  const files = readUsableIndex(listMarkdownFiles, []);
+  return orderedBundles().flatMap((held) => {
+    const { root } = held;
+    if (root === undefined) return [];
+    return files
+      .filter(({ bundleId }) => bundleId === held.name)
+      .map(({ conceptId, filePath }) => assetOf(held, { conceptId, entry: buildFileContext(root, filePath) }));
+  });
 }
 
 /**

@@ -76,7 +76,15 @@ function bundleNames(from: string | string[] | undefined): string[] | undefined 
   return names.length > 0 ? names : undefined;
 }
 
-const RULES_PREFIX = `${stashDirFor("rule")}/`;
+const RULES_FOLDER = stashDirFor("rule") as string;
+const RULES_PREFIX = `${RULES_FOLDER}/`;
+
+/** What the rules folder holds, of one bundle or of every one. */
+function ruleFiles(bundle?: string): Asset[] {
+  return listAssets({ ...(bundle === undefined ? {} : { bundle }), folder: RULES_FOLDER }).filter(({ conceptId }) =>
+    conceptId.startsWith(RULES_PREFIX),
+  );
+}
 
 /** What the asset's adapter says about it now, with nothing recorded; undefined when the adapter abstains on it. */
 function describeNow(asset: Asset): IndexDocument | undefined {
@@ -185,9 +193,7 @@ function selectRules(input: { from?: string | string[]; filters?: string[]; proj
       if (source.unresolved || !adapterWrites(bundleId, "rule")) continue;
       bundles.push(bundleId);
       // Only the rules folder decides a rule (as the walk always read it), so only its assets are described.
-      for (const asset of listAssets({ bundle: bundleId }).filter(({ conceptId }) =>
-        conceptId.startsWith(RULES_PREFIX),
-      )) {
+      for (const asset of ruleFiles(bundleId)) {
         const entry = ruleEntry(asset);
         if (!entry || isProposedQuality(entry.quality) || !appliesUnder(entry, context)) continue;
         if (scope && !scopeMatchesFilters(entry, scope)) continue;
@@ -233,9 +239,8 @@ export function ruleChoices(input: { project?: string }) {
     ref: displayRefForConceptId(asset.conceptId, asset.bundle, defaultBundle),
     ...(entry.description ? { description: entry.description } : {}),
   });
-  const available = listAssets().flatMap((asset) => {
-    const entry =
-      asset.conceptId.startsWith(RULES_PREFIX) && adapterWrites(asset.bundle, "rule") ? ruleEntry(asset) : undefined;
+  const available = ruleFiles().flatMap((asset) => {
+    const entry = adapterWrites(asset.bundle, "rule") ? ruleEntry(asset) : undefined;
     return entry && !isProposedQuality(entry.quality) ? [described(asset, entry)] : [];
   });
   const name = input.project?.trim();

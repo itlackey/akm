@@ -164,8 +164,8 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
     return fs.statSync(rootOf(b), { throwIfNoEntry: false })?.isDirectory() === true;
   }
 
-  list(b: Bundle, type?: string): BundleListing {
-    const walked = walkStashFlatWithStatus(rootOf(b), this.walkOptions());
+  list(b: Bundle, type?: string, folder?: string): BundleListing {
+    const walked = walkStashFlatWithStatus(rootOf(b), { ...this.walkOptions(), folder });
     // One asset per concept: the winner among the files that spell it. The path says which concept a file holds.
     const byConcept = new Map<string, FileContext[]>();
     for (const file of walked.files) {

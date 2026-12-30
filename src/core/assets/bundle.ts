@@ -113,8 +113,8 @@ export class AssetBundle {
   exists(): boolean {
     return this.#adapter.exists(this.#bundle);
   }
-  list(type?: string): BundleListing {
-    return this.#adapter.list(this.#bundle, type);
+  list(type?: string, folder?: string): BundleListing {
+    return this.#adapter.list(this.#bundle, type, folder);
   }
   /**
    * The asset `conceptId` names. `asIndexed`: for a reader that shows what the index holds. A file the index has a row
