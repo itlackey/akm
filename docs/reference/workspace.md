@@ -118,7 +118,7 @@ Everything an overview needs in one call. Input:
 }
 ```
 
-- `health` is what `akm doctor --read-only --group-by run` returns (`--no-probe` unless `probe` is set). The bundled CLI
+- `health` is what `akm doctor --read-only --group-by run` returns, without its `scheduler` report (`--no-probe` unless `probe` is set). The bundled CLI
   runs it in a process of its own, so the host goes on answering meanwhile. See [CLI: health](cli.md#health) for the check list. The window is the last 24 hours, compared with the 24
   hours before it. A metric with nothing to measure is `null` (unknown), not `0`: `taskFailRate` when no task ran in the
   window, `agentFailureRate` when no agent was dispatched. When `state.db` cannot be read, `metrics` holds `null` in

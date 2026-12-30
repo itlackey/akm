@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `akm toString`, and any other name JavaScript gives every object, is an unknown command. It printed nothing and exited 0.
+- `activity.health` in the workspace SDK has its `schemaVersion` again.
 - A program akm stops, because it took too long or Desktop closes, no longer holds akm up when it cannot stop, on a dead network mount for instance, or when a program it started keeps its output open. akm goes on at once and kills what still runs two seconds later.
 
 ## [0.10.261214] - 2026-12-29

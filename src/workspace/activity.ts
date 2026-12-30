@@ -32,7 +32,7 @@ import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
 import { classifyAttempt, hereNow } from "../tasks/run/attempt-liveness";
 import { pkgVersion } from "../version";
 import { listWorkflowRunSummaries, readWorkflowStatus } from "../workflows/runtime/runs";
-import { runCli } from "./cli-child";
+import { InvalidCommandResponse, runCli } from "./cli-child";
 import { pChart, rollingSearch, weekRange } from "./derive";
 import { filledActivity, retrievalSeries } from "./metrics";
 import { isUserEvent } from "./misses";
@@ -47,11 +47,25 @@ const IMPROVE_RUNS_SHOWN = 10;
 /** The checks take seconds. One that hangs, on a dead network mount for instance, must not hold every later report. */
 const HEALTH_TIMEOUT_MS = 120_000;
 
+/** The fields every health report has. */
+const HEALTH_FIELDS: Record<Exclude<keyof AkmHealthResult, "runs" | "windows" | "deltas" | "report">, true> = {
+  schemaVersion: true,
+  ok: true,
+  status: true,
+  since: true,
+  hardChecks: true,
+  advisories: true,
+  metrics: true,
+  improve: true,
+};
+const isHealthReport = (report: object): report is AkmHealthResult =>
+  Object.keys(HEALTH_FIELDS).every((field) => field in report);
+
 /**
- * What `akm doctor --read-only` finds, run by the bundled CLI in a process of its own: the checks start programs, walk
- * akm's folders and read all of state.db, and the host answers its other requests meanwhile. Where akm has not recorded
- * anything yet there is nothing to check, which is no failure to show a person; the command itself still fails there,
- * for a script that expects a state.db.
+ * What `akm doctor --read-only` finds, without the scheduler report it adds for a person, run by the bundled CLI in
+ * a process of its own: the checks start programs, walk akm's folders and read all of state.db, and the host answers
+ * its other requests meanwhile. Where akm has not recorded anything yet there is nothing to check, which is no
+ * failure to show a person; the command itself still fails there, for a script that expects a state.db.
  */
 export async function health({
   probe = false,
@@ -62,17 +76,19 @@ export async function health({
   windowCompare?: string;
   signal?: AbortSignal | undefined;
 } = {}): Promise<AkmHealthResult> {
-  const report = (await runCli(
+  const report: object = await runCli(
     [
       "doctor",
       "--read-only",
+      "--no-scheduler",
       "--group-by=run",
       "--detail=full",
       ...(probe ? [] : ["--no-probe"]),
       ...(windowCompare ? [`--window-compare=${windowCompare}`] : []),
     ],
     { report: true, signal, timeout: HEALTH_TIMEOUT_MS },
-  )) as unknown as AkmHealthResult;
+  );
+  if (!isHealthReport(report)) throw new InvalidCommandResponse();
   if (hasStateDb()) return report;
   const hardChecks = report.hardChecks.map((check) => ({
     ...check,
