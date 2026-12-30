@@ -26,7 +26,8 @@ test("desktop chrome and action groups share one readable control language", { t
     ["/library/search", ".library-hit-content"],
     [`/library/search?ref=${encodeURIComponent(app.refs.document)}`, ".markdown"],
     [`/library/edit?ref=${encodeURIComponent(app.refs.document)}`, ".markdown-editor"],
-    [`/review/${app.proposals.fresh}`, ".change-preview"],
+    [`/review/${app.proposals.fresh}`, ".review-pane .document"],
+    [`/review/${app.proposals.stale}`, ".change-preview"],
     ["/settings/config", "#library-settings"],
   ];
   for (const [route, ready] of routes) {
@@ -335,7 +336,8 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   for (const [route, ready] of [
     ["/library/files?bundle=personal&path=knowledge", ".folder-table tbody tr"],
     [`/library/edit?ref=${longRef}`, ".markdown-editor"],
-    [`/review/${app.proposals.fresh}`, ".change-preview"],
+    [`/review/${app.proposals.fresh}`, ".review-pane .document"],
+    [`/review/${app.proposals.stale}`, ".change-preview"],
   ]) {
     await open(route, ready);
     const geometry = await page.evaluate(() => ({
@@ -349,7 +351,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
   }
 
   // The inline diff wraps a proposal's prose inside its box instead of running sideways.
-  await open(`/review/${app.proposals.fresh}`, ".dcol.inline");
+  await open(`/review/${app.proposals.stale}`, ".dcol.inline");
   const inline = await page
     .locator(".dcol.inline")
     .evaluate((e) => ({ scrollWidth: e.scrollWidth, clientWidth: e.clientWidth }));
@@ -358,6 +360,12 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
     `the inline diff must wrap long lines, not scroll sideways: ${JSON.stringify(inline)}`,
   );
 
+  // A new asset is read as the document it will be, and its text is one choice away.
+  await open(`/review/${app.proposals.fresh}`, ".review-pane .document");
+  await expect(page.locator(".dcol")).toHaveCount(0);
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  await expect(page.locator(".review-pane pre")).toContainText("---");
+
   // Short and wide (a laptop browser, the native minimum): what the change does, its decision, and the start of the
   // change are readable without scrolling.
   for (const viewport of [
@@ -365,7 +373,7 @@ test("workspace pages, panels and menus fit the shortest windows", { timeout: 18
     { width: 1280, height: 600 },
   ]) {
     await page.setViewportSize(viewport);
-    await open(`/review/${app.proposals.fresh}`, ".dcol.inline");
+    await open(`/review/${app.proposals.stale}`, ".dcol.inline");
     const { visibleRows, factsVisible } = await page.evaluate(() => {
       const inside = (box) => (el) => {
         const r = el.getBoundingClientRect();
@@ -468,7 +476,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
   const out = (stops, key) => stops.filter((stop) => stop[key]).map((stop) => `${stop.name}: ${stop[key]}`);
 
   // Review: Tab never moves up, or left on the same row, from the control before; and no focus ring is cut.
-  await open(`/review/${app.proposals.fresh}`, ".dcol.inline");
+  await open(`/review/${app.proposals.stale}`, ".dcol.inline");
   await expect(page.locator(".review-pane").getByRole("button", { name: "Accept change", exact: true })).toBeVisible();
   const proposal = await tabStops(page, ".review-pane");
   assert.ok(proposal.length >= 4, `the proposal pane has its controls in the tab order (${proposal.length})`);
@@ -594,7 +602,7 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     ["new protected file", "/library/new-sensitive?kind=env&bundle=personal", ".sensitive-editor form"],
     ["editor", `/library/edit?ref=${longRef}`, ".markdown-editor"],
     ["folder in Files", `${files}knowledge`, ".folder-table tbody tr"],
-    ["proposal", `/review/${app.proposals.fresh}`, ".change-preview"],
+    ["proposal", `/review/${app.proposals.stale}`, ".change-preview"],
   ]) {
     await open(route, ready);
     const headings = await page.evaluate(() =>
@@ -633,7 +641,8 @@ test("keyboard order, focus hand-back and names at the shortest windows", { time
     ["files", "/library/files?bundle=personal&path=knowledge", ".folder-table tbody tr"],
     ["editor", `/library/edit?ref=${longRef}`, ".markdown-editor"],
     ["review queue", "/review", ".review-item"],
-    ["review proposal", `/review/${app.proposals.fresh}`, ".change-preview"],
+    ["review new asset", `/review/${app.proposals.fresh}`, ".review-pane .document"],
+    ["review proposal", `/review/${app.proposals.stale}`, ".change-preview"],
     ["activity health", "/activity/health", "#attention-title"],
     ["activity runs", "/activity/runs", "tbody tr"],
     ["activity run", "/activity/run?improve=synthetic-improve", "tbody tr"],

@@ -71,6 +71,5 @@
 <style>
   .setup {
     max-inline-size: var(--form-max);
-    margin-inline: auto;
   }
 </style>

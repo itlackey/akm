@@ -774,7 +774,6 @@ test("a commit whose push failed says so plainly with akm's whole answer, and Tr
   await dialog.getByRole("button", { name: "Commit 1 file" }).click();
   const failed = page.getByRole("dialog", { name: "Committed, not pushed" });
   await expect(failed.getByRole("alert")).toHaveText("origin could not be reached.");
-  await failed.getByText("Technical details").click();
   await expect(failed.locator("pre")).toContainText("could not fetch origin");
   await expect(failed.locator("pre")).toContainText(bare);
   // Closed, the commit still waits where the Commit button was. Asked for again, the answer is the same one.

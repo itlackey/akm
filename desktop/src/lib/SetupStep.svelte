@@ -29,7 +29,7 @@
     attention?: boolean;
     done?: boolean;
     busy?: boolean;
-    /** The id of the one step that is open. */
+    /** The id of the step that is worked on. */
     open: string;
     children: Snippet;
   } = $props();
@@ -45,10 +45,9 @@
     <h2 id="{id}-title">
       <button
         type="button"
-        aria-expanded={isOpen}
-        aria-controls="{id}-body"
+        aria-current={isOpen ? "step" : undefined}
         aria-describedby={status ? `${id}-status` : undefined}
-        onclick={() => (open = isOpen ? "" : id)}>{title}</button
+        onclick={() => (open = id)}>{title}</button
       >
     </h2>
     {#if status}<span
@@ -56,9 +55,8 @@
         class={attention ? "badge" : "muted small"}
         data-tone={attention ? "warn" : undefined}>{status}</span
       >{/if}
-    <span class="turn" aria-hidden="true"><Icon name="chevron-down" /></span>
   </div>
-  <!-- Closed is hidden, so what was typed and ticked is still there when the step opens again. -->
+  <!-- One step is worked on at a time. The others keep what was typed and ticked. -->
   <div id="{id}-body" class="body" hidden={!isOpen}>{@render children()}</div>
 </section>
 
@@ -131,15 +129,6 @@
     .head:hover h2 {
       color: var(--link);
     }
-  }
-  .turn {
-    position: absolute;
-    inset-inline-end: 0;
-    display: inline-flex;
-    color: var(--muted);
-  }
-  .open .turn {
-    rotate: 180deg;
   }
   .body {
     grid-column: 2;

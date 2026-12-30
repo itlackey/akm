@@ -125,9 +125,9 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   await expect(page.getByRole("heading", { name: "Set up akm", exact: true })).toBeVisible();
 
   // 1. The library, and the starter bundle (pre-ticked). Only this step is open, and nothing is asked for in a later one.
-  await expect(step(page, STEPS[0])).toHaveAttribute("aria-expanded", "true");
-  await expect(step(page, STEPS[1])).toHaveAttribute("aria-expanded", "false");
-  await expect(step(page, STEPS[2])).toHaveAttribute("aria-expanded", "false");
+  await expect(step(page, STEPS[0])).toHaveAttribute("aria-current", "step");
+  await expect(step(page, STEPS[1])).not.toHaveAttribute("aria-current");
+  await expect(step(page, STEPS[2])).not.toHaveAttribute("aria-current");
   await expect(page.getByText(/needs? Bun/)).toHaveCount(0);
   // The location is a value, not an example: what will be created is what the field says.
   await expect(page.getByLabel("Location")).toHaveValue(/\/akm$/);
@@ -141,7 +141,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   // The button that started it is gone, so the focus is on the message and not lost.
   await expect(page.locator(":focus")).toContainText("The starter bundle could not be added");
   await expect(page.getByText("1 bundle", { exact: true })).toBeVisible();
-  await expect(step(page, STEPS[0])).toHaveAttribute("aria-expanded", "true");
+  await expect(step(page, STEPS[0])).toHaveAttribute("aria-current", "step");
   await expect(page.getByRole("button", { name: "Continue without it" })).toBeVisible();
   await shot("setup-02b-starter-failed");
   await page.getByRole("button", { name: "Try again" }).click();
@@ -153,8 +153,8 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   assert.deepEqual(config.improve, { enabled: false });
 
   // The step is done, so the next one opens, with the keyboard focus.
-  await expect(step(page, STEPS[0])).toHaveAttribute("aria-expanded", "false");
-  await expect(step(page, STEPS[1])).toHaveAttribute("aria-expanded", "true");
+  await expect(step(page, STEPS[0])).not.toHaveAttribute("aria-current");
+  await expect(step(page, STEPS[1])).toHaveAttribute("aria-current", "step");
   await expect(step(page, STEPS[1])).toBeFocused();
 
   // 2. The CLI is pre-ticked with the version and place it installs to; Claude's plugin waits for Bun.
@@ -353,7 +353,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
       `overflow at ${width}`,
     );
     for (const name of STEPS) {
-      if ((await step(page, name).getAttribute("aria-expanded")) === "false") await step(page, name).click();
+      if ((await step(page, name).getAttribute("aria-current")) !== "step") await step(page, name).click();
       const axe = await new AxeBuilder({ page }).analyze();
       assert.deepEqual(
         axe.violations.map((v) => v.id),
@@ -403,7 +403,7 @@ test("run again on an existing machine shows live state, offers the CLI update o
   await page.getByRole("link", { name: "Run setup again" }).click();
   // The library is there, so its step is one line and the agents are what opens.
   await expect(page.getByText(/^\d+ bundles?$/)).toBeVisible();
-  await expect(step(page, STEPS[1])).toHaveAttribute("aria-expanded", "true");
+  await expect(step(page, STEPS[1])).toHaveAttribute("aria-current", "step");
   await expect(page.getByText("1 connected", { exact: true })).toBeVisible();
   await expect(page.getByText(`akm plugin ${PLUGIN}`, { exact: true })).toBeVisible();
   // The host akm is one build behind the engine: said once, with the update offered.
@@ -480,7 +480,7 @@ test("Setup: a sample search that arrives late leaves the text of a field the pe
   await page.goto(`${server.origin}/setup`);
   const last = step(page, STEPS[2]);
   await expect(last).toBeVisible();
-  if ((await last.getAttribute("aria-expanded")) !== "true") await last.click();
+  if ((await last.getAttribute("aria-current")) !== "step") await last.click();
   const field = page.getByRole("searchbox", { name: "Search your library" });
   await field.selectText();
   const arrived = page.waitForResponse((response) => sample(new URL(response.url())));
