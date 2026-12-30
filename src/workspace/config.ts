@@ -31,7 +31,7 @@ import { hasLocalEmbeddings, noLocalEmbeddingsReason } from "../llm/embedders/on
 import { parseSetupFlags } from "../setup/setup-flags";
 import { applySetupAnswers, type EmbeddingAnswer } from "../setup/setup-plan";
 import { storeSecretResolver } from "../sources/snapshot-fetchers/secret-seam";
-import { automaticWriteTarget, configSource, preserveUnrelatedConfig } from "./readers";
+import { automaticWriteTarget, configSources, preserveUnrelatedConfig } from "./readers";
 import { isSecretEnvName, redactForUi } from "./redact";
 
 /** Names that would reach Object.prototype when used as a key. */
@@ -88,10 +88,11 @@ export function get() {
   if (live.projects) effective.projects = live.projects;
   const leaves: Array<{ path: string[]; value: unknown }> = [];
   configLeaves(effective, [], leaves);
+  const sourceOf = configSources();
   const entries: ConfigEntry[] = leaves.map(({ path, value }) => ({
     path: path.join("."),
     value,
-    source: configSource(path),
+    source: sourceOf(path),
   }));
   const named = (entries: unknown) =>
     Object.entries((entries ?? {}) as Record<string, unknown>).map(([name, entry]) => ({
@@ -117,7 +118,7 @@ export function get() {
       inherited: inheritedConnectionsOf(live).has(name),
       usedBy: connectionReferences(live, name),
       keyState: keyState(live.connections?.[name] as ConnectionConfig, name, process.env),
-      source: configSource(["connections", name]),
+      source: sourceOf(["connections", name]),
     };
   });
   return {

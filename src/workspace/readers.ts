@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { resolveStashDir } from "../core/common";
 import { type AkmConfig, loadConfig, sanitizeConfigForWrite } from "../core/config/config";
-import { getConfigValueSource } from "../core/config/config-extends";
+import { readConfigValueSources } from "../core/config/config-extends";
 import { bundleAtDir } from "../core/config/config-sources";
 import { UsageError } from "../core/errors";
 import { isWriteCapableSourceKind, resolveWorkingStashTarget } from "../core/write-source";
@@ -116,14 +116,16 @@ export function preserveUnrelatedConfig(config = loadConfig()) {
   }
 }
 
-export function configSource(path: string[]): string | null {
-  // `getConfigValueSource` takes a dotted path; a key that contains a dot cannot be told apart from two keys.
-  if (path.some((segment) => segment.includes("."))) return null;
+/** Which file sets each config key (`null` when that cannot be traced), read once for all the keys of a response. */
+export function configSources(): (path: string[]) => string | null {
   try {
-    const source = getConfigValueSource(path.join("."));
-    return source === "local" ? "file" : source;
+    const sourceOf = readConfigValueSources();
+    return (path) => {
+      const source = sourceOf(path);
+      return source === "local" ? "file" : source;
+    };
   } catch {
-    return null;
+    return () => null;
   }
 }
 

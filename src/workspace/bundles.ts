@@ -25,7 +25,7 @@ import { getEmbeddableEntryCount } from "../storage/repositories/index-entries-r
 import { getEmbeddingCount } from "../storage/repositories/index-vec-repository";
 import { InvalidCommandResponse, runCli } from "./cli-child";
 import { interactive } from "./lease";
-import { configSource, preserveUnrelatedConfig, tryStashDir, workingStashDir } from "./readers";
+import { configSources, preserveUnrelatedConfig, tryStashDir, workingStashDir } from "./readers";
 
 /**
  * One name for where a bundle comes from, parsed by the code `bundle add` uses: the same repository or package gives
@@ -49,6 +49,7 @@ export function folder(input: { bundle: string }): string | null {
 export async function list() {
   const config = loadConfig();
   const listing = await akmListSources({ stashDir: tryStashDir() ?? "" });
+  const sourceOf = configSources();
   const cards = await Promise.all(
     listing.sources.map(async (source) => ({
       name: source.name,
@@ -65,7 +66,7 @@ export async function list() {
       adapter: source.adapter,
       detected: source.detected,
       root: config.bundles?.[source.name]?.root ?? ".",
-      settingsSource: configSource(["bundles", source.name]),
+      settingsSource: sourceOf(["bundles", source.name]),
       version: source.version ?? null,
       exists: source.status.exists,
       itemCount: source.itemCount,
