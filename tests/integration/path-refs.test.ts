@@ -190,6 +190,7 @@ describe("a folder in `secrets/`", () => {
       "secrets/scripts/x.sh",
       "secrets/vendor/SKILL.md",
       "secrets/workflows/x.yml",
+      "team/rules/secrets/commands/x.md",
       "team/secrets/commands/x.md",
     ];
     for (const rel of secrets) write(rel, "value\n");
@@ -200,10 +201,12 @@ describe("a folder in `secrets/`", () => {
   test("is a skill's or a note's folder where another type folder holds it", () => {
     write("skills/secrets/SKILL.md");
     write("knowledge/secrets/a/rotation.md");
+    write("tools/skills/secrets/SKILL.md");
 
     expect(recognized()).toEqual({
       "knowledge/secrets/a/rotation.md": "knowledge knowledge/secrets/a/rotation",
       "skills/secrets/SKILL.md": "skill skills/secrets",
+      "tools/skills/secrets/SKILL.md": "skill tools/skills/secrets",
     });
   });
 });

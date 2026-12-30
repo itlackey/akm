@@ -490,8 +490,8 @@ export function applyPreContributorFields(
 ): void {
   const ext = path.extname(file).toLowerCase();
 
-  // Priority 1: Package.json metadata
-  if (pkgMeta) {
+  // Priority 1: Package.json metadata. Under `secrets/` a package.json is a secret itself.
+  if (pkgMeta && entry.type !== "secret") {
     if (pkgMeta.description && !entry.description) {
       entry.description = pkgMeta.description;
       entry.source = "package";

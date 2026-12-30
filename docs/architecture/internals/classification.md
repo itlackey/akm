@@ -112,18 +112,21 @@ Directories that declare a type (`DIR_TYPE_MAP`) and the files they accept:
 
 A bundle's own folder declares nothing: a file at the root of a bundle in a folder named `skills` or `agents` is typed like a file at the root of any bundle.
 
-A `README.md` in a typed directory is not the directory's type; it is indexed
-as `knowledge`. Body placeholders do not override directory declarations:
+A `README.md` in a typed directory is not the directory's type; it is indexed as
+`knowledge`. Body placeholders do not override directory declarations:
 `knowledge/` and `memories/` documents keep their types even when prose, inline
 code, or fenced examples contain `$ARGUMENTS`. A command belongs under
 `commands/`, or can declare explicit dispatch intent with `agent` frontmatter,
 which still beats a directory hint. Files under `secrets/` are not read for
 frontmatter, and are secrets whatever the folders in it and the file are called
 (`secrets/commands/x.md`, `secrets/vendor/SKILL.md`), unless another type folder
-holds that `secrets` folder (`skills/secrets/SKILL.md`). A `.md` file directly in the bundle's top-level `skills/` names no
-skill and is no asset. A `skills` folder deeper down declares only its `SKILL.md`
-files: any other file in it is what the folders above it say, so
-`knowledge/skills/note.md` is the knowledge asset `knowledge/skills/note`.
+holds that `secrets` folder (`skills/secrets/SKILL.md`,
+`knowledge/secrets/a/rotation.md`).
+
+A `.md` file directly in the bundle's top-level `skills/` names no skill and is
+no asset. A `skills` folder deeper down declares only its `SKILL.md` files: any
+other file in it is what the folders above it say, so `knowledge/skills/note.md`
+is the knowledge asset `knowledge/skills/note`.
 
 When one concept is spelled by more than one file (`skills/x.md` and
 `skills/x/SKILL.md`, or `tasks/x.yml` and `tasks/x.md`), the first spelling in

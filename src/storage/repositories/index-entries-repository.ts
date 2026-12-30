@@ -702,11 +702,11 @@ export function deleteUsageEventsForEntries(entries: DeletedEntry[]): void {
  * Used by explicit `--clean` reconciliation before embeddings and final
  * verification to remove stale entries whose source files no longer exist.
  */
-export function deleteEntriesByIds(db: Database, ids: number[]): void {
+export function deleteEntriesByIds(db: Database, ids: number[], options: { cleanupUsageEvents?: boolean } = {}): void {
   if (ids.length === 0) return;
   db.transaction(() => {
     const idObjs = ids.map((id) => ({ id }));
-    deleteRelatedRows(db, idObjs);
+    deleteRelatedRows(db, idObjs, options);
     for (let i = 0; i < ids.length; i += SQLITE_CHUNK_SIZE) {
       const chunk = ids.slice(i, i + SQLITE_CHUNK_SIZE);
       const placeholders = chunk.map(() => "?").join(",");

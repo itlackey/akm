@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import path from "node:path";
+import { isValueBearingType } from "../core/asset/asset-placement";
 import { safeRealpath } from "../core/common";
 import { clearIndexOnMissRefs, readIndexOnMissRefs } from "../core/index-on-miss";
 import { warn, warnVerbose } from "../core/warn";
@@ -150,7 +151,7 @@ export function persistDirRecords(
           contentHash !== undefined &&
           (!findPersisted.get(found.provenance.itemRef) || onMissRefs.has(found.provenance.itemRef))
         )
-          fresh.push({ filePath: found.entryPath, provenance: found.provenance, contentHash });
+          fresh.push({ filePath: found.entryPath, type: entry.type, provenance: found.provenance, contentHash });
       }
       stored.push(
         ...getStoredEntriesInDirectory(db, record.dirPath, bundle.bundleId).filter((row) => !kept.has(row.itemRef)),
@@ -188,7 +189,7 @@ export function persistDirRecords(
         : null;
       if (onMiss) deleteEntriesByIds(db, [onMiss.id]);
       repointEntry(db, pair.id, pair.entry);
-      rekeyLlmCache(db, pair.oldFilePath, pair.entry.filePath);
+      if (!isValueBearingType(pair.entry.type)) rekeyLlmCache(db, pair.oldFilePath, pair.entry.filePath);
       movedRefs.add(pair.entry.provenance.itemRef);
     }
     for (const record of dirRecords) {
@@ -294,7 +295,10 @@ export function persistDirRecords(
             rekeyLegacyEntry(db, legacy, provenance.conceptId, entryPath);
             legacyMoves.push(legacy);
           }
-          upsertEntry(db, entryPath, withFileStat(entry, entryPath), provenance, contentHash, maxInputTokens, moved);
+          // A file moved to where it is a secret value keeps nothing made from its text.
+          const keepVector = moved && !isValueBearingType(entry.type);
+          const row = withFileStat(entry, entryPath);
+          upsertEntry(db, entryPath, row, provenance, contentHash, maxInputTokens, keepVector);
         }
       }
 
@@ -345,11 +349,13 @@ export function persistDirRecords(
     }),
     ...pairing.pairs.map((pair) => ({ from: pair.oldItemRef, to: pair.entry.provenance.itemRef })),
   ];
+  // An old-style ref another file holds is that file's own.
+  const carriedOver = legacyMoves.filter((move) => refStillIndexed.get(move.oldItemRef) == null);
   try {
-    rekeyStateRefs([...legacyMoves, ...movedAssets.map(({ from, to }) => ({ oldItemRef: from, newItemRef: to }))]);
+    rekeyStateRefs([...carriedOver, ...movedAssets.map(({ from, to }) => ({ oldItemRef: from, newItemRef: to }))]);
   } catch (error) {
     warnings.push(
-      `[index] could not carry over the history of ${legacyMoves.length + movedAssets.length} re-keyed asset(s): ${String(error)}`,
+      `[index] could not carry over the history of ${carriedOver.length + movedAssets.length} re-keyed asset(s): ${String(error)}`,
     );
   }
   // Each move is recorded on the asset's new ref, which later moves re-key with the rest of its history.

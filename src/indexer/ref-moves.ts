@@ -59,6 +59,7 @@ export interface StoredEntry {
 /** A recognized file whose ref the index has no row for. */
 export interface NewEntry {
   filePath: string;
+  type: string;
   provenance: EntryProvenance;
   contentHash: string;
 }

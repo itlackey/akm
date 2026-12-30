@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { akmLint } from "../../../src/commands/lint";
 import { akmRules } from "../../../src/commands/read/rules";
 import { stateBundleId } from "../../../src/core/bundle-at-dir";
 import { resetConfigCache } from "../../../src/core/config/config";
@@ -460,4 +461,52 @@ describe("a file whose ref changed where it is", () => {
       closeDatabase(after);
     }
   });
+
+  test("a write by akm before the next index takes the history along too", async () => {
+    put("knowledge/skills/note.md", doc("note"));
+    await akmIndex({ stashDir: storage.stashDir });
+    asOlderAkmLeftIt("knowledge/skills/note.md", "stash//knowledge/skills");
+    seedHistory("stash//knowledge/skills", entry("stash//knowledge/skills")?.id as number);
+
+    await akmLint({ dir: storage.stashDir, fix: true });
+    expect(entry("stash//knowledge/skills")).toBeUndefined();
+    expect(historyAt("stash//knowledge/skills/note")).toEqual(SEEDED);
+
+    await akmIndex({ stashDir: storage.stashDir });
+    expect(historyAt("stash//knowledge/skills/note")).toEqual(SEEDED);
+    expect(utilityOf("stash//knowledge/skills/note")?.showCount).toBe(2);
+  });
+});
+
+test("a note moved into secrets/ leaves none of its text in the index", async () => {
+  put("knowledge/note.md", "# Zebra value\n\nzebra-value\n");
+  await akmIndex({ stashDir: storage.stashDir });
+  const id = entry("stash//knowledge/note")?.id as number;
+  storeVector(id);
+  move("knowledge/note.md", "secrets/note.md");
+
+  await akmIndex({ stashDir: storage.stashDir });
+
+  expect(entry("stash//secrets/note.md")?.id).toBe(id);
+  expect(vectorOf(id)).toBeUndefined();
+  const db = openIndexDatabase(getDbPath());
+  try {
+    expect(db.prepare("SELECT * FROM entry_fragments").all()).toEqual([]);
+    expect(JSON.stringify(db.prepare("SELECT * FROM entries").all())).not.toMatch(/zebra/i);
+  } finally {
+    closeDatabase(db);
+  }
+});
+
+test("an asset whose old-style ref names another file keeps its own history", async () => {
+  put("knowledge/reports/x.md", doc("one"));
+  put("reports/x.md", doc("two"));
+  await akmIndex({ stashDir: storage.stashDir });
+  seedHistory("stash//knowledge/reports/x", entry("stash//knowledge/reports/x")?.id as number);
+  put("reports/x.md", doc("two", "Edited."));
+
+  await akmIndex({ stashDir: storage.stashDir });
+
+  expect(historyAt("stash//knowledge/reports/x")).toEqual(SEEDED);
+  expect(historyAt("stash//reports/x")).toEqual(NONE);
 });

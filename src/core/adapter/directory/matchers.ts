@@ -164,11 +164,15 @@ function isNestedSkillResource(ctx: PathFileContext): boolean {
   return ctx.ancestorDirs[0] === "skills" && ctx.ancestorDirs.length > 1 && ctx.fileName !== "SKILL.md";
 }
 
-/** Whether `secrets/` is the outermost type folder the file is in: it is a secret then, whatever the folders below and the file are called. */
+/**
+ * Whether `secrets/` is the outermost type folder the file is in: it is a secret then, whatever the folders below and the
+ * file are called. A `skills` folder holds skills at any depth (one may be called `secrets`); `rules/` is a type folder
+ * at the top of the bundle only.
+ */
 function isInSecrets(ctx: PathFileContext): boolean {
-  return (
-    ctx.ancestorDirs.find((dir) => dir === "skills" || DIR_TYPE_MAP.some((rule) => rule.dir === dir)) === "secrets"
-  );
+  const isTypeFolder = (dir: string, depth: number) =>
+    dir === "skills" || (DIR_TYPE_MAP.some((rule) => rule.dir === dir) && (dir !== "rules" || depth === 0));
+  return ctx.ancestorDirs.find(isTypeFolder) === "secrets";
 }
 
 // ---------------------------------------------------------------------------

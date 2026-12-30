@@ -104,6 +104,26 @@ describe("secret indexer safety", () => {
     }
   });
 
+  test("a package.json under secrets/ is a secret itself and describes none", async () => {
+    for (const [name, text] of [
+      ["package.json", `{"description":"${SECRET_VALUE}","keywords":["${SECRET_VALUE}"]}`],
+      ["token", "t"],
+    ] as const)
+      writeSecretFile(path.join(currentStashDir, "secrets", "vendor", name), Buffer.from(text));
+    fs.mkdirSync(path.join(currentStashDir, "knowledge"), { recursive: true });
+    fs.writeFileSync(path.join(currentStashDir, "knowledge", "note.md"), "# Note\n");
+    await akmIndex({ stashDir: currentStashDir, full: true });
+
+    const db = openIndexDatabase();
+    try {
+      const secrets = getAllEntries(db, "secret");
+      expect(secrets.map(({ entry }) => entry.name).sort()).toEqual(["vendor/package.json", "vendor/token"]);
+      expect(JSON.stringify(secrets).toLowerCase()).not.toContain(SECRET_VALUE.toLowerCase());
+    } finally {
+      closeDatabase(db);
+    }
+  });
+
   test("secrets are searchable by name", async () => {
     const stashDir = currentStashDir;
     writeSecretFile(path.join(stashDir, "secrets", "stripe-api-key"), Buffer.from("sk_live_should_not_be_indexed"));
