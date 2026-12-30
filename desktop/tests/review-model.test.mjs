@@ -19,7 +19,6 @@ import {
   queueState,
   rejectionError,
   rejectionReason,
-  settleDecision,
   withoutDecided,
 } from "../src/lib/review-model.ts";
 import { buildDiff } from "../src/lib/ui/diff.js";
@@ -246,29 +245,6 @@ test("a queue is finished only when nothing matches; an empty fetch with matches
   assert.equal(queueState({ proposals: [{ id: "a" }], totalCount: 450 }), "open");
   assert.equal(queueState({ proposals: [], totalCount: 250 }), "refill");
   assert.equal(queueState({ proposals: [], totalCount: 0 }), "finished");
-});
-
-test("a failed write and a successful write with a failed refresh are told apart", async () => {
-  // The error comes back whole: its code decides what the reviewer is told.
-  const refused = new Error("Proposal changed");
-  const failed = await settleDecision(
-    () => Promise.reject(refused),
-    () => assert.fail("no refresh after a failed write"),
-  );
-  assert.equal(failed.status, "failed");
-  assert.equal(failed.error, refused);
-  const refreshFailed = await settleDecision(
-    async () => ({ ref: "x" }),
-    () => Promise.reject(new Error("offline")),
-  );
-  assert.deepEqual(refreshFailed, { status: "decided", result: { ref: "x" }, refreshError: "offline" });
-  assert.deepEqual(
-    await settleDecision(
-      async () => 1,
-      async () => {},
-    ),
-    { status: "decided", result: 1 },
-  );
 });
 
 test("a batch keeps its failures selected and inspectable, and an unreported id is a failure", () => {

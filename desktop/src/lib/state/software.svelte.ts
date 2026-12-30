@@ -106,7 +106,7 @@ export function followSoftware() {
   });
   $effect(() => {
     if (!busy() || awaited) return;
-    const timer = setInterval(() => void snapshot.refresh(), 1000);
+    const timer = setInterval(() => void snapshot.revisit(), 1000);
     return () => clearInterval(timer);
   });
 }

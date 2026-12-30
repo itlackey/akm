@@ -9,9 +9,11 @@
   import { apiPost, appHref } from "./client";
   import { number, plural } from "./format";
   import Icon from "./Icon.svelte";
-  import { navigate } from "./navigation";
+  import { wayOn } from "./navigation";
   import type { SettingsBundle } from "./settings-presenter";
+  import type { gitOf } from "./state/library.svelte";
   import { showToast } from "./state/toasts.svelte";
+  import { bundleRemoved } from "./state/workspace.svelte";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Notice from "./ui/Notice.svelte";
@@ -20,11 +22,14 @@
 
   let {
     bundle,
+    git: answer,
     crumbs,
     reload,
     children,
   }: {
     bundle: SettingsBundle;
+    /** What git says of it, for one that is in Git. */
+    git: ReturnType<typeof gitOf>;
     crumbs: { label: string; href: string }[];
     reload: () => Promise<void>;
     /** Its settings. */
@@ -41,7 +46,8 @@
       .map(([type, count]) => `${type} ${number(count)}`)
       .join(", "),
   );
-  const git = $derived(bundle.git && !bundle.git.error ? bundle.git : null);
+  const gitError = $derived(answer?.error ?? answer?.current?.error);
+  const git = $derived(gitError ? null : answer?.current);
   /** Commits that origin does not have yet, where akm may push them. */
   const toPush = $derived((bundle.writable && git?.ahead) || 0);
 
@@ -51,8 +57,8 @@
     failure = null;
     try {
       await apiPost("/bundles/update", { bundle: bundle.name });
-      await reload();
       showToast({ title: `Bundle “${bundle.name}” updated` });
+      await reload();
     } catch (error) {
       failure = error;
     } finally {
@@ -61,10 +67,12 @@
   }
   async function remove() {
     const { name } = bundle;
+    const goOn = wayOn();
     await apiPost("/bundles/remove", { bundle: name, confirm: true });
-    await navigate("/settings/bundles", true);
+    await goOn("/settings/bundles");
+    bundleRemoved(name);
     showToast({ title: `Bundle “${name}” removed` });
-    await reload();
+    void reload();
   }
 </script>
 
@@ -91,7 +99,7 @@
 {#if !bundle.exists}<Notice tone="warn" title="The folder is missing"
     ><p>akm cannot read this bundle until the folder is back, or you remove the bundle and add it again.</p></Notice
   >{/if}
-{#if bundle.git?.error}<ErrorBlock title="Git could not be read" error={bundle.git.error} />{/if}
+{#if gitError}<ErrorBlock title="Git could not be read" error={gitError} retry={() => answer?.refresh()} />{/if}
 
 {@render children()}
 

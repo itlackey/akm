@@ -8,7 +8,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { apiPost, appHref, canPickFolder, NO_FOLDER_DIALOG, pickFolder } from "./client";
   import { explain } from "./messages";
-  import { navigate } from "./navigation";
+  import { wayOn } from "./navigation";
   import type { SettingsBundleResponse } from "./settings-presenter";
   import { showToast } from "./state/toasts.svelte";
   import { workspace } from "./state/workspace.svelte";
@@ -45,13 +45,14 @@
     problems = source.trim() ? {} : { location: "Enter a location." };
     if (problems.location) return focusProblem();
     busy = true;
+    const goOn = wayOn();
     const before = new Set(listing.bundles.map((bundle) => bundle.name));
     try {
       await apiPost("/bundles/add", { source, name, writable: writable && !folder });
       await reload();
       const added = workspace.bundles.find((bundle) => !before.has(bundle.name));
       showToast({ title: added ? `Bundle “${added.name}” added` : "Bundle added" });
-      await navigate("/settings/bundles", true);
+      await goOn("/settings/bundles");
     } catch (error) {
       const { about, message } = explain(error);
       if (about === "location" || about === "name") problems = { [about]: message };

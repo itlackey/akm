@@ -8,7 +8,7 @@
   import { tick } from "svelte";
   import type { Answer } from "./answers.svelte";
   import { apiPost, appHref } from "./client";
-  import { navigate } from "./navigation";
+  import { navigate, wayOn } from "./navigation";
   import { duration, number, plural } from "./format";
   import ConnectionCheck from "./ConnectionCheck.svelte";
   import ConnectionForm from "./ConnectionForm.svelte";
@@ -74,10 +74,9 @@
   async function save(connection: string, entry: ConnectionEntry) {
     busy = true;
     failure = null;
-    const creating = adding;
+    const [creating, goOn, answer] = [adding, wayOn(), asked];
     try {
       const result = await apiPost("/config/connections/save", connectionChange(connection, entry));
-      await asked.refresh();
       showToast(
         result.saved === false
           ? { kind: "info", title: "No changes to save" }
@@ -85,7 +84,8 @@
               title: `Connection “${connection}” ${creating ? "added" : "saved"}`,
             },
       );
-      await navigate(detailHref(connection), true);
+      await answer.refresh();
+      if (creating) await goOn(detailHref(connection));
       // The save bar goes once there is nothing to save, and the focus with it.
       await tick();
       if (document.activeElement === document.body)
@@ -99,8 +99,12 @@
   async function remove() {
     if (!row) return;
     const removed = row.name;
+    const [goOn, answer] = [wayOn(), asked];
     const result = await apiPost("/config/connections/remove", { name: removed });
-    await navigate(LIST, true);
+    await goOn(LIST);
+    // It leaves the list at once; akm's next answer confirms it.
+    const known = answer.current;
+    if (known) answer.current = { ...known, connections: known.connections.filter((one) => one.name !== removed) };
     showToast(
       result.references.length
         ? {
@@ -111,7 +115,7 @@
           }
         : { title: `Connection “${removed}” removed` },
     );
-    await asked.refresh();
+    void answer.refresh();
   }
   const status = $derived(defaultStatement(names, config?.defaultConnection ?? null));
   const impact = $derived(row ? deletionImpact(row, names, config?.defaultConnection ?? null) : null);

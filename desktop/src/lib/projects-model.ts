@@ -87,6 +87,15 @@ export function projectRows(projects: Record<string, ProjectEntry> | undefined, 
   return Object.entries(projects ?? {}).map(([name, entry]) => ({ name, entry, inherited: !local.includes(name) }));
 }
 
+/** The config as it is without a project that was removed. */
+export function withoutProject<Config extends { config: { projects?: Record<string, ProjectEntry> } }>(
+  known: Config,
+  name: string,
+): Config {
+  const { [name]: _, ...projects } = known.config.projects ?? {};
+  return { ...known, config: { ...known.config, projects } };
+}
+
 export function projectDraft(name: string, entry: ProjectEntry = {}): ProjectDraft {
   const write = entry.write ?? {};
   return {

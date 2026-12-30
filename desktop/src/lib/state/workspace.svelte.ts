@@ -11,7 +11,7 @@ import { isUnconfigured, type Starter } from "../setup-model";
 /** What the shell shows on every page, asked once for all of them. */
 const desktop = new Answer((signal) => api("/desktop", {}, signal));
 const preferences = new Answer((signal) => api("/desktop/preferences", {}, signal));
-/** Without what git says of each bundle: that takes several commands a bundle, and only Settings and Files show it. */
+/** Without what git says of each bundle: that takes several commands a bundle (`gitOf`). */
 const listing = new Answer((signal) => api("/bundles", { git: "false" }, signal));
 
 export function askDesktop() {
@@ -78,6 +78,9 @@ class Workspace {
 }
 export const workspace = new Workspace();
 
+/** Without a library the other sections have nothing to show, so they lead to the setup that makes one. */
+export const needsLibrary = (section: string) => workspace.unconfigured && section !== "settings";
+
 /** The page's name for the one thing it shows, "" until it knows: `nameOpened(() => run?.name ?? "")`. */
 export function nameOpened(name: () => string) {
   $effect(() => {
@@ -88,11 +91,8 @@ export function nameOpened(name: () => string) {
   });
 }
 
-/** After something changed a bundle, or what akm holds of one. */
-export async function refreshBundles() {
-  await listing.refresh();
-  if (listing.error) throw listing.error;
-}
+/** After something changed a bundle, or what akm holds of one. A list that cannot be read says so where it is shown. */
+export const refreshBundles = () => listing.refresh();
 
 export function applyTheme() {
   const root = document.documentElement;
@@ -103,6 +103,12 @@ export function applyTheme() {
   } catch {
     /* the window preference still works */
   }
+}
+
+/** A removed bundle leaves the list at once; akm's next answer confirms it. */
+export function bundleRemoved(name: string) {
+  const list = listing.current;
+  if (list) listing.current = { ...list, bundles: list.bundles.filter((bundle) => bundle.name !== name) };
 }
 
 /** A renamed bundle keeps its drafts, and Library returns to a location that exists. */

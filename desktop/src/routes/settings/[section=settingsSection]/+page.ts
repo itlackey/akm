@@ -30,12 +30,9 @@ export const load: PageLoad = async ({ params, url }) => {
       await shown(config, askBundles());
       return { config };
     }
-    default: {
-      // The shell's list leaves out what git says of each bundle, and stands in until this one is there.
-      const listing = ask("/bundles");
-      await shown(listing);
-      return { listing };
-    }
+    default:
+      // The shell's list, which every page gets.
+      await shown(askBundles());
   }
 };
 

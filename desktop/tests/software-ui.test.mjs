@@ -300,6 +300,7 @@ else {process.exitCode=1}
   // An install the host will refuse is not a dead button (it used to be disabled with no reason given when the host
   // CLI could not run): it is operable, the reason arrives as an alert, and focus stays on the button.
   refused = true;
+  await readAgain(false);
   const again = page.getByRole("button", { name: "Install plugin for Codex", exact: true });
   await again.focus();
   await page.keyboard.press("Enter");

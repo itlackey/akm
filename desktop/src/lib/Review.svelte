@@ -10,11 +10,12 @@
 </script>
 
 <script lang="ts">
-  import { afterNavigate, invalidate } from "$app/navigation";
+  import { afterNavigate } from "$app/navigation";
+  import { navigating, page } from "$app/state";
   import { onDestroy, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { ApiError, apiPost, appHref, title, toggleSelection } from "./client";
-  import { ahead, type Answer, forget } from "./answers.svelte";
+  import { ahead, type Answer, ask, forget } from "./answers.svelte";
   import { plural } from "./format";
   import Icon from "./Icon.svelte";
   import { explain } from "./messages";
@@ -37,8 +38,6 @@
     queueState,
     record,
     rejectionReason,
-    REVIEW,
-    settleDecision,
     withoutDecided,
     type BatchOutcome,
     type Decision,
@@ -58,8 +57,7 @@
     query,
     queue,
     pending,
-    open,
-    detail: opened,
+    detail: named,
   }: {
     id: string;
     query: URLSearchParams;
@@ -67,8 +65,7 @@
     queue: Answer<ProposalQueue>;
     /** What waits, whatever the list is narrowed to: the sidebar and Home show it. */
     pending: Answer<ProposalQueue>;
-    /** The change the page opened with; "" where the list has none. */
-    open: string;
+    /** The change the address names. */
     detail?: Answer<ProposalDetail>;
   } = $props();
 
@@ -84,22 +81,25 @@
   const listed = $derived(["status", ...LIST_FILTERS].map((key) => query.get(key) ?? "").join("/"));
   const list = $derived(queue.current);
   const rows = $derived(list?.proposals ?? []);
-  const detail = $derived(opened?.current ?? null);
 
   let picked = $derived.by((): string[] => (void listed, []));
   /** Without the changes that have left the list since. */
   const selected = $derived(picked.filter((one) => rows.some((p) => p.id === one)));
   let busy = $state(false);
   let refreshing = $state(false);
-  /** With room for both, the first change is open beside the list. */
-  const openId = $derived(id || (stacked.current ? "" : open));
+  /** The change that is open where the address names none. */
+  let chosen = $state("");
+  /** With room for both, a change is open beside the list. */
+  const openId = $derived(id || (stacked.current ? "" : chosen));
   /**
    * A decision opened this change, less than half a second ago. The second click or tap of a pair belongs to the change
    * that was here before, so it accepts nothing. A slower pair is told by its click count.
    */
   let arriving = $derived.by(() => (void openId, untrack(() => busy)));
   /** The decision a dialog asks about, for the open change or for the selected ones. */
-  let asking = $state<{ action: Decision; targets: ReviewProposal[]; many: boolean } | null>(null);
+  let asking = $derived.by(
+    (): { action: Decision; targets: ReviewProposal[]; many: boolean } | null => (void openId, null),
+  );
   // The reason, and what went wrong, belong to the open change.
   let choice = $derived.by(() => (void openId, ""));
   let details = $derived.by(() => (void openId, ""));
@@ -113,13 +113,36 @@
   );
   let refreshed = $state("");
   /** The last decision that can be taken back, for the key that does what the toast's button does. */
-  let last: { action: Decision; target: ReviewProposal } | null = null;
+  let last: { action: Decision; target: ReviewProposal; lists: Answer<ProposalQueue>[] } | null = null;
 
   let region = $state<HTMLElement>();
   let heading = $state<HTMLElement>();
   let scroller = $state<HTMLElement>();
   let shortcutList = $state<HTMLDialogElement>();
   let destroyed = false;
+
+  // The first of the list is open, and stays while the list holds it: the one after it takes its place. What a dialog
+  // asks about, or a decision is being made of, stays until that is done.
+  let seen: string[] = [];
+  let seenIn = "";
+  $effect.pre(() => {
+    if (!list || asking || busy) return;
+    const ids = rows.map((p) => p.id);
+    if (seenIn !== listed) seen = [];
+    const open = seenIn === listed ? untrack(() => chosen) : "";
+    if (!open || !ids.includes(open)) chosen = nextAfterDecision(seen, [open], open, ids);
+    seen = ids;
+    seenIn = listed;
+  });
+  /** Its answer. It is read again whenever the page is, which makes `page.data` anew. */
+  let first = $state.raw<Answer<ProposalDetail>>();
+  $effect.pre(() => {
+    void page.data;
+    const path = !id && openId ? proposalPath(openId) : undefined;
+    first = path && untrack(() => ask(path));
+  });
+  const opened = $derived(id ? named : first);
+  const detail = $derived(opened?.current ?? null);
 
   const alone = $derived(stacked.current && !!openId);
   const row = $derived(rows.find((p) => p.id === openId));
@@ -153,10 +176,11 @@
     const arrived = setTimeout(() => (arriving = false), 500);
     return () => clearTimeout(arrived);
   });
-  // An answer that came after the page did: the list has a change to open, or the open one belongs to the other tab.
-  const elsewhere = $derived(!!id && !!detail && isDecided(detail) !== recent);
+  // An address that names a change opens the tab the change is in, with its row marked. What was kept of it does not say
+  // which: it may have been decided since.
+  const elsewhere = $derived(!!detail && !opened?.loading && !opened?.error && isDecided(detail) !== recent);
   $effect(() => {
-    if (!busy && (elsewhere || (!opened && rows.length))) void invalidate(REVIEW);
+    if (id && elsewhere && !busy && !asking) void navigate(inTab(id, !recent), true);
   });
   // Moving to a neighbour, or on to it after a decision, does not wait for it.
   $effect(() => {
@@ -187,15 +211,10 @@
   async function refresh() {
     refreshed = "";
     refreshing = true;
-    await Promise.all([readLists(), opened?.refresh()]);
+    const lists = heldLists();
+    await Promise.all([...lists, opened].map((answer) => answer?.refresh()));
     refreshing = false;
-    if (!queue.error) refreshed = "Updated just now";
-  }
-  const readLists = () => Promise.all([...new Set([queue, pending])].map((answer) => answer.refresh()));
-  /** Reads the lists again after a decision. */
-  async function reread() {
-    await readLists();
-    if (queue.error) throw queue.error;
+    if (!lists[0]?.error) refreshed = "Updated just now";
   }
   function filter(key: string, value: string) {
     const params = new URLSearchParams(query);
@@ -204,8 +223,13 @@
     void navigate(proposalHref("", params));
   }
   const show = (proposal: string, replace = false) => navigate(proposalHref(proposal, query), replace);
-  /** Opens what follows a decision; "" is the first of the list, which the address does not name. */
-  const goOn = (proposal: string) => (proposal || id ? show(proposal, true) : invalidate(REVIEW));
+  /** The address of a change among those that wait, or among the decisions; no filter of the other tab holds there. */
+  function inTab(proposal: string, isRecent: boolean) {
+    const params = new URLSearchParams(query);
+    for (const key of ["status", ...LIST_FILTERS]) params.delete(key);
+    if (isRecent) params.set("status", "recent");
+    return proposalHref(proposal, params);
+  }
   /** The layout is in the address, so the next change opens in it too. */
   function setLayout(next: "inline" | "side") {
     const params = new URLSearchParams(query);
@@ -252,95 +276,131 @@
       busy = false;
     }
   }
+  /** The lists a decision changes, held before it: it can end after the page was left. */
+  const heldLists = () => [...new Set([queue, pending])];
+  /** The change is still the open one, so what follows its decision happens here. */
+  const isOpen = (proposal: string) => !destroyed && openId === proposal && !navigating.to;
+  /** Opens what follows a decision: in the address where that names the change, else beside the list. */
+  async function goOn(next: string) {
+    chosen = next;
+    if (id) await show(next, true);
+    await focusOpen();
+  }
   async function decide(action: Decision, target: ReviewProposal) {
     const order = rows.map((p) => p.id);
+    const [lists, answer, wasRecent] = [heldLists(), opened, recent];
     const payload = action === "reject" ? { reason: rejectionReason(choice, details) } : {};
-    const result = await settleDecision(
-      () => apiPost(`/proposals/${encodeURIComponent(target.id)}/${action}`, payload),
-      async (receipt) => {
-        tell(action, target, receipt);
-        if (!recent) leave([target.id]);
-        await reread();
-      },
-    );
-    if (result.status === "failed") {
-      if (!(result.error instanceof ApiError && result.error.code === "PROPOSAL_STALE")) throw result.error;
+    let receipt;
+    try {
+      receipt = await apiPost(`/proposals/${encodeURIComponent(target.id)}/${action}`, payload);
+    } catch (error) {
+      if (!isOpen(target.id)) return notDone(title(target), action, error);
+      if (!(error instanceof ApiError && error.code === "PROPOSAL_STALE")) throw error;
       // The asset changed after this page read it. The page says so now, with what to do.
       asking = null;
-      await opened?.refresh();
-      if (!stale) throw result.error;
+      await answer?.refresh();
+      if (!stale) throw error;
       scroller?.scrollTo({ top: 0 });
       await tick();
       region?.querySelector<HTMLElement>("[data-stale]")?.focus();
       return;
     }
-    settled(result.refreshError);
-    if (recent) {
-      // The change stays open; one that was reopened waits again, so the page moves to that tab.
-      await opened?.refresh();
-      await (id ? invalidate(REVIEW) : show(target.id, true));
-    } else {
-      forget(proposalPath(target.id));
-      const left = rows.map((p) => p.id);
-      await goOn(nextAfterDecision(order, [target.id], target.id, left));
-    }
-    await focusOpen();
+    tell(action, target, receipt, lists);
+    if (action !== "revert") forget(proposalPath(target.id));
+    if (!wasRecent) leave(lists, [target.id]);
+    void reread(lists);
+    if (!isOpen(target.id)) return;
+    settled();
+    if (action === "reopen") {
+      // It waits again, so the page moves to that tab with it.
+      await navigate(inTab(target.id, false), true);
+      await focusOpen();
+    } else if (wasRecent) {
+      await answer?.refresh();
+      if (isOpen(target.id)) await focusOpen();
+    } else await goOn(nextAfterDecision(order, [target.id], target.id, idsOf(lists[0])));
   }
   async function decideMany(action: "accept" | "reject", targets: ReviewProposal[]) {
     const ids = targets.map((p) => p.id);
+    const order = rows.map((p) => p.id);
+    const [lists, was, wasListed] = [heldLists(), openId, listed];
     const payload = action === "reject" ? { reason: rejectionReason(choice, details) } : {};
-    const result = await settleDecision(
-      () => apiPost(`/proposals/${action}`, { ids, ...payload }),
-      async (receipt) => {
-        const outcome = batchOutcome(ids, receipt);
-        const warnings = action === "accept" ? acceptWarnings(receipt.results ?? []) : [];
-        report = outcome.failed.length
-          ? { ...outcome, action, warnings, titles: new Map(targets.map((p) => [p.id, title(p)])) }
-          : null;
-        picked = outcome.selected;
-        last = null;
-        // What was left behind is said on the page, with the rest of the outcome.
-        if (!report)
-          showToast({
-            kind: warnings.length ? "warning" : "success",
-            key: "decision",
-            title: `${plural(outcome.done.length, "change")} ${decided[action]}`,
-            detail: warnings.join(" "),
-            action: { label: "View", run: () => navigate("/review?status=recent") },
-          });
-        leave(outcome.done);
-        for (const one of outcome.done) forget(proposalPath(one));
-        await reread();
-      },
-    );
-    if (result.status === "failed") throw result.error;
-    settled(result.refreshError);
-    if (!rows.some((p) => p.id === openId)) await goOn("");
-    await tick();
-    const failed = region?.querySelector<HTMLElement>("[data-report]");
-    if (failed) failed.focus();
+    const isHere = () => !destroyed && listed === wasListed && !navigating.to;
+    let receipt;
+    try {
+      receipt = await apiPost(`/proposals/${action}`, { ids, ...payload });
+    } catch (error) {
+      if (!isHere()) return notDone(plural(ids.length, "change"), action, error);
+      throw error;
+    }
+    const outcome = batchOutcome(ids, receipt);
+    const warnings = action === "accept" ? acceptWarnings(receipt.results ?? []) : [];
+    last = null;
+    leave(lists, outcome.done);
+    for (const one of outcome.done) forget(proposalPath(one));
+    void reread(lists);
+    const here = isHere();
+    if (here) {
+      settled();
+      report = outcome.failed.length
+        ? { ...outcome, action, warnings, titles: new Map(targets.map((p) => [p.id, title(p)])) }
+        : null;
+      picked = outcome.selected;
+    }
+    // What was left behind is said on the page, with the rest of the outcome.
+    if (!here || !report)
+      showToast({
+        kind: warnings.length || outcome.failed.length ? "warning" : "success",
+        key: "decision",
+        title: outcome.failed.length
+          ? `${outcome.done.length} of ${plural(ids.length, "change")} ${decided[action]}`
+          : `${plural(ids.length, "change")} ${decided[action]}`,
+        detail: warnings.join(" "),
+        action: { label: "View", run: () => navigate("/review?status=recent") },
+      });
+    if (!here || openId !== was) return;
+    if (outcome.done.includes(was)) await goOn(nextAfterDecision(order, outcome.done, was, idsOf(lists[0])));
     else await focusOpen();
+    region?.querySelector<HTMLElement>("[data-report]")?.focus();
   }
-  /** Rows and counts change with the decision, before the reload confirms them. */
-  function leave(ids: string[]) {
-    for (const answer of new Set([queue, pending]))
-      if (answer.current) answer.current = withoutDecided(answer.current, ids);
+  const idsOf = (answer: Answer<ProposalQueue> | undefined) => answer?.current?.proposals.map((p) => p.id) ?? [];
+  /** Rows and counts change with the decision, before the lists that are read again confirm them. */
+  function leave(lists: Answer<ProposalQueue>[], ids: string[]) {
+    for (const answer of lists) if (answer.current) answer.current = withoutDecided(answer.current, ids);
   }
-  /** The decision is made: close what asked for it, and say so when the list could not follow. */
-  function settled(refreshError: string | undefined) {
-    asking = null;
-    choice = "";
-    details = "";
-    if (refreshError)
+  /** Reads the lists again after a decision, which is saved whatever becomes of that. */
+  async function reread(lists: Answer<ProposalQueue>[]) {
+    await Promise.all(lists.map((answer) => answer.refresh()));
+    if (lists.some((answer) => answer.error))
       showToast({
         kind: "warning",
         key: "queue-refresh",
         title: "The list did not refresh",
         detail: "The decision is saved. Counts may be out of date.",
-        action: { label: "Refresh", run: () => refresh().then(focusOpen) },
+        action: { label: "Refresh", run: () => reread(lists).then(() => (destroyed ? undefined : focusOpen())) },
       });
   }
-  function tell(action: Decision, target: ReviewProposal, receipt: { proposal: { revertable: boolean } }) {
+  /** The decision is made: close what asked for it. */
+  function settled() {
+    asking = null;
+    choice = "";
+    details = "";
+  }
+  /** A decision akm refused after the person had moved on, so that no dialog is there to say it. */
+  function notDone(what: string, action: Decision, error: unknown) {
+    showToast({
+      kind: "error",
+      key: "decision",
+      title: `${what} not ${action === "reopen" ? "reopened" : decided[action]}`,
+      detail: explain(error).message,
+    });
+  }
+  function tell(
+    action: Decision,
+    target: ReviewProposal,
+    receipt: { proposal: { revertable: boolean } },
+    lists: Answer<ProposalQueue>[],
+  ) {
     const warnings = action === "accept" ? acceptWarnings([receipt]) : [];
     const back =
       action === "reject"
@@ -348,7 +408,7 @@
         : action === "accept" && receipt.proposal.revertable
           ? ("revert" as const)
           : null;
-    last = back && { action: back, target };
+    last = back && { action: back, target, lists };
     showToast({
       kind: warnings.length ? "warning" : "success",
       key: "decision",
@@ -360,7 +420,8 @@
   /** Undo puts a rejected change back in the queue. Revert gives the asset its previous version; the change stays decided. */
   async function takeBack() {
     if (!last || busy) return;
-    const { action, target } = last;
+    const { action, target, lists } = last;
+    const was = destroyed ? "" : openId;
     last = null;
     busy = true;
     try {
@@ -372,11 +433,13 @@
           ? { detail: "The asset has its previous version again. The change stays in Recent decisions." }
           : {}),
       });
-      if (openId !== target.id || destroyed) forget(proposalPath(target.id));
-      await readLists();
-      if (destroyed) return;
-      if (openId === target.id) await opened?.refresh();
+      if (was !== target.id) forget(proposalPath(target.id));
+      void reread(lists);
+      if (!isOpen(was)) return;
+      if (was === target.id) await opened?.refresh();
       else if (action === "reopen" && !recent) await show(target.id, true);
+      // The toast that held the button is gone.
+      await focusOpen();
     } catch (error) {
       showToast({
         kind: "error",
@@ -384,11 +447,10 @@
         title: `${title(target)} is still ${action === "reopen" ? "rejected" : "accepted"}`,
         detail: explain(error).message,
       });
+      if (isOpen(was)) await focusOpen();
     } finally {
       busy = false;
     }
-    // The toast that held the button is gone.
-    if (!destroyed) await focusOpen();
   }
 
   async function step(direction: number) {
@@ -554,7 +616,7 @@
       error={queue.error}
       retry={() => queue.refresh()}
     />{/if}
-  {#if !openId && !list}<Unread
+  {#if !openId && (!list || (queue.loading && queueState(list) === "refill"))}<Unread
       answer={queue}
       title="The list could not load"
       label="Loading suggested changes…"

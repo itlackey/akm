@@ -54,7 +54,7 @@
           failure = { title: "The library could not be created", error };
           return;
         } finally {
-          await refreshBundles().catch(() => undefined);
+          await refreshBundles();
         }
       }
       if (starter && offerStarter) {
@@ -65,7 +65,7 @@
           failure = { title: "The starter bundle could not be added", error };
           return;
         } finally {
-          await refreshBundles().catch(() => undefined);
+          await refreshBundles();
         }
       }
       ondone();
