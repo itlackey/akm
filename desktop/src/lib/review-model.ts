@@ -87,8 +87,6 @@ export function rejectionError(choice: string, details: string): { field: "choic
 }
 /** It is in Recent decisions; a change that waits is in the other tab. */
 export const isDecided = ({ proposal }: ProposalDetail) => proposal.status !== "pending";
-/** What Review's `load` depends on, to run it again where the address stays: `invalidate(REVIEW)`. */
-export const REVIEW = "akm:review";
 /** What the address can narrow the list by. */
 export const LIST_FILTERS = ["source", "age", "week", "class"];
 export const proposalPath = (id: string) => `/proposals/${encodeURIComponent(id)}` as const;
@@ -143,37 +141,6 @@ export function clip(value: string, max: number): string {
 }
 
 // ── Deciding and moving on ───────────────────────────────────────────────────────────────────────────────────────
-
-/** What a decision attempt came to: nothing written, or written (with the refresh that followed, which may have failed). */
-export type DecisionOutcome<T> =
-  | { status: "failed"; error: unknown }
-  | { status: "decided"; result: T; refreshError?: string };
-
-/**
- * Run a decision's write, then the refresh of what it changed. A write that fails changed nothing: the caller keeps the
- * proposal and the reviewer's input. A write that succeeded and a refresh that failed is a recorded decision: the caller
- * must not invite the same decision again.
- */
-export async function settleDecision<T>(
-  write: () => Promise<T>,
-  refresh: (result: T) => Promise<void>,
-): Promise<DecisionOutcome<T>> {
-  let result: T;
-  try {
-    result = await write();
-  } catch (error) {
-    return { status: "failed", error };
-  }
-  try {
-    await refresh(result);
-    return { status: "decided", result };
-  } catch (e) {
-    return { status: "decided", result, refreshError: errorMessage(e) };
-  }
-}
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * The proposal to review after `from` was decided, in the queue's own order. `order` is the ids as shown before the

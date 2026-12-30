@@ -48,7 +48,7 @@ export class HealthChecks {
   #run: Run;
   #file: string;
   #last: Promise<HealthReport | null>;
-  #failed: { at: number; error: unknown } | undefined;
+  #failed: { at: number; error: unknown; probe: boolean } | undefined;
   #running: Promise<HealthReport> | undefined;
   /** What has to be looked at again: nothing, what is on this computer, or the probes too. */
   #due: "" | "local" | "all" = "";
@@ -92,9 +92,11 @@ export class HealthChecks {
   async #check(): Promise<HealthReport> {
     const signal = (globalThis as { __akmWeb?: WebState }).__akmWeb?.closing;
     let report = await this.#last;
+    // What a run that failed had to probe is still to be probed.
+    let probe = this.#failed?.probe ?? false;
     try {
       do {
-        let probe = this.#due === "all" || !report || Date.now() - Date.parse(report.probedAt) >= PROBED_MS;
+        probe ||= this.#due === "all" || !report || Date.now() - Date.parse(report.probedAt) >= PROBED_MS;
         this.#due = "";
         let checks = await this.#run({ probe, signal });
         // Another connection, address or harness: what the last one answered says nothing about it.
@@ -106,13 +108,14 @@ export class HealthChecks {
         const checkedAt = new Date().toISOString();
         const { hardChecks, advisories } = checks;
         report = { hardChecks, advisories, checkedAt, probedAt: probe || !report ? checkedAt : report.probedAt };
+        this.#last = Promise.resolve(report);
+        probe = false;
       } while (this.#due);
     } catch (error) {
-      this.#failed = { at: Date.now(), error };
+      this.#failed = { at: Date.now(), error, probe };
       throw error;
     }
     this.#failed = undefined;
-    this.#last = Promise.resolve(report);
     await this.#keep(report);
     return report;
   }

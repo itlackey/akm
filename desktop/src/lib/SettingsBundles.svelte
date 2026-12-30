@@ -5,11 +5,12 @@
 -->
 
 <script lang="ts">
+  import { page } from "$app/state";
   import { tick, untrack } from "svelte";
   import { apiPost, appHref } from "./client";
   import { number, plural } from "./format";
   import Icon from "./Icon.svelte";
-  import { navigate } from "./navigation";
+  import { wayOn } from "./navigation";
   import RefreshIndex from "./RefreshIndex.svelte";
   import SettingsBundle from "./SettingsBundle.svelte";
   import SettingsBundleAdd from "./SettingsBundleAdd.svelte";
@@ -20,6 +21,7 @@
     type SettingsBundle as BundleRow,
     type SettingsBundleResponse,
   } from "./settings-presenter";
+  import { gitOf } from "./state/library.svelte";
   import { showToast } from "./state/toasts.svelte";
   import { bundleRenamed, workspace } from "./state/workspace.svelte";
   import Beside from "./ui/Beside.svelte";
@@ -46,6 +48,22 @@
   const named = (one: string | undefined) => listing.bundles.find((entry) => entry.name === one);
   // A renamed bundle stays on screen while its address changes.
   const bundle = $derived(named(name) ?? named(leftover?.from === name ? leftover.to : undefined));
+  /** Git takes several commands a bundle, so only the bundles on the page are asked about, and the page does not wait. */
+  const gitNames = $derived(
+    (adding ? [] : name ? [bundle] : listing.bundles)
+      .flatMap((row) => (row?.inGit && row.enabled ? [row.name] : []))
+      .join("\n"),
+  );
+  let git = $state.raw<Record<string, ReturnType<typeof gitOf>>>({});
+  $effect.pre(() => {
+    // Asked again whenever the page is read again, which makes `page.data` anew.
+    void page.data;
+    const names = gitNames.split("\n").filter(Boolean);
+    git = untrack(() => Object.fromEntries(names.map((one) => [one, gitOf(one)])));
+  });
+  async function reloadAll() {
+    await Promise.all([reload(), ...Object.values(git).map((answer) => answer?.refresh())]);
+  }
   const source = formSource(() => bundle && [bundle.name, bundle.enabled, bundle.writableSetting]);
   const index = $derived(listing.index);
   /** Why search has nothing to read, or cannot read it; empty while the index is fine. */
@@ -64,21 +82,19 @@
   });
 
   /** Commits that origin does not have yet, where akm may push them. */
-  const toPush = (row: BundleRow) => (row.writable && row.git?.ahead) || 0;
-  const toCommit = (row: BundleRow) =>
-    !row.inGit
-      ? "Not in Git"
-      : !row.git
-        ? ""
-        : row.git.error || row.git.uncommitted == null
-          ? "No data"
-          : row.git.uncommitted === 0
-            ? toPush(row)
-              ? `${plural(toPush(row), "commit")} to push`
-              : "Nothing"
-            : plural(row.git.uncommitted, "file");
+  const toPush = (row: BundleRow) => (row.writable && git[row.name]?.current?.ahead) || 0;
+  function toCommit(row: BundleRow) {
+    if (!row.inGit) return "Not in Git";
+    const answer = git[row.name];
+    if (!answer || gitFailed(answer) || (answer.current && answer.current.uncommitted == null)) return "No data";
+    if (!answer.current) return "";
+    if (answer.current.uncommitted) return plural(answer.current.uncommitted, "file");
+    return toPush(row) ? `${plural(toPush(row), "commit")} to push` : "Nothing";
+  }
+  const gitFailed = (answer: ReturnType<typeof gitOf>) => answer?.error ?? answer?.current?.error;
   const manageHref = (bundle: string) => `${LIST}?manage=${encodeURIComponent(bundle)}`;
   async function rename(from: string, to: string) {
+    const goOn = wayOn();
     const result = await apiPost("/bundles/rename", { bundle: from, name: to });
     leftover = {
       from: result.oldId,
@@ -87,9 +103,9 @@
       schedules: result.taskSync?.ok === false,
     };
     bundleRenamed(result.oldId, result.newId);
-    await reload();
-    await navigate(manageHref(result.newId), true);
     showToast({ title: `Bundle “${result.oldId}” renamed to “${result.newId}”` });
+    await reload();
+    if (workspace.bundles.some((entry) => entry.name === result.newId)) await goOn(manageHref(result.newId));
   }
 </script>
 
@@ -121,12 +137,13 @@
                     {#if !row.enabled}<span class="badge" data-tone="warn">Turned off</span>{/if}
                     {#if !row.exists}<span class="badge" data-tone="fail">Folder missing</span>
                     {:else if !row.writable}<span class="badge">Read only</span>{/if}
-                    {#if row.git?.error}<span class="badge" data-tone="fail">Git error</span>{/if}
+                    {#if gitFailed(git[row.name])}<span class="badge" data-tone="fail">Git error</span>{/if}
                   </span>
                 </th>
                 <td class="muted mono wide">{row.path ?? "Not recorded"}</td>
                 <td class="num">{number(row.itemCount)}</td>
-                <td class={["num", { muted: !row.git?.uncommitted && !toPush(row) }]}>{toCommit(row)}</td>
+                <td class={["num", { muted: !git[row.name]?.current?.uncommitted && !toPush(row) }]}>{toCommit(row)}</td
+                >
               </tr>{/each}
           </tbody>
         </table>
@@ -193,7 +210,7 @@
                 {#each leftover.files as file}<li class="mono">{file}</li>{/each}
               </ul>{/if}
           </Notice>{/if}
-        {#key bundle.name}<SettingsBundle {bundle} crumbs={all} {reload}
+        {#key bundle.name}<SettingsBundle {bundle} git={git[bundle.name]} crumbs={all} reload={reloadAll}
             >{#key source.value}<SettingsBundleEdit
                 {bundle}
                 {reload}

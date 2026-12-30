@@ -8,7 +8,7 @@
   import { tick } from "svelte";
   import type { Answer } from "./answers.svelte";
   import { apiPost, type GetResult, appHref } from "./client";
-  import { navigate } from "./navigation";
+  import { navigate, wayOn } from "./navigation";
   import Icon from "./Icon.svelte";
   import ProjectForm from "./ProjectForm.svelte";
   import ProjectList from "./ProjectList.svelte";
@@ -19,7 +19,14 @@
   import { formSource } from "./ui/form-source.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import Unread from "./ui/Unread.svelte";
-  import { projectRows, type Overview, type ProjectRow, type projectChange, type RuleChoices } from "./projects-model";
+  import {
+    projectRows,
+    type Overview,
+    type ProjectRow,
+    type projectChange,
+    type RuleChoices,
+    withoutProject,
+  } from "./projects-model";
   import { workspace } from "./state/workspace.svelte";
   import { showToast } from "./state/toasts.svelte";
 
@@ -61,6 +68,10 @@
     crumbs: [all],
   });
 
+  // An address of a project that was renamed in this session leads to its new name.
+  $effect(() => {
+    if (row && row.name !== name) void navigate(`/projects/${enc(row.name)}`, true);
+  });
   // Moving between the list and a project puts keyboard focus on the new heading.
   $effect(() => {
     void view;
@@ -74,6 +85,7 @@
   async function save(body: ReturnType<typeof projectChange>, saved: string) {
     const old = row?.name;
     const renamed = old && old !== saved;
+    const [creating, goOn, answers] = [adding, wayOn(), [config, overview, rules]];
     let unchanged: boolean;
     busy = true;
     failure = null;
@@ -85,21 +97,21 @@
     } finally {
       busy = false;
     }
-    // Back to the old name's pages lands on the renamed project, not on "Project not found".
-    if (renamed) workspace.renamedProjects[old] = saved;
-    await Promise.all([config.refresh(), !renamed && overview?.refresh(), !renamed && rules?.refresh()]);
     showToast(
       unchanged
         ? { kind: "info", title: "No changes to save" }
         : {
-            title: adding
+            title: creating
               ? `Project “${saved}” added`
               : renamed
                 ? `Project “${old}” renamed to “${saved}”`
                 : `Project “${saved}” saved`,
           },
     );
-    await navigate(`/projects/${enc(saved)}`, true);
+    // Its page, and Back to the old name's pages, open the renamed project once akm lists it.
+    if (renamed) workspace.renamedProjects[old] = saved;
+    await Promise.all((renamed ? [answers[0]] : answers).map((answer) => answer?.refresh()));
+    if (creating) await goOn(`/projects/${enc(saved)}`);
     // The save bar goes once there is nothing to save, and the focus with it.
     await tick();
     if (document.activeElement === document.body)
@@ -109,10 +121,13 @@
   async function remove() {
     if (!row) return;
     const removed = row.name;
+    const [goOn, answer] = [wayOn(), config];
     await apiPost("/config/projects", { unset: [removed] });
-    await navigate("/projects", true);
+    await goOn("/projects");
+    // It leaves the list at once; akm's next answer confirms it.
+    if (answer.current) answer.current = withoutProject(answer.current, removed);
     showToast({ title: `Project “${removed}” removed` });
-    await config.refresh();
+    void answer.refresh();
   }
 </script>
 
@@ -154,7 +169,7 @@
           {failure}
           {save}
         />
-      {:else if view === "missing"}
+      {:else if view === "missing" && !config.error}
         <PageHeader level={2} title="Project not found" crumbs={[all]} />
         <Empty text={`There is no project named “${name}”. It may have been renamed or removed.`} />
       {:else if row}

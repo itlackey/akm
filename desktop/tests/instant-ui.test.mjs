@@ -73,9 +73,7 @@ const PAGES = [
   "/setup",
 ];
 /** What a page that asks git about a bundle may start. */
-const COUNTS = ["git log", "git rev-list", "git rev-parse", "git status"];
-/** Whether a commit there is also pushed. */
-const STATUS = [...COUNTS, "git remote"].sort();
+const STATUS = ["git log", "git remote", "git rev-list", "git rev-parse", "git status"];
 const under = (start, commands) =>
   Object.fromEntries(PAGES.filter((address) => address.startsWith(start)).map((address) => [address, commands]));
 const GIT = {
@@ -83,7 +81,8 @@ const GIT = {
   [SENSITIVE]: STATUS,
   [`${ASSET}&view=history`]: ["git log"],
   ...under(FILES, STATUS),
-  ...under("/settings/bundles", COUNTS),
+  "/settings/bundles": STATUS,
+  "/settings/bundles?manage=personal": STATUS,
 };
 
 const main = (page) => page.locator("main");

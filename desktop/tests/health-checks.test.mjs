@@ -126,6 +126,26 @@ test("the network is asked again for another connection, when a person asks, and
   assert.equal(runs.at(-1).probe, true);
 });
 
+test("a person's check that failed is still to be done: the next run asks the network too", async (t) => {
+  const { health, runs, next } = held(t);
+  await next();
+  health.outdated(true);
+  const failed = health.report();
+  await settle(health);
+  runs.at(-1).reject(new Error("akm did not answer"));
+  await assert.rejects(failed, /did not answer/);
+  t.mock.timers.tick(2 * MINUTE);
+  const report = await next();
+  assert.deepEqual(
+    runs.map((run) => run.probe),
+    [true, true, true],
+  );
+  assert.equal(report.advisories[1].message, "run 2");
+  health.outdated();
+  await next();
+  assert.equal(runs.at(-1).probe, false, "it was done once");
+});
+
 test("work that found its connection again is no longer reported as lost", async () => {
   // akm files the check under the hard ones while something in it is wrong.
   const report = (connection, probe) => ({

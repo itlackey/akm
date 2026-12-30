@@ -5,8 +5,7 @@
 import { redirect } from "@sveltejs/kit";
 import { ask, shown } from "../../../../lib/answers.svelte";
 import { appHref } from "../../../../lib/client";
-import { projectRows } from "../../../../lib/projects-model";
-import { askBundles, workspace } from "../../../../lib/state/workspace.svelte";
+import { askBundles } from "../../../../lib/state/workspace.svelte";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async ({ params, url }) => {
@@ -24,11 +23,6 @@ export const load: PageLoad = async ({ params, url }) => {
     rules: ask("/rules/choices", { project: name }),
   };
   await shown(config, project.rules, ...(project.overview ? [project.overview] : []));
-  // A page of a project that was renamed in this session opens the new name instead.
-  const renamed = workspace.renamedProjects[name];
-  const known = projectRows(config.current?.config.projects, config.current?.localProjects ?? []);
-  if (renamed && config.current && !known.some((row) => row.name === name))
-    redirect(307, appHref(`/projects/${encodeURIComponent(renamed)}`));
   return { config, ...project };
 };
 

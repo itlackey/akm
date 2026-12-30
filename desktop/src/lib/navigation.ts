@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { goto } from "$app/navigation";
-import { page } from "$app/state";
+import { navigating, page } from "$app/state";
 import { appHref, appPath } from "./client";
 import { assetHref } from "./ui/lib.js";
 
@@ -12,6 +12,19 @@ import { assetHref } from "./ui/lib.js";
  */
 export async function navigate(href: string, replace = false) {
   await goto(appHref(href), { state: {}, replace, reset: false });
+}
+
+/**
+ * The way on from an action, for when it has ended: only for a person who is still on the page they started it on. Says
+ * whether it went.
+ */
+export function wayOn(): (href: string) => Promise<boolean> {
+  const from = page.url.href;
+  return async (href) => {
+    if (page.url.href !== from || navigating.to) return false;
+    await navigate(href, true);
+    return true;
+  };
 }
 
 /** The link to an asset from another part of the application; the asset's page leads back to the page that is open now. */

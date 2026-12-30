@@ -8,7 +8,9 @@ import { askPending } from "../lib/state/proposals";
 import { Runs } from "../lib/state/runs.svelte";
 import type { PageLoad } from "./$types";
 
-export const load: PageLoad = async () => {
+export const load: PageLoad = async ({ parent }) => {
+  // On a first run the shell leads to Setup, and nothing is asked for here.
+  await parent();
   const health = askHealth(),
     queue = askPending(),
     runs = new Runs("7d");

@@ -10,6 +10,11 @@
   import type { PageProps } from "./$types";
 
   let { data, params }: PageProps = $props();
+  // Kit makes `params`, `url` and `data` anew whenever the page is read again. What is handed on changes only with the
+  // address, and `data` is not spread: a spread makes every property depend on it.
+  const name = $derived(params.name ?? "");
+  const search = $derived(page.url.search);
+  const query = $derived(new URLSearchParams(search));
 </script>
 
-<Projects name={params.name ?? ""} query={new URLSearchParams(page.url.search)} {...data} />
+<Projects {name} {query} config={data.config} overview={data.overview} rules={data.rules} />

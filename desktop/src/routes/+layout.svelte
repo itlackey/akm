@@ -22,7 +22,7 @@
   import Loading from "../lib/ui/Loading.svelte";
   import PageHeader from "../lib/ui/PageHeader.svelte";
   import { explain } from "../lib/messages";
-  import { applyTheme, workspace } from "../lib/state/workspace.svelte";
+  import { applyTheme, needsLibrary, workspace } from "../lib/state/workspace.svelte";
   import { showToast } from "../lib/state/toasts.svelte";
   import type { LayoutProps } from "./$types";
   import "@fontsource-variable/jetbrains-mono/wght.css";
@@ -62,11 +62,10 @@
   const section = $derived(sections.find((item) => item.prefix === prefix) ?? sections[0]);
   // First-run setup and an address that leads nowhere belong to no section, so none is current there.
   const current = $derived(prefix === "setup" || page.error ? undefined : section);
-  // Without a library the other sections have nothing to show, so they lead to the setup that makes one.
-  const needsLibrary = (sectionPrefix: string) => workspace.unconfigured && sectionPrefix !== "settings";
   const toSetup = $derived(prefix !== "setup" && !page.error && needsLibrary(prefix));
   // Settings reads what it shows by itself, and is where a library that cannot be read is put right.
   const opens = $derived(page.error || ((data.bundles.current || (error && prefix === "settings")) && !toSetup));
+  // The shell's `load` leads there on a first run; this is for a list of bundles that came later, or lost its last one.
   $effect(() => {
     if (toSetup) void navigate("/setup", true);
   });
@@ -216,8 +215,9 @@
     }
   }
   $effect(applyTheme);
+  // Each is said once, and not again each time the page is read again.
+  const unreadable = $derived(data.preferences.current?.unreadable);
   $effect(() => {
-    const unreadable = data.preferences.current?.unreadable;
     if (unreadable)
       showToast({
         kind: "warning",
@@ -226,10 +226,10 @@
         key: "preferences-unreadable",
       });
   });
+  // Where the library cannot be read either, the page says so.
+  const appearanceLost = $derived(!!data.preferences.error && !!data.bundles.current);
   $effect(() => {
-    // Where the library cannot be read either, the page says so.
-    if (data.preferences.error && data.bundles.current)
-      showToast({ kind: "warning", title: "Saved appearance could not be loaded", key: "theme" });
+    if (appearanceLost) showToast({ kind: "warning", title: "Saved appearance could not be loaded", key: "theme" });
   });
 </script>
 
