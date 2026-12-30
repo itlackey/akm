@@ -118,7 +118,10 @@ as `knowledge`. Body placeholders do not override directory declarations:
 code, or fenced examples contain `$ARGUMENTS`. A command belongs under
 `commands/`, or can declare explicit dispatch intent with `agent` frontmatter,
 which still beats a directory hint. Files under `secrets/` are not read for
-frontmatter. A `.md` file directly in `skills/` names no skill and is no asset.
+frontmatter. A `.md` file directly in the bundle's top-level `skills/` names no
+skill and is no asset. A `skills` folder deeper down declares only its `SKILL.md`
+files: any other file in it is what the folders above it say, so
+`knowledge/skills/note.md` is the knowledge asset `knowledge/skills/note`.
 
 When one concept is spelled by more than one file (`skills/x.md` and
 `skills/x/SKILL.md`, or `tasks/x.yml` and `tasks/x.md`), the first spelling in
@@ -128,6 +131,8 @@ ignored files as `shadowed-spelling`.
 Classification changes bump the AKM adapter version, which participates in
 directory freshness. The next ordinary `akm index` reclassifies unchanged
 documents and replaces stale refs; no full reset or source-file edit is needed.
+A file that gets another ref takes its history along (see "Moved files" in
+[Indexing](indexing.md)).
 
 For the `akm doctor` type-directory advisory, `SKILL.md` under the component's
 `skills/` tree declares a skill, even when the skill directory is named

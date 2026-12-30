@@ -128,7 +128,7 @@ export function persistDirRecords(
   const legacyMoves: RefMove[] = [];
   const findPersisted = db.prepare("SELECT id, content_hash, file_path, adapter_id FROM entries WHERE item_ref = ?");
   // Files renamed or moved on disk since the last run: each vanished entry whose content is now at another path.
-  let pairing: MovePairing = { pairs: [], unpaired: [] };
+  let pairing: MovePairing = { pairs: [], refiled: new Map(), unpaired: [] };
   const movedRefs = new Set<string>();
 
   const onMissRefs = readIndexOnMissRefs(db);
@@ -334,12 +334,17 @@ export function persistDirRecords(
 
   withImmediateTransaction(db, persist, reclassifyIndexDbContention);
   // A ref deleted from one directory may have been re-inserted by another in
-  // this same run: only refs that no longer exist lose their events.
+  // this same run: only refs that no longer exist lose their events, or take them along to their file's new ref.
   const refStillIndexed = db.prepare("SELECT 1 FROM entries WHERE item_ref = ?");
-  deleteUsageEventsForEntries(
-    [...deletedEntries.values()].filter((entry) => refStillIndexed.get(entry.itemRef) == null),
-  );
-  const movedAssets = pairing.pairs.map((pair) => ({ from: pair.oldItemRef, to: pair.entry.provenance.itemRef }));
+  const gone = [...deletedEntries.values()].filter((entry) => refStillIndexed.get(entry.itemRef) == null);
+  deleteUsageEventsForEntries(gone.filter((entry) => !pairing.refiled.has(entry.itemRef)));
+  const movedAssets = [
+    ...gone.flatMap(({ itemRef: from }) => {
+      const to = pairing.refiled.get(from);
+      return to === undefined ? [] : [{ from, to }];
+    }),
+    ...pairing.pairs.map((pair) => ({ from: pair.oldItemRef, to: pair.entry.provenance.itemRef })),
+  ];
   try {
     rekeyStateRefs([...legacyMoves, ...movedAssets.map(({ from, to }) => ({ oldItemRef: from, newItemRef: to }))]);
   } catch (error) {

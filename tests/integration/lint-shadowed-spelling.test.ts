@@ -73,4 +73,15 @@ describe("akm lint on an akm bundle", () => {
       "scripts/skills/note.md",
     ]);
   });
+
+  test("--fix stamps a note in a skills folder below another", async () => {
+    storage = withIsolatedAkmStorage();
+    write("knowledge/skills/note.md", "---\ndescription: a note\n---\nText.\n");
+
+    const result = await akmLint({ dir: storage.stashDir, fix: true });
+    expect(result.fixed.map(({ file, issue }) => `${file} ${issue}`)).toEqual([
+      "knowledge/skills/note.md missing-updated",
+    ]);
+    expect(fs.readFileSync(path.join(storage.stashDir, "knowledge/skills/note.md"), "utf8")).toContain("updated:");
+  });
 });

@@ -211,13 +211,15 @@ function classifyByDirectory(ctx: PathFileContext): MatchFact | null {
 }
 
 function classifyByParentDirHint(ctx: PathFileContext): MatchFact | null {
-  const { ext, fileName } = ctx;
   // The folder holding the file inside the bundle; the bundle's own folder is none of its type folders.
   const parentDir = ctx.ancestorDirs.at(-1);
 
   if (parentDir === undefined || isNestedSkillResource(ctx)) return null;
 
-  if (parentDir === "skills" && (fileName === "SKILL.md" || ext === ".md")) {
+  // `skills/` is the bundle's top-level folder only: a skill's folder in it may have any name (`skills/knowledge/`), and
+  // a `.md` directly in it names no skill (`refForFile`). In a `skills` folder deeper down only `SKILL.md` is a skill;
+  // any other file is whatever the folders above it say.
+  if (ctx.ancestorDirs[0] === "skills" && ctx.ext === ".md") {
     return { type: "skill", specificity: 15 };
   }
 
@@ -232,10 +234,6 @@ function classifyByParentDirHint(ctx: PathFileContext): MatchFact | null {
  * when no directory rule claims the file. Path fields only; no bytes are read.
  */
 export function declaredTypeForPath(ctx: PathFileContext): string | undefined {
-  // In the skills tree, a package name is not a competing type declaration.
-  if (ctx.ancestorDirs[0] === "skills" && ctx.ancestorDirs.length > 1 && ctx.fileName === "SKILL.md") {
-    return "skill";
-  }
   return (classifyByParentDirHint(ctx) ?? classifyByDirectory(ctx))?.type;
 }
 

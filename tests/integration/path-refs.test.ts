@@ -12,6 +12,7 @@ import {
 import type { Asset } from "../../src/core/assets/asset";
 import { findAsset, qualifyRef } from "../../src/core/assets/read";
 import { assetType } from "../../src/core/assets/type";
+import { listBundleAssets } from "../../src/core/assets/validate";
 import { resetConfigCache } from "../../src/core/config/config";
 import { isInstalledBundle, resolveEnvPath, resolveRefOwner } from "../../src/core/env-secret-ref";
 import { substituteRefTokens } from "../../src/core/ref-token";
@@ -107,6 +108,75 @@ describe("recognition gives a file its path as its ref", () => {
         qualifyRef(ref, { bundle: configureBundles([{ path: storage.stashDir, adapterId: "akm" }])[0] as string }),
       )?.entry.file,
     ).toBe(file);
+  });
+});
+
+describe("a `skills` folder below another folder", () => {
+  const recognized = () => {
+    const assets = listBundleAssets({ name: "akm", path: storage.stashDir, adapterId: "akm" });
+    return Object.fromEntries(
+      assets.map(({ conceptId, entry }) => {
+        // The id leads back to the file it was listed for.
+        expect(akmAdapter.read(bundle(), conceptId)?.entry.key).toBe(entry.key);
+        const type = akmAdapter.recognize(bundle(), buildFileContext(storage.stashDir, entry.file as string))?.type;
+        return [entry.key, `${type} ${conceptId}`];
+      }),
+    );
+  };
+
+  test("its Markdown files are what the folders above it say, each under its own id", () => {
+    for (const rel of [
+      "knowledge/skills/note.md",
+      "knowledge/skills/other.md",
+      "knowledge/skills/README.md",
+      "memories/skills/m.md",
+      "scripts/skills/note.md",
+      "secrets/skills/token.md",
+      "team/a/skills/note.md",
+      "tools/skills/review/skills/note.md",
+    ])
+      write(rel);
+    write("knowledge/skills/flow.md", "---\ntype: workflow\n---\n# Flow\n");
+
+    expect(recognized()).toEqual({
+      "knowledge/skills/README.md": "knowledge knowledge/skills/README",
+      "knowledge/skills/flow.md": "workflow knowledge/skills/flow",
+      "knowledge/skills/note.md": "knowledge knowledge/skills/note",
+      "knowledge/skills/other.md": "knowledge knowledge/skills/other",
+      "memories/skills/m.md": "memory memories/skills/m",
+      "scripts/skills/note.md": "knowledge scripts/skills/note",
+      "secrets/skills/token.md": "secret secrets/skills/token.md",
+      "team/a/skills/note.md": "knowledge team/a/skills/note",
+      "tools/skills/review/skills/note.md": "knowledge tools/skills/review/skills/note",
+    });
+  });
+
+  test("a SKILL.md is a skill wherever it is, and the files beside it are its resources", () => {
+    for (const rel of [
+      "knowledge/skills/SKILL.md",
+      "knowledge/skills/pdf/README.md",
+      "knowledge/skills/pdf/SKILL.md",
+      "notes/skills/x/SKILL.md",
+      "skills/deploy/SKILL.md",
+      "skills/deploy/references/workflows/api.md",
+      "skills/grp/a/SKILL.md",
+      "skills/grp/a/skills/ref.md",
+      "skills/knowledge/SKILL.md",
+      "skills/loose.md",
+    ])
+      write(rel);
+
+    expect(recognized()).toEqual({
+      "knowledge/skills/SKILL.md": "skill knowledge/skills",
+      "knowledge/skills/pdf/README.md": "knowledge knowledge/skills/pdf/README",
+      "knowledge/skills/pdf/SKILL.md": "skill knowledge/skills/pdf",
+      "notes/skills/x/SKILL.md": "skill notes/skills/x",
+      "skills/deploy/SKILL.md": "skill skills/deploy",
+      "skills/deploy/references/workflows/api.md": "knowledge skills/deploy/references/workflows/api",
+      "skills/grp/a/SKILL.md": "skill skills/grp/a",
+      "skills/grp/a/skills/ref.md": "knowledge skills/grp/a/skills/ref",
+      "skills/knowledge/SKILL.md": "skill skills/knowledge",
+    });
   });
 });
 

@@ -78,6 +78,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `activity.health` in the workspace SDK has its `schemaVersion` again.
 - An asset added since the last `akm index` shows its links in Desktop the first time its **Related** page is opened. It sometimes said the asset was not in the search index.
 - `akm improve` reports an `index.db` it cannot read as an error with its cause. It planned nothing, called the index incompatible and advised `akm index`.
+- A Markdown file directly in a `skills` folder below another folder, such as `knowledge/skills/note.md`, has a ref of its own, `knowledge/skills/note`, and the type of the folder above. akm took it for a skill named after its folder, `knowledge/skills`: `akm show` and `akm lint --fix` could not find it, all but one of several such files were missing from search, and the text of a secret in `secrets/skills/*.md` was indexed. The next `akm index` files them again, with their history.
 
 ## [0.10.261213] - 2026-12-22
 

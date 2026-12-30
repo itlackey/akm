@@ -17,6 +17,7 @@ import { resetConfigCache } from "../../../src/core/config/config";
 import { listEnvsRecursive } from "../../../src/core/env-secret-ref";
 import { getDbPath } from "../../../src/core/paths";
 import { akmIndex } from "../../../src/indexer/indexer";
+import { computeDirFingerprint } from "../../../src/indexer/passes/dir-staleness";
 import { insertUsageEvent } from "../../../src/indexer/usage/usage-events";
 import { appendEvent, readEvents } from "../../../src/storage/events";
 import { closeDatabase, openIndexDatabase } from "../../../src/storage/repositories/index-connection";
@@ -374,5 +375,89 @@ describe("a move the index cannot be sure of is a new asset", () => {
     await akmIndex({ stashDir: storage.stashDir });
     const result = await akmIndex({ stashDir: storage.stashDir });
     expect(result.moves).toBeUndefined();
+  });
+});
+
+describe("a file whose ref changed where it is", () => {
+  /** Files the row of the file at `rel` under `ref`, and the directories as an akm before 0.10.261214 stamped them. */
+  function asOlderAkmLeftIt(rel: string, ref: string): void {
+    const variant = "akm@0.10.1+content3";
+    const db = openIndexDatabase(getDbPath());
+    try {
+      db.prepare("UPDATE entries SET item_ref = ?, concept_id = ?, type = 'skill' WHERE file_path = ?").run(
+        ref,
+        ref.split("//")[1] as string,
+        path.join(storage.stashDir, rel),
+      );
+      const stamp = db.prepare("UPDATE index_dir_state SET index_variant = ?, file_set_hash = ? WHERE dir_path = ?");
+      for (const { dir_path } of db.prepare("SELECT dir_path FROM index_dir_state").all() as { dir_path: string }[]) {
+        const files = fs.readdirSync(dir_path).map((name) => path.join(dir_path, name));
+        stamp.run(variant, computeDirFingerprint(dir_path, files, variant).fileSetHash, dir_path);
+      }
+    } finally {
+      closeDatabase(db);
+    }
+  }
+
+  test("the next index files it under its own ref, with its history and nothing derived under the old one", async () => {
+    put("knowledge/skills/note.md", doc("note"));
+    await akmIndex({ stashDir: storage.stashDir });
+    asOlderAkmLeftIt("knowledge/skills/note.md", "stash//knowledge/skills");
+    const id = entry("stash//knowledge/skills")?.id as number;
+    seedHistory("stash//knowledge/skills", id);
+    storeVector(id);
+    // The older akm listed one of the files that shared the ref, so this one had no row.
+    put("knowledge/skills/other.md", doc("other"));
+
+    const result = await akmIndex({ stashDir: storage.stashDir });
+
+    expect(result.moves).toEqual({
+      moved: [{ from: "stash//knowledge/skills", to: "stash//knowledge/skills/note" }],
+      unpaired: 0,
+    });
+    expect(historyAt("stash//knowledge/skills/note")).toEqual(SEEDED);
+    expect(historyAt("stash//knowledge/skills")).toEqual(NONE);
+    expect(entry("stash//knowledge/skills")).toBeUndefined();
+    expect(utilityOf("stash//knowledge/skills/note")?.showCount).toBe(2);
+    expect(vectorOf(id)).toBeUndefined();
+    expect(entry("stash//knowledge/skills/other")).toBeDefined();
+    expect((await akmIndex({ stashDir: storage.stashDir })).moves).toBeUndefined();
+  });
+
+  test("a deleted file of the same content does not take its place", async () => {
+    put("knowledge/skills/note.md", doc("note"));
+    put("knowledge/twin.md", doc("note"));
+    await akmIndex({ stashDir: storage.stashDir });
+    asOlderAkmLeftIt("knowledge/skills/note.md", "stash//knowledge/skills");
+    fs.rmSync(path.join(storage.stashDir, "knowledge/twin.md"));
+
+    const result = await akmIndex({ stashDir: storage.stashDir });
+
+    expect(result.moves).toEqual({
+      moved: [{ from: "stash//knowledge/skills", to: "stash//knowledge/skills/note" }],
+      unpaired: 0,
+    });
+    expect(entry("stash//knowledge/twin")).toBeUndefined();
+  });
+
+  test("a secret an older akm indexed as a skill leaves none of its text in the index", async () => {
+    put("secrets/skills/token.md", "zebra-value\n");
+    await akmIndex({ stashDir: storage.stashDir });
+    asOlderAkmLeftIt("secrets/skills/token.md", "stash//secrets/skills");
+    const db = openIndexDatabase(getDbPath());
+    db.prepare("INSERT INTO entry_fragments (entry_id, safe_markdown) VALUES (?, 'zebra-value')").run(
+      entry("stash//secrets/skills")?.id as number,
+    );
+    closeDatabase(db);
+
+    await akmIndex({ stashDir: storage.stashDir });
+
+    expect(entry("stash//secrets/skills/token.md")).toBeDefined();
+    const after = openIndexDatabase(getDbPath());
+    try {
+      expect(after.prepare("SELECT * FROM entry_fragments").all()).toEqual([]);
+    } finally {
+      closeDatabase(after);
+    }
   });
 });
