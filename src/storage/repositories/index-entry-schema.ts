@@ -92,11 +92,16 @@ export function entriesFtsDdl(contentless: boolean): string {
   );`;
 }
 
+/** Whether the linked SQLite is release 3.`minor` or later. */
+export function sqliteIsAtLeast(db: EntrySchemaInspectionDatabase, minor: number): boolean {
+  const version = (db.prepare("SELECT sqlite_version() AS version").get() as { version: string }).version;
+  const [major = 0, linked = 0] = version.split(".").map(Number);
+  return major > 3 || (major === 3 && linked >= minor);
+}
+
 /** Whether the linked SQLite's FTS5 supports `contentless_delete` (3.43.0+). */
 export function supportsContentlessDelete(db: EntrySchemaInspectionDatabase): boolean {
-  const version = (db.prepare("SELECT sqlite_version() AS version").get() as { version: string }).version;
-  const [major = 0, minor = 0] = version.split(".").map(Number);
-  return major > 3 || (major === 3 && minor >= 43);
+  return sqliteIsAtLeast(db, 43);
 }
 
 /** Minimal read-only statement surface shared by bun:sqlite and AKM's runtime-neutral handle. */

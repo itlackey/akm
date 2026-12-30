@@ -73,7 +73,7 @@ Vector search is an exact scan of `embeddings` (`src/storage/repositories/index-
 `key` TEXT PRIMARY KEY, `value` TEXT NOT NULL. Keys: `version`, `builtAt`,
 vectors were made under), `hasEmbeddings` (`"0"` or `"1"`), `semanticSearch` (what the
 last `akm index` found about semantic search; `akm doctor` reads it), `vacuumPending`,
-and `ftsTotalsStale` (set when a delete removed a row from `entries_fts`;
+and `ftsTotalsStale` (set when a SQLite before 3.54 removed a row from `entries_fts`;
 cleared when `akm index` rebuilds the FTS table).
 
 #### `entries`
@@ -102,9 +102,9 @@ Columns `entry_id` (UNINDEXED), `name`, `description`, `tags`, `hints`,
 instead, and readers handle both. All BM25 column weights are 1.0
 (`BM25_COLUMN_WEIGHTS`, `src/storage/repositories/index-fts-repository.ts`).
 
-A contentless FTS5 table cannot take a deleted row out of its BM25 totals.
-A delete that removes a row sets `index_meta.ftsTotalsStale`, and the next
-`akm index` rebuilds the table from `entries`.
+Before SQLite 3.54.0, FTS5 leaves a deleted row in the BM25 totals of a contentless
+table. Under one, a delete that removes a row sets `index_meta.ftsTotalsStale`, and the
+next `akm index`, under any SQLite, rebuilds the table from `entries`.
 
 #### `entry_fragments`
 
