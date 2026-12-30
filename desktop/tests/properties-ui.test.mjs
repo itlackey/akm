@@ -132,10 +132,7 @@ test("another adapter's bundle shows its properties, and a frontmatter that does
 const edit = (page, ref, bundle, folder, name) =>
   go(
     page,
-    `/library/edit?${new URLSearchParams({
-      ref,
-      returnTo: `/library/files?${new URLSearchParams({ bundle, path: folder, file: `${folder}/${name}`, ref, open: "1" })}`,
-    })}`,
+    `/library/files?${new URLSearchParams({ bundle, path: folder, file: `${folder}/${name}`, ref, open: "1", view: "edit" })}`,
   );
 const lessonPath = (app) => path.join(app.root, "personal/lessons/restore-order.md");
 
@@ -369,7 +366,7 @@ test("a frontmatter the form cannot express opens as text with akm's reason, and
   ).body.data.error;
   await go(
     page,
-    `/library/edit?${new URLSearchParams({ bundle: "personal", file: "lessons/broken.md", returnTo: "/library/files?bundle=personal&path=lessons" })}`,
+    `/library/files?${new URLSearchParams({ bundle: "personal", path: "lessons", file: "lessons/broken.md", open: "1", view: "edit" })}`,
   );
   const box = page.getByRole("textbox", { name: "Markdown, with its properties" });
   await expect(box).toHaveValue(/^---\ndescription: Broken\nwhen_to_use: \[unclosed/);

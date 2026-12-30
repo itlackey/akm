@@ -715,10 +715,10 @@ test("a folder, a file and an asset that are gone are each said once, with one w
   await expect(gone).toHaveCount(1);
   await gone.getByRole("link", { name: "Open knowledge", exact: true }).click();
   await expect(page.locator(".folder-table")).toBeVisible();
-  await go(page, `/library/edit?${new URLSearchParams({ ref: "personal//knowledge/not-there" })}`);
-  await expect(gone).toContainText("This asset no longer exists.");
-  await expect(gone).toHaveCount(1);
-  await expect(gone.getByRole("link")).toHaveText("Search the library");
+  await go(page, `/library/asset?${new URLSearchParams({ ref: "personal//knowledge/not-there", view: "edit" })}`);
+  await expect(page.locator(".document-text")).toHaveText(
+    /^\s*This asset no longer exists\. It may have been renamed or archived\.\s*Search the library\s*$/,
+  );
   assert.ok(await exists(app.documentPath));
 });
 
@@ -923,28 +923,22 @@ test("the editor has one status and leaves committing to the folder", async (t) 
   await expect(commitButton(page)).toBeVisible();
   await go(
     page,
-    `/library/edit?${new URLSearchParams({ ref: app.refs.document, returnTo: "/library/files?bundle=personal&path=knowledge" })}`,
+    `/library/files?${new URLSearchParams({ bundle: "personal", path: "knowledge", file: "knowledge/restore-laptop.md", ref: app.refs.document, open: "1", view: "edit" })}`,
   );
   await expect(page.locator(".markdown-editor")).toBeVisible();
   await expect(commitButton(page)).toHaveCount(0);
-  await expect(page.locator(".document-head")).toHaveText(/^\s*knowledge\s*restore-laptop\s*Knowledge in personal\s*$/);
-  await expect(page.locator(".editor-bar")).toHaveText(/^\s*Write\s*Markdown\s*Preview\s*Cancel\s*Save changes\s*$/);
+  await expect(page.locator(".document-head")).toHaveText(/^\s*restore-laptop\s*Knowledge in personal\s*$/);
+  await expect(page.locator(".editor-bar")).toHaveText(/^\s*Write\s*Markdown\s*Cancel\s*Save changes\s*$/);
 });
 
 test("an address that names only the asset opens its draft, and does not ask about leaving it", async (t) => {
   const { app, page } = await session(t);
-  const address = `/library/edit?${new URLSearchParams({ ref: app.refs.document })}`;
+  const address = `/library/asset?${new URLSearchParams({ ref: app.refs.document, view: "edit" })}`;
   const editor = documentEditor(page);
   await go(page, address);
   await expect(editor.body).toBeVisible();
   await editor.type("Kept draft");
-  // The folder is found last: the address changes when the draft is already back.
-  await page.route("**/api/asset?*", async (route) => {
-    await new Promise((done) => setTimeout(done, 1000));
-    await route.continue();
-  });
   await page.evaluate((to) => window.location.assign(to), address);
-  await expect(page).toHaveURL(/returnTo=/);
   await expect(editor.body).toContainText("Kept draft");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

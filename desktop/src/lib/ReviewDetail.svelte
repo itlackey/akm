@@ -90,7 +90,7 @@
   const assetHref = $derived(appHref(`/library/asset?${target}`));
   // The file of an env or secret is edited on its own page.
   const editHref = $derived(
-    ["env", "secret"].includes(proposal?.type ?? "") ? assetHref : appHref(`/library/edit?${target}`),
+    ["env", "secret"].includes(proposal?.type ?? "") ? assetHref : appHref(`/library/asset?${target}&view=edit`),
   );
   const outcome = $derived(
     ({ accepted: "Accepted", rejected: "Rejected", reverted: "Reverted" } as Record<string, string>)[

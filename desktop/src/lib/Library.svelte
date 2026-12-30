@@ -16,7 +16,6 @@
   import CommitDialog from "./CommitDialog.svelte";
   import CreateAsset from "./CreateAsset.svelte";
   import LibraryAsset from "./LibraryAsset.svelte";
-  import LibraryEditor from "./LibraryEditor.svelte";
   import LibraryFile from "./LibraryFile.svelte";
   import SensitiveAsset from "./SensitiveAsset.svelte";
   import SensitiveEditor from "./SensitiveEditor.svelte";
@@ -34,7 +33,7 @@
   import { showToast } from "./state/toasts.svelte";
   import { refreshBundles } from "./state/workspace.svelte";
   import { navigate } from "./navigation";
-  import { editedIn, editedName, ownPage, wayBack } from "./page-title";
+  import { ownPage, wayBack } from "./page-title";
   import { assetHref } from "./ui/lib.js";
   let {
     route = "/search",
@@ -57,7 +56,6 @@
   let error = $state<unknown>(null);
   let loadedAsset = $state<AssetRead | null>(null),
     locatedRef = $state(""),
-    localFileRevision = $state(0),
     mutationRevision = $state(0);
   let resolvingLocation = $state(false),
     locationController: AbortController;
@@ -72,9 +70,9 @@
   let missing = $state<string | null>(null);
   const defaultBundle = $derived(bundles.find((b) => b.default)?.name ?? "");
   const normalizedRoute = $derived(route.replace(/^#?\//, ""));
-  const editing = $derived(normalizedRoute === "edit");
+  const editing = $derived(query.get("view") === "edit");
   const newSensitive = $derived(normalizedRoute === "new-sensitive");
-  const inFiles = $derived(normalizedRoute === "files" || editing || newSensitive);
+  const inFiles = $derived(normalizedRoute === "files" || newSensitive);
   const ref = $derived(query.get("ref") ?? "");
   // `compare` is in the address while two assets are chosen: once and empty, then the first, then both.
   const compareRefs = $derived(query.getAll("compare").filter(Boolean));
@@ -88,10 +86,6 @@
   const filePath = $derived(fileQuery.get("path") ?? query.get("path") ?? "");
   const selectedFilePath = $derived(fileQuery.get("file") ?? "");
   const readingHref = $derived(ownPage(query.get("readingFrom") || fileQuery.get("readingFrom")));
-  /** The page outside Files that Edit was pressed on. */
-  const editedFrom = $derived(editing ? ownPage(query.get("readingFrom")) : "");
-  /** The editor is a page of its own, wherever Edit was pressed: a document and its properties need the room. */
-  const inFolders = $derived(inFiles && !editing);
   const reviewHref = $derived(ownPage(query.get("reviewFrom") || fileQuery.get("reviewFrom")));
   const back = $derived(wayBack({ pathname: "/library/" + normalizedRoute, searchParams: query }));
   const returnTo = $derived(
@@ -99,16 +93,7 @@
       ? filesHref({ bundle: fileBundle, path: filePath, file: selectedFilePath, ref, open: !!ref }, readingHref)
       : back.href || searchHref(resultContext(query)),
   );
-  const crumbs = $derived.by(() => {
-    if (editing && !editedFrom) {
-      const { label, href } = editedIn({ pathname: "", searchParams: query });
-      return [{ label, href: appHref(href) }];
-    }
-    if (!editedFrom) return [{ label: back.label, href: appHref(returnTo) }];
-    const from = new URL(editedFrom, location.origin);
-    const { label, href } = wayBack(from);
-    return [{ label, href: appHref(href || searchHref(resultContext(from.searchParams))) }];
-  });
+  const crumbs = $derived([{ label: back.label, href: appHref(returnTo) }]);
   const currentHref = $derived("/library/" + normalizedRoute + (query.size ? "?" + query : ""));
   const activeLocation = $derived(locatedRef === ref ? loadedAsset?.location : null);
   const folderHref = $derived(
@@ -117,33 +102,6 @@
           { bundle: activeLocation.bundle, path: activeLocation.parent, file: activeLocation.path },
           inFiles ? readingHref : currentHref,
         )
-      : "",
-  );
-  const sourceHref = $derived(
-    activeLocation
-      ? filesHref(
-          {
-            bundle: activeLocation.bundle,
-            path: activeLocation.parent,
-            file: activeLocation.path,
-            ref: loadedAsset?.durableRef || ref,
-            open: true,
-          },
-          inFiles ? readingHref : currentHref,
-        )
-      : inFiles
-        ? returnTo
-        : "",
-  );
-  const editHref = $derived(
-    sourceHref
-      ? "/library/edit?" +
-          new URLSearchParams({
-            ref: loadedAsset?.durableRef || ref,
-            returnTo: withReview(sourceHref),
-            // The page Edit is on, which Save and Close return to. In Files that is the file, which `returnTo` names.
-            ...(inFiles ? {} : { readingFrom: currentHref }),
-          })
       : "",
   );
   // The address decides what is shown. When it changes, the search, the open asset and the comparison are brought in
@@ -177,14 +135,11 @@
     lastRef = ref;
     error = null;
     if (inFiles) {
-      if (query.has("saved")) localFileRevision++;
-      if (editing && ref && !parseFilesHref(query.get("returnTo"))) void resolveLocation(true);
       // A link inside a document names only the asset: the folders open at its file.
-      else if (normalizedRoute === "files" && ref && !selectedFilePath) void resolveLocation(false);
-    } else if (normalizedRoute === "asset" && query.get("view") === "files") void resolveLocation(false);
+      if (normalizedRoute === "files" && ref && !selectedFilePath) void resolveLocation();
+    } else if (normalizedRoute === "asset" && query.get("view") === "files") void resolveLocation();
     else if (!inGaps && !ref && compareRefs.length < 2) {
       search.show(resultContext(query));
-      if (query.has("saved")) search.load();
     }
   }
   /** After a move akm lists the links that still name the old place; a failed read is said, never shown as none. */
@@ -197,7 +152,7 @@
       movedLinksError = `Could not check for links to the old place: ${(cause as Error).message}`;
     }
   }
-  async function resolveLocation(edit: boolean) {
+  async function resolveLocation() {
     locationController?.abort();
     locationController = new AbortController();
     const signal = locationController.signal;
@@ -209,7 +164,7 @@
       loadedAsset = read;
       locatedRef = ref;
       if (!read.location) {
-        if (!edit) error = "This asset is not in a folder on this computer, so Files cannot show it.";
+        error = "This asset is not in a folder on this computer, so Files cannot show it.";
         return;
       }
       const location = read.location;
@@ -227,21 +182,9 @@
       else if (origin?.startsWith("/library/search") || origin?.startsWith("/library/asset"))
         destination.set("readingFrom", origin);
       else if (readingHref) destination.set("readingFrom", readingHref);
-      const href = "/library/files?" + destination;
-      await navigate(
-        edit
-          ? "/library/edit?" +
-              new URLSearchParams({
-                ref,
-                returnTo: href,
-                ...(origin?.startsWith("/library/search") ? { readingFrom: origin } : {}),
-              })
-          : href,
-        true,
-      );
+      await navigate("/library/files?" + destination, true);
     } catch (cause) {
-      // The editor opens without a folder too, and says itself what it could not read.
-      if (!signal.aborted && !edit) error = cause;
+      if (!signal.aborted) error = cause;
     } finally {
       if (!signal.aborted) resolvingLocation = false;
     }
@@ -277,21 +220,8 @@
   }
   /** A file was made: it opens in the editor, and Back returns to its folder. */
   function openCreated(created: { bundle: string; folder: string; file: string; ref: string | null }) {
-    return navigate(
-      "/library/edit?" +
-        new URLSearchParams({
-          ...(created.ref ? { ref: created.ref } : { bundle: created.bundle, file: created.file }),
-          returnTo: filesHref(
-            {
-              bundle: created.bundle,
-              path: created.folder,
-              file: created.file,
-              ...(created.ref ? { ref: created.ref, open: true } : { open: true }),
-            },
-            readingHref,
-          ),
-        }),
-    );
+    const { bundle, folder, file, ref } = created;
+    return navigate(`${filesHref({ bundle, path: folder, file, ref: ref ?? "", open: true }, readingHref)}&view=edit`);
   }
   const pageHeading = () => document.querySelector<HTMLElement>("main :is(h1, h2)[tabindex]");
   /** Lists what a commit would take, from the message that a file was saved. */
@@ -306,51 +236,23 @@
       showToast({ kind: "error", title: "Git could not be read", detail: explain(cause).message });
     }
   }
-  async function savedAsset(savedRef: string, unchanged: boolean, saved?: { bundle: string; file: string }) {
-    const owner = saved?.bundle ?? fileBundle,
-      git = bundles.find((entry) => entry.name === owner)?.git;
+  /** A file was saved. One that became an asset, or that akm no longer reads as the asset it was, opens as what it is now. */
+  function savedFile(at: { bundle: string; file: string }, unchanged: boolean, found: string | null) {
+    const git = bundles.find((entry) => entry.name === at.bundle)?.git;
     showToast(
       unchanged
         ? { kind: "info", title: "No changes to save" }
         : {
             title: "Changes saved",
-            ...(git && !git.error ? { action: { label: "Commit…", run: () => askToCommit(owner) } } : {}),
+            ...(git && !git.error ? { action: { label: "Commit…", run: () => askToCommit(at.bundle) } } : {}),
           },
     );
-    // Each of these takes the editor's place, so that Back does not open it again.
-    if (query.get("file")) {
-      const params = new URLSearchParams((query.get("returnTo") ?? "").split("?")[1]);
-      params.set("saved", unchanged ? "unchanged" : "1");
-      await navigate("/library/files?" + params, true);
-      return;
-    }
-    // The saved file opens where it is. When akm indexes it as an asset it opens as that asset; a file akm could not
-    // read as one (it dropped out of the index) opens as a file, which says why.
-    let href: string;
-    if (saved) {
-      const folder = parentPath(saved.file);
-      const entry = (await libraryRead("/bundles/files", { bundle: saved.bundle, path: folder })).entries.find(
-        (listed) => listed.path === saved.file,
+    changed();
+    if (found !== (ref ? (loadedAsset?.durableRef ?? ref) : null))
+      void navigate(
+        withReview(filesHref({ ...at, path: parentPath(at.file), ref: found ?? "", open: true }, readingHref)),
+        true,
       );
-      if (editedFrom && entry?.assets.length === 1) {
-        search.refresh();
-        await navigate(editedFrom, true);
-        return;
-      }
-      href = filesHref(
-        {
-          bundle: saved.bundle,
-          path: folder,
-          file: saved.file,
-          ...(entry?.assets.length === 1 ? { ref: entry.assets[0].ref } : {}),
-          open: true,
-        },
-        readingHref,
-      );
-    } else href = filesHref({ bundle: fileBundle, path: filePath, ref: savedRef, open: true }, readingHref);
-    const params = new URLSearchParams(href.split("?")[1]);
-    params.set("saved", unchanged ? "unchanged" : "1");
-    await navigate(withReview("/library/files?" + params), true);
   }
   async function savedSensitive(saved: { bundle: string; file: string; ref: string; warnings: string[] }) {
     showToast({ title: `${saved.file.split("/").at(-1)} created` });
@@ -393,31 +295,17 @@
       />{/key}{/if}
 </div>
 
-{#snippet editor()}
-  <!-- Until the address names the file's folder: an editor with a restored draft would ask about leaving it. -->
-  {#if resolvingLocation}<Loading label="Opening the editor…" />
-  {:else}{#key normalizedRoute + ":" + ref + ":" + query.get("file")}<LibraryEditor
-        {ref}
-        file={!ref && query.get("file") ? { bundle: fileBundle, path: query.get("file")! } : undefined}
-        returnTo={withReview(returnTo)}
-        cancelHref={editedFrom || (query.get("file") && ownPage(query.get("returnTo"))) || withReview(returnTo)}
-        {readingHref}
-        {crumbs}
-        name={editedName({ pathname: "", searchParams: query })}
-        onSaved={savedAsset}
-      />{/key}{/if}
-{/snippet}
-
-{#if inFolders}
+{#if inFiles}
   <LibraryFiles
     {bundles}
     viewState={filesViewState}
     bundleName={fileBundle}
     path={filePath}
     file={selectedFilePath}
-    writing={newSensitive}
+    writing={newSensitive || editing}
+    documentOnly={editing}
     documentOpen={newSensitive || !!ref || fileQuery.get("open") === "1"}
-    revision={bundleRevision + localFileRevision + mutationRevision}
+    revision={bundleRevision + mutationRevision}
     onNavigate={navigateFiles}
     onSearch={(name) => navigate(searchHref(new URLSearchParams({ bundle: name })))}
     onCreated={openCreated}
@@ -430,7 +318,7 @@
     }}
   >
     {#snippet actions()}<div class="files-actions">
-        {#if reviewHref}<a href={appHref(reviewHref)}>Back to review</a>{:else if readingHref && !editing}<a
+        {#if reviewHref}<a href={appHref(reviewHref)}>Back to review</a>{:else if readingHref}<a
             href={appHref(readingHref)}>Back to the asset</a
           >{/if}
       </div>{/snippet}
@@ -448,20 +336,19 @@
               onSaved={savedSensitive}
               onCancel={() => navigate(ownPage(query.get("returnTo")) || "/library/files")}
             />{/key}
-        {:else if editing}{@render editor()}
         {:else if ref}
-          {#key bundleRevision + ":" + localFileRevision}<LibraryAsset
+          {#key bundleRevision}<LibraryAsset
               {ref}
               returnTo={withReview(filesHref({ bundle: fileBundle, path: filePath }, readingHref))}
               {bundles}
               mode="files"
               filesHref={folderHref}
-              {editHref}
               {readingHref}
               onLoaded={receiveAsset}
               onCompare={(chosen) => compare([chosen])}
               onComparePair={compare}
               onChanged={changed}
+              onSaved={savedFile}
             />{/key}
         {:else if selectedFile?.protected}
           {#key fileBundle + ":" + selectedFilePath}<SensitiveAsset
@@ -497,10 +384,10 @@
               </li>{/each}
           </ul>
         {:else if selectedFile}
-          {#key fileBundle + ":" + selectedFilePath + ":" + localFileRevision}<LibraryFile
+          {#key fileBundle + ":" + selectedFilePath}<LibraryFile
               bundle={fileBundle}
               file={selectedFilePath}
-              returnTo={currentHref}
+              onSaved={savedFile}
             />{/key}
         {:else}
           <!-- Without the file its folder is the place to go on, and without that one the bundle. -->
@@ -516,7 +403,7 @@
   </LibraryFiles>
 {:else if normalizedRoute === "asset" && query.get("view") === "files"}
   {#if resolvingLocation}<Loading label="Opening the asset’s folder…" />{/if}
-{:else if ref || editing}
+{:else if ref}
   <Beside
     label="Search results"
     wide
@@ -531,22 +418,20 @@
       : []}
   >
     <section class="inspector" aria-label="Asset workspace">
-      {#if editing}{@render editor()}{:else}
-        <LibraryAsset
-          {ref}
-          {returnTo}
-          {crumbs}
-          {bundles}
-          mode="search"
-          filesHref={folderHref}
-          {editHref}
-          onLoaded={receiveAsset}
-          onCompare={(chosen) => compare([chosen])}
-          onComparePair={compare}
-          onChanged={changed}
-          match={search.hits?.find((hit) => matchesAssetRef(hit, ref, defaultBundle)) ?? null}
-        />
-      {/if}
+      <LibraryAsset
+        {ref}
+        {returnTo}
+        {crumbs}
+        {bundles}
+        mode="search"
+        filesHref={folderHref}
+        onLoaded={receiveAsset}
+        onCompare={(chosen) => compare([chosen])}
+        onComparePair={compare}
+        onChanged={changed}
+        onSaved={savedFile}
+        match={search.hits?.find((hit) => matchesAssetRef(hit, ref, defaultBundle)) ?? null}
+      />
     </section>
   </Beside>
 {:else if compareRefs.length > 1}

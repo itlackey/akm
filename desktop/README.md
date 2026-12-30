@@ -493,12 +493,13 @@ Markdown is edited in [aragonite](https://github.com/voithos-labs/aragonite).
 code, Mermaid diagrams, alerts, footnotes and `<details>`. Type `/` for blocks,
 select text to format it, drag a block by its handle, and press Ctrl/⌘+F to find
 and replace. Tab goes on to the next block or control; in a list and in code it
-indents, and Escape, then Tab, leaves the text. **Markdown** is the same editor with the marks showing. An edit
+indents, and Escape, then Tab, leaves the text. **Markdown** is the whole
+file as text, its properties included. An edit
 changes only the lines it touches; the rest of the file, the frontmatter included,
-stays as written. Images are not loaded: their alt text is shown. Saving and closing
-return to the page you pressed Edit on.
-**Preview** is the reading page's own renderer. It supports a safe Markdown subset,
-so diagrams, footnotes and `<details>` show there as source.
+stays as written. Images are not loaded: their alt text is shown. **Edit**
+opens the document where you read it, and saving or closing shows it again. The
+reading page supports a safe Markdown subset, so diagrams, footnotes and
+`<details>` show there as source.
 
 Local source history depends on the bundle's Git history. Existing native
 authentication, model configuration, hooks and task execution remain AKM/CLI

@@ -174,7 +174,7 @@
     & > :global(*) {
       margin: 0;
     }
-    & h1 {
+    & :is(h1, h2) {
       min-block-size: 0;
       font-size: var(--text-s);
       letter-spacing: normal;

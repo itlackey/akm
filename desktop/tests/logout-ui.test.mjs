@@ -114,7 +114,7 @@ test("a session that ends while something is not saved is said once, and Log in 
     await page.getByLabel("Access secret").fill(server.secret);
     await page.getByRole("button", { name: "Log in" }).click();
   };
-  await open(page, server, `/library/edit?${new URLSearchParams({ ref: server.refs.document })}`);
+  await open(page, server, `/library/asset?${new URLSearchParams({ ref: server.refs.document, view: "edit" })}`);
   const editor = documentEditor(page);
   await editor.type("Written before the session ended.");
   await page.waitForLoadState("networkidle");

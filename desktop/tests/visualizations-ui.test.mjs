@@ -726,18 +726,19 @@ test("visualizations survive late responses, a changed library and a narrow wind
 
   await t.test("The editor: the page is what scrolls, and its lines are as long as the reader's", async () => {
     const { page } = await fresh();
-    await open(page, server, `/library/edit?${new URLSearchParams({ ref: server.refs.document })}`);
+    await open(page, server, `/library/asset?${new URLSearchParams({ ref: server.refs.document, view: "edit" })}`);
     const editor = documentEditor(page);
     const long = Array.from({ length: 150 }, (_, n) => `Line ${n} of a long note`).join("\n");
     await editor.paste(long);
     assert.deepEqual(await innerScrollers(page, ".document-editor"), []);
     await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeInViewport();
     const { width } = await editor.body.locator(".block-host").first().boundingBox();
-    await page.getByRole("tab", { name: "Preview", exact: true }).click();
-    assert.equal((await page.locator("#editor-preview .md > *").first().boundingBox()).width, width);
     // As text the box is as high as its text.
     await (await editor.asText()).fill(long);
     assert.deepEqual(await innerScrollers(page, ".document-editor"), []);
+    await go(page, `/library/asset?${new URLSearchParams({ ref: server.refs.document })}`);
+    await page.getByRole("button", { name: "Leave and keep draft", exact: true }).click();
+    assert.equal((await page.locator(".document-body .md > *").first().boundingBox()).width, width);
     await page.close();
   });
 

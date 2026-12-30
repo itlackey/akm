@@ -155,7 +155,7 @@ test("every view has a document title of its own, most specific part first", () 
   );
   assert.equal(title("/library/search?compare=a%2F%2Fx&compare=b%2F%2Fy"), "Compare assets · Library · AKM Desktop");
   assert.equal(
-    title("/library/edit?ref=personal%2F%2Fknowledge%2Frestore-laptop"),
+    title("/library/asset?ref=personal%2F%2Fknowledge%2Frestore-laptop&view=edit"),
     "Edit Restore laptop · Library · AKM Desktop",
   );
   assert.equal(title("/library/new-sensitive?kind=secret"), "New secret · Library · AKM Desktop");
@@ -182,7 +182,7 @@ test("every view has a document title of its own, most specific part first", () 
   assert.equal(title("/review/8f0c", "Restore a laptop"), "Restore a laptop · Review · AKM Desktop");
   assert.equal(title("/activity/run?workflow=w1", "Release"), "Release · Activity · AKM Desktop");
   assert.equal(
-    title("/library/edit?ref=personal%2F%2Fknowledge%2Frestore-laptop", "Restore a laptop"),
+    title("/library/asset?ref=personal%2F%2Fknowledge%2Frestore-laptop&view=edit", "Restore a laptop"),
     "Edit Restore a laptop · Library · AKM Desktop",
   );
   assert.equal(title("/review", "Restore a laptop"), "Waiting · Review · AKM Desktop");
@@ -194,10 +194,10 @@ test("the header that stands before a page is there names its section and open t
   assert.deepEqual(head("/"), { title: "Home", titleHidden: true });
   assert.deepEqual(head("/setup"), { title: "Set up akm" });
   assert.deepEqual(head("/projects"), { title: "Projects" });
-  assert.deepEqual(head("/library/edit?ref=a%2F%2Fnotes%2Fx"), {
+  assert.deepEqual(head("/library/asset?ref=a%2F%2Fnotes%2Fx&view=edit"), {
     title: "x",
     compact: true,
-    crumbs: [{ label: "notes", href: "/library/files?bundle=a&path=notes" }],
+    crumbs: [{ label: "Search", href: "/library/search" }],
   });
   assert.deepEqual(tab("/library/map"), ["Library", "Map"]);
   assert.deepEqual(tab("/library/search?q=restore"), ["Library", "Search"]);

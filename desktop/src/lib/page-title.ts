@@ -7,7 +7,6 @@
 
 import { appHref } from "./client.ts";
 import { nameTitle } from "./format.ts";
-import { filesHref, parseFilesHref } from "./library-files-model.ts";
 
 const sections: Record<string, string> = {
   "": "Home",
@@ -63,7 +62,7 @@ function tabPath({ pathname, searchParams }: Address): string {
   const [section = "", first = ""] = pathname.split("/").slice(1);
   if (section === "review") return `/review?status=${searchParams.get("status")}`;
   if (section === "activity" && first === "run") return "/activity/runs";
-  return `/${section}/${["edit", "new-sensitive"].includes(first) ? "files" : first}`;
+  return `/${section}/${first === "new-sensitive" ? "files" : first}`;
 }
 
 /** `address` when it is a page of this application, else "": what an address says to go back to can be written by anyone. */
@@ -87,18 +86,6 @@ export function wayBack({ pathname, searchParams }: Address): { label: string; h
   return { label: from.pathname === "/library/search" ? "Search results" : "Search", href: "" };
 }
 
-/** The folder of what is edited: the way back from an editor that was opened in Files. */
-export function editedIn({ searchParams }: Address): { label: string; href: string } {
-  const files = parseFilesHref(ownPage(searchParams.get("returnTo")));
-  const [bundle, place = ""] = (searchParams.get("ref") ?? "").split("//");
-  const path = files?.get("path") ?? (searchParams.get("file") ?? place).split("/").slice(0, -1).join("/");
-  const name = files?.get("bundle") || searchParams.get("bundle") || bundle;
-  return { label: path.split("/").at(-1) || name, href: filesHref({ bundle: name, path }) };
-}
-/** What the editor calls the file: its name, or the last part of the asset's ref, which is known before it is read. */
-export const editedName = ({ searchParams }: Address) =>
-  fileName(searchParams.get("ref") || searchParams.get("file") || "");
-
 /** The views of an asset that are not its text. */
 const assetViews: Record<string, string> = {
   related: "Related",
@@ -107,8 +94,10 @@ const assetViews: Record<string, string> = {
   details: "Details",
   change: "Correct a mistake",
 };
-const assetTitle = (name: string, view: string) => (assetViews[view] ? `${assetViews[view]}, ${name}` : name);
-const fileName = (path: string) => path.split("/").at(-1) ?? "";
+const assetTitle = (name: string, view: string) =>
+  view === "edit" ? `Edit ${name}` : assetViews[view] ? `${assetViews[view]}, ${name}` : name;
+/** What the editor calls a file: its name, or the last part of an asset's ref. Its text gives its title. */
+export const fileName = (path: string) => path.split("/").at(-1) ?? "";
 
 /**
  * The name of the view an address shows inside its section; "" where the section is the whole page. `opened` is the name
@@ -121,10 +110,9 @@ export function viewTitle(url: Address, opened = ""): string {
   const asset = opened || nameTitle(ref);
   if (section === "library") {
     if (query.getAll("compare").length === 2) return "Compare assets";
-    if (first === "edit") return `Edit ${ref ? asset : fileName(query.get("file") ?? "")}`.trim();
     if (first === "new-sensitive") return query.get("kind") === "secret" ? "New secret" : "New environment file";
     const view = query.get("view") ?? "";
-    if (first === "files") return ref ? assetTitle(asset, view) : fileName(query.get("file") ?? "") || "Files";
+    if (first === "files") return assetTitle(ref ? asset : fileName(query.get("file") ?? ""), view) || "Files";
     if (first === "map") return "Map";
     if (ref) return assetTitle(asset, view);
     if (query.get("tab") === "misses") return "Searches with no results";
@@ -166,14 +154,15 @@ export function pageHead(url: Address): {
   const back = (label: string, path: string) => ({ title: viewTitle(url), crumbs: [{ label, href: appHref(path) }] });
   if (section === "setup") return { title: "Set up akm" };
   if (!section) return { title: "Home", titleHidden: true };
-  if (section === "library" && first === "edit") {
-    const read = ownPage(url.searchParams.get("readingFrom"));
-    const { label, href } = read ? wayBack(new URL(read, "http://akm")) : editedIn(url);
-    return { title: editedName(url), compact: true, crumbs: [{ label, href: appHref(href || "/library/search") }] };
-  }
   const head = sectionHead(section, tabPath(url));
   if (section === "library" && head.current === "Search" && viewTitle(url) !== "Search")
-    return back(url.searchParams.has("tab") ? "Search" : wayBack(url).label, wayBack(url).href || "/library/search");
+    return {
+      ...back(url.searchParams.has("tab") ? "Search" : wayBack(url).label, wayBack(url).href || "/library/search"),
+      ...(url.searchParams.get("view") === "edit" && {
+        title: fileName(url.searchParams.get("ref") ?? ""),
+        compact: true,
+      }),
+    };
   if (section === "activity" && first === "run") return back("Runs", "/activity/runs");
   return head;
 }

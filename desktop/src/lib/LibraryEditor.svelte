@@ -5,77 +5,67 @@
 -->
 
 <script lang="ts">
-  import { onMount, onDestroy, tick } from "svelte";
+  import { onMount, onDestroy, tick, untrack } from "svelte";
+  import type { Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { apiPost, ApiError, appHref, saveContent } from "./client";
-  import { documentTitle, libraryRead } from "./library-model";
-  import { parseFilesHref } from "./library-files-model";
+  import { apiPost, ApiError, type PostResult, saveContent } from "./client";
+  import { libraryRead } from "./library-model";
   import { clearDraft, draftKey, readDraft, setUnsaved, storeDraft } from "./drafts";
   import type { FrontmatterRead, PropertyChange, Source, TextCheck } from "./types";
   import PropertiesForm from "./PropertiesForm.svelte";
-  import Markdown from "./Markdown.svelte";
   import Diff from "./Diff.svelte";
   import { plural } from "./format";
   import { explain } from "./messages";
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
-  import AssetHeader from "./ui/AssetHeader.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
-  import { navigate } from "./navigation";
-  import { nameOpened, workspace } from "./state/workspace.svelte";
+  import { workspace } from "./state/workspace.svelte";
   let {
     ref = "",
-    file = undefined,
-    returnTo = "/library/search",
-    cancelHref = "",
-    readingHref = "",
-    crumbs,
-    name,
-    onSaved = undefined,
+    opened,
+    front,
+    href,
+    header,
+    onSaved,
   }: {
+    /** The asset's ref; left out for a file that is not an asset. */
     ref?: string;
-    file?: { bundle: string; path: string };
-    returnTo?: string;
-    cancelHref?: string;
-    readingHref?: string;
-    name: string;
-    /** The way back. */
-    crumbs: { label: string; href: string }[];
-    onSaved?: (ref: string, unchanged: boolean, saved?: { bundle: string; file: string }) => void | Promise<void>;
+    /** The file as the page has read it, and akm's reading of its properties. */
+    opened: Source;
+    front: FrontmatterRead | null;
+    /** The page, to read. */
+    href: string;
+    header: Snippet;
+    /** The file was written. The page reads it again, and shows it unless akm has a remark on it. */
+    onSaved: (saved: PostResult<"/desktop/file/save">) => Promise<void>;
   } = $props();
   /** `live`: the properties as fields and the document as it reads. `source`: the whole file as text. */
-  type View = "live" | "source" | "preview";
-  let source = $state<Source | null>(null),
+  type View = "live" | "source";
+  let source = $state<Source>(untrack(() => opened)),
     latest = $state<Source | null>(null),
-    draft = $state(""),
+    draft = $state(untrack(() => opened.content.replace(/\r\n?/g, "\n"))),
     failure = $state<unknown>(null),
     // akm's remarks on a save that went through.
     remarks = $state(""),
     busy = $state(false),
     loaded = $state(false),
-    chosen = $state<View>("live"),
-    /** The view that is written in, also while Preview is open. */
-    writing = $state<Exclude<View, "preview">>("live");
+    writing = $state<View>("live");
   const tabs = $state<Partial<Record<View, HTMLButtonElement>>>({});
-  let controller = new AbortController();
   let alive = true;
   let recovered = $state(false),
     retained = $state(false),
     // Blank lines between the properties and the text. They are kept, and are not a line of the document.
     lead = $state(0),
-    // akm's list of what the links in the saved text open, for Preview.
-    links = $state<Record<string, string>>({}),
     discarding = $state(false),
     comparing = $state(false);
-  let initialDraft = "";
-  let editorHeading = $state<HTMLElement>(),
+  let root = $state<HTMLDivElement>(),
     messages = $state<HTMLDivElement>();
   let textarea = $state<HTMLTextAreaElement>();
   // Loaded when a document opens for editing: it is larger than the rest of the Library.
   let MarkdownEditor = $state.raw<typeof import("./MarkdownEditor.svelte").default>();
   // akm's reading of the frontmatter (the form) and its check of the text that would be saved (the findings).
-  let properties = $state<FrontmatterRead | null>(null),
+  let properties = $state<FrontmatterRead | null>(untrack(() => front)),
     propertiesFailure = $state<unknown>(null),
     check = $state<TextCheck | null>(null),
     checkFailure = $state<unknown>(null),
@@ -88,15 +78,13 @@
     applyTimer: ReturnType<typeof setTimeout> | undefined,
     discards = $state(0),
     // The text `properties` was read from, and the check is of.
-    readFrom = "";
-  const sourceParams = $derived<Record<string, string>>(file ? { bundle: file.bundle, file: file.path } : { ref });
+    readFrom = untrack(() => draft);
+  const sourceParams = $derived<Record<string, string>>(
+    ref ? { ref } : { bundle: source.bundle ?? "", file: source.file ?? "" },
+  );
   // akm says whether this is a Markdown file (`documents.frontmatter`).
   const markdown = $derived(properties?.markdown === true);
-  const documentHref = $derived(
-    "/library/asset?ref=" + encodeURIComponent(ref) + "&returnTo=" + encodeURIComponent(returnTo),
-  );
-  const backHref = $derived(cancelHref || (returnTo.startsWith("/library/files") ? returnTo : documentHref));
-  const where = $derived(source?.bundle && source.file ? { bundle: source.bundle, path: source.file } : null);
+  const where = $derived(source.bundle && source.file ? { bundle: source.bundle, path: source.file } : null);
   // The form edits the frontmatter through akm and the Markdown editor holds the body. As text, the whole file is in one
   // plain box, as is a file that is not Markdown or whose properties akm cannot read.
   const readable = $derived(markdown && !!properties && !properties.error);
@@ -105,12 +93,7 @@
   // The Markdown editor stays, unseen, with the text it had while the file is open as text: it keeps its undo that way.
   let written: string | null = null;
   const body = $derived(formMode ? (written = draft.slice(bodyStart)) : written);
-  const views = $derived<{ id: View; label: string }[]>([
-    ...(markdown ? [{ id: "live" as const, label: "Write" }] : []),
-    { id: "source", label: markdown ? "Markdown" : "Source" },
-    { id: "preview", label: "Preview" },
-  ]);
-  const view = $derived(chosen === "live" && !formMode ? "source" : chosen);
+  const view = $derived<View>(formMode ? "live" : "source");
   // The date is akm's to write (`akm lint --fix` adds it), so the form does not ask for it and nobody has to solve this here.
   const findings = $derived(
     [...(check?.findings ?? []), ...(check?.warnings ?? [])].filter((finding) => finding.issue !== "missing-updated"),
@@ -125,56 +108,33 @@
   const theme = $derived(
     workspace.theme === "dark" || (workspace.theme !== "light" && systemDark.current) ? "dark" : "light",
   );
-  const key = () => draftKey({ file, ref });
-  nameOpened(() => (source && !file ? documentTitle({ ref, content: source.content }) : ""));
+  const key = () => draftKey(ref ? { ref } : { file: { bundle: source.bundle ?? "", path: source.file ?? "" } });
   function persist() {
     retained = true;
     setUnsaved(true);
-    storeDraft(key(), { draft, baseRevision: source?.revision, baseContent: source?.content });
+    storeDraft(key(), { draft, baseRevision: source.revision, baseContent: source.content });
   }
   async function initialize() {
-    busy = true;
-    failure = null;
     setUnsaved(false);
-    try {
-      const opening = libraryRead("/desktop/document", sourceParams, controller.signal);
-      const code = import("./MarkdownEditor.svelte");
-      const read = await opening;
-      if (!read.file) throw new ApiError(read.fileError?.message ?? "", read.fileError?.code);
-      source = read.file;
-      links = (read.asset && !read.asset.redacted && read.asset.links) || {};
-      draft = source.content.replace(/\r\n?/g, "\n");
-      initialDraft = draft;
-      const stored = readDraft(key());
-      if (stored) {
-        if (typeof stored.draft === "string") {
-          retained = true;
-          draft = stored.draft;
-          if (source && typeof stored.baseRevision === "string" && stored.baseRevision !== source.revision) {
-            latest = source;
-            source = {
-              ...source,
-              revision: stored.baseRevision,
-              content: typeof stored.baseContent === "string" ? stored.baseContent : source.content,
-            };
-          }
-          setUnsaved(true);
-        }
+    const code = import("./MarkdownEditor.svelte");
+    const stored = readDraft(key());
+    if (typeof stored?.draft === "string") {
+      retained = recovered = true;
+      draft = stored.draft;
+      if (typeof stored.baseRevision === "string" && stored.baseRevision !== source.revision) {
+        latest = source;
+        source = { ...source, revision: stored.baseRevision, content: stored.baseContent ?? source.content };
       }
+      setUnsaved(true);
       // akm's reading of the text is known before the editor opens, so what the box holds never changes under the person.
       await analyze();
-      countLead();
+    } else void analyze();
+    countLead();
+    try {
       ({ default: MarkdownEditor } = await code);
-      // Together: the editor may put the caret in its text as it opens.
       loaded = true;
-      busy = false;
-      recovered = retained;
-      await tick();
-      if (matchMedia("(width < 48rem)").matches) editorHeading?.focus();
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") failure = e;
-    } finally {
-      busy = false;
+    } catch (cause) {
+      failure = cause;
     }
   }
   async function save(reviewed = false, anyway = false) {
@@ -223,27 +183,8 @@
       setUnsaved(false);
       retained = false;
       recovered = false;
-      if (Array.isArray(result.warnings) && result.warnings.length) {
-        remarks = result.warnings.join(" ");
-        return;
-      }
-      const savedRef = result.ref ?? ref;
-      const savedBundle = result.bundle ?? where?.bundle,
-        savedFile = result.file ?? where?.path;
-      if (onSaved)
-        await onSaved(
-          savedRef,
-          !!result.unchanged,
-          savedBundle && savedFile ? { bundle: savedBundle, file: savedFile } : undefined,
-        );
-      else {
-        const params = new URLSearchParams(returnTo.startsWith("/library/files") ? (returnTo.split("?")[1] ?? "") : "");
-        params.set("ref", savedRef);
-        params.set("open", "1");
-        params.set("saved", result.unchanged ? "unchanged" : "1");
-        if (readingHref) params.set("readingFrom", readingHref);
-        await navigate(`/library/files?${params}`);
-      }
+      remarks = (result.warnings ?? []).join(" ");
+      await onSaved(result);
     } catch (e) {
       if (writeCompleted) remarks = `The saved file could not open. ${(e as Error).message}`;
       else if (e instanceof ApiError && e.code === "ASSET_CONTENT_CHANGED") {
@@ -277,7 +218,7 @@
       latest = null;
     }
     // The text and akm's reading of it change together: where the body starts in one is wrong for the other.
-    const content = source?.content.replace(/\r\n?/g, "\n") ?? initialDraft;
+    const content = source.content.replace(/\r\n?/g, "\n");
     const front = where && (await apiPost("/documents/frontmatter", { ...where, content }).catch(() => null));
     draft = content;
     properties = front;
@@ -290,17 +231,15 @@
     // The page behind an open dialog cannot take focus.
     discarding = false;
     await tick();
-    editorHeading?.focus();
+    root?.querySelector<HTMLElement>(".page-header [tabindex]")?.focus();
   }
   async function tabKey(event: KeyboardEvent) {
-    const at = views.findIndex((entry) => entry.id === view),
-      last = views.length - 1;
-    const to = { ArrowLeft: Math.max(0, at - 1), ArrowRight: Math.min(last, at + 1), Home: 0, End: last }[event.key];
-    if (to === undefined) return;
+    const to = ({ ArrowLeft: "live", Home: "live", ArrowRight: "source", End: "source" } as const)[event.key as "Home"];
+    if (!to) return;
     event.preventDefault();
     // The editor brings a caret it had back when its mode changes, which would take the focus from the tabs.
     getSelection()?.removeAllRanges();
-    await openView(views[to].id);
+    await openView(to);
     tabs[view]?.focus();
   }
   function countLead() {
@@ -315,7 +254,7 @@
     const [front, checked] = await Promise.allSettled([
       // The first reading came with the file.
       properties && content === readFrom ? properties : apiPost("/documents/frontmatter", { ...where, content }),
-      apiPost("/documents/check", { ...where, content: toSave(source!) }),
+      apiPost("/documents/check", { ...where, content: toSave(source) }),
     ]);
     if (run !== analysisRun || !alive) return;
     // A reading that failed leaves the last one, which still says where the body starts.
@@ -323,10 +262,7 @@
       properties = front.value;
       readFrom = content;
       // As text until the person goes back to Write, so that the box never changes under the cursor.
-      if (properties.error && writing === "live") {
-        writing = "source";
-        if (chosen === "live") chosen = "source";
-      }
+      if (properties.error) writing = "source";
     }
     propertiesFailure = front.status === "rejected" ? front.reason : null;
     check = checked.status === "fulfilled" ? checked.value : null;
@@ -380,8 +316,7 @@
       // akm refused what was typed into a property, and says so.
       if (pending.size) return;
     }
-    chosen = next;
-    if (next !== "preview") writing = next;
+    writing = next;
     await tick();
   }
   async function asText() {
@@ -418,38 +353,26 @@
   onDestroy(() => {
     alive = false;
     clearTimeout(applyTimer);
-    controller.abort();
   });
 </script>
-
-<!-- An asset that is gone has nothing to read: its message names the search instead. -->
-{#snippet toRead()}<a class="btn btn-secondary" href={appHref(ref ? documentHref : backHref)}>Open to read</a>{/snippet}
 
 {#snippet line(at: number | null | undefined)}{#if at}<button type="button" class="btn-link" onclick={() => jumpTo(at)}
       >Line {at}</button
     >{/if}{/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -- the fields inside take the focus; this only hears Ctrl+S. -->
-<div class="document-page document-editor" onkeydown={editorKey}>
+<div class="document-page document-editor" bind:this={root} onkeydown={editorKey}>
   <div class={["document-columns", { "with-rail": hasRail, fills: !markdown }]}>
     <div class="document-head">
-      <AssetHeader
-        title={name}
-        type={properties?.type ?? (loaded ? "file" : null)}
-        bundle={source?.bundle ?? file?.bundle ?? ref.split("//")[0]}
-        {crumbs}
-        compact
-        bind:heading={editorHeading}
-      />
+      {@render header()}
       <div class="messages" tabindex="-1" bind:this={messages}>
         {#if failure}<ErrorBlock
             title={!loaded
-              ? "This file could not open for editing"
+              ? "The editor could not open"
               : pending.size
                 ? "This property could not be set. The draft is kept."
                 : "Your changes were not saved. The draft is kept."}
             error={failure}
-            children={loaded || explain(failure).href ? undefined : toRead}
           />{/if}
         {#if remarks}<div role="alert">
             <Notice tone="warn" title="Saved, with a warning"><p>{remarks}</p></Notice>
@@ -492,12 +415,19 @@
         </p>{/if}
     </div>
     <div class="editor-bar" data-bottom-bar={phone.current ? "" : undefined}>
-      {#if loaded}<div class="segmented" role="tablist" tabindex="-1" aria-label="Editor view" onkeydown={tabKey}>
-          {#each views as entry (entry.id)}{@const refused = entry.id === "live" && !!properties?.error}<button
+      {#if loaded && markdown}<div
+          class="segmented"
+          role="tablist"
+          tabindex="-1"
+          aria-label="Editor view"
+          onkeydown={tabKey}
+        >
+          {#each [{ id: "live", label: "Write" }, { id: "source", label: "Markdown" }] as const as entry (entry.id)}{@const refused =
+              entry.id === "live" && !!properties?.error}<button
               type="button"
               role="tab"
               id="editor-{entry.id}-tab"
-              aria-controls={entry.id === "preview" ? "editor-preview" : "editor-write"}
+              aria-controls="editor-write"
               aria-selected={view === entry.id}
               aria-disabled={refused ? "true" : undefined}
               aria-describedby={refused ? "properties-reason" : undefined}
@@ -519,7 +449,7 @@
       </div>
       <div class="editor-actions">
         <!-- Leaving keeps the draft, so there is nothing to cancel once there is one. -->
-        <a class="btn btn-secondary" href={appHref(backHref)}>{retained ? "Close" : "Cancel"}</a>
+        <a class="btn btn-secondary" {href}>{retained ? "Close" : "Cancel"}</a>
         {#if !latest}<button type="button" disabled={busy || !loaded || !retained} onclick={() => save()}
             >{busy && loaded ? "Saving…" : "Save changes"}</button
           >{/if}
@@ -546,7 +476,11 @@
       </aside>{/if}
     <div class="document-text">
       {#if loaded}<fieldset disabled={busy}>
-          <div hidden={view === "preview"} role="tabpanel" id="editor-write" aria-labelledby="editor-{writing}-tab">
+          <div
+            role={markdown ? "tabpanel" : undefined}
+            id="editor-write"
+            aria-labelledby={markdown ? `editor-${view}-tab` : undefined}
+          >
             {#if body !== null}<div hidden={!formMode}>
                 <MarkdownEditor
                   value={body}
@@ -556,7 +490,7 @@
                     if (!formMode) return;
                     draft = draft.slice(0, bodyStart) + value;
                     // A new empty line at the end, where the caret is put to write, is no change yet.
-                    if (retained || held || draft.trimEnd() !== source!.content.replace(/\r\n?/g, "\n").trimEnd())
+                    if (retained || held || draft.trimEnd() !== source.content.replace(/\r\n?/g, "\n").trimEnd())
                       persist();
                   }}
                   onSave={() => void save()}
@@ -573,15 +507,6 @@
                   draft = event.currentTarget.value;
                   persist();
                 }}></textarea>{/if}
-          </div>
-          <div hidden={view !== "preview"} role="tabpanel" id="editor-preview" aria-labelledby="editor-preview-tab">
-            <Markdown
-              content={draft}
-              bodyStart={properties?.bodyStart ?? 0}
-              {ref}
-              bundle={where?.bundle ?? ""}
-              {links}
-            />
           </div>
         </fieldset>{:else if !failure}<Loading label="Opening the editor…" rows={10} />{/if}
     </div>

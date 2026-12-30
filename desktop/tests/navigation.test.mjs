@@ -67,14 +67,16 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
   });
 
   await t.test("a draft asks before it is left, is kept when left, and survives a reload", async () => {
-    await page.goto(`${server.origin}/library/edit?${new URLSearchParams({ ref: server.refs.document })}`);
+    await page.goto(
+      `${server.origin}/library/asset?${new URLSearchParams({ ref: server.refs.document, view: "edit" })}`,
+    );
     await editor.type("An unsaved line.");
     const draft = `${server.content}\nAn unsaved line.\n`;
     await nav("Settings").click();
     await expect(leave).toBeVisible();
     await leave.getByRole("button", { name: "Stay in editor", exact: true }).click();
     await expect(leave).not.toBeVisible();
-    await expect(page).toHaveURL(/\/library\/edit/);
+    await expect(page).toHaveURL(/view=edit/);
     await nav("Settings").click();
     await leave.getByRole("button", { name: "Leave and keep draft", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
@@ -87,7 +89,7 @@ test("pages are addressable; history, unsaved drafts and appearance survive navi
     await page.goBack();
     await expect(leave).toBeVisible();
     await leave.getByRole("button", { name: "Stay in editor", exact: true }).click();
-    await expect(page).toHaveURL(/\/library\/edit/);
+    await expect(page).toHaveURL(/view=edit/);
     assert.equal(await editor.text(), draft);
     await page.goBack();
     await leave.getByRole("button", { name: "Leave and keep draft", exact: true }).click();
@@ -183,7 +185,7 @@ test("the title and the tabs are there from the first moment, and a failure is s
     "/",
     "/library/search",
     "/library/map",
-    `/library/edit?${new URLSearchParams({ ref: server.refs.document })}`,
+    `/library/asset?${new URLSearchParams({ ref: server.refs.document, view: "edit" })}`,
     "/projects",
     "/projects?add",
     "/review",

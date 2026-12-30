@@ -44,6 +44,7 @@
     file = "",
     documentOpen = false,
     writing = false,
+    documentOnly = false,
     revision = 0,
     viewState = {},
     onNavigate,
@@ -60,6 +61,8 @@
     documentOpen?: boolean;
     /** The open document is in an editor, whose own Save is then the one thing to do. */
     writing?: boolean;
+    /** The open document has the pane to itself: its text and its properties need the room. */
+    documentOnly?: boolean;
     revision?: number;
     /** What the tree looked like when Files was last left; this view writes its own state back when it goes. */
     viewState?: FilesViewState;
@@ -519,7 +522,7 @@
 </script>
 
 <svelte:window onkeydown={drawerKey} />
-<div class="files-workspace" class:tree-open={showTree}>
+<div class={["files-workspace", { "tree-open": showTree, "document-only": documentOnly }]}>
   <aside class="files-tree-pane" aria-label="Bundle navigation">
     <div class="tree-heading">
       <span>Folders</span><button class="btn-quiet" onclick={closeTree}><Icon name="close" />Close</button>
@@ -781,6 +784,12 @@
     min-width: 0;
     /* From the tabs to the edges of the window. */
     margin-inline: calc(-1 * var(--page-inset));
+  }
+  .document-only {
+    grid-template-columns: minmax(0, 1fr);
+    & > .files-tree-pane {
+      display: none;
+    }
   }
   .files-tree-pane {
     position: relative;

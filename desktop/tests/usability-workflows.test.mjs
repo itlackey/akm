@@ -491,7 +491,7 @@ test("Files by keyboard: rename, move, new folder, properties and commit are rea
     await expect(page.getByRole("status").filter({ hasText: /files? committed/ })).toBeVisible();
     await accessible("files after the operations");
     // The properties' fields and the text of the file are reachable by keyboard; a change is applied through akm.
-    await go(page, `/library/edit?${new URLSearchParams({ ref: app.refs.memory })}`);
+    await go(page, `/library/asset?${new URLSearchParams({ ref: app.refs.memory, view: "edit" })}`);
     await expect(page.getByRole("group", { name: "Properties", exact: true })).toBeVisible();
     await accessible("properties fields");
     const description = page.getByRole("textbox", { name: "Description" });

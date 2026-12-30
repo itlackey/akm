@@ -422,7 +422,7 @@ test("Review: a change that is out of date says so and what to do, and a batch l
   await expect(page.getByRole("radio", { name: "Stale" })).toBeChecked();
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await notice.getByRole("link", { name: "Edit the asset" }).click();
-  await expect(page).toHaveURL(/\/library\/edit\?ref=personal/);
+  await expect(page).toHaveURL(/\/library\/asset\?ref=personal.*view=edit/);
   await expect(page.getByRole("tabpanel", { name: "Write" })).toContainText("A line written since.");
   assert.deepEqual(
     page.failures.filter((failure) => !failure.includes("409")),

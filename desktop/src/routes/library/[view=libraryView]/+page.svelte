@@ -20,7 +20,7 @@
   const section = $derived(
     inFiles ||
       view === "map" ||
-      (!["asset", "edit"].includes(view) &&
+      (view !== "asset" &&
         !query.has("ref") &&
         query.getAll("compare").filter(Boolean).length !== 2 &&
         query.get("tab") !== "misses"),

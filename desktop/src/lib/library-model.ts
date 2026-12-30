@@ -62,7 +62,7 @@ export function resultContext(query: URLSearchParams): URLSearchParams {
     returned && /^\/library\/search(?:\?|$)/.test(returned)
       ? new URLSearchParams(returned.split("?")[1] ?? "")
       : new URLSearchParams(query);
-  for (const key of ["ref", "view", "show", "section", "history", "revision", "returnTo", "compare", "saved"])
+  for (const key of ["ref", "view", "show", "section", "history", "revision", "returnTo", "compare"])
     params.delete(key);
   return params;
 }

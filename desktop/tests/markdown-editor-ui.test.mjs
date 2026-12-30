@@ -62,7 +62,7 @@ async function edit(t, text = guide) {
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   await page.goto(app.url);
-  await go(page, `/library/edit?${new URLSearchParams({ ref: "personal//knowledge/deploy-guide" })}`);
+  await go(page, `/library/asset?${new URLSearchParams({ ref: "personal//knowledge/deploy-guide", view: "edit" })}`);
   const editor = documentEditor(page);
   await expect(editor.body).toBeVisible();
   return { page, ...editor, status: page.locator(".editor-status") };
@@ -151,7 +151,7 @@ const words = [
   "Closing words.",
 ];
 
-test("a document has one look: the same sizes, weights, colours and places in Read, Write and Preview", async (t) => {
+test("a document has one look: the same sizes, weights, colours and places in Read and Write", async (t) => {
   const { page, body } = await edit(t, blocks);
   /** How each text is set, and where it stands from the first one. */
   const look = (root) =>
@@ -178,18 +178,15 @@ test("a document has one look: the same sizes, weights, colours and places in Re
       });
     }, words);
   const write = await look(body);
-  await page.getByRole("tab", { name: "Preview", exact: true }).click();
-  const preview = await look(page.locator("#editor-preview .md"));
   await go(page, `/library/asset?${new URLSearchParams({ ref: "personal//knowledge/deploy-guide" })}`);
   await expect(page.locator(".document-body")).toContainText("Closing words.");
   const read = await look(page.locator(".document-body .md"));
-  for (const [name, view] of Object.entries({ write, preview }))
-    for (const [index, block] of view.entries()) {
-      const where = `${name}, "${block.word}"`;
-      assert.equal(block.set, read[index].set, where);
-      assert.ok(Math.abs(block.left - read[index].left) <= 1, `${where}: left ${block.left}, ${read[index].left}`);
-      assert.ok(Math.abs(block.top - read[index].top) <= 2, `${where}: top ${block.top}, ${read[index].top}`);
-    }
+  for (const [index, block] of write.entries()) {
+    const where = `"${block.word}"`;
+    assert.equal(block.set, read[index].set, where);
+    assert.ok(Math.abs(block.left - read[index].left) <= 1, `${where}: left ${block.left}, ${read[index].left}`);
+    assert.ok(Math.abs(block.top - read[index].top) <= 2, `${where}: top ${block.top}, ${read[index].top}`);
+  }
 });
 
 test("Tab goes on and writes nothing; in a list and in code it indents, and Escape, then Tab, leaves the text", async (t) => {
@@ -262,15 +259,6 @@ test("the header names the file, and its buttons keep their places as the draft 
     await page.getByRole("button", { name: "Discard draft", exact: true }).click();
     await expect(header.getByRole("link", { name: "Cancel", exact: true })).toBeVisible();
   }
-});
-
-test("Preview has the links of the saved text, which open their asset", async (t) => {
-  const { page } = await edit(t, guide.replace("[[knowledge/restore-laptop]]", "[a laptop](restore-laptop.md)"));
-  await page.getByRole("tab", { name: "Preview", exact: true }).click();
-  await expect(page.locator("#editor-preview").getByRole("link", { name: "a laptop" })).toHaveAttribute(
-    "href",
-    /restore-laptop/,
-  );
 });
 
 test("the slash menu and the formatting keys write Markdown", async (t) => {

@@ -72,7 +72,7 @@
     if (ready && toSetup) void navigate("/setup", true);
   });
   const view = $derived(path.split("/")[2] ?? "");
-  const editing = $derived(prefix === "library" && ["edit"].includes(view));
+  const editing = $derived(page.url.searchParams.get("view") === "edit");
   const workspaceActive = $derived(
     prefix === "review" || (prefix === "library" && ["files", "new-sensitive", "compare"].includes(view)),
   );

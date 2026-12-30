@@ -179,7 +179,7 @@ test("the UI works under a path prefix that the proxy removes", { timeout: 18000
   });
 
   await t.test("an API read, then an edit and save (a write), then the saved text on reload", async () => {
-    await page.goto(at(`/library/edit?${new URLSearchParams({ ref: server.refs.document })}`));
+    await page.goto(at(`/library/asset?${new URLSearchParams({ ref: server.refs.document, view: "edit" })}`));
     await documentEditor(page).type("Edited through the prefix.");
     await Promise.all([
       answered(page, `${PREFIX}/api/desktop/file/save`),
@@ -256,7 +256,7 @@ test("two framed instances on one origin keep drafts of the same document separa
   await page.goto(`${first.origin}${FRAME_HOST}`);
   const frame = page.frameLocator("#akm");
   const editor = documentEditor(frame);
-  const route = `/library/edit?${new URLSearchParams({ ref: first.server.refs.document })}`;
+  const route = `/library/asset?${new URLSearchParams({ ref: first.server.refs.document, view: "edit" })}`;
   // Replace the iframe as a host would when switching instances, keeping the same tab.
   async function open(instance) {
     await page.locator("#akm").evaluate((old, src) => {

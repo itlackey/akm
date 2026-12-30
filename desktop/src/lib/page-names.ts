@@ -4,7 +4,7 @@
 
 /** The values each closed route parameter takes (`src/params.ts` matches routes by them). */
 export const PARAM_VALUES = {
-  libraryView: ["search", "asset", "files", "edit", "new-sensitive", "compare", "map"],
+  libraryView: ["search", "asset", "files", "new-sensitive", "compare", "map"],
   // The last two are where Activity's views were before the five tabs; `+page.ts` sends them on.
   activityView: ["health", "runs", "run", "insights", "replay", "history", "overview", "improve"],
   projectSub: ["edit", "assets", "asset"],
