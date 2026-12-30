@@ -8,18 +8,8 @@
   import { tick, untrack } from "svelte";
   import { page } from "$app/state";
   import type { Answer } from "./answers.svelte";
-  import {
-    api,
-    ApiError,
-    apiPost,
-    appHref,
-    appPath,
-    assetSource,
-    type PostResult,
-    type StateResult,
-    title,
-  } from "./client";
-  import { type AssetViewAnswers, type DocumentAnswer, viewOf } from "./library-load";
+  import { ApiError, apiPost, appHref, appPath, assetSource, type PostResult, type StateResult, title } from "./client";
+  import { type AssetViewAnswers, type DocumentAnswer, heldOpen, viewOf, whyLost } from "./library-load";
   import { documentTitle, headerFacts, undoable } from "./library-model";
   import type { SearchHit } from "./library-model";
   import type { FileRequest } from "./library-files-model";
@@ -80,8 +70,12 @@
     /** Its file was saved. `became` is there when akm now reads another asset from it, or none. */
     onSaved: (at: { bundle: string; file: string }, unchanged: boolean, became?: { ref: string | null }) => void;
   } = $props();
-  const gone = $derived(answer.error instanceof ApiError && answer.error.status === 404);
-  const read = $derived(gone ? undefined : answer.current);
+  const query = $derived(page.url.searchParams);
+  const view = $derived(viewOf(query));
+  const missing = $derived(answer.error instanceof ApiError && answer.error.status === 404);
+  const held = heldOpen();
+  const read = $derived(held(ref, view === "edit" || view === "change", missing ? undefined : answer.current));
+  const gone = $derived(missing && !read);
   const data = $derived(read?.asset ?? null);
   const file = $derived(read?.file ?? null);
   // An asset with no file here shows what akm's own reader returns.
@@ -94,7 +88,6 @@
   let copyRequest = $state<FileRequest | null>(null);
   let copyButton = $state<HTMLButtonElement>();
   let heading = $state<HTMLElement>();
-  const query = $derived(page.url.searchParams);
   const canonical = $derived(data?.durableRef ?? ref);
   const level = $derived(mode === "files" ? 2 : 1);
   const below = $derived(level === 1 ? 2 : 3);
@@ -104,7 +97,6 @@
     source: "Source",
     details: "Details",
   };
-  const view = $derived(viewOf(query));
   const changing = $derived(view === "change" && Boolean(data?.durableRef && data.actions?.edit.allowed));
   /** The asset is written in where it is read. */
   const editing = $derived(view === "edit" && !!file && !!data?.actions?.edit.allowed);
@@ -162,12 +154,11 @@
   /** The file was saved: the page has it as it is now, and shows it unless akm has a remark, which the editor shows. */
   async function saved(result: PostResult<"/desktop/file/save">) {
     const at = { bundle: file?.bundle ?? "", file: file?.file ?? "" };
-    const found = (await api("/desktop/document", at)).asset?.durableRef ?? null;
-    const same = found === canonical;
+    const same = result.refs.includes(canonical);
     if (same) await answer.refresh();
     if (result.warnings?.length) return void filesChanged(at.bundle);
     if (same) await navigate(viewHref(""), true);
-    onSaved(at, result.unchanged, same ? undefined : { ref: found });
+    onSaved(at, result.unchanged, same ? undefined : { ref: result.refs[0] ?? null });
     await tick();
     heading?.focus({ preventScroll: true });
   }
@@ -322,6 +313,7 @@
       ref={canonical}
       opened={file}
       front={properties}
+      lost={whyLost(answer)}
       href={appHref(viewHref(""))}
       {header}
       onSaved={saved}

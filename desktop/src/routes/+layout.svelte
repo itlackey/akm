@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
-  import { afterNavigate, beforeNavigate } from "$app/navigation";
+  import { afterNavigate, beforeNavigate, invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import { api, apiPost, type GetResult, appHref, appPath, hosted, watchSession } from "../lib/client";
   import { hasStoredDrafts, hasUnsaved } from "../lib/drafts";
@@ -175,6 +175,11 @@
     else ready = true;
     void refreshPending();
   }
+  /** The page has read what it could by now, without the library. */
+  async function loadAgain() {
+    await load();
+    if (ready) await invalidateAll();
+  }
   /** The login form stands at every address, and comes back to it. */
   function logIn() {
     leaving = true;
@@ -326,7 +331,7 @@
     {:else}
       <!-- What the address already says is there from the first moment, and stays in place. -->
       <PageHeader {...pageHead(toSetup ? { ...address, pathname: "/setup" } : address)} />
-      {#if error}<ErrorBlock title="Your library could not load" {error} retry={load} />
+      {#if error}<ErrorBlock title="Your library could not load" {error} retry={loadAgain} />
       {:else}<Loading label="Opening your library…" />{/if}
     {/if}
   </main>

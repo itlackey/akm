@@ -5,22 +5,26 @@
 import { redirect } from "@sveltejs/kit";
 import { appHref } from "../../../../lib/client";
 import { filesHref } from "../../../../lib/library-files-model";
-import { firstBundle, openGit, toFile } from "../../../../lib/library-load";
+import { firstBundle, openGit } from "../../../../lib/library-load";
+import { fileTree } from "../../../../lib/state/library.svelte";
 import type { LayoutLoad } from "./$types";
 
 // The bundle an address names, and what git says of it. A folder is opened without asking git again.
-export const load: LayoutLoad = async ({ url, parent, untrack, depends }) => {
+export const load: LayoutLoad = async ({ url }) => {
   const query = url.searchParams;
-  let bundle = query.get("bundle") ?? "";
-  // A link inside a document names only the asset: the folders open at its file.
-  const ref = untrack(() => (query.get("file") ? null : query.get("ref")));
-  if (ref) {
-    const { document } = await parent();
-    if (document) await toFile(document, query, depends);
-    if (document?.current) redirect(307, appHref(`/library/asset?${new URLSearchParams({ view: "files", ref })}`));
-  } else if (!bundle) {
-    bundle = await firstBundle();
-    if (bundle) redirect(307, appHref(filesHref({ bundle, path: "" })));
+  const bundle = query.get("bundle");
+  if (!bundle) {
+    // A link inside a document names only the asset: the folders open at its file.
+    if (query.get("ref")) {
+      const asked = new URLSearchParams(query);
+      asked.set("view", "files");
+      redirect(307, appHref(`/library/asset?${asked}`));
+    }
+    const first = await firstBundle();
+    if (first) redirect(307, appHref(filesHref({ bundle: first, path: "" })));
+    return { git: undefined };
   }
+  // The folders that were left open show what is in them now.
+  void fileTree.refresh();
   return { git: await openGit(bundle) };
 };
