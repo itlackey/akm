@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `akm toString`, and any other name JavaScript gives every object, is an unknown command, also after `akm help`, `akm doctor` and the other groups. Some printed nothing or the help and exited 0.
 - A program akm stops, because it took too long or Desktop closes, no longer holds akm up when it cannot stop, on a dead network mount for instance, or when a program it started keeps its output open. akm goes on at once and kills what still runs two seconds later.
 - `activity.health` in the workspace SDK has its `schemaVersion` again.
+- An asset added since the last `akm index` shows its links in Desktop the first time its **Related** page is opened. It sometimes said the asset was not in the search index.
 - `akm improve` reports an `index.db` it cannot read as an error with its cause. It planned nothing, called the index incompatible and advised `akm index`.
 
 ## [0.10.261214] - 2026-12-29
