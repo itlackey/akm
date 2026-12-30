@@ -37,10 +37,9 @@
     unsent = $state.raw<{ bundle: string; error: unknown } | null>(null);
   let reads = 0,
     gone = false;
-  const git = $derived(workspace.bundles.find((entry) => entry.name === bundle)?.git);
+  const inGit = $derived(workspace.bundles.find((entry) => entry.name === bundle)?.inGit);
   const known = $derived(status?.name === bundle ? status : null);
-  // The list of bundles has the count already, so the button is there from the start.
-  const files = $derived(known ? known.uncommitted : git?.uncommitted);
+  const files = $derived(known?.uncommitted);
   /** What origin does not have yet: commits, or the whole branch. */
   const waiting = $derived.by(() => {
     if (!known?.publishes || !known.lastCommit) return "";
@@ -51,7 +50,7 @@
   $effect(() => {
     void revision;
     void workspace.bundleRevision;
-    if (bundle && git && !git.error) untrack(read);
+    if (bundle && inGit) untrack(read);
   });
   // What was asked for on the page before closes.
   afterNavigate(() => {
@@ -104,7 +103,7 @@
   }
 </script>
 
-{#if git && !git.error}
+{#if inGit && known && !known.error}
   {#if files}<button
       type="button"
       class="btn-secondary"

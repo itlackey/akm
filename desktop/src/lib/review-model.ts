@@ -85,6 +85,13 @@ export function rejectionError(choice: string, details: string): { field: "choic
     return { field: "details", text: "The reason can be at most 2,000 characters." };
   return null;
 }
+/** It is in Recent decisions; a change that waits is in the other tab. */
+export const isDecided = ({ proposal }: ProposalDetail) => proposal.status !== "pending";
+/** What Review's `load` depends on, to run it again where the address stays: `invalidate(REVIEW)`. */
+export const REVIEW = "akm:review";
+/** What the address can narrow the list by. */
+export const LIST_FILTERS = ["source", "age", "week", "class"];
+export const proposalPath = (id: string) => `/proposals/${encodeURIComponent(id)}` as const;
 export function proposalHref(id: string, query: URLSearchParams): string {
   const params = new URLSearchParams(query);
   params.delete("id");

@@ -40,9 +40,20 @@ const PAGES = [
   "/activity/replay?period=30d&by=all",
   "/activity/history",
   "/library/map",
+  "/review",
+  "/projects",
+  "/projects/docs",
+  "/settings/bundles",
+  "/settings/connections",
+  "/settings/config",
+  "/settings/software",
+  "/setup",
 ];
 /** What a page that asks git about a bundle may start. */
-const GIT = { "/activity/history": ["git log"] };
+const GIT = {
+  "/activity/history": ["git log"],
+  "/settings/bundles": ["git log", "git remote", "git rev-list", "git rev-parse", "git status"],
+};
 
 const main = (page) => page.locator("main");
 /** The page's text without the times, which go on. */
@@ -62,6 +73,8 @@ test("every page is drawn at once from what it last showed, and stays while it i
     await page.waitForURL((url) => url.pathname + url.search === address);
     await page.waitForLoadState("networkidle");
     await expect(main(page).locator(".loading")).toHaveCount(0);
+    // Software looks at this computer the first time it is opened, and the server keeps what it found.
+    await expect(main(page).getByText(/^(Not checked|Checking akm and the plugins…)$/)).toHaveCount(0);
     first.set(address, await said(page));
   }
 
@@ -92,6 +105,22 @@ test("every page is drawn at once from what it last showed, and stays while it i
     });
 });
 
+test("the change next to the open one opens without waiting for the server", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  await page.goto(server.url);
+  await go(page, "/review");
+  const rows = main(page).locator(".review-list").getByRole("link");
+  await expect(rows.first()).toHaveAttribute("aria-current", "true");
+  await page.waitForLoadState("networkidle");
+  await page.route("**/api/**", () => {});
+  const name = await rows.nth(1).locator("strong").innerText();
+  await rows.nth(1).click();
+  await expect(main(page).getByRole("heading", { level: 2, name, exact: true })).toBeVisible({ timeout: 500 });
+  await expect(main(page).locator(".loading")).toHaveCount(0, { timeout: 1 });
+  await expect(rows).not.toHaveCount(0);
+});
+
 test("opening a page starts no program", { timeout: 120000 }, async (t) => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   t.after(() => page.close());
@@ -107,4 +136,41 @@ test("opening a page starts no program", { timeout: 120000 }, async (t) => {
       const commands = ran.map((line) => line.replace(/^git -C \S+ -c \S+ (\S+).*/, "git $1")).sort();
       assert.deepEqual(commands, GIT[address] ?? []);
     });
+});
+
+test("the window shows its frame and the page's title while the server has answered nothing", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  await page.goto(server.url);
+  let answers;
+  const until = new Promise((resolve) => (answers = resolve));
+  await page.route("**/api/**", (route) => until.then(() => route.continue()));
+  await page.goto(`${server.origin}/review`);
+  await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible({ timeout: 1500 });
+  await expect(page.getByRole("heading", { level: 1, name: "Review" })).toBeVisible({ timeout: 100 });
+  // The answers come at last, and the page with them.
+  answers();
+  await expect(page.locator(".review-list").getByRole("link").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Accept change" })).toBeVisible();
+});
+
+test("a read that fails is said above what the page shows, and the next one takes it away", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  t.after(() => page.close());
+  await page.goto(server.url);
+  await go(page, "/projects");
+  const project = main(page).getByRole("link", { name: "docs", exact: true });
+  await expect(project).toBeVisible();
+  await page.route("**/api/config", (route) =>
+    route.fulfill({ status: 500, json: { ok: false, code: "INTERNAL", error: "The disk is full." } }),
+  );
+  await go(page, "/review");
+  await go(page, "/projects");
+  const failure = main(page).getByRole("alert").filter({ hasText: "Projects could not load" });
+  await expect(failure).toBeVisible();
+  await expect(project).toBeVisible();
+  await page.unroute("**/api/config");
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect(failure).toHaveCount(0);
+  await expect(project).toBeVisible();
 });

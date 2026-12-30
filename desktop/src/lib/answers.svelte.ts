@@ -70,6 +70,7 @@ export class Answer<T> implements Shown {
 /** The answers read last, by address. They live as long as the window does, and are never written to disk. */
 const kept = new Map<string, Answer<unknown>>();
 const MOST = 200;
+const keyOf = (path: string, params: Record<string, string>) => `${path}?${new URLSearchParams(params)}`;
 
 /**
  * akm's answer for a page's `load`: the kept one at once, read again in the background, so that a page opens with what
@@ -80,7 +81,7 @@ export function ask<Path extends keyof GetResponses>(
   path: Path,
   params: Record<string, string> = {},
 ): Answer<StateResult<Path>> {
-  const key = `${path}?${new URLSearchParams(params)}`;
+  const key = keyOf(path, params);
   const answer = (kept.get(key) ?? new Answer((signal) => apiState(path, params, signal))) as Answer<StateResult<Path>>;
   // The address used last goes to the end; the first is the one to forget.
   kept.delete(key);
@@ -88,6 +89,15 @@ export function ask<Path extends keyof GetResponses>(
   if (kept.size > MOST) kept.delete(kept.keys().next().value as string);
   answer.revisit();
   return answer;
+}
+
+/** Asks for what is likely to be opened next, unless it is kept already. */
+export function ahead(path: keyof GetResponses, params: Record<string, string> = {}): void {
+  if (!kept.has(keyOf(path, params))) ask(path, params);
+}
+/** Drops an answer that no longer holds. A page that shows it keeps it until its `load` runs again. */
+export function forget(path: keyof GetResponses, params: Record<string, string> = {}): void {
+  kept.delete(keyOf(path, params));
 }
 
 /** A click must do something: after this long the page opens, with a place kept for each answer still to come. */

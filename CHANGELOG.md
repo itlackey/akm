@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Edit** opens a document where you read it, with its properties beside it, and saving shows it again. The separate editor page (`/library/edit`) and its **Preview** are gone: **Write** already shows the document as it reads. Lists such as tags and related assets are edited item by item. Tab moves on, except in a list or a code block.
 - **Map** and **Replay** keep their view in the address, work without embeddings, and give way to a list where the drawing would be too small to read. Both follow your text size, and say whether semantic search is off, not working or waits for a refresh of the index.
 - Desktop's pages open at once with what they last showed, and read it again behind it: nothing blinks, moves or waits. The health checks run by themselves in the background, in a process of their own: those of this computer when the last result is over ten minutes old or something changed, and those that use the network at most once an hour. **Run all checks** is now **Check again**.
+- **Review** opens the next change without a wait, and a page of it starts no git process. **Settings → Software** shows when it last looked at this computer, runs each program once for a check, and asks again only while something runs.
 - Reading `state.db` no longer copies the whole database when it holds history rows filed under a folder path. Desktop did that several times for every page.
 - Desktop draws its text in the font of your desktop, slightly larger, and no longer brings one of its own for it.
 - Opening a file in Desktop no longer asks git about every bundle first.
@@ -94,7 +95,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- The workspace SDK has two experimental operations, `plugins.state` and `plugins.installPlan`. They report whether a harness has the akm plugin and the commands that install it.
+- The workspace SDK has two experimental operations, `plugins.state` and `plugins.installPlan`. They report whether a harness has the akm plugin and the commands that install it. `plugins.followedChannel` names the release channel a version follows.
 
 ### Changed
 

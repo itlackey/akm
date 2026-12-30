@@ -5,6 +5,7 @@
 -->
 
 <script lang="ts">
+  import type { Answer } from "./answers.svelte";
   import { apiPost, appHref } from "./client";
   import { UNVERIFIED_RELEASE } from "./engine-skew";
   import Icon from "./Icon.svelte";
@@ -13,6 +14,7 @@
   import SetupStep from "./SetupStep.svelte";
   import AgentMark from "./ui/AgentMark.svelte";
   import Loading from "./ui/Loading.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { plural } from "./format";
   import {
     learnPlan,
@@ -25,20 +27,20 @@
     type Detected,
   } from "./setup-model";
   import { planIsFor, planText } from "./upgrade-outcome";
-  import { actSoftware, runSoftware, software, type Outcome } from "./state/software.svelte";
+  import { actSoftware, runSoftware, software, type Outcome, type SoftwareSnapshot } from "./state/software.svelte";
   import { workspace } from "./state/workspace.svelte";
 
   let {
     cards,
     detected,
-    engine,
+    software: asked,
     open = $bindable(),
     onconfigured,
     ondone,
   }: {
     cards: AgentCard[];
     detected: Detected;
-    engine: string | undefined;
+    software: Answer<SoftwareSnapshot>;
     open: string;
     onconfigured: (detected: Detected) => void;
     ondone: () => void;
@@ -60,6 +62,7 @@
     copied = $state(false);
 
   const host = $derived(software.data?.host),
+    engine = $derived(software.data?.engine),
     cli = $derived(host?.cli),
     channel = $derived(pluginChannel(engine, software.data?.preferences?.pluginChannel, host?.upgrade?.currentChannel)),
     planned = $derived(planIsFor(host?.upgrade, channel)),
@@ -191,7 +194,11 @@
   busy={hostBusy}
   bind:open
 >
-  {#if !host || (!host.cli && !host.error && !software.error)}<Loading
+  {#if !host}<Unread
+      answer={asked}
+      title="Setup could not look for agents"
+      label="Looking for agents on this computer…"
+    />{:else if !host.cli && !host.error && !software.error}<Loading
       label="Looking for agents on this computer…"
     />{:else}
     <p class="lead">
@@ -262,10 +269,10 @@
       </SetupRow>
 
       {#each cards as card (card.id)}
-        {@const restart = card.state === "connected" && installedNow.includes(card.id)}
-        {@const harness = host?.harnesses.find((found) => found.id === card.id)}
-        {@const plan = planned && harness ? pluginPlan(harness, host?.upgrade?.plugins) : undefined}
-        {@const needsUpdate = pluginNeedsUpdate(plan)}
+        {const restart = $derived(card.state === "connected" && installedNow.includes(card.id))}
+        {const harness = $derived(host?.harnesses.find((found) => found.id === card.id))}
+        {const plan = $derived(planned && harness ? pluginPlan(harness, host?.upgrade?.plugins) : undefined)}
+        {const needsUpdate = $derived(pluginNeedsUpdate(plan))}
         <SetupRow
           id="agent-{card.id}"
           note={card.version ?? ""}
@@ -349,9 +356,11 @@
     {/if}
 
     <div class="btn-row at-end">
-      <button class:btn-secondary={work > 0 || busy} onclick={ondone}>{done ? "Continue" : "Skip this step"}</button>
+      <button class={{ "btn-secondary": work > 0 || busy }} onclick={ondone}
+        >{done ? "Continue" : "Skip this step"}</button
+      >
       <!-- Not `disabled`: the button keeps keyboard focus while it works, so the results below can be reached from it. -->
-      <button class:btn-secondary={!work && !busy} aria-disabled={hostBusy || work === 0} onclick={run}
+      <button class={{ "btn-secondary": !work && !busy }} aria-disabled={hostBusy || work === 0} onclick={run}
         >{busy ? "Working…" : installs || (!work && installable) ? "Install selected" : "Save choices"}</button
       >
     </div>

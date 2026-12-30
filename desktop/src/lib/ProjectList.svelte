@@ -47,7 +47,7 @@
       >
       <tbody>
         {#each projects as { name, entry, inherited } (name)}
-          {@const [first, ...more] = entry.paths ?? []}
+          {const [first, ...more] = $derived(entry.paths ?? [])}
           <tr>
             <th scope="row">
               <span class="badges"

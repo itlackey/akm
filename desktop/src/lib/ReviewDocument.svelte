@@ -7,33 +7,29 @@
 <script lang="ts">
   // The whole text of an asset a change adds or archives, as Library would show it: what it is about, the document,
   // and its other properties.
-  import { apiPost } from "./client";
   import Markdown from "./Markdown.svelte";
   import { propertyName } from "./property-names";
   import PropertyValue from "./PropertyValue.svelte";
   import { refParts } from "./review-model";
-  import type { FrontmatterRead } from "./types";
-  import Loading from "./ui/Loading.svelte";
+  import type { ProposalDetail } from "./types";
 
-  let { ref, type, title, content }: { ref: string; type: string; title: string; content: string } = $props();
+  type Read = NonNullable<ProposalDetail["diff"]>["document"];
+  let {
+    ref,
+    type,
+    title,
+    content,
+    read,
+  }: {
+    ref: string;
+    type: string;
+    title: string;
+    content: string;
+    /** Its frontmatter as akm reads it; null where akm cannot, and the text stands as it is. */
+    read: Read;
+  } = $props();
 
-  let read = $state.raw<FrontmatterRead | null>(null),
-    failed = $state(false);
-  const { asset, bundle } = $derived(refParts(ref));
-  $effect(() => {
-    let gone = false;
-    apiPost("/documents/frontmatter", { bundle, path: `${asset}.md`, content }).then(
-      (next) => {
-        if (!gone) read = next;
-      },
-      () => {
-        if (!gone) failed = true;
-      },
-    );
-    return () => {
-      gone = true;
-    };
-  });
+  const { bundle } = $derived(refParts(ref));
   const value = (key: string) => read?.entries.find((entry) => entry.key === key)?.value;
   const description = $derived(typeof value("description") === "string" ? String(value("description")) : "");
   /** What the heading, the line under it and the description do not say; akm's own keys first. */
@@ -51,8 +47,8 @@
   const MOST = 5;
 </script>
 
-{#if failed}<pre class="plain">{content}</pre>{:else if !read}<Loading label="Loading the document…" rows={8} />{:else}
-  <div class="document" class:alone={!properties.length}>
+{#if !read}<pre class="plain">{content}</pre>{:else}
+  <div class={["document", { alone: !properties.length }]}>
     <div class="body">
       {#if description}<p class="description">{description}</p>{/if}
       <Markdown {content} bodyStart={read.bodyStart} omitHeading={title} {ref} {bundle} />

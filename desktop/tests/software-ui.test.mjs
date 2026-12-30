@@ -233,7 +233,13 @@ else {process.exitCode=1}
     await route.fulfill({ response, json: body });
   });
   const status = page.locator("#desktop-update-status");
-  await page.clock.fastForward(2000);
+  /** The page reads the state again each second while something runs, and after each thing done on it. */
+  const busy = () => ["checking", "downloading"].includes(update.state);
+  const readAgain = async (following) => {
+    if (following) return page.clock.fastForward(1000);
+    await updates.selectOption((await updates.inputValue()) === "stable" ? "prerelease" : "stable");
+  };
+  await readAgain(false);
   await expect(status).toHaveAttribute("role", "status");
   await expect(status).toHaveText("Checking for updates…");
   await status.evaluate((element) => {
@@ -258,8 +264,9 @@ else {process.exitCode=1}
     [{ state: "current" }, "Up to date"],
     [{ state: "available", version }, "Version 0.10.261106 is available."],
   ]) {
+    const following = busy();
     update = { ...next, channel: "stable" };
-    await page.clock.fastForward(2000);
+    await readAgain(following);
     await expect(status).toContainText(text);
     if (why[next.reason])
       await expect(page.getByRole("definition").filter({ hasText: why[next.reason] }), next.reason).toBeVisible();
@@ -269,17 +276,26 @@ else {process.exitCode=1}
     "href",
     "https://github.com/itlackey/akm/releases/tag/v0.10.261106",
   );
+  // Nothing runs, so nothing is asked.
+  let asked = 0;
+  const count = (request) => (asked += Number(request.url().endsWith("/api/desktop/software")));
+  page.on("request", count);
+  await page.clock.fastForward(30_000);
+  await page.waitForLoadState("networkidle");
+  page.off("request", count);
+  assert.equal(asked, 0);
   // A prerelease build that follows stable releases: the note that it is never downgraded is the select's description.
   prereleaseBuild = true;
-  await page.clock.fastForward(2000);
+  await updates.selectOption("prerelease");
+  await updates.selectOption("stable");
   await expect(updates).toHaveAccessibleDescription(/never replaced by an older one/);
   unverifiedTarget = true;
-  await page.clock.fastForward(2000);
+  await readAgain(false);
   const installUpdate = page.getByRole("button", { name: "Update akm and plugins", exact: true });
   await expect(installUpdate).toBeDisabled();
   await expect(installUpdate).toHaveAccessibleDescription(/could not/);
   unverifiedTarget = false;
-  await page.clock.fastForward(2000);
+  await readAgain(false);
   await expect(installUpdate).toBeEnabled();
   // An install the host will refuse is not a dead button (it used to be disabled with no reason given when the host
   // CLI could not run): it is operable, the reason arrives as an alert, and focus stays on the button.

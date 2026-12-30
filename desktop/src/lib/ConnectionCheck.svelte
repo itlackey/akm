@@ -8,13 +8,12 @@
   // Whether one connection can be used: that its key is there, and that its address answers when akm asks.
   import { keyVariable, type ConnectionRow } from "./connections-model";
   import { connectionAnswer } from "./health-model";
-  import { askHealth } from "./state/health.svelte";
+  import type { Health } from "./state/health.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Notice from "./ui/Notice.svelte";
   import Time from "./ui/Time.svelte";
 
-  let { row }: { row: ConnectionRow } = $props();
-  const health = askHealth();
+  let { row, health }: { row: ConnectionRow; health: Health } = $props();
   const answer = $derived(connectionAnswer(health.current, row.name, row.endpoint));
   const missing = $derived(keyVariable(row));
 </script>

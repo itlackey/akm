@@ -34,6 +34,8 @@
   }: { health: Health; queue: Answer<StateResult<"/proposals">>; runs: Runs } = $props();
   /** As many concerns as fit one window with the rest. */
   const CONCERNS = 6;
+  /** And as many suggested changes. */
+  const CHANGES = 10;
   /** One run's row, and what stands above the first and below the last. */
   const ROW = 40,
     AROUND = 160;
@@ -98,7 +100,7 @@
               >
             </div>
             <ul class="row-list changes" {@attach rowLinks}>
-              {#each queue.proposals as change (change.id)}<li>
+              {#each queue.proposals.slice(0, CHANGES) as change (change.id)}<li>
                   <a href={appHref(`/review/${encodeURIComponent(change.id)}`)} title={change.ref}>{title(change)}</a>
                   <span class="where"
                     >{change.isRetire ? "Archives the asset" : conceptLocation(change.ref, change.type)}</span

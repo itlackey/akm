@@ -332,7 +332,7 @@ export const routes = [
   ),
   get("/api/asset/improve", (query) => assets.improvement(refOf(query))),
   get("/api/asset/source", (query) => documents.readSource({ ref: text(query, "ref") })),
-  get("/api/bundles", () => bundles.list()),
+  get("/api/bundles", (query) => bundles.list({ git: query.get("git") !== "false" })),
   get("/api/bundles/status", (query) => bundles.status({ bundle: text(query, "bundle") })),
   get("/api/assets/moved-links", () => assets.movedLinks()),
   get("/api/bundles/files", (query) =>

@@ -238,13 +238,13 @@
   }
   /** A file was saved. One that became an asset, or that akm no longer reads as the asset it was, opens as what it is now. */
   function savedFile(at: { bundle: string; file: string }, unchanged: boolean, found: string | null) {
-    const git = bundles.find((entry) => entry.name === at.bundle)?.git;
+    const inGit = bundles.find((entry) => entry.name === at.bundle)?.inGit;
     showToast(
       unchanged
         ? { kind: "info", title: "No changes to save" }
         : {
             title: "Changes saved",
-            ...(git && !git.error ? { action: { label: "Commit…", run: () => askToCommit(at.bundle) } } : {}),
+            ...(inGit ? { action: { label: "Commit…", run: () => askToCommit(at.bundle) } } : {}),
           },
     );
     changed();

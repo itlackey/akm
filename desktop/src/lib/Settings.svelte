@@ -5,8 +5,9 @@
 -->
 
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
-  import { api, appHref } from "./client";
+  import { onDestroy } from "svelte";
+  import type { Answer } from "./answers.svelte";
+  import { appHref } from "./client";
   import Connections from "./Connections.svelte";
   import Icon from "./Icon.svelte";
   import SettingsBundles from "./SettingsBundles.svelte";
@@ -14,19 +15,40 @@
   import Software from "./Software.svelte";
   import { sectionHead } from "./page-title";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import Unread from "./ui/Unread.svelte";
   import type { SettingsBundleResponse, SettingsConfig } from "./settings-presenter";
+  import type { Health } from "./state/health.svelte";
+  import type { SoftwareSnapshot } from "./state/software.svelte";
   import { refreshBundles, workspace } from "./state/workspace.svelte";
 
-  let { route = "bundles", query = new URLSearchParams() }: { route?: string; query?: URLSearchParams } = $props();
+  let {
+    route,
+    query,
+    bundles,
+    listing: withGit,
+    config,
+    health,
+    software,
+  }: {
+    route: string;
+    query: URLSearchParams;
+    /** The shell's bundle list. The other answers are there in the section that shows them. */
+    bundles: Answer<SettingsBundleResponse>;
+    /** The same list with what git says of each bundle. */
+    listing?: Answer<SettingsBundleResponse>;
+    config?: Answer<SettingsConfig>;
+    health?: Health;
+    software?: Answer<SoftwareSnapshot>;
+  } = $props();
 
-  let config = $state<SettingsConfig | null>(null),
-    listing = $state<SettingsBundleResponse | null>(null),
-    configured = $state(false),
-    noConnection = $state(false),
-    error = $state<unknown>(null),
-    generation = 0;
+  const listing = $derived(withGit?.current ?? bundles.current);
+  const noConnection = $derived(config?.current && !config.current.connections.length);
+  /** Once opened, Configuration stays while another section is open, so what was typed in it is still there. */
+  let configuration = $state.raw<Answer<SettingsConfig>>();
+  $effect.pre(() => {
+    if (route === "config") configuration = config;
+  });
   const section = $derived(sectionHead("settings", `/settings/${route}`));
   const head = $derived({
     ...section,
@@ -36,34 +58,10 @@
     })),
   });
 
-  async function load() {
-    const mine = ++generation;
-    error = null;
-    try {
-      const [nextConfig, nextListing] = await Promise.all([api("/config"), api("/bundles")]);
-      if (mine !== generation) return;
-      config = nextConfig;
-      listing = nextListing;
-    } catch (cause) {
-      if (mine === generation) error = cause;
-    }
-  }
-  /** After a change here: the lists the rest of the app shows, then this page. */
+  /** After a change here: the lists the rest of the app shows, and what this page shows of it. */
   async function reload() {
-    await refreshBundles();
-    await load();
+    await Promise.all([refreshBundles(), withGit?.refresh(), config?.refresh()]);
   }
-  // Each section opens on what akm has now: another section, an agent or a terminal may have changed it.
-  $effect(() => {
-    if (route === "bundles" || route === "config") untrack(() => void load());
-  });
-  // Once opened, Configuration stays while another section is open, so what was typed in it is still there.
-  $effect.pre(() => {
-    if (route === "config") configured = true;
-  });
-  onDestroy(() => {
-    generation++;
-  });
 </script>
 
 <PageHeader {...head}>
@@ -77,15 +75,26 @@
   {/snippet}
 </PageHeader>
 <div>
-  {#if route === "software"}<Software />{:else if route === "connections"}<Connections
+  {#if software}<Software answer={software} />{:else if health && config}<Connections
       {query}
-      bind:none={noConnection}
+      {config}
+      {health}
     />{:else}
-    {#if error}<ErrorBlock title="Settings could not load" {error} retry={load} />{/if}
-    {#if !config || !listing}{#if !error}<Loading label="Loading settings…" rows={8} />{/if}
-    {:else if route === "bundles"}<SettingsBundles {listing} {query} {reload} />{/if}
+    {const answer = $derived(withGit ?? config)}
+    {const there = $derived(withGit ? listing : config?.current && bundles.current)}
+    {#if answer && !there}<Unread
+        {answer}
+        title="Settings could not load"
+        label="Loading settings…"
+        rows={8}
+      />{:else if answer?.error}<ErrorBlock
+        title="Settings could not load"
+        error={answer.error}
+        retry={() => answer.refresh()}
+      />{/if}
+    {#if withGit && listing}<SettingsBundles {listing} {query} {reload} />{/if}
   {/if}
-  {#if config && listing && configured}<div hidden={route !== "config"}>
-      <SettingsConfiguration {config} {listing} {query} {reload} />
+  {#if configuration?.current && bundles.current}<div hidden={route !== "config"}>
+      <SettingsConfiguration config={configuration.current} listing={bundles.current} {query} {reload} />
     </div>{/if}
 </div>

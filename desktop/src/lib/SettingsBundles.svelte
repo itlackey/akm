@@ -38,13 +38,14 @@
   const LIST = "/settings/bundles";
   const all = [{ label: "Bundles", href: appHref(LIST) }];
   let root = $state<HTMLElement>(),
-    renaming = $state(false),
-    /** What the last rename could not change, shown on the page of the renamed bundle. */
+    /** The last rename, and what it could not change, shown on the page of the renamed bundle. */
     leftover = $state<{ from: string; to: string; files: string[]; schedules: boolean } | null>(null);
 
   const adding = $derived(query.has("add"));
   const name = $derived(query.get("manage") ?? "");
-  const bundle = $derived(listing.bundles.find((entry) => entry.name === name));
+  const named = (one: string | undefined) => listing.bundles.find((entry) => entry.name === one);
+  // A renamed bundle stays on screen while its address changes.
+  const bundle = $derived(named(name) ?? named(leftover?.from === name ? leftover.to : undefined));
   const source = formSource(() => bundle && [bundle.name, bundle.enabled, bundle.writableSetting]);
   const index = $derived(listing.index);
   /** Why search has nothing to read, or cannot read it; empty while the index is fine. */
@@ -65,15 +66,17 @@
   /** Commits that origin does not have yet, where akm may push them. */
   const toPush = (row: BundleRow) => (row.writable && row.git?.ahead) || 0;
   const toCommit = (row: BundleRow) =>
-    !row.git
+    !row.inGit
       ? "Not in Git"
-      : row.git.error || row.git.uncommitted == null
-        ? "No data"
-        : row.git.uncommitted === 0
-          ? toPush(row)
-            ? `${plural(toPush(row), "commit")} to push`
-            : "Nothing"
-          : plural(row.git.uncommitted, "file");
+      : !row.git
+        ? ""
+        : row.git.error || row.git.uncommitted == null
+          ? "No data"
+          : row.git.uncommitted === 0
+            ? toPush(row)
+              ? `${plural(toPush(row), "commit")} to push`
+              : "Nothing"
+            : plural(row.git.uncommitted, "file");
   const manageHref = (bundle: string) => `${LIST}?manage=${encodeURIComponent(bundle)}`;
   async function rename(from: string, to: string) {
     const result = await apiPost("/bundles/rename", { bundle: from, name: to });
@@ -84,13 +87,8 @@
       schedules: result.taskSync?.ok === false,
     };
     bundleRenamed(result.oldId, result.newId);
-    renaming = true;
-    try {
-      await reload();
-      await navigate(manageHref(result.newId), true);
-    } finally {
-      renaming = false;
-    }
+    await reload();
+    await navigate(manageHref(result.newId), true);
     showToast({ title: `Bundle “${result.oldId}” renamed to “${result.newId}”` });
   }
 </script>
@@ -128,7 +126,7 @@
                 </th>
                 <td class="muted mono wide">{row.path ?? "Not recorded"}</td>
                 <td class="num">{number(row.itemCount)}</td>
-                <td class="num" class:muted={!row.git?.uncommitted && !toPush(row)}>{toCommit(row)}</td>
+                <td class={["num", { muted: !row.git?.uncommitted && !toPush(row) }]}>{toCommit(row)}</td>
               </tr>{/each}
           </tbody>
         </table>
@@ -176,14 +174,14 @@
         href: appHref(manageHref(row.name)),
         title: row.name,
         note: row.itemCount == null ? undefined : plural(row.itemCount, "asset"),
-        current: row.name === name,
+        current: row === bundle,
       }))}
     >
       {#if adding}
         <PageHeader level={2} title="Add a bundle" crumbs={all} />
         <SettingsBundleAdd source={query.get("source") ?? ""} {listing} {reload} />
       {:else if bundle}
-        {#if leftover?.to === name && (leftover.files.length || leftover.schedules)}<Notice
+        {#if leftover?.to === bundle.name && (leftover.files.length || leftover.schedules)}<Notice
             tone="warn"
             title="Some things still use the name {leftover.from}"
           >
@@ -202,7 +200,7 @@
                 rename={(to: string) => rename(bundle.name, to)}
               />{/key}</SettingsBundle
           >{/key}
-      {:else if name && !renaming}
+      {:else}
         <PageHeader level={2} title="Bundle not found" crumbs={all} />
         <Empty text={`There is no bundle named “${name}”. It may have been removed or renamed.`} />
       {/if}

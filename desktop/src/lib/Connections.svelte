@@ -5,8 +5,9 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
-  import { api, apiPost, type GetResult, appHref } from "./client";
+  import { tick } from "svelte";
+  import type { Answer } from "./answers.svelte";
+  import { apiPost, appHref } from "./client";
   import { navigate } from "./navigation";
   import { duration, number, plural } from "./format";
   import ConnectionCheck from "./ConnectionCheck.svelte";
@@ -16,12 +17,13 @@
   import ConfirmDialog from "./ui/ConfirmDialog.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
   import { formSource } from "./ui/form-source.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { rowLinks } from "./ui/row-links";
-  import { learningSettings } from "./settings-presenter";
+  import { learningSettings, type SettingsConfig } from "./settings-presenter";
+  import type { Health } from "./state/health.svelte";
   import { showToast } from "./state/toasts.svelte";
   import {
     connectionChange,
@@ -41,53 +43,32 @@
 
   let {
     query,
-    none = $bindable(false),
-  }: {
-    query: URLSearchParams;
-    /** There is no connection yet: the button that adds one is in the page. */
-    none?: boolean;
-  } = $props();
+    config: asked,
+    health,
+  }: { query: URLSearchParams; config: Answer<SettingsConfig>; health: Health } = $props();
   const LIST = "/settings/connections";
   const detailHref = (name: string) => `${LIST}?name=${encodeURIComponent(name)}`;
 
-  let config = $state<GetResult<"/config"> | null>(null);
-  let loadError = $state<unknown>(null),
-    loading = $state(true),
-    busy = $state(false),
-    failure = $state<unknown>(null),
+  let busy = $state(false),
     removing = $state(false),
     root = $state<HTMLElement>();
 
+  const config = $derived(asked.current);
+  const ready = $derived(config !== undefined);
   const adding = $derived(query.has("add"));
   const name = $derived(query.get("name") ?? "");
   const rows = $derived(defaultFirst(config?.connections ?? [], config?.defaultConnection ?? null));
+  let failure = $derived.by((): unknown => (void name, null));
   const names = $derived(rows.map((row) => row.name));
   const row = $derived(rows.find((r) => r.name === name));
   const source = formSource(() => row);
   const view = $derived(adding ? "add" : name ? "detail" : "list");
 
-  async function load() {
-    loading = !config;
-    loadError = null;
-    try {
-      config = await api("/config");
-    } catch (cause) {
-      loadError = cause;
-    } finally {
-      loading = false;
-    }
-  }
-  onMount(load);
-  $effect(() => {
-    none = !!config && !config.connections?.length;
-  });
   // In-section moves (list, detail, form) put keyboard focus on the new heading.
   $effect(() => {
     void view;
     void name;
-    void loading;
-    if (!loading)
-      untrack(() => void tick().then(() => root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true })));
+    if (ready) void tick().then(() => root?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true }));
   });
 
   async function save(connection: string, entry: ConnectionEntry) {
@@ -96,7 +77,7 @@
     const creating = adding;
     try {
       const result = await apiPost("/config/connections/save", connectionChange(connection, entry));
-      await load();
+      await asked.refresh();
       showToast(
         result.saved === false
           ? { kind: "info", title: "No changes to save" }
@@ -119,7 +100,7 @@
     if (!row) return;
     const removed = row.name;
     const result = await apiPost("/config/connections/remove", { name: removed });
-    await load();
+    await navigate(LIST, true);
     showToast(
       result.references.length
         ? {
@@ -130,7 +111,7 @@
           }
         : { title: `Connection “${removed}” removed` },
     );
-    await navigate(LIST, true);
+    await asked.refresh();
   }
   const status = $derived(defaultStatement(names, config?.defaultConnection ?? null));
   const impact = $derived(row ? deletionImpact(row, names, config?.defaultConnection ?? null) : null);
@@ -156,10 +137,14 @@
 </script>
 
 <div bind:this={root}>
+  {#if config && asked.error}<ErrorBlock
+      title="Connections could not load"
+      error={asked.error}
+      retry={() => asked.refresh()}
+    />{/if}
   {#if !config}
     <PageHeader {...heading} />
-    {#if loading}<Loading label="Loading connections…" />
-    {:else}<ErrorBlock title="Connections could not load" error={loadError} retry={load} />{/if}
+    <Unread answer={asked} title="Connections could not load" label="Loading connections…" rows={4} />
   {:else if view === "list"}
     <PageHeader level={2} titleHidden title="Connections" />
     {#if status.kind === "ambiguous"}<Notice tone="warn" title="No default connection"
@@ -234,7 +219,7 @@
               >From {inheritedFrom(row)}, which is where it can be removed</span
             >{/if}
         </PageHeader>
-        {#key row.name}<ConnectionCheck {row} />{/key}
+        {#key row.name}<ConnectionCheck {row} {health} />{/key}
         {#if !modelRows(entryOf(row)).length}<Notice tone="warn" title="This connection has no model">
             <p>Work that does not name an exact model fails. Add one below.</p>
           </Notice>{/if}

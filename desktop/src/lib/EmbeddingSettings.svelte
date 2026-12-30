@@ -5,7 +5,7 @@
 -->
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { apiPost } from "./client";
   import {
     embeddingAnswer,
@@ -49,17 +49,16 @@
     submitted = $state(false),
     failure = $state<unknown>(null),
     form = $state<HTMLFormElement>(),
-    baseline = "";
-  // The form starts from what is saved, and starts again only when that changed: saving another section keeps this one.
+    started = "";
+  // The form starts from what is saved, and again when that changed, unless something typed in it is not saved.
   $effect.pre(() => {
-    const next = JSON.stringify([base, wasOn]);
-    if (next === baseline) return;
-    baseline = next;
-    reset();
+    const typed = started && untrack(() => JSON.stringify([draft, on])) !== started;
+    if (JSON.stringify([base, wasOn]) !== started && !typed) untrack(reset);
   });
   function reset() {
     draft = { ...base };
     on = wasOn;
+    started = JSON.stringify([base, wasOn]);
     submitted = false;
   }
   const errors = $derived<Record<string, string>>(

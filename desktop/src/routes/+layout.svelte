@@ -5,10 +5,10 @@
 -->
 
 <script lang="ts">
-  import { onMount, tick, type Snippet } from "svelte";
-  import { afterNavigate, beforeNavigate } from "$app/navigation";
+  import { tick } from "svelte";
+  import { afterNavigate, beforeNavigate, invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
-  import { api, apiPost, type GetResult, appHref, appPath, hosted, watchSession } from "../lib/client";
+  import { apiPost, appHref, appPath, watchSession } from "../lib/client";
   import { hasStoredDrafts, hasUnsaved } from "../lib/drafts";
   import Icon from "../lib/Icon.svelte";
   import { navigate } from "../lib/navigation";
@@ -22,15 +22,16 @@
   import Loading from "../lib/ui/Loading.svelte";
   import PageHeader from "../lib/ui/PageHeader.svelte";
   import { explain } from "../lib/messages";
-  import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
+  import { applyTheme, workspace } from "../lib/state/workspace.svelte";
   import { showToast } from "../lib/state/toasts.svelte";
+  import type { LayoutProps } from "./$types";
   import "@fontsource-variable/jetbrains-mono/wght.css";
   import "../lib/ui/tokens.css";
   import "../lib/ui/base.css";
   import "../lib/ui/components.css";
   import "../lib/ui/utilities.css";
 
-  let { children }: { children: Snippet } = $props();
+  let { children, data }: LayoutProps = $props();
 
   const sections = [
     { name: "Home", prefix: "", icon: "home" },
@@ -40,14 +41,14 @@
     { name: "Activity", prefix: "activity", icon: "activity" },
     { name: "Settings", prefix: "settings", icon: "settings" },
   ] as const;
-  type Metadata = GetResult<"/desktop">;
 
-  let ready = $state(false);
   /** Why the library could not be read; the page then says this in place of its content. */
-  let error = $state<unknown>(null);
-  let metadata = $state<Metadata | null>(null);
+  const error = $derived(data.bundles.current ? null : data.bundles.error);
+  const metadata = $derived(data.desktop.current);
   // True for a person logged in with a session cookie; not in Desktop or behind a proxy that sends the header.
-  let session = $state(false);
+  const session = $derived(data.session?.current?.session ?? false);
+  /** None is shown where the queue could not be read, which is not the same as an empty one. */
+  const waiting = $derived(data.pending.error ? 0 : (data.pending.current?.fullCount ?? 0));
   let main: HTMLElement;
   let pending = $state<{ href: string; delta?: number; discards: string } | null>(null);
   /** What becomes of the text that is not saved, once the session has ended. */
@@ -65,9 +66,9 @@
   const needsLibrary = (sectionPrefix: string) => workspace.unconfigured && sectionPrefix !== "settings";
   const toSetup = $derived(prefix !== "setup" && !page.error && needsLibrary(prefix));
   // Settings reads what it shows by itself, and is where a library that cannot be read is put right.
-  const opens = $derived(page.error || ((ready || (error && prefix === "settings")) && !toSetup));
+  const opens = $derived(page.error || ((data.bundles.current || (error && prefix === "settings")) && !toSetup));
   $effect(() => {
-    if (ready && toSetup) void navigate("/setup", true);
+    if (toSetup) void navigate("/setup", true);
   });
   const view = $derived(path.split("/")[2] ?? "");
   const editing = $derived(page.url.searchParams.get("view") === "edit");
@@ -114,7 +115,6 @@
       approved = "";
     }
     if (section.prefix) workspace.sectionHref[section.name] = path + page.url.search;
-    if (section.name === "Review") void refreshPending();
     if (navigation.type !== "enter" && navigation.from) void focusHeading(navigation.from.url);
   });
   /**
@@ -156,25 +156,8 @@
   }
   const failed = (title: string, cause: unknown) =>
     showToast({ kind: "error", title, detail: explain(cause).message, key: title });
-  async function load() {
-    error = null;
-    const [, bundles] = await Promise.allSettled([
-      api("/desktop").then((value) => {
-        metadata = value;
-        workspace.native = value.native;
-      }),
-      refreshBundles(),
-      !hosted &&
-        api("/session").then((value) => {
-          session = value.session;
-          // Later, because a form that is being saved counts as unsaved again once the failure has reached it.
-          watchSession(value.session ? () => setTimeout(sessionEnded) : null);
-        }),
-    ]);
-    if (bundles.status === "rejected") error = bundles.reason;
-    else ready = true;
-    void refreshPending();
-  }
+  // Later, because a form that is being saved counts as unsaved again once the failure has reached it.
+  $effect(() => watchSession(session ? () => setTimeout(sessionEnded) : null));
   /** The login form stands at every address, and comes back to it. */
   function logIn() {
     leaving = true;
@@ -197,9 +180,10 @@
   }
   async function saveTheme(theme: string) {
     workspace.theme = theme;
-    applyTheme();
     try {
-      const saved = await apiPost("/desktop/preferences", { theme: workspace.theme });
+      const saved = await apiPost("/desktop/preferences", { theme });
+      // A first read that is still under way must not bring the earlier theme back.
+      void data.preferences.refresh();
       if (saved.movedAside)
         showToast({
           kind: "warning",
@@ -231,35 +215,21 @@
       event.returnValue = "";
     }
   }
-  onMount(() => {
-    try {
-      const saved = localStorage.getItem("akm-ui-theme");
-      if (saved && ["light", "dark", "system"].includes(saved)) workspace.theme = saved;
-    } catch {
-      /* System is the default. */
-    }
-    applyTheme();
-    const loading = load();
-    const initialTheme = workspace.theme;
-    void api("/desktop/preferences")
-      .then((saved) => {
-        if (saved.unreadable)
-          showToast({
-            kind: "warning",
-            title: "Saved preferences could not be read",
-            detail: `${saved.unreadable.error} Channels show their defaults until you save a choice, which moves that file aside.`,
-            key: "preferences-unreadable",
-          });
-        if (workspace.theme === initialTheme) {
-          workspace.theme = saved.theme;
-          applyTheme();
-        }
-      })
-      .catch(async () => {
-        // Where the library cannot be read either, the page says so.
-        await loading;
-        if (!error) showToast({ kind: "warning", title: "Saved appearance could not be loaded", key: "theme" });
+  $effect(applyTheme);
+  $effect(() => {
+    const unreadable = data.preferences.current?.unreadable;
+    if (unreadable)
+      showToast({
+        kind: "warning",
+        title: "Saved preferences could not be read",
+        detail: `${unreadable.error} Channels show their defaults until you save a choice, which moves that file aside.`,
+        key: "preferences-unreadable",
       });
+  });
+  $effect(() => {
+    // Where the library cannot be read either, the page says so.
+    if (data.preferences.error && data.bundles.current)
+      showToast({ kind: "warning", title: "Saved appearance could not be loaded", key: "theme" });
   });
 </script>
 
@@ -278,7 +248,7 @@
     main.focus();
   }}>Skip to content</a
 >
-<div class="shell" class:workspace-active={workspaceActive}>
+<div class={["shell", { "workspace-active": workspaceActive }]}>
   <header class="sidebar">
     <div class="identity">
       <a class="brand" href={appHref("/")} aria-label="akm, go to Home">akm<span aria-hidden="true">.</span></a>
@@ -292,7 +262,7 @@
     </div>
     <nav aria-label="Primary navigation" data-sveltekit-preload-code="eager">
       {#each sections as item (item.name)}
-        {@const blocked = needsLibrary(item.prefix)}
+        {const blocked = $derived(needsLibrary(item.prefix))}
         <a
           href={appHref(blocked ? "/setup" : workspace.sectionHref[item.name])}
           aria-current={current === item ? "page" : undefined}
@@ -305,10 +275,9 @@
               key: "needs-library",
             })}
           ><span class="nav-icon"><Icon name={item.icon} size={20} /></span
-          >{item.name}{#if item.name === "Review" && workspace.pendingCount !== null && workspace.pendingCount > 0}<span
-              class="nav-count num"
-              ><span aria-hidden="true">{workspace.pendingCount > 99 ? "99+" : workspace.pendingCount}</span><span
-                class="sr-only">{plural(workspace.pendingCount, "suggested change")} waiting</span
+          >{item.name}{#if item.name === "Review" && waiting}<span class="nav-count num"
+              ><span aria-hidden="true">{waiting > 99 ? "99+" : waiting}</span><span class="sr-only"
+                >{plural(waiting, "suggested change")} waiting</span
               ></span
             >{/if}</a
         >
@@ -326,7 +295,8 @@
     {:else}
       <!-- What the address already says is there from the first moment, and stays in place. -->
       <PageHeader {...pageHead(toSetup ? { ...address, pathname: "/setup" } : address)} />
-      {#if error}<ErrorBlock title="Your library could not load" {error} retry={load} />
+      <!-- What the page itself asked for failed as well, most likely, so Try again asks for that too. -->
+      {#if error}<ErrorBlock title="Your library could not load" {error} retry={() => invalidateAll()} />
       {:else}<Loading label="Opening your library…" />{/if}
     {/if}
   </main>

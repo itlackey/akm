@@ -10,10 +10,11 @@
 </script>
 
 <script lang="ts">
-  import { afterNavigate } from "$app/navigation";
+  import { afterNavigate, invalidate } from "$app/navigation";
   import { onDestroy, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { api, ApiError, apiPost, apiState, appHref, title, toggleSelection } from "./client";
+  import { ApiError, apiPost, appHref, title, toggleSelection } from "./client";
+  import { ahead, type Answer, forget } from "./answers.svelte";
   import { plural } from "./format";
   import Icon from "./Icon.svelte";
   import { explain } from "./messages";
@@ -28,29 +29,48 @@
     batchOutcome,
     changeSource,
     decided,
+    isDecided,
+    LIST_FILTERS,
     nextAfterDecision,
     proposalHref,
+    proposalPath,
     queueState,
     record,
     rejectionReason,
+    REVIEW,
     settleDecision,
     withoutDecided,
     type BatchOutcome,
     type Decision,
     type ReviewProposal,
-    type ReviewQueue,
   } from "./review-model";
   import { sectionHead } from "./page-title";
   import { showToast } from "./state/toasts.svelte";
-  import { refreshPending, workspace } from "./state/workspace.svelte";
-  import type { ProposalDetail } from "./types";
+  import type { ProposalDetail, ProposalQueue } from "./types";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
+  import Unread from "./ui/Unread.svelte";
 
-  let { id = "", query = new URLSearchParams() }: { id?: string; query?: URLSearchParams } = $props();
+  let {
+    id,
+    query,
+    queue,
+    pending,
+    open,
+    detail: opened,
+  }: {
+    id: string;
+    query: URLSearchParams;
+    /** The list the address asks for. */
+    queue: Answer<ProposalQueue>;
+    /** What waits, whatever the list is narrowed to: the sidebar and Home show it. */
+    pending: Answer<ProposalQueue>;
+    /** The change the page opened with; "" where the list has none. */
+    open: string;
+    detail?: Answer<ProposalDetail>;
+  } = $props();
 
   // Below these widths the list and the change take turns, and on a phone the decision is a bar under the thumb.
   const stacked = new MediaQuery("width < 64rem");
@@ -59,36 +79,37 @@
   const recent = $derived(query.get("status") === "recent");
   const source = $derived(query.get("source") ?? "");
   const age = $derived(query.get("age") ?? "");
-  const filtered = $derived(["source", "age", "week", "class"].some((key) => query.get(key)));
-  /** The list the address asks for; another one is loaded when it changes. */
-  const listed = $derived(
-    new URLSearchParams([
-      ["status", recent ? "recent" : "pending"],
-      ...["source", "age", "week", "class"].map((key) => [key, query.get(key) ?? ""]),
-    ]).toString(),
-  );
+  const filtered = $derived(LIST_FILTERS.some((key) => query.get(key)));
+  /** Which list this is: what was picked in it, and what a batch in it came to, belong to it alone. */
+  const listed = $derived(["status", ...LIST_FILTERS].map((key) => query.get(key) ?? "").join("/"));
+  const list = $derived(queue.current);
+  const rows = $derived(list?.proposals ?? []);
+  const detail = $derived(opened?.current ?? null);
 
-  let queue = $state<ReviewQueue | null>(null);
-  let queueError = $state<unknown>(null);
-  let loading = $state(false);
-  let detail = $state<ProposalDetail | null>(null);
-  let detailError = $state<unknown>(null);
-  let selected = $state<string[]>([]);
+  let picked = $derived.by((): string[] => (void listed, []));
+  /** Without the changes that have left the list since. */
+  const selected = $derived(picked.filter((one) => rows.some((p) => p.id === one)));
   let busy = $state(false);
+  let refreshing = $state(false);
+  /** With room for both, the first change is open beside the list. */
+  const openId = $derived(id || (stacked.current ? "" : open));
   /**
    * A decision opened this change, less than half a second ago. The second click or tap of a pair belongs to the change
    * that was here before, so it accepts nothing. A slower pair is told by its click count.
    */
-  let arriving = $state(false);
-  let arrival = 0;
+  let arriving = $derived.by(() => (void openId, untrack(() => busy)));
   /** The decision a dialog asks about, for the open change or for the selected ones. */
   let asking = $state<{ action: Decision; targets: ReviewProposal[]; many: boolean } | null>(null);
-  let choice = $state("");
-  let details = $state("");
-  let failure = $state<{ action: Decision; error: unknown } | null>(null);
+  // The reason, and what went wrong, belong to the open change.
+  let choice = $derived.by(() => (void openId, ""));
+  let details = $derived.by(() => (void openId, ""));
+  let failure = $derived.by((): { action: Decision; error: unknown } | null => (void openId, null));
   /** What a batch could not decide; it stays until it is dismissed. */
-  let report = $state<(BatchOutcome & { action: Decision; titles: Map<string, string>; warnings: string[] }) | null>(
-    null,
+  let report = $derived.by(
+    (): (BatchOutcome & { action: Decision; titles: Map<string, string>; warnings: string[] }) | null => (
+      void listed,
+      null
+    ),
   );
   let refreshed = $state("");
   /** The last decision that can be taken back, for the key that does what the toast's button does. */
@@ -98,14 +119,10 @@
   let heading = $state<HTMLElement>();
   let scroller = $state<HTMLElement>();
   let shortcutList = $state<HTMLDialogElement>();
-  let queueGeneration = 0;
-  let detailGeneration = 0;
   let destroyed = false;
 
-  /** With room for both, the first change is open beside the list. */
-  const openId = $derived(id || (stacked.current ? "" : (queue?.proposals[0]?.id ?? "")));
   const alone = $derived(stacked.current && !!openId);
-  const row = $derived(queue?.proposals.find((p) => p.id === openId));
+  const row = $derived(rows.find((p) => p.id === openId));
   const current = $derived(detail?.proposal ?? row);
   const batch = $derived(selected.length > 0 && !stacked.current);
   const noop = $derived(
@@ -123,93 +140,39 @@
   /** akm keeps what an accept replaces, so replacing an asset can be undone and adding one cannot. */
   const undoable = $derived(!!detail?.diff && !detail.diff.isNew);
   const layout = $derived(query.get("layout") === "side" ? ("side" as const) : ("inline" as const));
-  const sources = $derived(Object.entries(queue?.bySource ?? {}).filter(([name, count]) => count || name === source));
+  const sources = $derived(Object.entries(list?.bySource ?? {}).filter(([name, count]) => count || name === source));
   const bands = $derived(
     Object.entries(ageBands).filter(
-      ([band]) => band === age || queue?.backlog.some((one) => one[band as keyof typeof ageBands]),
+      ([band]) => band === age || list?.backlog.some((one) => one[band as keyof typeof ageBands]),
     ),
   );
   const analytics = $derived(activityReturn(query.get("returnTo")));
 
   $effect(() => {
-    void listed;
-    untrack(() => {
-      queue = null;
-      selected = [];
-      report = null;
-      void load();
-    });
+    if (!arriving || !detail) return;
+    const arrived = setTimeout(() => (arriving = false), 500);
+    return () => clearTimeout(arrived);
   });
-  let shown = "";
+  // An answer that came after the page did: the list has a change to open, or the open one belongs to the other tab.
+  const elsewhere = $derived(!!id && !!detail && isDecided(detail) !== recent);
   $effect(() => {
-    const next = openId;
-    untrack(() => {
-      const previous = shown;
-      if (next === previous) return;
-      shown = next;
-      clearTimeout(arrival);
-      arriving = busy;
-      detail = null;
-      detailError = null;
-      failure = null;
-      choice = "";
-      details = "";
-      if (next) {
-        void open(next);
-      } else {
-        ++detailGeneration;
-        if (previous && stacked.current) void focusRow(previous);
-      }
-    });
+    if (!busy && (elsewhere || (!opened && rows.length))) void invalidate(REVIEW);
+  });
+  // Moving to a neighbour, or on to it after a decision, does not wait for it.
+  $effect(() => {
+    const at = rows.findIndex((p) => p.id === openId);
+    if (!detail || at < 0) return;
+    for (const near of [rows[at + 1], rows[at - 1]]) if (near) untrack(() => ahead(proposalPath(near.id)));
   });
   // A link to a change, the row of the open one included, leads to its title and from there to its buttons; so do Back
-  // and Forward.
-  afterNavigate(({ type }) => {
-    if ((type === "link" || type === "popstate") && id) void focusOpen();
+  // and Forward. Back to the list leads to the row that was open.
+  afterNavigate(({ type, from }) => {
+    if (id) {
+      if (type === "link" || type === "popstate") void focusOpen();
+    } else if (from?.params?.id && stacked.current) void focusRow(from.params.id);
   });
-  onDestroy(() => {
-    destroyed = true;
-    ++queueGeneration;
-    ++detailGeneration;
-  });
+  onDestroy(() => (destroyed = true));
 
-  function fetchQueue(): Promise<ReviewQueue> {
-    return apiState("/proposals", { ...Object.fromEntries(new URLSearchParams(listed)), limit: "200" });
-  }
-  async function load() {
-    const generation = ++queueGeneration;
-    queueError = null;
-    loading = true;
-    try {
-      const next = await fetchQueue();
-      if (generation === queueGeneration) queue = next;
-    } catch (error) {
-      if (generation === queueGeneration) queueError = error;
-    } finally {
-      if (generation === queueGeneration) loading = false;
-    }
-  }
-  async function open(proposal: string) {
-    const generation = ++detailGeneration;
-    detailError = null;
-    try {
-      const next = await api(`/proposals/${encodeURIComponent(proposal)}`);
-      if (generation !== detailGeneration) return;
-      detail = next;
-      follow(next.proposal.status !== "pending");
-      if (arriving) arrival = window.setTimeout(() => (arriving = false), 500);
-    } catch (error) {
-      if (generation === detailGeneration) detailError = error;
-    }
-  }
-  /** An address that names a change opens the tab the change is in, with its row marked. */
-  function follow(isDecided: boolean) {
-    if (!id || isDecided === recent) return;
-    const params = new URLSearchParams(query);
-    for (const key of ["status", "source", "age", "week", "class"]) params.delete(key);
-    if (isDecided) params.set("status", "recent");
-    void navigate(proposalHref(id, params), true);
-  }
   /** Reading starts at the title of the change just opened, or at the page's own when none is left. */
   async function focusOpen() {
     await tick();
@@ -223,10 +186,16 @@
   }
   async function refresh() {
     refreshed = "";
-    const opened = openId;
-    await load();
-    if (opened && opened === openId) await open(opened);
-    if (!queueError) refreshed = "Updated just now";
+    refreshing = true;
+    await Promise.all([readLists(), opened?.refresh()]);
+    refreshing = false;
+    if (!queue.error) refreshed = "Updated just now";
+  }
+  const readLists = () => Promise.all([...new Set([queue, pending])].map((answer) => answer.refresh()));
+  /** Reads the lists again after a decision. */
+  async function reread() {
+    await readLists();
+    if (queue.error) throw queue.error;
   }
   function filter(key: string, value: string) {
     const params = new URLSearchParams(query);
@@ -235,6 +204,8 @@
     void navigate(proposalHref("", params));
   }
   const show = (proposal: string, replace = false) => navigate(proposalHref(proposal, query), replace);
+  /** Opens what follows a decision; "" is the first of the list, which the address does not name. */
+  const goOn = (proposal: string) => (proposal || id ? show(proposal, true) : invalidate(REVIEW));
   /** The layout is in the address, so the next change opens in it too. */
   function setLayout(next: "inline" | "side") {
     const params = new URLSearchParams(query);
@@ -245,11 +216,7 @@
 
   /** What the reviewer asked for: done at once where the toast can undo it, asked about first where it cannot. */
   function begin(action: Decision, many = false) {
-    const targets = many
-      ? (queue?.proposals ?? []).filter((p) => selected.includes(p.id))
-      : detail
-        ? [detail.proposal]
-        : [];
+    const targets = many ? rows.filter((p) => selected.includes(p.id)) : detail ? [detail.proposal] : [];
     if (busy || !targets.length || (action === "accept" && !many && (arriving || stale))) return;
     failure = null;
     if (!many && (action === "reopen" || (action === "accept" && undoable))) {
@@ -286,21 +253,21 @@
     }
   }
   async function decide(action: Decision, target: ReviewProposal) {
-    const order = (queue?.proposals ?? []).map((p) => p.id);
+    const order = rows.map((p) => p.id);
     const payload = action === "reject" ? { reason: rejectionReason(choice, details) } : {};
     const result = await settleDecision(
       () => apiPost(`/proposals/${encodeURIComponent(target.id)}/${action}`, payload),
       async (receipt) => {
         tell(action, target, receipt);
         if (!recent) leave([target.id]);
-        queue = await fetchQueue();
+        await reread();
       },
     );
     if (result.status === "failed") {
       if (!(result.error instanceof ApiError && result.error.code === "PROPOSAL_STALE")) throw result.error;
       // The asset changed after this page read it. The page says so now, with what to do.
       asking = null;
-      await open(target.id);
+      await opened?.refresh();
       if (!stale) throw result.error;
       scroller?.scrollTo({ top: 0 });
       await tick();
@@ -309,12 +276,13 @@
     }
     settled(result.refreshError);
     if (recent) {
-      // The decision changed what there is to show of it, not where it is.
-      await show(target.id, true);
-      await open(target.id);
+      // The change stays open; one that was reopened waits again, so the page moves to that tab.
+      await opened?.refresh();
+      await (id ? invalidate(REVIEW) : show(target.id, true));
     } else {
-      const left = (queue?.proposals ?? []).map((p) => p.id);
-      await show(nextAfterDecision(order, [target.id], target.id, left), true);
+      forget(proposalPath(target.id));
+      const left = rows.map((p) => p.id);
+      await goOn(nextAfterDecision(order, [target.id], target.id, left));
     }
     await focusOpen();
   }
@@ -329,7 +297,7 @@
         report = outcome.failed.length
           ? { ...outcome, action, warnings, titles: new Map(targets.map((p) => [p.id, title(p)])) }
           : null;
-        selected = outcome.selected;
+        picked = outcome.selected;
         last = null;
         // What was left behind is said on the page, with the rest of the outcome.
         if (!report)
@@ -341,12 +309,13 @@
             action: { label: "View", run: () => navigate("/review?status=recent") },
           });
         leave(outcome.done);
-        queue = await fetchQueue();
+        for (const one of outcome.done) forget(proposalPath(one));
+        await reread();
       },
     );
     if (result.status === "failed") throw result.error;
     settled(result.refreshError);
-    if (id && !queue?.proposals.some((p) => p.id === id)) await show("", true);
+    if (!rows.some((p) => p.id === openId)) await goOn("");
     await tick();
     const failed = region?.querySelector<HTMLElement>("[data-report]");
     if (failed) failed.focus();
@@ -354,15 +323,14 @@
   }
   /** Rows and counts change with the decision, before the reload confirms them. */
   function leave(ids: string[]) {
-    if (queue) queue = withoutDecided(queue, ids);
-    if (workspace.pendingCount !== null) workspace.pendingCount = Math.max(0, workspace.pendingCount - ids.length);
+    for (const answer of new Set([queue, pending]))
+      if (answer.current) answer.current = withoutDecided(answer.current, ids);
   }
   /** The decision is made: close what asked for it, and say so when the list could not follow. */
   function settled(refreshError: string | undefined) {
     asking = null;
     choice = "";
     details = "";
-    void refreshPending();
     if (refreshError)
       showToast({
         kind: "warning",
@@ -404,11 +372,11 @@
           ? { detail: "The asset has its previous version again. The change stays in Recent decisions." }
           : {}),
       });
-      void refreshPending();
+      if (openId !== target.id || destroyed) forget(proposalPath(target.id));
+      await readLists();
       if (destroyed) return;
-      await load();
-      if (action === "reopen" && !recent) await show(target.id, true);
-      else if (openId === target.id) await open(target.id);
+      if (openId === target.id) await opened?.refresh();
+      else if (action === "reopen" && !recent) await show(target.id, true);
     } catch (error) {
       showToast({
         kind: "error",
@@ -424,7 +392,7 @@
   }
 
   async function step(direction: number) {
-    const ids = (queue?.proposals ?? []).map((p) => p.id);
+    const ids = rows.map((p) => p.id);
     const at = ids.indexOf(openId);
     const next = ids[at < 0 ? (direction > 0 ? 0 : ids.length - 1) : (at + direction + ids.length) % ids.length];
     if (!next || next === openId) return;
@@ -452,7 +420,7 @@
     ["k", "Previous change", () => step(-1)],
     ["]", "Next edit in the change", () => stepEdit(1)],
     ["[", "Previous edit in the change", () => stepEdit(-1)],
-    ["x", "Select the change", () => row && !recent && (selected = toggleSelection(selected, openId, 200))],
+    ["x", "Select the change", () => row && !recent && (picked = toggleSelection(selected, openId, 200))],
   ];
   function undo() {
     if (last) return takeBack();
@@ -551,7 +519,7 @@
             aria-haspopup="dialog"
             onclick={() => shortcutList?.showModal()}><Icon name="keyboard" /> Shortcuts</button
           >{/if}
-        <button type="button" class="btn-quiet" aria-disabled={busy || loading} onclick={refresh}
+        <button type="button" class="btn-quiet" aria-disabled={busy || refreshing} onclick={refresh}
           ><Icon name="refresh" /> Refresh</button
         ><span class="sr-only" role="status">{refreshed}</span>
       {/snippet}
@@ -581,37 +549,48 @@
         >
       </div>
     </Notice>{/if}
-  {#if queueError}<ErrorBlock title="The list could not load" error={queueError} retry={load} />{/if}
-  {#if !openId && !queue}
-    {#if !queueError}<Loading label="Loading suggested changes…" rows={8} />{/if}
-  {:else if !openId && queue && queueState(queue) === "finished"}<Empty
+  {#if queue.error && (list || openId)}<ErrorBlock
+      title="The list could not load"
+      error={queue.error}
+      retry={() => queue.refresh()}
+    />{/if}
+  {#if !openId && !list}<Unread
+      answer={queue}
+      title="The list could not load"
+      label="Loading suggested changes…"
+      rows={8}
+    />
+  {:else if !openId && list && queueState(list) === "finished"}<Empty
       text={filtered
         ? `No ${recent ? "decision" : "suggested change"} matches these filters.`
         : recent
           ? "Nothing has been decided yet."
           : "Nothing to review."}
     />
-  {:else if !openId && queue && queueState(queue) === "refill"}<Empty text="The next changes did not load."
+  {:else if !openId && list && queueState(list) === "refill"}<Empty text="The next changes did not load."
       ><button type="button" class="btn-secondary" onclick={refresh}>Try again</button></Empty
     >
   {:else}
     <div class="review-workspace">
       {#if !alone}<div class="review-side">
-          {#if queue}<ReviewList
-              {queue}
+          {#if list}<ReviewList
+              queue={list}
               {openId}
               {query}
               {busy}
-              bind:selected
+              bind:selected={() => selected, (next) => (picked = next)}
               ondecide={(action) => begin(action, true)}
+            />{:else if !queue.error}<Unread
+              answer={queue}
+              title="The list could not load"
+              label="Loading suggested changes…"
+              rows={8}
             />{/if}
         </div>{/if}
-      {#if openId}<section class="review-pane" aria-label="Selected change">
+      {#if openId && opened}<section class="review-pane" aria-label="Selected change">
           <ReviewDetail
             proposal={current}
-            {detail}
-            error={detailError}
-            retry={() => open(openId)}
+            answer={opened}
             {noop}
             {query}
             {alone}
