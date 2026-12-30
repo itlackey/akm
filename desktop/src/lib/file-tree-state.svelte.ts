@@ -2,91 +2,82 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { directoryKey, type FileListing } from "./library-files-model";
-import { libraryRead } from "./library-model";
+import { SvelteMap } from "svelte/reactivity";
+import { Answer } from "./answers.svelte";
+import { ApiError, api } from "./client";
+import { ancestorPaths, directoryKey, type FileListing } from "./library-files-model";
+
+/** akm's answer for a folder that is not there. */
+export const isGone = (cause: unknown) => cause instanceof ApiError && cause.code === "FILE_NOT_FOUND";
 
 /**
- * The folders of the tree that have been read, which are open, and which are being read. Files and the folder picker
- * each hold one; a folder is read from akm one directory at a time.
+ * The folders of the tree that have been read and which are open. Files and the folder picker each hold one; a folder
+ * is read from akm one directory at a time, and what was read of it stays until the next answer is there.
  */
 export class FileTreeState {
-  listings = $state(new Map<string, FileListing>());
-  expanded = $state(new Set<string>());
-  loading = $state(new Set<string>());
-  errors = $state(new Map<string, unknown>());
-  showHidden = false;
-  private requests = new Map<string, Promise<void>>();
-  private generation = 0;
-  private controller = new AbortController();
+  #folders = new SvelteMap<string, Answer<FileListing>>();
+  expanded = $state.raw<ReadonlySet<string>>(new Set());
+  showHidden = $state(false);
+  /** What the tree shows of each folder. One that is gone has no files, whatever was read of it before. */
+  readonly listings: ReadonlyMap<string, FileListing> = $derived(
+    new Map(
+      [...this.#folders].flatMap(([key, { current, error }]) => (current && !isGone(error) ? [[key, current]] : [])),
+    ),
+  );
 
-  constructor(kept?: { listings?: Map<string, FileListing>; expanded?: Set<string>; showHidden?: boolean }) {
-    if (kept?.listings) this.listings = kept.listings;
-    if (kept?.expanded) this.expanded = kept.expanded;
-    this.showHidden = kept?.showHidden ?? false;
+  /** The folders whose first answer is still on its way. */
+  readonly waiting: ReadonlySet<string> = $derived(
+    new Set([...this.#folders].flatMap(([key, folder]) => (folder.loading && !folder.current ? [key] : []))),
+  );
+
+  /** The listing of one folder: what was read of it before at once, and read again behind that. */
+  read(bundle: string, path: string): Answer<FileListing> {
+    const folder = this.folder(bundle, path);
+    void folder.revisit();
+    return folder;
+  }
+  folder(bundle: string, path: string): Answer<FileListing> {
+    const key = directoryKey(bundle, path);
+    let folder = this.#folders.get(key);
+    if (!folder) {
+      folder = new Answer((signal) =>
+        api("/bundles/files", { bundle, path, ...(this.showHidden ? { hidden: "1" } : {}) }, signal),
+      );
+      this.#folders.set(key, folder);
+    }
+    return folder;
+  }
+  /** A folder with the folders it is in, which are read only when they have not been. */
+  way(bundle: string, path: string): Answer<FileListing>[] {
+    const above = ancestorPaths(path).slice(0, -1);
+    return [
+      this.read(bundle, path),
+      ...above.map((one) => {
+        const folder = this.folder(bundle, one);
+        return folder.current ? folder : this.read(bundle, one);
+      }),
+    ];
   }
 
-  /** Read one folder; `force` reads it again. Failures are kept with their reason, per folder. */
-  load(bundle: string, directory: string, force = false): Promise<void> {
-    const id = directoryKey(bundle, directory);
-    const running = this.requests.get(id);
-    if (running) return running;
-    if (!force && this.listings.has(id)) return Promise.resolve();
-    const generation = this.generation,
-      signal = this.controller.signal;
-    this.loading = new Set([...this.loading, id]);
-    this.errors.delete(id);
-    this.errors = new Map(this.errors);
-    const request = (async () => {
-      try {
-        const result = await libraryRead(
-          "/bundles/files",
-          { bundle, path: directory, ...(this.showHidden ? { hidden: "1" } : {}) },
-          signal,
-        );
-        if (signal.aborted || generation !== this.generation) return;
-        this.listings = new Map(this.listings).set(id, result);
-      } catch (cause) {
-        if (!signal.aborted && generation === this.generation) this.errors = new Map(this.errors).set(id, cause);
-      } finally {
-        if (generation === this.generation) {
-          this.loading.delete(id);
-          this.loading = new Set(this.loading);
-          this.requests.delete(id);
-        }
-      }
-    })();
-    this.requests.set(id, request);
-    return request;
+  expand(...keys: string[]) {
+    if (keys.some((key) => !this.expanded.has(key))) this.expanded = new Set([...this.expanded, ...keys]);
+  }
+  async toggle(key: string, bundle: string, path: string) {
+    if (this.expanded.has(key)) {
+      const next = new Set(this.expanded);
+      next.delete(key);
+      this.expanded = next;
+      return;
+    }
+    this.expand(key);
+    await this.read(bundle, path).shown();
   }
 
-  open(key: string, bundle: string, directory: string) {
-    this.expanded = new Set([...this.expanded, key]);
-    return this.load(bundle, directory);
-  }
-
-  async toggle(key: string, bundle: string, directory: string) {
-    const next = new Set(this.expanded);
-    if (!next.delete(key)) next.add(key);
-    this.expanded = next;
-    if (next.has(key)) await this.load(bundle, directory);
-  }
-
-  /** The folders already opened are read again; nothing new is enumerated. */
-  invalidate() {
-    const open = [...this.listings.values()].filter((listing) =>
-      this.expanded.has(directoryKey(listing.bundle, listing.path)),
+  /** The files may have changed: the open folders are read again. `except` was read just now. */
+  async refresh(except?: Answer<FileListing>) {
+    const open = [...this.#folders].filter(
+      ([key, folder]) => folder !== except && this.expanded.has(key) && !isGone(folder.error),
     );
-    this.generation++;
-    this.controller.abort();
-    this.controller = new AbortController();
-    this.requests = new Map();
-    this.listings = new Map();
-    this.errors = new Map();
-    this.loading = new Set();
-    return Promise.all(open.map((listing) => this.load(listing.bundle, listing.path)));
-  }
-
-  abort() {
-    this.controller.abort();
+    await Promise.all(open.map(([, folder]) => folder.revisit()));
   }
 }

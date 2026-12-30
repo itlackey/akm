@@ -4,47 +4,79 @@
   file, You can obtain one at https://mozilla.org/MPL/2.0/.
 -->
 
+<script module lang="ts">
+  /** Where the list was when an asset was opened from it. */
+  let left = 0;
+</script>
+
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { afterNavigate, beforeNavigate } from "$app/navigation";
+  import { navigating } from "$app/state";
+  import type { Answer } from "./answers.svelte";
   import { appHref, appPath, matchesAssetRef, title } from "./client";
   import { nameTitle, number, plural, typeTitle } from "./format";
-  import { searchHref } from "./library-model";
-  import type { SearchHit } from "./library-model";
-  import { FILTERS, SCOPES, SEARCH_MAX, SEARCH_STEP, type SearchState } from "./library-search-state.svelte";
+  import { searchHref, type SearchHit, type SearchResponse } from "./library-model";
+  import { FILTERS, SCOPES, SEARCH_MAX, SEARCH_STEP } from "./library-search";
   import { navigate } from "./navigation";
-  import type { Bundle } from "./types";
+  import { library } from "./state/library.svelte";
+  import { workspace } from "./state/workspace.svelte";
   import Icon from "./Icon.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import Notice from "./ui/Notice.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
+  import Unread from "./ui/Unread.svelte";
   import { rowLinks } from "./ui/row-links";
   let {
-    search,
-    bundles,
+    results,
+    params,
     choosing,
     onCreate,
   }: {
-    search: SearchState;
-    bundles: Bundle[];
+    results: Answer<SearchResponse>;
+    /** The words, the filters and the limit, as the address has them. */
+    params: URLSearchParams;
     /** The assets chosen so far for a comparison; null when none is being made. */
     choosing: string[] | null;
     /** Writes the asset a search did not find. */
     onCreate: (topic: string) => void;
   } = $props();
-  // What is typed and picked, until the search is sent: the address holds what was asked.
-  let words = $state(""),
-    filters = $state<Record<string, string>>({});
+  const bundles = $derived(workspace.bundles);
+  const asked = $derived(params.get("q") ?? "");
+  const query = $derived(params.toString());
+  // What is typed and picked, until the search is sent: the address holds what was asked. Words that are typed are sent
+  // when the typing pauses, so what comes back with an older address does not replace newer ones.
+  let words = $state(untrack(() => asked)),
+    sent = untrack(() => asked),
+    timer: ReturnType<typeof setTimeout> | undefined;
+  $effect.pre(() => {
+    if (asked !== sent) words = sent = asked;
+  });
+  // Whatever else is opened first wins over words that were not sent yet.
+  beforeNavigate(() => clearTimeout(timer));
+  const picked = () =>
+    Object.fromEntries(FILTERS.map((key) => [key, params.get(key) || (key === "belief" ? "current" : "")]));
+  let filters = $derived.by(() => {
+    void query;
+    const chosen = $state(picked());
+    return chosen;
+  });
   let details = $state<HTMLDetailsElement>(),
     filtering = $state(false),
     trigger = $state<HTMLElement>(),
     list = $state<HTMLElement>();
-  const asked = $derived(search.params.get("q") ?? "");
-  const hits = $derived(search.hits ?? []);
-  const active = $derived(FILTERS.filter((key) => search.params.get(key) && !isDefault(key, search.params.get(key)!)));
+  // What was found for the words before stays until the first answer to the new ones is there.
+  let last: SearchResponse | undefined;
+  const found = $derived((last = results.current ?? (results.error ? undefined : last)));
+  const hits = $derived((found?.hits ?? []).filter((hit) => "ref" in hit));
+  /** How many match, the ones not listed included. */
+  const total = $derived(Math.max(found?.total ?? 0, hits.length));
+  /** akm's remarks about the state of its index. */
+  const warnings = $derived(found?.warnings ?? []);
+  const active = $derived(FILTERS.filter((key) => !isDefault(key, params.get(key) ?? "")));
   const made = $derived(active.filter((key) => key.startsWith("scope_")).length);
-  const project = $derived(search.params.get("project") ?? "");
+  const project = $derived(params.get("project") ?? "");
   const defaultBundle = $derived(bundles.find((bundle) => bundle.default)?.name ?? "");
   const types = $derived(
     [
@@ -60,66 +92,72 @@
   const chosen = $derived(choosing?.[0] && hits.find((hit) => matchesAssetRef(hit, choosing[0], defaultBundle)));
   const chosenName = $derived(chosen ? title(chosen) : nameTitle(choosing?.[0] ?? ""));
   const count = $derived(
-    search.hits
-      ? hits.length < search.total
-        ? `Showing ${number(hits.length)} of ${plural(search.total, "asset")}`
+    found
+      ? hits.length < total
+        ? `Showing ${number(hits.length)} of ${plural(total, "asset")}`
         : plural(hits.length, "asset")
       : "",
   );
-  $effect.pre(() => {
-    words = asked;
-    resetFilters();
-  });
-  // Back from an asset: the list is where it was, with focus on the asset that was opened.
+  /** Other results of this list are on their way. */
+  const searching = $derived(
+    (!results.current && !results.error) ||
+      (navigating.to?.url.pathname === appHref("/library/search") && !navigating.to.url.searchParams.has("ref")),
+  );
+  // They stand beside an asset that is opened from them.
   $effect(() => {
-    if (search.opened && search.hits && !search.loading) void returnFocus();
+    library.found = { params, results };
   });
   function isDefault(key: string, value: string) {
     return !value || (key === "belief" && value === "current");
   }
   function resetFilters() {
-    const { params } = search;
-    filters = Object.fromEntries(FILTERS.map((key) => [key, params.get(key) || (key === "belief" ? "current" : "")]));
+    filters = picked();
   }
-  async function returnFocus() {
-    const opened = search.opened;
-    search.opened = "";
+  // Back from an asset: the list is where it was, with focus on the asset that was opened.
+  afterNavigate(async ({ from }) => {
+    const opened = from?.url.searchParams.get("ref");
+    if (!opened || !/^\/library\/(search|asset)$/.test(appPath(from!.url.pathname))) return;
     await tick();
-    window.scrollTo(0, search.scroll);
+    window.scrollTo(0, left);
     const at = hits.findIndex((hit) => matchesAssetRef(hit, opened, defaultBundle));
     // An asset that is gone (it was archived) leaves focus at the top of the list.
     const link = list?.querySelectorAll<HTMLElement>(".library-hit-content")[at] ?? list;
     link?.focus({ preventScroll: true });
-  }
+  });
   /** The address of this list with other words, filters, limit or choice. */
   function href(change: Record<string, string>) {
     const next = new URLSearchParams();
-    for (const [key, value] of [...search.params, ...Object.entries(change)])
+    for (const [key, value] of [...params, ...Object.entries(change)])
       if (key !== "tab" && !isDefault(key, value)) next.set(key, value);
       else next.delete(key);
     for (const ref of choosing ? [...choosing, ""].slice(0, 1) : []) next.append("compare", ref);
     return searchHref(next);
   }
   const clearHref = $derived(appHref(href(Object.fromEntries(FILTERS.map((key) => [key, ""])))));
+  function type() {
+    clearTimeout(timer);
+    timer = setTimeout(() => apply(true), 250);
+  }
   function submit(event: SubmitEvent) {
     event.preventDefault();
     apply();
   }
-  function apply() {
+  function apply(typing = false) {
+    clearTimeout(timer);
     if (details?.open) {
       // Applied from inside the panel: focus goes back to Filters instead of being dropped with the panel.
       const inside = details.contains(document.activeElement);
       details.open = false;
       if (inside) trigger?.focus();
     }
-    const next = href({ q: words.trim(), ...filters, limit: "" });
-    if (appPath(location.pathname) + location.search === next) search.load();
-    else void navigate(next);
+    sent = words.trim();
+    const next = href({ q: sent, ...filters, limit: "" });
+    if (appPath(location.pathname) + location.search !== next) void navigate(next, typing);
+    else if (!typing) void results.refresh();
   }
   async function showMore(limit: number) {
     const before = hits.length;
     await navigate(href({ limit: String(limit) }), true);
-    await search.done;
     // The button goes when everything is listed, and focus moves on to the first asset it brought.
     await tick();
     if (document.activeElement === document.body)
@@ -162,7 +200,7 @@
     hit.description?.toLowerCase() === title(hit).toLowerCase() ? "" : (hit.description ?? "");
   /** This list with these assets chosen: "" starts the choice, and two open the comparison. */
   const choose = (...refs: string[]) => {
-    const next = new URLSearchParams(search.params);
+    const next = new URLSearchParams(params);
     for (const ref of refs) next.append("compare", ref);
     return appHref(searchHref(next));
   };
@@ -172,20 +210,26 @@
 <div class="bar">
   <form role="search" onsubmit={submit}>
     <div class="words">
-      <input type="search" bind:value={words} placeholder="Search the library" aria-label="Search library" />
+      <input
+        type="search"
+        bind:value={words}
+        oninput={type}
+        placeholder="Search the library"
+        aria-label="Search library"
+      />
       <button class="btn-quiet icon-button" aria-label="Search" title="Search"><Icon name="search" /></button>
     </div>
     <div class="filters" role="group" aria-label="Filters">
-      <select aria-label="Bundle" bind:value={filters.bundle} onchange={apply}
-        ><option value="">All bundles</option>{#each bundles as bundle}<option value={bundle.name}
+      <select aria-label="Bundle" bind:value={filters.bundle} onchange={() => apply()}
+        ><option value="">All bundles</option>{#each bundles as bundle (bundle.name)}<option value={bundle.name}
             >{bundle.name}{bundle.writable ? "" : " (read only)"}</option
           >{/each}</select
       >
-      <select aria-label="Type" bind:value={filters.type} onchange={apply}
-        ><option value="">All types</option>{#each types as type}<option value={type}>{typeTitle(type)}</option
+      <select aria-label="Type" bind:value={filters.type} onchange={() => apply()}
+        ><option value="">All types</option>{#each types as type (type)}<option value={type}>{typeTitle(type)}</option
           >{/each}</select
       >
-      <select aria-label="Status" bind:value={filters.belief} onchange={apply}
+      <select aria-label="Status" bind:value={filters.belief} onchange={() => apply()}
         ><option value="current">Current</option><option value="historical">Outdated</option><option value="all"
           >Current and outdated</option
         ></select
@@ -215,7 +259,7 @@
   <div class="toolbar">
     <!-- A wait too short to notice shows nothing; a count is shown only for the results it counts. -->
     <span class="count" role="status"
-      >{#if search.loading}<span class="searching">Searching…</span>{:else if !search.error}{count}{/if}</span
+      >{#if searching}<span class="searching">Searching…</span>{:else}{count}{/if}</span
     >
     {#if active.length}<a class="btn btn-quiet" href={clearHref} data-sveltekit-reset="false" onclick={closeFilters}
         >Clear filters</a
@@ -238,15 +282,19 @@
         ? `Choose an asset to compare with ${chosenName}.`
         : "Choose the first of two assets to compare."}</span
     >
-    <a class="btn btn-quiet" href={appHref(searchHref(search.params))} data-sveltekit-reset="false">Cancel</a>
+    <a class="btn btn-quiet" href={appHref(searchHref(params))} data-sveltekit-reset="false">Cancel</a>
   </div>{/if}
-{#if search.warnings.length && !search.error}<Notice tone="warn" title="These results can be incomplete">
-    {#each search.warnings as warning}<p>{warning}</p>{/each}
+{#if warnings.length}<Notice tone="warn" title="These results can be incomplete">
+    {#each warnings as warning (warning)}<p>{warning}</p>{/each}
     <p><a href={appHref("/settings/bundles")}>Open Bundles</a></p>
   </Notice>{/if}
-<section aria-label="Search results" aria-busy={search.loading} tabindex="-1" bind:this={list}>
-  {#if search.error}<ErrorBlock title="The search did not work" error={search.error} retry={() => search.load()} />
-  {:else if !search.hits}<Loading label="Searching…" rows={12} />
+<section aria-label="Search results" aria-busy={searching} tabindex="-1" bind:this={list}>
+  {#if found && results.error}<ErrorBlock
+      title="The search did not work"
+      error={results.error}
+      retry={() => results.refresh()}
+    />{/if}
+  {#if !found}<Unread answer={results} title="The search did not work" label="Searching…" rows={12} />
   {:else if !hits.length}<Empty
       text={asked
         ? `No assets match “${asked}”. Try other words.`
@@ -265,8 +313,8 @@
           <h2>
             <a
               class="library-hit-content"
-              href={appHref(searchHref(search.params, hit.ref))}
-              onclick={() => (search.scroll = window.scrollY)}>{title(hit)}</a
+              href={appHref(searchHref(params, hit.ref))}
+              onclick={() => (left = window.scrollY)}>{title(hit)}</a
             >{#if shared.has(title(hit))}<span class="file" title={path(hit)}>{path(hit).split("/").at(-1)}</span>{/if}
           </h2>
           <p class="row-more">{about(hit)}</p>
@@ -284,12 +332,12 @@
             </div>{/if}
         </li>{/each}
     </ul>
-    {#if hits.length >= SEARCH_MAX && hits.length < search.total}<p class="limit">
+    {#if hits.length >= SEARCH_MAX && hits.length < total}<p class="limit">
         {count}. Search or filter to find the others.
       </p>
-    {:else if search.total > SEARCH_STEP}<ShowMore
+    {:else if total > SEARCH_STEP}<ShowMore
         bind:shown={() => hits.length, showMore}
-        total={search.total}
+        {total}
         step={SEARCH_STEP}
         one="asset"
       />{/if}

@@ -22,7 +22,7 @@
   import Loading from "../lib/ui/Loading.svelte";
   import PageHeader from "../lib/ui/PageHeader.svelte";
   import { explain } from "../lib/messages";
-  import { applyTheme, refreshBundles, refreshPending, workspace } from "../lib/state/workspace.svelte";
+  import { applyTheme, bundlesRead, refreshPending, workspace } from "../lib/state/workspace.svelte";
   import { showToast } from "../lib/state/toasts.svelte";
   import "@fontsource-variable/jetbrains-mono/wght.css";
   import "../lib/ui/tokens.css";
@@ -163,7 +163,7 @@
         metadata = value;
         workspace.native = value.native;
       }),
-      refreshBundles(),
+      bundlesRead(),
       !hosted &&
         api("/session").then((value) => {
           session = value.session;

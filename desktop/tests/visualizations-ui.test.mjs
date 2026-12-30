@@ -676,7 +676,7 @@ test("visualizations survive late responses, a changed library and a narrow wind
       const named = figures(page).locator("section", { hasText: "Groups by type" });
       await expect(named.getByRole("button")).toHaveText(["Memories and facts", "Knowledge"]);
       // Turned on and not in the index yet, it waits for a refresh; there is nothing left to set up.
-      await page.route("**/api/bundles", async (route) => {
+      await page.route("**/api/bundles?*", async (route) => {
         const response = await route.fetch();
         const body = await response.json();
         body.data.index.semanticSearch = { mode: "auto", status: "pending" };

@@ -108,7 +108,7 @@ test("first run on an empty computer ends with a library, the CLI, a connected a
   );
 
   // The local folder stands in for the download, so the listing reports it with the starter's identity.
-  await page.route("**/api/bundles", async (route) => {
+  await page.route("**/api/bundles?*", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     // The page keeps refreshing while the test shuts the server down; a request that finds it gone is just dropped.
     const response = await route.fetch().catch(() => null);

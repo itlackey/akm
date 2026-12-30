@@ -6,41 +6,34 @@
 
 <!-- The one button for what a bundle in Git waits for: Commit while files changed, then Push while commits are only here. -->
 <script lang="ts">
-  import { onDestroy, tick, untrack } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { afterNavigate } from "$app/navigation";
-  import { api } from "./client";
+  import type { Answer } from "./answers.svelte";
   import CommitDialog from "./CommitDialog.svelte";
   import { plural } from "./format";
   import type { Uncommitted } from "./library-files-model";
   import { explain } from "./messages";
   import PushFailed from "./PushFailed.svelte";
   import { pushCommits } from "./push";
+  import { filesChanged } from "./state/library.svelte";
   import { showToast } from "./state/toasts.svelte";
-  import { refreshBundles, workspace } from "./state/workspace.svelte";
   let {
-    bundle,
-    revision = 0,
+    git,
     onDone,
   }: {
-    bundle: string;
-    /** Another number when files changed: what waits is read again. */
-    revision?: number;
+    /** akm's own list of what a commit would take, and of what waits for origin. */
+    git: Answer<Uncommitted>;
     /** Something was committed or pushed. The button may be about to go, and the focus with it. */
     onDone: () => void;
   } = $props();
   const id = $props.id();
-  /** akm's own list of what a commit would take, and of what waits for origin. */
-  let status = $state.raw<Uncommitted | null>(null),
-    listing = $state(false),
+  let listing = $state(false),
     committing = $state.raw<Uncommitted | null>(null),
     pushing = $state(false),
     unsent = $state.raw<{ bundle: string; error: unknown } | null>(null);
-  let reads = 0,
-    gone = false;
-  const git = $derived(workspace.bundles.find((entry) => entry.name === bundle)?.git);
-  const known = $derived(status?.name === bundle ? status : null);
-  // The list of bundles has the count already, so the button is there from the start.
-  const files = $derived(known ? known.uncommitted : git?.uncommitted);
+  let gone = false;
+  const known = $derived(git.current);
+  const files = $derived(known?.uncommitted);
   /** What origin does not have yet: commits, or the whole branch. */
   const waiting = $derived.by(() => {
     if (!known?.publishes || !known.lastCommit) return "";
@@ -48,41 +41,27 @@
     return known.branch && !known.upstream ? `branch ${known.branch}` : "";
   });
 
-  $effect(() => {
-    void revision;
-    void workspace.bundleRevision;
-    if (bundle && git && !git.error) untrack(read);
-  });
   // What was asked for on the page before closes.
   afterNavigate(() => {
     committing = unsent = null;
   });
   onDestroy(() => (gone = true));
 
-  async function read() {
-    const asked = ++reads;
-    const found = await api("/bundles/status", { bundle }).catch(() => null);
-    // An answer that an older question gets late says what was true before a commit.
-    if (found && asked === reads) status = found;
-  }
   /** Nothing commits before the person has seen what would be, so the list is read as the dialog opens. */
   async function askToCommit() {
     if (listing) return;
     listing = true;
-    reads++;
-    try {
-      status = await api("/bundles/status", { bundle });
-      if (status.uncommitted) committing = status;
-      else if (status.uncommitted === 0) showToast({ kind: "info", title: "Nothing to commit" });
-    } catch (cause) {
-      showToast({ kind: "error", title: "Git could not be read", detail: explain(cause).message });
-    } finally {
-      listing = false;
-    }
+    const asked = git;
+    await asked.refresh();
+    listing = false;
+    if (asked !== git) return;
+    if (git.error) showToast({ kind: "error", title: "Git could not be read", detail: explain(git.error).message });
+    else if (files) committing = known!;
+    else if (files === 0) showToast({ kind: "info", title: "Nothing to commit" });
   }
   async function push() {
-    if (pushing) return;
-    const asked = bundle;
+    if (pushing || !known) return;
+    const asked = known.name;
     pushing = true;
     try {
       await pushCommits(asked);
@@ -96,15 +75,15 @@
   }
   async function done() {
     committing = unsent = null;
-    void read();
-    void refreshBundles().catch(() => undefined);
+    // A push can bring files that someone else committed.
+    void filesChanged(known?.name);
     // Nothing behind an open dialog takes the focus.
     await tick();
     onDone();
   }
 </script>
 
-{#if git && !git.error}
+{#if known && !known.error}
   {#if files}<button
       type="button"
       class="btn-secondary"
@@ -127,7 +106,7 @@
     >{/if}
 {/if}
 {#if committing}<CommitDialog changes={committing} onDone={done} onCancel={() => (committing = null)} />{/if}
-{#if unsent}<PushFailed {...unsent} onDone={done} onCancel={() => ((unsent = null), void read())} />{/if}
+{#if unsent}<PushFailed {...unsent} onDone={done} onCancel={() => ((unsent = null), void git.refresh())} />{/if}
 
 <style>
   /* The name of the button has the count in any case. */

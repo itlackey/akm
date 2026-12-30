@@ -32,6 +32,8 @@ after(async () => {
   await server?.stop();
 });
 
+const FILES = "/library/files?bundle=personal&path=skills%2Fbackup-check";
+const ASSET = "/library/search?q=backup&ref=personal%2F%2Fmemories%2Fbackup-preference";
 const PAGES = [
   "/",
   "/activity/health",
@@ -40,9 +42,27 @@ const PAGES = [
   "/activity/replay?period=30d&by=all",
   "/activity/history",
   "/library/map",
+  "/library/search",
+  "/library/search?q=backup",
+  ASSET,
+  `${ASSET}&view=related`,
+  `${ASSET}&view=history`,
+  `${ASSET}&view=edit`,
+  "/library/search?tab=misses",
+  "/library/search?compare=personal%2F%2Fknowledge%2Frestore-laptop&compare=shared%2F%2Fknowledge%2Fshared-backup",
+  // The folder that opens the most of the tree comes first: the tree stays open.
+  `${FILES}%2Freferences`,
+  `${FILES}%2Freferences&file=skills%2Fbackup-check%2Freferences%2Fchecklist.md&open=1`,
+  FILES,
+  `${FILES}&file=skills%2Fbackup-check%2FSKILL.md&ref=personal%2F%2Fskills%2Fbackup-check&open=1`,
 ];
 /** What a page that asks git about a bundle may start. */
-const GIT = { "/activity/history": ["git log"] };
+const STATUS = ["git log", "git remote", "git rev-list", "git rev-parse", "git status"];
+const GIT = {
+  "/activity/history": ["git log"],
+  [`${ASSET}&view=history`]: ["git log"],
+  ...Object.fromEntries(PAGES.filter((address) => address.startsWith(FILES)).map((address) => [address, STATUS])),
+};
 
 const main = (page) => page.locator("main");
 /** The page's text without the times, which go on. */
@@ -104,7 +124,7 @@ test("opening a page starts no program", { timeout: 120000 }, async (t) => {
       await page.goto(server.origin + address);
       await page.waitForLoadState("networkidle");
       const ran = (await readFile(startedFile, "utf8")).slice(before).split("\n").filter(Boolean);
-      const commands = ran.map((line) => line.replace(/^git -C \S+ -c \S+ (\S+).*/, "git $1")).sort();
+      const commands = ran.map((line) => line.replace(/^git (?:-[Cc] \S+ )*(\S+).*/, "git $1")).sort();
       assert.deepEqual(commands, GIT[address] ?? []);
     });
 });

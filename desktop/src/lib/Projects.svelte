@@ -58,7 +58,7 @@
   }
   onMount(() => {
     void load();
-    void refreshBundles(true).catch(() => {});
+    void refreshBundles().catch(() => {});
   });
   // Moving between the list and a project puts keyboard focus on the new heading.
   $effect(() => {

@@ -363,7 +363,10 @@ test("the page has no move form: its header offers no rename or move, and Edit a
 
 /** Files' one way to create: opens the form in `folder` of `bundle` and gives the dialog. */
 async function createIn(page, bundle, folder) {
-  await go(page, `/library/files?${new URLSearchParams({ bundle, path: folder })}`);
+  const address = `/library/files?${new URLSearchParams({ bundle, path: folder })}`;
+  await go(page, address);
+  // The folder that was open stays until the other one is there.
+  await page.waitForURL((url) => url.pathname + url.search === address);
   await page.getByRole("button", { name: "Create asset", exact: true }).click();
   return page.getByRole("dialog", { name: "Create asset" });
 }
@@ -849,9 +852,6 @@ test("when akm could not list the changes the count is unknown, never zero, and 
       change(body.data);
       await route.fulfill({ response, json: body });
     });
-  await unknown("**/api/bundles", (data) => {
-    for (const entry of data.bundles) if (entry.git) entry.git.uncommitted = null;
-  });
   await unknown("**/api/bundles/status?*", (data) => Object.assign(data, { uncommitted: null, uncommittedFiles: [] }));
   await page.goto(`${app.origin}/library/files?bundle=personal&path=knowledge`);
   await expect(commitButton(page)).toHaveAttribute("aria-disabled", "true");
@@ -997,4 +997,21 @@ test("a skill copies as its folder, from its page and from the tree, and the dia
     third.getByRole("button", { name: "Copy here", exact: true }).click(),
   ]);
   await expect(third.getByRole("alert")).toBeVisible();
+});
+
+test("the tree is as it was left when the person comes back to Files", async (t) => {
+  const { page } = await session(t, { assetCount: 60 }, { width: 1280, height: 600 });
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+  const tree = page.getByRole("tree", { name: "Bundle files" });
+  const pane = page.locator(".tree-scroll");
+  await tree.getByRole("treeitem", { name: "skills" }).locator("[data-expander]").click();
+  await expect(tree.getByRole("treeitem", { name: "backup-check" })).toBeAttached();
+  await pane.evaluate((element) => (element.scrollTop = 300));
+  await go(page, "/library/search");
+  await expect(page.getByRole("region", { name: "Search results" })).toBeVisible();
+  // Nothing is answered: the tree is what the window kept of it.
+  await page.route("**/api/bundles/files?*", () => {});
+  await go(page, "/library/files?bundle=personal&path=knowledge");
+  await expect(tree.getByRole("treeitem", { name: "backup-check" })).toBeAttached();
+  await expect.poll(() => pane.evaluate((element) => element.scrollTop)).toBe(300);
 });

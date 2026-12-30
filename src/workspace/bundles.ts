@@ -11,6 +11,7 @@ import { akmListSources } from "../commands/sources/installed-stashes";
 import { syncOne } from "../commands/sources/sync";
 import { loadConfig, mutateConfig } from "../core/config/config";
 import { UsageError } from "../core/errors";
+import { isGitBackedStash } from "../core/git-path-safety";
 import { getDbPath } from "../core/paths";
 import { inspectWriteTarget } from "../core/write-source";
 import type { IndexResponse } from "../indexer/indexer";
@@ -46,7 +47,8 @@ export function folder(input: { bundle: string }): string | null {
   return source?.unresolved ? null : (source?.path ?? null);
 }
 
-export async function list() {
+/** `git: false` leaves out what git says of each bundle, which takes several commands a bundle. */
+export async function list({ git = true }: { git?: boolean } = {}) {
   const config = loadConfig();
   const listing = await akmListSources({ stashDir: tryStashDir() ?? "" });
   const sourceOf = configSources();
@@ -71,14 +73,15 @@ export async function list() {
       exists: source.status.exists,
       itemCount: source.itemCount,
       byType: source.byType,
-      git: source.path ? await readBundleGitStatus(source.path) : null,
+      inGit: source.path !== undefined && isGitBackedStash(source.path),
+      git: git && source.path ? await readBundleGitStatus(source.path) : null,
     })),
   );
 
   const stashDir = workingStashDir(config);
   const listed = cards.find((card) => card.path === stashDir);
   const workingStash = stashDir
-    ? { path: stashDir, git: listed ? listed.git : await readBundleGitStatus(stashDir) }
+    ? { path: stashDir, git: listed ? listed.git : git ? await readBundleGitStatus(stashDir) : null }
     : null;
 
   // The default bundle is the working stash when one is configured: list it first.
