@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { toErrorMessage } from "../../../core/common";
 import { warnOnce } from "../../../core/warn";
 import { type Database, openDatabase } from "../../../storage/database";
-import { openSqliteReadSnapshot } from "../../../storage/sqlite-read-snapshot";
+import { applyReadonlyPragmas } from "../../../storage/sqlite-pragmas";
 import { AbstractSessionLogProvider } from "../../session-logs/provider-base";
 import type { SessionData, SessionLogHarness, SessionRef, SessionSummary } from "../../session-logs/types";
 import { akmOpencodeDatabasePath, databaseIn, opencodeDatabasePath } from "./roots";
@@ -56,15 +56,13 @@ export class OpenCodeProvider extends AbstractSessionLogProvider implements Sess
     return [this.#userDatabase, akmOpencodeDatabasePath()];
   }
 
-  async listSessions(
-    input: { sinceMs?: number; location?: string; isolatedSnapshot?: boolean } = {},
-  ): Promise<SessionSummary[]> {
+  async listSessions(input: { sinceMs?: number; location?: string } = {}): Promise<SessionSummary[]> {
     const sinceMs = input.sinceMs ?? 0;
     const listed: SessionSummary[] = [];
     for (const dbPath of this.#stores(input.location)) {
       if (!fs.existsSync(dbPath)) continue;
       try {
-        listed.push(...this.#listStore(dbPath, sinceMs, input.isolatedSnapshot === true));
+        listed.push(...this.#listStore(dbPath, sinceMs));
       } catch (error) {
         this.#warnUnavailable(dbPath, `cannot list it (${toErrorMessage(error)})`);
       }
@@ -74,11 +72,11 @@ export class OpenCodeProvider extends AbstractSessionLogProvider implements Sess
 
   /** One session's events. A file or session that cannot be read throws, so the caller records the failure. */
   async readSession(ref: SessionRef): Promise<SessionData> {
-    const layout = this.#withDb(ref.filePath, false, layoutOf);
+    const layout = this.#withDb(ref.filePath, layoutOf);
     if (layout === "unsupported") {
       throw new Error(`${ref.filePath} has no supported OpenCode 1 or OpenCode 2 session tables`);
     }
-    const read = this.#withDb(ref.filePath, false, (db) =>
+    const read = this.#withDb(ref.filePath, (db) =>
       layout === "v2"
         ? readV2Session(db, this.name, ref.sessionId, ref.filePath)
         : readV1Session(db, this.name, ref.sessionId, ref.filePath),
@@ -90,23 +88,23 @@ export class OpenCodeProvider extends AbstractSessionLogProvider implements Sess
     };
   }
 
-  #listStore(dbPath: string, sinceMs: number, isolated: boolean): SessionSummary[] {
-    const layout = this.#withDb(dbPath, isolated, layoutOf);
+  #listStore(dbPath: string, sinceMs: number): SessionSummary[] {
+    const layout = this.#withDb(dbPath, layoutOf);
     if (layout === "unsupported") {
       this.#warnUnavailable(dbPath, `it has neither the OpenCode 1 (${V1_TABLES.join("/")}) nor the OpenCode 2 tables`);
       return [];
     }
-    const metas = this.#withDb(dbPath, isolated, (db) =>
+    const metas = this.#withDb(dbPath, (db) =>
       layout === "v2" ? listV2Sessions(db, sinceMs) : listV1Sessions(db, sinceMs),
     );
     return metas.map((meta) => this.sessionRef({ ...meta, cwd: meta.projectHint, filePath: dbPath }));
   }
 
-  /** Run `use` on the SQLite file at `dbPath`, read-only (a private copy when `isolated`). */
-  #withDb<T>(dbPath: string, isolated: boolean, use: (db: Database) => T): T {
-    const db = isolated ? openSqliteReadSnapshot(dbPath) : openDatabase(dbPath, { readonly: true, create: false });
-    if (!db) throw new Error("the file disappeared");
+  /** Run `use` on the SQLite file at `dbPath`, read-only. */
+  #withDb<T>(dbPath: string, use: (db: Database) => T): T {
+    const db = openDatabase(dbPath, { readonly: true, create: false });
     try {
+      applyReadonlyPragmas(db);
       return use(db);
     } finally {
       db.close();

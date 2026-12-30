@@ -247,8 +247,8 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
    * The asset `conceptId` names, found without reading any file: the first of its `spellings` that exists inside the
    * root, that a full listing reaches and that `identify` gives a concept id. The asset comes back under that id.
    */
-  read(b: Bundle, conceptId: string, _locator?: unknown, listed?: (file: string) => boolean): BundleAsset | undefined {
-    const held = this.holders(liveView(b, { listed }), conceptId);
+  read(b: Bundle, conceptId: string, _locator?: unknown): BundleAsset | undefined {
+    const held = this.holders(liveView(b), conceptId);
     if (!held?.files[0]) return undefined;
     return { conceptId: held.conceptId, entry: buildFileContext(rootOf(b), path.join(rootOf(b), held.files[0])) };
   }
@@ -663,7 +663,7 @@ export abstract class DirectoryAdapterBase implements BundleAdapter {
 
   private existing(b: Bundle, conceptId: string): FileAsset {
     // A dangling link is still a path a delete can remove and the shared write guard can refuse by name.
-    const held = this.holders(liveView(b, {}, true), conceptId);
+    const held = this.holders(liveView(b, "file", true), conceptId);
     if (!held?.files[0]) throw assetNotFound(heldAssetRef(b.id, conceptId));
     return { conceptId: held.conceptId, entry: buildFileContext(rootOf(b), path.join(rootOf(b), held.files[0])) };
   }
@@ -724,14 +724,11 @@ interface FileView {
 
 /**
  * The bundle's files as they are on disk. A view lives for one read or check. `"file"` asks git about each file a walk
- * may reach; `"walk"`, for a check of many assets, walks the bundle once, the first time it is asked, and answers every
- * file from that walk (one `git check-ignore` per file costs far more than one walk).
+ * may reach, less those the caller knows one reaches (`Bundle.reached`); `"walk"`, for a check of many assets, walks the
+ * bundle once, the first time it is asked, and answers every file from that walk (one `git check-ignore` per file costs
+ * far more than one walk).
  */
-function liveView(
-  b: Bundle,
-  reached: { listed?: (file: string) => boolean } | "walk" = {},
-  includeDanglingLinks = false,
-): FileView {
+function liveView(b: Bundle, reached: "file" | "walk" = "file", includeDanglingLinks = false): FileView {
   const walks = new Map<boolean, Set<string>>();
   return {
     rootExists() {
@@ -762,7 +759,7 @@ function liveView(
       }
     },
     isWalked(relPath, options) {
-      if (reached !== "walk") return isWalkedFile(rootOf(b), path.join(rootOf(b), relPath), options, reached.listed);
+      if (reached !== "walk") return isWalkedFile(rootOf(b), path.join(rootOf(b), relPath), options, b.reached);
       let walked = walks.get(options.includeAllDirectories);
       if (walked === undefined) {
         walked = new Set(walkStashFlatWithStatus(rootOf(b), options).files.map((file) => file.relPath));

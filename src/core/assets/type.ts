@@ -35,19 +35,23 @@ function variantPrefixOf(asset: Asset): string {
   return bundleHolding(asset).variantPrefix;
 }
 
-/** The types of `assets`: their index rows', read through one connection; an asset with no row is indexed first. */
+/** The types of `assets`: their index rows', read in one query; an asset with no row is indexed first. */
 export function assetTypes(assets: readonly Asset[]): Map<Asset, string> {
   const types = new Map<Asset, string>();
   if (assets.length === 0) return types;
   const indexed = readUsableIndex(
     (db) => {
-      const find = db.prepare("SELECT type FROM entries WHERE item_ref = ?");
+      const rows = db
+        .prepare("SELECT item_ref, type FROM entries WHERE item_ref IN (SELECT value FROM json_each(?))")
+        .all(JSON.stringify(assets.map(({ ref }) => ref))) as Array<{ item_ref: string; type: string }>;
+      const typeByRef = new Map(rows.map((row) => [row.item_ref, row.type]));
+      const variants = new Map(
+        [...new Set(assets.map(({ bundle }) => bundle))].map((id) => [id, getMeta(db, bundleVariantKey(id))]),
+      );
       return assets.map((asset) => {
-        const row = find.get(asset.ref) as { type: string } | undefined;
-        if (!row) return undefined;
         // A row an older adapter version described is a miss: that one ref is described again.
-        const recorded = getMeta(db, bundleVariantKey(asset.bundle));
-        return recorded && !recorded.startsWith(variantPrefixOf(asset)) ? undefined : row.type;
+        const recorded = variants.get(asset.bundle);
+        return recorded && !recorded.startsWith(variantPrefixOf(asset)) ? undefined : typeByRef.get(asset.ref);
       });
     },
     assets.map(() => undefined),

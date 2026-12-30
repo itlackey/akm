@@ -160,7 +160,7 @@ async function acceptProposal(
         ...(opts.target ? { target: opts.target } : {}),
         gateDecision,
       });
-      readFreshProposalTarget(proposal, preflight.target.source, preflight.ref, preflight.stampedContent);
+      readFreshProposalTarget(proposal, preflight.ref, preflight.stampedContent);
     }
     return "promoted";
   } catch (err) {

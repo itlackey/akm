@@ -64,6 +64,7 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { ConfigError, rethrowIfTestIsolationError } from "../core/errors";
 import { belowFloorRemedy, MIGRATION_FLOOR } from "../core/migration-floor";
@@ -79,9 +80,8 @@ import {
   migrationLedgerExists,
   runMigrations,
 } from "./sqlite-migrations";
-import { applyReadonlyPragmas } from "./sqlite-pragmas";
-import { openSqliteReadSnapshot } from "./sqlite-read-snapshot";
-import { convertPathBundleIds } from "./state/bundle-id-conversion";
+import { applyReadonlyPragmas, refuseWrites } from "./sqlite-pragmas";
+import { convertPathBundleIds, pathBundleMoves } from "./state/bundle-id-conversion";
 import { STATE_MIGRATIONS } from "./state/migrations";
 
 export {
@@ -244,24 +244,59 @@ export function openStateDatabaseWithReport(
 }
 
 /**
- * A snapshot of state.db for a read that must not touch the file (a dry run, a read-only listing), at the current
- * schema: a database this akm has not migrated yet (a dry run is the first command after an upgrade) is brought
- * forward in the private copy, so the repositories read the columns they are written for. The file itself is not
- * changed. Undefined when there is no state.db.
+ * state.db for a read that must not change it (a dry run, a read-only listing), as the next writing open would leave
+ * it: the file itself, through a handle that refuses writes ({@link refuseWrites}), unless that open has a change to
+ * make first (a dry run is the first command after an upgrade). Then the change is made in a temporary copy, so the
+ * repositories read the columns they are written for; closing the handle removes the copy. Undefined when there is no
+ * state.db.
  */
-export function openStateReadSnapshot(dbPath: string = getStateDbPath()): Database | undefined {
-  return openSqliteReadSnapshot(dbPath, {
-    prepare: (copy) => {
-      try {
-        const ledger = assertStateLedger(copy, dbPath);
-        if (ledger.migrationIds.length < STATE_MIGRATIONS.length) runMigrations(copy, STATE_MIGRATIONS);
-        convertPathBundleIds(copy);
-      } catch (error) {
-        // Read what the copy holds: a ledger this akm refuses fails the real open with its own message.
-        rethrowIfTestIsolationError(error);
-      }
-    },
-  });
+export function openStateForReading(dbPath: string = getStateDbPath()): Database | undefined {
+  if (!fs.statSync(dbPath, { throwIfNoEntry: false })) return undefined;
+  const db = openDatabase(dbPath, { create: false });
+  applyReadonlyPragmas(db);
+  if (!changesOnOpen(db, dbPath)) return refuseWrites(db);
+  try {
+    return openMigratedCopy(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** Whether a writing open changes the file: a migration is pending, or a row's directory has a bundle by now. */
+function changesOnOpen(db: Database, dbPath: string): boolean {
+  try {
+    return pendingMigrations(db, dbPath).length > 0 || pathBundleMoves(db).length > 0;
+  } catch (error) {
+    // Read what the file holds: a ledger this akm refuses fails the real open with its own message.
+    rethrowIfTestIsolationError(error);
+    return false;
+  }
+}
+
+/** The database `source` reads, copied to a temporary directory and brought forward there. The copy goes when it is closed, or with the process. */
+function openMigratedCopy(source: Database): Database {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "akm-state-copy-"));
+  const file = path.join(dir, "state.db");
+  let close = (): void => {};
+  const discard = (): void => {
+    process.removeListener("exit", discard);
+    close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  };
+  process.once("exit", discard);
+  try {
+    // One consistent file, committed WAL content included, whoever else is writing.
+    source.prepare("VACUUM INTO ?").run(file);
+    const copy = openDatabase(file);
+    close = copy.close.bind(copy);
+    copy.close = discard;
+    runMigrations(copy, STATE_MIGRATIONS);
+    convertPathBundleIds(copy);
+    return copy;
+  } catch (error) {
+    discard();
+    throw error;
+  }
 }
 
 /**

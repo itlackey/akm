@@ -73,6 +73,7 @@ interface Bundle {
   id: string;        // the config name; the prefix of every ref its assets have
   root?: string;     // directory bundles only: the absolute content root
   location?: string; // location bundles: the keyring's or vault's name
+  reached?: (file: string) => boolean; // files the facade already knows a full listing reaches: git is not asked again
 }
 
 /** One asset as its adapter holds it. */
@@ -251,7 +252,9 @@ The template methods:
   `secrets/` files; `"all-directories"` lists every directory except `.git` and
   `node_modules`. With a `folder` it walks one folder at the bundle's top.
 - `read` is `holders()` (above). It is existence checks and directory reads
-  only: no content.
+  only: no content. In a git repository it also starts one `git check-ignore`,
+  unless the bundle it is handed has the file as `reached`. So a pass over many
+  refs must not `read` each: it uses `assetFinder` or `listAssets`.
 - `recognize` returns `describe`'s metadata with the links in a Markdown file's
   text added to `links`, then sets the identity `identify`
   gives (`ref`, `bundle`, `conceptId`, `adapterId`, `path`) last, so `describe`
@@ -396,7 +399,7 @@ once, where the bundle is resolved (`detectBundleAdapter`,
 
 | Module | What it is for |
 | --- | --- |
-| `read.ts` | `qualifyRef`, `lookupAsset`, `findAsset`, `requireAsset`, `readAsset`, `listAssets`, `packageFilesAt`, `currentConceptId`, `assetRevision` |
+| `read.ts` | `qualifyRef`, `lookupAsset`, `findAsset`, `requireAsset`, `readAsset`, `assetFinder`, `listAssets`, `packageFilesAt`, `assetRevision` |
 | `type.ts` | `assetType`, `assetTypes`, `assetTypeFresh`, `typeOfContent`, `recognizeContent`, `presentationOf`, `indexAsset`, `embedPendingWrites` |
 | `write.ts` | `writeAssets`, `addressOf`, `fileOfRef`, `legacyRefOf` |
 | `validate.ts` | `validateBundleAssets`: `akm lint`'s scan of a bundle; `storeFindings`: what the configured keyrings and vaults report (a bundle kept in files has none) |
@@ -424,7 +427,12 @@ bundle first (a ref inside content), then the default bundle, then the
 configured order. `findAsset(ref)` and `requireAsset(ref)` (a `NotFoundError`,
 `ASSET_NOT_FOUND`) take a qualified ref and consider its own bundle only; a
 stored ref with no bundle (an older record) is found in the first bundle that
-holds it. `lookupAsset` is `qualifyRef` and `findAsset` in one read. `listAssets({ bundle?, type?, folder? })` returns one asset per concept
+holds it. `lookupAsset` is `qualifyRef` and `findAsset` in one read.
+`assetFinder(held?)` returns a `findAsset` for a pass that looks many refs up
+(`akm improve`'s planning, `akm bundle rename`'s report): it lists each bundle
+once, when a ref first names it, and reads through the adapter only what the
+listing does not hold. An asset keeps the content first asked for, so a finder
+serves one pass over files nothing writes meanwhile. `listAssets({ bundle?, type?, folder? })` returns one asset per concept
 as each bundle's adapter lists it, in bundle order and then by concept id; with
 `folder` it walks only that folder of a bundle. For a reader that
 shows what the index holds, `lookupAsset` with `asIndexed` does not ask git again whether
@@ -476,7 +484,8 @@ membership, file mode and serialization as the path type.
 write target's bundle under the asset-mutation lease (re-entrant). The writer
 `w` has `read`, `address`, `create`, `update`, `delete`, `mirrorPackage`,
 `retire`, `retired`, `restore`, `forget` and `expireRetired`. `addressOf(source, ref)` says where a
-write to a ref goes without a session.
+write to a ref goes without a session, with the `asset` there now, so a caller
+does not find it a second time.
 
 Every change passes the same gates, in this order, whichever adapter holds the
 bundle:
@@ -505,9 +514,10 @@ returns.
 
 ### Validate
 
-`validateBundleAssets(bundle, { keep?, ctx? })` asks the bundle's adapter to
+`validateBundleAssets(bundle, { assets?, ctx? })` asks the bundle's adapter to
 `validate` every asset it lists, each as an `update`. This is `akm lint`'s scan
-of a bundle as it stands.
+of a bundle as it stands. `assets` are those a caller already read: they are
+checked with that content, so `akm lint` reads each file once.
 
 ### Lint
 

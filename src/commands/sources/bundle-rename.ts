@@ -33,7 +33,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { bundleRefToString, parseBundleRef } from "../../core/asset/asset-ref";
-import { findAsset } from "../../core/assets/read";
+import { assetFinder } from "../../core/assets/read";
 import { validateExplicitBundleName } from "../../core/bundle-id";
 import { resolveStashDir } from "../../core/common";
 import type { AkmConfig, BundleConfigEntry } from "../../core/config/config";
@@ -173,9 +173,10 @@ function renameBundleInConfig(config: AkmConfig, oldId: string, newId: string): 
 function filesStillMentioning(rows: Array<{ ref: string; filePath: string }>, oldId: string): string[] {
   const needle = `${oldId}//`;
   const hits: string[] = [];
+  const find = assetFinder();
   for (const row of rows) {
     try {
-      const asset = findAsset(row.ref);
+      const asset = find(row.ref);
       if (asset?.entry.content().includes(needle)) {
         // asset-io: display the indexed files that still mention the old id are listed
         hits.push(asset.entry.file ?? row.filePath);

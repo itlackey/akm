@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- On a bundle in a git repository, `akm improve` (a dry run too), `akm bundle rename --dry-run` and a list of proposals filtered by ref ask git once which files it ignores, not once per asset. With 2,800 assets a dry run takes seconds in place of about half a minute.
+- `akm improve --dry-run`, `akm improve extract --dry-run`, `akm doctor metrics` and the readers of agent session logs read a database in place, through a connection that refuses writes, and no longer copy the whole file first. Only a `state.db` with a pending migration is copied.
+- `akm lint` reads each file once. `akm env list` asks the index once for every asset's type. The task list and `akm secret list` walk only their own folder.
+
 ## [0.10.261214] - 2026-12-29
 
 ### Added

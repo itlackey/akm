@@ -235,15 +235,7 @@ describe.skipIf(unavailable !== undefined)("OpenCode 2 store (read with SQLite a
     const before = [fileBytes(db), fileBytes(`${db}-wal`)];
     const provider = new OpenCodeProvider();
     for (const session of await provider.listSessions({ location: base })) await provider.readSession(session as never);
-    await provider.listSessions({ location: base, isolatedSnapshot: true });
     expect([fileBytes(db), fileBytes(`${db}-wal`)]).toEqual(before);
-  });
-
-  test("a planning listing reads a private copy and lists the same sessions", async () => {
-    const base = makeBase();
-    copyFixtureTo(base);
-    const sessions = await new OpenCodeProvider().listSessions({ location: base, isolatedSnapshot: true });
-    expect(sessions.map((s) => s.sessionId).sort()).toEqual([...(fixture as OpenCode2Fixture).ids].sort());
   });
 
   test("without a location, akm's own OpenCode database is read too", async () => {

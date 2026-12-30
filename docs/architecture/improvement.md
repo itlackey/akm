@@ -345,8 +345,10 @@ triage mode/caps, and the read-side index snapshot status. `plannedRefs` means
 the effective post-limit work set in both modes.
 
 The dry path stops at that projection boundary. It may read indexed assets,
-the filesystem, and an existing `state.db`, but opens state read-only and does
-not create it when absent. It does not acquire the improve lock or write the
+the filesystem, and an existing `state.db`, but does not create it when absent.
+It reads `state.db` and `index.db` in place, through connections that refuse
+writes. Only a `state.db` with a pending migration is copied: the migration runs
+in the temporary copy, which goes when it is closed. It does not acquire the improve lock or write the
 index, state, events, proposals, assets, cache, sync journal, or persisted run
 result, and it does not dispatch an LLM. Consolidation pool inspection and the extract `minNewSessions` gate use shared
 zero-LLM selectors, while live execution re-inspects mutable inputs immediately

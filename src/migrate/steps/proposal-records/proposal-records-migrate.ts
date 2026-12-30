@@ -17,7 +17,7 @@ import {
   classifyStateDbError,
   getStateDbPath,
   listPendingStateMigrations,
-  openStateReadSnapshot,
+  openStateForReading,
   withImmediateTransaction,
   withStateDb,
 } from "../../../storage/state-db";
@@ -84,14 +84,14 @@ function readable(): boolean {
 }
 
 /**
- * Read-only: how many records `apply` would rewrite. Read from a snapshot brought to the current schema, so a state.db
+ * Read-only: how many records `apply` would rewrite. Read at the current schema (`openStateForReading`), so a state.db
  * with a state migration still pending (the state step runs first in `apply`) reports the records it holds.
  */
 export function inspectProposalRecordsMigration(): ProposalRecordsMigrationStatus {
   const dbPath = getStateDbPath();
   if (!fs.existsSync(dbPath)) return statusOf(summarize(0, "to rewrite"));
   try {
-    const db = openStateReadSnapshot(dbPath);
+    const db = openStateForReading(dbPath);
     try {
       return statusOf(summarize(db ? oldRecords(db).length : 0, "to rewrite"));
     } finally {

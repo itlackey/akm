@@ -13,7 +13,7 @@
  * without recent feedback can still be picked by the proactive-maintenance
  * lane, which plans them with the rest; the survivors are ranked
  * by salience, checked on disk and capped. A plan-only run evaluates the same
- * selectors against read snapshots and writes nothing.
+ * selectors through read-only connections and writes nothing.
  */
 
 import fs from "node:fs";
@@ -67,7 +67,7 @@ import type {
   ImproveExecutionPlan,
   ImprovePlanGate,
 } from "./improve-types";
-import { assetInStash, plannedAsset } from "./indexed-asset";
+import { assetInStash, plannedAsset, plannedAssetFinder } from "./indexed-asset";
 import {
   isLedgerBlocked,
   type LedgerSnapshot,
@@ -423,9 +423,8 @@ export async function runValidationAndRepairPass(args: {
   schemaRepairs: ImprovePreparationResult["schemaRepairs"];
 }> {
   const { postCleanupRefs, options, resolvedPlan, repairValidationFailures } = args;
-  const validate = async (candidate: ImproveEligibleRef): Promise<string | undefined> => {
+  const validate = (candidate: ImproveEligibleRef, held: ReturnType<typeof plannedAsset>) => {
     try {
-      const held = plannedAsset(candidate, options.stashDir);
       if (!held) return "file not found on disk";
       if (candidate.type === "lesson" && !held.entry.frontmatter()?.description) {
         return "missing description";
@@ -436,8 +435,9 @@ export async function runValidationAndRepairPass(args: {
     }
   };
   const validationFailures: Array<{ ref: string; reason: string }> = [];
+  const find = plannedAssetFinder(options.stashDir);
   for (const candidate of postCleanupRefs) {
-    const reason = await validate(candidate);
+    const reason = validate(candidate, find(candidate));
     if (reason) validationFailures.push({ ref: candidate.ref, reason });
   }
   if (validationFailures.length > 0) {
@@ -464,7 +464,7 @@ export async function runValidationAndRepairPass(args: {
     const byRef = new Map(postCleanupRefs.map((candidate) => [candidate.ref, candidate]));
     for (const { ref } of validationFailures) {
       const candidate = byRef.get(ref);
-      if (candidate && !(await validate(candidate))) repaired.add(ref);
+      if (candidate && !validate(candidate, plannedAsset(candidate, options.stashDir))) repaired.add(ref);
     }
   }
   const validationFailureRefs = new Set(validationFailures.filter((f) => !repaired.has(f.ref)).map((f) => f.ref));
@@ -606,7 +606,7 @@ export async function runImprovePreparationStage(args: ImprovePreparationStageAr
       const lintResult = await akmLint({
         fix: false,
         dir: primaryStashDir,
-        // The moves are read through the run's own connection: a dry run's is its private snapshot of state.db.
+        // The moves are read through the run's own connection: a dry run's refuses writes.
         readMoves: () => readEvents({ type: "moved" }, eventsCtx).events,
       });
       lintSummary = { fixed: lintResult.summary.fixed, flagged: lintResult.summary.flagged };
@@ -855,6 +855,7 @@ export function partitionBySignalDelta(args: {
     noFeedbackPool: [] as ImproveEligibleRef[],
     fullySkippedCount: 0,
   };
+  const find = plannedAssetFinder(args.options.stashDir);
   for (const r of postCleanupRefs) {
     if (validationFailureRefs.has(r.ref)) continue;
     if (args.scope.mode === "ref") {
@@ -866,7 +867,7 @@ export function partitionBySignalDelta(args: {
     if (reflectOk) {
       if (!distillOk) out.distillCooledRefs.add(r.ref);
       out.eligibleRefs.push(r);
-    } else if (distillOk && isDistillCandidateRef(r, args.options.stashDir)) {
+    } else if (distillOk && isDistillCandidateRef(r, find)) {
       out.distillOnlyRefs.push(r);
     } else if (
       !latestFeedbackTs.has(r.ref) &&
@@ -1284,12 +1285,9 @@ async function dropRefsMissingOnDisk(
   eventsCtx: EventsContext | undefined,
   persist: boolean,
 ): Promise<{ actionableRefs: ImproveEligibleRef[]; missing: string[] }> {
-  const actionableRefs: ImproveEligibleRef[] = [];
-  const missing: string[] = [];
-  for (const candidate of sorted) {
-    if (plannedAsset(candidate, options.stashDir)) actionableRefs.push(candidate);
-    else missing.push(candidate.ref);
-  }
+  const held = new Set(sorted.filter(plannedAssetFinder(options.stashDir)));
+  const actionableRefs = sorted.filter((candidate) => held.has(candidate));
+  const missing = sorted.filter((candidate) => !held.has(candidate)).map((candidate) => candidate.ref);
   if (persist && missing.length > 0) {
     recordImproveSkip(eventsCtx, undefined, {
       reason: "asset_missing_on_disk",

@@ -6,7 +6,7 @@
 
 import type { MemoryEntry } from "../consolidate";
 import { contentHash, stripFrontmatterBody } from "../content-hash";
-import { indexedContent } from "../indexed-asset";
+import { type FindAsset, indexedContent } from "../indexed-asset";
 
 /** A conservative chars-per-token estimate, shared by every context-length budget. */
 export const CHARS_PER_TOKEN = 3;
@@ -41,6 +41,7 @@ export function buildChunkPrompt(
   totalChunks: number,
   bodyTruncation: number,
   pendingProposalBodyHashes: Set<string> = new Set(),
+  find?: FindAsset,
 ): string {
   const lines: string[] = [
     `Source: ${sourceName}`,
@@ -48,7 +49,7 @@ export function buildChunkPrompt(
     "",
   ];
   memories.forEach((m, i) => {
-    const body = indexedContent(m.bundleId, m.ref) ?? "(unreadable)";
+    const body = indexedContent(m.bundleId, m.ref, find) ?? "(unreadable)";
     const annotationSuffix = pendingProposalBodyHashes.has(contentHash(body, "body")) ? " (already queued)" : "";
     lines.push(
       `[${i + 1}] memories/${m.name}${annotationSuffix}`,

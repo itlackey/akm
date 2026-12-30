@@ -95,11 +95,41 @@ export function findAsset(ref: string, held?: BundleAddress): Asset | undefined 
   );
 }
 
+/**
+ * {@link findAsset} for a pass that looks many refs up. Each bundle a ref names is listed once, when the first is asked
+ * for, and an asset is taken from that listing: reading each through its adapter starts one git process and lists one
+ * folder per asset. What the listing does not hold (another spelling, an asset made since, a store's) is read as
+ * `findAsset` reads it. An asset keeps the content it was first asked for, so a finder serves one pass, over files
+ * nothing writes meanwhile.
+ */
+export function assetFinder(held?: BundleAddress): (ref: string) => Asset | undefined {
+  let bundles: AssetBundle[] | undefined;
+  const listings = new Map<AssetBundle, Map<string, Asset>>();
+  const read = (bundle: AssetBundle, conceptId: string): Asset | undefined => {
+    if (bundle.isStore) return readExact(bundle, conceptId);
+    let listing = listings.get(bundle);
+    if (!listing) {
+      listing = new Map(bundle.list().assets.map((asset) => [asset.conceptId, assetOf(bundle, asset)]));
+      listings.set(bundle, listing);
+    }
+    return listing.get(conceptId) ?? readExact(bundle, conceptId);
+  };
+  return (ref) => {
+    const parsed = parseBundleRef(ref);
+    bundles ??= lookupBundles(held);
+    return findIn(
+      bundles.filter((bundle) => parsed.bundle === undefined || bundle.name === parsed.bundle),
+      parsed.conceptId,
+      read,
+    );
+  };
+}
+
 /** The asset `conceptId` names in the first of `candidates` that holds it as written, else under its outdated spelling; no warning. */
-function findIn(candidates: readonly AssetBundle[], conceptId: string): Asset | undefined {
+function findIn(candidates: readonly AssetBundle[], conceptId: string, read = readExact): Asset | undefined {
   const find = (id: string): Asset | undefined => {
     for (const bundle of candidates) {
-      const found = readExact(bundle, id);
+      const found = read(bundle, id);
       if (found) return found;
     }
     return undefined;
@@ -295,17 +325,6 @@ export function scanBundle(source: SearchSource, bundle = source.bundleId): Bund
       return fileContextOfEntry(held.root, entry);
     },
   };
-}
-
-/**
- * The conceptId the stored `ref` names now, for a lookup of stored rows: the holding asset's, so an old spelling maps
- * to the asset's ref, silently; as written when no asset holds it.
- */
-export function currentConceptId(ref: string, held?: BundleAddress): string {
-  const { bundle, conceptId } = parseBundleRef(ref);
-  // A stored ref with no bundle (an older record) names its asset by concept id alone: whichever bundle holds it now.
-  const candidates = lookupBundles(held).filter((found) => bundle === undefined || found.name === bundle);
-  return findIn(candidates, conceptId)?.conceptId ?? conceptId;
 }
 
 /** The asset as `akm show` renders it: its entry, with the path fields of a file at its key under `root`. */

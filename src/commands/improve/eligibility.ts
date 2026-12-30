@@ -29,23 +29,21 @@ import {
 import { getAllEntries } from "../../storage/repositories/index-entries-repository";
 import { hasCurrentEntriesTable } from "../../storage/repositories/index-entry-schema";
 import { getUtilityScoresByIds } from "../../storage/repositories/index-utility-repository";
-import { SqliteReadSnapshotUnavailableError } from "../../storage/sqlite-read-snapshot";
 import { isDistillRefusedInputType } from "./distill";
 import { isStrategyFilteredForAllPasses } from "./improve-strategies";
 import type { ImproveEligibleRef, ImproveIndexSnapshot } from "./improve-types";
-import { indexedAsset, plannedAsset } from "./indexed-asset";
+import { type FindPlanned, indexedAsset } from "./indexed-asset";
 import { parseMemoryRef } from "./memory/derived-ref";
 
 type Scope = { mode: "all" | "type" | "ref"; value?: string };
 
 /**
- * Run `fn` against index.db — the live index, or a non-mutating snapshot for
- * a dry run. `undefined` when there is none or the read fails (best-effort).
+ * Run `fn` against index.db — opened read-only for a dry run. `undefined` when there is none or the read fails (best-effort).
  */
 export function withIndexDb<T>(readOnly: boolean, fn: (db: Database) => T): T | undefined {
   let db: Database | undefined;
   try {
-    db = readOnly ? openReadonlyExistingDatabase(undefined, { isolatedSnapshot: true }) : openExistingDatabase();
+    db = readOnly ? openReadonlyExistingDatabase(undefined, { dryRun: true }) : openExistingDatabase();
     return db ? fn(db) : undefined;
   } catch (err) {
     rethrowIfTestIsolationError(err);
@@ -61,7 +59,7 @@ export function withIndexDb<T>(readOnly: boolean, fn: (db: Database) => T): T | 
  */
 function openEligibilityDb(readOnly: boolean): Database | undefined {
   const db = readOnly
-    ? openReadonlyExistingDatabase(undefined, { isolatedSnapshot: true })
+    ? openReadonlyExistingDatabase(undefined, { dryRun: true })
     : isPathAbsent(getDbPath())
       ? undefined
       : openExistingDatabase();
@@ -82,12 +80,6 @@ function openEligibilityDb(readOnly: boolean): Database | undefined {
  */
 function unreadableSnapshot(readOnly: boolean, error: unknown): ImproveIndexSnapshot | undefined {
   if (!readOnly) return undefined;
-  if (error instanceof SqliteReadSnapshotUnavailableError) {
-    return {
-      status: "incompatible",
-      reason: `index.db cannot provide a stable non-mutating snapshot (${error.message}); dry-run uses an empty snapshot`,
-    };
-  }
   if (error instanceof ConfigError && error.code === "INDEX_SCHEMA_INCOMPATIBLE") {
     return {
       status: "incompatible",
@@ -217,7 +209,7 @@ async function collectEligibleRefsFromIndex(
     bundleId !== undefined && bundleId === runBundleId && writableBundleIds.has(bundleId);
   const ready: ImproveIndexSnapshot = {
     status: "ready",
-    reason: readOnly ? "loaded a non-mutating point-in-time copy of the existing index" : "loaded the prepared index",
+    reason: readOnly ? "loaded the existing index, read-only" : "loaded the prepared index",
   };
   const missing: ImproveIndexSnapshot = {
     status: "missing",
@@ -358,19 +350,19 @@ export function memoryCleanupParentRef(scope: Scope, stashDir?: string): string 
 /** Should this ref enter the distill queue? Types distill refuses never do. */
 export function isDistillCandidateRef(
   planned: Pick<ImproveEligibleRef, "ref" | "type" | "filePath" | "itemRef">,
-  stashDir?: string,
+  find: FindPlanned,
 ): boolean {
   if (isDistillRefusedInputType(planned.type)) return false;
-  return shouldDistillMemoryRef(planned, stashDir);
+  return shouldDistillMemoryRef(planned, find);
 }
 
 /** A non-derived memory that is not marked `quality: proposed`. */
 export function shouldDistillMemoryRef(
   planned: Pick<ImproveEligibleRef, "ref" | "type" | "filePath" | "itemRef">,
-  stashDir?: string,
+  find: FindPlanned,
 ): boolean {
   if (planned.type !== "memory") return false;
-  if (planned.filePath && plannedAsset(planned, stashDir)?.entry.frontmatter()?.quality === "proposed") return false;
+  if (planned.filePath && find(planned)?.entry.frontmatter()?.quality === "proposed") return false;
   return !planned.ref.endsWith(".derived");
 }
 
