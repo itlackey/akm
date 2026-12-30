@@ -94,12 +94,6 @@ export interface AkmHealthOptions {
    * writes a row.
    */
   readOnly?: boolean;
-  /**
-   * `false` leaves out the checks that read all of a database, which take seconds on one of a few hundred MB:
-   * `state-db-integrity` and `index-state-generation` are then `unknown`, not a pass, and `semantic-search` reports a
-   * damaged index.db only when its own reads fail.
-   */
-  scanStateDb?: boolean;
 }
 
 const DEFAULT_SINCE_MS = 24 * 60 * 60 * 1000;
@@ -210,7 +204,7 @@ interface TaskHistoryPhase {
   tableNames: string[];
   missingTables: string[];
   probe: ReturnType<typeof probeStateDbRoundTrip>;
-  stateDbIntegrity: ReturnType<typeof runStateDbIntegrityCheck> | undefined;
+  stateDbIntegrity: ReturnType<typeof runStateDbIntegrityCheck>;
   stateDbFreelist: ReturnType<typeof getStateDbFreelistInfo>;
   stuckActiveRuns: number;
   stuckActiveTasks: { taskId: string; ageMs: number }[];
@@ -281,7 +275,6 @@ function gatherTaskHistoryPhase(
   stateDbPath: string,
   now: () => number,
   readOnly: boolean,
-  scanStateDb: boolean,
 ): TaskHistoryPhase {
   const tables = listExistingTableNames(db, ["events", "task_history", "proposals", "schema_migrations"]);
   const tableNames = tables.map((row) => row.name).sort();
@@ -292,7 +285,7 @@ function gatherTaskHistoryPhase(
   // Read-only, independent of the round-trip probe above — integrity_check
   // catches corruption a successful append/read cannot (out-of-order rowids,
   // bad index entry counts), and the freelist reading is purely informational.
-  const stateDbIntegrity = scanStateDb ? runStateDbIntegrityCheck(stateDbPath) : undefined;
+  const stateDbIntegrity = runStateDbIntegrityCheck(stateDbPath);
   const stateDbFreelist = getStateDbFreelistInfo(stateDbPath);
 
   const taskRows = queryTaskHistory(db, { since });
@@ -494,7 +487,6 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
   // instead of dying before any check runs. The open itself applies every
   // pending migration; `state-db-migrations` reports what it applied.
   const readOnly = options.readOnly === true;
-  const scanStateDb = options.scanStateDb !== false;
   let opened: { db: Database; applied: string[]; backupPath?: string };
   try {
     if (readOnly) {
@@ -549,7 +541,7 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
       cliVersion: pkgVersion,
     });
     schedulerBinaryDriftPromise.catch(() => undefined);
-    const taskHistory = gatherTaskHistoryPhase(db, since, stateDbPath, now, readOnly, scanStateDb);
+    const taskHistory = gatherTaskHistoryPhase(db, since, stateDbPath, now, readOnly);
     const { tableNames, missingTables, probe } = taskHistory;
 
     // Same window bundle `--window-compare` builds per-window (windows.ts) —
@@ -578,7 +570,6 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
       since,
       stateDb: db,
       stashDir: options.stashDir,
-      scanStateDb,
       probeEndpoints: Boolean(options.probe),
       tableNames,
       missingTables,
@@ -600,7 +591,7 @@ export async function akmHealth(options: AkmHealthOptions = {}): Promise<AkmHeal
       autoAccept: improveSummary.autoAccept,
       improveOutcomes: outcomes,
       connectionsAndHarnesses,
-      semanticSearch: readSemanticSearchHealth(gatherSemanticSearchMode(), scanStateDb),
+      semanticSearch: readSemanticSearchHealth(gatherSemanticSearchMode()),
       versionDrift,
       schedulerBinaryDrift,
     };

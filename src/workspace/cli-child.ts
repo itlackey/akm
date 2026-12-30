@@ -28,9 +28,9 @@ export class InvalidCommandResponse extends Error {
 
 /**
  * The result a CLI child printed, without its envelope (`shape`, `schemaVersion`). Exit zero is not sufficient evidence
- * that the expected action returned a valid result.
+ * that the expected action returned a valid result. `report` keeps a result that says `ok: false`: what it found.
  */
-export function parseCommandResponse(stdout: string, expectedShape: string): Record<string, unknown> {
+export function parseCommandResponse(stdout: string, expectedShape: string, report = false): Record<string, unknown> {
   try {
     const parsed = JSON.parse(stdout);
     if (
@@ -39,7 +39,7 @@ export function parseCommandResponse(stdout: string, expectedShape: string): Rec
       Array.isArray(parsed) ||
       parsed.shape !== expectedShape ||
       !Number.isInteger(parsed.schemaVersion) ||
-      parsed.ok === false
+      (parsed.ok === false && !report)
     )
       throw new Error("Invalid command envelope");
     const { shape: _shape, schemaVersion: _schemaVersion, ...result } = parsed;
@@ -49,15 +49,22 @@ export function parseCommandResponse(stdout: string, expectedShape: string): Rec
   }
 }
 
-/** `bundle create` and `bundle rename` are the `bundle` subcommands whose output shape is not their name. */
-const bundleShape = (subcommand: string) =>
-  subcommand === "create" || subcommand === "rename" ? `bundle-${subcommand}` : subcommand;
+/** The output shape of a command where it is not the command's name: the `bundle` subcommands and `doctor`. */
+function shapeOf([command, subcommand]: string[]): string {
+  if (command === "doctor") return "health";
+  if (command !== "bundle") return command!;
+  return subcommand === "create" || subcommand === "rename" ? `bundle-${subcommand}` : subcommand!;
+}
 
 /**
- * Run the bundled CLI for bundle changes and indexing. Network, git and index work would block the
- * single-threaded host in process.
+ * Run the bundled CLI for bundle changes, indexing and the health checks. Network, git, index and disk work would
+ * block the single-threaded host in process. `report` is for a command whose exit code says what it found, not whether
+ * it ran: what it printed is its result.
  */
-export async function runCli(args: string[]): Promise<Record<string, unknown>> {
+export async function runCli(
+  args: string[],
+  { report = false, signal }: { report?: boolean; signal?: AbortSignal | undefined } = {},
+): Promise<Record<string, unknown>> {
   const [bin, ...prefix] = resolveAkmInvocation().argv;
   // Options go before a `--` that ends them, so a positional name may begin with a dash.
   const end = args.indexOf("--");
@@ -68,10 +75,11 @@ export async function runCli(args: string[]): Promise<Record<string, unknown>> {
       [...prefix, ...argv],
       {
         maxBuffer: 16 * 1024 * 1024,
+        signal,
       },
       (error, stdout, stderr) => {
         resetConfigCache();
-        if (error) {
+        if (error && !(report && !error.killed && stdout.trim())) {
           const json = stderr.slice(stderr.lastIndexOf("\n{") + 1).trim();
           let detail: { error?: string; code?: string } = {};
           try {
@@ -90,7 +98,7 @@ export async function runCli(args: string[]): Promise<Record<string, unknown>> {
           return;
         }
         try {
-          resolve(parseCommandResponse(stdout, args[0] === "bundle" ? bundleShape(args[1]!) : args[0]!));
+          resolve(parseCommandResponse(stdout, shapeOf(args), report));
         } catch (error) {
           reject(error);
         }

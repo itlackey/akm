@@ -5,8 +5,8 @@
 /** The values each closed route parameter takes (`src/params.ts` matches routes by them). */
 export const PARAM_VALUES = {
   libraryView: ["search", "asset", "files", "new-sensitive", "compare", "map"],
-  // The last two are where Activity's views were before the five tabs; `+page.ts` sends them on.
-  activityView: ["health", "runs", "run", "insights", "replay", "history", "overview", "improve"],
+  // Where Activity's views were before the five tabs; `+page.ts` sends them on.
+  activityMoved: ["overview", "improve"],
   projectSub: ["edit", "assets", "asset"],
   settingsSection: ["bundles", "connections", "config", "software"],
 } as const;
@@ -18,6 +18,8 @@ export const PARAM_VALUES = {
  */
 export function usagePage(routeId: string | null, params: Record<string, string | undefined>): string {
   const segments = (routeId ?? "").split("/").flatMap((segment) => {
+    // A group of routes, `(tabs)`, is not in the address.
+    if (/^\(.+\)$/.test(segment)) return [];
     const parameter = /^\[\[?(\w+)(=\w+)?\]\]?$/.exec(segment);
     if (!parameter) return segment ? [segment] : [];
     const value = parameter[2] ? params[parameter[1] as string] : undefined;
@@ -36,7 +38,9 @@ export const USAGE_PAGES: ReadonlySet<string> = new Set([
   "library",
   ...PARAM_VALUES.libraryView.map((view) => `library/${view}`),
   "activity",
-  ...PARAM_VALUES.activityView.map((view) => `activity/${view}`),
+  ...["health", "runs", "run", "insights", "replay", "history", ...PARAM_VALUES.activityMoved].map(
+    (view) => `activity/${view}`,
+  ),
   "settings",
   ...PARAM_VALUES.settingsSection.map((section) => `settings/${section}`),
 ]);

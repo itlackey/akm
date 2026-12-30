@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { countDesktopUse } from "../cli/desktop-usage";
 import { reportUsageIfDue } from "../cli/usage-report";
-import { type AkmHealthOptions, akmHealth, parseHealthSince } from "../commands/health";
+import { parseHealthSince } from "../commands/health";
 import type { AkmHealthResult } from "../commands/health/types";
 import { buildTasks } from "../commands/metrics/collect";
 import { akmMetrics, metricsWindow, readUsageRows } from "../commands/metrics/metrics";
@@ -32,6 +32,7 @@ import { applyReadonlyPragmas } from "../storage/sqlite-pragmas";
 import { classifyAttempt, hereNow } from "../tasks/run/attempt-liveness";
 import { pkgVersion } from "../version";
 import { listWorkflowRunSummaries, readWorkflowStatus } from "../workflows/runtime/runs";
+import { runCli } from "./cli-child";
 import { pChart, rollingSearch, weekRange } from "./derive";
 import { filledActivity, retrievalSeries } from "./metrics";
 import { isUserEvent } from "./misses";
@@ -45,13 +46,31 @@ export { overviewPulse as pulse } from "./pulse";
 const IMPROVE_RUNS_SHOWN = 10;
 
 /**
- * The read-only health report. Where akm has not recorded anything yet there is nothing to check, which is no failure
- * to show a person; `akm health --read-only` still fails there, for a script that expects a state.db.
- * A page waits for this, and the host answers nothing else meanwhile, so what reads all of state.db runs only with the
- * probes, when someone asks for all checks.
+ * What `akm doctor --read-only` finds, run by the bundled CLI in a process of its own: the checks start programs, walk
+ * akm's folders and read all of state.db, and the host answers its other requests meanwhile. Where akm has not recorded
+ * anything yet there is nothing to check, which is no failure to show a person; the command itself still fails there,
+ * for a script that expects a state.db.
  */
-async function readHealth(options: AkmHealthOptions): Promise<AkmHealthResult> {
-  const report = await akmHealth({ ...options, readOnly: true, scanStateDb: options.probe === true });
+export async function health({
+  probe = false,
+  windowCompare,
+  signal,
+}: {
+  probe?: boolean;
+  windowCompare?: string;
+  signal?: AbortSignal | undefined;
+} = {}): Promise<AkmHealthResult> {
+  const report = (await runCli(
+    [
+      "doctor",
+      "--read-only",
+      "--group-by=run",
+      "--detail=full",
+      ...(probe ? [] : ["--no-probe"]),
+      ...(windowCompare ? [`--window-compare=${windowCompare}`] : []),
+    ],
+    { report: true, signal },
+  )) as unknown as AkmHealthResult;
   if (hasStateDb()) return report;
   const hardChecks = report.hardChecks.map((check) => ({
     ...check,
@@ -60,11 +79,6 @@ async function readHealth(options: AkmHealthOptions): Promise<AkmHealthResult> {
     message: "akm has not recorded anything yet.",
   }));
   return { ...report, ok: true, status: "pass", hardChecks };
-}
-
-/** Health alone, so the overview can run the network probes when asked without reloading its metrics. */
-export function health(input: { probe?: boolean } = {}) {
-  return readHealth({ since: "24h", groupBy: "run", probe: input.probe === true });
 }
 
 export function meta() {
@@ -182,9 +196,7 @@ function failingTasks(rows: TaskHistoryRow[]) {
 
 export async function overview(input: { probe?: boolean; metricsSince?: string } = {}) {
   const errors: Record<string, string> = {};
-  const health = await section(errors, "health", () =>
-    readHealth({ since: "24h", groupBy: "run", windowCompare: "24h", probe: input.probe === true }),
-  );
+  const report = await section(errors, "health", () => health({ probe: input.probe === true, windowCompare: "24h" }));
   const metrics = await section(errors, "metrics", () =>
     akmMetrics({ since: input.metricsSince || "30d", indexSnapshot: false }),
   );
@@ -200,7 +212,7 @@ export async function overview(input: { probe?: boolean; metricsSince?: string }
   );
   if (stateReads === null && !errors.state) errors.state = "The state database is behind on migrations.";
   return {
-    health,
+    health: report,
     metrics: metrics
       ? {
           ...metrics,

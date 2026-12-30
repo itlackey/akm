@@ -13,6 +13,8 @@ export interface WebState {
   origin: string;
   frameParents: string[];
   inflight?: number;
+  /** Aborted when the server begins to close: what only reads is stopped, and shutdown does not wait for it. */
+  closing?: AbortSignal;
 }
 
 /** Idle sessions end after this long. */

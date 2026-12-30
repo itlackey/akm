@@ -20,6 +20,7 @@ import {
 import { USAGE_PAGES } from "../page-names.js";
 import { copyEntry, deleteEntry, makeFolder, moveEntry, revealEntry } from "./features/file-operations.js";
 import { readDocument, readFile, saveFile } from "./features/files.js";
+import { healthChecks } from "./features/health.js";
 import {
   preferencesView,
   readPreferences,
@@ -60,6 +61,8 @@ export type Route =
       limit?: "document";
       background?: boolean;
       literal?: boolean;
+      /** akm's checks look at what it changes, so they run again once it is done. */
+      checked?: boolean;
       run: (body: unknown, params: Params) => unknown;
     };
 
@@ -82,7 +85,7 @@ const get = <Path extends string, Result>(
 const post = <Path extends string, Result>(
   path: Path,
   run: (body: unknown, params: Params) => Result,
-  options: { limit?: "document"; literal?: boolean; background?: boolean } = {},
+  options: { limit?: "document"; literal?: boolean; background?: boolean; checked?: boolean } = {},
 ) => ({
   method: "POST" as const,
   url: path,
@@ -268,7 +271,16 @@ export const routes = [
 
   // Reads.
   get("/api/overview/pulse", () => activity.pulse()),
-  get("/api/health", (query) => activity.health({ probe: flag(query, "probe") })),
+  get("/api/health", () => healthChecks.report()),
+  // "Check again": the next report is of a new run.
+  post(
+    "/api/health/check",
+    () => {
+      healthChecks.outdated();
+      return {};
+    },
+    { background: true },
+  ),
   get("/api/retrieval", (query) => activity.retrievalTrend({ since: text(query, "since") })),
   get("/api/improve/impact", (query) => activity.improveImpact({ since: text(query, "since") })),
   get("/api/tasks/history", (query) =>
@@ -351,19 +363,31 @@ export const routes = [
     const { replace: _replace, with: _with, ...rest } = input;
     return feedback.record({ ...rest, fix: fix(input) });
   }),
-  post("/api/bundles/add", body(bundles.add, ["source", "name", "writable"], "bundle add")),
-  post("/api/backups/prune", body(backups.prune, ["olderThan", "dryRun", "confirm"], "backups prune")),
-  post("/api/bundles/index", () => bundles.index()),
-  post("/api/bundles/remove", body(bundles.remove, ["bundle", "confirm"], "bundle remove")),
-  post("/api/bundles/update", body(bundles.update, ["bundle"], "bundle update")),
-  post("/api/bundles/rename", body(bundles.rename, ["bundle", "name", "dryRun"], "bundle rename")),
-  post("/api/bundles/settings", body(bundles.setSettings, ["bundle", "enabled", "writable"], "bundle settings")),
-  post("/api/setup/apply", body(setup.apply, ["dir", "harness", "connection", "learning"], "setup apply")),
-  post("/api/config/set", body(config.change, ["set", "unset"], "config")),
-  post("/api/config/projects", body(config.changeProjects, ["set", "unset"], "projects")),
-  post("/api/config/embedding", body(config.saveEmbedding, ["kind", "model", "endpoint", "key"], "embedding")),
-  post("/api/config/connections/save", body(config.saveConnection, ["name", "entry"], "connection save")),
-  post("/api/config/connections/remove", body(config.removeConnection, ["name"], "connection remove")),
+  post("/api/bundles/add", body(bundles.add, ["source", "name", "writable"], "bundle add"), { checked: true }),
+  post("/api/backups/prune", body(backups.prune, ["olderThan", "dryRun", "confirm"], "backups prune"), {
+    checked: true,
+  }),
+  post("/api/bundles/index", () => bundles.index(), { checked: true }),
+  post("/api/bundles/remove", body(bundles.remove, ["bundle", "confirm"], "bundle remove"), { checked: true }),
+  post("/api/bundles/update", body(bundles.update, ["bundle"], "bundle update"), { checked: true }),
+  post("/api/bundles/rename", body(bundles.rename, ["bundle", "name", "dryRun"], "bundle rename"), { checked: true }),
+  post("/api/bundles/settings", body(bundles.setSettings, ["bundle", "enabled", "writable"], "bundle settings"), {
+    checked: true,
+  }),
+  post("/api/setup/apply", body(setup.apply, ["dir", "harness", "connection", "learning"], "setup apply"), {
+    checked: true,
+  }),
+  post("/api/config/set", body(config.change, ["set", "unset"], "config"), { checked: true }),
+  post("/api/config/projects", body(config.changeProjects, ["set", "unset"], "projects"), { checked: true }),
+  post("/api/config/embedding", body(config.saveEmbedding, ["kind", "model", "endpoint", "key"], "embedding"), {
+    checked: true,
+  }),
+  post("/api/config/connections/save", body(config.saveConnection, ["name", "entry"], "connection save"), {
+    checked: true,
+  }),
+  post("/api/config/connections/remove", body(config.removeConnection, ["name"], "connection remove"), {
+    checked: true,
+  }),
   post(
     "/api/documents/create-file",
     body(documents.createFile, ["bundle", "folder", "type", "name", "title", "content"], "file create"),
@@ -387,8 +411,8 @@ export const routes = [
       background: true,
     },
   ),
-  post("/api/bundles/commit", body(bundles.commit, ["bundle", "message", "push"], "bundle commit")),
-  post("/api/bundles/push", body(bundles.push, ["bundle"], "bundle push")),
+  post("/api/bundles/commit", body(bundles.commit, ["bundle", "message", "push"], "bundle commit"), { checked: true }),
+  post("/api/bundles/push", body(bundles.push, ["bundle"], "bundle push"), { checked: true }),
   post("/api/assets/update-moved-links", body(assets.updateMovedLinks, ["bundle"], "moved links")),
   post("/api/asset/save", body(documents.save, ["ref", "content", "revision"], "document save"), { limit: "document" }),
   post("/api/asset/retire", body(documents.retire, ["ref", "revision"], "document retire")),

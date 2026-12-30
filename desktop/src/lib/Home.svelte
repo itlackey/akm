@@ -5,11 +5,10 @@
 -->
 
 <script lang="ts">
-  import { onMount } from "svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import Attention from "./Attention.svelte";
   import { runsHref } from "./activity-address";
-  import { apiState, appHref, title } from "./client";
+  import { appHref, title } from "./client";
   import Icon from "./Icon.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -18,39 +17,35 @@
   import Time from "./ui/Time.svelte";
   import { rowLinks } from "./ui/row-links";
   import { duration, number, plural } from "./format";
-  import { healthProblems, notRun } from "./health-model";
+  import { healthProblems } from "./health-model";
   import { conceptLocation } from "./review-model";
   import Outcome from "./Outcome.svelte";
-  import { OUTCOME_LABEL, type RunRow } from "./run-model";
-  import { readHealth } from "./state/health.svelte";
-  import { readRuns } from "./state/runs.svelte";
-  import { workspace } from "./state/workspace.svelte";
+  import { OUTCOME_LABEL } from "./run-model";
+  import { checkAgain } from "./state/health.svelte";
+  import type { Runs } from "./state/runs.svelte";
   import type { ActivityHealth } from "./activity-types";
-  import type { ProposalQueue } from "./types";
+  import type { Answer } from "./answers.svelte";
+  import type { StateResult } from "./client";
 
-  /** As many of each as fit one window together. */
-  const CHANGES = 10;
+  let {
+    health,
+    queue: waiting,
+    runs: week,
+  }: { health: Answer<ActivityHealth>; queue: Answer<StateResult<"/proposals">>; runs: Runs } = $props();
+  /** As many concerns as fit one window with the rest. */
   const CONCERNS = 6;
   /** One run's row, and what stands above the first and below the last. */
   const ROW = 38,
     AROUND = 160;
 
-  let health = $state.raw<ActivityHealth | null>(null);
-  let runs = $state.raw<RunRow[] | null>(null);
-  let queue = $state<ProposalQueue | null>(null);
-  let loading = $state(false);
-  let loaded = $state(false),
-    checksRead = $state(false);
-  /** When the checks were last read; "" when they could not be. */
-  let checkedAt = $state("");
-  let error = $state<unknown>(null);
-  let generation = 0;
-  let checkButton = $state<HTMLButtonElement>();
-
-  const problems = $derived(healthProblems(health, runs));
+  const queue = $derived(waiting.current);
+  const runs = $derived(week.rows);
+  let asked = $state(false),
+    checkError = $state<unknown>(null);
+  const error = $derived(checkError ?? health.error);
+  const problems = $derived(healthProblems(health.current, runs));
   /** What of the page could not be read. While anything is here, Home does not say that all is well. */
   const missing = $derived([...(queue ? [] : ["suggested changes"]), ...(runs ? [] : ["runs"])]);
-  const waiting = $derived(notRun(health));
   /** The list of runs is as long as the window has room for. */
   const shownRuns = $derived(Math.max(8, Math.floor(((innerHeight.current ?? 0) - AROUND) / ROW)));
   /** How the week's runs ended, in the order of the bar. */
@@ -59,66 +54,42 @@
       .map((outcome) => ({ outcome, count: runs?.filter((run) => run.outcome === outcome).length ?? 0 }))
       .filter(({ count }) => count),
   );
-  async function load() {
-    const mine = ++generation;
-    loading = true;
-    error = null;
-    // The checks take the longest, so what else the page shows does not wait for them.
-    const [recent, changes] = await Promise.allSettled([
-      readRuns("7d"),
-      apiState("/proposals", { status: "pending", limit: String(CHANGES) }),
-    ]);
-    if (mine !== generation) return;
-    runs = recent.status === "fulfilled" ? recent.value.rows : null;
-    queue = changes.status === "fulfilled" ? changes.value : null;
-    workspace.pendingCount = queue?.fullCount ?? null;
-    loaded = true;
-    const [checks] = await Promise.allSettled([readHealth()]);
-    if (mine !== generation) return;
-    health = checks.status === "fulfilled" ? checks.value : null;
-    error = checks.status === "rejected" ? checks.reason : null;
-    checkedAt = health ? new Date().toISOString() : "";
-    checksRead = true;
-    loading = false;
+  const retry = () => Promise.all([waiting, week, health].map((one) => one.refresh()));
+  async function check() {
+    if (asked) return;
+    asked = true;
+    checkError = null;
+    try {
+      await checkAgain();
+    } catch (cause) {
+      checkError = cause;
+    } finally {
+      asked = false;
+    }
   }
-  /** A retry button may be gone once the snapshot loads, so focus goes to the refresh control first, not to the page. */
-  function retry() {
-    checkButton?.focus();
-    if (!loading) void load();
-  }
-  onMount(() => {
-    void load();
-    return () => generation++;
-  });
 </script>
 
 {#snippet checked()}
   <span class="checked" role="status"
-    >{#if loading}Checking…{:else if checkedAt}Checked <Time value={checkedAt} />{/if}</span
+    >{#if asked}Checking…{:else if health.current}Checked <Time value={health.current.checkedAt} />{/if}</span
   >
   <!-- Busy, not disabled: a disabled button drops keyboard focus to the page. -->
   <button
     class="btn-quiet icon-button"
-    bind:this={checkButton}
     aria-label="Check health"
-    aria-disabled={loading}
-    onclick={() => !loading && load()}
-    title="Check health. The connections are tested in Activity, Health."><Icon name="refresh" /></button
+    aria-disabled={asked}
+    onclick={check}
+    title="Check health"><Icon name="refresh" /></button
   >
 {/snippet}
 
-<div class="home-page" aria-busy={loading}>
+<div class="home-page" aria-busy={asked}>
   <PageHeader title="Home" titleHidden />
-  <!-- Once loaded, the page stays on screen while it refreshes, so the page does not blank and focus is kept. -->
-  {#if !loaded}<Loading label="Loading…" rows={8} />{:else if checksRead && !health && !runs && !queue}<ErrorBlock
-      title="Home could not load"
-      {error}
-      {retry}
-    />{:else}
-    {#if error}<ErrorBlock title={queue ? "akm's health could not load" : "Home could not load"} {error} {retry} />
+  {#if !queue && !runs}<ErrorBlock title="Home could not load" error={waiting.error} {retry} />{:else}
+    {#if error}<ErrorBlock title="akm's health could not load" {error} {retry} />
     {:else if missing.length}<Notice tone="warn" title="Some of this page could not load">
         <p>Missing: {missing.join(", ")}.</p>
-        <button class="btn-secondary" aria-disabled={loading} onclick={retry}>Try again</button>
+        <button class="btn-secondary" onclick={retry}>Try again</button>
       </Notice>{/if}
     <div class="columns">
       <div class="todo">
@@ -141,21 +112,22 @@
             </ul>
           </section>
         {/if}
-        {#if !checksRead}<section aria-labelledby="home-checking-title">
+        {#if !health.current && !health.error}<section aria-labelledby="home-checking-title">
             <div class="section-head"><h2 id="home-checking-title">Checking your library…</h2></div>
             <Loading label="Checking your library…" rows={4} />
           </section>
-        {:else if problems.length}<Attention {problems} limit={CONCERNS} onchange={load} actions={checked} />
+        {:else if problems.length}<Attention
+            {problems}
+            limit={CONCERNS}
+            onchange={() => health.refresh()}
+            actions={checked}
+          />
         {:else if !error && !missing.length}
           <section aria-labelledby="home-clear-title">
             <div class="section-head">
               <h2 id="home-clear-title">Nothing needs attention</h2>
               {@render checked()}
             </div>
-            {#if waiting}<p class="muted">
-                {plural(waiting, "check has", "checks have")} not run yet.
-                <a href={appHref("/activity/health")}>Run all checks</a>
-              </p>{/if}
           </section>
         {:else}{@render checked()}{/if}
       </div>

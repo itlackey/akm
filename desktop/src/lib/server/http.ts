@@ -11,6 +11,7 @@ import {
   scrubUrlCredentials,
 } from "akm-cli/workspace";
 import { NEWER_INDEX_MESSAGE } from "../engine-skew.js";
+import { healthChecks } from "./features/health.js";
 import { HttpFailure } from "./input.js";
 import { type Route, routes, USAGE_PAGE_ROUTE } from "./routes.js";
 import { failure } from "./security.js";
@@ -129,6 +130,7 @@ export async function execute(route: Route, params: Record<string, string>, inpu
     }
     const data = await route.run(input as never, params);
     ok = true;
+    if (route.method === "POST" && route.checked) healthChecks.outdated();
     return route.literal ? literal(data) : success(data);
   } catch (error) {
     return failed(error);

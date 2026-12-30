@@ -7,122 +7,94 @@
 <script lang="ts">
   // One run, whatever ran: how it ended and when, what failed and where to go next, then its output, its steps, the
   // models it called and the record akm keeps.
-  import { onDestroy, untrack } from "svelte";
   import { improveRunHref, runsHref, taskRunHref, workflowRunHref } from "./activity-address";
-  import { ApiError, api, apiState, appHref, type GetResult, type StateResult } from "./client";
+  import { ApiError, appHref, type GetResult, type StateResult } from "./client";
+  import type { Answer } from "./answers.svelte";
   import { duration, exactDate, number, plural, shortDate } from "./format";
   import Icon from "./Icon.svelte";
   import Outcome from "./Outcome.svelte";
-  import {
-    improveView,
-    KIND_LABEL,
-    OUTCOME_LABEL,
-    refName,
-    type RunView,
-    statusOutcome,
-    taskView,
-    workflowView,
-  } from "./run-model";
+  import { improveView, KIND_LABEL, OUTCOME_LABEL, refName, statusOutcome, taskView, workflowView } from "./run-model";
   import { taskTimeline, type Timeline, workflowTimeline } from "./run-timeline";
   import RunTimeline from "./RunTimeline.svelte";
-  import { readRuns, runList } from "./state/runs.svelte";
+  import { runList, type Runs } from "./state/runs.svelte";
   import { nameOpened } from "./state/workspace.svelte";
   import type { ImproveRun, TaskRun, WorkflowTrace } from "./activity-types";
   import Beside from "./ui/Beside.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import PageHeader from "./ui/PageHeader.svelte";
   import { assetHref } from "./ui/lib.js";
   import { rowLinks } from "./ui/row-links";
   import Time from "./ui/Time.svelte";
 
-  let { query }: { query: URLSearchParams } = $props();
-  // The page is made anew for another address, so what it is about does not change under it.
-  const { task, at, workflow, improve } = untrack(() => ({
-    task: query.get("task") ?? "",
-    at: query.get("at") ?? "",
-    workflow: query.get("workflow") ?? "",
-    improve: query.get("improve") ?? "",
-  }));
-  const here = task ? taskRunHref(task, at) : workflow ? workflowRunHref(workflow) : improveRunHref(improve);
-  const asked = task || (workflow ? "Workflow run" : improve ? "Improve run" : "Run");
-  const crumbs = [{ label: "Runs", href: appHref(runList.href) }];
+  let {
+    task,
+    at,
+    workflow,
+    improve,
+    trace,
+    improved,
+    ran,
+    log,
+    others,
+    beside,
+    from,
+  }: {
+    /** What the address names: a task and the start of its run, a workflow run, or an improve run. */
+    task: string;
+    at: string;
+    workflow: string;
+    improve: string;
+    trace: Answer<WorkflowTrace> | undefined;
+    improved: Answer<ImproveRun> | undefined;
+    ran: Answer<StateResult<"/tasks/history">> | undefined;
+    log: Answer<GetResult<"/tasks/log">> | undefined;
+    others: Answer<StateResult<"/tasks/history">> | undefined;
+    /** The newest runs, when no list was open before. */
+    beside: Runs | undefined;
+    /** This page's query, for the way back. */
+    from: string;
+  } = $props();
+  const here = $derived(task ? taskRunHref(task, at) : workflow ? workflowRunHref(workflow) : improveRunHref(improve));
+  const asked = $derived(task || (workflow ? "Workflow run" : improve ? "Improve run" : "Run"));
+  const crumbs = $derived([{ label: "Runs", href: appHref(runList.href) }]);
   nameOpened(() => view?.name ?? "");
 
-  let view = $state<RunView | null>(null),
-    record = $state.raw<TaskRun | WorkflowTrace | ImproveRun | null>(null),
-    timeline = $state.raw<Timeline | null>(null),
-    log = $state.raw<Extract<GetResult<"/tasks/log">, { available: true }> | "none" | null>(null),
-    logError = $state<unknown>(null),
-    others = $state.raw<StateResult<"/tasks/history"> | null>(null),
-    missing = $state(false),
-    loading = $state(true),
-    error = $state<unknown>(null),
-    gone = false;
-
-  async function load() {
-    loading = true;
-    error = null;
-    try {
-      if (workflow) {
-        const trace = await api("/workflows/run", { id: workflow });
-        [view, timeline, record] = [workflowView(trace), workflowTimeline(trace), trace];
-      } else if (improve) {
-        const run = await api("/improve/run", { id: improve });
-        [view, record] = [improveView(run), run];
-      } else {
-        // A task run is named by its task and its start.
-        const found = task && at ? await apiState("/tasks/history", { taskId: task, since: at, until: at }) : null;
-        const run = found?.runs[0];
-        missing = !run;
-        if (run) {
-          view = taskView(task, run);
-          timeline = run.steps?.length ? taskTimeline(run.steps) : null;
-          record = run;
-          void loadLog();
-          void loadOthers();
-        }
-      }
-    } catch (cause) {
-      if (cause instanceof ApiError && ["WORKFLOW_NOT_FOUND", "IMPROVE_RUN_NOT_FOUND"].includes(cause.code))
-        missing = true;
-      else error = cause;
-    } finally {
-      loading = false;
-    }
-  }
-  async function loadLog() {
-    logError = null;
-    try {
-      const read = await api("/tasks/log", { taskId: task, startedAt: at });
-      log = read.available && read.lines.length ? read : "none";
-    } catch (cause) {
-      logError = cause;
-    }
-  }
-  async function loadOthers() {
-    // The other runs only put this one in context, so the page says nothing when they cannot be read.
-    others = await apiState("/tasks/history", { taskId: task, since: "30d", limit: "200" }).catch(() => null);
-  }
-  void load();
-  // Opened by its address: the newest runs stand beside it. Without them the run has the page.
-  if (!runList.window)
-    readRuns("7d").then(
-      ({ rows }) => (runList.listed = rows),
-      () => {},
-    );
+  const listed = $derived((runList.listed.length ? runList.listed : (beside?.rows ?? [])).slice(0, runList.shown));
+  const answer = $derived(trace ?? improved ?? ran);
+  const taskRun = $derived(ran?.current?.runs[0]);
+  const record = $derived<TaskRun | WorkflowTrace | ImproveRun | undefined>(
+    trace?.current ?? improved?.current ?? taskRun,
+  );
+  const view = $derived(
+    trace?.current
+      ? workflowView(trace.current)
+      : improved?.current
+        ? improveView(improved.current)
+        : taskRun
+          ? taskView(task, taskRun)
+          : null,
+  );
+  const timeline = $derived(
+    trace?.current ? workflowTimeline(trace.current) : taskRun?.steps?.length ? taskTimeline(taskRun.steps) : null,
+  );
+  const lines = $derived(log?.current?.available && log.current.lines.length ? log.current : null);
+  const error = $derived(answer?.error);
+  const missing = $derived(
+    error ? error instanceof ApiError && ["WORKFLOW_NOT_FOUND", "IMPROVE_RUN_NOT_FOUND"].includes(error.code) : !record,
+  );
+  const refresh = () => Promise.all([answer?.refresh(), log?.refresh()]);
   // A run that is still going is read again until it ends.
-  const poll = setInterval(() => {
-    if (!gone && view?.outcome === "running" && !loading && document.visibilityState === "visible") void load();
-  }, 10_000);
-  onDestroy(() => {
-    gone = true;
-    clearInterval(poll);
+  $effect(() => {
+    if (view?.outcome !== "running") return;
+    const poll = setInterval(() => {
+      if (!answer?.loading && document.visibilityState === "visible") void refresh();
+    }, 10_000);
+    return () => clearInterval(poll);
   });
 
   const childRun = $derived(record && "detail" in record && record.detail?.runId ? record.detail.runId : "");
-  const asset = (ref: string) => assetHref(ref, `/activity/run?${query}`);
+  const asset = (ref: string) => assetHref(ref, `/activity/run${from}`);
   /** The files that say what the run does. A run from before akm recorded a task's bundle can only be looked for. */
   const sources = $derived.by(() => {
     if (!record) return [];
@@ -143,7 +115,7 @@
   const triage = $derived(
     record && "triage" in record ? (record.triage as { promoted?: number; rejected?: number } | null) : null,
   );
-  const previous = $derived((others?.runs ?? []).filter((run) => run.startedAt !== at));
+  const previous = $derived((others?.current?.runs ?? []).filter((run) => run.startedAt !== at));
   const aside = $derived(!!view && (view.usage.length > 0 || view.kind === "improve" || previous.length > 0));
   const failedOf = $derived(previous.filter((run) => run.status === "failed").length);
   const clock = (value: string) =>
@@ -158,7 +130,7 @@
   label="Runs"
   wide
   under={false}
-  items={runList.listed.slice(0, runList.shown).map((run) => ({
+  items={listed.map((run) => ({
     href: appHref(run.href),
     title: run.name,
     note: `${OUTCOME_LABEL[run.outcome]}, ${shortDate(run.startedAt)}`,
@@ -167,7 +139,7 @@
 >
   <PageHeader title={view?.name ?? asked} {crumbs}>
     {#snippet actions()}
-      {#if view?.outcome === "running"}<button class="btn-quiet" onclick={load} disabled={loading}
+      {#if view?.outcome === "running"}<button class="btn-quiet" onclick={refresh} disabled={answer?.loading}
           ><Icon name="refresh" /> Refresh</button
         >{/if}
     {/snippet}
@@ -175,17 +147,18 @@
         >{exactDate(view.startedAt)} (<Time value={view.startedAt} />)</span
       >{#if view.durationMs !== null}<span>Took {duration(view.durationMs)}</span>{/if}{#if view.by}<span
           >{view.by}</span
-        >{/if}{:else if !missing && !error}<span class="reserved">Loading…</span>{/if}
+        >{/if}{/if}
   </PageHeader>
 
-  {#if error}<ErrorBlock title="The run could not load" {error} retry={load} />{:else if missing}<Empty
+  {#if error && !missing}<ErrorBlock title="The run could not load" {error} retry={refresh} />{/if}
+  {#if missing}<Empty
       text={task && !at
         ? "This address does not say which run of the task to show."
         : "akm has no record of this run. It may have been removed since."}
       ><a class="btn btn-secondary" href={appHref(task ? runsHref({ window: "90d", q: task }) : "/activity/runs")}
         >{task ? "See the runs of this task" : "See all runs"}</a
       ></Empty
-    >{:else if !view || !record}<Loading label="Loading the run…" rows={12} />{:else}
+    >{:else if view && record}
     <div class={["columns", { aside }]}>
       <div>
         {#if view.failure}<section
@@ -239,19 +212,17 @@
 
         {#if view.kind === "task"}<section>
             <h2>Output</h2>
-            {#if logError}<ErrorBlock
+            {#if log?.error}<ErrorBlock
                 title="The output could not load"
-                error={logError}
-                retry={loadLog}
-              />{:else if log === "none"}<p class="muted">
-                No output was kept for this run.
-              </p>{:else if log}<!-- svelte-ignore a11y_no_noninteractive_tabindex (A box that scrolls needs the keyboard.) -->
-              <pre class="code output" tabindex="0" role="region" aria-label="Output" {@attach atEnd}>{log.lines
+                error={log.error}
+                retry={() => log?.refresh()}
+              />{:else if lines}<!-- svelte-ignore a11y_no_noninteractive_tabindex (A box that scrolls needs the keyboard.) -->
+              <pre class="code output" tabindex="0" role="region" aria-label="Output" {@attach atEnd}>{lines.lines
                   .map((entry) => entry.line)
                   .join("\n")}</pre>
-              {#if log.truncated}<p class="muted small">
-                  Only the first {plural(log.lines.length, "line")} are shown.
-                </p>{/if}{:else}<p class="reserved">Loading…</p>{/if}
+              {#if lines.truncated}<p class="muted small">
+                  Only the first {plural(lines.lines.length, "line")} are shown.
+                </p>{/if}{:else}<p class="muted">No output was kept for this run.</p>{/if}
           </section>{/if}
 
         {#if timeline?.rows.length}<section>
@@ -373,9 +344,6 @@
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-  }
-  .reserved {
-    visibility: hidden;
   }
   li {
     display: flex;

@@ -4,15 +4,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  attentionTitle,
-  healthGroups,
-  healthProblems,
-  lastAnswer,
-  lastRunOf,
-  notRun,
-  withLastRun,
-} from "../src/lib/health-model.ts";
+import { attentionTitle, connectionAnswer, healthGroups, healthProblems } from "../src/lib/health-model.ts";
 import { checkLabel, checkSaid, healthCheckAnchor, pruneSummary } from "../src/lib/health-words.ts";
 
 const now = Date.parse("2026-11-12T12:00:00.000Z");
@@ -93,12 +85,9 @@ test("a check with no verdict goes by akm's reason, never by its message, and ne
       ["1 could not be checked", ["blocked one"]],
       ["2 turned off", ["semantic-search", "off one"]],
       ["1 with nothing to check yet", ["idle one"]],
-      // Desktop never runs it, so it must not wait for Run all checks.
       ["1 checked only in a terminal", ["state-db-round-trip"]],
     ],
   );
-  assert.equal(notRun(health), 1);
-  assert.equal(notRun(null), 0);
 });
 
 const connection = (over = {}) => ({ type: "connection", name: "lab", endpoint: "http://a/v1", key: "none", ...over });
@@ -110,49 +99,21 @@ const read = (rows, advisories = []) => ({
 });
 const said = (rows) => checkSaid({ name: "connections-and-harnesses", message: "As akm says it", evidence: { rows } });
 
-test("what a run of all checks found stays, with its time, until something it was about changes", () => {
-  const version = (over) => check("cli-version", "unknown", { reason: "not-probed", ...over });
-  const ran = read(
-    [connection({ reachable: false, error: "bad port" }), connection({ name: "fast", reachable: true })],
-    [
-      version({ status: "warn", reason: undefined, evidence: { installedVersion: "1.0" } }),
-      check("disk", "warn"),
-      check("state-db-integrity", "fail"),
-    ],
-  );
-  const last = JSON.parse(JSON.stringify(lastRunOf(ran, "2026-11-12T10:00:00.000Z")));
-  // Only what a plain read cannot decide is kept.
-  assert.deepEqual(
-    last.checks.map((one) => one.name),
-    ["connections-and-harnesses", "cli-version", "state-db-integrity"],
-  );
-  const plain = read(
-    [connection(), connection({ name: "fast" }), connection({ name: "new" })],
-    [
-      version({ evidence: { installedVersion: "1.0" } }),
-      check("state-db-integrity", "unknown", { reason: "not-probed" }),
-    ],
-  );
-  const [checked, akm, scanned] = withLastRun(plain, last).advisories;
-  assert.equal(checked.status, "warn");
-  assert.deepEqual(
-    checked.evidence.rows.map((row) => row.reachable),
-    [false, true, undefined],
-  );
-  assert.equal(akm.status, "warn");
-  assert.equal(scanned.status, "fail");
-  assert.deepEqual(lastAnswer(last, "lab", "http://a/v1"), {
+test("whether a connection answered comes from the report, with its time, and only for the address it asked", () => {
+  const report = {
+    ...read([connection({ reachable: false, error: "bad port" }), connection({ name: "new" })]),
+    checkedAt: "2026-11-12T10:00:00.000Z",
+  };
+  assert.deepEqual(connectionAnswer(report, "lab", "http://a/v1"), {
     reachable: false,
     error: "bad port",
     checkedAt: "2026-11-12T10:00:00.000Z",
   });
-  // Another address, or another akm: the old answer says nothing about it.
-  assert.equal(lastAnswer(last, "lab", "http://b/v1"), null);
-  assert.equal(lastAnswer(null, "lab", "http://a/v1"), null);
-  const moved = read([connection({ endpoint: "http://b/v1" })], [version({ evidence: { installedVersion: "1.1" } })]);
-  assert.deepEqual(withLastRun(moved, last), moved);
-  assert.equal(withLastRun(plain, null), plain);
+  assert.equal(connectionAnswer(report, "lab", "http://b/v1"), null);
+  assert.equal(connectionAnswer(report, "new", "http://a/v1"), null);
+  assert.equal(connectionAnswer(undefined, "lab", "http://a/v1"), null);
 });
+
 test("a health check is titled by what it looks at, not its id; an unknown id is spaced out (F16)", () => {
   assert.equal(checkLabel("cli-version"), "akm version");
   assert.equal(checkLabel("state-db-round-trip"), "State database write and read");

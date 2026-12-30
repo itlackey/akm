@@ -27,7 +27,7 @@ function pathKeys(db: Database, table: string, column: string): string[] {
 }
 
 /** Whether any state row still holds a root where a bundle id belongs. */
-export function hasPathValuedRows(db: Database): boolean {
+function hasPathValuedRows(db: Database): boolean {
   return BUNDLE_ID_COLUMNS.some(({ table, column }) => pathKeys(db, table, column).length > 0);
 }
 

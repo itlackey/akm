@@ -7,6 +7,12 @@
 export const WINDOWS = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", "90d": "90 days" } as const;
 export type Window = keyof typeof WINDOWS;
 
+/** The window an address names, or the one the page has without it. */
+export const windowIn = (params: Pick<URLSearchParams, "get">, otherwise: Window): Window => {
+  const window = params.get("window") ?? "";
+  return Object.hasOwn(WINDOWS, window) ? (window as Window) : otherwise;
+};
+
 const query = (values: Record<string, string>) => {
   const params = new URLSearchParams(Object.entries(values).filter(([, value]) => value));
   return params.size ? `?${params}` : "";

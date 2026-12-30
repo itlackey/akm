@@ -196,11 +196,10 @@ describe("reads", () => {
     propose("lessons/two");
 
     const health = await out(activity.health());
-    // What reads all of state.db waits until all checks are asked for.
-    for (const name of ["state-db-integrity", "index-state-generation"])
-      expect(
-        [...health.hardChecks, ...health.advisories].find((check: { name: string }) => check.name === name),
-      ).toMatchObject({ status: "unknown", reason: "not-probed" });
+    // What reads all of state.db runs too: the checks have a process of their own, so nothing waits for them.
+    expect(health.hardChecks.find((check: { name: string }) => check.name === "state-db-integrity")).toMatchObject({
+      status: "pass",
+    });
     expect(health).toMatchObject({ hardChecks: expect.any(Array), advisories: expect.any(Array) });
 
     const pulse = await out(activity.pulse());

@@ -8,34 +8,31 @@
   // One list of everything akm ran: scheduled tasks, workflows and improve. It opens a run on its own page.
   import { onDestroy, tick, untrack } from "svelte";
   import { afterNavigate } from "$app/navigation";
-  import { type Window, WINDOWS, runsHref } from "./activity-address";
+  import type { ReadonlyURLSearchParams } from "$app/state";
+  import { WINDOWS, runsHref } from "./activity-address";
   import { appHref, appPath } from "./client";
   import { duration, plural } from "./format";
   import { navigate } from "./navigation";
   import Outcome from "./Outcome.svelte";
   import { KIND_LABEL, OUTCOME_LABEL, type Outcome as Result } from "./run-model";
-  import { readRuns, runList } from "./state/runs.svelte";
+  import { runList, type Runs } from "./state/runs.svelte";
   import Empty from "./ui/Empty.svelte";
   import ErrorBlock from "./ui/ErrorBlock.svelte";
-  import Loading from "./ui/Loading.svelte";
   import { rowLinks } from "./ui/row-links";
   import { scrollEdges } from "./ui/scroll-edges";
   import Segmented from "./ui/Segmented.svelte";
   import ShowMore from "./ui/ShowMore.svelte";
   import Time from "./ui/Time.svelte";
 
-  let { query, onload }: { query: URLSearchParams; onload: () => void } = $props();
+  let { query, runs }: { query: ReadonlyURLSearchParams; runs: Runs } = $props();
   const STEP = 50;
-  const period = $derived<Window>((query.get("window") ?? "") in WINDOWS ? (query.get("window") as Window) : "7d");
+  const period = $derived(runs.since);
   const kind = $derived((query.get("kind") ?? "") in KIND_LABEL ? (query.get("kind") ?? "") : "");
   const result = $derived((query.get("result") ?? "") in OUTCOME_LABEL ? (query.get("result") as Result) : "");
   const q = $derived(query.get("q") ?? "");
 
   let typed = $state(untrack(() => q)),
     timer: ReturnType<typeof setTimeout> | undefined,
-    loading = $state(false),
-    error = $state<unknown>(null),
-    generation = 0,
     table = $state<HTMLTableElement>();
   // What the address says wins over the field when something else changed it: Back, or a link with a filter.
   let sent = untrack(() => q);
@@ -44,7 +41,7 @@
   });
 
   const named = $derived(
-    runList.rows.filter(
+    (runs.rows ?? []).filter(
       (run) =>
         (!kind || run.kind === kind) && (!typed.trim() || run.name.toLowerCase().includes(typed.trim().toLowerCase())),
     ),
@@ -53,7 +50,7 @@
   /** Every result that occurs, with its count; Completed and Failed always, so that zero failures can be seen. */
   const results = $derived.by(() => {
     const count = (outcome: Result) => named.filter((run) => run.outcome === outcome).length;
-    const of = (label: string, n: number) => (ready ? `${label} ${n.toLocaleString()}` : label);
+    const of = (label: string, n: number) => `${label} ${n.toLocaleString()}`;
     return [
       { value: "" as Result | "", label: of("All", named.length) },
       ...(["failed", "waiting", "running", "unknown", "completed"] as const)
@@ -61,37 +58,13 @@
         .map((outcome) => ({ value: outcome, label: of(OUTCOME_LABEL[outcome], count(outcome)) })),
     ];
   });
-  const ready = $derived(runList.window === period);
   const filtered = $derived(Boolean(kind || result || typed.trim()));
 
-  export async function load() {
-    const mine = ++generation;
-    loading = true;
-    error = null;
-    const since = period;
-    try {
-      const { rows, cut } = await readRuns(since);
-      if (mine !== generation) return;
-      Object.assign(runList, { rows, cut, window: since });
-      onload();
-    } catch (cause) {
-      if (mine === generation) error = cause;
-    } finally {
-      if (mine === generation) loading = false;
-    }
-  }
-  $effect(() => {
-    void period;
-    untrack(() => void load());
-  });
   $effect(() => {
     runList.href = runsHref({ window: period, kind, result, q });
     runList.listed = rows;
   });
-  onDestroy(() => {
-    generation++;
-    clearTimeout(timer);
-  });
+  onDestroy(() => clearTimeout(timer));
 
   /** A filter goes into the address, and the list starts at its top again. */
   function show(change: { window?: string; kind?: string; result?: string; q?: string }, replace = false) {
@@ -153,11 +126,8 @@
   >
 </div>
 
-{#if error}<ErrorBlock title="Runs could not load" {error} retry={load} />{:else if !runList.window}<Loading
-    label="Loading runs…"
-    rows={16}
-  />{:else}
-  <div class="list" class:stale={!ready} aria-busy={loading}>
+{#if runs.error}<ErrorBlock title="Runs could not load" error={runs.error} retry={() => runs.refresh()} />{/if}
+{#if runs.rows}<div class="list" aria-busy={runs.loading}>
     {#if rows.length}<div class="table-wrap">
         <table bind:this={table} {@attach rowLinks}>
           <caption>Runs, newest first</caption>
@@ -185,8 +155,8 @@
         </table>
       </div>
       <ShowMore bind:shown={runList.shown} total={rows.length} step={STEP} one="run" />
-      {#if runList.cut}<p class="muted small">Only the newest {plural(20_000, "task run")} are listed.</p>{/if}
-    {:else if ready}<Empty
+      {#if runs.cut}<p class="muted small">Only the newest {plural(20_000, "task run")} are listed.</p>{/if}
+    {:else}<Empty
         text={`${
           typed.trim()
             ? `No run is called “${typed.trim()}”`
@@ -239,10 +209,6 @@
   .list {
     /* The columns follow the room the list has, which larger text takes from it as a narrow window does. */
     container-type: inline-size;
-    transition: opacity 120ms;
-  }
-  .stale {
-    opacity: 0.5;
   }
   /* The run has the room that the short columns leave. */
   th:first-child {

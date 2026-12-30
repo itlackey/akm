@@ -9,7 +9,7 @@ const oneOf = (values: readonly string[]) => (value: string) => (values.includes
 
 export const params = defineParams({
   libraryView: oneOf(PARAM_VALUES.libraryView),
-  activityView: oneOf(PARAM_VALUES.activityView),
+  activityMoved: oneOf(PARAM_VALUES.activityMoved),
   projectSub: oneOf(PARAM_VALUES.projectSub),
   settingsSection: oneOf(PARAM_VALUES.settingsSection),
 });

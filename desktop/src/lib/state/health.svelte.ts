@@ -3,30 +3,42 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { ActivityHealth } from "../activity-types";
-import { api, appHref } from "../client";
-import { type LastRun, lastRunOf, withLastRun } from "../health-model";
+import { Answer } from "../answers.svelte";
+import { api, apiPost, appHref } from "../client";
 
 /** One key for each place Desktop is served from: hosts behind one proxy have one origin and are told apart by path. */
 const key = () => `akm-ui-checks ${appHref("/")}`;
 
-/** What the last run of all checks found over the network, kept by the browser until the next run. */
-export function lastRun(): LastRun | null {
+function keptReport(): ActivityHealth | undefined {
   try {
-    const kept = JSON.parse(localStorage.getItem(key()) ?? "null");
-    return Array.isArray(kept?.checks) && typeof kept.at === "string" ? kept : null;
+    const report = JSON.parse(localStorage.getItem(key()) ?? "null");
+    return Array.isArray(report?.hardChecks) && Array.isArray(report.advisories) ? report : undefined;
   } catch {
-    return null;
+    return undefined;
   }
 }
-
-/** akm's checks. `run` also asks what needs the network; without it the answers of the last run stand, with their time. */
-export async function readHealth(run = false): Promise<ActivityHealth> {
-  if (!run) return withLastRun(await api("/health"), lastRun());
-  const health = await api("/health", { probe: "1" });
+async function readReport(): Promise<ActivityHealth> {
+  const report = await api("/health");
   try {
-    localStorage.setItem(key(), JSON.stringify(lastRunOf(health, new Date().toISOString())));
+    localStorage.setItem(key(), JSON.stringify(report));
   } catch {
-    /* This page still has the result. */
+    /* This window still has it. */
   }
-  return health;
+  return report;
+}
+
+let report: Answer<ActivityHealth> | undefined;
+/**
+ * akm's checks. They take seconds, so the browser keeps the last report and a newly opened app shows that one, with its
+ * time, until the server has the next. The server runs them; asking starts none while its report holds.
+ */
+export function askHealth(): Answer<ActivityHealth> {
+  report ??= new Answer(readReport, keptReport());
+  report.revisit();
+  return report;
+}
+/** Runs them all now, whatever the age of the report. */
+export async function checkAgain(): Promise<void> {
+  await apiPost("/health/check", {});
+  await askHealth().refresh();
 }

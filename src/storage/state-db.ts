@@ -81,7 +81,7 @@ import {
 } from "./sqlite-migrations";
 import { applyReadonlyPragmas } from "./sqlite-pragmas";
 import { openSqliteReadSnapshot } from "./sqlite-read-snapshot";
-import { convertPathBundleIds, hasPathValuedRows } from "./state/bundle-id-conversion";
+import { convertPathBundleIds } from "./state/bundle-id-conversion";
 import { STATE_MIGRATIONS } from "./state/migrations";
 
 export {
@@ -289,28 +289,18 @@ function pendingMigrations(db: Database, dbPath: string): string[] {
 /**
  * Run `fn` against state.db opened read-only, or return `fallback` when it
  * does not exist or is behind on migrations. Health reports that state;
- * observational readers must not create or migrate it.
+ * observational readers must not create or migrate it. It reads the file as it
+ * is, without a copy: a row still filed under a directory is re-filed under its
+ * bundle by the next open that writes ({@link convertPathBundleIds}).
  */
 export function withReadonlyStateDb<T>(fn: (db: Database) => T, fallback: T): T {
   const dbPath = getStateDbPath();
   try {
     if (!fs.existsSync(dbPath)) return fallback;
-    let db = openDatabase(dbPath, { readonly: true, create: false });
+    const db = openDatabase(dbPath, { readonly: true, create: false });
     try {
       applyReadonlyPragmas(db);
       if (pendingMigrations(db, dbPath).length > 0) return fallback;
-      // Rows still filed under a directory are read re-filed under their bundle, in a private copy; the file is not changed.
-      // A table that cannot be read is left to the reader that asks it, which degrades on its own.
-      let pathValued = false;
-      try {
-        pathValued = hasPathValuedRows(db);
-      } catch (error) {
-        rethrowIfTestIsolationError(error);
-      }
-      if (pathValued) {
-        db.close();
-        db = openStateReadSnapshot(dbPath) ?? db;
-      }
       return fn(db);
     } finally {
       db.close();

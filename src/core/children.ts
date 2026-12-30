@@ -89,6 +89,8 @@ export interface ExecFileChildOptions {
   readonly timeout?: number;
   /** More output than this on stdout or stderr ends the child, as `execFile` does. */
   readonly maxBuffer?: number;
+  /** Ends the child, and what it started in its own group, when aborted; the error then says `killed`. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /**
@@ -113,10 +115,18 @@ export function execFileChild(
     child.kill();
   };
   const timer = options.timeout ? setTimeout(stop, options.timeout) : undefined;
+  const abort = () => {
+    killed = true;
+    const record = [...started].find((one) => one.pid === child.pid);
+    if (record) signalChild(record, "SIGTERM");
+  };
+  if (options.signal?.aborted) abort();
+  else options.signal?.addEventListener("abort", abort, { once: true });
   const settle = (error: ExecFileException | null) => {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", abort);
     callback(error, output.stdout, output.stderr);
   };
   for (const stream of ["stdout", "stderr"] as const) {
