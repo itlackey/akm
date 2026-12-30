@@ -250,6 +250,7 @@ const IO_ALLOWED: ReadonlyArray<readonly [prefix: string, reason: Reason | "adap
   ["desktop/src/lib/server/features/file-operations.ts", "files-view"],
   ["desktop/src/lib/server/features/bundle-path.ts", "files-view"],
   ["desktop/src/lib/server/features/preferences.ts", "config"],
+  ["desktop/src/lib/server/features/health.ts", "state"],
 ];
 
 function ioAllowed(file: string): boolean {
