@@ -29,6 +29,7 @@ import {
 import {
   compareCodePoints,
   existingFileMode,
+  groupBy,
   hasErrnoCode,
   isWithin,
   relativeToRoot,
@@ -774,12 +775,12 @@ function liveView(b: Bundle, reached: "file" | "walk" = "file", includeDanglingL
 function snapshotView(b: Bundle, overlay: ReadonlyMap<string, string | null>): FileView {
   const live = liveView(b, "walk");
   const pending = new Map([...overlay].map(([relPath, content]) => [relPath, content !== null]));
+  const pendingIn = groupBy([...pending], ([relPath]) => path.posix.dirname(relPath));
   return {
     rootExists: live.rootExists,
     list(dir) {
       const names = new Set(live.list(dir));
-      for (const [relPath, present] of pending) {
-        if (path.posix.dirname(relPath) !== dir) continue;
+      for (const [relPath, present] of pendingIn.get(dir) ?? []) {
         const name = path.posix.basename(relPath);
         if (present) names.add(name);
         else names.delete(name);

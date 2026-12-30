@@ -15,7 +15,7 @@ import path from "node:path";
 import { akmImprove } from "../../src/commands/improve/improve";
 import { akmLint } from "../../src/commands/lint";
 import { listProposals } from "../../src/commands/proposal/repository";
-import { AssetBundle } from "../../src/core/assets/bundle";
+import { AssetBundle, assetBundleOf } from "../../src/core/assets/bundle";
 import { saveConfig } from "../../src/core/config/config";
 import { listEnvsRecursive, listSecrets } from "../../src/core/env-secret-ref";
 import { akmIndex } from "../../src/indexer/indexer";
@@ -82,6 +82,27 @@ describe("what a command reads of a bundle", () => {
     expect(secrets).toEqual(["secrets/token"]);
     expect(walked).toContain("tasks");
     expect(walked.filter((folder) => !/^(tasks|secrets)?$/.test(folder))).toEqual([]);
+  });
+
+  test("checking many assets, each in its own folder, goes through them once, not once for each", async () => {
+    const steps = async (assets: number): Promise<number> => {
+      const edits = Array.from({ length: assets }, (_, i) => ({
+        conceptId: `skills/check-${i}`,
+        op: "create" as const,
+        content: `---\nname: check-${i}\ndescription: check ${i}\nupdated: 2026-01-01\n---\n# Check ${i}\n`,
+      }));
+      const spy = spyOn(path.posix, "dirname");
+      try {
+        await assetBundleOf({ name: "stash", path: storage.stashDir }).validate(edits, {});
+        return spy.mock.calls.length;
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const few = await steps(ASSETS / 3);
+    expect(few).toBeGreaterThan(0);
+    // Three times the assets take three times the steps.
+    expect(await steps(ASSETS)).toBeLessThan(4 * few);
   });
 
   test("the env list asks the index once for every asset's type", async () => {

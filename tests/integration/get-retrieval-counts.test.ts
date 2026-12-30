@@ -208,6 +208,30 @@ describe("getRetrievalCounts", () => {
     expect(scoped.get("skills/duplicate")).toBe(2);
   });
 
+  test("the statements it runs do not grow with the assets asked for, or with their use", () => {
+    const statements = (assets: number): number => {
+      const refs = Array.from({ length: assets }, (_, i) => `lessons/${assets}-${i}`);
+      for (const ref of refs) for (const id of [1, 2, 3]) seed("show", `team//${ref}`, "user", id);
+      let ran = 0;
+      const counting = (target: AkmDatabase): AkmDatabase =>
+        ({
+          prepare: (sql: string) => {
+            const statement = target.prepare(sql);
+            const counted =
+              (method: "get" | "all") =>
+              (...params: []) => {
+                ran++;
+                return statement[method](...params);
+              };
+            return { get: counted("get"), all: counted("all") };
+          },
+        }) as unknown as AkmDatabase;
+      getRetrievalCounts(counting(db), counting(stateDb), refs, { sourceName: "team" });
+      return ran;
+    };
+    expect(statements(1500)).toBe(statements(5));
+  });
+
   test("last-use recency does not select a nested bundle through the requested source root", () => {
     db.close();
     db = openIndexDatabase(":memory:");

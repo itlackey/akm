@@ -11,9 +11,8 @@
  */
 
 import { heldAssetRef } from "../../core/asset/asset-ref";
-import type { Database, SqlValue } from "../database";
+import type { Database } from "../database";
 import type { RetrievalCountOptions, UtilityScoreData, UtilityScoreRow } from "./index-entry-types";
-import { SQLITE_CHUNK_SIZE } from "./index-sql";
 
 /**
  * Get the utility score for an entry, or undefined if none exists.
@@ -98,15 +97,6 @@ function bareRef(ref: string): string {
 }
 
 /**
- * The bare-form (conceptId) candidate a caller ref matches a stored
- * `usage_events` row under. Every stored row is conceptId-spelled, so only the conceptId
- * candidate remains.
- */
-function bareRefCandidates(ref: string): string[] {
-  return [bareRef(ref.trim())];
-}
-
-/**
  * Count retrieval events for the given entry refs.
  *
  * Counts `search`, `show`, and `curate` usage events. Returns a
@@ -134,136 +124,43 @@ export function getRetrievalCounts(
 ): Map<string, number> {
   if (refs.length === 0) return new Map();
 
-  if (options.sourceName) {
-    return getSourceScopedRetrievalCounts(indexDb, stateDb, refs, options);
-  }
-
-  // Map each conceptId back to the input refs that produced it so DB results
-  // can be re-keyed onto the caller's strings.
-  const bareToInputs = new Map<string, string[]>();
+  const inputsByBare = new Map<string, string[]>();
   for (const ref of refs) {
-    for (const bare of bareRefCandidates(ref)) {
-      const existing = bareToInputs.get(bare);
-      if (existing) existing.push(ref);
-      else bareToInputs.set(bare, [ref]);
-    }
+    const bare = bareRef(ref.trim());
+    const inputs = inputsByBare.get(bare);
+    if (inputs) inputs.push(ref);
+    else inputsByBare.set(bare, [ref]);
   }
-  const bareForms = [...bareToInputs.keys()];
 
-  // Accumulate counts per bare form across chunks before re-keying.
-  const countsByBare = new Map<string, number>();
-  // Chunk to stay within SQLITE_MAX_VARIABLE_NUMBER.
-  for (let i = 0; i < bareForms.length; i += SQLITE_CHUNK_SIZE) {
-    const chunk = bareForms.slice(i, i + SQLITE_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
-    // Normalize the stored entry_ref to its bare form inside SQL by stripping
-    // everything up to and including the last `//` separator. SQLite has no
-    // rfind, but stored origins never themselves contain `//`, so a stash ref
-    // has exactly one `//` and `substr(... instr ...)` is exact; bare refs have
-    // no `//` and are excluded above.
-    // usage_events lives in state.db — this global count needs
-    // no entries join, so it reads state.db directly.
-    const rows = stateDb
-      .prepare(
-        `SELECT
-           CASE
-             WHEN instr(entry_ref, '//') > 0
-               THEN substr(entry_ref, instr(entry_ref, '//') + 2)
-             ELSE entry_ref
-           END AS bare_ref,
-           COUNT(*) AS cnt
+  // Usage is in state.db and entries are in index.db, so which events belong to the source is worked out here.
+  const { sourceName } = options;
+  const inSource =
+    sourceName &&
+    new Set(
+      indexDb
+        .prepare<{ id: number }>("SELECT id FROM entries WHERE bundle_id = ?")
+        .all(sourceName)
+        .map(({ id }) => id),
+    );
+  const used = stateDb
+    .prepare<{ entry_ref: string; entry_id: number | null; uses: number }>(
+      `SELECT entry_ref, entry_id, COUNT(*) AS uses
          FROM usage_events
-         WHERE event_type IN ('search','show','curate')
-           AND entry_ref IS NOT NULL
-           AND instr(entry_ref, '//') > 0
-           AND source = 'user'
-           AND CASE
-                 WHEN instr(entry_ref, '//') > 0
-                   THEN substr(entry_ref, instr(entry_ref, '//') + 2)
-                 ELSE entry_ref
-               END IN (${placeholders})
-         GROUP BY bare_ref`,
-      )
-      .all(...(chunk as SqlValue[])) as Array<{ bare_ref: string; cnt: number }>;
-    for (const r of rows) {
-      countsByBare.set(r.bare_ref, (countsByBare.get(r.bare_ref) ?? 0) + r.cnt);
-    }
-  }
-
-  // Re-key bare-form counts onto every input ref that maps to that bare form.
-  const result = new Map<string, number>();
-  for (const [bare, count] of countsByBare) {
-    for (const input of bareToInputs.get(bare) ?? []) {
-      result.set(input, count);
-    }
-  }
-  return result;
-}
-
-function getSourceScopedRetrievalCounts(
-  indexDb: Database,
-  stateDb: Database,
-  refs: string[],
-  options: RetrievalCountOptions,
-): Map<string, number> {
-  const bareToInputs = new Map<string, string[]>();
-  for (const ref of refs) {
-    for (const bare of bareRefCandidates(ref)) {
-      const inputs = bareToInputs.get(bare);
-      if (inputs) inputs.push(ref);
-      else bareToInputs.set(bare, [ref]);
-    }
-  }
-
-  // Cross-DB: usage rows come from state.db; resolve the linked entry's
-  // canonical bundle identity from index.db by entry_id.
-  const entryBundle = indexDb.prepare("SELECT bundle_id FROM entries WHERE id = ?");
-  const bundleFor = (entryId: number | null): string | null => {
-    if (entryId === null) return null;
-    const row = entryBundle.get(entryId) as { bundle_id: string } | undefined;
-    return row?.bundle_id ?? null;
-  };
-
-  const countsByBare = new Map<string, number>();
-  const bareForms = [...bareToInputs.keys()];
-  const selectedBundle = options.sourceName;
-  for (let i = 0; i < bareForms.length; i += SQLITE_CHUNK_SIZE) {
-    const chunk = bareForms.slice(i, i + SQLITE_CHUNK_SIZE);
-    const placeholders = chunk.map(() => "?").join(", ");
-    const rawRows = stateDb
-      .prepare(
-        `SELECT ue.entry_ref, ue.entry_id
-           FROM usage_events ue
-          WHERE ue.event_type IN ('search','show','curate')
-            AND ue.entry_ref IS NOT NULL
-            AND instr(ue.entry_ref, '//') > 0
-            AND ue.source = 'user'
-            AND CASE
-                  WHEN instr(ue.entry_ref, '//') > 0
-                    THEN substr(ue.entry_ref, instr(ue.entry_ref, '//') + 2)
-                  ELSE ue.entry_ref
-                END IN (${placeholders})`,
-      )
-      .all(...(chunk as SqlValue[])) as Array<{
-      entry_ref: string;
-      entry_id: number | null;
-    }>;
-    const rows = rawRows.map((r) => ({ ...r, bundle_id: bundleFor(r.entry_id) }));
-
-    for (const row of rows) {
-      const bare = bareRef(row.entry_ref);
-      const linkedToSelectedBundle = row.entry_id !== null && row.bundle_id === selectedBundle;
-      const detached = row.entry_id === null;
-      const qualifiedForSource =
-        detached && options.sourceName !== undefined && row.entry_ref === heldAssetRef(options.sourceName, bare);
-      if (!linkedToSelectedBundle && !qualifiedForSource) continue;
-      countsByBare.set(bare, (countsByBare.get(bare) ?? 0) + 1);
-    }
-  }
+        WHERE event_type IN ('search','show','curate')
+          AND instr(entry_ref, '//') > 0
+          AND source = 'user'
+        GROUP BY entry_ref, entry_id`,
+    )
+    .all();
 
   const result = new Map<string, number>();
-  for (const [bare, count] of countsByBare) {
-    for (const input of bareToInputs.get(bare) ?? []) result.set(input, count);
+  for (const { entry_ref, entry_id, uses } of used) {
+    const bare = bareRef(entry_ref);
+    const inputs = inputsByBare.get(bare);
+    if (!inputs) continue;
+    if (inSource && !(entry_id === null ? entry_ref === heldAssetRef(sourceName, bare) : inSource.has(entry_id)))
+      continue;
+    for (const input of inputs) result.set(input, (result.get(input) ?? 0) + uses);
   }
   return result;
 }
