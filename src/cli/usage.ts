@@ -10,11 +10,13 @@ import { hasSignalOwner, observeSignal } from "../core/signal-observers";
 import { isTerminal } from "../core/stdio";
 import { resolveAgentIdentity } from "../integrations/harnesses/agent-identity";
 import { DETAIL_VALUES, OUTPUT_FORMATS } from "../output/context";
+import type { Database } from "../storage/database";
 import {
   checkpointUsage,
   completeUsage,
+  openUsage,
   recordUsageAttempt,
-  usagePath,
+  usageReportDue,
 } from "../storage/repositories/cli-usage-repository";
 import { type CommandTraits, commandsOnPath } from "./command-traits";
 import { cittyComparableName, findCittyTopLevelCommandIndex, toAliasArray } from "./invocation";
@@ -230,16 +232,21 @@ export function usageCaptureOff(root: UsageCommand, own: readonly string[]): boo
   }
 }
 
+/**
+ * Record that this invocation started. The returned function records how it ended and says whether today's usage
+ * report is still to be sent. Both use the one connection to the usage store that this opens.
+ */
 export function startUsage(
   root: UsageCommand,
   own: readonly string[],
   childArgumentCount: number,
   version: string,
-): () => void {
+): () => boolean {
   const started = Date.now();
   const id = randomUUID();
   let done = false;
-  let attempt: (ReturnType<typeof recordUsageAttempt> & { filename: string }) | undefined;
+  let store: Database | undefined;
+  let attempt: ReturnType<typeof recordUsageAttempt> | undefined;
   let signal: string | undefined;
   let resolvedAssetType: string | undefined;
   let selectedExecutor: UsageCommand | undefined;
@@ -250,17 +257,16 @@ export function startUsage(
     const source = resolveCliUsageSource(process.env, Boolean(isTerminal(0) || isTerminal(1)), usage);
     // `--read-only` promises no writes, and the config key turns capture off.
     // Either way nothing is opened, written or finalized.
-    if (readOnlyRequested(usage)) return () => {};
-    if (captureDisabledByConfig()) return () => {};
-    const filename = usagePath();
-    const recorded = recordUsageAttempt(filename, (instance) => {
+    if (readOnlyRequested(usage)) return () => false;
+    if (captureDisabledByConfig()) return () => false;
+    store = openUsage();
+    attempt = recordUsageAttempt(store, (instance) => {
       const ts = new Date(started).toISOString();
       const dimensions = { day: ts.slice(0, 10), version, source, ...harnessField, instance, ...usage };
       const detail = detailOnly(root, usage, process.env);
       const data = { schemaVersion: 1, id, ts, version, source, ...harnessField, instance, ...usage, ...detail };
       return { id, ts, dimensions, data };
     });
-    attempt = { ...recorded, filename };
   } catch {
     /* Collection never changes command behavior or prints user data. */
   }
@@ -288,50 +294,60 @@ export function startUsage(
   const resolve = (type: string, executor?: UsageCommand) => {
     resolvedAssetType = type;
     selectedExecutor = executor;
-    if (!attempt) return;
+    if (!attempt || !store) return;
     try {
-      attempt.key = checkpointUsage(attempt.filename, id, attempt.key, describeCheckpoint(attempt, type, executor));
+      attempt.key = checkpointUsage(store, id, attempt.key, describeCheckpoint(attempt, type, executor));
     } catch {
       // Finalization retries a contended checkpoint before recording outcome.
     }
   };
   activeResolution = resolve;
   takeUsageOutcome(); // what an earlier command in this process left
-  const finish = () => {
-    if (done) return;
+  const finish = (): boolean => {
+    if (done) return false;
     done = true;
     if (activeResolution === resolve) activeResolution = undefined;
     process.removeListener("exit", onExit);
     stopInt();
     stopTerm();
-    if (!attempt) return;
+    if (!store) return false;
+    try {
+      if (attempt) complete(store, attempt);
+    } catch {
+      /* The pending attempt is a visible completion gap. */
+    }
+    try {
+      return usageReportDue(store, "cli", new Date().toISOString().slice(0, 10)) !== undefined;
+    } catch {
+      return false; // An unreadable store has no report to send.
+    } finally {
+      store.close();
+    }
+  };
+  const complete = (db: Database, attempt: ReturnType<typeof recordUsageAttempt>) => {
     const duration = Math.max(0, Date.now() - started);
     const exitCode = signal ? (signal === "SIGINT" ? 130 : 143) : Number(process.exitCode ?? 0);
     const { category, code, notes } = takeUsageOutcome(exitCode, signal);
     const failed = isFailureCategory(category) ? 1 : 0;
     const errorPatch = JSON.stringify({ errorCode: code });
-    try {
-      const checkpoint =
-        resolvedAssetType === undefined ? undefined : describeCheckpoint(attempt, resolvedAssetType, selectedExecutor);
-      completeUsage(
-        attempt.filename,
-        {
-          id,
-          key: attempt.key,
-          duration,
-          exitCode,
-          category,
-          assetType: resolvedAssetType ?? null,
-          signal: signal ?? null,
-          errorPatch,
-          failed,
-          outcome: outcomeKey(category, exitCode, resolvedAssetType ?? "unresolved", code, notes),
-        },
-        checkpoint,
-      );
-    } catch {
-      /* The pending attempt is a visible completion gap. */
-    }
+    const checkpoint =
+      resolvedAssetType === undefined ? undefined : describeCheckpoint(attempt, resolvedAssetType, selectedExecutor);
+    completeUsage(
+      db,
+      {
+        id,
+        key: attempt.key,
+        duration,
+        exitCode,
+        category,
+        assetType: resolvedAssetType ?? null,
+        signal: signal ?? null,
+        errorPatch,
+        failed,
+        outcome: outcomeKey(category, exitCode, resolvedAssetType ?? "unresolved", code, notes),
+      },
+      checkpoint,
+    );
   };
   const onExit = (code: number) => {
     if (!signal) process.exitCode = code;
